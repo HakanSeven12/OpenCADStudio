@@ -333,7 +333,7 @@ fn quick_select_shows(app: &OpenCADStudio, text: &str) -> bool {
 fn filter_shows(app: &OpenCADStudio, text: &str) -> bool {
     let _one = crate::headless_ui_lock();
     let state = app.filter_dialog.as_ref().expect("FILTER is open");
-    let mut ui = iced_test::simulator(app.filter_overlay(state));
+    let mut ui = iced_test::simulator(app.filter_tool_content(state, iced::Vector::ZERO));
     ui.find(text).is_ok()
 }
 
@@ -455,7 +455,7 @@ fn no_target_row_for_a_block_dialog() {
 fn filter_view_messages(app: &OpenCADStudio, click: &str) -> Vec<Message> {
     let _one = crate::headless_ui_lock();
     let state = app.filter_dialog.as_ref().expect("FILTER is open");
-    let mut ui = iced_test::simulator(app.filter_overlay(state));
+    let mut ui = iced_test::simulator(app.filter_tool_content(state, iced::Vector::ZERO));
     ui.click(click)
         .unwrap_or_else(|_| panic!("{click:?} is shown"));
     ui.into_messages().collect()

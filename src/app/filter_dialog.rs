@@ -1623,7 +1623,12 @@ mod tests {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             iced::Size::new(1600.0, 900.0),
-            app.view_main(),
+            // FILTER floats in a tool window of its own: its content is
+            // what that window shows.
+            app.filter_tool_content(
+                app.filter_dialog.as_ref().unwrap(),
+                iced::Vector::ZERO,
+            ),
         );
         let list = ui
             .find(iced::widget::Id::new(view::SAMPLE_LIST_ID))
@@ -2993,10 +2998,12 @@ mod view {
 }
 
 impl OpenCADStudio {
-    /// The FILTER dialog in the shared movable modal frame.
-    pub(super) fn filter_overlay<'a>(
+    /// The FILTER dialog's content in its tool window (it floats: the
+    /// drawing and the Layer Manager stay usable behind it).
+    pub(super) fn filter_tool_content<'a>(
         &self,
         state: &'a FilterDialogState,
+        extra: iced::Vector,
     ) -> iced::Element<'a, Message> {
         // A layer filter edits the Layer manager's filter: no target.
         let set_target = state
@@ -3004,36 +3011,32 @@ impl OpenCADStudio {
             .is_none()
             .then(|| self.set_target_row(state.target, state.result, &state.set_name))
             .flatten();
-        let measurement = view::content(
-            state,
-            set_target.as_ref(),
-            crate::ui::modal::ModalSizing::INTRINSIC,
-        );
-        let content = view::content(
-            state,
-            set_target.as_ref(),
-            crate::ui::modal::ModalSizing::FILL,
-        );
-        let content = crate::ui::modal::intrinsic(
-            measurement,
-            content,
+        crate::ui::modal::intrinsic(
+            view::content(
+                state,
+                set_target.as_ref(),
+                crate::ui::modal::ModalSizing::INTRINSIC,
+            ),
+            view::content(
+                state,
+                set_target.as_ref(),
+                crate::ui::modal::ModalSizing::FILL,
+            ),
             iced::Size::new(1000.0, f32::INFINITY),
-            self.modal_frame.modal_resize,
-        );
-        crate::ui::modal::modal(
-            iced::widget::Space::new()
-                .width(iced::Fill)
-                .height(iced::Fill),
-            match (&state.layer_filter, &state.for_command) {
-                (Some(_), _) => crate::t!("Layer Filter"),
-                // Who it works for (#2611 mockup, Transparent).
-                (None, Some(command)) => crate::tf!("Filter · for {}", command),
-                (None, None) => crate::t!("Filter"),
-            },
-            content,
-            Message::FilterDialog(FilterMsg::Close),
-            self.modal_frame.modal_offset,
-            crate::ui::modal::ModalOptions::STANDARD,
+            extra,
         )
+    }
+
+    /// The FILTER window's title: what it filters and who it works for.
+    pub(super) fn filter_tool_title(&self) -> String {
+        match self.filter_dialog.as_ref() {
+            Some(state) => match (&state.layer_filter, &state.for_command) {
+                (Some(_), _) => crate::t!("Layer Filter").into_owned(),
+                // Who it works for (#2611 mockup, Transparent).
+                (None, Some(command)) => crate::tf!("Filter · for {}", command).to_string(),
+                (None, None) => crate::t!("Filter").into_owned(),
+            },
+            None => crate::t!("Filter").into_owned(),
+        }
     }
 }

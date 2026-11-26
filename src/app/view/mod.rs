@@ -25,6 +25,17 @@ mod table_inplace_widget_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod view_guard_tests;
 
+/// True when the measured viewport size is too small to be the real one for
+/// this window. The size is written during layout; for one frame after a
+/// dialog or window closes the tree is rebuilt from a stale or transient
+/// probe value, and the corner formula of the UCS icon (margin from the
+/// bottom edge, clamped at the top) then puts the icon at the top-left.
+/// A viewport under 100 px high or wide inside a window of 400 px or more
+/// is never real, so overlays that anchor to a corner skip that frame.
+pub(crate) fn implausible_vp_size(vp: (f32, f32), win: (f32, f32)) -> bool {
+    win.0 >= 400.0 && win.1 >= 400.0 && (vp.0 < 100.0 || vp.1 < 100.0)
+}
+
 /// Invisible event surface for accurate point picking. MouseArea emits a
 /// positionless press message; capturing the cursor in the actual button
 /// event avoids using the previous hover location when clicking quickly.
@@ -1676,7 +1687,10 @@ bg={bg_ms:.1}ms n={view_count}"
             // DIRECTIONS only, so the full view_proj's huge UTM translation would
             // cancel catastrophically in f32 and make the tripod jitter.
             let ucs_icons: Vec<crate::ui::overlay::UcsIconParams> =
-                if !self.show_ucs_icon || tab.active_block_edit_session().is_some() {
+                if !self.show_ucs_icon
+                    || tab.active_block_edit_session().is_some()
+                    || implausible_vp_size((vw, vh), self.win_size)
+                {
                     vec![]
                 } else if let Some((vp_cam, full)) = tab.scene.viewport_edit_frame((vw, vh)) {
                     let (_, ux, uy, uz) = tab.ucs_xform().axes();
@@ -6570,6 +6584,18 @@ fn table_popup_width(header: &str, rows: &[String]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One frame after a dialog closes the measured viewport can be a stale
+    /// sliver; the corner-anchored UCS icon would then sit at the top-left.
+    #[test]
+    fn a_sliver_viewport_in_a_large_window_is_implausible_for_the_ucs_icon() {
+        let win = (1600.0, 900.0);
+        assert!(implausible_vp_size((1600.0, 40.0), win));
+        assert!(implausible_vp_size((30.0, 860.0), win));
+        assert!(!implausible_vp_size((1600.0, 860.0), win));
+        // A genuinely small window keeps its icon.
+        assert!(!implausible_vp_size((200.0, 80.0), (300.0, 300.0)));
+    }
 
     /// A two-value list is a few characters wide, however large the canvas it
     /// is painted over, and a longer line is what widens it — not the viewport.

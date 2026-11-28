@@ -1717,7 +1717,7 @@ pub fn pin_button_sized<'a>(
     )
 }
 
-/// Detach pallet: a docked pallet floats over the drawing.
+/// Detach palette: a docked pallet floats over the drawing.
 pub fn detach_button<'a>(id: PanelId, tip: tooltip::Position) -> Element<'a, Message> {
     // As a double-click on the bar: the pallet floats over the drawing,
     // from where a drag past the main window's edge takes it into a window
@@ -1727,7 +1727,7 @@ pub fn detach_button<'a>(id: PanelId, tip: tooltip::Position) -> Element<'a, Mes
         Message::Dock(DockMsg::FloatOut(id)),
     );
     let detach = container(detach).id(iced::widget::Id::new(crate::ui::modal::DETACH_BUTTON_ID));
-    title_tip(detach, crate::t!("Detach pallet").into_owned(), tip)
+    title_tip(detach, crate::t!("Detach palette").into_owned(), tip)
 }
 
 /// The close button of a panel's title bar.

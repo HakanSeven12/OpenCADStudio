@@ -1242,13 +1242,13 @@ impl OpenCADStudio {
     /// laid out and drawn for the screen it is on, whose scale may not be the
     /// main window's: its 1 px lines are one pixel of that screen.
     pub(crate) fn os_window_view(&self, id: iced::window::Id) -> Option<Element<'_, Message>> {
-        let scale = self.os_windows.iter().find(|window| window.id == id)?.scale;
-        crate::ui::icons::with_window_scale(Some(scale), || self.os_window_content(id))
-            .map(|content| crate::ui::screen_scale::on_screen(scale, content))
+        let window = self.os_windows.iter().find(|window| window.id == id)?;
+        crate::ui::icons::with_window_scale(Some(window.scale), || self.os_window_content(window))
+            .map(|content| crate::ui::screen_scale::on_screen(window.scale, content))
     }
 
-    fn os_window_content(&self, id: iced::window::Id) -> Option<Element<'_, Message>> {
-        let window = self.os_windows.iter().find(|window| window.id == id)?;
+    fn os_window_content<'a>(&'a self, window: &'a OsWindow) -> Option<Element<'a, Message>> {
+        let id = window.id;
         let body: Element<'_, Message> = match window.content {
             Detached::Tool(kind) => {
                 let tool = self.tool_windows.iter().find(|tool| tool.kind == kind)?;
@@ -2108,7 +2108,7 @@ pub(in crate::app) mod tests {
     /// An app with the Layer manager open in a window of its own, focused.
     #[cfg(not(target_arch = "wasm32"))]
     fn app_with_layer_manager_window() -> (OpenCADStudio, iced::window::Id) {
-        use crate::ui::dock::{DockMsg, PanelId};
+        use crate::ui::dock::PanelId;
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         app.main_window = Some(iced::window::Id::unique());
@@ -2402,7 +2402,7 @@ pub(in crate::app) mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         app.main_window = Some(iced::window::Id::unique());
         let _ = app.dock_set_open(PanelId::QuickCalc, true);
-        // The docked title bar's Detach pallet button, shown while it is
+        // The docked title bar's Detach palette button, shown while it is
         // hovered: the pallet floats over the drawing.
         app.dock_title_hover = Some(PanelId::QuickCalc);
         let sent = {

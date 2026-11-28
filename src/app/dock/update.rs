@@ -912,18 +912,14 @@ impl OpenCADStudio {
     /// the middle of the drawing, where the dialog it replaced used to open;
     /// after that it opens wherever the user left it.
     pub(crate) fn open_layers_pallet(&mut self) {
-        use crate::ui::dock::{FloatPanel, PanelId};
+        use crate::ui::dock::PanelId;
         self.sync_ribbon_layers();
         self.show_layers = true;
-        if !self.dock.is_placed(PanelId::Layers) {
-            let (ww, wh) = self.dock_workspace_size();
-            let (w, h) = self.dock_float_size(PanelId::Layers);
-            let (x, y) = (((ww - w) * 0.5).max(0.0), ((wh - h) * 0.5).max(0.0));
-            self.dock
-                .float(FloatPanel::new(PanelId::Layers, x, y, w, h));
-            self.save_config();
+        if self.dock.is_placed(PanelId::Layers) {
+            self.dock.raise_float(PanelId::Layers);
+        } else {
+            self.float_pallet_centred(PanelId::Layers);
         }
-        self.dock.raise_float(PanelId::Layers);
         self.dock_reveal(PanelId::Layers);
         self.save_config();
     }

@@ -1224,10 +1224,15 @@ pub fn set_ui_scale(scale: f32) {
     );
 }
 
+/// The application's UI scale (1.0 = 100 %).
+fn ui_scale() -> f32 {
+    UI_SCALE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0
+}
+
 /// Physical pixels per logical pixel, as iced draws: the window's scale
 /// times the application's UI scale.
 pub fn pixel_scale() -> f32 {
-    screen_scale() * UI_SCALE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0
+    screen_scale() * ui_scale()
 }
 
 thread_local! {
@@ -1251,8 +1256,14 @@ pub fn with_window_scale<R>(scale: Option<f32>, f: impl FnOnce() -> R) -> R {
 fn screen_scale() -> f32 {
     WINDOW_SCALE
         .with(std::cell::Cell::get)
-        .filter(|scale| scale.is_finite() && *scale > 0.0)
+        .filter(|scale| usable_scale(*scale))
         .unwrap_or_else(scale_factor)
+}
+
+/// Whether `scale` is a screen scale to draw with (a window not on any
+/// screen yet may report none).
+fn usable_scale(scale: f32) -> bool {
+    scale.is_finite() && scale > 0.0
 }
 
 /// The width of a line one physical pixel wide, in logical pixels: a 1 px
@@ -1265,7 +1276,12 @@ pub fn hairline() -> f32 {
 /// [`hairline`] in a window on a screen of `scale` (a window of its own on
 /// another monitor than the main window's): one physical pixel there.
 pub fn hairline_at(scale: f32) -> f32 {
-    1.0 / (scale * UI_SCALE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0)
+    let scale = if usable_scale(scale) {
+        scale
+    } else {
+        scale_factor()
+    };
+    1.0 / (scale * ui_scale())
 }
 
 /// `value` moved onto the nearest whole physical pixel.

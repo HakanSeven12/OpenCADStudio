@@ -8,8 +8,9 @@ and the web build share one code path for it.
 - Several dialogs can be open at once. A press on one brings it to the front.
 - On the desktop every dialog opens in a **window of its own**, sized to its
   content, so it can sit anywhere, for example on a second monitor.
-- Dock pallets stay in the dock. Any pallet can move into a window of its own
-  from its title bar, and back.
+- Dock pallets stay in the dock. Dragged past the main window's edge, any
+  pallet moves into a window of its own; dragged back over the main window,
+  it docks or floats again.
 - A manager that is both a dialog and a pallet (Layer Manager, External
   References, QuickCalc, Sheet Set Manager, Count, Layer Walk, Point Cloud
   Manager, Command History) opens where it was last when its command, a
@@ -80,7 +81,7 @@ and the one its close path closes. Tools keep that code unchanged.
 - Esc in a dialog's window closes it. Enter answers it where Enter did before
   in the main window, unless a field took the Enter.
 - The colour picker a dialog opens is drawn over that dialog in its window.
-- A docked pallet's title bar has "Detach pallet", which floats it over the
+- A docked pallet's title bar has "Detach palette", which floats it over the
   drawing (as a double-click on the bar does). A dialog's window is only
   the dialog.
 - A window of its own draws its 1 px lines (grid lines, separators,

@@ -3281,7 +3281,7 @@ use crate::app::tool_windows::tests::focus_targets;
 /// `PALLET_WINDOW_AT`, scale 1.5).
 #[cfg(not(target_arch = "wasm32"))]
 fn app_with_pallet_window() -> (OpenCADStudio, iced::window::Id) {
-    use crate::ui::dock::{DockMsg, PanelId};
+    use crate::ui::dock::PanelId;
     let mut app = dock_app();
     app.main_window = Some(iced::window::Id::unique());
     app.main_window_at = Some(iced::Point::ORIGIN);

@@ -443,8 +443,8 @@ pub fn modal<'a>(
     .into()
 }
 
-/// The "detach pallet" button of a docked pallet's title bar.
-pub const DETACH_BUTTON_ID: &str = "detach-pallet";
+/// The "Detach palette" button of a docked pallet's title bar.
+pub const DETACH_BUTTON_ID: &str = "detach-palette";
 
 /// The messages a tool dialog's frame sends (see [`tool_frame`]).
 pub struct ToolFrameMessages {

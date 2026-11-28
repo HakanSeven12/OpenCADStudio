@@ -2328,7 +2328,7 @@ fn supported_parameter(doc: &Document, handle: Handle) -> bool {
 /// follow-up by the node the evaluation graph gives that action, the same id
 /// space the parameter's own element lists are read in. Actions no chain points
 /// at keep the order the evaluation graph lists. Known non-action nodes and
-/// actions of other parameters are retained connections rather than follow-ups.
+/// actions of other parameters and tagged block members are retained connections.
 /// Unresolved or ambiguous names are refused. Retained loops preserve graph
 /// order within each cycle.
 fn chain_order(
@@ -2409,6 +2409,14 @@ fn action_schedule(
             _ => None,
         })
         .unwrap_or_default();
+    let member_ids: std::collections::BTreeSet<_> = authoring::members(doc, definition)
+        .into_iter()
+        .filter_map(|handle| {
+            doc.get_entity(handle)
+                .filter(|member| member.common().owner_handle == definition)
+                .and_then(authoring::element_id)
+        })
+        .collect();
     let mut predecessors = vec![0; all.len()];
     let mut successors = vec![Vec::new(); all.len()];
     for (index, (_, action, kind, owner)) in all.iter().enumerate() {
@@ -2418,9 +2426,11 @@ fn action_schedule(
                 return Err("An action chain names more than one action.");
             }
             let Some(&next) = by_chain_id.get(id) else {
-                // Native Stretch and Flip records also carry the codes of their
-                // selected objects (erased ones too) in this list.
+                // Native actions can list block element tags here, including
+                // tags absent from the action's handle dependencies. Stretch
+                // and Flip can also retain tags of erased members.
                 if graph_nodes.contains(id)
+                    || member_ids.contains(id)
                     || matches!(kind, Kind::Stretch | Kind::PolarStretch | Kind::Flip)
                 {
                     continue;

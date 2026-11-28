@@ -2681,6 +2681,56 @@ fn block_stretch_supports_curves_points_and_text_with_native_vertex_membership()
 }
 
 #[test]
+fn block_stretch_keeps_a_hatch_line_boundary_closed() {
+    use document::entities::{BoundaryEdge, BoundaryPath, Hatch, LineEdge};
+    use document::objects::{BlockStretchAction, BlockStretchHandle};
+    use document::types::Vector2;
+
+    let corners = [
+        Vector2::new(0., 0.),
+        Vector2::new(2., 0.),
+        Vector2::new(2., 5.),
+        Vector2::new(0., 5.),
+    ];
+    let mut path = BoundaryPath::external();
+    for (start, end) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+        path.add_edge(BoundaryEdge::Line(LineEdge {
+            start: *start,
+            end: *end,
+        }));
+    }
+    let source = Handle::new(42);
+    path.add_boundary_handle(source);
+    let mut hatch = Hatch::solid();
+    hatch.is_associative = true;
+    hatch.paths.push(path);
+    let mut entity = EntityType::Hatch(Box::new(hatch));
+    let action = BlockStretchAction {
+        handles: vec![BlockStretchHandle {
+            handle: entity.common().handle,
+            indexes: vec![2, 3],
+        }],
+        ..Default::default()
+    };
+
+    stretch::apply(&mut entity, &action, DVec3::Y * 3.).unwrap();
+    assert_eq!(
+        stretch::control_points(&entity).unwrap(),
+        [
+            DVec3::ZERO,
+            DVec3::X * 2.,
+            DVec3::new(2., 8., 0.),
+            DVec3::Y * 8.
+        ]
+    );
+    let EntityType::Hatch(hatch) = entity else {
+        unreachable!()
+    };
+    assert!(hatch.is_associative);
+    assert_eq!(hatch.paths[0].boundary_handles, [source]);
+}
+
+#[test]
 fn block_stretch_accepts_point_parameters_and_freezes_endpoint_membership() {
     let (mut doc, definition, targets) = fixture();
     let parameter = point::create(&mut doc, definition, Vector3::ZERO, Vector3::UNIT_Y).unwrap();
@@ -3454,6 +3504,29 @@ fn a_chain_names_the_graph_node_rather_than_the_object_address() {
     let baseline = doc.clone();
     let error = evaluate(&mut doc, &baseline, def, parameter, DVec3::new(20., 0., 0.)).unwrap_err();
     assert_eq!(error, "An action chain names an object outside this block.");
+}
+
+#[test]
+fn an_action_can_retain_a_block_element_tag_alongside_its_follow_up() {
+    let (mut doc, def, parameter, member, move_action, scale_action) = chained_pair();
+    let tagged = authoring::members(&doc, def)
+        .into_iter()
+        .find(|handle| *handle != member)
+        .unwrap();
+    let tag = 6300;
+    authoring::set_entity_tag(&mut doc, tagged, authoring::element_tag(tag, tagged));
+    let move_id = chain_id(&doc, move_action);
+    action_object_mut(&mut doc, scale_action).action_ids = vec![tag, move_id];
+
+    assert_eq!(
+        drive(&mut doc, def, parameter, member),
+        (DVec3::new(18., 6., 0.), 4.)
+    );
+    assert_eq!(
+        super::chain::labels(&doc, def, scale_action),
+        Some(vec!["Move".into()])
+    );
+    assert_eq!(action_object(&doc, scale_action).action_ids, [tag, move_id]);
 }
 
 /// A chain is a record in the file rather than a fact about the document that

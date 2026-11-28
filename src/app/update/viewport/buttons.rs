@@ -427,6 +427,7 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                     if self.start_test_action_grip(handle, grip_id) {
+                        self.sync_dyn_fields();
                         return Task::none();
                     }
                     if self.start_authoring_grip(handle, grip_id) {
@@ -982,6 +983,13 @@ impl OpenCADStudio {
             && !is_gathering
             && !selection_box_active
         {
+            if self.tabs[i].active_cmd.as_ref().is_some_and(|cmd| {
+                cmd.block_parameter_target().is_some() && cmd.input_kind().wants_text()
+            }) {
+                if let Some(task) = self.try_dyn_commit() {
+                    return task;
+                }
+            }
             let (vw, vh) = (tile_vw, tile_vh);
             let bounds = iced::Rectangle {
                 x: 0.0,

@@ -130,6 +130,7 @@ pub struct Input {
 
 #[derive(Default)]
 pub struct Limits {
+    midpoint: bool,
     distance: Option<document::objects::BlockParameterValueSet>,
     angle: Option<document::objects::BlockParameterValueSet>,
     x: Option<document::objects::BlockParameterValueSet>,
@@ -147,7 +148,10 @@ impl Limits {
         };
         if let Some(ObjectType::DynamicBlock(object)) = doc.objects.get(&p.handle) {
             match &object.data {
-                DynamicBlockData::LinearParameter(p) => limits.distance = Some(p.value_set.clone()),
+                DynamicBlockData::LinearParameter(p) => {
+                    limits.midpoint = p.parameter.parameter_base_location == 1;
+                    limits.distance = Some(p.value_set.clone());
+                }
                 DynamicBlockData::PolarParameter(p) => {
                     limits.distance = Some(p.distance_value_set.clone());
                     limits.angle = Some(p.angle_value_set.clone());
@@ -254,7 +258,39 @@ pub fn markers(
 }
 
 impl Input {
+    pub fn length_value(&self, length: f64) -> Option<Value> {
+        let axis = self.linear_axis?;
+        let delta = self.limits.delta(axis * length);
+        let mut frame = self.frame;
+        if self.limits.midpoint {
+            let mid = (frame.base + frame.end) * 0.5;
+            frame.base = mid - delta * 0.5;
+            frame.end = mid + delta * 0.5;
+        } else if self.role == 0 {
+            frame.base = frame.end - delta;
+        } else {
+            frame.end = frame.base + delta;
+        }
+        Some(self.world_value(frame))
+    }
+
+    pub fn length_at(&self, world: DVec3, reference: bool) -> Option<f64> {
+        let axis = self.linear_axis?;
+        let frame = self.local_frame(world);
+        let delta = frame.end - frame.base;
+        if reference && self.limits.midpoint {
+            let length = 2.0 * delta.dot(axis) - self.frame.end.distance(self.frame.base);
+            Some(self.limits.delta(axis * length.max(0.0)).length())
+        } else {
+            Some(delta.length())
+        }
+    }
+
     pub fn value(&self, world: DVec3) -> Value {
+        self.world_value(self.local_frame(world))
+    }
+
+    fn local_frame(&self, world: DVec3) -> ParameterFrame {
         let mut at = actions::v(self.to_local.apply(actions::native(world))) - self.offset;
         let mut frame = self.frame;
         at.z = frame.base.z;
@@ -297,6 +333,10 @@ impl Input {
                 _ => {}
             }
         }
+        frame
+    }
+
+    fn world_value(&self, frame: ParameterFrame) -> Value {
         Value::Frame {
             base: frame.base,
             end: frame.end,

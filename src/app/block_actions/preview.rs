@@ -17,6 +17,11 @@ impl OpenCADStudio {
         cursor: DVec3,
     ) -> Option<ParameterPreview> {
         let tab = &self.tabs[i];
+        let typed = tab
+            .dyn_fields
+            .first()
+            .filter(|field| field.component == crate::app::tab_document::DynComponent::Scalar)
+            .and_then(|field| field.buffer.as_deref());
         let CmdResult::EvaluateBlockParameter {
             grip,
             insert,
@@ -24,7 +29,10 @@ impl OpenCADStudio {
             definition,
             parameter,
             value,
-        } = tab.active_cmd.as_ref()?.block_parameter_preview(cursor)?
+        } = tab
+            .active_cmd
+            .as_ref()?
+            .block_parameter_preview(cursor, typed)?
         else {
             return None;
         };

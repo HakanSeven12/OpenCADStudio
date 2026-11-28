@@ -7514,6 +7514,7 @@ dock =
     .dock-left = Links koppelen
     .dock-right = Rechts koppelen
     .float-in-main = Zwevend in hoofdvenster
+    .detach-pallet = Pallet losmaken
     .new-group = Nieuwe groep
     .browser = Browser
     .node-graph = Knooppuntgrafiek

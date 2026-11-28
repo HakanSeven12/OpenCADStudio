@@ -3950,7 +3950,6 @@ impl OpenCADStudio {
                         crate::ui::dock::PanelId::Layers,
                     ));
                 }
-                self.pallet_as_window(crate::ui::dock::PanelId::Layers);
                 self.open_layers_pallet();
                 Task::none()
             }

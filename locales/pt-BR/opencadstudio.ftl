@@ -7516,6 +7516,7 @@ dock =
     .dock-left = Encaixar à esquerda
     .dock-right = Encaixar à direita
     .float-in-main = Flutuar na janela principal
+    .detach-pallet = Desacoplar paleta
     .new-group = Novo grupo
     .browser = Navegador
     .node-graph = Grafo de nós

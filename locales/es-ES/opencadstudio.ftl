@@ -7516,6 +7516,7 @@ dock =
     .dock-left = Acoplar a la izquierda
     .dock-right = Acoplar a la derecha
     .float-in-main = Flotar en la ventana principal
+    .detach-pallet = Desacoplar paleta
     .new-group = Nuevo grupo
     .browser = Explorador
     .node-graph = Grafo de nodos

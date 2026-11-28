@@ -7511,6 +7511,7 @@ dock =
     .dock-left = 停駐到左側
     .dock-right = 停駐到右側
     .float-in-main = 在主視窗中浮動
+    .detach-pallet = 分離面板
     .new-group = 新增群組
     .browser = 瀏覽器
     .node-graph = 節點圖

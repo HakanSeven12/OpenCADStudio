@@ -7504,6 +7504,7 @@ dock =
     .dock-left = 左にドッキング
     .dock-right = 右にドッキング
     .float-in-main = メイン ウィンドウでフローティング
+    .detach-pallet = パレットを切り離す
     .new-group = 新しいグループ
     .browser = ブラウザー
     .node-graph = ノードグラフ

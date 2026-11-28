@@ -7439,6 +7439,7 @@ dock =
     .dock-left = Sola yerleştir
     .dock-right = Sağa yerleştir
     .float-in-main = Ana pencerede yüzdür
+    .detach-pallet = Paleti ayır
     .new-group = Yeni grup
     .browser = Tarayıcı
     .node-graph = Düğüm Grafiği

@@ -7513,6 +7513,7 @@ dock =
     .dock-left = Telakoi vasemmalle
     .dock-right = Telakoi oikealle
     .float-in-main = Kelluta pääikkunassa
+    .detach-pallet = Irrota paletti
     .new-group = Uusi ryhmä
     .browser = Selain
     .node-graph = Solmukaavio

@@ -1227,7 +1227,32 @@ pub fn set_ui_scale(scale: f32) {
 /// Physical pixels per logical pixel, as iced draws: the window's scale
 /// times the application's UI scale.
 pub fn pixel_scale() -> f32 {
-    scale_factor() * UI_SCALE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0
+    screen_scale() * UI_SCALE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0
+}
+
+thread_local! {
+    /// The scale of the screen of the window being built, laid out or drawn
+    /// now, when that is a window of its own (see
+    /// [`crate::ui::screen_scale`]); `None` for the main window.
+    static WINDOW_SCALE: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` as for a window on a screen of `scale` (`None`: the main
+/// window's): one physical pixel ([`hairline`], [`pixel_scale`]) is one of
+/// that screen's. Nests: the scale before is put back afterwards.
+pub fn with_window_scale<R>(scale: Option<f32>, f: impl FnOnce() -> R) -> R {
+    let before = WINDOW_SCALE.with(|cell| cell.replace(scale));
+    let result = f();
+    WINDOW_SCALE.with(|cell| cell.set(before));
+    result
+}
+
+/// The scale of the screen the window being drawn is on.
+fn screen_scale() -> f32 {
+    WINDOW_SCALE
+        .with(std::cell::Cell::get)
+        .filter(|scale| scale.is_finite() && *scale > 0.0)
+        .unwrap_or_else(scale_factor)
 }
 
 /// The width of a line one physical pixel wide, in logical pixels: a 1 px

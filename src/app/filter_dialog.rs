@@ -992,12 +992,7 @@ impl OpenCADStudio {
         panel.found_layers = layers;
         panel.view = crate::ui::window::layers::TreeNode::Found;
         panel.invert = false;
-        // The way LAYERS opens it: a pallet that lives in a window of its own
-        // gets that window. Setting `show_layers` alone left it "open" with
-        // no window, and LAYERS then took it as open already (#2610).
-        if !self.show_layers {
-            self.pallet_as_window(crate::ui::dock::PanelId::Layers);
-        }
+        // The way LAYERS opens it, where it was last (#2610).
         self.open_layers_pallet();
     }
 

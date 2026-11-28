@@ -1605,10 +1605,7 @@ pub fn title_bar_with<'a>(
         .padding(iced::Padding::ZERO.left(km::TITLE_PAD_X).right(TITLE_PAD_R))
         .align_y(iced::Center);
     if chrome.title_hovered {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            bar = bar.push(detach_button(id, tooltip::Position::Bottom));
-        }
+        bar = bar.push(detach_button(id, tooltip::Position::Bottom));
         bar = bar.push(pin_button(
             id,
             chrome.auto_collapse,
@@ -1723,19 +1720,16 @@ pub fn pin_button_sized<'a>(
     )
 }
 
-/// Desktop: move the pallet into a window of its own.
-#[cfg(not(target_arch = "wasm32"))]
+/// Detach pallet: a docked pallet floats over the drawing.
 pub fn detach_button<'a>(id: PanelId, tip: tooltip::Position) -> Element<'a, Message> {
+    // As a double-click on the bar: the pallet floats over the drawing.
+    // From there its menu can move it into a window of its own.
     let detach = title_button(
         title_icon(crate::ui::icons::DETACH),
-        Message::Dock(DockMsg::Detach(id)),
+        Message::Dock(DockMsg::FloatOut(id)),
     );
     let detach = container(detach).id(iced::widget::Id::new(crate::ui::modal::DETACH_BUTTON_ID));
-    title_tip(
-        detach,
-        crate::t!("Open in its own window").into_owned(),
-        tip,
-    )
+    title_tip(detach, crate::t!("Detach pallet").into_owned(), tip)
 }
 
 /// The close button of a panel's title bar.

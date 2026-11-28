@@ -7517,6 +7517,7 @@ dock =
     .dock-left = Dock left
     .dock-right = Dock right
     .float-in-main = Float in main window
+    .detach-pallet = Detach pallet
     .new-group = New group
     .browser = Browser
     .node-graph = Node Graph

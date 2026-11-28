@@ -7517,6 +7517,7 @@ dock =
     .dock-left = Закрепить слева
     .dock-right = Закрепить справа
     .float-in-main = Плавающая в главном окне
+    .detach-pallet = Открепить палитру
     .new-group = Новая группа
     .browser = Обозреватель
     .node-graph = Граф узлов

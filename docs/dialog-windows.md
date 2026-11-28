@@ -14,9 +14,11 @@ and the web build share one code path for it.
   from: its command (typed, or from the ribbon, a menu, the Quick Access
   Toolbar) opens it in a window of its own on the desktop; the dock's pallet
   menu opens it as a pallet on that edge. One already showing stays where it
-  is. These are Layer Manager (LAYERS), External References, QuickCalc,
-  Sheet Set Manager, Count (COUNTLIST), Layer Walk, Point Cloud Manager and
-  Command History.
+  is. These are External References, QuickCalc, Sheet Set Manager, Count
+  (COUNTLIST), Layer Walk, Point Cloud Manager and Command History.
+- The Layer Manager (LAYERS) opens where it was last: the first time
+  floating over the middle of the drawing. Moved into a window of its own,
+  it opens there again.
 - The web build has one canvas, so there dialogs and pallets stay as frames
   inside it.
 
@@ -80,8 +82,12 @@ and the one its close path closes. Tools keep that code unchanged.
 - Esc in a dialog's window closes it. Enter answers it where Enter did before
   in the main window, unless a field took the Enter.
 - The colour picker a dialog opens is drawn over that dialog in its window.
-- A docked pallet's title bar, and a floating pallet's title-bar menu, have
-  "Open in its own window". A dialog's window is only the dialog.
+- A docked pallet's title bar has "Detach pallet", which floats it over the
+  drawing (as a double-click on the bar does). A floating pallet's title-bar
+  menu has "Open in its own window". A dialog's window is only the dialog.
+- A window of its own draws its 1 px lines (grid lines, separators,
+  outlines) one pixel of the screen it is on, also when that screen's scale
+  is not the main window's.
 - A pallet's window has no system frame. It has the vertical title bar a
   pallet floating in the main window has (name, pin, close), on its left,
   and the app draws its resize edges. On macOS the window keeps its frame

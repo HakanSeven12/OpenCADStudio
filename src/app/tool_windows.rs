@@ -1243,8 +1243,16 @@ impl OpenCADStudio {
         })
     }
 
-    /// What window `id` shows; `None` for the main window.
+    /// What window `id` shows; `None` for the main window. It is built,
+    /// laid out and drawn for the screen it is on, whose scale may not be the
+    /// main window's: its 1 px lines are one pixel of that screen.
     pub(crate) fn os_window_view(&self, id: iced::window::Id) -> Option<Element<'_, Message>> {
+        let scale = self.os_windows.iter().find(|window| window.id == id)?.scale;
+        crate::ui::icons::with_window_scale(Some(scale), || self.os_window_content(id))
+            .map(|content| crate::ui::screen_scale::on_screen(scale, content))
+    }
+
+    fn os_window_content(&self, id: iced::window::Id) -> Option<Element<'_, Message>> {
         let window = self.os_windows.iter().find(|window| window.id == id)?;
         let body: Element<'_, Message> = match window.content {
             Detached::Tool(kind) => {
@@ -1299,10 +1307,9 @@ impl OpenCADStudio {
                     row![bar, body].into()
                 };
                 let content = self.os_window_drag_capture(id, content);
-                // Without a system frame, the main window's outline, one
-                // pixel of this window's screen (maybe not the main one's).
+                // Without a system frame, the main window's outline.
                 let line = if pallet_window_frameless() {
-                    crate::ui::icons::hairline_at(window.scale)
+                    crate::ui::style::kit_metrics::line()
                 } else {
                     0.0
                 };
@@ -2106,11 +2113,12 @@ pub(in crate::app) mod tests {
     /// An app with the Layer manager open in a window of its own, focused.
     #[cfg(not(target_arch = "wasm32"))]
     fn app_with_layer_manager_window() -> (OpenCADStudio, iced::window::Id) {
-        use crate::ui::dock::PanelId;
+        use crate::ui::dock::{DockMsg, PanelId};
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         app.main_window = Some(iced::window::Id::unique());
         let _ = app.dispatch_command("LAYERS");
+        let _ = app.update_root(Message::Dock(DockMsg::Detach(PanelId::Layers)));
         let _ = app.update_root(Message::Noop);
         let manager = app
             .os_windows
@@ -2330,11 +2338,17 @@ pub(in crate::app) mod tests {
                 .iter()
                 .any(|window| window.content == Detached::Panel(PanelId::Layers))
         };
-        // Its command: a window of its own.
+        // Its command: a pallet floating over the drawing, not a window of
+        // its own (a pallet can be moved out of the main window by hand).
         let _ = app.dispatch_command("LAYERS");
         let _ = app.update_root(Message::Noop);
-        assert!(app.dock.is_separate(PanelId::Layers) && in_window(&app));
-        // Closed there, then opened from the dock's pallet menu: a pallet.
+        assert!(!app.dock.is_separate(PanelId::Layers) && !in_window(&app));
+        assert!(app.dock.float_rect(PanelId::Layers).is_some());
+        // Moved into a window of its own, closed there, then opened from the
+        // dock's pallet menu: a pallet.
+        let _ = app.update_root(Message::Dock(DockMsg::Detach(PanelId::Layers)));
+        let _ = app.update_root(Message::Noop);
+        assert!(in_window(&app));
         let id = app.os_windows[0].id;
         let _ = app.update_root(Message::WindowCloseRequested(id));
         assert!(!app.dock_panel_wanted(PanelId::Layers));
@@ -2362,7 +2376,8 @@ pub(in crate::app) mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         app.main_window = Some(iced::window::Id::unique());
         let _ = app.dock_set_open(PanelId::QuickCalc, true);
-        // The docked title bar's button, shown while it is hovered.
+        // The docked title bar's Detach pallet button, shown while it is
+        // hovered: the pallet floats over the drawing.
         app.dock_title_hover = Some(PanelId::QuickCalc);
         let sent = {
             let tab = &app.tabs[app.active_tab];
@@ -2373,10 +2388,13 @@ pub(in crate::app) mod tests {
         };
         assert!(sent
             .iter()
-            .any(|m| matches!(m, Message::Dock(DockMsg::Detach(PanelId::QuickCalc)))));
+            .any(|m| matches!(m, Message::Dock(DockMsg::FloatOut(PanelId::QuickCalc)))));
         for msg in sent {
             let _ = app.update_root(msg);
         }
+        assert!(app.dock.float_rect(PanelId::QuickCalc).is_some());
+        // Its floating menu's Open in its own window.
+        let _ = app.update_root(Message::Dock(DockMsg::Detach(PanelId::QuickCalc)));
         assert!(
             app.dock.is_separate(PanelId::QuickCalc) && !app.dock.is_placed(PanelId::QuickCalc)
         );

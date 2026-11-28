@@ -7494,6 +7494,7 @@ dock =
     .dock-left = Dokkolás balra
     .dock-right = Dokkolás jobbra
     .float-in-main = Lebegtetés a főablakban
+    .detach-pallet = Paletta leválasztása
     .new-group = Új csoport
     .browser = Böngésző
     .node-graph = Csomópontgráf

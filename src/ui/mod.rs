@@ -20,6 +20,8 @@ pub mod popup;
 pub mod properties;
 pub mod read_only;
 pub mod ribbon;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod screen_scale;
 pub mod side_toolbar;
 pub mod statusbar;
 pub mod style;

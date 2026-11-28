@@ -7516,6 +7516,7 @@ dock =
     .dock-left = Πρόσδεση αριστερά
     .dock-right = Πρόσδεση δεξιά
     .float-in-main = Αιώρηση στο κύριο παράθυρο
+    .detach-pallet = Αποσύνδεση παλέτας
     .new-group = Νέα ομάδα
     .browser = Περιηγητής
     .node-graph = Γράφος κόμβων

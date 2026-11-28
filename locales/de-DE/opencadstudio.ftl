@@ -7514,6 +7514,7 @@ dock =
     .dock-left = Links andocken
     .dock-right = Rechts andocken
     .float-in-main = Im Hauptfenster schweben lassen
+    .detach-pallet = Palette lösen
     .new-group = Neue Gruppe
     .browser = Browser
     .node-graph = Knotengraph

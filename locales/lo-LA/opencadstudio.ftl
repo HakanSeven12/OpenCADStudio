@@ -7517,6 +7517,7 @@ dock =
     .dock-left = ຕິດຂອບຊ້າຍ
     .dock-right = ຕິດຂອບຂວາ
     .float-in-main = ລອຍຢູ່ໃນໜ້າຕ່າງຫຼັກ
+    .detach-pallet = ແຍກແຜງ
     .new-group = ກຸ່ມໃໝ່
     .browser = ບຣາວເຊີ
     .node-graph = ກຣາຟໂນດ

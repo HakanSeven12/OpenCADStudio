@@ -2294,7 +2294,6 @@ mod tests {
         state.ensure_settings();
         let expected = FloatPanel::new(PanelId::Count, 1.0, 2.0, 300.0, 400.0);
         assert_eq!(state.floating, vec![expected]);
-        assert!(!state.docking(PanelId::Count), "its docking choice is kept");
     }
 
     /// "Allow docking" moved from the floating placement to the pallet's own

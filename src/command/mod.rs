@@ -3924,7 +3924,7 @@ pub trait CadCommand: Send {
     }
 
     /// Non-mutating parameter input for the host's staged geometry preview.
-    fn block_parameter_preview(&self, _cursor: DVec3) -> Option<CmdResult> {
+    fn block_parameter_preview(&self, _cursor: DVec3, _typed: Option<&str>) -> Option<CmdResult> {
         None
     }
 

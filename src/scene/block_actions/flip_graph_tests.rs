@@ -1,7 +1,7 @@
 use super::*;
 use crate::scene::{
     block_basepoint, block_distance_parameter as distance, block_lookup,
-    block_orientation_parameter as orientation, block_properties_table as tables,
+    block_orientation_parameter as orientation, block_properties_table as tables, block_visibility,
 };
 
 #[test]
@@ -84,6 +84,20 @@ fn reciprocal_native_flips_preserve_perpendicular_axes_and_compose() {
     let basepoint = block_basepoint::create(&mut doc, def, anchor).unwrap();
     let (_, base) = block_basepoint::parameter(&doc, def).unwrap();
     let base_id = base.parameter.parameter.element.eval.node_id;
+    let visibility = block_visibility::create(&mut doc, def, Vector3::UNIT_Y).unwrap();
+    let visibility_id = block_visibility::parameter(&doc, def).unwrap().eval_node_id;
+    let visibility_grip = doc
+        .objects
+        .values()
+        .find_map(|object| match object {
+            ObjectType::DynamicBlock(object)
+                if matches!(&object.data, DynamicBlockData::VisibilityGrip(_)) =>
+            {
+                Some(object.handle)
+            }
+            _ => None,
+        })
+        .unwrap();
     let first = orientation::create(
         &mut doc,
         def,
@@ -122,8 +136,11 @@ fn reciprocal_native_flips_preserve_perpendicular_axes_and_compose() {
         let DynamicBlockData::FlipAction(action) = &mut object.data else {
             panic!()
         };
-        action.action.dependencies.push(basepoint);
-        action.action.action_ids.push(base_id);
+        action
+            .action
+            .dependencies
+            .extend([basepoint, visibility, visibility_grip]);
+        action.action.action_ids.extend([base_id, visibility_id]);
         for parameter in [target, linear] {
             action.action.dependencies.push(parameter);
             action.action.action_ids.push(
@@ -141,45 +158,64 @@ fn reciprocal_native_flips_preserve_perpendicular_axes_and_compose() {
             Vector3::ZERO,
         )))
         .unwrap();
-    for order in [[first, second], [second, first]] {
-        let mut evaluated =
-            instance::evaluate_value(&doc, insert, linear, Value::Point(DVec3::new(6., 1., 0.)))
-                .unwrap()
-                .unwrap();
-        for axis in order {
-            evaluated = instance::evaluate_value(&evaluated, insert, axis, Value::Flip(true))
-                .unwrap()
-                .unwrap();
-        }
-        for p in parameters.iter().filter(|p| p.flip) {
-            assert_eq!(
-                instance::value(&evaluated, insert, p).unwrap(),
-                Value::Flip(true)
-            );
-            let frame = instance::frame(&evaluated, insert, p).unwrap();
-            assert!((frame.end + p.end).length() < 1e-8);
-        }
-        let EntityType::Insert(reference) = evaluated.get_entity(insert).unwrap() else {
-            panic!()
+    for anchored in [false, true] {
+        let mut doc = doc.clone();
+        let frame_shift = if anchored {
+            instance::save_action_base(&mut doc, insert, base_id, v(anchor)).unwrap();
+            v(anchor) * 2.
+        } else {
+            DVec3::ZERO
         };
-        assert_eq!(reference.insert_point, -anchor * 2.);
-        let circle_handle = evaluated
-            .block_records
-            .get(&reference.block_name)
-            .unwrap()
-            .entity_handles[1];
-        let EntityType::Circle(circle) = evaluated.get_entity(circle_handle).unwrap() else {
-            panic!()
-        };
-        assert_eq!(circle.center_wcs(), Vector3::new(-6., -5., 0.));
-        instance::clear_canonical_inputs(&mut evaluated, insert);
-        let toggled = instance::evaluate_value(&evaluated, insert, first, Value::Flip(false))
+        for order in [[first, second], [second, first]] {
+            let mut evaluated = instance::evaluate_value(
+                &doc,
+                insert,
+                linear,
+                Value::Point(DVec3::new(6., 1., 0.)),
+            )
             .unwrap()
             .unwrap();
-        let EntityType::Circle(circle) = toggled.get_entity(circle_handle).unwrap() else {
-            panic!()
-        };
-        assert_eq!(circle.center_wcs(), Vector3::new(-6., 5., 0.));
+            for axis in order {
+                evaluated = instance::evaluate_value(&evaluated, insert, axis, Value::Flip(true))
+                    .unwrap()
+                    .unwrap();
+            }
+            for p in parameters.iter().filter(|p| p.flip) {
+                assert_eq!(
+                    instance::value(&evaluated, insert, p).unwrap(),
+                    Value::Flip(true)
+                );
+                let frame = instance::frame(&evaluated, insert, p).unwrap();
+                assert!((frame.end + p.end - frame_shift).length() < 1e-8);
+            }
+            let EntityType::Insert(reference) = evaluated.get_entity(insert).unwrap() else {
+                panic!()
+            };
+            assert_eq!(reference.insert_point, native(frame_shift) - anchor * 2.);
+            let circle_handle = evaluated
+                .block_records
+                .get(&reference.block_name)
+                .unwrap()
+                .entity_handles[1];
+            let EntityType::Circle(circle) = evaluated.get_entity(circle_handle).unwrap() else {
+                panic!()
+            };
+            assert_eq!(
+                circle.center_wcs(),
+                Vector3::new(-6., -5., 0.) + native(frame_shift)
+            );
+            instance::clear_canonical_inputs(&mut evaluated, insert);
+            let toggled = instance::evaluate_value(&evaluated, insert, first, Value::Flip(false))
+                .unwrap()
+                .unwrap();
+            let EntityType::Circle(circle) = toggled.get_entity(circle_handle).unwrap() else {
+                panic!()
+            };
+            assert_eq!(
+                circle.center_wcs(),
+                Vector3::new(-6. + frame_shift.x, 5., 0.)
+            );
+        }
     }
 }
 

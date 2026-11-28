@@ -1299,26 +1299,9 @@ impl OpenCADStudio {
                     row![bar, body].into()
                 };
                 let content = self.os_window_drag_capture(id, content);
-                // Without a system frame it gets the 1 px border in the
-                // ribbon's dark hairline colour that the main window has
-                // when not maximized, so it stands apart from what lies
-                // behind it.
-                let line = if pallet_window_frameless() {
-                    crate::ui::icons::hairline()
-                } else {
-                    0.0
-                };
-                let content: Element<'_, Message> = container(content)
-                    .padding(line)
-                    .style(move |theme: &iced::Theme| container::Style {
-                        border: iced::Border {
-                            color: crate::ui::style::chrome::edge(theme),
-                            width: line,
-                            radius: 0.0.into(),
-                        },
-                        ..Default::default()
-                    })
-                    .into();
+                // Without a system frame, the main window's outline.
+                let content =
+                    crate::ui::title_bar::window_outline(content, pallet_window_frameless());
                 // Without a system frame the window's edges are the app's;
                 // folded down to its title bar it is not resized.
                 let content = crate::ui::title_bar::with_resize_edges_by(
@@ -1337,14 +1320,19 @@ impl OpenCADStudio {
                     .into()
             }
         };
+        // A pallet's window on the pallet surface, as a pallet floating in
+        // the main window; a dialog's window as before.
+        let pallet = matches!(window.content, Detached::Panel(_));
         Some(
             container(body)
                 .width(Fill)
                 .height(Fill)
-                .style(|theme: &iced::Theme| container::Style {
-                    background: Some(iced::Background::Color(
-                        theme.palette().background.base.color,
-                    )),
+                .style(move |theme: &iced::Theme| container::Style {
+                    background: Some(iced::Background::Color(if pallet {
+                        crate::ui::style::chrome::surface(theme)
+                    } else {
+                        theme.palette().background.base.color
+                    })),
                     ..Default::default()
                 })
                 .into(),

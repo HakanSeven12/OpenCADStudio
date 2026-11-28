@@ -408,6 +408,33 @@ pub fn controls<'a>(maximized: bool, pressed: bool) -> Element<'a, Message> {
     column![bar, Space::new().height(Fill)].into()
 }
 
+/// `content` inside the 1 px outline in the ribbon's dark hairline colour
+/// that a window without a system frame has, so it stands apart from what
+/// lies behind it (the main window when not maximized, a pallet's window of
+/// its own). Without `on` the outline is left out, but the widget tree keeps
+/// its shape, so no widget below loses its state.
+pub fn window_outline<'a>(
+    content: impl Into<Element<'a, Message>>,
+    on: bool,
+) -> Element<'a, Message> {
+    let line = if on {
+        crate::ui::style::kit_metrics::line()
+    } else {
+        0.0
+    };
+    container(content)
+        .padding(line)
+        .style(move |theme: &Theme| container::Style {
+            border: iced::Border {
+                color: chrome::edge(theme),
+                width: line,
+                radius: 0.0.into(),
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
 /// `content` inside invisible edges and corners that resize the window,
 /// for a window without a system frame (which has no edges of its own).
 /// Without `enabled` (a maximized window) the edges are left out, but the

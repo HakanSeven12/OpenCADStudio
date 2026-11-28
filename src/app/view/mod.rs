@@ -4230,28 +4230,13 @@ bg={bg_ms:.1}ms n={view_count}"
         crate::ui::title_bar::windows::set_maximize_free(
             !covered && !self.title_buttons_overlaid(),
         );
-        // A window without a system frame that is not maximized gets a 1 px
-        // border in the ribbon's dark hairline colour, so it stands apart
-        // from what lies behind it. Maximized it has none, but the same
-        // container, so no widget below loses its state.
-        let bordered = crate::ui::title_bar::frameless() && !self.main_maximized;
-        let line = if bordered {
-            crate::ui::icons::hairline()
-        } else {
-            0.0
-        };
-        let framed = container(iced::widget::stack![top, controls])
-            .padding(line)
-            .style(move |theme: &Theme| container::Style {
-                border: iced::Border {
-                    color: crate::ui::style::chrome::edge(theme),
-                    width: line,
-                    radius: 0.0.into(),
-                },
-                ..Default::default()
-            });
+        // Without a system frame and not maximized, the window's outline.
+        let framed = crate::ui::title_bar::window_outline(
+            iced::widget::stack![top, controls],
+            crate::ui::title_bar::frameless() && !self.main_maximized,
+        );
         crate::ui::title_bar::with_resize_edges(
-            framed.into(),
+            framed,
             crate::ui::title_bar::app_draws_edges() && !self.main_maximized,
         )
     }

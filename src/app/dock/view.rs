@@ -121,8 +121,8 @@ impl OpenCADStudio {
             };
             layers.push(self.floating_panel(f, tab));
         }
-        // An open pallet menu hangs beside its edge's + button, over a
-        // catcher that closes it on any click elsewhere.
+        // An open pallet menu hangs beside its edge's + button; a click
+        // anywhere else closes it.
         if let Some(side) = self.dock_edge_menu {
             if !self.dock_visible_groups(side).is_empty() {
                 // Checked = open and docked on this edge.
@@ -138,30 +138,23 @@ impl OpenCADStudio {
                         self.dock_workspace_size().0 - strip - menu_w - gap
                     }
                 };
-                layers.push(
-                    mouse_area(Space::new().width(Fill).height(Fill))
-                        .on_press(Message::Dock(crate::ui::dock::DockMsg::EdgeMenu(None)))
-                        .on_right_press(Message::Dock(crate::ui::dock::DockMsg::EdgeMenu(None)))
-                        .into(),
-                );
                 let menu_h = crate::ui::kit::menu::height(&items);
+                let (ww, wh) = self.dock_workspace_size();
                 let y = crate::ui::dock::strip_menu_top(
                     self.dock_edge_menu_y.unwrap_or(plus_top),
                     menu_h,
-                    self.dock_workspace_size().1,
+                    wh,
                 );
-                layers.push(place_at(crate::ui::kit::menu::view(items), x.max(0.0), y));
+                layers.push(crate::ui::kit::menu::popup_at(
+                    items,
+                    iced::Point::new(x.max(0.0), y),
+                    iced::Size::new(ww, wh),
+                    Message::Dock(crate::ui::dock::DockMsg::EdgeMenu(None)),
+                ));
             }
         }
-        // An open floating title-bar menu, over its own click catcher.
+        // An open floating title-bar menu; a click anywhere else closes it.
         if let Some(menu) = self.dock_float_menu_overlay() {
-            let close = Message::Dock(crate::ui::dock::DockMsg::FloatMenu(None));
-            layers.push(
-                mouse_area(Space::new().width(Fill).height(Fill))
-                    .on_press(close.clone())
-                    .on_right_press(close)
-                    .into(),
-            );
             layers.push(menu);
         }
         // While a panel is dragged, preview where it lands, then cover
@@ -1016,15 +1009,12 @@ impl OpenCADStudio {
             .icon(crate::ui::icons::DETACH),
         );
         // At the pointer, kept inside the workspace.
-        let (menu_w, menu_h) = (menu::width(&items), menu::height(&items));
-        let menu_x = if at.x + menu_w <= ww {
-            at.x
-        } else {
-            at.x - menu_w
-        };
-        let menu_x = menu_x.clamp(0.0, (ww - menu_w).max(0.0));
-        let menu_y = at.y.min(wh - menu_h).max(0.0);
-        Some(place_at(menu::view(items), menu_x, menu_y))
+        Some(menu::popup_at(
+            items,
+            at,
+            iced::Size::new(ww, wh),
+            Message::Dock(DockMsg::FloatMenu(None)),
+        ))
     }
 
     /// The title bar of pallet `panel`'s window of its own `window`: the bar
@@ -1090,23 +1080,12 @@ impl OpenCADStudio {
         ];
         // At the pointer (the bar is the window's left edge), kept inside
         // the window.
-        let (menu_w, menu_h) = (menu::width(&items), menu::height(&items));
-        let at = self.dock_float_menu_at;
-        let x = at.x.min(placement.w - menu_w).max(0.0);
-        let y = at.y.min(placement.h - menu_h).max(0.0);
-        let close = Message::Dock(DockMsg::WindowMenu(None));
-        Some(
-            iced::widget::Stack::with_children([
-                mouse_area(Space::new().width(Fill).height(Fill))
-                    .on_press(close.clone())
-                    .on_right_press(close)
-                    .into(),
-                place_at(menu::view(items), x, y),
-            ])
-            .width(Fill)
-            .height(Fill)
-            .into(),
-        )
+        Some(menu::popup_at(
+            items,
+            self.dock_float_menu_at,
+            iced::Size::new(placement.w, placement.h),
+            Message::Dock(DockMsg::WindowMenu(None)),
+        ))
     }
 
     /// The live drop preview for dragged panel `id`: a tint over the target

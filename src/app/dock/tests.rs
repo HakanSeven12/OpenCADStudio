@@ -3287,7 +3287,8 @@ fn app_with_pallet_window() -> (OpenCADStudio, iced::window::Id) {
     app.main_window_at = Some(iced::Point::ORIGIN);
     app.dock_workspace_origin = Some(iced::Point::new(0.0, WORKSPACE_TOP));
     let _ = app.dock_set_open(PanelId::QuickCalc, true);
-    let _ = app.update_root(Message::Dock(DockMsg::Detach(PanelId::QuickCalc)));
+    let _ = app.detach_panel(PanelId::QuickCalc);
+    let _ = app.update_root(Message::Noop);
     let window = app
         .os_windows
         .iter_mut()
@@ -3713,7 +3714,8 @@ fn leaving_one_pallet_window_for_another_still_folds_it() {
     use crate::ui::dock::{DockMsg, PanelId};
     let (mut app, left) = app_with_pallet_window();
     let _ = app.dock_set_open(PanelId::Count, true);
-    let _ = app.update_root(Message::Dock(DockMsg::Detach(PanelId::Count)));
+    let _ = app.detach_panel(PanelId::Count);
+    let _ = app.update_root(Message::Noop);
     let other = app
         .os_windows
         .iter()

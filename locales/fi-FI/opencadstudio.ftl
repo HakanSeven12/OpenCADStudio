@@ -9429,7 +9429,6 @@ block-flip-frame-feedback =
     .unavailable = Lohkoparametrin kehys ei ole käytettävissä.
 
 tool-windows =
-    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

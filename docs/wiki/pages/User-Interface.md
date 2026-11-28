@@ -81,7 +81,7 @@ The bar also shows Model/Paper Space, the annotation scale and its options, the 
 
 ## Palettes
 
-Palettes are panels that stay open beside the drawing. Dock them on any side, stack them as tabs, or pull one out by its title bar into a window of its own (on a second monitor, say), and dock it back the same way.
+Palettes are panels that stay open beside the drawing. Dock them on any side or stack them as tabs. **Detach pallet** on a docked palette's title bar (or a double-click on it) makes it float over the drawing. Drag a palette past the edge of the main window and it becomes a window of its own (on a second monitor, say); drag that window back over a dock edge to dock it again, with the usual preview. On Windows such a window snaps to the screen's edges like any other. Hold Ctrl while dragging to keep a palette from docking. A palette opens where it was last.
 
 | Palette | Command |
 |---|---|

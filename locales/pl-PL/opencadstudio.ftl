@@ -9434,7 +9434,6 @@ block-flip-frame-feedback =
     .unavailable = Układ parametru bloku jest niedostępny.
 
 tool-windows =
-    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

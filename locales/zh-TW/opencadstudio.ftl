@@ -9419,7 +9419,6 @@ block-flip-frame-feedback =
     .unavailable = 圖塊參數座標框無法使用。
 
 tool-windows =
-    .detach = 在獨立視窗中開啟
     .command-history = 指令記錄
 
 ifccad-ui =

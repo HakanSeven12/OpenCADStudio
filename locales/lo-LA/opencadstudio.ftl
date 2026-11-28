@@ -9423,7 +9423,6 @@ block-flip-frame-feedback =
     .unavailable = ກອບພາຣາມິເຕີຂອງບລັອກບໍ່ສາມາດໃຊ້ໄດ້.
 
 tool-windows =
-    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

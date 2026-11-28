@@ -9432,7 +9432,6 @@ block-flip-frame-feedback =
     .unavailable = Рамката на параметъра на блока не е налична.
 
 tool-windows =
-    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

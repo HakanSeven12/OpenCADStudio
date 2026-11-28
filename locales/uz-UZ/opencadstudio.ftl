@@ -9431,7 +9431,6 @@ block-flip-frame-feedback =
     .unavailable = Blok parametri ramkasi mavjud emas.
 
 tool-windows =
-    .detach = Öz oynasida oçiş
     .command-history = Buyruqlar tarixi
 
 ifccad-ui =

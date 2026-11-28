@@ -9430,7 +9430,6 @@ block-flip-frame-feedback =
     .unavailable = Het kader van de blokparameter is niet beschikbaar.
 
 tool-windows =
-    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

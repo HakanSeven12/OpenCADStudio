@@ -85,9 +85,6 @@ pub enum DockMsg {
     FloatMenu(Option<PanelId>),
     /// Floating menu's Allow docking check: flip it for the panel.
     FloatDockingToggle(PanelId),
-    /// Desktop: move the pallet into a window of its own.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    Detach(PanelId),
     /// The pointer moved over a floating title bar, at this point in it
     /// (where its right-click menu opens).
     FloatBarPointer(iced::Point),
@@ -1722,8 +1719,9 @@ pub fn pin_button_sized<'a>(
 
 /// Detach pallet: a docked pallet floats over the drawing.
 pub fn detach_button<'a>(id: PanelId, tip: tooltip::Position) -> Element<'a, Message> {
-    // As a double-click on the bar: the pallet floats over the drawing.
-    // From there its menu can move it into a window of its own.
+    // As a double-click on the bar: the pallet floats over the drawing,
+    // from where a drag past the main window's edge takes it into a window
+    // of its own.
     let detach = title_button(
         title_icon(crate::ui::icons::DETACH),
         Message::Dock(DockMsg::FloatOut(id)),

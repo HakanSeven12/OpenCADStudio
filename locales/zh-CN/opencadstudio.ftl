@@ -9405,7 +9405,6 @@ block-flip-frame-feedback =
     .unavailable = 块参数坐标框不可用。
 
 tool-windows =
-    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

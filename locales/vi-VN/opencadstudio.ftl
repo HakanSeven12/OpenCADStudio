@@ -9429,7 +9429,6 @@ block-flip-frame-feedback =
     .unavailable = Khung tham số khối không khả dụng.
 
 tool-windows =
-    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

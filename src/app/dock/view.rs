@@ -982,8 +982,7 @@ impl OpenCADStudio {
             frame.y + self.dock_float_menu_at.y,
         );
         use crate::ui::kit::menu::{self, Item, Mark};
-        #[allow(unused_mut)]
-        let mut items = vec![
+        let items = vec![
             Item::new(
                 t!("Allow docking"),
                 Message::Dock(DockMsg::FloatDockingToggle(id)),
@@ -999,15 +998,6 @@ impl OpenCADStudio {
                 Message::Dock(DockMsg::DockTo(id, DockSide::Right)),
             ),
         ];
-        // Desktop: the pallet can leave the main window, onto another monitor.
-        #[cfg(not(target_arch = "wasm32"))]
-        items.push(
-            Item::new(
-                t!("Open in its own window"),
-                Message::Dock(DockMsg::Detach(id)),
-            )
-            .icon(crate::ui::icons::DETACH),
-        );
         // At the pointer, kept inside the workspace.
         Some(menu::popup_at(
             items,

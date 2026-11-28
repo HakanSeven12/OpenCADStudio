@@ -9410,7 +9410,6 @@ block-flip-frame-feedback =
     .unavailable = ブロックパラメータの座標枠を使用できません。
 
 tool-windows =
-    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

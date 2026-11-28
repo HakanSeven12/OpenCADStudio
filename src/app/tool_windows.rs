@@ -556,7 +556,7 @@ impl OpenCADStudio {
     /// button, a menu entry): it opens where it was last, docked, floating
     /// or in a window of its own. The first time it floats over the middle
     /// of the drawing, as a dialog would. A window of its own is the user's
-    /// choice (its floating menu, or a drag past the main window's edge).
+    /// choice: a drag past the main window's edge.
     pub(crate) fn float_on_first_open(&mut self, id: crate::ui::dock::PanelId) {
         if self.dock_panel_wanted(id) || self.dock.is_placed(id) || self.dock.is_separate(id) {
             return;
@@ -2113,7 +2113,7 @@ pub(in crate::app) mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         app.main_window = Some(iced::window::Id::unique());
         let _ = app.dispatch_command("LAYERS");
-        let _ = app.update_root(Message::Dock(DockMsg::Detach(PanelId::Layers)));
+        let _ = app.detach_panel(PanelId::Layers);
         let _ = app.update_root(Message::Noop);
         let manager = app
             .os_windows
@@ -2341,7 +2341,7 @@ pub(in crate::app) mod tests {
         assert!(app.dock.float_rect(PanelId::Layers).is_some());
         // Moved into a window of its own, closed there, then opened from the
         // dock's pallet menu: a pallet.
-        let _ = app.update_root(Message::Dock(DockMsg::Detach(PanelId::Layers)));
+        let _ = app.detach_panel(PanelId::Layers);
         let _ = app.update_root(Message::Noop);
         assert!(in_window(&app));
         let id = app.os_windows[0].id;
@@ -2419,8 +2419,9 @@ pub(in crate::app) mod tests {
             let _ = app.update_root(msg);
         }
         assert!(app.dock.float_rect(PanelId::QuickCalc).is_some());
-        // Its floating menu's Open in its own window.
-        let _ = app.update_root(Message::Dock(DockMsg::Detach(PanelId::QuickCalc)));
+        // Into a window of its own.
+        let _ = app.detach_panel(PanelId::QuickCalc);
+        let _ = app.update_root(Message::Noop);
         assert!(
             app.dock.is_separate(PanelId::QuickCalc) && !app.dock.is_placed(PanelId::QuickCalc)
         );

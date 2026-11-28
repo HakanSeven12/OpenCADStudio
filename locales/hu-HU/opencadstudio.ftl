@@ -9410,7 +9410,6 @@ block-flip-frame-feedback =
     .unavailable = A blokkparaméter kerete nem érhető el.
 
 tool-windows =
-    .detach = Megnyitás külön ablakban
     .command-history = Parancselőzmények
 
 ifccad-ui =

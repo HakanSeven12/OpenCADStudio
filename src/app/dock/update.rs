@@ -163,12 +163,6 @@ impl OpenCADStudio {
                 }
             }
             DockMsg::FloatBarPointer(p) => self.dock_float_pointer = p,
-            #[cfg(not(target_arch = "wasm32"))]
-            DockMsg::Detach(id) => {
-                let _ = self.detach_panel(id);
-            }
-            #[cfg(target_arch = "wasm32")]
-            DockMsg::Detach(_) => {}
             DockMsg::FloatDockingToggle(id) => {
                 self.dock_float_menu = None;
                 #[cfg(not(target_arch = "wasm32"))]

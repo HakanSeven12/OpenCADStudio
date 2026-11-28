@@ -9435,7 +9435,6 @@ block-flip-frame-feedback =
     .unavailable = إطار معلمة الكتلة غير متاح.
 
 tool-windows =
-    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

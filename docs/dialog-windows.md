@@ -15,8 +15,8 @@ and the web build share one code path for it.
   Manager, Command History) opens where it was last when its command, a
   ribbon button or a menu calls it: docked, floating, or in a window of its
   own. The first time it floats over the middle of the drawing. A window of
-  its own is only ever the user's choice: the floating menu's "Open in its
-  own window", or a drag past the main window's edge.
+  its own is only ever the user's choice: a drag past the main window's
+  edge.
 - The web build has one canvas, so there dialogs and pallets stay as frames
   inside it.
 
@@ -81,8 +81,8 @@ and the one its close path closes. Tools keep that code unchanged.
   in the main window, unless a field took the Enter.
 - The colour picker a dialog opens is drawn over that dialog in its window.
 - A docked pallet's title bar has "Detach pallet", which floats it over the
-  drawing (as a double-click on the bar does). A floating pallet's title-bar
-  menu has "Open in its own window". A dialog's window is only the dialog.
+  drawing (as a double-click on the bar does). A dialog's window is only
+  the dialog.
 - A window of its own draws its 1 px lines (grid lines, separators,
   outlines) one pixel of the screen it is on, also when that screen's scale
   is not the main window's.

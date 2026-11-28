@@ -9420,7 +9420,6 @@ block-flip-frame-feedback =
     .unavailable = ब्लॉक पैरामीटर का फ्रेम उपलब्ध नहीं है।
 
 tool-windows =
-    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

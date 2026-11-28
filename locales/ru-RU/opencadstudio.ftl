@@ -9436,7 +9436,6 @@ block-flip-frame-feedback =
     .unavailable = Система координат параметра блока недоступна.
 
 tool-windows =
-    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

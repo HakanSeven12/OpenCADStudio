@@ -9351,7 +9351,6 @@ block-flip-frame-feedback =
     .unavailable = Blok parametresi çerçevesi kullanılamıyor.
 
 tool-windows =
-    .detach = Kendi penceresinde aç
     .command-history = Komut Geçmişi
 
 ifccad-ui =

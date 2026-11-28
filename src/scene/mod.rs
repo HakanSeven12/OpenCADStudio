@@ -4910,6 +4910,12 @@ impl Scene {
             // Visibility is a scene concern. Normal edit bookkeeping can
             // regenerate table pictures, prune fields and solve associations.
             let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+            if let Some(cache) = self.dynamic_preview_cache.as_mut() {
+                // Hiding the source for its overlay leaves the solve input intact.
+                if cache.geometry_epoch == self.geometry_epoch {
+                    cache.geometry_epoch = epoch;
+                }
+            }
             self.geometry_epoch = epoch;
             self.invalidate_projection_bounds();
             for (handle, _) in &changes {

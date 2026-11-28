@@ -4,6 +4,30 @@ use document::{DwgReader, DwgWriter, DxfReader, DxfWriter};
 use std::io::Cursor;
 
 #[test]
+fn scoped_reference_preview_keeps_only_relevant_reference_object_trees() {
+    let mut scene = Scene::new();
+    scene.define_block_raw("PREVIEW", Vector3::ZERO, vec![]);
+    let doc = &mut scene.document;
+    let definition = doc.block_records.get("PREVIEW").unwrap().handle;
+    let [target, other] = [Vector3::ZERO, Vector3::UNIT_X].map(|point| {
+        doc.add_entity(EntityType::Insert(document::entities::Insert::new(
+            "PREVIEW", point,
+        )))
+        .unwrap()
+    });
+    let kept = doc.ensure_xrecord(target, "parameter cache");
+    let excluded = doc.ensure_xrecord(other, "parameter cache");
+    let global = doc.header.named_objects_dict_handle;
+    let scoped = instance::scoped_document_for_insert(doc, target, definition);
+
+    assert!(scoped.xrecord(target, "parameter cache").is_some());
+    assert!(scoped.objects.contains_key(&kept));
+    assert!(scoped.objects.contains_key(&global));
+    assert!(!scoped.objects.contains_key(&excluded));
+    assert!(doc.objects.contains_key(&excluded));
+}
+
+#[test]
 fn rotation_table_angles_match_across_pi_wrap() {
     let near_positive_pi = std::f64::consts::PI - 0.01;
     let near_negative_pi = -std::f64::consts::PI + 0.01;

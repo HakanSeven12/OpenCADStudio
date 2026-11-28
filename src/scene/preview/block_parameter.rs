@@ -4,7 +4,7 @@ use super::*;
 pub(in crate::scene) struct DynamicPreviewCache {
     insert: Handle,
     definition: Handle,
-    geometry_epoch: u64,
+    pub(in crate::scene) geometry_epoch: u64,
     block_epoch: u64,
     next_handle: u64,
     objects_len: usize,
@@ -66,7 +66,7 @@ impl Scene {
         });
         if !cache_valid {
             let scoped = crate::scene::block_actions::instance::scoped_document_for_insert(
-                &mut self.document,
+                &self.document,
                 handle,
                 definition,
             );

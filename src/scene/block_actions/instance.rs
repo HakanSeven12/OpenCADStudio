@@ -780,13 +780,8 @@ pub(crate) fn definition(doc: &Document, insert: Handle) -> Option<Handle> {
 /// Build a minimal document containing only `insert`, `def`, the insert's
 /// current representation block, and any nested blocks they reference.
 /// Avoids cloning unrelated ModelSpace/PaperSpace entities during live previews.
-pub(crate) fn scoped_document_for_insert(
-    doc: &mut Document,
-    insert: Handle,
-    def: Handle,
-) -> Document {
-    let mut scoped = doc.snapshot_structure();
-    let mut handles_to_copy: Vec<Handle> = vec![insert];
+pub(crate) fn scoped_document_for_insert(doc: &Document, insert: Handle, def: Handle) -> Document {
+    let mut handles_to_copy = vec![insert];
     let mut visited_blocks = rustc_hash::FxHashSet::default();
     let mut block_queue: Vec<String> = Vec::new();
     if let Some(def_record) = doc.block_records.iter().find(|b| b.handle == def) {
@@ -810,6 +805,74 @@ pub(crate) fn scoped_document_for_insert(
         }
     }
     let insert_owner = doc.get_entity(insert).map(|e| e.common().owner_handle);
+    let mut copied_handles: rustc_hash::FxHashSet<_> = handles_to_copy.iter().copied().collect();
+    for handle in &handles_to_copy {
+        if let Some(EntityType::Insert(reference)) = doc.get_entity(*handle) {
+            copied_handles.extend(reference.attributes.iter().map(|a| a.common.handle));
+        }
+    }
+    let omitted_blocks: rustc_hash::FxHashSet<_> = doc
+        .block_records
+        .iter()
+        .filter(|record| !visited_blocks.contains(&record.name) && record.layout.is_null())
+        .map(|record| record.handle)
+        .collect();
+
+    // Keep drawing-wide resources and the object trees owned by the retained
+    // entities and blocks. The evaluator stages several copies of this
+    // document, so each unrelated reference's parameter and dictionary
+    // records would otherwise be deep-cloned on every preview.
+    let mut children = rustc_hash::FxHashMap::<Handle, Vec<Handle>>::default();
+    let mut pending = Vec::new();
+    for &handle in doc.objects.keys() {
+        if let Some(owner) = doc.object_owner(handle) {
+            if omitted_blocks.contains(&owner)
+                || (!copied_handles.contains(&owner) && doc.get_entity(owner).is_some())
+            {
+                pending.push(handle);
+            } else if doc.objects.contains_key(&owner) {
+                children.entry(owner).or_default().push(handle);
+            }
+        }
+    }
+    let mut omitted = rustc_hash::FxHashSet::default();
+    while let Some(handle) = pending.pop() {
+        if omitted.insert(handle) {
+            if let Some(owned) = children.remove(&handle) {
+                pending.extend(owned);
+            }
+        }
+    }
+    // The preview never writes DWG/DXF. Start with a fresh document so the
+    // staged copies do not retain raw round-trip records for the whole file.
+    let mut scoped = Document::with_version(doc.version);
+    scoped.header = doc.header.clone();
+    scoped.header.handle_seed = scoped.header.handle_seed.max(doc.next_handle());
+    scoped.layers = doc.layers.clone();
+    scoped.line_types = doc.line_types.clone();
+    scoped.text_styles = doc.text_styles.clone();
+    scoped.block_records = doc.block_records.clone();
+    scoped.dim_styles = doc.dim_styles.clone();
+    scoped.app_ids = doc.app_ids.clone();
+    scoped.objects = doc
+        .objects
+        .iter()
+        .filter(|(handle, _)| !omitted.contains(handle))
+        .map(|(handle, object)| (*handle, object.clone()))
+        .collect();
+    scoped.block_visibility_params = doc.block_visibility_params.clone();
+    scoped.block_representations = doc.block_representations.clone();
+    scoped.context_scales = doc.context_scales.clone();
+    scoped.fields = doc.fields.clone();
+    scoped.summary_info = doc.summary_info.clone();
+    scoped.source_path = doc.source_path.clone();
+    scoped.dgn_ls_definitions = doc.dgn_ls_definitions.clone();
+    scoped.dgn_ls_components = doc.dgn_ls_components.clone();
+    scoped.object_xdata = doc.object_xdata.clone();
+    scoped.section_view_style = doc.section_view_style.clone();
+    scoped.view_rep_refs = doc.view_rep_refs.clone();
+    scoped.section_view_reps = doc.section_view_reps.clone();
+
     for record in scoped.block_records.iter_mut() {
         if !visited_blocks.contains(&record.name) {
             if Some(record.handle) == insert_owner {

@@ -10,15 +10,13 @@ and the web build share one code path for it.
   content, so it can sit anywhere, for example on a second monitor.
 - Dock pallets stay in the dock. Any pallet can move into a window of its own
   from its title bar, and back.
-- A manager that is both a dialog and a pallet opens by where it is called
-  from: its command (typed, or from the ribbon, a menu, the Quick Access
-  Toolbar) opens it in a window of its own on the desktop; the dock's pallet
-  menu opens it as a pallet on that edge. One already showing stays where it
-  is. These are External References, QuickCalc, Sheet Set Manager, Count
-  (COUNTLIST), Layer Walk, Point Cloud Manager and Command History.
-- The Layer Manager (LAYERS) opens where it was last: the first time
-  floating over the middle of the drawing. Moved into a window of its own,
-  it opens there again.
+- A manager that is both a dialog and a pallet (Layer Manager, External
+  References, QuickCalc, Sheet Set Manager, Count, Layer Walk, Point Cloud
+  Manager, Command History) opens where it was last when its command, a
+  ribbon button or a menu calls it: docked, floating, or in a window of its
+  own. The first time it floats over the middle of the drawing. A window of
+  its own is only ever the user's choice: the floating menu's "Open in its
+  own window", or a drag past the main window's edge.
 - The web build has one canvas, so there dialogs and pallets stay as frames
   inside it.
 

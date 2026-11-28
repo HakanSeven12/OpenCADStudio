@@ -3956,7 +3956,7 @@ impl OpenCADStudio {
 
             Message::ToggleXrefManager => {
                 if !self.show_external_references {
-                    self.pallet_as_window(crate::ui::dock::PanelId::ExternalReferences);
+                    self.float_on_first_open(crate::ui::dock::PanelId::ExternalReferences);
                 }
                 self.show_external_references ^= true;
                 if self.show_external_references {

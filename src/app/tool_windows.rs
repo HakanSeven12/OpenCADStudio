@@ -553,18 +553,14 @@ impl OpenCADStudio {
     }
 
     /// A manager pallet called up the way a dialog is (its command, a ribbon
-    /// button, a menu entry): on the desktop it opens in a window of its own,
-    /// on the web floating over the drawing like a dialog. One already
-    /// showing stays where it is; the dock's own menu opens it as a pallet.
-    pub(crate) fn pallet_as_window(&mut self, id: crate::ui::dock::PanelId) {
-        if self.dock_panel_wanted(id) {
+    /// button, a menu entry): it opens where it was last, docked, floating
+    /// or in a window of its own. The first time it floats over the middle
+    /// of the drawing, as a dialog would. A window of its own is the user's
+    /// choice (its floating menu, or a drag past the main window's edge).
+    pub(crate) fn float_on_first_open(&mut self, id: crate::ui::dock::PanelId) {
+        if self.dock_panel_wanted(id) || self.dock.is_placed(id) || self.dock.is_separate(id) {
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.main_window.is_some() && !self.dock.is_separate(id) {
-            let _ = self.detach_panel(id);
-        }
-        #[cfg(target_arch = "wasm32")]
         self.float_pallet_centred(id);
     }
 
@@ -590,7 +586,6 @@ impl OpenCADStudio {
 
     /// Float pallet `id` over the middle of the drawing (where it floated
     /// last, when it did), out of the dock.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) fn float_pallet_centred(&mut self, id: crate::ui::dock::PanelId) {
         if self.dock.float_rect(id).is_none() {
             let (ww, wh) = self.dock_workspace_size();
@@ -2056,8 +2051,8 @@ pub(in crate::app) mod tests {
         assert_eq!((placement.x, placement.y), (2400.0, 120.0));
     }
 
-    /// The web's "window" for a manager: it floats over the drawing; the
-    /// dock's menu docks it again.
+    /// A manager floated over the middle of the drawing (as one called like
+    /// a dialog the first time); the dock's menu docks it again.
     #[test]
     fn a_manager_floats_over_the_drawing_when_called_like_a_dialog() {
         use crate::app::config::DockSide;
@@ -2327,7 +2322,7 @@ pub(in crate::app) mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn a_manager_opens_as_a_window_or_a_pallet_by_where_it_is_called() {
+    fn the_layer_manager_opens_where_it_was_left() {
         use crate::app::config::DockSide;
         use crate::ui::dock::{DockMsg, PanelId};
         let mut app = OpenCADStudio::new_for_test();
@@ -2366,6 +2361,37 @@ pub(in crate::app) mod tests {
         let _ = app.dispatch_command("LAYERS");
         let _ = app.update_root(Message::Noop);
         assert!(!app.dock.is_separate(PanelId::Layers) && !in_window(&app));
+    }
+
+    /// A manager pallet called up as a dialog (QUICKCALC here, as LAYERS,
+    /// COUNTLIST, XREF and the others) opens in the main window, floating
+    /// over the drawing the first time, never in a window of its own; after
+    /// that it opens where it was left.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_manager_called_as_a_dialog_opens_where_it_was_last() {
+        use crate::app::config::DockSide;
+        use crate::ui::dock::{DockMsg, PanelId};
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.main_window = Some(iced::window::Id::unique());
+        let id = PanelId::QuickCalc;
+        let _ = app.dispatch_command("QUICKCALC");
+        let _ = app.update_root(Message::Noop);
+        assert!(app.dock_panel_wanted(id));
+        assert!(app.dock.float_rect(id).is_some(), "floats the first time");
+        assert!(!app.dock.is_separate(id) && app.os_windows.is_empty());
+        // Docked, closed, called again: docked where it was.
+        let _ = app.update_root(Message::Dock(DockMsg::DockTo(id, DockSide::Left)));
+        let _ = app.dispatch_command("QUICKCALC");
+        assert!(!app.dock_panel_wanted(id), "toggled closed");
+        let _ = app.dispatch_command("QUICKCALC");
+        let _ = app.update_root(Message::Noop);
+        assert_eq!(
+            app.dock.location(id).map(|(side, _)| side),
+            Some(DockSide::Left)
+        );
+        assert!(app.os_windows.is_empty());
     }
 
     #[cfg(not(target_arch = "wasm32"))]

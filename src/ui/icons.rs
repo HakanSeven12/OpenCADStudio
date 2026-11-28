@@ -1237,6 +1237,12 @@ pub fn hairline() -> f32 {
     1.0 / pixel_scale()
 }
 
+/// [`hairline`] in a window on a screen of `scale` (a window of its own on
+/// another monitor than the main window's): one physical pixel there.
+pub fn hairline_at(scale: f32) -> f32 {
+    1.0 / (scale * UI_SCALE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0)
+}
+
 /// `value` moved onto the nearest whole physical pixel.
 fn on_physical_pixel(value: f32) -> f32 {
     let scale = pixel_scale();

@@ -1299,9 +1299,14 @@ impl OpenCADStudio {
                     row![bar, body].into()
                 };
                 let content = self.os_window_drag_capture(id, content);
-                // Without a system frame, the main window's outline.
-                let content =
-                    crate::ui::title_bar::window_outline(content, pallet_window_frameless());
+                // Without a system frame, the main window's outline, one
+                // pixel of this window's screen (maybe not the main one's).
+                let line = if pallet_window_frameless() {
+                    crate::ui::icons::hairline_at(window.scale)
+                } else {
+                    0.0
+                };
+                let content = crate::ui::title_bar::window_outline(content, line);
                 // Without a system frame the window's edges are the app's;
                 // folded down to its title bar it is not resized.
                 let content = crate::ui::title_bar::with_resize_edges_by(

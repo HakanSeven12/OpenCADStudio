@@ -725,7 +725,7 @@ impl OpenCADStudio {
         // Its title bar and the outline round it, as a pallet folded in the
         // main window shows.
         let outline = if crate::app::tool_windows::pallet_window_frameless() {
-            2.0 * crate::ui::style::kit_metrics::line()
+            2.0 * crate::ui::icons::hairline_at(os.scale)
         } else {
             0.0
         };

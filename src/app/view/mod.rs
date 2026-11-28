@@ -4231,9 +4231,14 @@ bg={bg_ms:.1}ms n={view_count}"
             !covered && !self.title_buttons_overlaid(),
         );
         // Without a system frame and not maximized, the window's outline.
+        let outlined = crate::ui::title_bar::frameless() && !self.main_maximized;
         let framed = crate::ui::title_bar::window_outline(
             iced::widget::stack![top, controls],
-            crate::ui::title_bar::frameless() && !self.main_maximized,
+            if outlined {
+                crate::ui::style::kit_metrics::line()
+            } else {
+                0.0
+            },
         );
         crate::ui::title_bar::with_resize_edges(
             framed,

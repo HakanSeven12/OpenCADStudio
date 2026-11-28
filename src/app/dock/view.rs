@@ -889,6 +889,7 @@ impl OpenCADStudio {
                 // Double-click docks it against the edge its title bar faces.
                 double_click: Message::Dock(DockMsg::DockTo(f.id, side)),
             },
+            crate::ui::style::kit_metrics::line(),
         );
         let content: Element<'_, Message> = if hidden {
             bar
@@ -1038,6 +1039,14 @@ impl OpenCADStudio {
                 menu: Message::Dock(DockMsg::WindowMenu(Some(window))),
                 double_click: Message::Dock(DockMsg::WindowBarDoubleClick(window)),
             },
+            // One pixel of this window's screen, which need not be the main
+            // window's.
+            self.os_windows
+                .iter()
+                .find(|w| w.id == window)
+                .map_or_else(crate::ui::style::kit_metrics::line, |w| {
+                    crate::ui::icons::hairline_at(w.scale)
+                }),
         );
         container(bar)
             .id(iced::widget::Id::new(super::PALLET_WINDOW_BAR_ID))
@@ -1381,13 +1390,15 @@ struct BarActions {
 /// A floating panel's vertical title bar: close then the hide (auto-collapse)
 /// pin at the top, the panel's icon at the bottom with its title reading
 /// upward above it. Pressing the bar's free area drags the panel. A pallet in
-/// a window of its own has the same bar.
+/// a window of its own has the same bar. Its lines are `line` wide: one
+/// physical pixel of the window it is drawn in.
 fn floating_title_bar(
     id: crate::ui::dock::PanelId,
     auto_collapse: bool,
     on_left: bool,
     hovered: bool,
     actions: BarActions,
+    line: f32,
 ) -> Element<'static, Message> {
     use crate::ui::dock::DockMsg;
     use crate::ui::style::{chrome, kit_metrics as km};
@@ -1405,7 +1416,7 @@ fn floating_title_bar(
     .height(Fill);
     // Close and pin only show while the pointer is over the bar, as on a
     // docked title bar.
-    let mut bar = column![].spacing(km::line());
+    let mut bar = column![].spacing(line);
     if hovered {
         bar = bar
             .push(crate::ui::dock::close_button_sized(id, tip, km::FLOAT_ICON))
@@ -1441,12 +1452,11 @@ fn floating_title_bar(
         background: Some(Background::Color(chrome::title_bar(theme))),
         ..Default::default()
     });
-    let line = container(Space::new().width(km::line()).height(Fill)).style(|theme: &Theme| {
-        container::Style {
+    let line =
+        container(Space::new().width(line).height(Fill)).style(|theme: &Theme| container::Style {
             background: Some(Background::Color(chrome::page(theme))),
             ..Default::default()
-        }
-    });
+        });
     let bar: Element<'static, Message> = if on_left {
         row![bar, line].into()
     } else {

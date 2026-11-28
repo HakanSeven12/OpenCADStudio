@@ -3678,7 +3678,8 @@ fn an_auto_hiding_pallet_window_folds_to_its_title_bar() {
     let fold = hover_settled(&mut app, window, false);
     assert!(folded(&app));
     let outline = if crate::app::tool_windows::pallet_window_frameless() {
-        2.0 * crate::ui::style::kit_metrics::line()
+        // One pixel of the window's own screen (scale 1.5), each side.
+        2.0 * crate::ui::icons::hairline_at(PALLET_WINDOW_SCALE)
     } else {
         0.0
     };

@@ -411,17 +411,14 @@ pub fn controls<'a>(maximized: bool, pressed: bool) -> Element<'a, Message> {
 /// `content` inside the 1 px outline in the ribbon's dark hairline colour
 /// that a window without a system frame has, so it stands apart from what
 /// lies behind it (the main window when not maximized, a pallet's window of
-/// its own). Without `on` the outline is left out, but the widget tree keeps
-/// its shape, so no widget below loses its state.
+/// its own), `line` wide: one physical pixel of that window
+/// ([`crate::ui::style::kit_metrics::line`] for the main window). With
+/// `line` 0 the outline is left out, but the widget tree keeps its shape, so
+/// no widget below loses its state.
 pub fn window_outline<'a>(
     content: impl Into<Element<'a, Message>>,
-    on: bool,
+    line: f32,
 ) -> Element<'a, Message> {
-    let line = if on {
-        crate::ui::style::kit_metrics::line()
-    } else {
-        0.0
-    };
     container(content)
         .padding(line)
         .style(move |theme: &Theme| container::Style {

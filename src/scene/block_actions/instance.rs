@@ -791,13 +791,19 @@ pub(crate) fn scoped_document_for_insert(doc: &Document, insert: Handle, def: Ha
         block_queue.push(reference.block_name.clone());
     }
     while let Some(name) = block_queue.pop() {
-        if !visited_blocks.insert(name.clone()) {
-            continue;
-        }
         let Some(record) = doc.block_records.get(&name) else {
             continue;
         };
-        for &h in &record.entity_handles {
+        if !visited_blocks.insert(record.handle) {
+            continue;
+        }
+        for h in record
+            .entity_handles
+            .iter()
+            .copied()
+            .chain([record.block_entity_handle, record.block_end_handle])
+            .filter(|handle| !handle.is_null())
+        {
             handles_to_copy.push(h);
             if let Some(EntityType::Insert(nested)) = doc.get_entity(h) {
                 block_queue.push(nested.block_name.clone());
@@ -814,7 +820,13 @@ pub(crate) fn scoped_document_for_insert(doc: &Document, insert: Handle, def: Ha
     let omitted_blocks: rustc_hash::FxHashSet<_> = doc
         .block_records
         .iter()
-        .filter(|record| !visited_blocks.contains(&record.name) && record.layout.is_null())
+        .filter(|record| {
+            !visited_blocks.contains(&record.handle)
+                && Some(record.handle) != insert_owner
+                && record.layout.is_null()
+                && !record.name.eq_ignore_ascii_case("*Model_Space")
+                && !record.name.to_ascii_uppercase().starts_with("*PAPER_SPACE")
+        })
         .map(|record| record.handle)
         .collect();
 
@@ -851,7 +863,17 @@ pub(crate) fn scoped_document_for_insert(doc: &Document, insert: Handle, def: Ha
     scoped.layers = doc.layers.clone();
     scoped.line_types = doc.line_types.clone();
     scoped.text_styles = doc.text_styles.clone();
-    scoped.block_records = doc.block_records.clone();
+    scoped.block_records = document::tables::Table::with_handle(doc.block_records.handle());
+    for source in doc.block_records.iter().filter(|r| !omitted_blocks.contains(&r.handle)) {
+        let mut record = source.clone();
+        if !visited_blocks.contains(&record.handle) {
+            record.entity_handles.clear();
+            if Some(record.handle) == insert_owner {
+                record.entity_handles.push(insert);
+            }
+        }
+        scoped.block_records.add_or_replace(record);
+    }
     scoped.dim_styles = doc.dim_styles.clone();
     scoped.app_ids = doc.app_ids.clone();
     scoped.objects = doc
@@ -873,21 +895,35 @@ pub(crate) fn scoped_document_for_insert(doc: &Document, insert: Handle, def: Ha
     scoped.view_rep_refs = doc.view_rep_refs.clone();
     scoped.section_view_reps = doc.section_view_reps.clone();
 
-    for record in scoped.block_records.iter_mut() {
-        if !visited_blocks.contains(&record.name) {
-            if Some(record.handle) == insert_owner {
-                record.entity_handles = vec![insert];
-            } else {
-                record.entity_handles.clear();
-            }
-        }
-    }
     for h in handles_to_copy {
         if let Some(arc) = doc.get_entity_arc(h) {
             scoped.restore_entity_arc(arc);
         }
     }
     scoped
+}
+
+/// Local affine actions only read and modify the selected block and reference
+/// state. Validate their graph against the full baseline and keep the final
+/// representation in the full drawing, but limit the intermediate draft.
+pub(super) fn reference_evaluation_draft(
+    doc: &Document,
+    insert: Handle,
+    def: Handle,
+) -> Document {
+    // Small drafts, including those already scoped by the preview, are
+    // cheaper to clone than to walk for their dependencies again.
+    if doc.objects.len() >= 1024
+        && super::actions(doc, def)
+            .iter()
+            .all(|(_, _, kind, _)| {
+                matches!(kind, Kind::Move | Kind::Stretch | Kind::Flip | Kind::Scale)
+            })
+    {
+        scoped_document_for_insert(doc, insert, def)
+    } else {
+        doc.clone()
+    }
 }
 
 /// Stage and validate completely before exposing any changes to the drawing.
@@ -1148,7 +1184,7 @@ fn evaluate_input(
         .iter()
         .find(|p| p.handle == parameter)
         .ok_or("The reference parameter is unavailable.")?;
-    let mut evaluated = doc.clone();
+    let mut evaluated = reference_evaluation_draft(doc, insert, def);
     let mut frames = load_frames(doc, &mut evaluated, insert, &parameters)?;
     let plan = super::flip_frames::Plan::new(doc, def);
     let mut input = requested.map_or(input, |frame| Value::Frame {

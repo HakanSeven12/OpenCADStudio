@@ -1498,6 +1498,7 @@ pub(crate) fn rebuild(
 #[derive(Default)]
 struct Evaluation<'a> {
     rebuild: bool,
+    discard_on_error: bool,
     bases: Option<&'a std::collections::BTreeMap<Handle, DVec3>>,
     action_bases: Option<&'a std::collections::BTreeMap<Handle, DVec3>>,
     base_changed: bool,
@@ -1513,6 +1514,7 @@ struct Evaluation<'a> {
     managed_flips: &'a [Handle],
 }
 
+/// Evaluates a private draft. The caller must discard the draft on error.
 pub(crate) fn evaluate_framed(
     doc: &mut Document,
     baseline: &Document,
@@ -1557,6 +1559,7 @@ pub(crate) fn evaluate_framed(
             frames: Some(frames),
             managed_flip,
             managed_flips,
+            discard_on_error: true,
             rebuild: false,
             ..Evaluation::default()
         },
@@ -1623,6 +1626,7 @@ fn rebuild_framed_with_flips(
             action_bases,
             frames: Some(frames),
             rebuild: true,
+            discard_on_error: false,
             base_changed: false,
             previous_bases: previous_bases.as_ref().or(Some(&bases)),
             previous_graph: previous.map(|p| p.document),
@@ -1778,8 +1782,6 @@ fn evaluate_impl(
     {
         return Ok(false);
     }
-    let mut staged = doc.clone();
-    set_value(&mut staged, &p, input)?;
     let previous_chain =
         chains::Graph::new(evaluation.previous_graph.unwrap_or(baseline), definition)?;
     let mut autonomous = previous_chain.autonomous(
@@ -1790,6 +1792,12 @@ fn evaluate_impl(
     if let Some(migrated) = evaluation.migrated_inputs {
         autonomous.extend(migrated.iter().map(|(handle, frame)| (*handle, *frame)));
     }
+    let previous_endpoints = chain.previous_endpoints(doc, evaluation.previous_values);
+    // Reference and test edits already own a private draft. All other callers
+    // still get an atomic change to their input document.
+    let mut staged_copy = (!evaluation.discard_on_error).then(|| doc.clone());
+    let staged = staged_copy.as_mut().unwrap_or(doc);
+    set_value(staged, &p, input)?;
     let requested = if let Some(requested) = evaluation.requested {
         requested.clone()
     } else if force {
@@ -1808,7 +1816,7 @@ fn evaluate_impl(
         {
             let frame = autonomous[&p.handle];
             if !current.flip {
-                set_value(&mut staged, &current, Value::Point(frame.end))?;
+                set_value(staged, &current, Value::Point(frame.end))?;
             }
             detached_points.push((current, frame));
         }
@@ -1818,11 +1826,10 @@ fn evaluate_impl(
         .map(|(parameter, frame)| (parameter.handle, *frame))
         .collect();
     let chain_values = chain.resolve(
-        doc,
-        &mut staged,
+        staged,
         &requested,
         &autonomous,
-        evaluation.previous_values,
+        &previous_endpoints,
         evaluation.bases,
         &mut active_frames,
     )?;
@@ -1909,7 +1916,7 @@ fn evaluate_impl(
             && parameters(baseline, definition, *kind)
                 .into_iter()
                 .find(|p| p.id == *id)
-                .is_some_and(|p| value(&staged, &p) == Ok(Value::Flip(false)));
+                .is_some_and(|p| value(staged, &p) == Ok(Value::Flip(false)));
         let active_dependencies;
         let dependencies = if inactive_flip
             || evaluation.managed_flip == Some(*action_handle)
@@ -1955,7 +1962,7 @@ fn evaluate_impl(
                 array::Plan::new(
                     &q,
                     base_for(&q),
-                    current(&staged, &q),
+                    current(staged, &q),
                     arr,
                     target_count,
                     &mut remaining_array_entities,
@@ -1973,7 +1980,7 @@ fn evaluate_impl(
         if !supported_parameter(baseline, q.handle) {
             return Err("This parameter uses value constraints not supported yet.");
         }
-        let end = current(&staged, &q);
+        let end = current(staged, &q);
         let base = base_for(&q);
         let ObjectType::DynamicBlock(action_object) = &baseline.objects[action_handle] else {
             unreachable!()
@@ -2020,7 +2027,7 @@ fn evaluate_impl(
                 }
             }
             Kind::Flip => {
-                if value(&staged, &q)? == Value::Flip(false) {
+                if value(staged, &q)? == Value::Flip(false) {
                     crate::entities::transform::EntityTransform::Translate(DVec3::ZERO)
                 } else {
                     let (p1, p2) = if let Some(frame) = active_frames
@@ -2133,7 +2140,7 @@ fn evaluate_impl(
         &array_plans,
         &mut remaining_array_entities,
     )?;
-    let mut tags = (!array_plans.is_empty()).then(|| array::Tags::new(&staged, definition));
+    let mut tags = (!array_plans.is_empty()).then(|| array::Tags::new(staged, definition));
     let apply = |entity: &mut EntityType,
                  action_handle: Handle,
                  kind: Kind|
@@ -2248,7 +2255,7 @@ fn evaluate_impl(
             .get_entity_mut(h)
             .ok_or("An action target was removed.")? = entity;
         for copy in copies {
-            array::publish(&mut staged, definition, copy.entity, Some(copy.id))?;
+            array::publish(staged, definition, copy.entity, Some(copy.id))?;
         }
     }
     for (index, (action_handle, _, kind, _)) in all.iter().enumerate() {
@@ -2265,13 +2272,13 @@ fn evaluate_impl(
                     .as_mut()
                     .expect("array plans have a tag allocator")
                     .legacy(source, *action_handle, cell);
-                array::publish(&mut staged, definition, copy, id)?;
+                array::publish(staged, definition, copy, id)?;
             }
         }
     }
     for (p, frame) in detached_points {
         if !p.flip {
-            set_value(&mut staged, &p, Value::Point(frame.end))?;
+            set_value(staged, &p, Value::Point(frame.end))?;
         }
         if let Some(frames) = evaluation.resolved_frames.as_deref_mut() {
             frames.insert(p.handle, frame);
@@ -2283,10 +2290,12 @@ fn evaluate_impl(
         }
         let p = chain.parameter(handle);
         if !p.flip {
-            set_value(&mut staged, p, Value::Point(frame.end))?;
+            set_value(staged, p, Value::Point(frame.end))?;
         }
     }
-    *doc = staged;
+    if let Some(staged) = staged_copy {
+        *doc = staged;
+    }
     Ok(true)
 }
 

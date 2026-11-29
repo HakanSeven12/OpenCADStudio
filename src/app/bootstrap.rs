@@ -8,6 +8,11 @@ pub fn run() -> iced::Result {
     crate::sys::startup_times::mark("run: entry");
     crate::sys::ui_font::apply(crate::sys::ui_font::detect().as_ref());
     crate::sys::startup_times::mark("run: ui_font applied");
+    // On X11 the compositor already presents to the monitor. A FIFO
+    // swapchain here can queue an older pointer frame behind it.
+    let x11 = cfg!(target_os = "linux")
+        && std::env::var_os("DISPLAY").is_some()
+        && std::env::var_os("WAYLAND_DISPLAY").is_none();
     iced::daemon(
         OpenCADStudio::boot,
         OpenCADStudio::update_root,
@@ -15,6 +20,7 @@ pub fn run() -> iced::Result {
     )
     .settings(iced::Settings {
         power_preference: iced::backend::PowerPreference::HighPerformance,
+        vsync: !x11,
         ..iced::Settings::default()
     })
     .subscription(OpenCADStudio::subscription)

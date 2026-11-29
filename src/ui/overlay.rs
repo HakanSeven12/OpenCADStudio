@@ -2306,6 +2306,23 @@ pub fn count_constraint_glyph_pills(glyphs: &[GlyphEntry]) -> usize {
 impl canvas::Program<Message> for SelectionCanvas {
     type State = SelectionCanvasState;
 
+    fn update(
+        &self,
+        _state: &mut Self::State,
+        event: &iced::Event,
+        bounds: iced::Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        // Pointer motion can be coalesced for CAD hit-testing. The crosshair
+        // follows the window cursor, so it can repaint before that work runs.
+        (matches!(event, iced::Event::Mouse(mouse::Event::CursorMoved { .. }))
+            && self.crosshair.cursor_type == CursorType::Crosshair
+            && !self.suppressed
+            && self.nav == NavCursor::None
+            && cursor.land().is_over(bounds))
+        .then(canvas::Action::request_redraw)
+    }
+
     fn mouse_interaction(
         &self,
         _state: &SelectionCanvasState,
@@ -3276,11 +3293,17 @@ impl canvas::Program<Message> for SelectionCanvas {
                     .iter()
                     .find(|grip| grip.is_hovered)
                     .map(|grip| grip.pos);
+                // Snap and grip anchors still need the resolved CAD point.
+                // The free crosshair can follow the window's latest cursor
+                // even when a geometry update is waiting for its coalesced move.
+                let pointer = cursor.position_in(bounds).or_else(|| {
+                    self.selection.borrow().input.last_move_pos
+                });
                 if let Some(cp) = crosshair_centre(
                     hovered_grip,
                     self.snap,
                     self.crosshair.magnet,
-                    self.selection.borrow().input.last_move_pos,
+                    pointer,
                 ) {
                     let [r, g, b, a] = self.crosshair.color.map_or_else(
                         || {

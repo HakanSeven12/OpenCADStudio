@@ -212,10 +212,9 @@ impl OpenCADStudio {
                 if !seen_handles.insert(handle) {
                     return None;
                 }
-                let next_arc = staged.get_entity_arc(handle)?;
-                match doc.get_entity_arc(handle) {
-                    Some(prev_arc) if std::sync::Arc::ptr_eq(&prev_arc, &next_arc) => None,
-                    Some(prev_arc) if *prev_arc == *next_arc => None,
+                let next = staged.get_entity(handle)?;
+                match doc.get_entity(handle) {
+                    Some(previous) if std::ptr::eq(previous, next) || previous == next => None,
                     Some(_) => {
                         delta_changes.push((handle, ChangeKind::Modified));
                         Some(e.clone())
@@ -248,7 +247,9 @@ impl OpenCADStudio {
                 touched_blocks.push(prev.name.clone());
             }
         }
-        doc.swap_structure(staged.snapshot_structure());
+        // The staging document is consumed here, so take its structural
+        // records directly instead of deep-cloning them for the live drawing.
+        doc.swap_structure(staged.swap_structure(document::Document::new()));
         for handle in removed {
             doc.remove_entity_arc(handle);
         }
@@ -1232,16 +1233,33 @@ impl OpenCADStudio {
             return Task::none();
         };
         let local = value.map_points(|point| actions::v(inverse.apply(actions::native(point))));
-        match actions::instance::evaluate_value(&tab.scene.document, handle, parameter, local) {
+        let profile = crate::perf::enabled();
+        let started = iced::time::Instant::now();
+        let staged =
+            actions::instance::evaluate_value(&tab.scene.document, handle, parameter, local);
+        let evaluated_at = iced::time::Instant::now();
+        match staged {
             Ok(staged) => {
                 if let Some(staged) = staged {
                     self.push_undo_snapshot(
                         i,
                         super::tab_document::HistoryLabel::Message("Block reference parameter"),
                     );
+                    let snapshot_at = iced::time::Instant::now();
                     self.apply_action_document_and_bump(i, staged);
+                    let applied_at = iced::time::Instant::now();
                     self.tabs[i].dirty = true;
                     self.finish_pending_history(i);
+                    if profile {
+                        let ms = |duration: std::time::Duration| duration.as_secs_f64() * 1000.0;
+                        eprintln!(
+                            "[perf] block-reference-commit evaluate={:.2}ms history-before={:.2}ms apply={:.2}ms history-after={:.2}ms",
+                            ms(evaluated_at - started),
+                            ms(snapshot_at - evaluated_at),
+                            ms(applied_at - snapshot_at),
+                            ms(applied_at.elapsed()),
+                        );
+                    }
                 }
                 self.tabs[i].active_cmd = None;
                 self.tabs[i].scene.clear_preview_wire();

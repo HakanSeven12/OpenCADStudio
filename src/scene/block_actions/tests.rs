@@ -6,7 +6,15 @@ use std::io::Cursor;
 #[test]
 fn scoped_reference_preview_keeps_only_relevant_reference_object_trees() {
     let mut scene = Scene::new();
-    scene.define_block_raw("PREVIEW", Vector3::ZERO, vec![]);
+    scene.define_block_raw("NESTED", Vector3::ZERO, vec![]);
+    scene.define_block_raw("UNRELATED", Vector3::ZERO, vec![]);
+    scene.define_block_raw(
+        "PREVIEW",
+        Vector3::ZERO,
+        vec![EntityType::Insert(document::entities::Insert::new(
+            "nested", Vector3::ZERO,
+        ))],
+    );
     let doc = &mut scene.document;
     let definition = doc.block_records.get("PREVIEW").unwrap().handle;
     let [target, other] = [Vector3::ZERO, Vector3::UNIT_X].map(|point| {
@@ -20,6 +28,9 @@ fn scoped_reference_preview_keeps_only_relevant_reference_object_trees() {
     let global = doc.header.named_objects_dict_handle;
     let scoped = instance::scoped_document_for_insert(doc, target, definition);
 
+    assert!(scoped.block_records.contains("PREVIEW"));
+    assert!(scoped.block_records.contains("NESTED"));
+    assert!(!scoped.block_records.contains("UNRELATED"));
     assert!(scoped.xrecord(target, "parameter cache").is_some());
     assert!(scoped.objects.contains_key(&kept));
     assert!(scoped.objects.contains_key(&global));

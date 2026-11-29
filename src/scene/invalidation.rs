@@ -195,6 +195,15 @@ impl Scene {
         category: u16,
         in_category: impl Fn(Handle) -> bool,
     ) -> bool {
+        self.category_cache_valid_with_kind(cached_epoch, category, |handle, _| in_category(handle))
+    }
+
+    pub(super) fn category_cache_valid_with_kind(
+        &self,
+        cached_epoch: u64,
+        category: u16,
+        mut in_category: impl FnMut(Handle, ChangeKind) -> bool,
+    ) -> bool {
         if cached_epoch == self.geometry_epoch {
             return true;
         }
@@ -216,7 +225,7 @@ impl Scene {
                             return false;
                         }
                     }
-                    ChangeKind::Added | ChangeKind::Modified if in_category(handle) => {
+                    ChangeKind::Added | ChangeKind::Modified if in_category(handle, kind) => {
                         return false;
                     }
                     ChangeKind::Added | ChangeKind::Modified => {}

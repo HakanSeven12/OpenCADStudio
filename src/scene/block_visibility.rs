@@ -725,10 +725,13 @@ impl Scene {
     pub fn visibility_representation(&mut self, insert: Handle) -> Option<String> {
         let definition = self.document.dynamic_definition_for_insert(insert)?;
         parameter(&self.document, definition)?;
-        self.dynamic_representation(insert)
+        let name = self.dynamic_representation(insert)?;
+        self.bump_block_visibility(insert, &name);
+        Some(name)
     }
 
-    /// Isolate an evaluated dynamic reference, including copies sharing a representation.
+    /// Isolate an evaluated dynamic reference, including copies sharing a
+    /// representation. The caller publishes the edit to the live scene.
     pub(crate) fn dynamic_representation(&mut self, insert: Handle) -> Option<String> {
         let Some(EntityType::Insert(reference)) = self.document.get_entity(insert) else {
             return None;
@@ -782,7 +785,6 @@ impl Scene {
         if !direct {
             // Already linked to its definition; only its block changes.
             self.repoint_representation(insert, source, copy, &name);
-            self.bump_block_visibility(insert, &name);
             return Some(name);
         }
 
@@ -835,7 +837,6 @@ impl Scene {
             .insert(data, ObjectType::DynamicBlock(link));
         self.document.block_representations.insert(data, definition);
         self.repoint_representation(insert, source, copy, &name);
-        self.bump_block_visibility(insert, &name);
         Some(name)
     }
 

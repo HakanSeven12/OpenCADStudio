@@ -293,8 +293,13 @@ impl OpenCADStudio {
         } else {
             let delta = base_pt - self.clipboard_base;
             let translate = crate::command::EntityTransform::Translate(delta);
-            self.push_undo_snapshot(i, "PASTECLIP");
             let count = self.clipboard.len();
+            let pending = if self.paste_clipboard_delta_safe(i) {
+                self.begin_undo(i, "PASTECLIP", count, true)
+            } else {
+                self.push_undo_snapshot(i, "PASTECLIP");
+                None
+            };
             let by_index = self.finalize_paste(i, Some(translate));
             self.tabs[i].scene.deselect_all();
             for h in by_index.iter().copied().filter(|h| !h.is_null()) {
@@ -307,7 +312,65 @@ impl OpenCADStudio {
             self.refresh_properties();
             self.command_line
                 .push_info(crate::tf!("{count} object(s) pasted.").as_ref());
+            if let Some(pending) = pending {
+                self.commit_undo_delta(i, pending);
+            }
         }
+    }
+
+    /// A paste of ordinary entities into their source drawing can record the
+    /// new handles when all named dependencies still exist. Operations that
+    /// can create their own objects or block definitions use structural undo.
+    fn paste_clipboard_delta_safe(&self, i: usize) -> bool {
+        let tab = &self.tabs[i];
+        let document = &tab.scene.document;
+        let deps = &self.clipboard_deps;
+        let clipboard_handles = std::cell::OnceCell::<rustc_hash::FxHashSet<Handle>>::new();
+        self.clipboard_source_tab == Some(tab.id)
+            && tab.active_block_edit.is_none()
+            && tab.scene.block_edit_block.is_none()
+            && deps.ext_objects.is_empty()
+            && deps.groups.is_empty()
+            && deps.dim_blocks.is_empty()
+            && deps.dim_styles.is_empty()
+            && deps.mleader_styles.is_empty()
+            && deps.linetype_styles.is_empty()
+            && deps.image_definitions.is_empty()
+            && deps.table_fields.is_empty()
+            && deps.layers.iter().all(|record| document.layers.contains(&record.name))
+            && deps.linetypes.iter().all(|record| document.line_types.contains(&record.name))
+            && deps.text_styles.iter().all(|record| document.text_styles.contains(&record.name))
+            && deps.app_ids.iter().all(|record| document.app_ids.contains(&record.name))
+            && deps.blocks.iter().all(|record| document.block_records.contains(&record.name))
+            && self.clipboard.iter().all(|entity| {
+                use document::EntityType::*;
+                entity.common().xdictionary_handle.is_none()
+                    && self.delta_add_safe(i, entity)
+                    && match entity {
+                        Line(_) | Arc(_) | Circle(_) | Ellipse(_) | LwPolyline(_) => true,
+                        Insert(reference) => {
+                            reference.attributes.is_empty()
+                                && document.block_records.contains(&reference.block_name)
+                                && crate::scene::assoc_array::array_of_insert(
+                                    document,
+                                    reference.common.handle,
+                                ).is_none()
+                        }
+                        _ => false,
+                    }
+            })
+            && !tab.scene.parametric_constraints.iter().any(|set| {
+                set.constraints.iter().any(|constraint| {
+                    constraint.enabled
+                        && constraint.refs.iter().all(|reference| {
+                            clipboard_handles
+                                .get_or_init(|| {
+                                    self.clipboard.iter().map(|entity| entity.common().handle).collect()
+                                })
+                                .contains(&reference.entity)
+                        })
+                })
+            })
     }
 
     pub(crate) fn merge_clipboard_deps(&mut self, i: usize) {
@@ -393,8 +456,8 @@ impl OpenCADStudio {
         //   duplicate_parametric_constraints_for … CALLER-SIDE (Scene-owned
         //     constraint sets; no Document equivalent exists)
         //   populate_missing_meshes_from_document / bumps … CALLER-SIDE
-        let clipboard = self.clipboard.clone();
-        let deps = self.clipboard_deps.clone();
+        let clipboard = &self.clipboard;
+        let deps = &self.clipboard_deps;
         // Into the space new entities go: the edited block, the layout's
         // paper space (no viewport active), or model space.
         let scene = &self.tabs[i].scene;
@@ -410,14 +473,19 @@ impl OpenCADStudio {
         let block_records_before = self.tabs[i].scene.document.block_records.len();
         let (by_index, handle_map) = paste_entities_kernel(
             &mut self.tabs[i].scene.document,
-            &clipboard,
-            &deps,
+            clipboard,
+            deps,
             translate.as_ref(),
             space,
         );
+        if self.tabs[i].scene.is_recording_undo() {
+            for &handle in by_index.iter().filter(|h| !h.is_null()) {
+                self.tabs[i].scene.record_undo_before(handle, None);
+            }
+        }
         finish_paste_in_scene(
             &mut self.tabs[i].scene,
-            &deps,
+            deps,
             &by_index,
             &handle_map,
             block_records_before,

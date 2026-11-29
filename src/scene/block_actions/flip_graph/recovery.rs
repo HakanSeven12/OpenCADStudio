@@ -27,6 +27,9 @@ impl Plan {
             }
             visible.insert(p.handle, instance::frame(doc, insert, p)?);
         }
+        if let Some((_, origin)) = self.anchored_origin(doc, def, insert) {
+            return Ok(self.anchored_frames(visible, origin, states));
+        }
         let graph = chains::Graph::new(baseline, def)?;
         let unknown: BTreeMap<_, _> = steps
             .iter()

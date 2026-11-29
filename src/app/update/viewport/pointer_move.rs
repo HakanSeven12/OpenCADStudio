@@ -1567,19 +1567,17 @@ impl OpenCADStudio {
                     .snap_dwell
                     .as_ref()
                     .is_some_and(|dwell| dwell.discrete_preview_due_at(Instant::now()));
-            // A command that hides its resident sources (STRETCH) must keep
+            // A command that hides its resident sources must keep
             // its edited geometry updating during the lightweight mouse path,
             // unlike a point-only rubber band. Cap it to the same 60 Hz
             // preview budget rather than running full snapping each event.
-            let refresh_stretch_preview = self.tabs[i]
-                .active_cmd
-                .as_ref()
-                .is_some_and(|cmd| !cmd.preview_hidden_handles().is_empty())
-                && (run_discrete_preview
-                    || self
-                        .snap_dwell
-                        .as_ref()
-                        .is_some_and(|dwell| dwell.discrete_preview_due_at(Instant::now())));
+            let refresh_replacement_preview = self.tabs[i].active_cmd.as_ref().is_some_and(|cmd| {
+                !cmd.preview_hidden_handles().is_empty() || cmd.block_parameter_target().is_some()
+            }) && (run_discrete_preview
+                || self
+                    .snap_dwell
+                    .as_ref()
+                    .is_some_and(|dwell| dwell.discrete_preview_due_at(Instant::now())));
             // F3 off (or only continuous modes configured) means this live
             // pass cannot produce a snap. Avoid even querying the large scene
             // index; the full settled/click pass remains authoritative.
@@ -1664,7 +1662,7 @@ impl OpenCADStudio {
             // Keep the pale, stationary STRETCH reference snappable in the
             // capped fast path, without restoring its hidden resident wires or
             // feeding its geometry into the main drawing interaction index.
-            let original_snap = if run_discrete_preview || refresh_stretch_preview {
+            let original_snap = if run_discrete_preview || refresh_replacement_preview {
                 self.command_original_snap_hit(i, p, view_rot, eye, bounds)
             } else {
                 None
@@ -1728,12 +1726,11 @@ impl OpenCADStudio {
                 hit.screen.y += tile_b.y;
             }
             self.tabs[i].snap_result = snap;
-            if refresh_stretch_preview
-                || self.tabs[i]
-                    .active_cmd
-                    .as_ref()
-                    .is_some_and(|cmd| matches!(cmd.name(), "FROM" | "MTP" | "POINTFILTER" | "TRACKING"))
-            {
+            let refresh_preview = refresh_replacement_preview
+                || self.tabs[i].active_cmd.as_ref().is_some_and(|cmd| {
+                    matches!(cmd.name(), "FROM" | "MTP" | "POINTFILTER" | "TRACKING")
+                });
+            if refresh_preview {
                 // Rebuild only the command overlay, not the resident drawing;
                 // the full snap pass still waits for the normal dwell tick.
                 self.refresh_active_cmd_preview(i);
@@ -1749,9 +1746,9 @@ impl OpenCADStudio {
                 dwell.last_move_at = Instant::now();
                 dwell.point = p_full;
                 dwell.tab = i;
-                dwell.preview_dirty = true;
+                dwell.preview_dirty = !refresh_preview;
                 dwell.snap_resolved = false;
-                if run_discrete_preview || refresh_stretch_preview {
+                if run_discrete_preview || refresh_replacement_preview {
                     dwell.last_preview_snap_at = Instant::now();
                 }
             }

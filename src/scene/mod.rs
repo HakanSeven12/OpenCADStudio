@@ -4916,6 +4916,12 @@ impl Scene {
             // Visibility is a scene concern. Normal edit bookkeeping can
             // regenerate table pictures, prune fields and solve associations.
             let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+            if let Some(cache) = self.dynamic_preview_cache.as_mut() {
+                // Hiding the source for its overlay leaves the solve input intact.
+                if cache.geometry_epoch == self.geometry_epoch {
+                    cache.geometry_epoch = epoch;
+                }
+            }
             self.geometry_epoch = epoch;
             self.invalidate_projection_bounds();
             for (handle, _) in &changes {
@@ -5952,7 +5958,7 @@ impl Scene {
     /// Build WireModels from all document entities for the current layout.
     /// Returns a shared `Arc` so `build_primitive()` can skip the clone during
     /// navigation frames where no preview wires are active.
-    pub(super) fn entity_wires_arc(&self) -> Arc<Vec<WireModel>> {
+    pub(crate) fn entity_wires_arc(&self) -> Arc<Vec<WireModel>> {
         let key = (self.geometry_epoch, self.camera_generation);
         {
             let cache = self.wire_cache.borrow();
@@ -6652,19 +6658,29 @@ impl Scene {
     /// stops the two drifting apart again.
     fn wipeout_cache_current(&self, cached_epoch: u64, cached_empty: bool) -> bool {
         let any_wipeout = std::cell::OnceCell::<bool>::new();
+        let mut block_wipeouts = std::collections::HashMap::new();
         let dependencies = self.dependency_index_cache.borrow();
         let mask_hosts = dependencies
             .as_ref()
             .filter(|_| cached_empty && self.block_edit_block.is_none())
             .map(|index| &index.wipeout_hosts);
-        self.category_cache_valid(
+        self.category_cache_valid_with_kind(
             cached_epoch,
             CACHE_CATEGORY_WIPEOUT | CACHE_CATEGORY_INSERT_HATCH,
-            |h| {
+            |h, kind| {
                 // An INSERT only matters when a block it places holds a mask;
                 // moving plain geometry leaves the set as it was.
                 match self.document.get_entity(h) {
                     Some(EntityType::Wipeout(_)) => true,
+                    // An addition has no old placement to invalidate. Reuse
+                    // the mask cache when the new reference contains none.
+                    Some(EntityType::Insert(reference)) if kind == ChangeKind::Added => {
+                        render_graph::block_contains_wipeout(
+                            &self.document,
+                            &reference.block_name,
+                            &mut block_wipeouts,
+                        )
+                    }
                     // An empty cache has no old placements to remove. If the
                     // live graph also has no path from this entity to a mask,
                     // this edit cannot add one to the cached view.
@@ -11999,7 +12015,13 @@ impl Scene {
                 tess_ms = crate::perf::elapsed_ms(t_tess_miss);
                 let t_materialize = perf.then(iced::time::Instant::now);
                 let total_new_wires: usize = chunks.iter().map(|c| c.wires.len()).sum();
-                out.reserve(total_new_wires);
+                // The assembled set is retained and patched in place. Leave
+                // room for small edits so the first append doesn't relocate
+                // every resident wire on the UI thread.
+                const RESIDENT_APPEND_ROOM: usize = 256;
+                if !out.is_empty() || total_new_wires != 0 {
+                    out.reserve_exact(total_new_wires + RESIDENT_APPEND_ROOM);
+                }
                 {
                     let mut memo = memo_cell.borrow_mut();
                     memo.reserve(misses.len());
@@ -13337,6 +13359,16 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     fn tessellation_context(&self) -> TessellationContext {
         #[cfg(test)]
         TESSELLATION_CONTEXTS.with(|count| count.set(count.get() + 1));
+        let (bg, anno, annotation_scale_handle, paper) = self.tessellation_style();
+        let blk_cache = self.block_cache_arc_for(
+            annotation_scale_handle,
+            self.annotation_all_visible(),
+            self.active_viewport,
+        );
+        (bg, anno, annotation_scale_handle, blk_cache, paper)
+    }
+
+    fn tessellation_style(&self) -> ([f32; 4], f32, Option<Handle>, bool) {
         let is_model = self.current_layout == "Model";
         let bg = if is_model {
             self.bg_color
@@ -13360,12 +13392,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         } else {
             self.paper_annotation_scale_handle()
         };
-        let blk_cache = self.block_cache_arc_for(
-            annotation_scale_handle,
-            self.annotation_all_visible(),
-            self.active_viewport,
-        );
-        (bg, anno, annotation_scale_handle, blk_cache, !is_model)
+        (bg, anno, annotation_scale_handle, !is_model)
     }
 
     fn tessellate_one(&self, e: &EntityType) -> Vec<WireModel> {

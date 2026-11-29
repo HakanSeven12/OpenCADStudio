@@ -1177,7 +1177,7 @@ impl OpenCADStudio {
                         }
                         self.missing_fonts_path = None;
                         self.close_active_modal();
-                        self.command_line.push_error(crate::t!(
+                        self.command_line.push_warning(crate::t!(
                             "None of the requested fonts are available from the selected source. Substitute fonts remain active; this notice will not repeat during this session."
                         ).as_ref());
                     }

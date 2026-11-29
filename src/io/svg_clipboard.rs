@@ -28,14 +28,23 @@ fn point(wire: &WireModel, index: usize) -> [f64; 2] {
 /// The outlines of `handles`, empty when they draw nothing.
 pub fn selection_strokes(scene: &Scene, handles: &[Handle]) -> Vec<Stroke> {
     let wanted: rustc_hash::FxHashSet<Handle> = handles.iter().copied().collect();
-    let all = scene.entity_wires();
-    let wires: Vec<&WireModel> = all
-        .iter()
-        .filter(|wire| {
-            Scene::handle_from_wire_name(&wire.name).is_some_and(|h| wanted.contains(&h))
-        })
-        .collect();
-    strokes(&wires)
+    let all = scene.entity_wires_arc();
+    let mut out = Vec::new();
+    let mut expanded = Vec::new();
+    for wire in all.iter().filter(|wire| {
+        Scene::handle_from_wire_name(&wire.name).is_some_and(|h| wanted.contains(&h))
+    }) {
+        // Expanded members inherit their stub's handle, so select before
+        // expanding to avoid cloning and translating unrelated block copies.
+        if wire.stub.is_some() {
+            crate::scene::model::instance_model::expand_stub_into(wire, &mut expanded);
+            out.extend(expanded.iter().filter_map(stroke));
+            expanded.clear();
+        } else {
+            out.extend(stroke(wire));
+        }
+    }
+    out
 }
 
 /// The outlines of `handles` as an SVG document, `None` when they draw
@@ -45,45 +54,41 @@ pub fn selection_svg(scene: &Scene, handles: &[Handle]) -> Option<String> {
 }
 
 pub fn wires_svg(wires: &[&WireModel]) -> Option<String> {
-    strokes_svg(&strokes(wires))
+    strokes_svg(&wires.iter().filter_map(|wire| stroke(wire)).collect::<Vec<_>>())
 }
 
-fn strokes(wires: &[&WireModel]) -> Vec<Stroke> {
-    let mut out = Vec::new();
-    for wire in wires {
-        let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
-        let mut pen_down = false;
-        for index in 0..wire.points.len() {
-            let [x, y] = point(wire, index);
-            if !x.is_finite() || !y.is_finite() {
-                pen_down = false;
-                continue;
-            }
-            if !pen_down {
-                runs.push(Vec::new());
-            }
-            if let Some(run) = runs.last_mut() {
-                run.push([x, y]);
-            }
-            pen_down = true;
-        }
-        if runs.is_empty() {
+fn stroke(wire: &WireModel) -> Option<Stroke> {
+    let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
+    let mut pen_down = false;
+    for index in 0..wire.points.len() {
+        let [x, y] = point(wire, index);
+        if !x.is_finite() || !y.is_finite() {
+            pen_down = false;
             continue;
         }
-        // Drawn light on the dark canvas, white reads as black on paper.
-        let [r, g, b, _] = wire.color;
-        let (r, g, b) = if r > 0.9 && g > 0.9 && b > 0.9 {
-            (0.0, 0.0, 0.0)
-        } else {
-            (r, g, b)
-        };
-        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        out.push(Stroke {
-            runs,
-            rgb: [byte(r), byte(g), byte(b)],
-        });
+        if !pen_down {
+            runs.push(Vec::new());
+        }
+        if let Some(run) = runs.last_mut() {
+            run.push([x, y]);
+        }
+        pen_down = true;
     }
-    out
+    if runs.is_empty() {
+        return None;
+    }
+    // Drawn light on the dark canvas, white reads as black on paper.
+    let [r, g, b, _] = wire.color;
+    let (r, g, b) = if r > 0.9 && g > 0.9 && b > 0.9 {
+        (0.0, 0.0, 0.0)
+    } else {
+        (r, g, b)
+    };
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(Stroke {
+        runs,
+        rgb: [byte(r), byte(g), byte(b)],
+    })
 }
 
 pub fn strokes_svg(strokes: &[Stroke]) -> Option<String> {

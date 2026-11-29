@@ -1,5 +1,5 @@
 //! Reuse the command host's point picking and object-set selection.
-use crate::command::{CadCommand, CmdOption, CmdResult, PointPickContext};
+use crate::command::{CadCommand, CmdOption, CmdResult, DynField, InputKind, PointPickContext};
 use crate::scene::block_actions::{self as actions, Kind, Parameter, XyKeyPoint};
 use document::{Document, Handle};
 use glam::DVec3;
@@ -954,24 +954,42 @@ pub(crate) struct TestParameterCommand {
     pub parameter: Handle,
 }
 impl TestParameterCommand {
-    fn parameter_result(&self, position: DVec3) -> CmdResult {
+    fn accepts_length(&self) -> bool {
+        self.grip_input
+            .as_ref()
+            .is_some_and(|input| input.linear_axis.is_some())
+    }
+
+    fn parameter_result(&self, value: actions::Value) -> CmdResult {
         CmdResult::EvaluateBlockParameter {
             grip: self.grip_input.as_ref().map(|input| input.id),
             insert: self.insert,
             document: self.document,
             definition: self.definition,
             parameter: self.parameter,
-            value: self
-                .grip_input
-                .as_ref()
-                .map(|input| input.value(position))
-                .unwrap_or(actions::Value::Point(position - self.display_offset)),
+            value,
         }
+    }
+
+    fn position_result(&self, position: DVec3) -> CmdResult {
+        let value = self
+            .grip_input
+            .as_ref()
+            .map(|input| input.value(position))
+            .unwrap_or(actions::Value::Point(position - self.display_offset));
+        self.parameter_result(value)
     }
 }
 impl CadCommand for TestParameterCommand {
-    fn block_parameter_preview(&self, cursor: DVec3) -> Option<CmdResult> {
-        Some(self.parameter_result(cursor))
+    fn block_parameter_preview(&self, cursor: DVec3, typed: Option<&str>) -> Option<CmdResult> {
+        let value = typed
+            .and_then(crate::entities::common::parse_length)
+            .filter(|&length| length > 0.0)
+            .and_then(|length| self.grip_input.as_ref()?.length_value(length));
+        if let Some(value) = value {
+            return Some(self.parameter_result(value));
+        }
+        Some(self.position_result(cursor))
     }
     fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
         let input = self.grip_input.as_ref()?;
@@ -996,10 +1014,45 @@ impl CadCommand for TestParameterCommand {
         }
     }
     fn prompt(&self) -> String {
-        crate::t!("Specify the new block parameter grip position (Escape cancels):").into_owned()
+        if self.accepts_length() {
+            crate::t!("Specify the new grip position or enter the parameter length:").into_owned()
+        } else {
+            crate::t!("Specify the new block parameter grip position (Escape cancels):")
+                .into_owned()
+        }
+    }
+    fn input_kind(&self) -> InputKind {
+        if self.accepts_length() {
+            InputKind::SingleToken
+        } else {
+            InputKind::Point
+        }
+    }
+    fn dyn_field(&self) -> DynField {
+        if self.accepts_length() {
+            DynField::Scalar
+        } else {
+            DynField::Point
+        }
+    }
+    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        self.grip_input
+            .as_ref()?
+            .length_at(cursor, self.insert.is_some())
+    }
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        let input = self.grip_input.as_ref()?;
+        input.linear_axis?;
+        let length = crate::entities::common::parse_length(text)?;
+        if length <= 0.0 {
+            return Some(CmdResult::ReportError(
+                crate::t!("Specify a positive parameter length.").into_owned(),
+            ));
+        }
+        Some(self.parameter_result(input.length_value(length)?))
     }
     fn on_point(&mut self, position: DVec3) -> CmdResult {
-        self.parameter_result(position)
+        self.position_result(position)
     }
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel

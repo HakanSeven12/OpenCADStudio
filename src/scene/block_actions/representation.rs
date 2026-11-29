@@ -103,6 +103,17 @@ pub(super) fn reconcile(
             .get_entity(from)
             .cloned()
             .ok_or("Missing evaluated member.")?;
+        if let EntityType::Hatch(hatch) = &mut entity {
+            for boundary in hatch
+                .paths
+                .iter_mut()
+                .flat_map(|path| &mut path.boundary_handles)
+            {
+                if let Some(&evaluated_boundary) = mapping.get(boundary) {
+                    *boundary = evaluated_boundary;
+                }
+            }
+        }
         let source_xdict = entity.common().xdictionary_handle;
         let mut changed_insert = None;
         if existing {

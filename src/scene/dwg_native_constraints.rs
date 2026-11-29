@@ -4225,6 +4225,12 @@ impl Scene {
         self.refresh_hidden_dynamic_dimensions();
     }
 
+    /// A freshly opened drawing already holds the graph we just decoded.
+    /// Record its model so an unrelated first edit does not rewrite it.
+    pub(crate) fn mark_loaded_native_graph_current(&mut self) {
+        self.native_graph_fingerprint = Some(self.constraint_model_fingerprint());
+    }
+
     /// Makes the standard associative graph match the live command model.
     ///
     /// Primary consumers flush with this call itself (save/export,

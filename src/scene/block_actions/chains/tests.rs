@@ -1057,11 +1057,10 @@ fn block_chain_frames_preserve_current_source_base_and_point_anchor() {
     let mut staged = doc.clone();
     let result = graph
         .resolve(
-            &doc,
             &mut staged,
             &BTreeSet::new(),
             &autonomous,
-            Some(&values),
+            &graph.previous_endpoints(&doc, Some(&values)),
             Some(&BTreeMap::from([(source, new_base)])),
             &mut BTreeMap::new(),
         )

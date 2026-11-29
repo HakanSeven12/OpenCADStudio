@@ -6821,6 +6821,7 @@ manage =
     .geometry-cleanup-rotate-longer = A hosszabb forgatása
     .geometry-cleanup-rotate-shorter = A rövidebb forgatása
     .geometry-cleanup-scan = Keresés
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Válassza ki a hibatípusokat és a tűréseket
     .geometry-cleanup-settings = Geometriatisztítási beállítások
     .geometry-cleanup-settings-unreadable = A beállításfájl nem olvasható: __ocs_fmt_0__

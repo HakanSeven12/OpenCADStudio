@@ -29,10 +29,7 @@ impl OpenCADStudio {
             definition,
             parameter,
             value,
-        } = tab
-            .active_cmd
-            .as_ref()?
-            .block_parameter_preview(cursor, typed)?
+        } = tab.active_cmd.as_ref()?.block_parameter_preview(cursor, typed)?
         else {
             return None;
         };

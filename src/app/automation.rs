@@ -143,16 +143,6 @@ fn ready() -> Value {
     })
 }
 
-/// Loopback `--serve --port` greeting omits `session_id` before authentication.
-#[cfg(not(target_arch = "wasm32"))]
-fn ready_socket() -> Value {
-    json!({
-        "ok": true,
-        "ready": true,
-        "version": env!("OCS_APP_VERSION"),
-    })
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 fn serve_stdio(app: &mut OpenCADStudio) {
     let stdin = std::io::stdin();
@@ -241,7 +231,7 @@ fn serve_socket_with_idle(
                     return;
                 };
                 let mut writer = stream;
-                if writeln!(writer, "{}", ready_socket()).is_err() || writer.flush().is_err() {
+                if writeln!(writer, "{}", ready()).is_err() || writer.flush().is_err() {
                     return;
                 }
                 let mut reader = std::io::BufReader::new(DeadlineStream::new(

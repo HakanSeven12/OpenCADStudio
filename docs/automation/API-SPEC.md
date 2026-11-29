@@ -91,10 +91,10 @@ the machine, so the port alone is no credential.
 | `401` | Missing or wrong bearer token (`code:"unauthorized"`) |
 | `404` | Unknown route, unknown handle (`code:"entity_absent"`), or unknown layout (`code:"layout_missing"`) |
 | `409` | State conflict (`stale_state`, `document_not_active`) or GUI required (`gui_required`) |
-| `413` | Request body exceeds `MAX_BODY` (`64 MiB`) |
+| `413` | Request body exceeds `MAX_BODY` (`16 MiB`) |
 | `431` | Request line or headers exceed size/count bounds |
 | `501` | Unsupported HTTP framing (`Transfer-Encoding`) |
-| `503` | Dispatcher busy |
+| `503` | Dispatcher busy, or four interactive requests (`getpoint`, `user_select`, `plot`, `open`, `save`, `capture`) already waiting |
 
 The REST layer generates `request_id`s and caches the active `document_id`
 server-side, retrying once on retryable refusals — plain HTTP clients do not

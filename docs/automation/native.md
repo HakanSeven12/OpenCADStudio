@@ -26,8 +26,9 @@ The first line written is a readiness banner, before any request is read:
 {"ok":true,"ready":true,"version":"2026.38"}
 ```
 
-Over `--port N` the banner opens every connection; the listener serves one
-client at a time and the document session persists across reconnects.
+Over `--port N` the banner opens every connection; the listener serves up to 8
+connections at once (ops still run one at a time) and the document session
+persists across reconnects.
 
 Two request styles share the channel, told apart by the `protocol` field:
 

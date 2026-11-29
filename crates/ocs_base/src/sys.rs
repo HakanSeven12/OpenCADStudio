@@ -21,8 +21,9 @@ pub fn screen_cursor() -> Option<iced::Point> {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::ConnectionExt as _;
     use x11rb::rust_connection::RustConnection;
-    // Tests drive drags with their own points, whatever display is around.
-    if cfg!(test) || winit_uses_wayland() {
+    // Tests (also the application's, through `test-isolation`) drive drags
+    // with their own points, whatever display is around.
+    if cfg!(any(test, feature = "test-isolation")) || winit_uses_wayland() {
         return None;
     }
     // One connection for the whole run: a drag asks on every motion.
@@ -43,7 +44,7 @@ pub fn screen_cursor() -> Option<iced::Point> {
 
 #[cfg(target_os = "windows")]
 pub fn screen_cursor() -> Option<iced::Point> {
-    if cfg!(test) {
+    if cfg!(any(test, feature = "test-isolation")) {
         return None;
     }
     let mut at = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
@@ -57,7 +58,7 @@ pub fn screen_cursor() -> Option<iced::Point> {
 pub fn screen_cursor() -> Option<iced::Point> {
     use objc2_app_kit::{NSEvent, NSScreen};
     use objc2_foundation::MainThreadMarker;
-    if cfg!(test) {
+    if cfg!(any(test, feature = "test-isolation")) {
         return None;
     }
     // The update runs on the main thread, as AppKit wants.

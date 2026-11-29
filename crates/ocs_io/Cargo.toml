@@ -63,6 +63,7 @@ windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_Window
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5"
+objc2-foundation = { version = "0.2", features = ["NSArray", "NSURL", "NSThread"] }
 objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSFont", "NSResponder", "NSRunningApplication", "NSEvent", "block2"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

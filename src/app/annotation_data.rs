@@ -19,6 +19,13 @@ use crate::ui::window::annotation_data::{
 use crate::ui::window::annotation_data::DataExtractionMsg;
 use crate::ui::window::annotation_data::DataLinkMsg;
 
+/// Where an attribute extraction keeps its settings file. DATAEXTRACTION
+/// persists a `.dxex` next to the drawing; ATTEXT's settings are session-only.
+enum ExtractionSettings {
+    NextToDrawing,
+    SessionOnly,
+}
+
 /// One extracted object: the name it is listed under and the value of every
 /// property it offers.
 #[derive(Clone)]
@@ -1912,22 +1919,24 @@ impl OpenCADStudio {
     }
 
     pub(super) fn open_data_extraction(&mut self) {
-        self.open_data_extraction_with_settings(false);
+        self.open_data_extraction_with(ExtractionSettings::NextToDrawing);
     }
 
     /// ATTEXT opens the extraction wizard on an unsaved drawing too: unlike
     /// DATAEXTRACTION it does not need to persist a `.dxex` settings file next
     /// to the drawing, so the unsaved-drawing notice is not shown.
     pub(super) fn open_attext(&mut self) {
-        self.open_data_extraction_with_settings(true);
+        self.open_data_extraction_with(ExtractionSettings::SessionOnly);
     }
 
-    fn open_data_extraction_with_settings(&mut self, in_memory: bool) {
+    fn open_data_extraction_with(&mut self, settings: ExtractionSettings) {
         let i = self.active_tab;
-        // The extraction keeps settings next to the drawing and lists the
-        // drawing among its sources, so DATAEXTRACTION needs a saved drawing.
-        // ATTEXT carries its settings in memory for this session instead.
-        if !in_memory && self.tabs[i].current_path.is_none() {
+        // DATAEXTRACTION keeps its settings next to the drawing and lists the
+        // drawing among its sources, so it needs a saved drawing. ATTEXT's
+        // settings live for this session only and need no saved path.
+        if matches!(settings, ExtractionSettings::NextToDrawing)
+            && self.tabs[i].current_path.is_none()
+        {
             self.reset_annotation_modal(ModalKind::DataExtractionUnsaved);
             return;
         }

@@ -2309,102 +2309,13 @@ impl OpenCADStudio {
                         .flatten()
                         .filter(|value| (0..=3).contains(value));
                     let units_before = self.tabs[i].scene.document.header.insertion_units;
-                    let outcome: Result<(String, bool), String> = {
+                    // The plain header variables are one table (entities::header_vars).
+                    let header_var = crate::entities::header_vars::find(&name);
+                    let outcome: Result<(String, bool), String> = if let Some(var) = header_var {
+                        var.read_or_write(&mut self.tabs[i].scene.document.header, value.as_deref())
+                    } else {
                         let h = &mut self.tabs[i].scene.document.header;
                         match name.as_str() {
-                            // The standalone LTSCALE and CELTSCALE commands
-                            // require a positive value; reaching the same
-                            // variable through SETVAR used to accept zero or a
-                            // negative one, which degenerates every dash
-                            // pattern in the drawing.
-                            "LTSCALE" => match &value {
-                                Some(v) => v
-                                    .parse::<f64>()
-                                    .ok()
-                                    .filter(|x| x.is_finite() && *x > 0.0)
-                                    .map(|x| {
-                                        h.linetype_scale = x;
-                                        (format!("LTSCALE = {x}"), true)
-                                    })
-                                    .ok_or_else(|| {
-                                        "SETVAR: positive numeric value required.".into()
-                                    }),
-                                None => Ok((format!("LTSCALE = {}", h.linetype_scale), false)),
-                            },
-                            "CELTSCALE" => match &value {
-                                Some(v) => v
-                                    .parse::<f64>()
-                                    .ok()
-                                    .filter(|x| x.is_finite() && *x > 0.0)
-                                    .map(|x| {
-                                        h.current_entity_linetype_scale = x;
-                                        (format!("CELTSCALE = {x}"), true)
-                                    })
-                                    .ok_or_else(|| {
-                                        "SETVAR: positive numeric value required.".into()
-                                    }),
-                                None => Ok((
-                                    format!("CELTSCALE = {}", h.current_entity_linetype_scale),
-                                    false,
-                                )),
-                            },
-                            "PDSIZE" => match &value {
-                                Some(v) => v
-                                    .parse::<f64>()
-                                    .map(|x| {
-                                        h.point_display_size = x;
-                                        (format!("PDSIZE = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: numeric value required.".into()),
-                                None => Ok((format!("PDSIZE = {}", h.point_display_size), false)),
-                            },
-                            "TEXTSIZE" => match &value {
-                                Some(v) => v
-                                    .parse::<f64>()
-                                    .map(|x| {
-                                        h.text_height = x;
-                                        (format!("TEXTSIZE = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: numeric value required.".into()),
-                                None => Ok((format!("TEXTSIZE = {}", h.text_height), false)),
-                            },
-                            "PDMODE" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.point_display_mode = x;
-                                        (format!("PDMODE = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("PDMODE = {}", h.point_display_mode), false)),
-                            },
-                            "ORTHOMODE" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.ortho_mode = b;
-                                        (format!("ORTHOMODE = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((format!("ORTHOMODE = {}", h.ortho_mode as i32), false)),
-                            },
-                            "FILLMODE" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.fill_mode = b;
-                                        (format!("FILLMODE = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((format!("FILLMODE = {}", h.fill_mode as i32), false)),
-                            },
-                            "MIRRTEXT" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.mirror_text = b;
-                                        (format!("MIRRTEXT = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((format!("MIRRTEXT = {}", h.mirror_text as i32), false)),
-                            },
                             "DYNMODE" => match &value {
                                 Some(v) => match v.parse::<i16>() {
                                     Ok(mode) if (-3..=3).contains(&mode) => {
@@ -3310,34 +3221,6 @@ impl OpenCADStudio {
                                     Ok((format!("ANGBASE = {}", h.angle_base.to_degrees()), false))
                                 }
                             },
-                            "ANGDIR" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.angle_direction = x;
-                                        (format!("ANGDIR = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("ANGDIR = {}", h.angle_direction), false)),
-                            },
-                            "REGENMODE" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.regen_mode = b;
-                                        (format!("REGENMODE = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((format!("REGENMODE = {}", h.regen_mode as i32), false)),
-                            },
-                            "BLIPMODE" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.blip_mode = b;
-                                        (format!("BLIPMODE = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((format!("BLIPMODE = {}", h.blip_mode as i32), false)),
-                            },
                             // Only 0 or 1; anything else is refused and
                             // asked for again, an accepted value is silent.
                             "SPLFRAME" => match &value {
@@ -3352,18 +3235,6 @@ impl OpenCADStudio {
                                     Ok((format!("SPLFRAME = {}", h.spline_frame as i32), false))
                                 }
                             },
-                            "CAMERADISPLAY" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.camera_display = b;
-                                        (format!("CAMERADISPLAY = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((
-                                    format!("CAMERADISPLAY = {}", h.camera_display as i32),
-                                    false,
-                                )),
-                            },
                             "DELOBJ" => match &value {
                                 Some(v) => v
                                     .parse::<i16>()
@@ -3372,83 +3243,6 @@ impl OpenCADStudio {
                                     .map(|value| (format!("DELOBJ = {value}"), true))
                                     .ok_or_else(|| "SETVAR: integer from 0 to 3 required.".into()),
                                 None => Ok((format!("DELOBJ = {current_delete_objects}"), false)),
-                            },
-                            "PLINEGEN" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.polyline_linetype_generation = b;
-                                        (format!("PLINEGEN = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((
-                                    format!("PLINEGEN = {}", h.polyline_linetype_generation as i32),
-                                    false,
-                                )),
-                            },
-                            "PSLTSCALE" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.paper_space_linetype_scaling = b;
-                                        (format!("PSLTSCALE = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((
-                                    format!(
-                                        "PSLTSCALE = {}",
-                                        h.paper_space_linetype_scaling as i32
-                                    ),
-                                    false,
-                                )),
-                            },
-                            "DISPSILH" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.display_silhouette = b;
-                                        (format!("DISPSILH = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((
-                                    format!("DISPSILH = {}", h.display_silhouette as i32),
-                                    false,
-                                )),
-                            },
-                            "WORLDVIEW" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.world_view = b;
-                                        (format!("WORLDVIEW = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((format!("WORLDVIEW = {}", h.world_view as i32), false)),
-                            },
-                            "LIMCHECK" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.limit_check = b;
-                                        (format!("LIMCHECK = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((format!("LIMCHECK = {}", h.limit_check as i32), false)),
-                            },
-                            "DRAGMODE" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.drag_mode = x;
-                                        (format!("DRAGMODE = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("DRAGMODE = {}", h.drag_mode), false)),
-                            },
-                            "LUNITS" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.linear_unit_format = x;
-                                        (format!("LUNITS = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("LUNITS = {}", h.linear_unit_format), false)),
                             },
                             "LUPREC" => match &value {
                                 Some(v) => v
@@ -3463,16 +3257,6 @@ impl OpenCADStudio {
                                     Ok((format!("LUPREC = {}", h.linear_unit_precision), false))
                                 }
                             },
-                            "AUNITS" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.angular_unit_format = x;
-                                        (format!("AUNITS = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("AUNITS = {}", h.angular_unit_format), false)),
-                            },
                             "AUPREC" => match &value {
                                 Some(v) => v
                                     .parse::<i16>()
@@ -3485,46 +3269,6 @@ impl OpenCADStudio {
                                 None => {
                                     Ok((format!("AUPREC = {}", h.angular_unit_precision), false))
                                 }
-                            },
-                            "THICKNESS" => match &value {
-                                Some(v) => v
-                                    .parse::<f64>()
-                                    .map(|x| {
-                                        h.thickness = x;
-                                        (format!("THICKNESS = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: numeric value required.".into()),
-                                None => Ok((format!("THICKNESS = {}", h.thickness), false)),
-                            },
-                            "ELEVATION" => match &value {
-                                Some(v) => v
-                                    .parse::<f64>()
-                                    .map(|x| {
-                                        h.elevation = x;
-                                        (format!("ELEVATION = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: numeric value required.".into()),
-                                None => Ok((format!("ELEVATION = {}", h.elevation), false)),
-                            },
-                            "INSUNITS" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.insertion_units = x;
-                                        (format!("INSUNITS = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("INSUNITS = {}", h.insertion_units), false)),
-                            },
-                            "SPLINETYPE" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.spline_type = x;
-                                        (format!("SPLINETYPE = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("SPLINETYPE = {}", h.spline_type), false)),
                             },
                             "ISOLINES" => match &value {
                                 Some(v) => v
@@ -3544,33 +3288,6 @@ impl OpenCADStudio {
                                     .map_err(|_| "SETVAR: integer value required.".into()),
                                 None => Ok((format!("ISOLINES = {}", h.isolines), false)),
                             },
-                            "DIMASO" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.associate_dimensions = b;
-                                        (format!("DIMASO = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((
-                                    format!("DIMASO = {}", h.associate_dimensions as i32),
-                                    false,
-                                )),
-                            },
-                            "DIMSHO" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.update_dimensions_while_dragging = b;
-                                        (format!("DIMSHO = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((
-                                    format!(
-                                        "DIMSHO = {}",
-                                        h.update_dimensions_while_dragging as i32
-                                    ),
-                                    false,
-                                )),
-                            },
                             "QTEXTMODE" => match &value {
                                 Some(v) => parse_bool(v)
                                     .map(|b| {
@@ -3581,39 +3298,6 @@ impl OpenCADStudio {
                                 None => {
                                     Ok((format!("QTEXTMODE = {}", h.quick_text_mode as i32), false))
                                 }
-                            },
-                            "PLIMCHECK" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.paper_space_limit_check = b;
-                                        (format!("PLIMCHECK = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((
-                                    format!("PLIMCHECK = {}", h.paper_space_limit_check as i32),
-                                    false,
-                                )),
-                            },
-                            "VISRETAIN" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.retain_xref_visibility = b;
-                                        (format!("VISRETAIN = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((
-                                    format!("VISRETAIN = {}", h.retain_xref_visibility as i32),
-                                    false,
-                                )),
-                            },
-                            "USRTIMER" => match &value {
-                                Some(v) => parse_bool(v)
-                                    .map(|b| {
-                                        h.user_timer = b;
-                                        (format!("USRTIMER = {}", b as i32), true)
-                                    })
-                                    .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
-                                None => Ok((format!("USRTIMER = {}", h.user_timer as i32), false)),
                             },
                             "ATTMODE" => match &value {
                                 Some(v) => match v.parse::<i16>() {
@@ -3627,16 +3311,6 @@ impl OpenCADStudio {
                                     Ok((format!("ATTMODE = {}", h.attribute_visibility), false))
                                 }
                             },
-                            "COORDS" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.coords_mode = x;
-                                        (format!("COORDS = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("COORDS = {}", h.coords_mode), false)),
-                            },
                             "OSMODE" => match &value {
                                 Some(v) => v
                                     .parse::<i32>()
@@ -3646,26 +3320,6 @@ impl OpenCADStudio {
                                     })
                                     .map_err(|_| "SETVAR: integer value required.".into()),
                                 None => Ok((format!("OSMODE = {}", h.object_snap_mode), false)),
-                            },
-                            "PICKSTYLE" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.pick_style = x;
-                                        (format!("PICKSTYLE = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("PICKSTYLE = {}", h.pick_style), false)),
-                            },
-                            "SPLINESEGS" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.spline_segments = x;
-                                        (format!("SPLINESEGS = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("SPLINESEGS = {}", h.spline_segments), false)),
                             },
                             "SURFU" => match &value {
                                 Some(v) => match v.parse::<i16>() {
@@ -3699,16 +3353,6 @@ impl OpenCADStudio {
                                     Err(_) => Err("SETVAR: integer value required.".into()),
                                 },
                                 None => Ok((format!("SURFTYPE = {}", h.surface_type), false)),
-                            },
-                            "SHADEDGE" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.shade_edge = x;
-                                        (format!("SHADEDGE = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("SHADEDGE = {}", h.shade_edge), false)),
                             },
                             "MAXACTVP" => match &value {
                                 Some(v) => v
@@ -3751,46 +3395,6 @@ impl OpenCADStudio {
                                         .into(),
                                 ),
                                 None => Ok((format!("CMLSTYLE = {}", h.multiline_style), false)),
-                            },
-                            "TEXTQLTY" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.text_quality = x;
-                                        (format!("TEXTQLTY = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("TEXTQLTY = {}", h.text_quality), false)),
-                            },
-                            "SORTENTS" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.sort_entities = x;
-                                        (format!("SORTENTS = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("SORTENTS = {}", h.sort_entities), false)),
-                            },
-                            "HALOGAP" => match &value {
-                                Some(v) => v
-                                    .parse::<i16>()
-                                    .map(|x| {
-                                        h.halo_gap = x;
-                                        (format!("HALOGAP = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: integer value required.".into()),
-                                None => Ok((format!("HALOGAP = {}", h.halo_gap), false)),
-                            },
-                            "TRACEWID" => match &value {
-                                Some(v) => v
-                                    .parse::<f64>()
-                                    .map(|x| {
-                                        h.trace_width = x;
-                                        (format!("TRACEWID = {x}"), true)
-                                    })
-                                    .map_err(|_| "SETVAR: numeric value required.".into()),
-                                None => Ok((format!("TRACEWID = {}", h.trace_width), false)),
                             },
                             "SKETCHINC" => match &value {
                                 Some(v) => match v.parse::<f64>() {

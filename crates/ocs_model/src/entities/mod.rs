@@ -28,6 +28,7 @@ pub mod expr_eval;
 pub mod extended;
 pub mod field;
 pub mod hatch;
+pub mod header_vars;
 pub mod helix;
 pub mod hyperlink;
 pub mod insert;

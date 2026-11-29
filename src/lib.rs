@@ -9,6 +9,7 @@ static AUDIT_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 pub mod app;
 
 pub use ocs_base::{perf_record, perf_record_diagnostic, t, tf, tr};
+pub use ocs_model::{impl_entity_basics, impl_entity_basics_with_text_styles};
 
 /// The Quad display-option message, re-exported at the crate root so every
 /// surface reaches it as `crate::QuadOptionMsg` (see `app/mod.rs`).
@@ -35,17 +36,17 @@ pub(crate) fn with_headless_ui(test: impl FnOnce() + Send + 'static) {
         .join()
         .unwrap_or_else(|error| std::panic::resume_unwind(error));
 }
-pub mod calc;
-pub mod catalog;
+pub use ocs_model::calc;
+pub use ocs_model::catalog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cli;
 pub mod command;
 pub use ocs_base::config;
 pub mod discussions;
-pub mod display;
-pub mod entities;
+pub use ocs_model::display;
+pub use ocs_model::entities;
 pub(crate) mod entity_creation;
-pub mod filter;
+pub use ocs_model::filter;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gpu_backend;
 pub use ocs_base::i18n;
@@ -59,13 +60,13 @@ pub mod mcp;
 pub mod mcp_intent;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_ops;
-pub mod media;
+pub use ocs_model::media;
 pub mod modules;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ocs_base::network;
 pub use ocs_base::par;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod parametric;
+pub use ocs_model::parametric;
 pub use ocs_base::paths;
 pub mod patreon;
 pub mod perf {
@@ -86,7 +87,7 @@ pub mod sys {
     pub mod crash_log;
 }
 pub use ocs_base::sysinfo;
-pub mod text;
+pub use ocs_model::text;
 pub mod ui;
 pub mod videos;
 pub use ocs_base::wildcard;

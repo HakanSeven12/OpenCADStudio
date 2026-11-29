@@ -3339,19 +3339,6 @@ fn append_custom_fill_points(
     }
 }
 
-impl DimGeom {
-    pub(crate) fn new() -> Self {
-        Self {
-            ext2_start: None,
-            ext_lines: Vec::new(),
-            dim_lines: Vec::new(),
-            arrow_lines: Vec::new(),
-            arrow_fill: Vec::new(),
-            origin: document::types::Vector3::ZERO,
-        }
-    }
-}
-
 /// Convert a document `Color` to RGBA, falling back to `inherited` for
 /// `ByLayer` / `ByBlock` (assumes those are already resolved upstream).
 pub(crate) fn color_or_inherit(c: &AcadColor, inherited: [f32; 4]) -> [f32; 4] {

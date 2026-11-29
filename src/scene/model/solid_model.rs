@@ -33,30 +33,6 @@ pub fn display_angle_for_resolution(value: f64) -> f64 {
     (DISPLAY_ANGLE / resolution(value).max(1.0).sqrt()).clamp(FINE_ANGLE, std::f64::consts::FRAC_PI_2)
 }
 
-impl DisplayTolerance {
-    pub fn new(angle: f64) -> Self {
-        Self {
-            angle,
-            chord: None,
-            isolines: [0; 2],
-            planar_isolines: Some(false),
-        }
-    }
-
-    /// With a body's isolines: a surface's own U/V counts and planar switch, or
-    /// (`planar_isolines` `None`) a solid's.
-    pub fn with_isolines(mut self, isolines: [usize; 2], planar_isolines: Option<bool>) -> Self {
-        self.isolines = isolines;
-        self.planar_isolines = planar_isolines;
-        self
-    }
-
-    pub fn with_chord(mut self, chord: Option<f64>) -> Self {
-        self.chord = chord.filter(|c| c.is_finite() && *c > 0.0);
-        self
-    }
-}
-
 /// A preview cage of `brep`: its wireframe edges, then `isolines` solid isolines.
 pub fn preview_curves(brep: &Brep, isolines: usize) -> Vec<Vec<[f64; 3]>> {
     let Some(mesh) = tessellate(

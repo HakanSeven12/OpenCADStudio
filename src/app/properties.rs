@@ -5103,24 +5103,17 @@ pub(super) fn build_selection_groups(
     groups
 }
 
-impl crate::scene::model::object::PropSection {
-    /// `pub` so the external `cargo bench` harness
-    /// (`benches/properties_selection_aggregation.rs`, a separate crate) can
-    /// time the real selection-rebuild aggregation entry. The
-    /// `app::properties` module is private and `OpenCADStudio` itself is
-    /// `pub(super)`, so neither the free `aggregate_sections` function nor an
-    /// inherent app method is reachable externally; this bridge rides on the
-    /// publicly reachable `PropSection` type instead (`#[doc(hidden)]` so it
-    /// stays out of the public API docs).
-    /// Calls the exact function the selection-rebuild block invokes, so the
-    /// bench measures production semantics unchanged.
-    #[doc(hidden)]
-    pub fn aggregate_selection(
-        selected: &[(Handle, &EntityType)],
-        text_style_names: &[String],
-    ) -> Vec<Self> {
-        aggregate_sections(selected, text_style_names)
-    }
+/// `pub` (re-exported as `app::aggregate_selection`) so the external
+/// `cargo bench` harness (`benches/properties_selection_aggregation.rs`, a
+/// separate crate) can time the real selection-rebuild aggregation entry:
+/// it calls the exact function the selection-rebuild block invokes, so the
+/// bench measures production semantics unchanged.
+#[doc(hidden)]
+pub fn aggregate_selection(
+    selected: &[(Handle, &EntityType)],
+    text_style_names: &[String],
+) -> Vec<crate::scene::model::object::PropSection> {
+    aggregate_sections(selected, text_style_names)
 }
 
 /// Entity builders that read document-seeded per-thread state with no

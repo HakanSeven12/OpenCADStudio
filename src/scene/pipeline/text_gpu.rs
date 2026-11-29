@@ -10,47 +10,47 @@ pub use crate::display::text_vertex::push_glyph_vertices;
 
 // ── Vertex ────────────────────────────────────────────────────────────────
 
-impl TextVertex {
-    pub fn layout<'a>() -> wgpu::VertexBufferLayout<'a> {
-        const ATTRS: &[wgpu::VertexAttribute] = &[
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(TextVertex, pos) as u64,
-                shader_location: 0,
-                format: wgpu::VertexFormat::Float32x3,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(TextVertex, pos_low) as u64,
-                shader_location: 1,
-                format: wgpu::VertexFormat::Float32x3,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(TextVertex, uv) as u64,
-                shader_location: 2,
-                format: wgpu::VertexFormat::Float32x2,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(TextVertex, color) as u64,
-                shader_location: 3,
-                format: wgpu::VertexFormat::Float32x4,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(TextVertex, draw_depth) as u64,
-                shader_location: 4,
-                format: wgpu::VertexFormat::Float32,
-            },
-            wgpu::VertexAttribute {
-                offset: std::mem::offset_of!(TextVertex, pen) as u64,
-                shader_location: 8,
-                format: wgpu::VertexFormat::Float32,
-            },
-        ];
-        wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<TextVertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: ATTRS,
-        }
+/// The vertex buffer layout of `TextVertex`.
+pub fn text_vertex_layout<'a>() -> wgpu::VertexBufferLayout<'a> {
+    const ATTRS: &[wgpu::VertexAttribute] = &[
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(TextVertex, pos) as u64,
+            shader_location: 0,
+            format: wgpu::VertexFormat::Float32x3,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(TextVertex, pos_low) as u64,
+            shader_location: 1,
+            format: wgpu::VertexFormat::Float32x3,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(TextVertex, uv) as u64,
+            shader_location: 2,
+            format: wgpu::VertexFormat::Float32x2,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(TextVertex, color) as u64,
+            shader_location: 3,
+            format: wgpu::VertexFormat::Float32x4,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(TextVertex, draw_depth) as u64,
+            shader_location: 4,
+            format: wgpu::VertexFormat::Float32,
+        },
+        wgpu::VertexAttribute {
+            offset: std::mem::offset_of!(TextVertex, pen) as u64,
+            shader_location: 8,
+            format: wgpu::VertexFormat::Float32,
+        },
+    ];
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<TextVertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: ATTRS,
     }
 }
+
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -371,7 +371,7 @@ pub fn create_pipelines(
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &[TextVertex::layout()],
+                buffers: &[text_vertex_layout()],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -415,7 +415,7 @@ pub fn create_pipelines(
             vertex: wgpu::VertexState {
                 module: &block_shader,
                 entry_point: Some("vs_main"),
-                buffers: &[TextVertex::layout(), BlockTextInstance::layout()],
+                buffers: &[text_vertex_layout(), BlockTextInstance::layout()],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {

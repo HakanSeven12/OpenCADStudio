@@ -20,7 +20,7 @@ use document::{Document, EntityType, TableEntry};
 use std::collections::HashSet;
 use std::fmt;
 
-use crate::scene::render_graph::{entity_block_uses, BlockRole, BlockUse};
+use crate::scene::render_graph::{entity_block_uses, BlockRole};
 use crate::scene::Scene;
 
 /// One reference a definition has. The kind names the relationship, `source`
@@ -108,13 +108,6 @@ fn kind_of(role: BlockRole) -> BlockReferenceKind {
         BlockRole::MultiLeaderContent => BlockReferenceKind::MultiLeaderContent,
         BlockRole::ArrowHead => BlockReferenceKind::ArrowHead,
         BlockRole::LineStyleSymbol => BlockReferenceKind::LineStyleSymbol,
-    }
-}
-
-impl BlockUse {
-    fn covers(&self, target: Handle, stored: &str) -> bool {
-        (!self.block.is_null() && self.block == target)
-            || self.insert.block_name.eq_ignore_ascii_case(stored)
     }
 }
 

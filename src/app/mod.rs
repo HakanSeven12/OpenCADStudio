@@ -140,6 +140,8 @@ pub mod plugin_host;
 pub mod panel_surfaces;
 mod presspull_ops;
 pub(crate) mod properties;
+#[doc(hidden)]
+pub use properties::aggregate_selection;
 mod purge_dialog;
 #[cfg(test)]
 mod qselect_tests;

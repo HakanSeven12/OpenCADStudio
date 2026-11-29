@@ -24,7 +24,8 @@ for line in (ROOT / 'locales/en-US/opencadstudio.ftl').read_text(encoding='utf-8
 assert not set(lookup.values()) - keys, f'Missing Fluent targets: {set(lookup.values()) - keys}'
 
 missing = []
-for path in sorted((ROOT / 'src').rglob('*.rs')):
+# src/ and the crates split out of it (crates/ocs_base, crates/ocs_model, ...).
+for path in sorted(p for top in ('src', 'crates') for p in (ROOT / top).rglob('*.rs') if 'target' not in p.parts):
     text = path.read_text(encoding='utf-8')
     for match in re.finditer(r'\b(?:(?:t|tf)!\(|HistoryLabel::Message\()\s*(' + STRING + ')', text, re.S):
         # Rust permits escaped line continuations and literal newlines.

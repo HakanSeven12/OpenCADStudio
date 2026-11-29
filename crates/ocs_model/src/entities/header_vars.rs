@@ -11,16 +11,27 @@ pub enum HeaderValue {
         set: fn(&mut Header, f64),
         positive: bool,
     },
-    /// A 16-bit integer.
+    /// A 16-bit integer, kept within `limit`.
     Int {
         get: fn(&Header) -> i16,
         set: fn(&mut Header, i16),
+        limit: IntLimit,
     },
     /// An on/off switch, written as 0/1, ON/OFF or TRUE/FALSE.
     Bool {
         get: fn(&Header) -> bool,
         set: fn(&mut Header, bool),
     },
+}
+
+/// The range an integer header variable keeps to.
+pub enum IntLimit {
+    /// Any 16-bit value.
+    None,
+    /// A value outside `min..=max` is brought to the nearer end.
+    Clamp(i16, i16),
+    /// A value outside `min..=max` is refused.
+    Range(i16, i16),
 }
 
 /// A system variable kept in the drawing header.
@@ -73,6 +84,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.point_display_mode,
             set: |h, x| h.point_display_mode = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -101,6 +113,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.angle_direction,
             set: |h, x| h.angle_direction = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -164,6 +177,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.drag_mode,
             set: |h, x| h.drag_mode = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -171,6 +185,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.linear_unit_format,
             set: |h, x| h.linear_unit_format = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -178,6 +193,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.angular_unit_format,
             set: |h, x| h.angular_unit_format = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -201,6 +217,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.insertion_units,
             set: |h, x| h.insertion_units = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -208,6 +225,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.spline_type,
             set: |h, x| h.spline_type = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -250,6 +268,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.coords_mode,
             set: |h, x| h.coords_mode = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -257,6 +276,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.pick_style,
             set: |h, x| h.pick_style = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -264,6 +284,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.spline_segments,
             set: |h, x| h.spline_segments = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -271,6 +292,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.shade_edge,
             set: |h, x| h.shade_edge = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -278,6 +300,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.text_quality,
             set: |h, x| h.text_quality = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -285,6 +308,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.sort_entities,
             set: |h, x| h.sort_entities = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -292,6 +316,7 @@ pub const HEADER_VARS: &[HeaderVar] = &[
         value: HeaderValue::Int {
             get: |h| h.halo_gap,
             set: |h, x| h.halo_gap = x,
+            limit: IntLimit::None,
         },
     },
     HeaderVar {
@@ -300,6 +325,75 @@ pub const HEADER_VARS: &[HeaderVar] = &[
             get: |h| h.trace_width,
             set: |h, x| h.trace_width = x,
             positive: false,
+        },
+    },
+    HeaderVar {
+        name: "ATTREQ",
+        value: HeaderValue::Bool {
+            get: |h| h.attribute_request,
+            set: |h, x| h.attribute_request = x,
+        },
+    },
+    HeaderVar {
+        name: "ATTDIA",
+        value: HeaderValue::Bool {
+            get: |h| h.attribute_dialog,
+            set: |h, x| h.attribute_dialog = x,
+        },
+    },
+    HeaderVar {
+        name: "DIMASSOC",
+        value: HeaderValue::Int {
+            get: |h| h.dimension_associativity,
+            set: |h, x| h.dimension_associativity = x,
+            limit: IntLimit::None,
+        },
+    },
+    HeaderVar {
+        name: "LUPREC",
+        value: HeaderValue::Int {
+            get: |h| h.linear_unit_precision,
+            set: |h, x| h.linear_unit_precision = x,
+            limit: IntLimit::Clamp(0, 8),
+        },
+    },
+    HeaderVar {
+        name: "AUPREC",
+        value: HeaderValue::Int {
+            get: |h| h.angular_unit_precision,
+            set: |h, x| h.angular_unit_precision = x,
+            limit: IntLimit::Clamp(0, 8),
+        },
+    },
+    HeaderVar {
+        name: "QTEXTMODE",
+        value: HeaderValue::Bool {
+            get: |h| h.quick_text_mode,
+            set: |h, x| h.quick_text_mode = x,
+        },
+    },
+    HeaderVar {
+        name: "SURFU",
+        value: HeaderValue::Int {
+            get: |h| h.surface_u_density,
+            set: |h, x| h.surface_u_density = x,
+            limit: IntLimit::Range(0, 200),
+        },
+    },
+    HeaderVar {
+        name: "SURFV",
+        value: HeaderValue::Int {
+            get: |h| h.surface_v_density,
+            set: |h, x| h.surface_v_density = x,
+            limit: IntLimit::Range(0, 200),
+        },
+    },
+    HeaderVar {
+        name: "MAXACTVP",
+        value: HeaderValue::Int {
+            get: |h| h.max_active_viewports,
+            set: |h, x| h.max_active_viewports = x,
+            limit: IntLimit::None,
         },
     },
 ];
@@ -350,13 +444,20 @@ impl HeaderVar {
                 }
             }
             (HeaderValue::Real { get, .. }, None) => Ok((format!("{name} = {}", get(h)), false)),
-            (HeaderValue::Int { set, .. }, Some(v)) => v
-                .parse::<i16>()
-                .map(|x| {
+            (HeaderValue::Int { set, limit, .. }, Some(v)) => match (v.parse::<i16>(), limit) {
+                (Err(_), _) => Err("SETVAR: integer value required.".into()),
+                (Ok(x), IntLimit::Range(min, max)) if !(*min..=*max).contains(&x) => {
+                    Err(format!("SETVAR: value must be between {min} and {max}."))
+                }
+                (Ok(x), limit) => {
+                    let x = match limit {
+                        IntLimit::Clamp(min, max) => x.clamp(*min, *max),
+                        _ => x,
+                    };
                     set(h, x);
-                    (format!("{name} = {x}"), true)
-                })
-                .map_err(|_| "SETVAR: integer value required.".into()),
+                    Ok((format!("{name} = {x}"), true))
+                }
+            },
             (HeaderValue::Int { get, .. }, None) => Ok((format!("{name} = {}", get(h)), false)),
             (HeaderValue::Bool { set, .. }, Some(v)) => parse_bool(v)
                 .map(|b| {

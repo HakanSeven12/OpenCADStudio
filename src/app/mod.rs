@@ -109,6 +109,7 @@ mod civil_packages;
 mod civil_query;
 mod meshing;
 mod surfacing;
+mod sysvars;
 
 /// SURFACEMODELINGMODE: 0 makes procedural surfaces, 1 NURBS surfaces.
 pub(crate) fn surface_modeling_mode() -> i16 {

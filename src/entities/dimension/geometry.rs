@@ -302,6 +302,10 @@ pub(crate) struct DimLineParams {
     pub(crate) dimsoxd: bool,
     pub(crate) dimcen: f32,
     pub(crate) ticks: bool,
+    /// The ends drawn with a tick (DIMTSZ, or an oblique / architectural tick
+    /// arrow block): DIMDLE carries the dimension line past the extension
+    /// line at each such end, also when the other end has an arrowhead.
+    pub(crate) tick_ends: [bool; 2],
     /// Arrowhead length (DIMASZ, scaled) — used to decide arrow-outside fit.
     pub(crate) arrow_len: f32,
     pub(crate) text_width: f32,
@@ -835,13 +839,14 @@ pub(crate) fn append_linear_dimension(
         add_segment(&mut g.ext_lines, ext2_start, ext2_end);
     }
 
-    // DIMDLE: dim line overshoots the ext line by `dimdle` at each end,
-    // but only when ticks are in use (DIMTSZ > 0). With arrowheads this
-    // is ignored.
-    let dle = if params.ticks { params.dimdle } else { 0.0 };
+    // DIMDLE: the dim line overshoots the ext line by `dimdle` at each end
+    // drawn with a tick; an arrowhead end stops at its extension line.
+    let [dle1, dle2] = params
+        .tick_ends
+        .map(|tick| if tick { params.dimdle } else { 0.0 });
     let dir_d1_to_d2 = normalized_or(d2 - d1, axis);
-    let d1_out = d1 - dir_d1_to_d2 * dle;
-    let d2_out = d2 + dir_d1_to_d2 * dle;
+    let d1_out = d1 - dir_d1_to_d2 * dle1;
+    let d2_out = d2 + dir_d1_to_d2 * dle2;
 
     // When text plus arrows do not fit, DIMATFIT decides which component moves
     // first: 0=both, 1=arrows, 2=text, 3=best fit. The text is measured along
@@ -1137,9 +1142,11 @@ pub(crate) fn append_diameter_dimension(
         false
     };
 
-    let extension = if params.ticks { params.dimdle } else { 0.0 };
-    let first = chord - axis * extension;
-    let second = far_chord + axis * extension;
+    let [extension1, extension2] = params
+        .tick_ends
+        .map(|tick| if tick { params.dimdle } else { 0.0 });
+    let first = chord - axis * extension1;
+    let second = far_chord + axis * extension2;
     let line_length = first.distance(second);
     let split = params
         .text_break
@@ -1754,14 +1761,13 @@ pub(crate) fn append_angular_dimension(
         false
     };
     let draw_inside_line = !arrows_outside || params.dimtofl;
-    let arc_extension = if params.ticks {
-        params.dimdle / radius
-    } else {
-        0.0
-    };
+    let [arc_extension1, arc_extension2] =
+        params
+            .tick_ends
+            .map(|tick| if tick { params.dimdle / radius } else { 0.0 });
     let direction = delta.signum();
-    let draw_start = start - direction * arc_extension;
-    let draw_delta = delta + direction * arc_extension * 2.0;
+    let draw_start = start - direction * arc_extension1;
+    let draw_delta = delta + direction * (arc_extension1 + arc_extension2);
     let arc_pts = sample_angular_arc(vertex, radius, draw_start, draw_delta);
     let steps = arc_pts.len().saturating_sub(1);
     if draw_inside_line {

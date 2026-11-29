@@ -417,3 +417,54 @@ fn diameter_text_outside_draws_one_leader_and_no_chord() {
         "hook at the text height"
     );
 }
+
+/// The x range of the drawn strokes on the dimension line (y = 5).
+fn dimension_line_span(document: &Document, dim: &Dimension) -> (f64, f64) {
+    let (points, _) = drawn(document, dim);
+    points
+        .iter()
+        .filter(|p| (p.y - 5.0).abs() < 1e-4)
+        .fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+            (lo.min(p.x), hi.max(p.x))
+        })
+}
+
+/// DIMDLE carries the dimension line past the extension line at each end
+/// drawn with a tick, also when the other end has an arrowhead: the
+/// reference draws Oblique + Closed filled from -DIMDLE to the second point.
+#[test]
+fn dimdle_extends_the_line_at_each_tick_end() {
+    let mut document = document();
+    let oblique =
+        crate::entities::arrowheads::resolve(&mut document, "Oblique").expect("oblique block");
+    let mut dim = DimensionLinear::horizontal(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0));
+    dim.definition_point = Vector3::new(0.0, 5.0, 0.0);
+    dim.base.definition_point = dim.definition_point;
+    let dim = Dimension::Linear(dim);
+    let mut span_with = |first: Handle, second: Handle| {
+        let style = document
+            .dim_styles
+            .get_mut("Standard")
+            .expect("Standard style");
+        style.dimdle = 0.5;
+        style.dimtsz = 0.0;
+        style.dimsah = true;
+        style.dimblk1 = first;
+        style.dimblk2 = second;
+        dimension_line_span(&document, &dim)
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+
+    let (lo, hi) = span_with(oblique, oblique);
+    assert!(near(lo, -0.5) && near(hi, 10.5), "both ticks: {lo}..{hi}");
+    let (lo, hi) = span_with(oblique, Handle::NULL);
+    assert!(
+        near(lo, -0.5) && near(hi, 10.0),
+        "first tick only: {lo}..{hi}"
+    );
+    let (lo, hi) = span_with(Handle::NULL, oblique);
+    assert!(
+        near(lo, 0.0) && near(hi, 10.5),
+        "second tick only: {lo}..{hi}"
+    );
+}

@@ -523,7 +523,11 @@ impl OpenCADStudio {
     /// through, so the routing from input → `on_*` method → `apply_cmd_result`
     /// lives in exactly one place. No-op when no command is active.
     pub(in crate::app) fn feed_command(&mut self, input: StepInput) -> Task<Message> {
-        self.feed_command_consumed(input).0
+        let task = self.feed_command_consumed(input).0;
+        if self.active_tab < self.tabs.len() {
+            self.refresh_picked_faces(self.active_tab);
+        }
+        task
     }
 
     /// Keeps only associative dimensions in a completed selection when the
@@ -882,6 +886,7 @@ impl OpenCADStudio {
             )
         });
         self.tabs[i].scene.set_ducs_face_at(at);
+        self.refresh_picked_faces(i);
     }
 
     pub(in crate::app) fn apply_dynamic_ucs(

@@ -328,6 +328,40 @@ fn fresh_common(source: &EntityCommon) -> EntityCommon {
 }
 
 impl super::OpenCADStudio {
+    /// Outline the faces the active solid edit has picked so far (they stay
+    /// shown after the click, until the command ends). Rebuilt only when
+    /// the picks change.
+    pub(in crate::app) fn refresh_picked_faces(&mut self, i: usize) {
+        use std::hash::{Hash, Hasher};
+        let tab = &mut self.tabs[i];
+        let picks = tab
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.picked_faces());
+        let key = picks.map_or(0, |(handle, picks)| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            handle.value().hash(&mut hasher);
+            for pick in picks {
+                match pick {
+                    FacePick::Add(p) => (0u8, p.to_array().map(f64::to_bits)).hash(&mut hasher),
+                    FacePick::Remove(p) => (1u8, p.to_array().map(f64::to_bits)).hash(&mut hasher),
+                    FacePick::All => 2u8.hash(&mut hasher),
+                }
+            }
+            hasher.finish() | 1
+        });
+        if key == tab.scene.picked_faces_key() {
+            return;
+        }
+        let faces = picks.and_then(|(handle, picks)| {
+            tab.scene.restore_solid_models(&[handle]);
+            let body = tab.scene.solid_models.get(&handle)?;
+            Some((handle, picked_faces(body, picks).unwrap_or_default()))
+        });
+        tab.scene
+            .set_picked_faces(key, faces.as_ref().map(|(handle, faces)| (*handle, &faces[..])));
+    }
+
     pub(super) fn solid_edit(&mut self, request: SolidEditRequest) -> Task<Message> {
         let i = self.active_tab;
         let handle = request.handle;

@@ -3492,6 +3492,12 @@ pub trait CadCommand: Send {
         false
     }
 
+    /// A solid edit's solid and the face picks made so far: the picked
+    /// faces stay outlined until the command ends.
+    fn picked_faces(&self) -> Option<(Handle, &[FacePick])> {
+        None
+    }
+
     /// Expensive bounded-area acquisition runs once after cursor dwell, not
     /// from every pointer event. The host supplies the same WCS surface pick
     /// used for clicks, and clears the overlay when movement resumes.

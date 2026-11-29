@@ -2779,6 +2779,10 @@ pub struct Scene {
     /// would align the UCS to, with the solid and face it outlines.
     ducs_face: Option<(Handle, u32)>,
     ducs_face_wires: Vec<WireModel>,
+    /// SOLIDEDIT: the outlines of the faces picked so far, and the key of
+    /// the picks they were built from.
+    picked_face_key: u64,
+    pub(crate) picked_face_wires: Vec<WireModel>,
     /// Control nets shown by CVSHOW, by surface.
     cv_net_wires: HashMap<Handle, Vec<WireModel>>,
     /// Color used to draw the selection highlight overlay wires (SELECTIONEFFECTCOLOR).
@@ -3671,6 +3675,8 @@ impl Scene {
             constraint_hover_wires: Vec::new(),
             ducs_face: None,
             ducs_face_wires: Vec::new(),
+            picked_face_key: 0,
+            picked_face_wires: Vec::new(),
             cv_net_wires: HashMap::default(),
             selection_color: crate::scene::model::wire_model::WireModel::SELECTED,
             selection_widen: 0.0,
@@ -11072,6 +11078,42 @@ impl Scene {
 
     /// Outline the planar solid face under `local` (relative to `bounds`), the
     /// face a Dynamic UCS would align to; `None` clears the outline.
+    /// The key of the faces [`Self::set_picked_faces`] last outlined.
+    pub fn picked_faces_key(&self) -> u64 {
+        self.picked_face_key
+    }
+
+    /// Outline the faces a solid edit has picked so far, in the selection
+    /// colour, until the picks change (`key`) or the command ends (`None`).
+    pub fn set_picked_faces(&mut self, key: u64, faces: Option<(Handle, &[u32])>) {
+        self.picked_face_key = key;
+        self.picked_face_wires = faces
+            .and_then(|(handle, faces)| {
+                self.restore_solid_models(&[handle]);
+                let body = self.solid_models.get(&handle)?;
+                Some(
+                    faces
+                        .iter()
+                        .flat_map(|&face| {
+                            crate::scene::model::solid_model::face_outline(body, face)
+                        })
+                        .map(|points| {
+                            let mut wire = WireModel::solid_f64(
+                                format!("picked-face:{}", handle.value()),
+                                points,
+                                WireModel::SELECTED,
+                                false,
+                            );
+                            wire.set_fixed_screen_width(2.0);
+                            wire
+                        })
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+        self.bump_hover();
+    }
+
     pub fn set_ducs_face_at(&mut self, at: Option<(iced::Rectangle, iced::Point)>) {
         let face = at.and_then(|(bounds, local)| {
             let camera = self.camera.borrow();

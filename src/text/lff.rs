@@ -516,7 +516,9 @@ fn fonts_map() -> &'static HashMap<String, Font> {
         }
         // Use the tuned Simplex metrics when a drawing's custom SIMPLEX2
         // file is unavailable. The font resolver still prefers a local SHX.
-        map.insert("SIMPLEX2".to_string(), map["SIMPLEX"].clone());
+        if let Some(simplex) = map.get("SIMPLEX").cloned() {
+            map.insert("SIMPLEX2".to_string(), simplex);
+        }
         map
     })
 }

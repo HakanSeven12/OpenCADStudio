@@ -463,7 +463,9 @@ async fn load_web_bytes(
             ocs_save::read_ifccad_for_edit(bytes).map_err(OpenLoadError::from)?;
         (outcome, None, session)
     } else {
-        match web_worker::parse_document(name, bytes, recovery_mode, initial_error).await {
+        match web_worker::parse_document_cancellable(name, bytes, recovery_mode, initial_error)
+            .await
+        {
             Ok((outcome, sha256)) => (outcome, sha256, None),
             Err(error) => {
                 let recoverable_parse_error = error.recovery_available;

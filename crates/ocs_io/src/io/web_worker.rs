@@ -89,11 +89,34 @@ pub fn cancel_active_parse_workers() {
     }
 }
 
+/// Parse a drawing in a worker. Block inserts, xrefs and layer standards use
+/// this one; only the open in flight is stopped by
+/// [`cancel_active_parse_workers`] (see [`parse_document_cancellable`]).
 pub async fn parse_document(
     name: &str,
     bytes: &[u8],
     recovery_mode: bool,
     initial_error: &str,
+) -> Result<(document::ReadOutcome, Option<String>), super::OpenLoadError> {
+    parse_document_with(name, bytes, recovery_mode, initial_error, false).await
+}
+
+/// [`parse_document`] for opening a drawing: cancelling the open stops it.
+pub async fn parse_document_cancellable(
+    name: &str,
+    bytes: &[u8],
+    recovery_mode: bool,
+    initial_error: &str,
+) -> Result<(document::ReadOutcome, Option<String>), super::OpenLoadError> {
+    parse_document_with(name, bytes, recovery_mode, initial_error, true).await
+}
+
+async fn parse_document_with(
+    name: &str,
+    bytes: &[u8],
+    recovery_mode: bool,
+    initial_error: &str,
+    cancellable: bool,
 ) -> Result<(document::ReadOutcome, Option<String>), super::OpenLoadError> {
     let options = WorkerOptions::new();
     options.set_type(WorkerType::Module);
@@ -169,7 +192,9 @@ pub async fn parse_document(
     });
 
     let mut guard = WorkerGuard::new(worker, on_message, on_error);
-    guard.register_parse(&sender);
+    if cancellable {
+        guard.register_parse(&sender);
+    }
 
     let payload = Object::new();
     Reflect::set(

@@ -285,9 +285,9 @@ fn active_language() -> Language {
 /// so the next Iced view pass immediately receives the new language.
 pub fn set_language(language: Language) -> Result<(), i18n_embed::I18nEmbedError> {
     let result = switch_language(loader(), language);
-    if result.is_ok() {
-        ACTIVE_LANGUAGE.store(language_to_index(language), Ordering::Release);
-    }
+    // Even a failed switch may leave the loader partly on the new language;
+    // the memo is keyed by it, so key it by what was asked for.
+    ACTIVE_LANGUAGE.store(language_to_index(language), Ordering::Release);
     result
 }
 

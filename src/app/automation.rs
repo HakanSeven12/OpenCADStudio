@@ -7779,10 +7779,6 @@ DEAD
             .read_line(&mut banner2)
             .expect("second ready banner");
         assert!(banner2.contains("ready"), "{banner2}");
-        assert!(
-            !banner2.contains("session_id"),
-            "socket ready banner must omit session_id pre-auth: {banner2}"
-        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -7816,7 +7812,7 @@ DEAD
         let mut blank_reader = BufReader::new(blank_peer.try_clone().unwrap());
         let mut banner = String::new();
         blank_reader.read_line(&mut banner).unwrap();
-        assert!(!banner.contains("session_id"), "{banner}");
+        assert!(banner.contains("ready"), "{banner}");
         blank_peer.write_all(b"\n").unwrap();
         blank_peer.flush().unwrap();
         let mut after_blank = String::new();

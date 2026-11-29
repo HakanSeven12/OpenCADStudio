@@ -54,6 +54,8 @@ pub(crate) fn baked_dimension_geometry(
             ticks: tick_size > 1.0e-9
                 || (matches!(arrow1, ArrowKind::Tick { .. })
                     && matches!(arrow2, ArrowKind::Tick { .. })),
+            tick_ends: [&arrow1, &arrow2]
+                .map(|arrow| tick_size > 1.0e-9 || matches!(arrow, ArrowKind::Tick { .. })),
             arrow_len: arrow_size,
             text_width: text.width,
             text_height: text_height as f32,

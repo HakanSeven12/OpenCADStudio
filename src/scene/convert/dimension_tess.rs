@@ -326,6 +326,8 @@ pub(crate) fn tessellate_dimension_inner(
             ticks: dimtsz_raw > 1e-9
                 || (matches!(arrow1, ArrowKind::Tick { .. })
                     && matches!(arrow2, ArrowKind::Tick { .. })),
+            tick_ends: [&arrow1, &arrow2]
+                .map(|arrow| dimtsz_raw > 1e-9 || matches!(arrow, ArrowKind::Tick { .. })),
             arrow_len: dimasz,
             text_width: text_layout.width,
             text_height: dim_txt as f32,

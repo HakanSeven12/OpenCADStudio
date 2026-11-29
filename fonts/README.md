@@ -8,6 +8,10 @@ When a drawing references an `.shx` font that is missing on the machine,
 OpenCADStudio offers to download it from this folder automatically instead of
 rendering with a mismatched substitute font.
 
+OpenCADStudio checks a path-qualified SHX reference by filename. If no local
+`SIMPLEX2.shx` is available, the application uses its bundled Simplex font and
+skips the download prompt for that reference.
+
 ## Cách đóng góp / How to contribute
 
 1. Fork repository, thêm font vào thư mục `fonts/` ở **thư mục gốc của repo**

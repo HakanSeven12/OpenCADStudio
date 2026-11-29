@@ -5121,3 +5121,5 @@ fn embed_picture_rejects_paths_outside_allowed_roots_and_escaping_symlinks() {
 }
 
 mod plugin_panels;
+
+mod language_restart;

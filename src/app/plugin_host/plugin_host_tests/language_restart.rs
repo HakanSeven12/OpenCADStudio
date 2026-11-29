@@ -1,0 +1,122 @@
+//! A plugin builds its labels in `OCS_LANGUAGE` when it starts, so a UI
+//! language change starts the loaded plugins again. Under test every language
+//! choice used here resolves to English, so the rest of the suite is not
+//! affected.
+
+use super::*;
+use crate::app::Message;
+
+/// The test plugin named by `OCS_TEST_PLUGIN`, with the runner set up; `None`
+/// skips the test.
+fn test_plugin_path() -> Option<std::path::PathBuf> {
+    // Process-spawning tests tolerate a busy machine.
+    std::env::set_var("OCS_PLUGIN_CALL_TIMEOUT_SECS", "10");
+    let path = std::path::PathBuf::from(std::env::var_os("OCS_TEST_PLUGIN")?);
+    assert!(
+        path.is_file(),
+        "OCS_TEST_PLUGIN is not a file: {}",
+        path.display()
+    );
+    let runner = std::path::PathBuf::from(
+        std::env::var_os("OCS_PLUGIN_RUNNER_EXE")
+            .unwrap_or_else(|| std::env::current_exe().unwrap().into_os_string()),
+    );
+    assert!(runner.is_file(), "runner not found: {}", runner.display());
+    std::env::set_var("OCS_PLUGIN_RUNNER_EXE", &runner);
+    Some(path)
+}
+
+/// Load the test plugin into the app's plugin manager, as startup does.
+fn load(
+    app: &mut OpenCADStudio,
+    path: &std::path::Path,
+) -> (
+    String,
+    std::sync::Arc<ocs_plugin_api::process::PluginProcess>,
+) {
+    let loaded = {
+        let mut host = HostSession::new(app, 0);
+        crate::plugin::external::spawn_into_manager_for_tests(
+            path,
+            &mut host,
+            crate::plugin::v4_support::notification_handler(),
+        )
+        .expect("spawn test plugin")
+    };
+    app.loaded_plugin_ids.insert(loaded.0.clone());
+    app.rebuild_ribbon_modules();
+    loaded
+}
+
+fn runner(id: &str) -> Option<std::sync::Arc<ocs_plugin_api::process::PluginProcess>> {
+    crate::plugin::external::with_manager(|manager| manager.process(id))
+}
+
+fn has_ribbon_tab(app: &OpenCADStudio, id: &str) -> bool {
+    crate::plugin::ribbon_modules_enabled(&app.disabled_plugins)
+        .iter()
+        .any(|module| module.id() == id)
+}
+
+#[test]
+fn a_language_change_starts_the_loaded_plugins_again() {
+    let Some(path) = test_plugin_path() else {
+        return;
+    };
+    let _serial = crate::plugin::external::PROCESS_TESTS_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut app = OpenCADStudio::new_for_test();
+    let (id, before) = load(&mut app, &path);
+
+    let _ = app.update(Message::LanguageChanged(crate::i18n::Language::EnUs));
+    let after = runner(&id);
+    let alive = after.as_ref().is_some_and(|runner| runner.is_alive());
+    let tab = has_ribbon_tab(&app, &id);
+    let _ = app.update(Message::LanguageChanged(crate::i18n::Language::System));
+    crate::plugin::external::remove_plugin_for_tests(&id);
+
+    let after = after.expect("the plugin is loaded after the language change");
+    assert!(
+        !std::sync::Arc::ptr_eq(&before, &after),
+        "the plugin kept the runner it started in the old language"
+    );
+    assert!(alive, "the plugin's new runner is not alive");
+    assert!(
+        tab,
+        "the plugin's ribbon tab is gone after the language change"
+    );
+}
+
+#[test]
+fn a_language_change_waits_for_an_open_plugin_dialog() {
+    let Some(path) = test_plugin_path() else {
+        return;
+    };
+    let _serial = crate::plugin::external::PROCESS_TESTS_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut app = OpenCADStudio::new_for_test();
+    let (id, before) = load(&mut app, &path);
+    app.open_plugin_dialog(ocs_plugin_api::dialog::DialogDef::new("Dialog"));
+
+    let _ = app.update(Message::LanguageChanged(crate::i18n::Language::EnUs));
+    let during = runner(&id);
+    app.plugin_dialog_state = None;
+    app.active_modal = None;
+    let _ = app.update(Message::DrainPluginRequests);
+    let after = runner(&id);
+    let _ = app.update(Message::LanguageChanged(crate::i18n::Language::System));
+    crate::plugin::external::remove_plugin_for_tests(&id);
+
+    let during = during.expect("the plugin is loaded while its dialog is open");
+    assert!(
+        std::sync::Arc::ptr_eq(&before, &during),
+        "the plugin was started again under its open dialog"
+    );
+    let after = after.expect("the plugin is loaded after its dialog closed");
+    assert!(
+        !std::sync::Arc::ptr_eq(&before, &after),
+        "the plugin was not started again once its dialog closed"
+    );
+}

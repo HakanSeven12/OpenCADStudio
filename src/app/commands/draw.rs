@@ -2142,13 +2142,6 @@ impl OpenCADStudio {
                 }
             }
 
-            "EDCONSTRAINT" => {
-                use crate::modules::parametric::EqualDistanceConstraintCommand;
-                let new_cmd = EqualDistanceConstraintCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
             "QCONSTRAINT" | "GCPERPENDICULAR" => {
                 use crate::command::CmdResult;
                 use crate::modules::parametric::PerpendicularConstraintCommand;
@@ -2564,13 +2557,6 @@ impl OpenCADStudio {
                 use crate::modules::model::solidedit_cmd::SolidEditCommand;
                 let new_cmd = SolidEditCommand::new()
                     .with_options(cmd.strip_prefix("SOLIDEDIT").unwrap_or_default());
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "IMPRINT" => {
-                use crate::modules::model::solidedit_cmd::SolidEditCommand;
-                let new_cmd = SolidEditCommand::imprint();
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
@@ -3896,3 +3882,12 @@ mod ribbon_customize_suggestion_tests {
     }
 }
 
+inventory::submit!(crate::command::CommandStart {
+    names: &["EDCONSTRAINT"],
+    start: || Box::new(crate::modules::parametric::EqualDistanceConstraintCommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["IMPRINT"],
+    start: || Box::new(crate::modules::model::solidedit_cmd::SolidEditCommand::imprint()),
+});

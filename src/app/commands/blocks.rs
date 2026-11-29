@@ -412,16 +412,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // CUTBASE — cut the selection to the clipboard with a picked base
-            // point. As in AutoCAD, the base point comes first; the objects are
-            // asked for after it when none are selected.
-            "CUTBASE" => {
-                use crate::modules::draw::clipboard::copy_base::CopyBaseCommand;
-                let cmd = CopyBaseCommand::cut();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
             // Internal: the base point picked by COPYBASE or CUTBASE — perform
             // the copy, or the cut.
             cmd if cmd.starts_with("COPYBASE_AT ") || cmd.starts_with("CUTBASE_AT ") => {
@@ -1002,18 +992,6 @@ impl OpenCADStudio {
                 } else {
                     PointCloudCropCommand::new()
                 };
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            "IMAGECLIP" => {
-                use crate::command::CadCommand;
-                let command = crate::modules::insert::pdf_clip::PdfClipCommand::image();
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            "VPCLIP" => {
-                use crate::command::CadCommand;
-                let command = crate::modules::layout::mview::MviewCommand::vpclip_select();
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
             }
@@ -3543,3 +3521,18 @@ mod svg_clipboard_format_tests {
         );
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["CUTBASE"],
+    start: || Box::new(crate::modules::draw::clipboard::copy_base::CopyBaseCommand::cut()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["IMAGECLIP"],
+    start: || Box::new(crate::modules::insert::pdf_clip::PdfClipCommand::image()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["VPCLIP"],
+    start: || Box::new(crate::modules::layout::mview::MviewCommand::vpclip_select()),
+});

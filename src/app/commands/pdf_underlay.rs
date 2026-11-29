@@ -389,16 +389,6 @@ impl OpenCADStudio {
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
             }
-            "POINTCLOUDSTYLIZE" => {
-                use crate::command::CadCommand;
-                let command = crate::modules::draw::select::SelectObjectsCommand::with_prompt(
-                    "POINTCLOUDSTYLIZE",
-                    "_PCSTYLIZE",
-                    "Select point cloud objects:",
-                );
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
             // The chosen objects' point clouds, then the option.
             "_PCSTYLIZE" => {
                 use crate::command::CadCommand;
@@ -494,3 +484,8 @@ impl OpenCADStudio {
         Some(self.finish_dispatch(cmd))
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["POINTCLOUDSTYLIZE"],
+    start: || Box::new(crate::modules::draw::select::SelectObjectsCommand::with_prompt("POINTCLOUDSTYLIZE", "_PCSTYLIZE", "Select point cloud objects:")),
+});

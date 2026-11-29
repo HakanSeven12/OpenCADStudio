@@ -264,13 +264,6 @@ impl OpenCADStudio {
                 return Some(self.layer_translate_scripted(rest));
             }
 
-            // LAYDEL <name> — delete a layer and erase the objects on it.
-            "LAYDEL" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new("LAYDEL", "LAYDEL  layer to delete:");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("LAYDEL ") => {
                 let name = cmd.trim_start_matches("LAYDEL").trim();
                 if name.is_empty() {
@@ -2768,3 +2761,8 @@ impl crate::command::CadCommand for DrawingUnitsScaleCommand {
         self.answer(true)
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["LAYDEL"],
+    start: || Box::new(crate::command::ValuePromptCommand::new("LAYDEL", "LAYDEL  layer to delete:")),
+});

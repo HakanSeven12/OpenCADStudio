@@ -897,20 +897,6 @@ impl OpenCADStudio {
                     );
                 }
             }
-            // ── COMMANDLINEFADETIME — command-line history fade time ───
-            // How long history lines stay visible above the command window,
-            // in ms (0–60000, default 3000). Bare form prompts for a value
-            // (Enter reports current); 0 hides transient overlay lines.
-            "COMMANDLINEFADETIME" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "COMMANDLINEFADETIME",
-                    "COMMANDLINEFADETIME  overlay fade time in ms (0-60000, 0 = hide)  <Enter reports>:",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
-
             // ── SNAPANG — bare form asks for a number or two points ─────
             // The picked direction becomes the angle; `SNAPANG <value>` and
             // SETVAR still set it through the variable arm below.
@@ -1137,16 +1123,6 @@ impl OpenCADStudio {
                 return self.dispatch_styleprops(&format!("SETVAR {cmd}"), i);
             }
 
-            "SETVAR" => {
-                use crate::command::TwoValuePromptCommand;
-                let c = TwoValuePromptCommand::new(
-                    "SETVAR",
-                    "SETVAR  variable name:",
-                    "SETVAR  new value (blank to read):",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("SETVAR ") => {
                 let rest = cmd.strip_prefix("SETVAR").unwrap_or("").trim();
                 let mut it = rest.splitn(2, char::is_whitespace);
@@ -2108,15 +2084,6 @@ impl OpenCADStudio {
                     }
                 }
             }
-            "CDIMSTY" | "DIMCURRENT" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "CDIMSTY",
-                    "CDIMSTY  new current dimension style name:",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("CDIMSTY ") || cmd.starts_with("DIMCURRENT ") => {
                 let name_arg = cmd.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
                 if name_arg.is_empty() {
@@ -2235,15 +2202,6 @@ impl OpenCADStudio {
                     );
                 }
             }
-            "ISAVEBAK" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "ISAVEBAK",
-                    "ISAVEBAK  write a .bak on save?  [1 / 0]:",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("ISAVEBAK ") => {
                 match cmd.trim_start_matches("ISAVEBAK").trim() {
                     "" => {
@@ -2267,15 +2225,6 @@ impl OpenCADStudio {
                         .command_line
                         .push_rejection(crate::t!("Requires 0 or 1").as_ref()),
                 }
-            }
-            "FILEASSOC" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "FILEASSOC",
-                    "FILEASSOC  register as a .dwg/.dxf handler?  [1 / 0]:",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
             }
             cmd if cmd.starts_with("FILEASSOC ") => {
                 match cmd.trim_start_matches("FILEASSOC").trim() {
@@ -2340,15 +2289,6 @@ impl OpenCADStudio {
                 self.command_line
                     .push_output(crate::tf!("SCRIPTCOMMANDS = {state}").as_ref());
             }
-            "SAVETIME" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "SAVETIME",
-                    "SAVETIME  autosave interval in minutes (0 = off):",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("SAVETIME ") => {
                 let arg = cmd.trim_start_matches("SAVETIME").trim();
                 if arg.is_empty() {
@@ -2372,15 +2312,6 @@ impl OpenCADStudio {
                     ),
                 }
             }
-            "PDSIZE" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "PDSIZE",
-                    "PDSIZE  new point size (0 = 5% of viewport, >0 = absolute, <0 = viewport percentage):",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("PDSIZE ") => {
                 let val_str = cmd.trim_start_matches("PDSIZE").trim();
                 if val_str.is_empty() {
@@ -2402,15 +2333,6 @@ impl OpenCADStudio {
             }
             cmd if cmd == "DDPTYPE" || cmd == "PTYPE" => {
                 self.begin_point_style_dialog();
-            }
-            "LWDISPLAY" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "LWDISPLAY",
-                    "LWDISPLAY  show lineweights?  [ON / OFF]:",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
             }
             cmd if cmd.starts_with("LWDISPLAY ") => {
                 let val_str = cmd.trim_start_matches("LWDISPLAY").trim();
@@ -2471,15 +2393,6 @@ impl OpenCADStudio {
                     self.command_line
                         .push_error(crate::t!("LWEIGHT: invalid lineweight.").as_ref());
                 }
-            }
-            "CELTSCALE" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "CELTSCALE",
-                    "CELTSCALE  new current-object line-type scale:",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
             }
             cmd if cmd.starts_with("CELTSCALE ") => {
                 let val_str = cmd.trim_start_matches("CELTSCALE").trim();
@@ -3618,3 +3531,48 @@ impl OpenCADStudio {
         self.pending_setvar = Some(name);
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["COMMANDLINEFADETIME"],
+    start: || Box::new(crate::command::ValuePromptCommand::new("COMMANDLINEFADETIME", "COMMANDLINEFADETIME  overlay fade time in ms (0-60000, 0 = hide)  <Enter reports>:")),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["SETVAR"],
+    start: || Box::new(crate::command::TwoValuePromptCommand::new("SETVAR", "SETVAR  variable name:", "SETVAR  new value (blank to read):")),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["CDIMSTY", "DIMCURRENT"],
+    start: || Box::new(crate::command::ValuePromptCommand::new("CDIMSTY", "CDIMSTY  new current dimension style name:")),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ISAVEBAK"],
+    start: || Box::new(crate::command::ValuePromptCommand::new("ISAVEBAK", "ISAVEBAK  write a .bak on save?  [1 / 0]:")),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["FILEASSOC"],
+    start: || Box::new(crate::command::ValuePromptCommand::new("FILEASSOC", "FILEASSOC  register as a .dwg/.dxf handler?  [1 / 0]:")),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["SAVETIME"],
+    start: || Box::new(crate::command::ValuePromptCommand::new("SAVETIME", "SAVETIME  autosave interval in minutes (0 = off):")),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["PDSIZE"],
+    start: || Box::new(crate::command::ValuePromptCommand::new("PDSIZE", "PDSIZE  new point size (0 = 5% of viewport, >0 = absolute, <0 = viewport percentage):")),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["LWDISPLAY"],
+    start: || Box::new(crate::command::ValuePromptCommand::new("LWDISPLAY", "LWDISPLAY  show lineweights?  [ON / OFF]:")),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["CELTSCALE"],
+    start: || Box::new(crate::command::ValuePromptCommand::new("CELTSCALE", "CELTSCALE  new current-object line-type scale:")),
+});

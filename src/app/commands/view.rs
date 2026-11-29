@@ -516,14 +516,6 @@ impl OpenCADStudio {
                 }
             }
 
-            // CUIIMPORT / CUILOAD <path> — load shortcut customizations from a
-            // "KEY COMMAND" file (lines starting with # are ignored).
-            "CUIIMPORT" | "CUILOAD" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new("CUIIMPORT", "CUIIMPORT  shortcuts file to load:");
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("CUIIMPORT ") || cmd.starts_with("CUILOAD ") => {
                 let path = cmd
                     .trim_start_matches("CUIIMPORT")
@@ -4296,3 +4288,8 @@ mod viewport_highlight_tests {
         );
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["CUIIMPORT", "CUILOAD"],
+    start: || Box::new(crate::command::ValuePromptCommand::new("CUIIMPORT", "CUIIMPORT  shortcuts file to load:")),
+});

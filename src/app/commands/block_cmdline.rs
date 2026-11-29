@@ -130,18 +130,6 @@ impl OpenCADStudio {
                 self.attsync_block(i, &block);
                 self.command_line.push_output("ATTSYNC complete.");
             }
-            // ATTREDEF — take the attributes of an existing reference as the
-            // block's new attribute definitions, then bring every reference
-            // in line with them.
-            "ATTREDEF" => {
-                use crate::command::FreeTextValuePromptCommand;
-                let command = FreeTextValuePromptCommand::new(
-                    "ATTREDEF",
-                    "ATTREDEF  Enter name of block to redefine:",
-                );
-                self.command_line.push_info(&command.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
             cmd if cmd.starts_with("ATTREDEF ") => {
                 let name = cmd["ATTREDEF ".len()..].trim().to_string();
                 if name.is_empty() {
@@ -617,3 +605,8 @@ fn block_attribute_definitions(
         })
         .unwrap_or_default()
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ATTREDEF"],
+    start: || Box::new(crate::command::FreeTextValuePromptCommand::new("ATTREDEF", "ATTREDEF  Enter name of block to redefine:")),
+});

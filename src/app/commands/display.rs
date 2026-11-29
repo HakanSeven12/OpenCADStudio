@@ -2653,18 +2653,6 @@ impl OpenCADStudio {
                 );
             }
 
-            // LANDXMLIMPORT <path> — import survey points (LandXML <CgPoint>
-            // elements) as Point objects. Reads the coordinate text content
-            // (northing easting elevation) → Point at (easting, northing, elev).
-            "LANDXMLIMPORT" => {
-                use crate::command::ValuePromptCommand;
-                let c = ValuePromptCommand::new(
-                    "LANDXMLIMPORT",
-                    "LANDXMLIMPORT  path to the .xml file:",
-                );
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             cmd if cmd.starts_with("LANDXMLIMPORT ") => {
                 let path = cmd.trim_start_matches("LANDXMLIMPORT").trim();
                 if path.is_empty() {
@@ -2697,11 +2685,6 @@ impl OpenCADStudio {
             }
             "REPLACELEGACYPOINTBLOCKS" => self.start_legacy_points(),
             super::point_tools::LEGACY_GATHERED => self.legacy_points_gathered(),
-            "CONVERTCADPOINTS" => {
-                let c = crate::modules::civil::point_convert::selection();
-                self.command_line.push_info(&c.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(c));
-            }
             crate::modules::civil::point_convert::GATHERED => {
                 let points: Vec<(document::Handle, glam::DVec3)> = self.tabs[i]
                     .scene
@@ -3861,3 +3844,13 @@ mod landxml_read_tests {
         let _ = std::fs::remove_file(path);
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["LANDXMLIMPORT"],
+    start: || Box::new(crate::command::ValuePromptCommand::new("LANDXMLIMPORT", "LANDXMLIMPORT  path to the .xml file:")),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["CONVERTCADPOINTS"],
+    start: || Box::new(crate::modules::civil::point_convert::selection()),
+});

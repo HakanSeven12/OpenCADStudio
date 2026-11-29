@@ -372,6 +372,8 @@ start =
     .view-list = Список
     .view-icons = Значки
     .view-preview = Крупные эскизы
+    .pin = Закрепить сверху
+    .unpin = Открепить
 
 donation =
     .title = Просьба о пожертвовании

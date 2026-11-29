@@ -372,6 +372,8 @@ start =
     .view-list = 清單
     .view-icons = 圖示
     .view-preview = 大型預覽
+    .pin = 置頂
+    .unpin = 取消置頂
 
 donation =
     .title = 捐款請求

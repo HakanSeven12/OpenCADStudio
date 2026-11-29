@@ -372,6 +372,8 @@ start =
     .view-list = Luettelo
     .view-icons = Kuvakkeet
     .view-preview = Suuret esikatselut
+    .pin = Kiinnitä ylös
+    .unpin = Irrota
 
 donation =
     .title = Lahjoituspyyntö

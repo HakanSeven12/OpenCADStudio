@@ -372,6 +372,8 @@ start =
     .view-list = 一覧
     .view-icons = アイコン
     .view-preview = 大きいプレビュー
+    .pin = 先頭に固定
+    .unpin = 固定を解除
 
 donation =
     .title = 寄付のお願い

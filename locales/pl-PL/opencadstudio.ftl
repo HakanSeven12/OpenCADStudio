@@ -372,6 +372,8 @@ start =
     .view-list = Lista
     .view-icons = Ikony
     .view-preview = Duże podglądy
+    .pin = Przypnij na górze
+    .unpin = Odepnij
 
 donation =
     .title = Prośba o darowiznę

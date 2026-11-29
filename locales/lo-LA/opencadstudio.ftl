@@ -372,6 +372,8 @@ start =
     .view-list = ລາຍການ
     .view-icons = ໄອຄອນ
     .view-preview = ຕົວຢ່າງຂະໜາດໃຫຍ່
+    .pin = Pin to top
+    .unpin = Unpin
 
 donation =
     .title = ຄຳຮ້ອງຂໍການບໍລິຈາກ

@@ -372,6 +372,8 @@ start =
     .view-list = قائمة
     .view-icons = أيقونات
     .view-preview = معاينات كبيرة
+    .pin = تثبيت في الأعلى
+    .unpin = إلغاء التثبيت
 
 donation =
     .title = طلب تبرع

@@ -372,6 +372,8 @@ start =
     .view-list = Lista
     .view-icons = Iconos
     .view-preview = Vistas previas grandes
+    .pin = Anclar arriba
+    .unpin = Desanclar
 
 donation =
     .title = Solicitud de donación

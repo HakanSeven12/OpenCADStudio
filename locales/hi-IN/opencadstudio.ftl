@@ -372,6 +372,8 @@ start =
     .view-list = सूची
     .view-icons = आइकन
     .view-preview = बड़े पूर्वावलोकन
+    .pin = ऊपर पिन करें
+    .unpin = अनपिन करें
 
 donation =
     .title = दान का अनुरोध

@@ -372,6 +372,8 @@ start =
     .view-list = Lijst
     .view-icons = Pictogrammen
     .view-preview = Grote voorbeelden
+    .pin = Bovenaan vastmaken
+    .unpin = Losmaken
 
 donation =
     .title = Verzoek om een donatie

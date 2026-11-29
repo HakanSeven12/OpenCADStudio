@@ -156,6 +156,8 @@ pub enum Message {
     ScrollLayoutTabs(f32),
     /// Drop a path from the recent-documents list.
     RecentRemove(PathBuf),
+    /// Pin a recent document to the top of the list, or unpin it.
+    RecentTogglePin(PathBuf),
     /// Set how many recent documents to keep (persisted).
     SetRecentLimit(usize),
     SetRecentView(RecentView),

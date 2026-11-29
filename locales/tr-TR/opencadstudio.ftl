@@ -372,6 +372,8 @@ start =
     .view-list = Liste
     .view-icons = Simgeler
     .view-preview = Büyük önizlemeler
+    .pin = Üste sabitle
+    .unpin = Sabitlemeyi kaldır
 
 donation =
     .title = Bağış Talebi

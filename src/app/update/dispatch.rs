@@ -657,6 +657,11 @@ impl OpenCADStudio {
                 Task::none()
             }
 
+            Message::RecentTogglePin(path) => {
+                self.toggle_recent_pin(&path);
+                Task::none()
+            }
+
             Message::SetRecentLimit(limit) => {
                 self.set_recent_limit(limit);
                 // Resync the input box to the clamped, applied value.

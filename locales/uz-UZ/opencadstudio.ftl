@@ -372,6 +372,8 @@ start =
     .view-list = Röyxat
     .view-icons = Belgilar
     .view-preview = Katta oldindan köriş
+    .pin = Pin to top
+    .unpin = Unpin
 
 donation =
     .title = Xayriya sörovi

@@ -1021,6 +1021,7 @@ impl OpenCADStudio {
                 &self.discussions,
                 self.discussions_loading,
                 &self.recent_files,
+                self.recent_pinned,
                 &self.recent_thumbs,
                 self.recent_limit,
                 &self.recent_limit_input,
@@ -5212,6 +5213,7 @@ pub(super) fn start_page_view<'a>(
     discussions: &'a [crate::discussions::DiscussionEntry],
     discussions_loading: bool,
     recents: &'a [std::path::PathBuf],
+    pinned: usize,
     thumbs: &'a std::collections::HashMap<std::path::PathBuf, Option<iced::widget::image::Handle>>,
     recent_limit: usize,
     recent_limit_input: &'a str,
@@ -5229,6 +5231,7 @@ pub(super) fn start_page_view<'a>(
             discussions,
             discussions_loading,
             recents,
+            pinned,
             thumbs,
             recent_limit,
             recent_limit_input,
@@ -5250,6 +5253,7 @@ fn start_page_content<'a>(
     discussions: &'a [crate::discussions::DiscussionEntry],
     discussions_loading: bool,
     recents: &'a [std::path::PathBuf],
+    pinned: usize,
     thumbs: &'a std::collections::HashMap<std::path::PathBuf, Option<iced::widget::image::Handle>>,
     recent_limit: usize,
     recent_limit_input: &'a str,
@@ -5542,6 +5546,7 @@ fn start_page_content<'a>(
 
     let recent = recent_files_panel(
         recents,
+        pinned,
         thumbs,
         recent_limit,
         recent_limit_input,
@@ -6027,8 +6032,43 @@ fn start_page_content<'a>(
 /// Recent files as tiles: small thumbnails wrapping across the panel, or one
 /// large preview per row. A tile opens its file; the list view keeps the
 /// remove buttons.
+/// The pin toggle of a recent document: a filled pin while it is pinned.
+fn recent_pin_button<'a>(path: &std::path::Path, pinned: bool) -> Element<'a, Message> {
+    let icon = if pinned {
+        crate::ui::icons::PIN_ACTIVE
+    } else {
+        crate::ui::icons::PIN
+    };
+    let tip = if pinned {
+        crate::tr!("start", "unpin")
+    } else {
+        crate::tr!("start", "pin")
+    };
+    iced::widget::tooltip(
+        button(crate::ui::icons::themed_secondary(icon, 12.0))
+            .on_press(Message::RecentTogglePin(path.to_path_buf()))
+            .padding([4, 6])
+            .style(|theme: &Theme, status| button::Style {
+                background: matches!(status, button::Status::Hovered)
+                    .then_some(Background::Color(crate::ui::style::chrome::hover(theme))),
+                text_color: crate::ui::style::chrome::text(theme),
+                border: Border {
+                    radius: 3.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+        container(text(tip).size(crate::ui::style::text::UI))
+            .padding(crate::ui::style::start_metrics::CHIP_PAD)
+            .style(container::rounded_box),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .into()
+}
+
 fn recent_tiles<'a>(
     recents: &'a [std::path::PathBuf],
+    pinned: usize,
     thumbs: &'a std::collections::HashMap<std::path::PathBuf, Option<iced::widget::image::Handle>>,
     large: bool,
 ) -> iced::widget::Column<'a, Message> {
@@ -6045,7 +6085,7 @@ fn recent_tiles<'a>(
             11,
         )
     };
-    let tile = |path: &'a std::path::PathBuf| -> Element<'a, Message> {
+    let tile = |(i, path): (usize, &'a std::path::PathBuf)| -> Element<'a, Message> {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -6072,8 +6112,14 @@ fn recent_tiles<'a>(
                 },
                 ..Default::default()
             });
-        let mut label = column![text(crate::ui::text_util::elide(&name, name_chars))
-            .size(crate::ui::style::text::UI_LARGE)];
+        let mut label = column![row![
+            text(crate::ui::text_util::elide(&name, name_chars))
+                .size(crate::ui::style::text::UI_LARGE)
+                .width(if large { Fill } else { iced::Length::Shrink }),
+            recent_pin_button(path, i < pinned),
+        ]
+        .spacing(crate::ui::style::start_metrics::GAP_XS)
+        .align_y(iced::Center)];
         if large {
             let dir = path
                 .parent()
@@ -6108,9 +6154,9 @@ fn recent_tiles<'a>(
         .into()
     };
     if large {
-        column(recents.iter().map(tile)).spacing(crate::ui::style::start_metrics::GAP)
+        column(recents.iter().enumerate().map(tile)).spacing(crate::ui::style::start_metrics::GAP)
     } else {
-        column![iced::widget::Row::with_children(recents.iter().map(tile))
+        column![iced::widget::Row::with_children(recents.iter().enumerate().map(tile))
             .spacing(crate::ui::style::start_metrics::GAP_S)
             .wrap()]
         .width(Fill)
@@ -6119,6 +6165,7 @@ fn recent_tiles<'a>(
 
 pub(super) fn recent_files_panel<'a>(
     recents: &'a [std::path::PathBuf],
+    pinned: usize,
     thumbs: &'a std::collections::HashMap<std::path::PathBuf, Option<iced::widget::image::Handle>>,
     limit: usize,
     limit_input: &'a str,
@@ -6191,7 +6238,7 @@ pub(super) fn recent_files_panel<'a>(
         .into()
     } else if view != RecentView::List {
         iced::widget::scrollable(
-            recent_tiles(recents, thumbs, view == RecentView::Preview).padding(iced::Padding {
+            recent_tiles(recents, pinned, thumbs, view == RecentView::Preview).padding(iced::Padding {
                 right: 12.0,
                 ..iced::Padding::ZERO
             }),
@@ -6206,7 +6253,7 @@ pub(super) fn recent_files_panel<'a>(
             right: 12.0,
             ..iced::Padding::ZERO
         });
-        for path in recents {
+        for (i, path) in recents.iter().enumerate() {
             let name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -6297,7 +6344,11 @@ pub(super) fn recent_files_panel<'a>(
                 }
             });
 
-            col = col.push(row![open_btn, remove_btn].spacing(0).align_y(iced::Center));
+            col = col.push(
+                row![open_btn, recent_pin_button(path, i < pinned), remove_btn]
+                    .spacing(0)
+                    .align_y(iced::Center),
+            );
         }
         iced::widget::scrollable(col).height(Fill).into()
     };
@@ -6652,6 +6703,7 @@ mod tests {
             &[],
             false,
             &[],
+            0,
             &std::collections::HashMap::new(),
             50,
             "18446744073709551615",

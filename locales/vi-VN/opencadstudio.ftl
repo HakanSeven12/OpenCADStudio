@@ -372,6 +372,8 @@ start =
     .view-list = Danh sách
     .view-icons = Biểu tượng
     .view-preview = Xem trước lớn
+    .pin = Ghim lên đầu
+    .unpin = Bỏ ghim
 
 donation =
     .title = Yêu cầu Ủng hộ

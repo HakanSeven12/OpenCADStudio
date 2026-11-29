@@ -366,6 +366,8 @@ start =
     .view-list = 列表
     .view-icons = 图标
     .view-preview = 大预览
+    .pin = 置顶
+    .unpin = 取消置顶
 
 donation =
     .title = 捐款请求

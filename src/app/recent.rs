@@ -15,16 +15,14 @@ impl OpenCADStudio {
     /// Record a freshly opened file at the top of the recents list. Returns
     /// the background task that decodes its thumbnail.
     pub(super) fn push_recent(&mut self, path: PathBuf) -> iced::Task<crate::app::Message> {
-        self.recent_files.retain(|r| r != &path);
         self.recent_thumbs.remove(&path);
-        self.recent_files.insert(0, path);
-        let evicted = self
-            .recent_files
-            .split_off(self.recent_limit.min(self.recent_files.len()));
-        for path in &evicted {
-            self.recent_thumbs.remove(path);
+        // A pinned file keeps its place; any other goes to the top of the
+        // unpinned ones.
+        if !self.recent_files[..self.recent_pinned].contains(&path) {
+            self.recent_files.retain(|r| r != &path);
+            self.recent_files.insert(self.recent_pinned, path);
         }
-        remove_cached_copies(evicted);
+        self.evict_recent();
         self.save_config();
         self.refresh_recent_thumbs()
     }
@@ -103,7 +101,12 @@ impl OpenCADStudio {
 
     /// Drop a path from the recents list (manual removal from the Start page).
     pub(super) fn remove_recent(&mut self, path: &Path) {
-        self.recent_files.retain(|r| r.as_path() != path);
+        if let Some(i) = self.recent_files.iter().position(|r| r == path) {
+            self.recent_files.remove(i);
+            if i < self.recent_pinned {
+                self.recent_pinned -= 1;
+            }
+        }
         self.recent_thumbs.remove(path);
         remove_cached_copies([path.to_path_buf()]);
         self.save_config();
@@ -113,14 +116,35 @@ impl OpenCADStudio {
     /// persist both.
     pub(super) fn set_recent_limit(&mut self, limit: usize) {
         self.recent_limit = limit.clamp(RECENT_MIN, RECENT_MAX);
-        let evicted = self
-            .recent_files
-            .split_off(self.recent_limit.min(self.recent_files.len()));
+        self.evict_recent();
+        self.save_config();
+    }
+
+    /// Pin a recent file (it moves to the bottom of the pinned ones), or
+    /// unpin it (it moves to the top of the unpinned ones), and persist.
+    pub(super) fn toggle_recent_pin(&mut self, path: &Path) {
+        let Some(i) = self.recent_files.iter().position(|r| r == path) else {
+            return;
+        };
+        let file = self.recent_files.remove(i);
+        if i < self.recent_pinned {
+            self.recent_pinned -= 1;
+            self.recent_files.insert(self.recent_pinned, file);
+        } else {
+            self.recent_files.insert(self.recent_pinned, file);
+            self.recent_pinned += 1;
+        }
+        self.save_config();
+    }
+
+    /// Drop the unpinned files past the limit; pinned files do not count.
+    fn evict_recent(&mut self) {
+        let keep = (self.recent_pinned + self.recent_limit).min(self.recent_files.len());
+        let evicted = self.recent_files.split_off(keep);
         for path in &evicted {
             self.recent_thumbs.remove(path);
         }
         remove_cached_copies(evicted);
-        self.save_config();
     }
 }
 

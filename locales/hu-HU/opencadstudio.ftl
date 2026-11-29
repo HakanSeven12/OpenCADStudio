@@ -366,6 +366,8 @@ start =
     .view-list = Lista
     .view-icons = Ikonok
     .view-preview = Nagy előnézetek
+    .pin = Rögzítés felülre
+    .unpin = Rögzítés feloldása
 
 donation =
     .title = Adománykérés

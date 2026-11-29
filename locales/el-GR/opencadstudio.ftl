@@ -372,6 +372,8 @@ start =
     .view-list = Λίστα
     .view-icons = Εικονίδια
     .view-preview = Μεγάλες προεπισκοπήσεις
+    .pin = Καρφίτσωμα στην κορυφή
+    .unpin = Ξεκαρφίτσωμα
 
 donation =
     .title = Έκκληση για δωρεά

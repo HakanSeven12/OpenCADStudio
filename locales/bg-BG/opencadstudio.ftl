@@ -372,6 +372,8 @@ start =
     .view-list = Списък
     .view-icons = Икони
     .view-preview = Големи прегледи
+    .pin = Закачи най-горе
+    .unpin = Откачи
 
 donation =
     .title = Призив за дарение

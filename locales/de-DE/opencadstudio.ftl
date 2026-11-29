@@ -372,6 +372,8 @@ start =
     .view-list = Liste
     .view-icons = Symbole
     .view-preview = Große Vorschau
+    .pin = Oben anheften
+    .unpin = Lösen
 
 donation =
     .title = Spendenaufruf

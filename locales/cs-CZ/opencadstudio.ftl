@@ -374,6 +374,8 @@ start =
     .view-list = Seznam
     .view-icons = Ikony
     .view-preview = Velké náhledy
+    .pin = Připnout nahoru
+    .unpin = Odepnout
 
 donation =
     .title = Žádost o dar

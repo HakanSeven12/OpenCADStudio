@@ -4,7 +4,7 @@
 
 /// How a search text is compared.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct MatchOptions {
+pub struct MatchOptions {
     pub match_case: bool,
     pub whole_words: bool,
     pub wildcards: bool,
@@ -144,7 +144,7 @@ fn match_at(chars: &[Option<char>], i: usize, p: &[Tok], o: &MatchOptions) -> Op
 
 /// Every match of `pattern` in `chars` as (start, end), left to right and not
 /// overlapping. `None` cells (a stacked fraction) never match.
-pub(crate) fn find_ranges(
+pub fn find_ranges(
     chars: &[Option<char>],
     pattern: &str,
     o: &MatchOptions,
@@ -173,7 +173,7 @@ pub(crate) fn find_ranges(
 }
 
 /// The matches in a string, as byte ranges.
-pub(crate) fn str_ranges(text: &str, pattern: &str, o: &MatchOptions) -> Vec<(usize, usize)> {
+pub fn str_ranges(text: &str, pattern: &str, o: &MatchOptions) -> Vec<(usize, usize)> {
     let mut offsets: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
     offsets.push(text.len());
     let chars: Vec<Option<char>> = text.chars().map(Some).collect();
@@ -184,7 +184,7 @@ pub(crate) fn str_ranges(text: &str, pattern: &str, o: &MatchOptions) -> Vec<(us
 }
 
 /// `text` with the given byte ranges (left to right) replaced.
-pub(crate) fn replace_ranges(text: &str, ranges: &[(usize, usize)], with: &str) -> String {
+pub fn replace_ranges(text: &str, ranges: &[(usize, usize)], with: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut cursor = 0;
     for (s, e) in ranges {

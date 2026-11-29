@@ -26,5 +26,6 @@ pub mod perf;
 pub mod schema_validation;
 pub mod sys;
 pub mod sysinfo;
+pub mod text_match;
 pub mod wildcard;
 pub mod xml_depth;

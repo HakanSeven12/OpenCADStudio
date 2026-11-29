@@ -81,7 +81,7 @@ mod drafting_settings_units_tests;
 mod drawing_properties;
 pub(crate) mod filter_dialog;
 mod find_replace;
-pub(crate) mod text_match;
+pub(crate) use crate::text_match;
 mod geographic_location;
 #[cfg(not(target_arch = "wasm32"))]
 mod sheet_publish;
@@ -133,7 +133,7 @@ mod options_session;
 /// Pure panel-surface event routing (api v29): pointer semantics, drag
 /// state machine, per-surface event identity. Host-owned input; no
 /// renderer or wire coupling.
-pub mod panel_events;
+pub use crate::ui::panel_events;
 #[cfg(test)]
 mod paste_special_tests;
 #[cfg(not(target_arch = "wasm32"))]
@@ -186,7 +186,6 @@ pub(crate) mod tool_windows;
 #[cfg(test)]
 mod undo_sweep_tests;
 mod update;
-pub(crate) use update::style_import::{style_exists as style_import_exists, StyleImportDraft};
 #[cfg(test)]
 mod table_content_tests;
 mod view;

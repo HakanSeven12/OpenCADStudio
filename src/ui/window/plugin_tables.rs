@@ -15,12 +15,11 @@
 //! failed parse keeps the draft uncommitted.
 
 use crate::app::Message;
-use crate::app::panel_events::PanelEventRouter;
 use iced::widget::{column, container, row, scrollable, text, text_input};
 use iced::{Element, Length};
 use ocs_plugin_api::scene::StableId;
 use ocs_plugin_api::tables::{CellValue, TableSurface};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 /// Hard cap on render recursion (tables are flat; this bounds the row
 /// walk defensively).

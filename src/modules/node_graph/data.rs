@@ -1,6 +1,6 @@
 //! Generic data nodes: formulas with conditions, list reshaping, text
 //! formatting and CSV files. None of them touches the drawing, so they work
-//! for any kind of project; [`ops::LIBRARY`](super::ops::LIBRARY) lists them
+//! for any kind of project; [`LIBRARY`](super::LIBRARY) lists them
 //! under the graph's own Math, Logic, List and Text categories.
 
 use super::expr::{self, Val};

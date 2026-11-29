@@ -63,8 +63,8 @@ impl Default for FindOptions {
 }
 
 impl FindOptions {
-    pub(crate) fn matching(&self) -> crate::app::text_match::MatchOptions {
-        crate::app::text_match::MatchOptions {
+    pub(crate) fn matching(&self) -> crate::text_match::MatchOptions {
+        crate::text_match::MatchOptions {
             match_case: self.match_case,
             // Whole words cannot be combined with wildcards.
             whole_words: self.whole_words && !self.wildcards,
@@ -408,7 +408,7 @@ fn history_input<'a>(
 /// A result's text with every match shaded.
 fn marked_text<'a>(value: &str, state: &FindReplaceState, selected: bool) -> Element<'a, Message> {
     let ranges =
-        crate::app::text_match::str_ranges(value, &state.search, &state.options.matching());
+        crate::text_match::str_ranges(value, &state.search, &state.options.matching());
     let mut spans: Vec<iced::widget::text::Span<'a, Message>> = Vec::new();
     let mut at = 0;
     for (start, end) in ranges {

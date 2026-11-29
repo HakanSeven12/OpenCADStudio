@@ -10,7 +10,7 @@ Where the layers are going (crates, and the order of the work) is in [`TARGET.md
 
 | Layer | Modules | What lives here |
 | --- | --- | --- |
-| 0 foundations | `par`, `perf`, `sys`, `sysinfo`, `i18n`, `config`, `network`, `schema_validation`, `xml_depth`, `wildcard`, `paths`, `icon_assets` | Helpers with no knowledge of CAD or of the app |
+| 0 foundations | `par`, `perf`, `sys`, `sysinfo`, `i18n`, `config`, `network`, `schema_validation`, `xml_depth`, `wildcard`, `paths`, `icon_assets`, `text_match` | Helpers with no knowledge of CAD or of the app |
 | 1 drawing model | `entities`, `display`, `text`, `parametric`, `filter`, `calc`, `catalog`, `media` | Entities and their geometry behaviour |
 | 2 files and rendering | `io`, `scene`, `snap`, `gpu_backend`, `ifc_plan` | Reading and writing files; turning the model into pictures |
 | 3 tool contract and output | `command`, `plugin_catalog`, `output`, `loader` | What a command or an add-on package is; drawing output through the renderer (plot, print, PDF, SVG and DWF export); opening a drawing into the scene |

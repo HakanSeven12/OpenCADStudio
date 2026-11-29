@@ -6,30 +6,7 @@
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-
-/// How a stack is drawn (Stack Properties > Style).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum StackStyle {
-    /// `x/y` over a horizontal bar.
-    #[default]
-    Horizontal,
-    /// `x#y`, slanted.
-    Diagonal,
-    /// `x^y`, one over the other with no bar.
-    Tolerance,
-    /// `x~.y`, lined up on the decimal point.
-    Decimal,
-}
-
-/// Where a stack sits on its line (Stack Properties > Position): `\A0;`
-/// bottom, `\A1;` centre, `\A2;` top.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum StackPosition {
-    Top,
-    #[default]
-    Center,
-    Bottom,
-}
+pub use crate::ui::prefs::{StackPosition, StackStyle};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

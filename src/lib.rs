@@ -97,6 +97,7 @@ pub mod sys {
     pub mod crash_log;
 }
 pub use ocs_base::sysinfo;
+pub use ocs_base::text_match;
 pub use ocs_model::text;
 pub mod ui;
 pub mod videos;

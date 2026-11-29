@@ -2301,3 +2301,37 @@ inventory::submit!(crate::command::CommandRegistration {
 
 #[cfg(test)]
 mod tests;
+
+/// An import that the UI thread started: what its worker reads, and what
+/// the placement needs when the conversion ends.
+#[derive(Clone, Debug)]
+pub struct PdfImportJob {
+    pub(crate) kind: JobKind,
+    pub(crate) path: String,
+    pub(crate) page: String,
+    pub(crate) settings: PdfImportSettings,
+    /// The current layer when the import started.
+    pub(crate) current_layer: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum JobKind {
+    /// A placed underlay, as it was when the import started.
+    Underlay {
+        request: PdfImportRequest,
+        underlay: Box<document::entities::Underlay>,
+    },
+    /// A file: the worker reads its placement from the page.
+    File(PdfFileImport),
+}
+
+/// What the worker of an import gives back.
+#[derive(Clone, Debug)]
+pub struct PdfConverted {
+    /// Where the page goes.
+    pub(crate) underlay: document::entities::Underlay,
+    /// The notice of a password supplied earlier (a file import only).
+    pub(crate) notice: Option<String>,
+    /// The objects; `None` when the page could not be read.
+    pub(crate) result: Option<ImportResult>,
+}

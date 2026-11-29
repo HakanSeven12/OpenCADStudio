@@ -4,46 +4,13 @@
 
 use super::*;
 use crate::modules::insert::pdf_import::{self, ImportArea, PdfImportRequest, UnderlayMode};
+pub use crate::modules::insert::pdf_import::{JobKind, PdfConverted, PdfImportJob};
 
 /// What an import reads: a placed underlay, or a file imported at the
 /// origin at full size.
 pub(crate) enum PdfImportSource {
     Underlay(PdfImportRequest),
     File(pdf_import::PdfFileImport),
-}
-
-/// An import that the UI thread started: what its worker reads, and what
-/// the placement needs when the conversion ends.
-#[derive(Clone, Debug)]
-pub struct PdfImportJob {
-    kind: JobKind,
-    path: String,
-    page: String,
-    settings: pdf_import::PdfImportSettings,
-    /// The current layer when the import started.
-    current_layer: String,
-}
-
-#[derive(Clone, Debug)]
-enum JobKind {
-    /// A placed underlay, as it was when the import started.
-    Underlay {
-        request: PdfImportRequest,
-        underlay: Box<document::entities::Underlay>,
-    },
-    /// A file: the worker reads its placement from the page.
-    File(pdf_import::PdfFileImport),
-}
-
-/// What the worker of an import gives back.
-#[derive(Clone, Debug)]
-pub struct PdfConverted {
-    /// Where the page goes.
-    underlay: document::entities::Underlay,
-    /// The notice of a password supplied earlier (a file import only).
-    notice: Option<String>,
-    /// The objects; `None` when the page could not be read.
-    result: Option<pdf_import::ImportResult>,
 }
 
 /// The worker of an import: the page's placement and content read from the

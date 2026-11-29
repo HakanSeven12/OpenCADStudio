@@ -1669,7 +1669,7 @@ impl LayerPanel {
                     crate::ui::icons::IMPORT,
                     t!("Import..."),
                     Message::LayerMoreRun(Box::new(Message::LayerImport(
-                        crate::app::layer_import::LayerImportMsg::Pick,
+                        crate::ui::messages::LayerImportMsg::Pick,
                     ))),
                     compact,
                 ),
@@ -1720,7 +1720,7 @@ impl LayerPanel {
             more_item(t!("Layer States"), Message::Command("LAYERSTATE".into())),
             more_item(
                 t!("Import..."),
-                Message::LayerImport(crate::app::layer_import::LayerImportMsg::Pick),
+                Message::LayerImport(crate::ui::messages::LayerImportMsg::Pick),
             ),
             more_item(t!("Advanced…"), Message::LayerFilterEdit(None)),
         ];

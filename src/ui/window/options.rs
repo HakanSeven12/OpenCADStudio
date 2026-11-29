@@ -3,7 +3,6 @@ pub(crate) mod graphics;
 pub(crate) mod spacemouse;
 use crate::app::Message;
 use crate::ui::prefs::UiThemeConfig;
-use crate::app::settings;
 use crate::ui::prefs::CursorType;
 use crate::ui::prefs::RightClickMode;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};
@@ -90,7 +89,7 @@ pub struct AppPrefs {
     /// Interface scale in percent.
     pub ui_scale_percent: u16,
     /// ZOOMFACTOR. The slider sets the range the system variable has; the
-    /// field beside it reaches `settings::ZOOM_FACTOR_MAX`.
+    /// field beside it reaches `crate::ui::prefs::ZOOM_FACTOR_MAX`.
     pub zoom_factor: i32,
     /// TEXTEDITMODE: TEXTEDIT keeps prompting for the next object.
     pub texteditmode: bool,
@@ -1662,10 +1661,10 @@ pub fn view_window<'a>(
         row![
             text(crate::t!("Zoom factor")).size(12).width(150),
             slider(
-                settings::ZOOM_FACTOR_MIN..=settings::ZOOM_FACTOR_SYSVAR_MAX,
+                crate::ui::prefs::ZOOM_FACTOR_MIN..=crate::ui::prefs::ZOOM_FACTOR_SYSVAR_MAX,
                 prefs
                     .zoom_factor
-                    .clamp(settings::ZOOM_FACTOR_MIN, settings::ZOOM_FACTOR_SYSVAR_MAX),
+                    .clamp(crate::ui::prefs::ZOOM_FACTOR_MIN, crate::ui::prefs::ZOOM_FACTOR_SYSVAR_MAX),
                 Message::ZoomFactorChanged,
             )
             .step(1)
@@ -1675,7 +1674,7 @@ pub fn view_window<'a>(
                 .width(52),
             text(crate::tf!(
                 "{:.1}% a notch",
-                settings::zoom_notch_percent(prefs.zoom_factor)
+                crate::ui::prefs::zoom_notch_percent(prefs.zoom_factor)
             ))
             .size(11)
             .width(76),
@@ -1689,9 +1688,9 @@ pub fn view_window<'a>(
         Space::new().height(4),
         text(crate::tf!(
             "The slider covers the system variable's {} to {}; the field takes up to {} for a faster wheel.",
-            settings::ZOOM_FACTOR_MIN,
-            settings::ZOOM_FACTOR_SYSVAR_MAX,
-            settings::ZOOM_FACTOR_MAX
+            crate::ui::prefs::ZOOM_FACTOR_MIN,
+            crate::ui::prefs::ZOOM_FACTOR_SYSVAR_MAX,
+            crate::ui::prefs::ZOOM_FACTOR_MAX
         ))
         .size(11)
         .width(sizing.width),

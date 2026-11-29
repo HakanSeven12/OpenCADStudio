@@ -4,24 +4,7 @@
 use crate::app::style_ops::{style_in_use, StyleKind};
 use document::objects::ObjectType;
 use document::{Document, EntityType, Handle};
-
-/// The kinds PURGE removes, in the order `purge_pass` reports them.
-pub(crate) const KINDS: usize = 13;
-pub(crate) const LAYERS: usize = 0;
-pub(crate) const TEXT_STYLES: usize = 1;
-pub(crate) const LINETYPES: usize = 2;
-pub(crate) const BLOCKS: usize = 3;
-pub(crate) const DIM_STYLES: usize = 4;
-pub(crate) const MLEADER_STYLES: usize = 5;
-pub(crate) const TABLE_STYLES: usize = 6;
-pub(crate) const MLINE_STYLES: usize = 7;
-pub(crate) const GROUPS: usize = 8;
-pub(crate) const MATERIALS: usize = 9;
-/// Registered applications (APPID records) no extended data names.
-pub(crate) const REGAPPS: usize = 10;
-/// Entities, not definitions: named `TYPE HANDLE` (`LINE 2A`).
-pub(crate) const ZERO_LENGTH: usize = 11;
-pub(crate) const EMPTY_TEXT: usize = 12;
+pub(crate) use crate::ui::window::purge::{BLOCKS, DIM_STYLES, EMPTY_TEXT, GROUPS, KINDS, LAYERS, LINETYPES, MATERIALS, MLEADER_STYLES, MLINE_STYLES, REGAPPS, TABLE_STYLES, TEXT_STYLES, ZERO_LENGTH};
 
 /// The style kind a style purge kind removes through the style managers'
 /// shared storage.

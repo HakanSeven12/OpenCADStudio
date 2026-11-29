@@ -187,8 +187,8 @@ pub enum PdfDialogMsg {
     ImportConverted(
         u64,
         u64,
-        Box<crate::app::commands::pdf_import::PdfImportJob>,
-        Box<crate::app::commands::pdf_import::PdfConverted>,
+        Box<crate::modules::insert::pdf_import::PdfImportJob>,
+        Box<crate::modules::insert::pdf_import::PdfConverted>,
     ),
     Options,
     Help(&'static str),

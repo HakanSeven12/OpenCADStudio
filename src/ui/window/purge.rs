@@ -5,8 +5,6 @@ use crate::ui::style::form::hdivider;
 use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text};
 use iced::{Element, Fill};
 
-use crate::app::commands::purge as pk;
-pub(crate) use crate::app::commands::purge::KINDS;
 
 #[derive(Debug, Clone)]
 pub enum PurgeMsg {
@@ -28,37 +26,37 @@ pub(crate) struct State {
 /// A kind's name, in the dialog and in PURGE's report.
 pub(crate) fn kind_label(index: usize) -> String {
     match index {
-        pk::LAYERS => crate::tr!("purge-dialog", "layers"),
-        pk::TEXT_STYLES => crate::tr!("purge-dialog", "text-styles"),
-        pk::LINETYPES => crate::tr!("purge-dialog", "linetypes"),
-        pk::DIM_STYLES => crate::tr!("purge-dialog", "dim-styles"),
-        pk::MLEADER_STYLES => crate::tr!("purge-dialog", "mleader-styles"),
-        pk::TABLE_STYLES => crate::tr!("purge-dialog", "table-styles"),
-        pk::MLINE_STYLES => crate::tr!("purge-dialog", "mline-styles"),
-        pk::GROUPS => crate::tr!("purge-dialog", "groups"),
-        pk::MATERIALS => crate::tr!("purge-dialog", "materials"),
-        pk::REGAPPS => crate::tr!("purge-dialog", "regapps"),
-        pk::ZERO_LENGTH => crate::tr!("purge-dialog", "zero-length"),
-        pk::EMPTY_TEXT => crate::tr!("purge-dialog", "empty-text"),
+        LAYERS => crate::tr!("purge-dialog", "layers"),
+        TEXT_STYLES => crate::tr!("purge-dialog", "text-styles"),
+        LINETYPES => crate::tr!("purge-dialog", "linetypes"),
+        DIM_STYLES => crate::tr!("purge-dialog", "dim-styles"),
+        MLEADER_STYLES => crate::tr!("purge-dialog", "mleader-styles"),
+        TABLE_STYLES => crate::tr!("purge-dialog", "table-styles"),
+        MLINE_STYLES => crate::tr!("purge-dialog", "mline-styles"),
+        GROUPS => crate::tr!("purge-dialog", "groups"),
+        MATERIALS => crate::tr!("purge-dialog", "materials"),
+        REGAPPS => crate::tr!("purge-dialog", "regapps"),
+        ZERO_LENGTH => crate::tr!("purge-dialog", "zero-length"),
+        EMPTY_TEXT => crate::tr!("purge-dialog", "empty-text"),
         _ => crate::tr!("purge-dialog", "blocks"),
     }
 }
 
 /// Blocks first, as removing them frees what only they used.
 pub(crate) const ORDER: [usize; KINDS] = [
-    pk::BLOCKS,
-    pk::LAYERS,
-    pk::LINETYPES,
-    pk::TEXT_STYLES,
-    pk::DIM_STYLES,
-    pk::MLEADER_STYLES,
-    pk::TABLE_STYLES,
-    pk::MLINE_STYLES,
-    pk::GROUPS,
-    pk::MATERIALS,
-    pk::REGAPPS,
-    pk::ZERO_LENGTH,
-    pk::EMPTY_TEXT,
+    BLOCKS,
+    LAYERS,
+    LINETYPES,
+    TEXT_STYLES,
+    DIM_STYLES,
+    MLEADER_STYLES,
+    TABLE_STYLES,
+    MLINE_STYLES,
+    GROUPS,
+    MATERIALS,
+    REGAPPS,
+    ZERO_LENGTH,
+    EMPTY_TEXT,
 ];
 
 pub(crate) fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
@@ -125,3 +123,34 @@ pub(crate) fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         .height(sizing.height)
         .into()
 }
+
+/// The kinds PURGE removes, in the order `purge_pass` reports them.
+pub(crate) const KINDS: usize = 13;
+
+pub(crate) const LAYERS: usize = 0;
+
+pub(crate) const TEXT_STYLES: usize = 1;
+
+pub(crate) const LINETYPES: usize = 2;
+
+pub(crate) const BLOCKS: usize = 3;
+
+pub(crate) const DIM_STYLES: usize = 4;
+
+pub(crate) const MLEADER_STYLES: usize = 5;
+
+pub(crate) const TABLE_STYLES: usize = 6;
+
+pub(crate) const MLINE_STYLES: usize = 7;
+
+pub(crate) const GROUPS: usize = 8;
+
+pub(crate) const MATERIALS: usize = 9;
+
+/// Registered applications (APPID records) no extended data names.
+pub(crate) const REGAPPS: usize = 10;
+
+/// Entities, not definitions: named `TYPE HANDLE` (`LINE 2A`).
+pub(crate) const ZERO_LENGTH: usize = 11;
+
+pub(crate) const EMPTY_TEXT: usize = 12;

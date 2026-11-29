@@ -1022,7 +1022,7 @@ impl Graph {
             return Err(t!("Not a node graph file").into_owned());
         }
         let mut graph = Graph {
-            engine: graph::Graph::from_json(&file["graph"], &crate::app::node_graph::ops::resolve)?,
+            engine: graph::Graph::from_json(&file["graph"], &crate::modules::node_graph::resolve)?,
             ..Graph::default()
         };
         graph.applied = file["applied"]
@@ -1780,7 +1780,7 @@ impl Graph {
             query.is_empty() || t!(item.label()).to_lowercase().contains(&query)
         };
         let mut tree = column![];
-        use crate::app::node_graph::ops;
+        use crate::modules::node_graph as ops;
         let categories = std::iter::once("Objects")
             .chain(ops::CATEGORIES.iter().copied())
             .chain(graph::CATEGORIES.iter().copied());

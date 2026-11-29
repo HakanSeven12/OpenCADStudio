@@ -9,8 +9,7 @@
 //! group the panel folds ("Start X/Y/Z"), carrying a point. Linking two
 //! headers or two groups copies every value across.
 
-mod data;
-mod expr;
+pub(crate) use crate::modules::node_graph::data;
 pub(crate) mod files;
 pub(crate) mod ops;
 

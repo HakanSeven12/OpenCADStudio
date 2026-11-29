@@ -13,7 +13,7 @@ use crate::ui::window::mtext_dialogs::MTextDialogMsg as M;
 use crate::ui::window::pdf_dialogs::{card, chip};
 use crate::ui::window::spell_dialog::{SpellOptions, SpellSetting};
 
-pub use crate::app::mtext_prefs::{StackPosition, StackStyle};
+pub use crate::ui::prefs::{StackPosition, StackStyle};
 
 /// The character sets the editor offers, with their Windows charset codes.
 pub const CHARSETS: [(u8, &str); 14] = [

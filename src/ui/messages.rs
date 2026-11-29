@@ -2,6 +2,7 @@
 //! colour a picker edits, which style manager an action targets, the layer
 //! state rows. Kept here so the views name them without the application.
 
+
 /// Which Options colour the interface colour picker is editing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiColor {
@@ -99,4 +100,34 @@ pub enum StyleKind {
     MLeader,
     MLine,
     Linetype,
+}
+
+/// What a ticked layer does when the drawing has one of the same name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OnConflict {
+    #[default]
+    Skip,
+    /// The drawing's layer takes the imported layer's properties.
+    Overwrite,
+    /// The imported layer comes in under a free name: `Walls (2)`.
+    Rename,
+}
+
+#[derive(Clone, Debug)]
+pub enum LayerImportMsg {
+    Pick,
+    #[cfg(not(target_arch = "wasm32"))]
+    Picked(std::path::PathBuf),
+    /// Web: the picked drawing, already parsed.
+    #[cfg(target_arch = "wasm32")]
+    PickedWeb(Result<Option<(String, Box<document::Document>)>, String>),
+    Toggle(usize),
+    All(bool),
+    /// Tick only the layers the drawing hasn't got.
+    OnlyNew,
+    BringGroups(bool),
+    Search(String),
+    OnConflict(OnConflict),
+    Import,
+    Close,
 }

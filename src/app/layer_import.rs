@@ -6,17 +6,7 @@ use super::{Message, OpenCADStudio};
 use document::tables::{Layer as DocLayer, LineType};
 use document::{Document, Handle};
 use iced::Task;
-
-/// What a ticked layer does when the drawing has one of the same name.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum OnConflict {
-    #[default]
-    Skip,
-    /// The drawing's layer takes the imported layer's properties.
-    Overwrite,
-    /// The imported layer comes in under a free name: `Walls (2)`.
-    Rename,
-}
+pub use crate::ui::messages::{LayerImportMsg, OnConflict};
 
 #[derive(Clone, Debug)]
 pub struct ImportRow {
@@ -45,25 +35,6 @@ pub struct LayerImportState {
     pub bring_groups: bool,
     /// The source's property filters, brought with the groups.
     pub filters: Vec<super::layer_filter_store::StoredLayerFilter>,
-}
-
-#[derive(Clone, Debug)]
-pub enum LayerImportMsg {
-    Pick,
-    #[cfg(not(target_arch = "wasm32"))]
-    Picked(std::path::PathBuf),
-    /// Web: the picked drawing, already parsed.
-    #[cfg(target_arch = "wasm32")]
-    PickedWeb(Result<Option<(String, Box<Document>)>, String>),
-    Toggle(usize),
-    All(bool),
-    /// Tick only the layers the drawing hasn't got.
-    OnlyNew,
-    BringGroups(bool),
-    Search(String),
-    OnConflict(OnConflict),
-    Import,
-    Close,
 }
 
 /// The layers a drawing offers: its own, not those it borrows from an xref.

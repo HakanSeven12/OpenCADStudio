@@ -45,6 +45,7 @@ LAYERS = {
     # 0 foundations: no knowledge of CAD or the app
     "par": 0, "perf": 0, "sys": 0, "sysinfo": 0, "i18n": 0, "config": 0,
     "network": 0, "schema_validation": 0, "xml_depth": 0, "wildcard": 0, "paths": 0, "icon_assets": 0,
+    "text_match": 0,
     # 1 drawing model and geometry behaviour
     "entities": 1, "display": 1, "text": 1, "parametric": 1,
     "filter": 1, "calc": 1, "catalog": 1, "media": 1,
@@ -79,7 +80,7 @@ ALLOWED = {("ui", "app"): {"Message"}}
 # MAY_USE. Layer 6 is the root package.
 CRATES = [
     ("ocs_base", 0, ["par", "perf", "i18n", "config", "network", "wildcard", "xml_depth",
-                     "schema_validation", "sys", "sysinfo", "paths", "icon_assets"]),
+                     "schema_validation", "sys", "sysinfo", "paths", "icon_assets", "text_match"]),
     ("ocs_model", 1, ["entities", "parametric", "filter", "calc", "display", "text", "catalog",
                       "media"]),
     ("ocs_io", 2, ["io", "ifc_plan"]),

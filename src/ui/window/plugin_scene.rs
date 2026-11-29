@@ -289,7 +289,7 @@ impl canvas::Program<Message> for SceneCanvas {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<iced::widget::Action<Message>> {
-        use crate::app::panel_events::Pointer;
+        use crate::ui::panel_events::Pointer;
         let Some(point) = cursor.position_in(bounds) else {
             return None;
         };

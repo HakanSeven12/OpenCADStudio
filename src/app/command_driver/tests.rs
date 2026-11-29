@@ -4476,3 +4476,27 @@ mod drafting_settings_command_tests {
         app.drive_headless_task(task).unwrap();
     }
 }
+
+
+// -HATCH resolves to the same scriptable HATCH command the ribbon uses.
+mod dash_hatch_alias_tests {
+    use super::super::*;
+
+    #[test]
+    fn dash_hatch_starts_the_hatch_command() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let task = app.dispatch_command("-HATCH");
+        app.drive_headless_task(task).unwrap();
+        assert!(app.command_line.last_error.is_none(), "{:?}", app.command_line.last_error);
+        let command = app.tabs[app.active_tab]
+            .active_cmd
+            .as_ref()
+            .expect("HATCH is active");
+        assert!(
+            command.prompt().contains("HATCH"),
+            "{}",
+            command.prompt()
+        );
+    }
+}

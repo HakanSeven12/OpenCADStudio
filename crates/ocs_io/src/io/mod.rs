@@ -2574,6 +2574,30 @@ fn replace_save_file_inner(
     }
 }
 
+/// Replace `dest` with `temp_path`, removing `temp_path` if replacement fails.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn commit_atomic_temp(temp_path: &Path, dest: &Path) -> std::io::Result<()> {
+    let result = replace_save_file(temp_path, dest, false);
+    if result.is_err() {
+        let _ = std::fs::remove_file(temp_path);
+    }
+    result
+}
+
+/// Write `bytes` atomically to `path` via a unique sibling temp file + `sync_all`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_file_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let (temp_path, mut file) = crate::paths::create_atomic_temp(path)?;
+    let write_res = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(err);
+    }
+    commit_atomic_temp(&temp_path, path)
+}
+
 /// Save using the document's existing version.
 pub fn save(doc: &Document, path: &Path) -> Result<(), String> {
     save_as_version(doc, path, doc.version)
@@ -3926,5 +3950,32 @@ mod ole_save_loss_tests {
         edited.storage.trailing_records =
             document::compound_file::BinaryRecord::split(&[1, 2, 3], 4096);
         assert_eq!(dropped(edited), 1);
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod atomic_write_tests {
+    use super::write_file_atomic;
+
+    #[test]
+    fn write_file_atomic_creates_and_replaces_without_temp_residue() {
+        let root = std::env::temp_dir().join(format!("ocs-atomic-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let missing = root.join("missing").join("nope.bin");
+        assert!(write_file_atomic(&missing, b"x").is_err());
+        assert!(!root.join("missing").exists());
+        let target = root.join("nested").join("data.bin");
+        std::fs::create_dir_all(target.parent().unwrap()).expect("create test parent dir");
+        write_file_atomic(&target, b"first").expect("initial atomic write");
+        assert_eq!(std::fs::read(&target).unwrap(), b"first");
+        write_file_atomic(&target, b"second").expect("overwrite atomic write");
+        assert_eq!(std::fs::read(&target).unwrap(), b"second");
+        let entries: Vec<_> = std::fs::read_dir(target.parent().unwrap())
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["data.bin".to_string()]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

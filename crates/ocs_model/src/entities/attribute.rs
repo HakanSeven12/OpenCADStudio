@@ -41,6 +41,9 @@ struct AttrTextInputs<'a> {
     is_multiline: bool,
     line_count: i16,
     rectangle_width: f64,
+    /// A multi-line attribute's embedded MTEXT: its insertion point and
+    /// attachment point, which place the text.
+    embedded: Option<(Vector3, document::entities::mtext::AttachmentPoint)>,
 }
 
 fn halign_str(a: AHA) -> &'static str {
@@ -217,22 +220,44 @@ fn build_attr_layout(
         } else {
             input.value.to_string()
         };
-        let attach_h_anchor: f32 = match input.horizontal_alignment {
-            AHA::Left => 0.0,
-            AHA::Center | AHA::Middle => 0.5,
-            AHA::Right | AHA::Aligned | AHA::Fit => 1.0,
-        };
-        let v_anchor = match input.vertical_alignment {
-            AVA::Top => MTextVAnchor::Top,
-            AVA::Middle => MTextVAnchor::Middle,
-            AVA::Baseline | AVA::Bottom => MTextVAnchor::Bottom,
-        };
-        let needs_align_pt = !(matches!(input.horizontal_alignment, AHA::Left)
-            && matches!(input.vertical_alignment, AVA::Baseline));
-        let anchor_pt = if needs_align_pt {
-            input.alignment_point
-        } else {
-            input.insertion_point
+        // The embedded MTEXT places the text, at its insertion point by its
+        // attachment point; the attribute's own justification and points
+        // only stand in when there is none.
+        let (attach_h_anchor, v_anchor, anchor_pt) = match input.embedded {
+            Some((point, attachment)) => {
+                use document::entities::mtext::AttachmentPoint as AP;
+                let h = match attachment {
+                    AP::TopCenter | AP::MiddleCenter | AP::BottomCenter => 0.5,
+                    AP::TopRight | AP::MiddleRight | AP::BottomRight => 1.0,
+                    _ => 0.0,
+                };
+                let v = match attachment {
+                    AP::TopLeft | AP::TopCenter | AP::TopRight => MTextVAnchor::Top,
+                    AP::MiddleLeft | AP::MiddleCenter | AP::MiddleRight => MTextVAnchor::Middle,
+                    _ => MTextVAnchor::Bottom,
+                };
+                (h, v, point)
+            }
+            None => {
+                let h: f32 = match input.horizontal_alignment {
+                    AHA::Left => 0.0,
+                    AHA::Center | AHA::Middle => 0.5,
+                    AHA::Right | AHA::Aligned | AHA::Fit => 1.0,
+                };
+                let v = match input.vertical_alignment {
+                    AVA::Top => MTextVAnchor::Top,
+                    AVA::Middle => MTextVAnchor::Middle,
+                    AVA::Baseline | AVA::Bottom => MTextVAnchor::Bottom,
+                };
+                let needs_align_pt = !(matches!(input.horizontal_alignment, AHA::Left)
+                    && matches!(input.vertical_alignment, AVA::Baseline));
+                let point = if needs_align_pt {
+                    input.alignment_point
+                } else {
+                    input.insertion_point
+                };
+                (h, v, point)
+            }
         };
         // Compose a ResolvedTextStyle that carries the merged width-factor
         // sign (entity backward XOR style backward) and the
@@ -428,6 +453,7 @@ impl RenderConvertible for AttributeDefinition {
                 is_multiline: false,
                 line_count: 1,
                 rectangle_width: 0.0,
+                embedded: None,
             },
             document,
         ))
@@ -1012,6 +1038,16 @@ impl Transformable for AttributeDefinition {
             let line_angle = (p2.y - p1.y).atan2(p2.x - p1.x);
             entity.rotation = 2.0 * line_angle - entity.rotation;
             entity.oblique_angle = -entity.oblique_angle;
+            // The embedded MTEXT of a multi-line attribute goes with it.
+            if let Some(m) = entity.embedded_mtext.as_mut() {
+                transform::reflect_xy_point(
+                    &mut m.insertion_point.x,
+                    &mut m.insertion_point.y,
+                    p1,
+                    p2,
+                );
+                m.rotation = entity.rotation;
+            }
         });
     }
 }
@@ -1048,7 +1084,23 @@ fn attr_inputs(a: &AttributeEntity) -> AttrTextInputs<'_> {
         is_multiline: a.is_multiline,
         line_count: a.line_count,
         rectangle_width: a.embedded_mtext.as_ref().map_or(0.0, |m| m.rectangle_width),
+        embedded: embedded_anchor(a),
     }
+}
+
+/// The point and attachment of a multi-line attribute's embedded MTEXT.
+fn embedded_anchor(
+    a: &AttributeEntity,
+) -> Option<(Vector3, document::entities::mtext::AttachmentPoint)> {
+    a.embedded_mtext
+        .as_ref()
+        .filter(|_| {
+            matches!(
+                a.mtext_flag,
+                MTextFlag::MultiLine | MTextFlag::ConstantMultiLine
+            )
+        })
+        .map(|m| (m.insertion_point, m.attachment_point))
 }
 
 impl RenderConvertible for AttributeEntity {
@@ -1074,6 +1126,7 @@ impl RenderConvertible for AttributeEntity {
                     .embedded_mtext
                     .as_ref()
                     .map_or(0.0, |m| m.rectangle_width),
+                embedded: embedded_anchor(self),
             },
             document,
         ))
@@ -1282,18 +1335,23 @@ impl PropertyEditable for AttributeEntity {
         if field == "atte_halign" {
             if let Some(a) = parse_halign(value) {
                 self.horizontal_alignment = a;
+                attach_embedded_text(self);
             }
             return;
         }
         if field == "atte_valign" {
             if let Some(a) = parse_valign(value) {
                 self.vertical_alignment = a;
+                attach_embedded_text(self);
             }
             return;
         }
         let Some(v) = parse_f64(value) else {
             return;
         };
+        // The embedded MTEXT of a multi-line attribute is what is drawn: it
+        // moves, turns and grows with the attribute.
+        let before = self.insertion_point;
         match field {
             "atte_ix" => self.insertion_point.x = v,
             "atte_iy" => self.insertion_point.y = v,
@@ -1301,13 +1359,54 @@ impl PropertyEditable for AttributeEntity {
             "atte_ax" => self.alignment_point.x = v,
             "atte_ay" => self.alignment_point.y = v,
             "atte_az" => self.alignment_point.z = v,
-            "atte_h" if v > 0.0 => self.height = v,
-            "atte_rot" => self.rotation = v.to_radians(),
+            "atte_h" if v > 0.0 => {
+                self.height = v;
+                if let Some(m) = self.embedded_mtext.as_mut() {
+                    m.height = v;
+                }
+            }
+            "atte_rot" => {
+                self.rotation = v.to_radians();
+                if let Some(m) = self.embedded_mtext.as_mut() {
+                    m.rotation = self.rotation;
+                }
+            }
             "atte_wf" if v.abs() > 1e-9 => self.width_factor = v,
             "atte_ob" => self.oblique_angle = v.to_radians(),
             _ => {}
         }
+        if let Some(m) = self.embedded_mtext.as_mut() {
+            m.insertion_point.x += self.insertion_point.x - before.x;
+            m.insertion_point.y += self.insertion_point.y - before.y;
+            m.insertion_point.z += self.insertion_point.z - before.z;
+        }
     }
+}
+
+/// A multi-line attribute's justification is its embedded MTEXT's
+/// attachment point: the column from the horizontal one, the row from the
+/// vertical one (baseline as bottom).
+fn attach_embedded_text(a: &mut AttributeEntity) {
+    use document::entities::mtext::AttachmentPoint as AP;
+    let Some(m) = a.embedded_mtext.as_mut() else {
+        return;
+    };
+    let column = match a.horizontal_alignment {
+        AHA::Left => 0,
+        AHA::Center | AHA::Middle => 1,
+        AHA::Right | AHA::Aligned | AHA::Fit => 2,
+    };
+    m.attachment_point = match (a.vertical_alignment, column) {
+        (AVA::Top, 0) => AP::TopLeft,
+        (AVA::Top, 1) => AP::TopCenter,
+        (AVA::Top, _) => AP::TopRight,
+        (AVA::Middle, 0) => AP::MiddleLeft,
+        (AVA::Middle, 1) => AP::MiddleCenter,
+        (AVA::Middle, _) => AP::MiddleRight,
+        (_, 0) => AP::BottomLeft,
+        (_, 1) => AP::BottomCenter,
+        (_, _) => AP::BottomRight,
+    };
 }
 
 impl Transformable for AttributeEntity {
@@ -1329,6 +1428,16 @@ impl Transformable for AttributeEntity {
             let line_angle = (p2.y - p1.y).atan2(p2.x - p1.x);
             entity.rotation = 2.0 * line_angle - entity.rotation;
             entity.oblique_angle = -entity.oblique_angle;
+            // The embedded MTEXT of a multi-line attribute goes with it.
+            if let Some(m) = entity.embedded_mtext.as_mut() {
+                transform::reflect_xy_point(
+                    &mut m.insertion_point.x,
+                    &mut m.insertion_point.y,
+                    p1,
+                    p2,
+                );
+                m.rotation = entity.rotation;
+            }
         });
     }
 }

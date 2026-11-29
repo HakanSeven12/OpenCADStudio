@@ -114,6 +114,8 @@ pub fn scale_attribute_for_insert(
     attribute.height *= block_scale;
     if let Some(mtext) = attribute.embedded_mtext.as_mut() {
         mtext.rectangle_width *= block_scale;
+        mtext.height *= block_scale;
+        mtext.insertion_point = scale_about(mtext.insertion_point);
     }
     attribute.insertion_point = scale_about(attribute.insertion_point);
     attribute.alignment_point = scale_about(attribute.alignment_point);

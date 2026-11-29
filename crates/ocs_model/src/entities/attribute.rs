@@ -1359,6 +1359,137 @@ impl crate::entities::traits::TextContent for document::entities::AttributeEntit
 }
 
 #[cfg(test)]
+mod multiline_placement_tests {
+    use super::*;
+    use document::entities::mtext::AttachmentPoint;
+
+    const H: f64 = 2.5;
+
+    /// A two-line attribute whose own alignment is `h` / `v` at `at` (and
+    /// `align` for the alignment point), its embedded MTEXT at `text_at` by
+    /// `attachment`.
+    fn attribute(
+        at: Vector3,
+        h: AHA,
+        v: AVA,
+        align: Vector3,
+        text_at: Vector3,
+        attachment: AttachmentPoint,
+    ) -> AttributeEntity {
+        let value = "ROW ONE\\PROW TWO";
+        let mut a = AttributeEntity::new("NOTA".into(), value.into());
+        a.height = H;
+        a.insertion_point = at;
+        a.alignment_point = align;
+        a.horizontal_alignment = h;
+        a.vertical_alignment = v;
+        a.is_multiline = true;
+        a.mtext_flag = MTextFlag::MultiLine;
+        let mut text = document::entities::MText::with_value(value, text_at);
+        text.height = H;
+        // No wrap width: each paragraph is one line.
+        text.rectangle_width = 0.0;
+        text.attachment_point = attachment;
+        a.embedded_mtext = Some(Box::new(text));
+        a
+    }
+
+    fn top_left(text_at: Vector3) -> AttributeEntity {
+        let p = Vector3::new(0.0, 0.0, 0.0);
+        attribute(
+            p,
+            AHA::Left,
+            AVA::Baseline,
+            p,
+            text_at,
+            AttachmentPoint::TopLeft,
+        )
+    }
+
+    /// Start of the first line's baseline, as drawn.
+    fn first_baseline(a: &AttributeEntity) -> [f64; 2] {
+        let document = document::Document::new();
+        let RenderObject::Text(strokes) = a.to_render(&document).expect("text").object else {
+            panic!("an attribute renders as text")
+        };
+        // The first line is the highest baseline; it starts at its leftmost run.
+        let runs: Vec<[f64; 2]> = strokes
+            .iter()
+            .filter(|s| s.run.is_some())
+            .map(|s| s.origin)
+            .collect();
+        let top = runs.iter().map(|o| o[1]).fold(f64::NEG_INFINITY, f64::max);
+        let start = runs
+            .iter()
+            .filter(|o| (o[1] - top).abs() < 1e-6)
+            .map(|o| o[0])
+            .fold(f64::INFINITY, f64::min);
+        assert!(start.is_finite(), "the first line is drawn");
+        [start, top]
+    }
+
+    fn assert_near(got: [f64; 2], want: [f64; 2], what: &str) {
+        assert!(
+            (got[0] - want[0]).abs() < 0.3 && (got[1] - want[1]).abs() < 0.3,
+            "{what}: the first line starts at {got:?}, not at {want:?}"
+        );
+    }
+
+    #[test]
+    fn a_multiline_attribute_hangs_from_its_embedded_text_corner() {
+        // Left/Baseline alignment, embedded MTEXT top left at the same
+        // point: the text hangs below it, its first baseline one height down.
+        let a = top_left(Vector3::new(0.0, 0.0, 0.0));
+        assert_near(first_baseline(&a), [0.0, -H], "top left");
+    }
+
+    #[test]
+    fn a_multiline_attribute_sits_at_its_embedded_text_point() {
+        // The embedded MTEXT 10 units above the attribute's own point.
+        let a = top_left(Vector3::new(0.0, 10.0, 0.0));
+        assert_near(first_baseline(&a), [0.0, 10.0 - H], "embedded point");
+    }
+
+    #[test]
+    fn a_multiline_attribute_takes_the_embedded_attachment_not_its_alignment() {
+        // Right/Top at (30, 0); the embedded MTEXT top left at the origin.
+        let p = Vector3::new(0.0, 0.0, 0.0);
+        let a = attribute(
+            p,
+            AHA::Right,
+            AVA::Top,
+            Vector3::new(30.0, 0.0, 0.0),
+            p,
+            AttachmentPoint::TopLeft,
+        );
+        assert_near(first_baseline(&a), [0.0, -H], "own alignment ignored");
+    }
+
+    #[test]
+    fn moving_a_multiline_attribute_in_properties_moves_its_text() {
+        let mut a = top_left(Vector3::new(0.0, 0.0, 0.0));
+        a.apply_geom_prop("atte_ix", "5");
+        a.apply_geom_prop("atte_iy", "7");
+        assert_near(first_baseline(&a), [5.0, 7.0 - H], "moved");
+    }
+
+    #[test]
+    fn mirroring_a_multiline_attribute_mirrors_its_text_point() {
+        let mut a = top_left(Vector3::new(0.0, 0.0, 0.0));
+        a.apply_transform(&EntityTransform::Mirror {
+            p1: glam::DVec3::new(10.0, -5.0, 0.0),
+            p2: glam::DVec3::new(10.0, 5.0, 0.0),
+            working_normal: glam::DVec3::Z,
+        });
+        let at = a.embedded_mtext.as_ref().expect("embedded").insertion_point;
+        assert!(
+            (at.x - 20.0).abs() < 1e-9 && at.y.abs() < 1e-9,
+            "the embedded text point stays at {at:?}, not mirrored to (20, 0)"
+        );
+    }
+}
+
+#[cfg(test)]
 mod wrapping_tests {
     use super::*;
 

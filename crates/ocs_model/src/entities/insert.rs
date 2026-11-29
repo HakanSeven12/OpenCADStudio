@@ -779,4 +779,25 @@ mod attribute_width_tests {
             ratio
         );
     }
+
+    #[test]
+    fn annotative_attribute_scales_its_embedded_text_point_and_height() {
+        // A multi-line attribute is drawn at its embedded MTEXT's point, so
+        // that point scales about the reference with the attribute's own.
+        let insert = Insert::new("TITLE", Vector3::new(10.0, 10.0, 0.0));
+        let mut attribute = document::entities::AttributeEntity::new("TITLE".into(), "A B".into());
+        attribute.insertion_point = Vector3::new(12.0, 11.0, 0.0);
+        attribute.height = 2.0;
+        let mut mtext = document::entities::MText::new();
+        mtext.insertion_point = Vector3::new(12.0, 13.0, 0.0);
+        mtext.height = 2.0;
+        attribute.embedded_mtext = Some(Box::new(mtext));
+        scale_attribute_for_insert(&insert, &mut attribute, 3.0);
+        let text = attribute.embedded_mtext.unwrap();
+        assert_eq!(
+            (text.insertion_point.x, text.insertion_point.y, text.height),
+            (16.0, 19.0, 6.0),
+            "the embedded text point and height scale with the attribute"
+        );
+    }
 }

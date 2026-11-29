@@ -612,6 +612,7 @@ impl OpenCADStudio {
             || self.ribbon.close_app_menu()
             || self.ribbon.escape_extension()
             || self.ribbon.close_popup()
+            || self.ribbon.escape_dropdown()
         {
             return Task::none();
         }

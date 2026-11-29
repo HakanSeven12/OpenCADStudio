@@ -1398,6 +1398,16 @@ impl Ribbon {
             }
         }
     }
+    /// Escape: close an open dropdown (a colour or layer list, a
+    /// slide-out); `false` when none is open.
+    pub fn escape_dropdown(&mut self) -> bool {
+        if self.open_dropdown.is_none() {
+            return false;
+        }
+        self.close_dropdown();
+        true
+    }
+
     pub fn close_dropdown(&mut self) {
         self.open_dropdown = None;
         self.collapsed_open = None;

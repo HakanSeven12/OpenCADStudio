@@ -705,7 +705,7 @@ fn editor_window<'a>(v: &View<'a>, sizing: crate::ui::modal::ModalSizing) -> Ele
     let pending = m.is_some_and(|m| m.dirty || m.backup.is_none());
     crate::ui::style::style_manager::view(Scaffold {
         sizing,
-        kind: crate::app::StyleKind::MLeader,
+        kind: crate::ui::messages::StyleKind::MLeader,
         styles: &names,
         selected: v.selected,
         current: Some(v.current),
@@ -1451,7 +1451,7 @@ fn color_row<'a>(
                 value: crate::ui::color_select::color_to_aci_string(color),
             },
             Message::MLeaderColorMore(field),
-            Message::OpenColorWindow(crate::app::ColorPickTarget::MLeader(field), current),
+            Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::MLeader(field), current),
         )
     } else {
         crate::ui::read_only::field(

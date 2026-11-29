@@ -2,7 +2,6 @@
 //! Solidcore through [`ocs_solid::surfacing`], its results added to the drawing or put in place
 //! of the objects they change, as one undo step.
 
-use std::sync::atomic::{AtomicI16, Ordering};
 
 use document::entities::{Surface, SurfaceKind};
 use document::{EntityType, Handle};
@@ -15,17 +14,7 @@ use solidcore_record::brep as r;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::modules::surface::command::SurfaceRequest;
-
-/// SURFACEMODELINGMODE: 0 makes procedural surfaces, 1 NURBS surfaces.
-static MODELING_MODE: AtomicI16 = AtomicI16::new(0);
-
-pub(crate) fn modeling_mode() -> i16 {
-    MODELING_MODE.load(Ordering::Relaxed)
-}
-
-pub(crate) fn set_modeling_mode(value: i16) {
-    MODELING_MODE.store(value.clamp(0, 1), Ordering::Relaxed);
-}
+pub(crate) use crate::modules::surface::{modeling_mode, set_modeling_mode};
 
 /// How closely surfaces are fitted to the curves they are made through, mm.
 const TOLERANCE: f64 = 1e-3;

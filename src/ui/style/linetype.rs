@@ -512,7 +512,7 @@ pub fn view_window<'a>(
     });
     style_manager::view(Scaffold {
         sizing,
-        kind: crate::app::StyleKind::Linetype,
+        kind: crate::ui::messages::StyleKind::Linetype,
         styles: &v.styles,
         selected: v.selected,
         current: Some(v.current.as_str()),

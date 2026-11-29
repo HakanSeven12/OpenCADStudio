@@ -10,7 +10,9 @@ use super::drawing_colors::{self, DocColor, DocSort, DocView};
 use super::editor::{rgb_color, ColorEditor, EditorMsg};
 use super::eyedropper::{Eyedropper, EyedropperMsg};
 use super::math;
-use crate::app::{ArrowKey, ColorPickTarget, Message};
+use crate::app::Message;
+use crate::ui::messages::ArrowKey;
+use crate::ui::messages::ColorPickTarget;
 use crate::t;
 use crate::ui::properties::acad_color_display;
 use document::types::Color as AcadColor;
@@ -1592,7 +1594,7 @@ mod tests {
     #[test]
     fn interface_colours_show_index_and_editor_only() {
         let p = ColorPicker::new(
-            ColorPickTarget::Interface(crate::app::UiColor::ModelBackground),
+            ColorPickTarget::Interface(crate::ui::messages::UiColor::ModelBackground),
             AcadColor::Rgb {
                 r: 30,
                 g: 30,
@@ -1697,7 +1699,7 @@ mod tests {
             ),
             (
                 "interface",
-                ColorPickTarget::Interface(crate::app::UiColor::ModelBackground),
+                ColorPickTarget::Interface(crate::ui::messages::UiColor::ModelBackground),
                 AcadColor::Rgb {
                     r: 33,
                     g: 40,

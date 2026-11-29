@@ -1272,7 +1272,7 @@ impl PropertiesPanel {
                 // "More Colors…" opens the full palette window targeting the
                 // background colour — this used to just close the picker
                 // (#415).
-                Message::OpenColorWindow(crate::app::ColorPickTarget::PropertiesBg, color),
+                Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::PropertiesBg, color),
             );
             return prop_row_widget(label, selector);
         }
@@ -1328,7 +1328,7 @@ impl PropertiesPanel {
                 },
                 Message::PropColorFieldToggle(field.to_string()),
                 Message::OpenColorWindow(
-                    crate::app::ColorPickTarget::PropertiesField(full_palette_field),
+                    crate::ui::messages::ColorPickTarget::PropertiesField(full_palette_field),
                     color,
                 ),
             );
@@ -1345,7 +1345,7 @@ impl PropertiesPanel {
             },
             Message::PropColorChanged,
             Message::PropColorPickerToggle,
-            Message::OpenColorWindow(crate::app::ColorPickTarget::Properties, color),
+            Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Properties, color),
         );
         prop_row_widget(label, selector)
     }
@@ -1360,7 +1360,7 @@ impl PropertiesPanel {
             },
             Message::PropColorChanged,
             Message::PropColorPickerToggle,
-            Message::OpenColorWindow(crate::app::ColorPickTarget::Properties, AcadColor::ByLayer),
+            Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Properties, AcadColor::ByLayer),
         );
         prop_row_widget(label, selector)
     }

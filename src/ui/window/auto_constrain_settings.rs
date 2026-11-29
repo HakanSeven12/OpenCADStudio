@@ -1,5 +1,5 @@
 use crate::app::Message;
-use crate::app::settings::AutoConstrainSettings;
+use crate::scene::auto_constrain::AutoConstrainSettings;
 use crate::ui::style::form::dialog_button;
 use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text, text_input};
 use iced::{Element, Fill};

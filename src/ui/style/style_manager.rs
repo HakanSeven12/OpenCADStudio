@@ -7,7 +7,11 @@
 //! differs, so each manager builds just that and hands it to [`view`]; the
 //! toolbar, list, inline-rename wiring and chrome live here once.
 
-use crate::app::{Message, StyleKind};
+use crate::app::Message;
+
+use crate::ui::messages::StyleKind;
+use document::Document;
+use std::collections::VecDeque;
 use crate::t;
 use iced::widget::button::{Status, Style};
 use iced::widget::{button, checkbox, column, container, row, scrollable, text, Space};
@@ -716,3 +720,22 @@ pub(crate) fn muted_text_style(theme: &Theme) -> iced::widget::text::Style {
 }
 
 pub(crate) use crate::ui::style::form::{hdivider, vsep};
+
+#[derive(Debug, Clone)]
+pub(crate) struct StyleImportDraft {
+    pub kind: StyleKind,
+    pub file: String,
+    pub source: Document,
+    pub selected: Vec<(String, bool)>,
+    pub conflict: Option<String>,
+    pub(crate) remaining: VecDeque<String>,
+    pub(crate) approved: Vec<(String, bool)>,
+}
+
+pub(crate) fn style_exists(doc: &Document, kind: StyleKind, name: &str) -> bool {
+    match kind {
+        StyleKind::Text => doc.text_styles.get(name).is_some(),
+        StyleKind::Dim => doc.dim_styles.get(name).is_some(),
+        _ => false,
+    }
+}

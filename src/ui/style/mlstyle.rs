@@ -433,7 +433,7 @@ pub fn view_window<'a>(
     );
     crate::ui::style::style_manager::view(crate::ui::style::style_manager::Scaffold {
         sizing,
-        kind: crate::app::StyleKind::MLine,
+        kind: crate::ui::messages::StyleKind::MLine,
         styles: &v.styles,
         selected: v.selected,
         current: Some(v.current.as_str()),

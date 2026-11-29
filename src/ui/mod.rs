@@ -12,6 +12,7 @@ pub mod interface_settings;
 pub mod kit;
 pub mod live_result;
 pub mod menu_bar;
+pub mod messages;
 pub mod modal;
 pub mod node_graph;
 pub mod overlay;

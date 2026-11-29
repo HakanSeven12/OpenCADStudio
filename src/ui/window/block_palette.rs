@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::app::Message;
-use crate::app::settings::{BlockInsertOptions, PaletteBlockRef};
+use crate::app::settings::PaletteBlockRef;
+use crate::modules::insert::insert_block::BlockInsertOptions;
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::WireModel;
 use crate::ui::dock::PanelId;

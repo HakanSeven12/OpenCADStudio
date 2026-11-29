@@ -3208,7 +3208,8 @@ mod tests {
 
     #[test]
     fn ribbon_layer_color_list_swatch_targets_its_row_without_selecting_it() {
-        use crate::app::{ColorPickTarget, Message};
+        use crate::app::Message;
+        use crate::ui::messages::ColorPickTarget;
         use document::types::Color as AcadColor;
         use iced_test::simulator::Simulator;
 

@@ -17,6 +17,7 @@ use super::{Message, ModalKind, OpenCADStudio};
 use iced::widget::{column, container, row, text};
 use iced::widget::{mouse_area, Space};
 use iced::{Element, Fill, Point, Size, Task, Vector};
+pub use crate::ui::dock::WindowPlacement;
 
 /// Where a tool dialog's state lives, which decides what a tab switch does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,20 +143,6 @@ pub(crate) struct ToolDrag {
     pub last: Option<Point>,
 }
 
-/// Where a window of its own last was: its position in physical screen
-/// pixels, which mean the same on every screen whatever its scale, and its
-/// size in logical pixels. A NaN position (not placed yet) is written as
-/// `null` and read back as NaN.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct WindowPlacement {
-    #[serde(deserialize_with = "nan_when_null")]
-    pub x: f32,
-    #[serde(deserialize_with = "nan_when_null")]
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-
 impl WindowPlacement {
     /// The smallest window of its own (see `open_window`): a minimized
     /// window reports exactly this size.
@@ -171,11 +158,6 @@ impl WindowPlacement {
         let shrunk = self.w <= Self::MIN_W + 0.5 && self.h <= Self::MIN_H + 0.5;
         self.w.is_finite() && self.h.is_finite() && !parked(self.x) && !parked(self.y) && !shrunk
     }
-}
-
-fn nan_when_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
-    use serde::Deserialize;
-    Ok(Option::<f32>::deserialize(d)?.unwrap_or(f32::NAN))
 }
 
 /// What a window of its own shows.

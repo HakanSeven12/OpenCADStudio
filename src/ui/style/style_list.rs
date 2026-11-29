@@ -8,7 +8,9 @@
 //! the second click, so `on_double_click` would never fire. `mouse_area`
 //! carries both `on_press` (select) and `on_double_click` (rename) itself.
 
-use crate::app::{Message, StyleKind};
+use crate::app::Message;
+
+use crate::ui::messages::StyleKind;
 use crate::ui::style::style_manager::StyleRow;
 use iced::widget::{container, mouse_area, row, text, text_input};
 use iced::{Background, Element, Fill, Theme};

@@ -2215,7 +2215,7 @@ fn layer_row<'a>(
             Message::LayerColorSet,
             Message::LayerColorPickerToggle(lname.clone()),
             Message::OpenColorWindow(
-                crate::app::ColorPickTarget::Layer(lname.clone()),
+                crate::ui::messages::ColorPickTarget::Layer(lname.clone()),
                 layer.color,
             ),
         ))
@@ -2397,7 +2397,7 @@ fn layer_row<'a>(
             &shown,
         )))
         .on_press(Message::OpenColorWindow(
-            crate::app::ColorPickTarget::LayerViewport(lname.clone(), vp_col.handle),
+            crate::ui::messages::ColorPickTarget::LayerViewport(lname.clone(), vp_col.handle),
             shown,
         ))
         .padding(km::LINE * 2.0)

@@ -535,7 +535,7 @@ fn cell_color<'a>(
             value: crate::ui::color_select::color_to_aci_string(color),
         },
         Message::TableColorMore(field),
-        Message::OpenColorWindow(crate::app::ColorPickTarget::Table(field), current),
+        Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Table(field), current),
     );
     iced::widget::container(selector).width(Length::Fill).into()
 }
@@ -1002,7 +1002,7 @@ fn line_card<'a>(v: &TableStyleView<'a>) -> Element<'a, Message> {
         },
         |color| cells(TsCellMsg::BorderColor(color)),
         Message::TableColorMore("edgecolor"),
-        Message::OpenColorWindow(crate::app::ColorPickTarget::Table("edgecolor"), color),
+        Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Table("edgecolor"), color),
     );
     let mut spacing = text_input("", &border.spacing)
         .style(crate::ui::style::form::field_style)
@@ -1833,7 +1833,7 @@ pub fn view_window<'a>(
     };
     let window = crate::ui::style::style_manager::view(crate::ui::style::style_manager::Scaffold {
         sizing,
-        kind: crate::app::StyleKind::Table,
+        kind: crate::ui::messages::StyleKind::Table,
         styles: &v.styles,
         selected: v.selected,
         current: Some(v.current),

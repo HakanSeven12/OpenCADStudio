@@ -5,8 +5,9 @@
 //! existing block capture/import, insertion, selection, persistence, and
 //! undo/redo services.
 
-use crate::app::settings::BlockInsertOptions;
-use crate::app::{ClipboardDeps, Message};
+use crate::modules::insert::insert_block::BlockInsertOptions;
+use crate::app::Message;
+use crate::scene::clipboard::ClipboardDeps;
 use crate::ui::dock::{self, Chrome, PanelId};
 use crate::ui::kit;
 use crate::ui::style::{chrome, kit_metrics as km};

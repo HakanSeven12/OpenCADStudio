@@ -858,7 +858,7 @@ fn editor_window<'a>(v: &View<'a>, sizing: crate::ui::modal::ModalSizing) -> Ele
     let pending = d.edit.as_ref().is_some_and(|e| e.dirty || matches!(e.mode, Mode::New(_)));
     crate::ui::style::style_manager::view(Scaffold {
         sizing,
-        kind: crate::app::StyleKind::Dim,
+        kind: crate::ui::messages::StyleKind::Dim,
         styles: &names,
         selected,
         current: Some(v.current),

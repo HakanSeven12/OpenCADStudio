@@ -25,6 +25,7 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 pub(crate) use crate::scene::clipboard::kernel::sync_mleaderstyle_dictionary;
 pub(crate) use crate::scene::clipboard::kernel::MLEADERSTYLE_DICT_NAME;
+pub use crate::ui::messages::StyleKind;
 
 fn mleaderstyle_dict_handle(doc: &document::Document) -> Option<Handle> {
     let root_h = doc.header.named_objects_dict_handle;
@@ -117,18 +118,6 @@ pub(crate) fn ensure_standard_styles(doc: &mut document::Document) {
         s.handle = doc.allocate_handle();
         doc.objects.insert(s.handle, ObjectType::MLineStyle(s));
     }
-}
-
-/// Which style manager an operation targets. Carried by the shared rename
-/// messages so one handler can dispatch to the right storage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StyleKind {
-    Text,
-    Dim,
-    Table,
-    MLeader,
-    MLine,
-    Linetype,
 }
 
 impl StyleKind {

@@ -269,3 +269,14 @@ impl CadModule for SurfaceModule {
         })
     }
 }
+
+/// SURFACEMODELINGMODE: 0 makes procedural surfaces, 1 NURBS surfaces.
+static MODELING_MODE: std::sync::atomic::AtomicI16 = std::sync::atomic::AtomicI16::new(0);
+
+pub(crate) fn modeling_mode() -> i16 {
+    MODELING_MODE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn set_modeling_mode(value: i16) {
+    MODELING_MODE.store(value.clamp(0, 1), std::sync::atomic::Ordering::Relaxed);
+}

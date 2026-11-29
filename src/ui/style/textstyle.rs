@@ -3,8 +3,8 @@
 //! as the drawing draws the style, and where the style is used (#2413). In a
 //! narrow window the two columns stack, the Apply summary first.
 
-use crate::app::text_style_users::Usage;
-use crate::app::{Message, StyleKind};
+use crate::app::Message;
+use crate::ui::messages::StyleKind;
 use crate::t;
 use crate::ui::font_picker::{FaceStyle, FontChoice, FontPickerState};
 use crate::ui::style::common::muted_style;
@@ -923,7 +923,6 @@ fn card_view<'a>(card: Card) -> (Element<'a, Message>, Message) {
 /// The New card's name field, focused and selected when it opens.
 pub const NEW_NAME_ID: &str = "text-style-new-name";
 
-
 /// The tallest the Apply summary's list of styles grows before it scrolls,
 /// for a window `height` tall: the preview and "Where used" keep their room.
 fn summary_height(height: f32) -> f32 {
@@ -1002,7 +1001,7 @@ fn layout<'a>(
                     (
                         std::borrow::Cow::Owned(crate::tr!("text-style", "menu-rename")),
                         Some(Message::StyleRenameStart(
-                            crate::app::StyleKind::Text,
+                            crate::ui::messages::StyleKind::Text,
                             name.to_string(),
                         )),
                     ),
@@ -1018,4 +1017,22 @@ fn layout<'a>(
         list_title: Some(Cow::Owned(crate::tr!("text-style", "styles-title"))),
         editor,
     })
+}
+
+/// What kind of text uses the style, as "Where used" counts them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextKind {
+    Text,
+    MText,
+    AttributeDefinition,
+    Attribute,
+}
+
+/// How many texts of each kind use a style, and how many of them sit inside
+/// how many block definitions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub kinds: Vec<(TextKind, usize)>,
+    pub in_blocks: usize,
+    pub blocks: usize,
 }

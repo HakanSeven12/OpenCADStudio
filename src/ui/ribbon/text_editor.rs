@@ -241,7 +241,7 @@ fn format_lists<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
         },
         Message::MTextColorChanged,
         Message::MTextColorPickerToggle,
-        Message::OpenColorWindow(crate::app::ColorPickTarget::MText, state.color),
+        Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::MText, state.color),
     ))
     .width(LIST_W);
     let mut layers = vec![t!("Use Current").into_owned()];

@@ -365,7 +365,7 @@ pub fn view_window<'a>(
                     .width(iced::Length::Fill),
                     button(text(t!("Choose color…")).size(11))
                         .on_press(Message::OpenColorWindow(
-                            crate::app::ColorPickTarget::PlotStyle,
+                            crate::ui::messages::ColorPickTarget::PlotStyle,
                             display_color,
                         ))
                         .style(btn_s(false))

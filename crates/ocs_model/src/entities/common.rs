@@ -1711,3 +1711,32 @@ pub fn drawing_dir(doc: &document::Document) -> Option<&std::path::Path> {
         .map(std::path::Path::new)
         .and_then(std::path::Path::parent)
 }
+
+/// A colour as the control API writes it: an index number, or
+/// `{"rgb": [r, g, b]}`. The error says what was wrong.
+pub fn color_from_json(value: &serde_json::Value) -> Result<document::types::Color, &'static str> {
+    if let Some(index) = value.as_i64().and_then(|v| i16::try_from(v).ok()) {
+        return Ok(document::types::Color::from_index(index));
+    }
+    if let Some(rgb) = value
+        .get("rgb")
+        .and_then(serde_json::Value::as_array)
+        .filter(|v| v.len() == 3)
+    {
+        let component = |i: usize| rgb[i].as_u64().and_then(|v| u8::try_from(v).ok());
+        return match (component(0), component(1), component(2)) {
+            (Some(r), Some(g), Some(b)) => Ok(document::types::Color::from_rgb(r, g, b)),
+            _ => Err("RGB components must be 0 through 255"),
+        };
+    }
+    Err("Use an index number or {rgb:[r,g,b]}")
+}
+
+/// The control API's form of `color` (see [`color_from_json`]).
+pub fn color_to_json(color: document::types::Color) -> serde_json::Value {
+    if let Some((r, g, b)) = color.true_color_rgb() {
+        serde_json::json!({"rgb": [r, g, b]})
+    } else {
+        serde_json::json!(color.index())
+    }
+}

@@ -573,10 +573,10 @@ pub struct DockState {
     pub panels: BTreeMap<PanelId, DockPanel>,
     /// Desktop: pallets shown in a window of their own, and where that window
     /// was. Out of the layout above while they are here.
-    pub detached: BTreeMap<PanelId, crate::app::tool_windows::WindowPlacement>,
+    pub detached: BTreeMap<PanelId, crate::ui::dock::WindowPlacement>,
     /// Desktop: where each dialog's window of its own last was, by dialog
     /// name.
-    pub tool_windows: BTreeMap<String, crate::app::tool_windows::WindowPlacement>,
+    pub tool_windows: BTreeMap<String, crate::ui::dock::WindowPlacement>,
     /// What the icon strips show per pallet: its icon, its icon and name,
     /// or its name. Older configs stored `strip_labels: bool` (`true` reads
     /// as icons and names).
@@ -899,7 +899,7 @@ impl DockState {
 
     /// Take pallet `id` out of the layout into a window of its own at
     /// `placement`. It stays out until it comes back (`detached` cleared).
-    pub fn separate(&mut self, id: PanelId, placement: crate::app::tool_windows::WindowPlacement) {
+    pub fn separate(&mut self, id: PanelId, placement: crate::ui::dock::WindowPlacement) {
         self.detach(id);
         self.detached.insert(id, placement);
     }
@@ -1730,6 +1730,25 @@ impl iced::widget::canvas::Program<crate::app::Message> for VerticalLabel {
         });
         vec![frame.into_geometry()]
     }
+}
+
+/// Where a window of its own last was: its position in physical screen
+/// pixels, which mean the same on every screen whatever its scale, and its
+/// size in logical pixels. A NaN position (not placed yet) is written as
+/// `null` and read back as NaN.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WindowPlacement {
+    #[serde(deserialize_with = "nan_when_null")]
+    pub x: f32,
+    #[serde(deserialize_with = "nan_when_null")]
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+pub(crate) fn nan_when_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    use serde::Deserialize;
+    Ok(Option::<f32>::deserialize(d)?.unwrap_or(f32::NAN))
 }
 
 #[cfg(test)]

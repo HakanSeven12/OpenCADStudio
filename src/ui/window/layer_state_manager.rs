@@ -1,6 +1,10 @@
 //! Layer State Manager — native DWG/DXF named layer-state UI.
 
-use crate::app::{LayerStateLayerFlag, LayerStateProperty, Message};
+use crate::app::Message;
+
+use crate::ui::messages::LayerStateLayerFlag;
+
+use crate::ui::messages::LayerStateProperty;
 use crate::t;
 use crate::ui::properties::{LwItem, lw_options};
 use crate::ui::style::form::{LABEL_WIDTH, hdivider};
@@ -426,7 +430,7 @@ fn editor_layer_row<'a>(
         },
         move |color| Message::LayerStateEditorLayerColor(index, color),
         Message::LayerStateEditorLayerColorToggle(index),
-        Message::OpenColorWindow(crate::app::ColorPickTarget::LayerState(index), layer.color),
+        Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::LayerState(index), layer.color),
     );
 
     container(

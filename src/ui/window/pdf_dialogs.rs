@@ -1482,7 +1482,7 @@ fn t2m_sample<'a>(lines: Vec<String>, framed: bool, width: f32) -> Element<'a, M
 }
 
 pub fn view_txt2mtxt_settings<'a>(
-    s: &'a crate::app::settings::Txt2MtxtSettings,
+    s: &'a crate::modules::annotate::txt2mtxt::Txt2MtxtSettings,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     let result = card(

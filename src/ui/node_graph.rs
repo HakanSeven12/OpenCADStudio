@@ -2145,12 +2145,12 @@ impl Graph {
                     crate::ui::kit::dropdown(head, list, width, msg(GraphMsg::Menu(None)), open)
                 }
                 RowWidget::Color => {
-                    let color = crate::app::control::control_color(&node_row.value).ok();
+                    let color = crate::entities::common::color_from_json(&node_row.value).ok();
                     let set = port.clone();
                     let on_pick = move |c| {
                         msg(GraphMsg::Set(
                             set.clone(),
-                            crate::app::control::color_value(c),
+                            crate::entities::common::color_to_json(c),
                         ))
                     };
                     let extras = crate::ui::color_select::ColorExtras {
@@ -2161,7 +2161,7 @@ impl Graph {
                     let open = self.menu.as_ref() == Some(&port);
                     let toggle = msg(GraphMsg::Menu(Some(port.clone())));
                     let more = Message::OpenColorWindow(
-                        crate::app::ColorPickTarget::GraphPort(port),
+                        crate::ui::messages::ColorPickTarget::GraphPort(port),
                         color.unwrap_or(document::types::Color::ByLayer),
                     );
                     match color {

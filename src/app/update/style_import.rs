@@ -5,17 +5,7 @@ use document::{Document, Handle};
 use iced::Task;
 use std::collections::VecDeque;
 use std::path::PathBuf;
-
-#[derive(Debug, Clone)]
-pub(crate) struct StyleImportDraft {
-    pub kind: StyleKind,
-    pub file: String,
-    pub source: Document,
-    pub selected: Vec<(String, bool)>,
-    pub conflict: Option<String>,
-    remaining: VecDeque<String>,
-    approved: Vec<(String, bool)>,
-}
+pub(crate) use crate::ui::style::style_manager::{StyleImportDraft, style_exists};
 
 fn style_names(kind: StyleKind, doc: &Document) -> Vec<(String, bool)> {
     match kind {
@@ -32,14 +22,6 @@ fn style_names(kind: StyleKind, doc: &Document) -> Vec<(String, bool)> {
             .map(|s| (s.name.clone(), false))
             .collect(),
         _ => Vec::new(),
-    }
-}
-
-pub(crate) fn style_exists(doc: &Document, kind: StyleKind, name: &str) -> bool {
-    match kind {
-        StyleKind::Text => doc.text_styles.get(name).is_some(),
-        StyleKind::Dim => doc.dim_styles.get(name).is_some(),
-        _ => false,
     }
 }
 

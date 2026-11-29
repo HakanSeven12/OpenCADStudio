@@ -1,3 +1,8 @@
+pub use crate::ui::messages::{
+    ArrowKey, ColorPickTarget, LayerStateLayerFlag, LayerStateProperty, UiColor,
+};
+pub(crate) use crate::ui::window::find_replace::{FindMatchKey, FindPart, FindReplaceState, FindResult};
+pub use crate::ui::window::open_progress::OpenProgress;
 pub(crate) mod alias;
 #[cfg(windows)]
 pub(crate) mod alt_code;
@@ -412,79 +417,6 @@ pub struct GripPendingValue {
 
 pub use crate::filter::qselect_state::*;
 
-/// The Find and Replace window. Its texts, history and options outlive the
-/// window; the search position and the result list belong to one opening.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct FindReplaceState {
-    pub search: String,
-    pub replacement: String,
-    /// Earlier searches and replacements, the newest first.
-    pub search_history: Vec<String>,
-    pub replace_history: Vec<String>,
-    pub scope: crate::ui::window::find_replace::FindScope,
-    /// The objects picked for "Selected objects", in the order picked.
-    pub selection: Vec<document::Handle>,
-    pub options: crate::ui::window::find_replace::FindOptions,
-    pub list_results: bool,
-    pub more_options: bool,
-    /// The match on show: Replace works on it and Find goes on after it.
-    pub current_match: Option<FindMatchKey>,
-    /// The matches of the running search, in search order.
-    pub matches: Vec<FindResult>,
-    /// The listed matches (List results).
-    pub results: Vec<FindResult>,
-    /// The highlighted rows of the list: a click picks one, Ctrl+click adds
-    /// or removes one, Shift+click a run from `anchor`.
-    pub highlighted: Vec<FindMatchKey>,
-    pub anchor: Option<usize>,
-    /// Objects changed since the search started, counted once each.
-    pub changed: Vec<(document::Handle, Option<usize>)>,
-    /// One undo step for the whole window.
-    pub undo_pushed: bool,
-    pub notice: Option<crate::ui::window::find_replace::FindNotice>,
-    /// A replacement waiting for an answer about locked layers, a block or an
-    /// external reference.
-    pub run: Option<crate::ui::window::find_replace::ReplaceRun>,
-    /// Handles changed since the last `after_find_changes` sync.
-    pub pending_entities: Vec<document::Handle>,
-    /// Non-xref block definitions whose members changed since last sync.
-    pub pending_blocks: Vec<String>,
-    /// Layers unlocked during replacement whose entities need appearance refresh.
-    pub pending_unlocked_layers: Vec<String>,
-    /// True if any external reference file was rewritten and reloaded.
-    pub pending_xref_reload: bool,
-}
-
-/// One match: where it shows, what kind of text it is and the text.
-#[derive(Clone, Debug)]
-pub(crate) struct FindResult {
-    pub key: FindMatchKey,
-    /// "Model" or the layout's name.
-    pub location: String,
-    pub kind: crate::ui::window::find_replace::FindKind,
-    pub text: String,
-    /// The text's height, for zooming to it (0 for a hyperlink).
-    pub height: f64,
-}
-
-/// Where a match sits: `owner` is the object in its space (the insert for a
-/// text in a block or an external reference), `target` the object holding the
-/// text and `part` which of its texts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct FindMatchKey {
-    pub owner: document::Handle,
-    pub target: document::Handle,
-    pub part: FindPart,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FindPart {
-    Text,
-    Attribute(usize),
-    LinkText,
-    LinkUrl,
-    Cell(usize, usize),
-}
 use crate::snap::Snapper;
 use crate::ui::{CommandLine, Ribbon, StatusBar};
 use document::types::{Color as AcadColor, LineWeight};
@@ -505,24 +437,6 @@ pub use crate::io::{
     OPEN_PHASE_CACHING, OPEN_PHASE_FINALIZING, OPEN_PHASE_PARSING, OPEN_PHASE_READING,
     OPEN_PHASE_XREF,
 };
-
-#[derive(Debug, Clone)]
-pub struct OpenProgress {
-    pub id: u64,
-    pub name: String,
-    pub source_path: Option<std::path::PathBuf>,
-    pub size_bytes: u64,
-    pub state: Arc<crate::io::OpenProgressState>,
-    pub started: Instant,
-    pub recovery_error: Option<String>,
-    pub recovery_read_stats: Option<document::ReadStats>,
-    #[cfg(target_arch = "wasm32")]
-    pub recovery_bytes: Option<std::sync::Arc<[u8]>>,
-    /// Disk state captured before parsing starts. If another editor changes the
-    /// file while it loads, the first Save must not silently overwrite it.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fingerprint: Option<crate::io::edit_lock::FileFingerprint>,
-}
 
 // ── Application state ──────────────────────────────────────────────────────
 
@@ -2579,59 +2493,6 @@ pub struct SaveOutcome {
     refreshed_preview: Option<Option<document::Preview>>,
     result: Result<(), crate::io::SaveFailure>,
 }
-/// Which Options colour the interface colour picker is editing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UiColor {
-    ModelBackground,
-    PaperBackground,
-    DeskBackground,
-    /// One of the six theme colours, by its row in Options.
-    Theme(usize),
-    Crosshair,
-    SnapMarker,
-    CommandText,
-}
-
-/// Where a colour chosen in the standalone palette window should be applied.
-#[derive(Debug, Clone)]
-pub enum ColorPickTarget {
-    Gradient(u8),
-    GraphicAttributesLine,
-    GraphicAttributesSolid,
-    DimStyle(&'static str),
-    MLeader(&'static str),
-    Table(&'static str),
-    /// Plot-style colour override for the currently selected ACI entry.
-    PlotStyle,
-    /// Selected entities' colour (left properties panel).
-    Properties,
-    /// The MTEXT editor's background mask colour.
-    MTextMask,
-    /// Selected entities' background colour (hatch / MTEXT background row).
-    PropertiesBg,
-    /// A named per-entity Properties colour field.
-    PropertiesField(String),
-    /// An input of a node graph card.
-    GraphPort(graph::Port),
-    /// Current creation colour (ribbon).
-    Ribbon,
-    /// The ribbon's displayed layer, independent of Layer Manager selection.
-    RibbonLayer(String),
-    /// A layer's colour, by layer name.
-    Layer(String),
-    /// A layer's colour override in one layout viewport.
-    LayerViewport(String, document::Handle),
-    /// A saved layer-state layer's colour, by editor row index.
-    LayerState(usize),
-    /// The MText editor's selection (or global) colour.
-    MText,
-    /// An Options interface colour (true colour only).
-    Interface(UiColor),
-    /// A colour of the view Background dialog: 0 solid, 1 top, 2 middle, 3 bottom.
-    ViewBackground(u8),
-    /// The selected attribute of the enhanced attribute editor.
-    AttrEditor,
-}
 
 pub use crate::scene::clipboard::*;
 
@@ -2809,39 +2670,6 @@ pub enum ModalKind {
     AutosaveRestore,
     /// Declarative modal dialog opened by a plugin.
     PluginDialog,
-}
-
-/// A property group controlled by a layer state's restore mask.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LayerStateProperty {
-    On,
-    Frozen,
-    Locked,
-    Plot,
-    NewViewport,
-    Color,
-    LineType,
-    LineWeight,
-    PlotStyle,
-    Transparency,
-}
-
-/// A boolean saved for one layer inside a named layer state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LayerStateLayerFlag {
-    On,
-    Frozen,
-    Locked,
-    Plot,
-    NewViewport,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub enum ArrowKey {
-    Up,
-    Down,
-    Left,
-    Right,
 }
 
 /// The text input holding focus when Ctrl+V arrives (native only).

@@ -10,10 +10,12 @@ use iced::{Background, Border, Element, Fill, Length, Theme};
 use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 
-use crate::app::{
-    Message, OPEN_PHASE_CACHING, OPEN_PHASE_FINALIZING, OPEN_PHASE_PARSING, OPEN_PHASE_READING,
-    OPEN_PHASE_XREF, OpenProgress,
+use crate::app::Message;
+use crate::io::{
+    OPEN_PHASE_CACHING, OPEN_PHASE_FINALIZING, OPEN_PHASE_PARSING, OPEN_PHASE_READING,
+    OPEN_PHASE_XREF,
 };
+use std::sync::Arc;
 
 const CARD_WIDTH: f32 = 420.0;
 const BAR_TRACK_WIDTH: f32 = 380.0;
@@ -178,4 +180,22 @@ pub fn view<'a>(progress: &'a OpenProgress, _now: Instant) -> Element<'a, Messag
         .into();
 
     stack![backdrop, centered].width(Fill).height(Fill).into()
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenProgress {
+    pub id: u64,
+    pub name: String,
+    pub source_path: Option<std::path::PathBuf>,
+    pub size_bytes: u64,
+    pub state: Arc<crate::io::OpenProgressState>,
+    pub started: Instant,
+    pub recovery_error: Option<String>,
+    pub recovery_read_stats: Option<document::ReadStats>,
+    #[cfg(target_arch = "wasm32")]
+    pub recovery_bytes: Option<std::sync::Arc<[u8]>>,
+    /// Disk state captured before parsing starts. If another editor changes the
+    /// file while it loads, the first Save must not silently overwrite it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fingerprint: Option<crate::io::edit_lock::FileFingerprint>,
 }

@@ -2,29 +2,10 @@ use super::*;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::io::plot_style::PlotStyleTableExt as _;
 use crate::scene::model::object::PropValue;
+pub(crate) use crate::entities::common::color_to_json as color_value;
 
 pub(crate) fn control_color(value: &Value) -> Result<document::types::Color, Value> {
-    if let Some(index) = value.as_i64().and_then(|v| i16::try_from(v).ok()) {
-        return Ok(document::types::Color::from_index(index));
-    }
-    if let Some(rgb) = value
-        .get("rgb")
-        .and_then(Value::as_array)
-        .filter(|v| v.len() == 3)
-    {
-        let component = |i: usize| rgb[i].as_u64().and_then(|v| u8::try_from(v).ok());
-        return match (component(0), component(1), component(2)) {
-            (Some(r), Some(g), Some(b)) => Ok(document::types::Color::from_rgb(r, g, b)),
-            _ => Err(failure(
-                "invalid_color",
-                "RGB components must be 0 through 255",
-            )),
-        };
-    }
-    Err(failure(
-        "invalid_color",
-        "Use an index number or {rgb:[r,g,b]}",
-    ))
+    crate::entities::common::color_from_json(value).map_err(|error| failure("invalid_color", error))
 }
 
 fn control_lineweight(value: &Value) -> Result<document::types::LineWeight, Value> {
@@ -40,13 +21,6 @@ fn control_lineweight(value: &Value) -> Result<document::types::LineWeight, Valu
         .ok_or_else(|| failure("invalid_lineweight", "Value is not a standard lineweight"))
 }
 
-pub(crate) fn color_value(color: document::types::Color) -> Value {
-    if let Some((r, g, b)) = color.true_color_rgb() {
-        json!({"rgb":[r,g,b]})
-    } else {
-        json!(color.index())
-    }
-}
 /// The id a row answers to: its parameter and component for a dynamic row,
 /// the palette's static field name otherwise.
 pub(crate) fn row_id(p: &crate::scene::model::object::Property) -> String {

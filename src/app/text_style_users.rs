@@ -15,6 +15,7 @@ use document::tables::TextStyle;
 use document::types::Handle;
 use document::Document;
 use rustc_hash::{FxHashMap, FxHashSet};
+pub use crate::ui::style::textstyle::{TextKind, Usage};
 
 /// A style value an Apply can carry over to the texts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,15 +48,6 @@ enum Held {
     Own,
 }
 
-/// What kind of text uses the style, as "Where used" counts them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TextKind {
-    Text,
-    MText,
-    AttributeDefinition,
-    Attribute,
-}
-
 /// One text that uses the style.
 #[derive(Debug, Clone)]
 pub(super) struct TextUser {
@@ -66,15 +58,6 @@ pub(super) struct TextUser {
     height: Held,
     width: Held,
     oblique: Held,
-}
-
-/// How many texts of each kind use a style, and how many of them sit inside
-/// how many block definitions.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Usage {
-    pub kinds: Vec<(TextKind, usize)>,
-    pub in_blocks: usize,
-    pub blocks: usize,
 }
 
 impl Usage {

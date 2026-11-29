@@ -230,7 +230,7 @@ impl<T> fmt::Display for Labelled<T> {
 /// The swatch sits beside the hex field rather than replacing it: typing
 /// `#1E1E1E` stays the fastest way to reproduce an exact colour, while the
 /// panel is for choosing one by eye.
-fn color_swatch<'a>(target: crate::app::UiColor, [r, g, b]: [u8; 3]) -> Element<'a, Message> {
+fn color_swatch<'a>(target: crate::ui::messages::UiColor, [r, g, b]: [u8; 3]) -> Element<'a, Message> {
     let swatch = container(Space::new())
         .width(28)
         .height(22)
@@ -245,7 +245,7 @@ fn color_swatch<'a>(target: crate::app::UiColor, [r, g, b]: [u8; 3]) -> Element<
         });
     button(swatch)
         .on_press(Message::OpenColorWindow(
-            crate::app::ColorPickTarget::Interface(target),
+            crate::ui::messages::ColorPickTarget::Interface(target),
             document::types::Color::Rgb { r, g, b },
         ))
         .padding(0)
@@ -367,7 +367,7 @@ pub fn view_window<'a>(
     let mut color_controls = column![].spacing(8);
     for (index, (label, color)) in colors.into_iter().enumerate() {
         let [r, g, bl, _] = color.into_rgba8();
-        let swatch = color_swatch(crate::app::UiColor::Theme(index), [r, g, bl]);
+        let swatch = color_swatch(crate::ui::messages::UiColor::Theme(index), [r, g, bl]);
         color_controls = color_controls.push(
             row![
                 text(label).size(12).width(110),
@@ -632,15 +632,15 @@ pub fn view_window<'a>(
     .width(sizing.width);
 
     let crosshair_swatch = color_swatch(
-        crate::app::UiColor::Crosshair,
+        crate::ui::messages::UiColor::Crosshair,
         crosshair_color.unwrap_or([255, 255, 255]),
     );
     let command_swatch = color_swatch(
-        crate::app::UiColor::CommandText,
+        crate::ui::messages::UiColor::CommandText,
         command_text_color.unwrap_or([220, 220, 220]),
     );
     let snap_swatch = color_swatch(
-        crate::app::UiColor::SnapMarker,
+        crate::ui::messages::UiColor::SnapMarker,
         snap_marker_color.unwrap_or([255, 230, 26]),
     );
 
@@ -838,7 +838,7 @@ pub fn view_window<'a>(
         display = display.push(Space::new().height(10)).push(
             row![
                 text(crate::t!("Model background")).size(12).width(140),
-                color_swatch(crate::app::UiColor::ModelBackground, model_bg_rgb),
+                color_swatch(crate::ui::messages::UiColor::ModelBackground, model_bg_rgb),
                 text_input("#RRGGBB", model_bg_input)
                     .on_input(Message::ModelSpaceBgChanged)
                     .width(150),
@@ -851,7 +851,7 @@ pub fn view_window<'a>(
     display = display.push(Space::new().height(10)).push(
         row![
             text(crate::t!("Paper background")).size(12).width(140),
-            color_swatch(crate::app::UiColor::PaperBackground, paper_bg_rgb),
+            color_swatch(crate::ui::messages::UiColor::PaperBackground, paper_bg_rgb),
             text_input("#RRGGBB", paper_bg_input)
                 .on_input(Message::PaperSpaceBgChanged)
                 .width(150),
@@ -863,7 +863,7 @@ pub fn view_window<'a>(
     display = display.push(Space::new().height(10)).push(
         row![
             text(crate::t!("Desk surround")).size(12).width(140),
-            color_swatch(crate::app::UiColor::DeskBackground, desk_bg_rgb),
+            color_swatch(crate::ui::messages::UiColor::DeskBackground, desk_bg_rgb),
             text_input("#RRGGBB", desk_bg_input)
                 .on_input(Message::DeskSpaceBgChanged)
                 .width(150),

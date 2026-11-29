@@ -358,7 +358,7 @@ pub fn view(state: &GradientEditorState, dimmed: bool) -> Element<'_, Message> {
             .align_y(iced::Center),
         )
         .on_press(Message::OpenColorWindow(
-            crate::app::ColorPickTarget::Gradient(index),
+            crate::ui::messages::ColorPickTarget::Gradient(index),
             color,
         ))
         .style(kit::box_button_style(false))

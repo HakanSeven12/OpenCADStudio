@@ -246,8 +246,8 @@ fn cell_button(value: &str, message: Message) -> button::Button<'static, Message
 fn cell_field(placeholder: &str, value: &str) -> iced::widget::TextInput<'static, Message> {
     text_input(placeholder, value)
         .id(edit_input_id())
-        .on_input(Message::ParametersManagerInput)
-        .on_submit(Message::ParametersManagerCommit)
+        .on_input(|v0| Message::Parameters(ParametersMsg::ManagerInput(v0)))
+        .on_submit(Message::Parameters(ParametersMsg::ManagerCommit))
         .size(crate::ui::style::text::UI)
         .line_height(crate::ui::style::text::line())
         .padding(kit::FIELD_PAD)
@@ -374,7 +374,7 @@ fn number_cell(
     }
     container(cell_button(
         value,
-        Message::ParametersManagerEdit(name.to_owned(), which),
+        Message::Parameters(ParametersMsg::ManagerEdit(name.to_owned(), which)),
     ))
     .width(Length::Fixed(width))
     .into()
@@ -407,7 +407,7 @@ fn text_cell(
     let printed = container(
         cell_button(
             value,
-            Message::ParametersManagerEdit(name.to_owned(), which),
+            Message::Parameters(ParametersMsg::ManagerEdit(name.to_owned(), which)),
         )
         .width(Fill),
     );
@@ -421,7 +421,7 @@ fn text_cell(
 fn show_cell(name: &str, show: bool, width: f32) -> Element<'static, Message> {
     container(cell_button(
         &crate::t!(if show { "Yes" } else { "No" }),
-        Message::ParametersManagerShow(name.to_owned()),
+        Message::Parameters(ParametersMsg::ManagerShow(name.to_owned())),
     ))
     .width(Length::Fixed(width))
     .id(iced::widget::Id::from(format!(
@@ -525,7 +525,7 @@ fn toolbar(panel: &Panel) -> Element<'static, Message> {
                 )
                 .center(Fill),
             )
-            .on_press(Message::ParametersManagerFilterMenu)
+            .on_press(Message::Parameters(ParametersMsg::ManagerFilterMenu))
             .width(Length::Fixed(km::TOOL_H))
             .height(Length::Fixed(km::TOOL_H))
             .padding(0)
@@ -537,14 +537,14 @@ fn toolbar(panel: &Panel) -> Element<'static, Message> {
         container(kit::search_field(
             &crate::tr!("parameters-manager", "filter"),
             &panel.filter,
-            Message::ParametersManagerFilter,
+            |v0| Message::Parameters(ParametersMsg::ManagerFilter(v0)),
         ))
         .width(Length::Fixed(FILTER_W))
         .into(),
         container(kit::search_field(
             &crate::tr!("parameters-manager", "search"),
             &panel.search,
-            Message::ParametersManagerSearch,
+            |v0| Message::Parameters(ParametersMsg::ManagerSearch(v0)),
         ))
         .width(Fill)
         .into(),
@@ -575,7 +575,7 @@ fn filter_menu(panel: &Panel) -> Element<'static, Message> {
                     .spacing(km::TOOL_GAP)
                     .align_y(iced::Center),
             )
-            .on_press(Message::ParametersManagerFilterMode(mode))
+            .on_press(Message::Parameters(ParametersMsg::ManagerFilterMode(mode)))
             .style(kit::flat_button_style(false))
             .padding([0.0, km::CELL_PAD_X])
             .height(Length::Fixed(km::MENU_ITEM_H))
@@ -605,7 +605,7 @@ pub(crate) fn column_menu_items(columns: [bool; 6]) -> Vec<crate::ui::kit::menu:
     }];
     for column in Column::ALL {
         items.push(
-            Item::new(column.label(), Message::ParametersManagerColumn(column))
+            Item::new(column.label(), Message::Parameters(ParametersMsg::ManagerColumn(column)))
                 .mark(Mark::Check(columns[column.index()])),
         );
     }
@@ -733,6 +733,30 @@ pub fn view(
             .height(Fill),
         width,
     )
+}
+
+
+/// The Parameters Manager: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ParametersMsg {
+    // ── Parameters Manager ──────────────────────────────────────────────
+    /// The operator clicked a row's numeric cell: the field opens on that row.
+    ManagerEdit(String, Cell),
+    ManagerInput(String),
+    ManagerFilter(String),
+    /// The funnel menu entry: which rows the list keeps.
+    ManagerFilterMode(crate::scene::block_parameters_manager::FilterMode),
+    /// Toggles the funnel's two-entry menu.
+    ManagerFilterMenu,
+    /// Shows or hides one header column.
+    ManagerColumn(Column),
+    ManagerSearch(String),
+    ManagerCommit,
+    /// The widget focused after a click while a manager cell is open. A click
+    /// off the field commits what was typed, as Enter does.
+    ManagerFocus(Option<iced::widget::Id>),
+    /// The row's Show cell, which is the parameter's own visibility flag.
+    ManagerShow(String),
 }
 
 #[cfg(test)]
@@ -950,7 +974,7 @@ mod tests {
         ]);
         let published = ui
             .into_messages()
-            .filter(|message| matches!(message, Message::ParametersManagerFilterMenu))
+            .filter(|message| matches!(message, Message::Parameters(ParametersMsg::ManagerFilterMenu)))
             .count();
         assert_eq!(
             published, 1,
@@ -1396,7 +1420,7 @@ mod tests {
                     assert!(
                         matches!(
                             on_press.as_deref(),
-                            Some(Message::ParametersManagerColumn(c)) if *c == column
+                            Some(Message::Parameters(ParametersMsg::ManagerColumn(c))) if *c == column
                         ),
                         "{} toggles its column",
                         column.name()
@@ -1470,7 +1494,7 @@ mod tests {
             .expect("the open menu lists the Type entry");
         let published: Vec<_> = ui
             .into_messages()
-            .filter(|message| matches!(message, Message::ParametersManagerColumn(Column::Type)))
+            .filter(|message| matches!(message, Message::Parameters(ParametersMsg::ManagerColumn(Column::Type))))
             .collect();
         assert_eq!(published.len(), 1, "clicking Type publishes its toggle");
     }

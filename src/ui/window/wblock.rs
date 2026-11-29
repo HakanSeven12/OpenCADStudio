@@ -199,7 +199,7 @@ pub fn view_window<'a>(
         t!("Block:"),
         WblockSourceMode::Block,
         Some(state.source_mode),
-        Message::WblockSourceMode,
+        |v0| Message::Wblock(WblockMsg::SourceMode(v0)),
     );
 
     let block_dropdown: Element<'a, Message> = if is_block {
@@ -211,9 +211,9 @@ pub fn view_window<'a>(
             } else {
                 Some(&state.block_name)
             },
-            |chosen: String| Message::WblockBlockSelect(chosen),
+            |chosen: String| Message::Wblock(WblockMsg::BlockSelect(chosen)),
         )
-        .on_input(Message::WblockBlockName)
+        .on_input(|v0| Message::Wblock(WblockMsg::BlockName(v0)))
         .size(11)
         .padding([2, 5])
         .width(Fill)
@@ -231,14 +231,14 @@ pub fn view_window<'a>(
         t!("Entire drawing"),
         WblockSourceMode::EntireDrawing,
         Some(state.source_mode),
-        Message::WblockSourceMode,
+        |v0| Message::Wblock(WblockMsg::SourceMode(v0)),
     );
 
     let objects_radio = form_radio(
         t!("Objects"),
         WblockSourceMode::Objects,
         Some(state.source_mode),
-        Message::WblockSourceMode,
+        |v0| Message::Wblock(WblockMsg::SourceMode(v0)),
     );
 
     // ── Source: Base Point Sub-group ──────────────────────────────────────────
@@ -252,7 +252,7 @@ pub fn view_window<'a>(
 
     if is_objects {
         pick_pt_btn = pick_pt_btn
-            .on_press(Message::WblockPickPoint)
+            .on_press(Message::Wblock(WblockMsg::PickPoint))
             .style(button_style(false));
     } else {
         pick_pt_btn = pick_pt_btn.style(button_style(false));
@@ -262,7 +262,7 @@ pub fn view_window<'a>(
         let input: Element<'a, Message> = if is_objects {
             text_input("", val)
                 .on_input(on_input)
-                .on_submit(Message::WblockApply)
+                .on_submit(Message::Wblock(WblockMsg::Apply))
                 .style(field_style)
                 .size(11)
                 .padding([2, 5])
@@ -289,9 +289,9 @@ pub fn view_window<'a>(
         column![
             pick_pt_btn,
             Space::new().height(3),
-            coord_row("X:", &state.base_point_x, Message::WblockBaseX),
-            coord_row("Y:", &state.base_point_y, Message::WblockBaseY),
-            coord_row("Z:", &state.base_point_z, Message::WblockBaseZ),
+            coord_row("X:", &state.base_point_x, |v0| Message::Wblock(WblockMsg::BaseX(v0))),
+            coord_row("Y:", &state.base_point_y, |v0| Message::Wblock(WblockMsg::BaseY(v0))),
+            coord_row("Z:", &state.base_point_z, |v0| Message::Wblock(WblockMsg::BaseZ(v0))),
         ]
         .spacing(3),
         Length::Fixed(142.0),
@@ -311,10 +311,10 @@ pub fn view_window<'a>(
 
     if is_objects {
         sel_obj_btn = sel_obj_btn
-            .on_press(Message::WblockSelectObjects)
+            .on_press(Message::Wblock(WblockMsg::SelectObjects))
             .style(button_style(false));
         qsel_btn = qsel_btn
-            .on_press(Message::WblockQuickSelect)
+            .on_press(Message::Wblock(WblockMsg::QuickSelect))
             .style(button_style(false));
     } else {
         sel_obj_btn = sel_obj_btn.style(button_style(false));
@@ -332,7 +332,7 @@ pub fn view_window<'a>(
             } else {
                 None
             },
-            Message::WblockObjectMode,
+            |v0| Message::Wblock(WblockMsg::ObjectMode(v0)),
         ),
         form_radio(
             t!("Convert to block"),
@@ -342,7 +342,7 @@ pub fn view_window<'a>(
             } else {
                 None
             },
-            Message::WblockObjectMode,
+            |v0| Message::Wblock(WblockMsg::ObjectMode(v0)),
         ),
         form_radio(
             t!("Delete from drawing"),
@@ -352,7 +352,7 @@ pub fn view_window<'a>(
             } else {
                 None
             },
-            Message::WblockObjectMode,
+            |v0| Message::Wblock(WblockMsg::ObjectMode(v0)),
         ),
     ]
     .spacing(3);
@@ -417,8 +417,8 @@ pub fn view_window<'a>(
 
     // ── Destination Group ─────────────────────────────────────────────────────
     let file_input = text_input("", &state.file_path)
-        .on_input(Message::WblockFilePath)
-        .on_submit(Message::WblockApply)
+        .on_input(|v0| Message::Wblock(WblockMsg::FilePath(v0)))
+        .on_submit(Message::Wblock(WblockMsg::Apply))
         .style(field_style)
         .size(11)
         .padding([3, 6])
@@ -430,7 +430,7 @@ pub fn view_window<'a>(
             .align_x(iced::alignment::Horizontal::Center),
     )
     .width(Length::Fixed(28.0))
-    .on_press(Message::WblockBrowsePath)
+    .on_press(Message::Wblock(WblockMsg::BrowsePath))
     .style(button::secondary)
     .padding([3, 0]);
 
@@ -448,7 +448,7 @@ pub fn view_window<'a>(
         .cloned();
 
     let unit_picker = pick_list(selected_unit, unit_options, |choice| choice.to_string())
-        .on_select(|choice| Message::WblockUnit(choice.code))
+        .on_select(|choice| Message::Wblock(WblockMsg::Unit(choice.code)))
         .text_size(11)
         .padding([2, 5])
         .width(Fill);
@@ -485,9 +485,9 @@ pub fn view_window<'a>(
     // ── Footer Bar ────────────────────────────────────────────────────────────
     let actions = row![
         Space::new().width(Fill),
-        dialog_button(t!("OK"), Message::WblockApply, true),
+        dialog_button(t!("OK"), Message::Wblock(WblockMsg::Apply), true),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
-        dialog_button(t!("Help"), Message::WblockHelp, false),
+        dialog_button(t!("Help"), Message::Wblock(WblockMsg::Help), false),
     ]
     .spacing(8)
     .align_y(iced::Center);
@@ -509,7 +509,7 @@ pub fn view_window<'a>(
                     }),
                 Space::new().width(Fill),
                 button(text("×").size(12))
-                    .on_press(Message::WblockDismissError)
+                    .on_press(Message::Wblock(WblockMsg::DismissError))
                     .style(button_style(false))
                     .padding([1, 6]),
             ]
@@ -536,6 +536,36 @@ pub fn view_window<'a>(
     }
 
     main_column.into()
+}
+
+
+/// The WBLOCK dialog and its write: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum WblockMsg {
+    /// Write Block (WBLOCK) dialog messages
+    SourceMode(WblockSourceMode),
+    BlockName(String),
+    BlockSelect(String),
+    PickPoint,
+    BaseX(String),
+    BaseY(String),
+    BaseZ(String),
+    SelectObjects,
+    QuickSelect,
+    ObjectMode(WblockObjectMode),
+    FilePath(String),
+    BrowsePath,
+    BrowsePathResult(Option<std::path::PathBuf>),
+    Unit(i16),
+    Apply,
+    DismissError,
+    Help,
+    /// Trigger the WBLOCK save dialog for `block_name` (or `*` = selection).
+    Save(String),
+    /// Result of the WBLOCK save path dialog.
+    SaveResult(String, Option<std::path::PathBuf>),
+    /// Background extraction/write completion.
+    WriteFinished(String, std::path::PathBuf, Result<(), String>),
 }
 
 #[cfg(test)]

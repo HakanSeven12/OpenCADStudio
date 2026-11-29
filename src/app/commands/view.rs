@@ -1,4 +1,6 @@
 use super::*;
+use crate::ui::window::alias_editor::AliasMsg;
+use crate::ui::window::options::OptionsMsg;
 
 const WIKI_URL: &str = "https://github.com/HakanSeven12/OpenCADStudio/wiki";
 
@@ -434,7 +436,7 @@ impl OpenCADStudio {
             // Opens the command-alias table editor (ocad.pgp). Keyboard
             // key-bindings are edited separately via CUI (below).
             "ALIASEDIT" => {
-                return Some(Task::done(Message::AliasEditorOpen));
+                return Some(Task::done(Message::Alias(AliasMsg::EditorOpen)));
             }
 
             // ── CUI — keyboard shortcut / key-binding editor ───────────────
@@ -447,7 +449,7 @@ impl OpenCADStudio {
             // so typing either one answered "Unknown command" and the dialog
             // could only be reached from the button on the start page.
             "OPTIONS" | "OP" => {
-                return Some(Task::done(Message::OptionsOpen));
+                return Some(Task::done(Message::Options(OptionsMsg::Open)));
             }
 
             "PARAMETERS" => {

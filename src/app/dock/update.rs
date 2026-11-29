@@ -2,6 +2,7 @@
 //! and drop targeting share.
 
 use crate::app::{Message, OpenCADStudio};
+use crate::ui::window::xref_manager::XrefMsg;
 
 /// Pointer travel (px) before pressing a title bar or icon becomes a drag,
 /// so a plain click never moves anything.
@@ -440,7 +441,7 @@ impl OpenCADStudio {
         // NOTE: xref column drags intentionally do NOT ride this path: its
         // points live in workspace space while the header tracker reports
         // header-local points, and mixing the two produced a one-time jump
-        // plus a stuck drag. Column moves arrive via Message::XrefColMove
+        // plus a stuck drag. Column moves arrive via |v0| Message::Xref(XrefMsg::ColMove(v0))
         // only.
         use crate::app::config::DockSide;
         use crate::ui::dock::{DockDrag, DropTarget};

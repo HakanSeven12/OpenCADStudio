@@ -17,6 +17,8 @@ use document::types::Color as AcadColor;
 use document::{EntityType as AcadEntityType, Handle};
 use iced::time::Instant;
 use iced::{mouse, Point, Task};
+use crate::ui::window::xref_manager::XrefMsg;
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn open_save_dialog_window(&mut self, tab_idx: usize) -> Task<Message> {
@@ -702,7 +704,7 @@ impl OpenCADStudio {
         crate::app::update::background_task(
             crate::t!("External References"),
             move || reader(&entry),
-            move |preview| Message::XrefPreviewRead(generation, key, preview),
+            move |preview| Message::Xref(XrefMsg::PreviewRead(generation, key, preview)),
         )
     }
 
@@ -1828,7 +1830,7 @@ mod tests {
             saved_path: "gone.dwg".to_string(),
         };
         let records_before = app.tabs[i].scene.document.block_records.iter().count();
-        let _ = app.update(Message::XrefRowOp(ghost, XrefPaletteOp::Detach));
+        let _ = app.update(Message::Xref(XrefMsg::RowOp(ghost, XrefPaletteOp::Detach)));
         assert_eq!(
             app.tabs[i].scene.document.block_records.iter().count(),
             records_before,
@@ -1882,7 +1884,7 @@ mod tests {
             XrefPaletteOp::Overlay,
         ] {
             let start = app.command_line.history.len();
-            let _ = app.update(Message::XrefRowOp(row_id.clone(), op));
+            let _ = app.update(Message::Xref(XrefMsg::RowOp(row_id.clone(), op)));
             let out = palette_output(&app, start);
             assert!(
                 out.contains("INNER"),
@@ -1928,7 +1930,7 @@ mod tests {
             .clone();
         let plan_id = XrefRowId::of(plan.key, &plan.saved_path);
         let start = app.command_line.history.len();
-        let _ = app.update(Message::XrefRowOp(plan_id, XrefPaletteOp::Detach));
+        let _ = app.update(Message::Xref(XrefMsg::RowOp(plan_id, XrefPaletteOp::Detach)));
         let out = palette_output(&app, start);
         assert!(out.contains("PLAN"), "detach output missing, got: {out:?}");
         assert!(
@@ -1949,7 +1951,7 @@ mod tests {
             .clone();
         let site_id = XrefRowId::of(site.key, &site.saved_path);
         let start = app.command_line.history.len();
-        let _ = app.update(Message::XrefRowOp(site_id, XrefPaletteOp::Unload));
+        let _ = app.update(Message::Xref(XrefMsg::RowOp(site_id, XrefPaletteOp::Unload)));
         let out = palette_output(&app, start);
         assert!(out.contains("SITE"), "unload output missing, got: {out:?}");
         assert_eq!(
@@ -2000,13 +2002,13 @@ mod tests {
         assert!(app.xref_manager.detach_gate().is_some(), "nothing selected");
 
         // Delete without a click in the list stays the drawing's.
-        let _ = app.update(Message::ShortcutPressed("DELETE".into()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("DELETE".into())));
         assert!(has(&app, "PLAN") && has(&app, "SITE"));
 
-        let _ = app.update(Message::XrefManagerSelect(row(&app, "PLAN")));
+        let _ = app.update(Message::Xref(XrefMsg::ManagerSelect(row(&app, "PLAN"))));
         assert!(app.xref_manager.keys_active);
         assert!(app.xref_manager.detach_gate().is_none());
-        let _ = app.update(Message::ShortcutPressed("DELETE".into()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("DELETE".into())));
         assert!(!has(&app, "PLAN"), "Delete detached PLAN");
         assert!(has(&app, "SITE"), "SITE was not selected");
 
@@ -2014,15 +2016,15 @@ mod tests {
         assert!(has(&app, "PLAN"), "one undo step brings it back");
 
         // A click in the drawing gives Delete back to the drawing.
-        let _ = app.update(Message::XrefManagerSelect(row(&app, "SITE")));
+        let _ = app.update(Message::Xref(XrefMsg::ManagerSelect(row(&app, "SITE"))));
         let _ = app.update(Message::ViewportLeftPress);
         assert!(!app.xref_manager.keys_active);
-        let _ = app.update(Message::ShortcutPressed("DELETE".into()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("DELETE".into())));
         assert!(has(&app, "SITE"));
 
         // Esc in the list gives the keys back as well.
-        let _ = app.update(Message::XrefManagerSelect(row(&app, "SITE")));
-        let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+        let _ = app.update(Message::Xref(XrefMsg::ManagerSelect(row(&app, "SITE"))));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
         assert!(!app.xref_manager.keys_active);
     }
 
@@ -2052,7 +2054,7 @@ mod tests {
             .clone();
         let plan_id = XrefRowId::of(plan.key, &plan.saved_path);
         let start = app.command_line.history.len();
-        let _ = app.update(Message::XrefRowOp(plan_id.clone(), XrefPaletteOp::Overlay));
+        let _ = app.update(Message::Xref(XrefMsg::RowOp(plan_id.clone(), XrefPaletteOp::Overlay)));
         let out = palette_output(&app, start);
         assert!(out.contains("PLAN"), "got: {out:?}");
         let br = app.tabs[i]
@@ -2072,10 +2074,10 @@ mod tests {
             RefType::Overlay
         );
         let start = app.command_line.history.len();
-        let _ = app.update(Message::XrefRowOp(
+        let _ = app.update(Message::Xref(XrefMsg::RowOp(
             plan_id,
             XrefPaletteOp::Pathtype(Pathtype::None),
-        ));
+        )));
         let out = palette_output(&app, start);
         assert!(out.contains("PLAN"), "got: {out:?}");
         let br = app.tabs[i]
@@ -2134,7 +2136,7 @@ mod tests {
         // parsing a prefilled command line.
         use crate::app::Message;
         let mut app = fresh();
-        let _ = app.update(Message::XrefFindReplacePrompt);
+        let _ = app.update(Message::Xref(XrefMsg::FindReplacePrompt));
         assert_eq!(app.command_line.input, "XREF Path Find ");
     }
 

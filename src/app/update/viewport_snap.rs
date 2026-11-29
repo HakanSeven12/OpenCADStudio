@@ -10,6 +10,7 @@ use document::types::Handle;
 use crate::app::OpenCADStudio;
 use crate::scene::viewport_ref::{AcceptedSnap, ViewportFrame};
 use crate::snap::{SnapResult, SnapType};
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 /// Bound on the retained accepted-snap history. A command's point steps are a
 /// handful at most; the cap only stops a long polyline from growing forever.
@@ -263,7 +264,7 @@ impl OpenCADStudio {
         let shortcut = format!("SHIFT+{}", ch.to_uppercase());
         self.shortcut_bindings
             .contains_key(&shortcut)
-            .then(|| self.update(crate::app::Message::ShortcutPressed(shortcut)))
+            .then(|| self.update(crate::app::Message::Shortcut(ShortcutMsg::Pressed(shortcut))))
     }
 
     fn hold_override(&mut self, ch: char, key: OverrideKey) {

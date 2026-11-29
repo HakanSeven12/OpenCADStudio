@@ -11,6 +11,7 @@ use crate::modules::insert::xattach::{
 };
 use crate::modules::insert::xref_cmd::display_path;
 use crate::ui::window::xref_attach::{XrefAttachMsg, XrefAttachState};
+use crate::ui::window::xref_manager::XrefMsg;
 
 /// ATTACH's file types, in the reference order (the picker counts from 1).
 const ATTACH_FILTERS: &[(&str, &[&str])] = &[
@@ -348,11 +349,11 @@ impl OpenCADStudio {
             "XATTACH",
             move || reader(&worker_path),
             move |read| {
-                Message::XrefAttach(XrefAttachMsg::PreviewRead(
+                Message::Xref(XrefMsg::Attach(XrefAttachMsg::PreviewRead(
                     tab_id,
                     generation,
                     Box::new((path, read)),
-                ))
+                )))
             },
         )
     }
@@ -439,11 +440,11 @@ impl OpenCADStudio {
             "XATTACH",
             move || reader(&raw_path, &base_dir),
             move |read| {
-                Message::XrefAttach(XrefAttachMsg::Read(
+                Message::Xref(XrefMsg::Attach(XrefAttachMsg::Read(
                     tab_id,
                     generation,
                     Box::new((request, entity, read)),
-                ))
+                )))
             },
         )
     }
@@ -665,7 +666,7 @@ impl OpenCADStudio {
             crate::app::update::background_task(
                 "XATTACH",
                 move || reader(&worker_path),
-                move |read| Message::XrefAttach(XrefAttachMsg::FileRead(Box::new((path, read)))),
+                move |read| Message::Xref(XrefMsg::Attach(XrefAttachMsg::FileRead(Box::new((path, read))))),
             )
         }
     }
@@ -809,7 +810,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::XrefAttachBrowseResult(Ok(path)) => {
+            Message::Xref(XrefMsg::AttachBrowseResult(Ok(path))) => {
                 let Some(mut state) = self.xref_attach.take() else {
                     return Task::none();
                 };
@@ -817,13 +818,13 @@ impl OpenCADStudio {
                 self.xref_attach = Some(state);
                 task
             }
-            Message::XrefAttachBrowseResult(Err(_)) => Task::none(),
-            Message::XrefAttach(XrefAttachMsg::FileRead(read)) => {
+            Message::Xref(XrefMsg::AttachBrowseResult(Err(_))) => Task::none(),
+            Message::Xref(XrefMsg::Attach(XrefAttachMsg::FileRead(read))) => {
                 let (path, read) = *read;
                 self.finish_xref_attach_file(path, read);
                 Task::none()
             }
-            Message::XrefAttach(edit) => self.edit_xref_attach(edit),
+            Message::Xref(XrefMsg::Attach(edit)) => self.edit_xref_attach(edit),
             _ => Task::none(),
         }
     }
@@ -874,7 +875,7 @@ impl OpenCADStudio {
                             None => Err("Cancelled".to_string()),
                         }
                     },
-                    Message::XrefAttachBrowseResult,
+                    |v0| Message::Xref(XrefMsg::AttachBrowseResult(v0)),
                 );
             }
             XrefAttachMsg::Overlay(overlay) => state.overlay = overlay,
@@ -1213,9 +1214,9 @@ mod xref_attach_read_tests {
             .header
             .insertion_units;
         let _ = app.open_xref_attach_dialog(std::path::PathBuf::from(&path));
-        let task = app.update(Message::XrefAttachBrowseResult(Ok(
+        let task = app.update(Message::Xref(XrefMsg::AttachBrowseResult(Ok(
             std::path::PathBuf::from(&path),
-        )));
+        ))));
         let state = app.xref_attach.as_ref().expect("the window");
         assert_eq!(state.name, "window");
         assert_eq!(state.unit_label, "", "no unit during the read");
@@ -1231,9 +1232,9 @@ mod xref_attach_read_tests {
         let second = first.replace("window-first.dwg", "window-second.dwg");
         std::fs::copy(&first, &second).expect("a second file");
         let first_task = app.open_xref_attach_dialog(std::path::PathBuf::from(&first));
-        let second_task = app.update(Message::XrefAttachBrowseResult(Ok(
+        let second_task = app.update(Message::Xref(XrefMsg::AttachBrowseResult(Ok(
             std::path::PathBuf::from(&second),
-        )));
+        ))));
         app.drive_headless_task(first_task)
             .expect("the first read's task");
         let state = app.xref_attach.as_ref().expect("the window");

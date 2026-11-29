@@ -4,6 +4,7 @@ use document::entities::{Insert, Line};
 use document::types::Vector3;
 use document::{Document, EntityType};
 use std::io::Cursor;
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 fn fixture() -> OpenCADStudio {
     fixture_with_entities(vec![EntityType::Line(Line::from_points(
@@ -883,7 +884,7 @@ fn a_generic_choice_list_is_panel_state_and_closes_on_escape_or_a_value() {
         field,
         quick: false,
     });
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(
         app.tabs[app.active_tab].scene.selected.contains(&second),
         "the repeated Escape must not clear the selection"
@@ -912,8 +913,8 @@ fn open_dynamic_value_list_swallows_escape_enter_and_the_arrows() {
         Message::CommandFinalize,
         Message::CommandSubmit,
         Message::CommandSpace,
-        Message::ShortcutPressed("ENTER".into()),
-        Message::ShortcutPressed("SPACE".into()),
+        Message::Shortcut(ShortcutMsg::Pressed("ENTER".into())),
+        Message::Shortcut(ShortcutMsg::Pressed("SPACE".into())),
     ] {
         assert!(
             app.intercept_property_list_key(&msg).is_some(),
@@ -936,7 +937,7 @@ fn open_dynamic_value_list_swallows_escape_enter_and_the_arrows() {
 fn escape_closes_the_dynamic_value_list_and_keeps_the_selection() {
     for escape in [
         Message::CommandEscape,
-        Message::ShortcutPressed("ESCAPE".into()),
+        Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())),
     ] {
         let mut app = fixture();
         let handle = select_editor_line(&mut app);

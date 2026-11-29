@@ -2,6 +2,7 @@ use super::{Message, ModalKind, OpenCADStudio};
 use document::entities::{Insert, Line};
 use document::types::Vector3;
 use document::{EntityType, Handle};
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 fn fixture() -> (OpenCADStudio, usize, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -1130,7 +1131,7 @@ fn the_overlay_escape_is_not_repeated_onto_the_selection() {
     let key = open_lookup_list(&mut app, test);
     let _ = app.update(Message::PropBlockPickerDismiss { key, quick: false });
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(!app.tabs[test].scene.selected.is_empty());
 }
 
@@ -1141,7 +1142,7 @@ fn a_hidden_properties_panel_does_not_swallow_escape() {
     let (mut app, test) = lookup_choice_tab();
     open_lookup_list(&mut app, test);
     app.show_properties = false;
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(app.tabs[test].scene.selected.is_empty());
 }
 
@@ -1157,7 +1158,7 @@ fn a_hidden_quick_properties_copy_does_not_swallow_escape() {
         Some((key, true))
     );
     assert!(!app.quick_properties);
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(app.tabs[test].scene.selected.is_empty());
 }
 
@@ -1179,7 +1180,7 @@ fn a_collapsed_auto_hiding_edge_does_not_swallow_escape() {
         "the list is still open, so the guard is what lets the key through"
     );
 
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(app.tabs[test].scene.selected.is_empty());
 }
 
@@ -1196,7 +1197,7 @@ fn an_expanded_auto_hiding_edge_still_owns_its_list_keys() {
     let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
     assert_eq!(app.dock_peek, Some(PanelId::Properties));
 
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
     assert!(!app.tabs[test].scene.selected.is_empty());
 }
@@ -1216,7 +1217,7 @@ fn a_list_behind_another_group_tab_does_not_swallow_escape() {
     assert!(app.dock_panel_visible(PanelId::Properties));
     assert!(!app.dock_panel_on_screen(PanelId::Properties));
 
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(app.tabs[test].scene.selected.is_empty());
 }
 
@@ -1240,7 +1241,7 @@ fn a_collapsed_floating_properties_pallet_does_not_swallow_escape() {
     assert_eq!(app.dock_peek, None);
     assert!(!app.dock_panel_on_screen(PanelId::Properties));
 
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(app.tabs[test].scene.selected.is_empty());
 }
 

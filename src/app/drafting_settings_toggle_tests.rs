@@ -5,6 +5,7 @@
 use super::*;
 use crate::app::ModalKind;
 use crate::ui::window::drafting_settings::DraftingSettingsTab;
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 /// The dialog open as the app opens it: a tool window, with the keyboard.
 fn app_with_open_dialog() -> OpenCADStudio {
@@ -77,14 +78,14 @@ fn a_snap_click_keeps_a_change_made_in_the_dialog() {
 #[test]
 fn f9_while_the_dialog_has_the_keyboard_does_not_toggle_the_snap() {
     let mut app = app_with_open_dialog();
-    let task = app.update_root(Message::ShortcutPressed("F9".into()));
+    let task = app.update_root(Message::Shortcut(ShortcutMsg::Pressed("F9".into())));
     app.drive_headless_task(task).unwrap();
     assert!(!app.snapper.grid_snap(), "the key stays with the dialog");
     assert!(app.tool_open(ModalKind::DraftingSettings));
 
     // With the keyboard back on the drawing, F9 toggles the snap.
     let _ = app.update_root(Message::ViewportLeftPress);
-    let task = app.update_root(Message::ShortcutPressed("F9".into()));
+    let task = app.update_root(Message::Shortcut(ShortcutMsg::Pressed("F9".into())));
     app.drive_headless_task(task).unwrap();
     assert!(app.snapper.grid_snap());
 }

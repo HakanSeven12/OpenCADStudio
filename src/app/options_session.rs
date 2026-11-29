@@ -11,6 +11,7 @@
 //! covered without registering it here.
 
 use super::OpenCADStudio;
+use crate::ui::window::options::OptionsMsg;
 
 /// The drawing-header variables the Options window edits, for the active
 /// tab, with the tab's modified flag so a revert leaves it as it found it.
@@ -150,6 +151,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::window::options::OptionsMsg;
     use crate::app::{settings, Message, OpenCADStudio};
 
     fn app() -> OpenCADStudio {
@@ -161,17 +163,17 @@ mod tests {
     #[test]
     fn changes_show_at_once_but_close_puts_them_back() {
         let mut app = app();
-        let _ = app.update(Message::OptionsOpen);
+        let _ = app.update(Message::Options(OptionsMsg::Open));
         assert!(!app.options_dirty());
         let before = app.zoom_factor;
         let _ = app.update(Message::ZoomFactorChanged(before + 7));
         assert_eq!(app.zoom_factor, before + 7, "the change is live");
         assert!(app.options_dirty());
         // The first Close asks; the discard puts the value back.
-        let _ = app.update(Message::OptionsClose);
+        let _ = app.update(Message::Options(OptionsMsg::Close));
         assert!(app.options_close_confirm);
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::Options));
-        let _ = app.update(Message::OptionsCloseDiscard);
+        let _ = app.update(Message::Options(OptionsMsg::CloseDiscard));
         assert_eq!(app.zoom_factor, before);
         assert_eq!(app.active_modal, None);
         assert!(!app.options_dirty());
@@ -180,14 +182,14 @@ mod tests {
     #[test]
     fn apply_makes_the_change_the_new_baseline() {
         let mut app = app();
-        let _ = app.update(Message::OptionsOpen);
+        let _ = app.update(Message::Options(OptionsMsg::Open));
         let before = app.zoom_factor;
         let _ = app.update(Message::ZoomFactorChanged(before + 7));
-        let _ = app.update(Message::OptionsApply);
+        let _ = app.update(Message::Options(OptionsMsg::Apply));
         assert!(!app.options_dirty(), "Apply commits");
         let _ = app.update(Message::ZoomFactorChanged(before + 9));
-        let _ = app.update(Message::OptionsClose);
-        let _ = app.update(Message::OptionsCloseDiscard);
+        let _ = app.update(Message::Options(OptionsMsg::Close));
+        let _ = app.update(Message::Options(OptionsMsg::CloseDiscard));
         assert_eq!(
             app.zoom_factor,
             before + 7,
@@ -198,22 +200,22 @@ mod tests {
     #[test]
     fn ok_commits_and_closes_and_a_clean_close_asks_nothing() {
         let mut app = app();
-        let _ = app.update(Message::OptionsOpen);
+        let _ = app.update(Message::Options(OptionsMsg::Open));
         let before = app.zoom_factor;
         let _ = app.update(Message::ZoomFactorChanged(before + 7));
-        let _ = app.update(Message::OptionsOk);
+        let _ = app.update(Message::Options(OptionsMsg::Ok));
         assert_eq!(app.active_modal, None);
         assert_eq!(app.zoom_factor, before + 7);
-        let _ = app.update(Message::OptionsOpen);
-        let _ = app.update(Message::OptionsClose);
+        let _ = app.update(Message::Options(OptionsMsg::Open));
+        let _ = app.update(Message::Options(OptionsMsg::Close));
         assert_eq!(app.active_modal, None, "nothing to lose, nothing to ask");
         assert!(!app.options_close_confirm);
         // Keep editing returns to the window with the change intact.
-        let _ = app.update(Message::OptionsOpen);
+        let _ = app.update(Message::Options(OptionsMsg::Open));
         let _ = app.update(Message::ZoomFactorChanged(before + 11));
         let _ = app.update(Message::CloseModal);
         assert!(app.options_close_confirm, "the × asks like Close does");
-        let _ = app.update(Message::OptionsCloseKeep);
+        let _ = app.update(Message::Options(OptionsMsg::CloseKeep));
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::Options));
         assert_eq!(app.zoom_factor, before + 11);
     }
@@ -224,13 +226,13 @@ mod tests {
         let i = app.active_tab;
         let isolines = app.tabs[i].scene.document.header.isolines;
         let silhouette = app.tabs[i].scene.document.header.display_silhouette;
-        let _ = app.update(Message::OptionsOpen);
+        let _ = app.update(Message::Options(OptionsMsg::Open));
         let _ = app.update(Message::IsolinesChanged(isolines + 4));
         let _ = app.update(Message::DispSilhChanged(!silhouette));
         assert!(app.options_dirty());
         assert!(app.tabs[i].dirty);
-        let _ = app.update(Message::OptionsClose);
-        let _ = app.update(Message::OptionsCloseDiscard);
+        let _ = app.update(Message::Options(OptionsMsg::Close));
+        let _ = app.update(Message::Options(OptionsMsg::CloseDiscard));
         let h = &app.tabs[i].scene.document.header;
         assert_eq!(h.isolines, isolines);
         assert_eq!(h.display_silhouette, silhouette);
@@ -288,12 +290,12 @@ mod tests {
     #[test]
     fn closing_puts_the_zoom_factor_and_its_field_back() {
         let mut app = app();
-        let _ = app.update(Message::OptionsOpen);
+        let _ = app.update(Message::Options(OptionsMsg::Open));
         let before = app.zoom_factor;
         let _ = app.update(Message::ZoomFactorInputChanged("250".into()));
         assert!(app.options_dirty());
-        let _ = app.update(Message::OptionsClose);
-        let _ = app.update(Message::OptionsCloseDiscard);
+        let _ = app.update(Message::Options(OptionsMsg::Close));
+        let _ = app.update(Message::Options(OptionsMsg::CloseDiscard));
         assert_eq!(app.zoom_factor, before);
         assert_eq!(app.zoom_factor_input, before.to_string());
     }

@@ -9,6 +9,8 @@ use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};
 use iced::widget::{Space, button, column, container, row, scrollable, slider, text, text_input};
 use iced::{Background, Border, Element, Fill, Theme};
 use std::fmt;
+use crate::ui::window::alias_editor::AliasMsg;
+use crate::ui::window::plot::PlotMsg;
 
 /// Width of the vertical tab rail. Wide enough for the longest translated
 /// page name; German and Russian are the ones that set it.
@@ -373,7 +375,7 @@ pub fn view_window<'a>(
                 text(label).size(12).width(110),
                 swatch,
                 text_input("#RRGGBB", theme_color_inputs[index].as_str())
-                    .on_input(move |value| Message::OptionsThemeColorChanged(index, value))
+                    .on_input(move |value| Message::Options(OptionsMsg::ThemeColorChanged(index, value)))
                     .width(130),
             ]
             .spacing(10)
@@ -383,20 +385,20 @@ pub fn view_window<'a>(
 
     // Changes show at once but are committed by OK / Apply; Close puts them
     // back (asking first when there is something to lose).
-    let ok = dialog_button(crate::t!("OK"), Message::OptionsOk, true);
+    let ok = dialog_button(crate::t!("OK"), Message::Options(OptionsMsg::Ok), true);
     let apply = dialog_button_styled_opt(
         crate::t!("Apply"),
-        dirty.then_some(Message::OptionsApply),
+        dirty.then_some(Message::Options(OptionsMsg::Apply)),
         if dirty {
             button::secondary
         } else {
             button::text
         },
     );
-    let close = dialog_button(crate::tr!("action", "close"), Message::OptionsClose, false);
+    let close = dialog_button(crate::tr!("action", "close"), Message::Options(OptionsMsg::Close), false);
     let restore = dialog_button(
         crate::t!("Restore Defaults"),
-        Message::OptionsRestoreDefaults,
+        Message::Options(OptionsMsg::RestoreDefaults),
         false,
     );
 
@@ -443,7 +445,7 @@ pub fn view_window<'a>(
         row![
             text(crate::t!("Command aliases")).size(12).width(Fill),
             button(text(crate::t!("Command Aliases…")).size(11))
-                .on_press(Message::AliasEditorOpen)
+                .on_press(Message::Alias(AliasMsg::EditorOpen))
                 .padding([4, 10])
                 .style(button::secondary),
         ]
@@ -457,7 +459,7 @@ pub fn view_window<'a>(
                 .size(12)
                 .width(Fill),
             button(text(crate::t!("Plot and Page Setup…")).size(11))
-                .on_press(Message::PlotDialogOpen)
+                .on_press(Message::Plot(PlotMsg::DialogOpen))
                 .padding([4, 10])
                 .style(button::secondary),
         ]
@@ -780,7 +782,7 @@ pub fn view_window<'a>(
             crate::ui::dropdown_list::pick_list(selected_theme, theme_options, |choice| choice
                 .label
                 .clone(),)
-            .on_select(|choice| Message::OptionsThemeChanged(choice.value))
+            .on_select(|choice| Message::Options(OptionsMsg::ThemeChanged(choice.value)))
             .width(sizing.width),
         ]
         .spacing(12)
@@ -2396,7 +2398,7 @@ pub fn view_window<'a>(
     let tab_button = |label, tab| {
         let selected = active_tab == tab;
         button(text(label).size(crate::ui::style::text::UI_LARGE))
-            .on_press(Message::OptionsTabChanged(tab))
+            .on_press(Message::Options(OptionsMsg::TabChanged(tab)))
             .padding([7, 12])
             .width(Fill)
             .style(if selected {
@@ -2453,7 +2455,30 @@ pub fn view_window<'a>(
     }
     crate::ui::modal::discard_guard(
         main,
-        Message::OptionsCloseDiscard,
-        Message::OptionsCloseKeep,
+        Message::Options(OptionsMsg::CloseDiscard),
+        Message::Options(OptionsMsg::CloseKeep),
     )
+}
+
+/// The Options dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum OptionsMsg {
+    /// Open the application-wide Options dialog.
+    Open,
+    /// Switch the visible page in Options.
+    TabChanged(OptionsTab),
+    /// Select one of Iced's built-in themes or the editable Custom theme.
+    ThemeChanged(String),
+    /// Edit one of Custom theme's six base colours as #RRGGBB.
+    ThemeColorChanged(usize, String),
+    /// Options window: commit the changes made so far.
+    Apply,
+    /// Options window: every preference back to its default, uncommitted.
+    RestoreDefaults,
+    /// Options window: commit and close.
+    Ok,
+    /// Options window: close, asking first when changes would be lost.
+    Close,
+    CloseDiscard,
+    CloseKeep,
 }

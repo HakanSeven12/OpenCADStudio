@@ -1,4 +1,6 @@
 use super::*;
+use crate::ui::window::print_all::PrintMsg;
+use crate::ui::window::plot::PlotMsg;
 
 impl OpenCADStudio {
     pub(super) fn dispatch_display(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
@@ -1164,7 +1166,7 @@ impl OpenCADStudio {
 
             // ── Plot Style Editor GUI ─────────────────────────────────────
             "PLOTSTYLEPANEL" | "PLOTSTYLEEDITOR" | "STYLESMANAGER" => {
-                return Some(Task::done(Message::PlotStylePanelOpen));
+                return Some(Task::done(Message::Plot(PlotMsg::StylePanelOpen)));
             }
 
             // ── Plot / Page Setup ──────────────────────────────────────────
@@ -1180,12 +1182,12 @@ impl OpenCADStudio {
                 ) {
                     return Some(task);
                 }
-                return Some(Task::done(Message::PlotDialogOpen));
+                return Some(Task::done(Message::Plot(PlotMsg::DialogOpen)));
             }
             // PUBLISH: the layouts of the drawing, each with its own page
             // setup, into one multi-page PDF or to the printer.
             "PRINTALL" | "PUBLISH" => {
-                return Some(Task::done(Message::PrintAllOpen));
+                return Some(Task::done(Message::Print(PrintMsg::AllOpen)));
             }
             // A sheet list PUBLISH's step between two drawings.
             #[cfg(not(target_arch = "wasm32"))]
@@ -1211,7 +1213,7 @@ impl OpenCADStudio {
                 }
             }
             "EXPORT" => {
-                return Some(Task::done(Message::PlotExport));
+                return Some(Task::done(Message::Plot(PlotMsg::Export)));
             }
             // PNGOUT / JPGOUT / BMPOUT / TIFOUT — the selected objects as an
             // image file.
@@ -1395,7 +1397,7 @@ impl OpenCADStudio {
                 self.plot_dialog.file_svg = false;
                 self.plot_dialog.file_dwf = false;
                 self.plot_dialog.file_image = false;
-                return Some(Task::done(Message::PlotExport));
+                return Some(Task::done(Message::Plot(PlotMsg::Export)));
             }
             // EXPORTDWF <file.dwf> [ALL] — the direct form of EXPORTPDF,
             // writing a DWF with one sheet for each page.
@@ -1432,7 +1434,7 @@ impl OpenCADStudio {
             // proposing `stem.dwf`.
             "EXPORTDWF" => {
                 self.plot_dialog.to_file = true;
-                return Some(Task::done(Message::PlotExportDwf));
+                return Some(Task::done(Message::Plot(PlotMsg::ExportDwf)));
             }
             // EXPORTSVG — the same direct export, but the save dialog
             // proposes the SVG device's defaults (`stem.svg`).
@@ -1441,7 +1443,7 @@ impl OpenCADStudio {
                 self.plot_dialog.file_svg = true;
                 self.plot_dialog.file_dwf = false;
                 self.plot_dialog.file_image = false;
-                return Some(Task::done(Message::PlotExport));
+                return Some(Task::done(Message::Plot(PlotMsg::Export)));
             }
             // PLOTSTYLE — load or clear CTB/STB plot style table
             cmd if cmd == "PLOTSTYLE" || cmd.starts_with("PLOTSTYLE ") => {
@@ -1451,7 +1453,7 @@ impl OpenCADStudio {
                     .unwrap_or_default();
                 match sub.as_str() {
                     "CLEAR" | "NONE" => {
-                        return Some(Task::done(Message::PlotStyleClear));
+                        return Some(Task::done(Message::Plot(PlotMsg::StyleClear)));
                     }
                     "" | "LOAD" => {
                         let active = self
@@ -1460,7 +1462,7 @@ impl OpenCADStudio {
                             .map(|t| crate::tf!("Active: {}", t.name).into_owned())
                             .unwrap_or_else(|| crate::t!("No plot style loaded.").into_owned());
                         self.command_line.push_info(&active);
-                        return Some(Task::done(Message::PlotStyleLoad));
+                        return Some(Task::done(Message::Plot(PlotMsg::StyleLoad)));
                     }
                     "?" | "STATUS" => {
                         let msg = self
@@ -1818,7 +1820,7 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
             "PAGESETUP" => {
-                return Some(Task::done(Message::PlotDialogOpen));
+                return Some(Task::done(Message::Plot(PlotMsg::DialogOpen)));
             }
 
             // Add or remove a scale on the selected annotative objects. With

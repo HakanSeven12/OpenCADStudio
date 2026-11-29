@@ -3,6 +3,9 @@
 mod trim_hatch_tests;
 
 use super::*;
+use crate::ui::window::xref_manager::XrefMsg;
+use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::window::plot::PlotMsg;
 
 /// All command-line history text joined by newlines. Kept at module scope so
 /// the behaviour suites below do not each carry a copy.
@@ -620,6 +623,7 @@ mod measuregeom_quick_tests {
 /// cursor; Enter picks the highlighted one. Ctrl+9 hides the command line.
 #[cfg(test)]
 mod dynamic_options_tests {
+    use crate::ui::window::shortcuts::ShortcutMsg;
     use crate::app::{ArrowKey, Message, OpenCADStudio};
 
     fn down() -> Message {
@@ -669,9 +673,9 @@ mod dynamic_options_tests {
             "CTRL+9"
         }
         .to_string();
-        let _ = app.update(Message::ShortcutPressed(key.clone()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(key.clone())));
         assert!(app.command_line_hidden);
-        let _ = app.update(Message::ShortcutPressed(key));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(key)));
         assert!(!app.command_line_hidden);
     }
 }
@@ -702,6 +706,7 @@ mod undo_view_tests {
 /// every row of the idle shortcut menu has a letter.
 #[cfg(test)]
 mod menu_keyboard_tests {
+    use crate::ui::window::shortcuts::ShortcutMsg;
     use crate::app::{Message, OpenCADStudio};
     use crate::ui::popup::context_menu::{MenuAction, MenuRow};
 
@@ -710,7 +715,7 @@ mod menu_keyboard_tests {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         app.show_menu_bar = true;
-        let _ = app.update(Message::ShortcutPressed("ALT+F".into()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ALT+F".into())));
         assert!(app.context_menu_open());
         let menu = app.current_context_menu();
         let rows = menu.selectable();
@@ -3619,6 +3624,7 @@ mod vpclip_polygonal_tests {
 // PLOTSTYLE's STATUS/CLEAR forms expose the loaded plot style table; no
 // command-surface test covered them.
 mod plotstyle_command_tests {
+    use crate::ui::window::plot::PlotMsg;
     use super::super::*;
     use crate::app::Message;
     use crate::io::plot_style::PickedPlotStyle;
@@ -3644,11 +3650,11 @@ mod plotstyle_command_tests {
             table.to_bytes().unwrap(),
         )
         .unwrap();
-        let _ = app.update(Message::PlotStyleLoaded(
+        let _ = app.update(Message::Plot(PlotMsg::StyleLoaded(
             app.tabs[i].id,
             layout.clone(),
             Ok(Some(picked)),
-        ));
+        )));
 
         let _ = app.run_command_line("PLOTSTYLE STATUS");
         let text = app.command_line.history_plain_text();
@@ -3673,6 +3679,7 @@ mod plotstyle_command_tests {
 // The External References palette's selection + operation path has no test:
 // opening the panel, selecting a row and detaching it must change the drawing.
 mod xref_palette_op_tests {
+    use crate::ui::window::xref_manager::XrefMsg;
     use super::super::*;
     use crate::app::Message;
     use crate::ui::window::xref_manager::{XrefPaletteOp, XrefRowId};
@@ -3699,9 +3706,9 @@ mod xref_palette_op_tests {
             .expect("the palette lists the xref")
             .clone();
         let id = XrefRowId::of(row.key, &row.saved_path);
-        let _ = app.update(Message::XrefManagerSelect(id));
+        let _ = app.update(Message::Xref(XrefMsg::ManagerSelect(id)));
 
-        let _ = app.update(Message::XrefManagerOp(XrefPaletteOp::Detach));
+        let _ = app.update(Message::Xref(XrefMsg::ManagerOp(XrefPaletteOp::Detach)));
 
         assert!(
             app.tabs[i].scene.document.block_records.get("PLAN").is_none(),

@@ -6,6 +6,7 @@
 
 use crate::app::OpenCADStudio;
 use serde_json::{json, Value};
+use crate::ui::window::wblock::WblockMsg;
 
 /// Envelope mutation against the active document: fills `{doc}` with the
 /// document_id read from state, like every external client must.
@@ -5056,7 +5057,7 @@ fn read_only_blocks_wblock_node_graph_save_and_allows_plot() {
 
     // GUI and command-line write entry points are also blocked under --read-only.
     let err_before = app.command_line.error_revision;
-    let _ = app.update(crate::app::Message::WblockSave("*".to_string()));
+    let _ = app.update(crate::app::Message::Wblock(WblockMsg::Save("*".to_string())));
     assert_ne!(app.command_line.error_revision, err_before);
 
     let err_before = app.command_line.error_revision;

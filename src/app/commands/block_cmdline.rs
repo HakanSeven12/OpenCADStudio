@@ -8,6 +8,7 @@ use crate::modules::insert::block_cmdline::{
     DashWblockCommand, WblockSource,
 };
 use iced::Task;
+use crate::ui::window::wblock::WblockMsg;
 
 impl OpenCADStudio {
     pub(super) fn dispatch_block_cmdline(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
@@ -41,7 +42,7 @@ impl OpenCADStudio {
                 if crate::sys::file_dia() {
                     // FILEDIA 1: the output file comes from the file dialog,
                     // the rest from the command line.
-                    return Some(Task::done(Message::WblockSave("-".to_string())));
+                    return Some(Task::done(Message::Wblock(WblockMsg::Save("-".to_string()))));
                 }
                 self.start_block_cmdline(i, Box::new(command));
             }

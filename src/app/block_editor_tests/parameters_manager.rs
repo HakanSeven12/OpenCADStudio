@@ -2,6 +2,7 @@ use super::*;
 use crate::scene::block_parameters_manager as manager;
 use crate::scene::model::object::BlockParameterComponent as Component;
 use crate::ui::window::parameters_manager::Cell;
+use crate::ui::window::parameters_manager::ParametersMsg;
 
 /// A definition the manager is open on, left in the editor so a test can answer
 /// a cell the way the panel does.
@@ -22,9 +23,9 @@ fn open(commands: &[&str], attributes: &[&str]) -> (OpenCADStudio, usize, Handle
 
 /// Type into one row's cell and press Enter, as the panel's field does.
 fn answer(app: &mut OpenCADStudio, name: &str, cell: Cell, typed: &str) {
-    let _ = app.update(Message::ParametersManagerEdit(name.to_owned(), cell));
-    let _ = app.update(Message::ParametersManagerInput(typed.to_owned()));
-    let _ = app.update(Message::ParametersManagerCommit);
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(name.to_owned(), cell)));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput(typed.to_owned())));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerCommit));
 }
 
 fn printed(app: &OpenCADStudio, tab: usize, definition: Handle, name: &str) -> manager::Row {
@@ -219,15 +220,15 @@ fn the_description_cell_writes_the_text_it_shows() {
         before,
         "writing text moves no geometry"
     );
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Description,
-    ));
+    )));
     assert_eq!(
         app.tabs[tab].parameters_panel.edit_buf, "Left edge",
         "the field opens on the text it replaces, as an in-place edit does"
     );
-    let _ = app.update(Message::ParametersManagerCommit);
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerCommit));
     let _ = app.update(Message::Undo);
     assert_eq!(
         printed(&app, tab, definition, "Distance1").description,
@@ -346,12 +347,12 @@ fn an_emptied_description_cell_clears_the_text() {
 fn an_emptied_description_commits_when_the_click_moves_away() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
     answer(&mut app, "Distance1", Cell::Description, "Left edge");
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Description,
-    ));
-    let _ = app.update(Message::ParametersManagerInput(String::new()));
-    let _ = app.update(Message::ParametersManagerFocus(None));
+    )));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput(String::new())));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFocus(None)));
     assert!(
         app.tabs[tab].parameters_panel.editing.is_none(),
         "the field closes with the click"
@@ -368,17 +369,17 @@ fn an_untouched_description_waits_for_its_own_field() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
     answer(&mut app, "Distance1", Cell::Description, "Left edge");
     let field = crate::ui::window::parameters_manager::edit_input_id();
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Description,
-    ));
-    let _ = app.update(Message::ParametersManagerFocus(None));
+    )));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFocus(None)));
     assert!(
         app.tabs[tab].parameters_panel.editing.is_some(),
         "a field that has not been typed into stays open with the text it shows"
     );
-    let _ = app.update(Message::ParametersManagerInput("Right edge".to_owned()));
-    let _ = app.update(Message::ParametersManagerFocus(Some(field)));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("Right edge".to_owned())));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFocus(Some(field))));
     assert!(
         app.tabs[tab].parameters_panel.editing.is_some(),
         "focus moving onto the field itself commits nothing"
@@ -388,7 +389,7 @@ fn an_untouched_description_waits_for_its_own_field() {
         "Left edge",
         "and writes none of what was typed so far"
     );
-    let _ = app.update(Message::ParametersManagerCommit);
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerCommit));
     assert_eq!(
         printed(&app, tab, definition, "Distance1").description,
         "Right edge",
@@ -400,17 +401,17 @@ fn an_untouched_description_waits_for_its_own_field() {
 fn a_description_undone_under_the_open_field_is_not_written_back() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
     answer(&mut app, "Distance1", Cell::Description, "Left edge");
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Description,
-    ));
+    )));
     let _ = app.update(Message::Undo);
     assert_eq!(
         printed(&app, tab, definition, "Distance1").description,
         "",
         "the undo takes the text back under the field that shows it"
     );
-    let _ = app.update(Message::ParametersManagerFocus(None));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFocus(None)));
     assert_eq!(
         printed(&app, tab, definition, "Distance1").description,
         "",
@@ -476,11 +477,11 @@ fn an_emptied_order_cell_clears_the_rank() {
 fn an_untouched_order_waits_for_its_own_field() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
     answer(&mut app, "Distance1", Cell::Order, "3");
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Order,
-    ));
-    let _ = app.update(Message::ParametersManagerFocus(None));
+    )));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFocus(None)));
     assert!(
         app.tabs[tab].parameters_panel.editing.is_some(),
         "a field that has not been typed into stays open with the rank it shows"
@@ -490,8 +491,8 @@ fn an_untouched_order_waits_for_its_own_field() {
         "3",
         "and writes nothing while it stays open"
     );
-    let _ = app.update(Message::ParametersManagerInput(String::new()));
-    let _ = app.update(Message::ParametersManagerFocus(None));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput(String::new())));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFocus(None)));
     assert_eq!(
         printed(&app, tab, definition, "Distance1").order,
         "",
@@ -628,13 +629,13 @@ fn a_point_row_opens_its_order_field() {
         .find(|row| row.type_name == "Point")
         .expect("the placed point parameter gets a row")
         .name;
-    let _ = app.update(Message::ParametersManagerEdit(name.clone(), Cell::Order));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(name.clone(), Cell::Order)));
     assert!(
         app.tabs[tab].parameters_panel.editing.is_some(),
         "the point row opens an order field even though its numeric cells stay printed"
     );
-    let _ = app.update(Message::ParametersManagerInput("1".to_owned()));
-    let _ = app.update(Message::ParametersManagerCommit);
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("1".to_owned())));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerCommit));
     assert_eq!(
         printed(&app, tab, definition, &name).order,
         "1",
@@ -675,17 +676,17 @@ fn a_cell_that_is_not_a_number_is_refused_and_writes_nothing() {
 fn the_show_column_toggles_the_parameter_it_names() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
     assert!(printed(&app, tab, definition, "Distance1").show);
-    let _ = app.update(Message::ParametersManagerShow("Distance1".to_owned()));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerShow("Distance1".to_owned())));
     assert!(
         !printed(&app, tab, definition, "Distance1").show,
         "the cell is the parameter's own show-in-properties flag"
     );
-    let _ = app.update(Message::ParametersManagerShow("Distance1".to_owned()));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerShow("Distance1".to_owned())));
     assert!(
         printed(&app, tab, definition, "Distance1").show,
         "and it goes back"
     );
-    let _ = app.update(Message::ParametersManagerShow("TAG1".to_owned()));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerShow("TAG1".to_owned())));
     assert_eq!(
         app.command_line.last_error.as_deref(),
         Some("This row has no visibility flag to change."),
@@ -792,7 +793,7 @@ fn an_edit_left_open_by_a_closed_session_writes_nothing() {
         cell: Cell::Value,
     });
     app.tabs[tab].parameters_panel.edit_buf = "40".to_owned();
-    let _ = app.update(Message::ParametersManagerCommit);
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerCommit));
     assert_eq!(
         app.command_line.last_error.as_deref(),
         Some("The Block Editor session is no longer active."),
@@ -820,18 +821,18 @@ fn a_cell_writes_to_the_parameter_it_was_opened_on() {
     // The cell is opened on Distance1, then aimed at the other parameter's handle
     // the way an edit opened before that row moved would be: the number follows
     // the parameter, not the name it prints.
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Value,
-    ));
+    )));
     app.tabs[tab]
         .parameters_panel
         .editing
         .as_mut()
         .unwrap()
         .parameter = second;
-    let _ = app.update(Message::ParametersManagerInput("40".to_owned()));
-    let _ = app.update(Message::ParametersManagerCommit);
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("40".to_owned())));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerCommit));
     assert_eq!(
         printed(&app, tab, definition, "Distance2").expression,
         "40",
@@ -855,17 +856,17 @@ fn a_number_typed_before_the_next_cell_opens_is_not_lost() {
     // Typing into one row and then clicking another row's cell, without pressing
     // Enter, is the ordinary way to fill two cells in a row. Whichever order the
     // click's messages arrive in, the first number has to reach its parameter.
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Value,
-    ));
-    let _ = app.update(Message::ParametersManagerInput("20".to_owned()));
-    let _ = app.update(Message::ParametersManagerEdit(
+    )));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("20".to_owned())));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Angle1".to_owned(),
         Cell::Value,
-    ));
-    let _ = app.update(Message::ParametersManagerInput("90".to_owned()));
-    let _ = app.update(Message::ParametersManagerCommit);
+    )));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("90".to_owned())));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerCommit));
     assert_eq!(
         printed(&app, tab, definition, "Distance1").expression,
         "20",
@@ -1205,12 +1206,12 @@ fn moving_the_click_off_the_field_keeps_what_was_typed() {
     // Clicking another cell is the ordinary way to leave a field, and it is a
     // different message from clicking the cell itself: the number has to reach
     // the parameter either way.
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Value,
-    ));
-    let _ = app.update(Message::ParametersManagerInput("20".to_owned()));
-    let _ = app.update(Message::ParametersManagerFocus(None));
+    )));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("20".to_owned())));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFocus(None)));
     assert_eq!(
         printed(&app, tab, definition, "Distance1").expression,
         "20",
@@ -1225,14 +1226,14 @@ fn moving_the_click_off_the_field_keeps_what_was_typed() {
 #[test]
 fn a_field_that_keeps_the_click_writes_nothing() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Value,
-    ));
-    let _ = app.update(Message::ParametersManagerInput("20".to_owned()));
-    let _ = app.update(Message::ParametersManagerFocus(Some(
-        crate::ui::window::parameters_manager::edit_input_id(),
     )));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("20".to_owned())));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFocus(Some(
+        crate::ui::window::parameters_manager::edit_input_id(),
+    ))));
     assert_eq!(
         printed(&app, tab, definition, "Distance1").expression,
         "10",
@@ -1250,12 +1251,12 @@ fn a_refused_number_is_not_left_open_once_the_field_is_gone() {
     let before = manager::rows(&app.tabs[tab].scene.document, definition);
     // Enter leaves a bad number in the field to be corrected. A click away takes
     // the field with it, so there is nothing left to correct.
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Value,
-    ));
-    let _ = app.update(Message::ParametersManagerInput("twelve".to_owned()));
-    let _ = app.update(Message::ParametersManagerFocus(None));
+    )));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("twelve".to_owned())));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFocus(None)));
     assert_eq!(
         app.command_line.last_error.as_deref(),
         Some("Specify a finite numeric parameter value."),
@@ -1276,17 +1277,17 @@ fn a_refused_number_is_not_left_open_once_the_field_is_gone() {
 fn a_cell_left_open_when_the_session_ends_writes_nothing() {
     let (mut app, tab, _) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
     let definition = app.tabs[tab].active_block_edit_session().unwrap().br_handle;
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Value,
-    ));
-    let _ = app.update(Message::ParametersManagerInput("40".to_owned()));
+    )));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("40".to_owned())));
     let _ = app.dispatch_command("BEDIT_DISCARD");
     assert!(
         app.tabs[tab].parameters_panel.editing.is_none(),
         "closing the editor takes the panel's field with the session"
     );
-    let _ = app.update(Message::ParametersManagerCommit);
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerCommit));
     let rows = manager::rows(&app.tabs[tab].scene.document, definition);
     assert!(
         rows.is_empty(),
@@ -1303,7 +1304,7 @@ fn a_cell_left_open_when_the_session_ends_writes_nothing() {
         cell: Cell::Value,
     });
     app.tabs[tab].parameters_panel.edit_buf = "40".to_owned();
-    let _ = app.update(Message::ParametersManagerCommit);
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerCommit));
     assert_eq!(
         app.command_line.last_error.as_deref(),
         Some("The Block Editor session is no longer active."),
@@ -1495,10 +1496,10 @@ fn the_parameters_toggle_changes_nothing_but_the_pane() {
     assert!(dirty, "the authored parameter is already a change to save");
     // A cell the user opened but never typed into rides along with the pane: it
     // has no number to apply, so the toggles must not change the definition.
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Value,
-    ));
+    )));
     let click = || Message::RibbonToolClick {
         tool_id: "PARAMETERS".into(),
         event: crate::modules::ModuleEvent::Command("PARAMETERS".into()),
@@ -1561,14 +1562,14 @@ fn the_funnel_menu_opens_and_a_choice_sets_the_filter_and_closes_it() {
         !app.tabs[tab].parameters_panel.filter_menu,
         "the menu starts closed"
     );
-    let _ = app.update(Message::ParametersManagerFilterMenu);
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFilterMenu));
     assert!(
         app.tabs[tab].parameters_panel.filter_menu,
         "the funnel opens it"
     );
-    let _ = app.update(Message::ParametersManagerFilterMode(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFilterMode(
         manager::FilterMode::UsedInExpressions,
-    ));
+    )));
     assert_eq!(
         app.tabs[tab].parameters_panel.mode,
         manager::FilterMode::UsedInExpressions
@@ -1588,12 +1589,12 @@ fn a_header_menu_entry_toggles_its_column() {
         !app.tabs[tab].parameters_panel.columns[Column::Type.index()],
         "Type starts hidden, as the recorded menu leaves it"
     );
-    let _ = app.update(Message::ParametersManagerColumn(Column::Type));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerColumn(Column::Type)));
     assert!(
         app.tabs[tab].parameters_panel.columns[Column::Type.index()],
         "choosing Type shows that column"
     );
-    let _ = app.update(Message::ParametersManagerColumn(Column::Type));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerColumn(Column::Type)));
     assert!(
         !app.tabs[tab].parameters_panel.columns[Column::Type.index()],
         "choosing it again hides the column"
@@ -1605,7 +1606,7 @@ fn a_header_menu_entry_toggles_its_column() {
 fn closing_the_manager_keeps_the_columns_that_were_shown() {
     use crate::ui::window::parameters_manager::Column;
     let (mut app, tab, _definition) = open(&["BPARAMETER POLAR 0,0 10,0 5,2"], &[]);
-    let _ = app.update(Message::ParametersManagerColumn(Column::Description));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerColumn(Column::Description)));
     assert!(
         app.tabs[tab].parameters_panel.columns[Column::Description.index()],
         "Description can be turned on"
@@ -1652,25 +1653,25 @@ fn the_two_fields_narrow_the_list_and_the_count_follows() {
         "All: 4 of 4 parameters displayed",
         "and it lists every row"
     );
-    let _ = app.update(Message::ParametersManagerFilter("*1".to_owned()));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFilter("*1".to_owned())));
     assert_eq!(
         count(&app),
         "All: 3 of 4 parameters displayed",
         "Angle1, Distance1 and TAG1 end in 1"
     );
-    let _ = app.update(Message::ParametersManagerSearch("angle".to_owned()));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerSearch("angle".to_owned())));
     assert_eq!(
         count(&app),
         "All: 1 of 4 parameters displayed",
         "the search narrows what the filter left"
     );
-    let _ = app.update(Message::ParametersManagerFilter(String::new()));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFilter(String::new())));
     assert_eq!(
         count(&app),
         "All: 1 of 4 parameters displayed",
         "an empty filter lists everything, so only the search is narrowing"
     );
-    let _ = app.update(Message::ParametersManagerSearch(String::new()));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerSearch(String::new())));
     assert_eq!(
         count(&app),
         "All: 4 of 4 parameters displayed",
@@ -1688,7 +1689,7 @@ fn a_row_named_through_the_filter_is_still_the_row_the_cell_writes() {
         ],
         &[],
     );
-    let _ = app.update(Message::ParametersManagerFilter("Distance1".to_owned()));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerFilter("Distance1".to_owned())));
     answer(&mut app, "Distance1", Cell::Value, "20");
     assert_eq!(
         printed(&app, tab, definition, "Distance1").expression,
@@ -1711,11 +1712,11 @@ fn a_row_named_through_the_filter_is_still_the_row_the_cell_writes() {
 fn closing_the_pane_applies_the_number_typed_in_its_open_cell() {
     use crate::ui::dock::PanelId;
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Value,
-    ));
-    let _ = app.update(Message::ParametersManagerInput("20".to_owned()));
+    )));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("20".to_owned())));
     let _ = app.dispatch_command("BPARAMETERSCLOSE");
     assert!(
         !app.dock_panel_visible(PanelId::ParametersManager),
@@ -1737,11 +1738,11 @@ fn closing_the_manager_in_clean_screen_applies_its_open_cell() {
     let _ = app.dispatch_command("PARAMETERS");
     assert!(app.dock_panel_visible(PanelId::ParametersManager));
     let history = app.tabs[tab].history.undo_stack.len();
-    let _ = app.update(Message::ParametersManagerEdit(
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
         "Distance1".to_owned(),
         Cell::Value,
-    ));
-    let _ = app.update(Message::ParametersManagerInput("20".to_owned()));
+    )));
+    let _ = app.update(Message::Parameters(ParametersMsg::ManagerInput("20".to_owned())));
     let _ = app.dispatch_command("PARAMETERSCLOSE");
     assert!(app.clean_screen);
     assert!(!app.dock_panel_visible(PanelId::ParametersManager));

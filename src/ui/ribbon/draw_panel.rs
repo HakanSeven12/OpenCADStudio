@@ -18,6 +18,7 @@ use crate::t;
 use crate::ui::icons;
 use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
 use crate::ui::wrap_bar::{dropdown_bounds, recent_bounds, PosReport};
+use crate::ui::window::xref_manager::XrefMsg;
 
 /// The title strip at the bottom of a panel and the line over it, which an
 /// open slide-out covers.
@@ -759,7 +760,7 @@ fn fade_row<'a>(fade: i32, panel_id: &'static str) -> Element<'a, Message> {
         IconKind::Svg(include_bytes!("../../../assets/icons/underlay_frames.svg")),
         16.0,
     ))
-    .on_press(Message::XrefFadeToggle)
+    .on_press(Message::Xref(XrefMsg::FadeToggle))
     .style(move |theme: &Theme, status| tool_btn_style(theme, on, status))
     .padding(3);
     let amount = fade.unsigned_abs().min(90) as u8;
@@ -778,8 +779,8 @@ fn fade_row<'a>(fade: i32, panel_id: &'static str) -> Element<'a, Message> {
             || keytips::label_id(&keytips::item_anchor(panel_id, keytips::XREF_FADE)),
             text(t!("Xref fading")).size(ui_text::UI),
         ),
-        iced::widget::slider(0..=90u8, amount, Message::XrefFadeSlide)
-            .on_release(Message::XrefFadeCommit)
+        iced::widget::slider(0..=90u8, amount, |v0| Message::Xref(XrefMsg::FadeSlide(v0)))
+            .on_release(Message::Xref(XrefMsg::FadeCommit))
             .width(Fill),
         text(amount.to_string()).size(ui_text::UI).width(22),
     ]

@@ -7,6 +7,7 @@ use document::tables::linetype::{LineTypeComplexContent, LineTypeComplexData, Li
 use document::tables::{Layer, LineType, TextStyle};
 use document::types::{Handle, Vector3};
 use document::{Document, EntityType};
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 fn fresh() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -207,7 +208,7 @@ fn only_a_window_of_its_own_is_raised() {
 // ── Arrow keys ───────────────────────────────────────────────────────────
 
 fn key(app: &mut OpenCADStudio, name: &str) {
-    let _ = app.update(Message::ShortcutPressed(name.into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(name.into())));
 }
 
 fn row_after(app: &OpenCADStudio, name: &str) -> String {

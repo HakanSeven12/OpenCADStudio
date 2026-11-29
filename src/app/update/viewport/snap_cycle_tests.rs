@@ -4,6 +4,7 @@ use super::*;
 use crate::snap::SnapType;
 use document::{entities::Line, types::Vector3, EntityType};
 use glam::DVec3;
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 /// Start points of the two lines: 0.875 units apart, both in the aperture.
 const P: DVec3 = DVec3::new(40.0, 30.0, 0.0);
@@ -285,7 +286,7 @@ fn the_shift_tab_key_shows_the_last_snap_and_a_click_takes_it() {
     let mut app = two_lines_app(&[SnapType::Endpoint]);
     let at = near_p(&app);
     move_to(&mut app, at);
-    let task = app.update_root(Message::ShortcutPressed("SHIFT+TAB".into()));
+    let task = app.update_root(Message::Shortcut(ShortcutMsg::Pressed("SHIFT+TAB".into())));
     app.drive_headless_task(task).unwrap();
     let last = far_endpoints()[1];
     assert_at(&app, last, "Shift+Tab");

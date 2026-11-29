@@ -224,10 +224,8 @@ pub enum Message {
     SaveDialogCancel,
     /// Destination picked in the native OS save dialog (`None` = cancelled).
     SaveDialogPathPicked(Option<std::path::PathBuf>),
-    /// Open the application-wide Options dialog.
-    OptionsOpen,
-    /// Switch the visible page in Options.
-    OptionsTabChanged(crate::ui::window::options::OptionsTab),
+    /// The Options dialog.
+    Options(crate::ui::window::options::OptionsMsg),
     /// Options > Graphics: pin a backend (applies at next launch).
     #[cfg(not(target_arch = "wasm32"))]
     GraphicsBackendChanged(crate::gpu_backend::BackendChoice),
@@ -266,10 +264,6 @@ pub enum Message {
     StartTemplates(bool),
     /// Set the default type/version used when first saving a new drawing.
     DefaultSaveFormatChanged(String),
-    /// Select one of Iced's built-in themes or the editable Custom theme.
-    OptionsThemeChanged(String),
-    /// Edit one of Custom theme's six base colours as #RRGGBB.
-    OptionsThemeColorChanged(usize, String),
     /// Change Model Space canvas mode (MatchTheme, ClassicDark, Custom).
     ModelSpaceModeChanged(config::ModelSpaceMode),
     /// Change Model Space custom background color as hex or empty for default.
@@ -693,24 +687,8 @@ pub enum Message {
     BlockVisibility(crate::ui::window::block_visibility::Action),
     BlockLookup(crate::ui::window::block_lookup::Action),
     BlockPropertiesTable(crate::ui::window::block_properties_table::Action),
-    // ── Parameters Manager ──────────────────────────────────────────────
-    /// The operator clicked a row's numeric cell: the field opens on that row.
-    ParametersManagerEdit(String, crate::ui::window::parameters_manager::Cell),
-    ParametersManagerInput(String),
-    ParametersManagerFilter(String),
-    /// The funnel menu entry: which rows the list keeps.
-    ParametersManagerFilterMode(crate::scene::block_parameters_manager::FilterMode),
-    /// Toggles the funnel's two-entry menu.
-    ParametersManagerFilterMenu,
-    /// Shows or hides one header column.
-    ParametersManagerColumn(crate::ui::window::parameters_manager::Column),
-    ParametersManagerSearch(String),
-    ParametersManagerCommit,
-    /// The widget focused after a click while a manager cell is open. A click
-    /// off the field commits what was typed, as Enter does.
-    ParametersManagerFocus(Option<iced::widget::Id>),
-    /// The row's Show cell, which is the parameter's own visibility flag.
-    ParametersManagerShow(String),
+    /// The Parameters Manager.
+    Parameters(crate::ui::window::parameters_manager::ParametersMsg),
     BlockEditPickerName(String),
     BlockEditPickerSelect(String),
     BlockEditPickerApply,
@@ -1003,68 +981,8 @@ pub enum Message {
     ToggleLayers,
     /// Open/focus (or close) the Reference Manager palette.
     ToggleXrefManager,
-    /// Rescan the active drawing's references into the palette.
-    XrefManagerRefresh,
-    /// Toggle one palette row (stable row id) in the multi-selection set.
-    XrefManagerSelect(crate::ui::window::xref_manager::XrefRowId),
-    /// Right-click on a palette row: single-select it when outside the
-    /// selection (the context menu then acts on the selection).
-    XrefRowRightClick(crate::ui::window::xref_manager::XrefRowId),
-    /// Flip the palette's list/tree presentation.
-    XrefManagerToggleTree,
-    /// Start a reference-table column divider drag (column index).
-    XrefColGrab(usize),
-    /// Pointer moved (table header space) during a column drag.
-    XrefColMove(iced::Point),
-    /// Pointer released during a column drag.
-    XrefColRelease,
-    /// Start a table/lower-pane split divider drag.
-    XrefSplitGrab,
-    /// Pointer moved (panel space) during a split drag.
-    XrefSplitMove(iced::Point),
-    /// Pointer released during a split drag.
-    XrefSplitRelease,
-    /// Flip the palette's details/preview lower pane.
-    XrefManagerTogglePreview,
-    /// The end of the worker that decoded an Xref Manager preview: the
-    /// panel's refresh count when it was asked for, the cache key, and the
-    /// preview (`None`: the file has none).
-    XrefPreviewRead(u64, (u64, String), Option<iced::widget::image::Handle>),
-    /// Toggle the Attach dropdown menu.
-    XrefManagerAttachMenu,
-    /// Toggle the Refresh dropdown menu.
-    XrefManagerRefreshMenu,
-    /// Toggle the Change Path dropdown menu.
-    XrefManagerPathMenu,
-    /// Open the Reference Manager help window.
-    XrefHelpOpen,
-    /// Close all palette dropdown menus (overlay dismissal).
-    XrefManagerDismissMenus,
-    /// Open the file picker for Select New Path (anchor entry).
-    XrefPathPick,
-    /// Result of the Select New Path picker.
-    XrefPathPickResult(Result<std::path::PathBuf, String>),
-    /// Reload every direct reference (toolbar Reload All).
-    XrefManagerReloadAll,
-    /// Expand/collapse one tree parent (block-record handle key).
-    XrefManagerToggleExpand(u64),
-    /// Selection-scoped palette operation (detach/unload/reload/overlay/pathtype).
-    XrefManagerOp(crate::ui::window::xref_manager::XrefPaletteOp),
-    /// Row-scoped palette operation: selects the row by stable id, then
-    /// applies the operation to it.
-    XrefRowOp(
-        crate::ui::window::xref_manager::XrefRowId,
-        crate::ui::window::xref_manager::XrefPaletteOp,
-    ),
-    /// Prefill the command line for Find & Replace across references
-    /// (`XREF Path Find <old> <new>`); the CLI parses and runs it.
-    XrefFindReplacePrompt,
-    /// Pick a new path for a specific row (stable id).
-    XrefRowPathPick(crate::ui::window::xref_manager::XrefRowId),
-    /// Prefill the command line for Find & Replace for a specific row id.
-    XrefRowFindReplacePrompt(crate::ui::window::xref_manager::XrefRowId),
-    XrefRowChangePathEnter,
-    XrefRowChangePathLeave,
+    /// The External References palette and the attach dialog.
+    Xref(crate::ui::window::xref_manager::XrefMsg),
     LayerToggleVisible(String),
     LayerToggleLock(String),
     LayerToggleFreeze(String),
@@ -1499,24 +1417,8 @@ pub enum Message {
     BlockDefOpenInEditor(bool),
     /// Block Definition: define the block with no objects.
     BlockDefCreateEmpty,
-    /// Write Block (WBLOCK) dialog messages
-    WblockSourceMode(crate::ui::window::wblock::WblockSourceMode),
-    WblockBlockName(String),
-    WblockBlockSelect(String),
-    WblockPickPoint,
-    WblockBaseX(String),
-    WblockBaseY(String),
-    WblockBaseZ(String),
-    WblockSelectObjects,
-    WblockQuickSelect,
-    WblockObjectMode(crate::ui::window::wblock::WblockObjectMode),
-    WblockFilePath(String),
-    WblockBrowsePath,
-    WblockBrowsePathResult(Option<std::path::PathBuf>),
-    WblockUnit(i16),
-    WblockApply,
-    WblockDismissError,
-    WblockHelp,
+    /// The WBLOCK dialog and its write.
+    Wblock(crate::ui::window::wblock::WblockMsg),
     /// One structured feature-control-frame field changed.
     ToleranceDialogField(crate::ui::window::geometric_tolerance::Field),
     /// One structured feature-control-frame option changed.
@@ -1585,16 +1487,6 @@ pub enum Message {
     DraftingSettingsClose,
     DraftingSettingsCloseDiscard,
     DraftingSettingsCloseKeep,
-    /// Options window: commit the changes made so far.
-    OptionsApply,
-    /// Options window: every preference back to its default, uncommitted.
-    OptionsRestoreDefaults,
-    /// Options window: commit and close.
-    OptionsOk,
-    /// Options window: close, asking first when changes would be lost.
-    OptionsClose,
-    OptionsCloseDiscard,
-    OptionsCloseKeep,
     AutoConstrainSelectRow(usize),
     AutoConstrainToggleKind(settings::AutoConstraintKind),
     AutoConstrainMoveUp,
@@ -1849,57 +1741,10 @@ pub enum Message {
     ShortcutsPanelOpen,
     #[allow(dead_code)]
     ShortcutsPanelClose,
-    ShortcutEditorInput {
-        idx: usize,
-        field: crate::ui::window::shortcuts::ShortcutField,
-        value: String,
-    },
-    /// A row of a Command box's suggestion list was picked: the command
-    /// replaces the typed text of row `idx`.
-    ShortcutEditorSuggestionPick {
-        idx: usize,
-        command: String,
-    },
-    /// Close the suggestion list (Esc, or a click outside it).
-    ShortcutEditorSuggestionDismiss,
-    ShortcutEditorFilter(String),
-    ShortcutEditorAdd,
-    ShortcutEditorRemove(usize),
-    ShortcutEditorApply,
-    /// Apply the working rows and close the dialog.
-    ShortcutEditorApplyExit,
-    /// The check button on a draft row: finish the addition without applying.
-    ShortcutEditorDraftAccept,
-    /// Pick an xlsx/csv/txt shortcut file and merge it into the editor rows.
-    ShortcutEditorImport,
-    /// The picked file's bytes, or the read error (none when cancelled).
-    ShortcutEditorImported(Option<Result<Vec<u8>, String>>),
-    /// Show the "Reset to default" confirmation.
-    ShortcutEditorResetAsk,
-    /// Reset bindings and rows to the shipped defaults.
-    ShortcutEditorResetConfirm,
-    /// Hide the reset confirmation without resetting.
-    ShortcutEditorResetDeny,
-    /// Discard un-applied rows and close the editor.
-    ShortcutEditorCloseDiscard,
-    /// Keep editing: hide the discard confirmation.
-    ShortcutEditorCloseKeep,
-    /// The user clicked a row's Key cell: arm capture for that row.
-    ShortcutCaptureStart(usize),
-    /// A key combination was pressed while a row's Key cell was armed.
-    ShortcutCaptureKey(String),
-    /// Disarm capture without filling the row.
-    ShortcutCaptureClear,
-    /// Cancel capture (Esc): also discards an unfinished draft row.
-    ShortcutCaptureCancel,
-    /// Canonical key emitted by the global keyboard subscription.
-    ShortcutPressed(String),
-    // ── Command Alias Editor (ALIASEDIT) ────────────────────────────────
-    /// Open the command-alias editor modal, seeding rows from the alias table.
-    AliasEditorOpen,
-    /// Pick an AutoCAD/OpenCAD PGP file, then merge supported aliases for review.
-    AliasEditorImport,
-    AliasEditorImported(Option<Result<Vec<u8>, String>>),
+    /// The keyboard shortcut editor.
+    Shortcut(crate::ui::window::shortcuts::ShortcutMsg),
+    /// The command alias editor.
+    Alias(crate::ui::window::alias_editor::AliasMsg),
     /// Export the shortcut (`false`) or alias (`true`) list to a spreadsheet.
     KeyListExport(bool),
     /// An edit of the right-click menu in its in-place editor.
@@ -1913,34 +1758,6 @@ pub enum Message {
     /// The file the export goes to (none when the picker was cancelled),
     /// with the rows to write.
     KeyListExportTo(Option<std::path::PathBuf>, Vec<Vec<String>>),
-    /// Live edit of the alias or command in row `idx`.
-    AliasEditorInput {
-        idx: usize,
-        field: crate::ui::window::alias_editor::AliasField,
-        value: String,
-    },
-    /// Append a blank alias row.
-    AliasEditorAdd,
-    /// Remove alias row `idx`.
-    AliasEditorRemove(usize),
-    /// Commit the edited rows to the alias table (Apply button); stays open.
-    AliasEditorApply,
-    /// Apply the working rows and close the dialog.
-    AliasEditorApplyExit,
-    /// The check button on a draft row: finish the addition without applying.
-    AliasEditorDraftAccept,
-    /// Cancel a pending draft row (Esc / Cancel add).
-    AliasEditorDraftCancel,
-    /// Show the "Reset to default" confirmation.
-    AliasEditorResetAsk,
-    /// Reset aliases to the shipped defaults.
-    AliasEditorResetConfirm,
-    /// Hide the reset confirmation without resetting.
-    AliasEditorResetDeny,
-    /// Discard un-applied rows and close the editor.
-    AliasEditorCloseDiscard,
-    /// Keep editing: hide the discard confirmation.
-    AliasEditorCloseKeep,
     // ── Named Parameters (PARAMETERS) ───────────────────────────────────
     /// Open the named-parameter editor, seeding rows from the active tab's
     /// `Scene::named_parameters`.
@@ -2010,51 +1827,8 @@ pub enum Message {
     GpuWarningSilence,
     /// Close whatever in-canvas modal dialog is open (Plan B).
     CloseModal,
-    // ── Attribute editor dialog ───────────────────────────────────────────
-    /// Open the attribute editor for an INSERT (double-click / ATTEDIT).
-    AttrEditorOpen(document::Handle),
-    /// Switch the editor's active tab.
-    AttrEditorTab(crate::ui::window::attribute_editor::AttrTab),
-    /// Select the row the Text Options / Properties tabs act on.
-    AttrEditorSelect(usize),
-    /// Live edit of the attribute value at row `idx` (Attribute tab).
-    AttrEditorInput {
-        idx: usize,
-        value: String,
-    },
-    // Text Options — all act on the selected row:
-    AttrEditorTextStyle(String),
-    AttrEditorJustify(String),
-    AttrEditorHeight(String),
-    AttrEditorRotation(String),
-    AttrEditorWidth(String),
-    AttrEditorOblique(String),
-    AttrEditorBackwards(bool),
-    AttrEditorUpsideDown(bool),
-    // Properties — all act on the selected row:
-    AttrEditorLayer(String),
-    AttrEditorLinetype(String),
-    AttrEditorColor(String),
-    AttrEditorLineweight(document::types::LineWeight),
-    /// Keep every attribute edit (Apply); the window stays open.
-    AttrEditorApply,
-    /// Apply and close.
-    AttrEditorOk,
-    /// Take back what was not applied and close.
-    AttrEditorCancel,
-    AttrEditorHelp,
-    /// Pick another block (asks first when there are changes).
-    AttrEditorSelectBlock,
-    AttrEditorAnswer(crate::ui::window::attribute_editor::AttrAnswer),
-    AttrEditorDismissError,
-    /// Edit a multi-line value in the text editor.
-    AttrEditorEditValue,
-    /// Set the value from the Field dialog.
-    AttrEditorInsertField,
-    AttrEditorBoundary(String),
-    AttrEditorAnnotative(bool),
-    /// A colour chosen in the colour window.
-    AttrEditorColorValue(document::types::Color),
+    /// The enhanced attribute editor.
+    Attr(crate::ui::window::attribute_editor::AttrMsg),
     /// Title-bar pressed: begin dragging the active modal.
     ModalGrab,
     /// Cursor moved while dragging the modal title bar.
@@ -2418,17 +2192,8 @@ pub enum Message {
     /// User clicked the "Open release page" button — opens the GitHub
     /// release URL in the OS default browser and closes the notice.
     UpdateNoticeOpenRelease,
-    // ── Plot / Export ─────────────────────────────────────────────────────
-    /// Show the SVG save-file dialog and trigger export.
-    PlotExport,
-    /// The same export with the save dialog proposing a DWF file.
-    PlotExportDwf,
-    /// Callback after the user picks (or cancels) the export path.
-    PlotExportPath(Option<std::path::PathBuf>),
-    /// Export the pending model-space plot window (from PLOTWINDOW) to PDF.
-    PlotWindowExport,
-    /// Callback after the user picks (or cancels) the window-export path.
-    PlotWindowExportPath(Option<std::path::PathBuf>),
+    /// Plotting, the plot style panel and the drawing exports.
+    Plot(crate::ui::window::plot::PlotMsg),
     /// Completion of a PDF/preview/print job performed outside the UI thread.
     /// The boolean restores the Plot dialog after a preview.
     BackgroundIoFinished(Result<String, String>, bool),
@@ -2453,16 +2218,8 @@ pub enum Message {
         /// Panic message (or channel-failure description) from the worker.
         detail: String,
     },
-    /// Send current layout to the system printer (via lp / lpr).
-    PrintToPrinter,
-    /// Callback from the async printer job.
-    /// Web never constructs it — printing opens the PDF preview instead.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    PrintResult(Result<String, String>),
-    /// Open the full Plot / Print dialog (seeds state from the layout).
-    PlotDialogOpen,
-    /// An edit inside the Plot / Print dialog.
-    PlotDlg(crate::ui::window::plot::PlotDlgMsg),
+    /// Printing to a printer and the Print All dialog.
+    Print(crate::ui::window::print_all::PrintMsg),
     /// The answer to the outdated extraction table window.
     ExtractionOutdated(crate::ui::window::extraction_outdated::OutdatedChoice),
     /// An edit inside the docked Insert Block panel.
@@ -2471,61 +2228,9 @@ pub enum Message {
     /// panel.
     Dock(crate::ui::dock::DockMsg),
     AuthoringPaletteTabSelected(crate::ui::window::authoring_palettes::Tab),
-    /// Open the paper-layout batch output dialog.
-    PrintAllOpen,
-    /// Toggle one paper layout in the batch.
-    PrintAllToggle(String),
-    /// Select or clear every paper layout in the batch.
-    PrintAllSelectAll,
-    PrintAllSelectNone,
-    /// Edit the shared batch output settings in the Plot dialog.
-    PrintAllOptions,
-    /// Save the selected layouts as one multi-page PDF.
-    PrintAllPdf,
-    /// Save the selected layouts as one multi-page PDF at a given path
-    /// (automation: no file picker).
-    PrintAllPdfTo(std::path::PathBuf),
-    /// Callback after the multi-page PDF path is picked or cancelled.
-    PrintAllPdfPath(Option<std::path::PathBuf>),
-    /// Send the selected layouts to the configured printer as one job.
-    PrintAllPrint,
-    /// Completion of a Print All PDF or printer job.
-    PrintAllFinished(Result<String, String>),
-    // ── Plot Style Table ─────────────────────────────────────────────────
-    /// Open file dialog to load a CTB/STB plot style table.
-    PlotStyleLoad,
     /// LINETYPE Load: the picked `.lin` file's text, `None` when cancelled.
     /// A picked `.lin`: its folder (native only) and text.
     LinetypeLoaded(Option<(Option<std::path::PathBuf>, String)>),
-    /// Callback when the user picks (or cancels) a CTB/STB file.
-    /// The Load… picker finished: a table, nothing (cancelled), or why the
-    /// file could not be read.
-    PlotStyleLoaded(
-        u64,
-        String,
-        Result<Option<crate::io::plot_style::PickedPlotStyle>, String>,
-    ),
-    /// Clear the active plot style table.
-    PlotStyleClear,
-    /// Open/close the Plot Style panel.
-    PlotStylePanelOpen,
-    #[allow(dead_code)]
-    PlotStylePanelClose,
-    /// Select an ACI entry in the panel.
-    PlotStylePanelSelectAci(u8),
-    /// Edit buffers changed.
-    PlotStylePanelColorBuf(String),
-    PlotStylePanelLwBuf(String),
-    PlotStylePanelLwSet(u8),
-    PlotStylePanelScreenBuf(String),
-    /// Apply current edit buffers to the selected ACI entry.
-    PlotStylePanelApply,
-    /// Save the modified table directly over the currently edited CTB.
-    PlotStylePanelSaveDirect,
-    /// Save the modified table under a chosen name/path.
-    PlotStylePanelSave,
-    /// Save callback.
-    PlotStylePanelSavePath(Option<std::path::PathBuf>),
     // ── TextStyle Font Browser ────────────────────────────────────────────
     TextStyleDialogOpen,
     #[allow(dead_code)]
@@ -2774,11 +2479,6 @@ pub enum Message {
     /// POINTCLOUDATTACH: pick the scan or project (the result goes the
     /// ATTACH way).
     PointCloudAttachPick,
-    /// The Reference slide-out's xref fading: amount dragged, drag done,
-    /// switch.
-    XrefFadeSlide(u8),
-    XrefFadeCommit,
-    XrefFadeToggle,
     /// Annotate > Text: the find box changed / was submitted.
     RibbonTextFind(String),
     RibbonTextFindSubmit,
@@ -2797,17 +2497,6 @@ pub enum Message {
     RibbonCenterLayer(String),
     /// Result of the ATTACH file picker.
     AttachPickResult(Result<std::path::PathBuf, String>),
-    /// An edit in the Attach External Reference dialog.
-    XrefAttach(crate::ui::window::xref_attach::XrefAttachMsg),
-    /// Result of the dialog's Browse picker.
-    XrefAttachBrowseResult(Result<std::path::PathBuf, String>),
-    // ── WBLOCK ────────────────────────────────────────────────────────────
-    /// Trigger the WBLOCK save dialog for `block_name` (or `*` = selection).
-    WblockSave(String),
-    /// Result of the WBLOCK save path dialog.
-    WblockSaveResult(String, Option<std::path::PathBuf>),
-    /// Background extraction/write completion.
-    WblockWriteFinished(String, std::path::PathBuf, Result<(), String>),
     // ── DATAEXTRACTION ────────────────────────────────────────────────────
     TableInsertStyle(String),
     /// Insert Table's button to the Table Style dialog.

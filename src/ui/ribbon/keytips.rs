@@ -25,6 +25,7 @@ use crate::modules::panel_extras::{
 };
 use crate::modules::{RibbonItem, ToolDef};
 use crate::ui::wrap_bar::{fresh_bounds, PosReport};
+use crate::ui::window::xref_manager::XrefMsg;
 
 /// Key tip input, from the keyboard listener or automation.
 #[derive(Debug, Clone)]
@@ -1107,7 +1108,7 @@ impl Ribbon {
                 anchor: item_anchor(open, XREF_FADE),
                 target: XREF_FADE.into(),
                 code: code(open, XREF_FADE).map(str::to_string),
-                action: Action::Run(Message::XrefFadeToggle),
+                action: Action::Run(Message::Xref(XrefMsg::FadeToggle)),
             });
         }
         tips

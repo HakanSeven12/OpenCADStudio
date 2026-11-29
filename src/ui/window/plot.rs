@@ -89,6 +89,59 @@ impl fmt::Display for PlotChoice {
     }
 }
 
+
+/// Plotting, the plot style panel and the drawing exports: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PlotMsg {
+    // ── Plot / Export ─────────────────────────────────────────────────────
+    /// Show the SVG save-file dialog and trigger export.
+    Export,
+    /// The same export with the save dialog proposing a DWF file.
+    ExportDwf,
+    /// Callback after the user picks (or cancels) the export path.
+    ExportPath(Option<std::path::PathBuf>),
+    /// Export the pending model-space plot window (from PLOTWINDOW) to PDF.
+    WindowExport,
+    /// Callback after the user picks (or cancels) the window-export path.
+    WindowExportPath(Option<std::path::PathBuf>),
+    /// Open the full Plot / Print dialog (seeds state from the layout).
+    DialogOpen,
+    /// An edit inside the Plot / Print dialog.
+    Dlg(PlotDlgMsg),
+    // ── Plot Style Table ─────────────────────────────────────────────────
+    /// Open file dialog to load a CTB/STB plot style table.
+    StyleLoad,
+    /// Callback when the user picks (or cancels) a CTB/STB file.
+    /// The Load… picker finished: a table, nothing (cancelled), or why the
+    /// file could not be read.
+    StyleLoaded(
+        u64,
+        String,
+        Result<Option<crate::io::plot_style::PickedPlotStyle>, String>,
+    ),
+    /// Clear the active plot style table.
+    StyleClear,
+    /// Open/close the Plot Style panel.
+    StylePanelOpen,
+    #[allow(dead_code)]
+    StylePanelClose,
+    /// Select an ACI entry in the panel.
+    StylePanelSelectAci(u8),
+    /// Edit buffers changed.
+    StylePanelColorBuf(String),
+    StylePanelLwBuf(String),
+    StylePanelLwSet(u8),
+    StylePanelScreenBuf(String),
+    /// Apply current edit buffers to the selected ACI entry.
+    StylePanelApply,
+    /// Save the modified table directly over the currently edited CTB.
+    StylePanelSaveDirect,
+    /// Save the modified table under a chosen name/path.
+    StylePanelSave,
+    /// Save callback.
+    StylePanelSavePath(Option<std::path::PathBuf>),
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CustomPaperDraft, CustomPaperError, PlotChoice, PlotDialogState};
@@ -262,7 +315,7 @@ pub enum PageSetupImportMsg {
     Cancel,
 }
 
-/// Every edit the Plot dialog can emit. Wrapped in `Message::PlotDlg` so the
+/// Every edit the Plot dialog can emit. Wrapped in `|v0| Message::Plot(PlotMsg::Dlg(v0))` so the
 /// top-level match stays a single arm.
 #[derive(Debug, Clone)]
 pub enum PlotDlgMsg {
@@ -827,8 +880,8 @@ fn setup_row<'a>(
         // A text field has no content width: Fit collapsed it to a sliver.
         return text_input("", rename_buf)
             .id(setup_rename_id())
-            .on_input(|value| Message::PlotDlg(PlotDlgMsg::NameInput(value)))
-            .on_submit(Message::PlotDlg(PlotDlgMsg::NameCommit))
+            .on_input(|value| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameInput(value))))
+            .on_submit(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameCommit)))
             .style(form::field_style)
             .size(11)
             .padding([4, 8])
@@ -853,8 +906,8 @@ fn setup_row<'a>(
             }
         });
     mouse_area(cell)
-        .on_press(Message::PlotDlg(PlotDlgMsg::SelectSetup(name.to_string())))
-        .on_double_click(Message::PlotDlg(PlotDlgMsg::RenameStart(name.to_string())))
+        .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::SelectSetup(name.to_string()))))
+        .on_double_click(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::RenameStart(name.to_string()))))
         .into()
 }
 
@@ -871,7 +924,7 @@ fn drop_row<'a>(
         label,
         options,
         selected,
-        move |choice| Message::PlotDlg(ctor(choice.raw)),
+        move |choice| Message::Plot(PlotMsg::Dlg(ctor(choice.raw))),
         width,
     )
 }
@@ -888,7 +941,7 @@ fn drop_row_enabled<'a>(
         label,
         options,
         selected,
-        move |choice| Message::PlotDlg(ctor(choice.raw)),
+        move |choice| Message::Plot(PlotMsg::Dlg(ctor(choice.raw))),
         width,
         enabled,
     )
@@ -904,7 +957,7 @@ fn field_row<'a>(
     form::labeled_field(
         label,
         value,
-        move |s| Message::PlotDlg(ctor(s)),
+        move |s| Message::Plot(PlotMsg::Dlg(ctor(s))),
         width as f32,
     )
 }
@@ -919,7 +972,7 @@ fn field_row_enabled<'a>(
     form::labeled_field_enabled(
         label,
         value,
-        move |s| Message::PlotDlg(ctor(s)),
+        move |s| Message::Plot(PlotMsg::Dlg(ctor(s))),
         width as f32,
         enabled,
     )
@@ -928,7 +981,7 @@ fn field_row_enabled<'a>(
 fn check<'a>(label: Cow<'static, str>, on: bool, flag: PlotFlag) -> Element<'a, Message> {
     checkbox(on)
         .label(label)
-        .on_toggle(move |_| Message::PlotDlg(PlotDlgMsg::Flag(flag)))
+        .on_toggle(move |_| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Flag(flag))))
         .size(14)
         .text_size(11)
         .into()
@@ -957,7 +1010,7 @@ fn page_setup_import_chooser<'a>(
     draft: &'a PageSetupImportDraft,
     height: Length,
 ) -> Element<'a, Message> {
-    let msg = |m: PageSetupImportMsg| Message::PlotDlg(PlotDlgMsg::Import(m));
+    let msg = |m: PageSetupImportMsg| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Import(m)));
     let mut rows = column![].spacing(3);
     if let Some(error) = &draft.error {
         rows = rows.push(text(error.clone()).size(10).style(muted_style));
@@ -1011,7 +1064,7 @@ fn custom_scale_row<'a>(s: &'a PlotDialogState, enabled: bool) -> Element<'a, Me
     let field = |value: &'a str, ctor: fn(String) -> PlotDlgMsg| {
         let mut input = text_input("", value).size(11).padding([3, 6]).width(58);
         if enabled {
-            input = input.on_input(move |v| Message::PlotDlg(ctor(v)));
+            input = input.on_input(move |v| Message::Plot(PlotMsg::Dlg(ctor(v))));
         }
         input
     };
@@ -1095,7 +1148,7 @@ fn printer_options_editor<'a>(
                     choices,
                     selected,
                     move |choice| {
-                        Message::PlotDlg(PlotDlgMsg::PrinterOptionSet(key.clone(), choice.raw))
+                        Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PrinterOptionSet(key.clone(), choice.raw)))
                     },
                     Length::Fill,
                 ));
@@ -1120,12 +1173,12 @@ fn printer_options_editor<'a>(
     }
     let mut buttons = row![
         button(text(t!("Reset")).size(11))
-            .on_press(Message::PlotDlg(PlotDlgMsg::PrinterOptionsReset))
+            .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PrinterOptionsReset)))
             .style(btn(false))
             .padding([4, 10]),
         Space::new().width(Length::Fill),
         button(text(t!("Cancel")).size(11))
-            .on_press(Message::PlotDlg(PlotDlgMsg::PrinterOptionsCancel))
+            .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PrinterOptionsCancel)))
             .style(btn(false))
             .padding([4, 10]),
     ]
@@ -1133,7 +1186,7 @@ fn printer_options_editor<'a>(
     if draft.options.is_some() {
         buttons = buttons.push(
             button(text(t!("Apply")).size(11))
-                .on_press(Message::PlotDlg(PlotDlgMsg::PrinterOptionsApply))
+                .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PrinterOptionsApply)))
                 .style(btn(true))
                 .padding([4, 12]),
         );
@@ -1159,7 +1212,7 @@ fn printer_options_editor<'a>(
 /// them. Every margin field carries its own side label so the four values
 /// cannot be confused, and the unit is repeated where the numbers are typed.
 fn custom_paper_editor<'a>(draft: &'a CustomPaperDraft, width: Length) -> Element<'a, Message> {
-    let msg = |m: CustomPaperMsg| Message::PlotDlg(PlotDlgMsg::CustomPaper(m));
+    let msg = |m: CustomPaperMsg| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::CustomPaper(m)));
     let unit = if draft.inches { "in" } else { "mm" };
     let unit_options: Vec<PlotChoice> = vec![
         PlotChoice::localized("Millimeters"),
@@ -1344,8 +1397,8 @@ pub fn view_window(
     let new_name: Element<'_, Message> = if !s.name_rename && s.name_input.is_some() {
         column![
             text_input("", rename_buf)
-                .on_input(|value| Message::PlotDlg(PlotDlgMsg::NameInput(value)))
-                .on_submit(Message::PlotDlg(PlotDlgMsg::NameCommit))
+                .on_input(|value| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameInput(value))))
+                .on_submit(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameCommit)))
                 .style(form::field_style)
                 .size(11)
                 .padding([4, 8])
@@ -1353,11 +1406,11 @@ pub fn view_window(
             row![
                 Space::new().width(Length::Fill),
                 button(text(t!("Save")).size(11))
-                    .on_press(Message::PlotDlg(PlotDlgMsg::NameCommit))
+                    .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameCommit)))
                     .style(btn(true))
                     .padding([4, 8]),
                 button(crate::ui::icons::semantic(crate::ui::icons::CLOSE, 11.0))
-                    .on_press(Message::PlotDlg(PlotDlgMsg::NameCancel))
+                    .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameCancel)))
                     .style(btn(false))
                     .padding([4, 8]),
             ]
@@ -1412,27 +1465,27 @@ pub fn view_window(
         .style(btn(false))
         .padding([4, 12]);
     if !print_all_options {
-        new_button = new_button.on_press(Message::PlotDlg(PlotDlgMsg::NewSetup));
+        new_button = new_button.on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NewSetup)));
     }
     let mut copy_button = button(text(t!("Copy")).size(11))
         .style(btn(false))
         .padding([4, 12]);
     if can_copy && !print_all_options {
-        copy_button = copy_button.on_press(Message::PlotDlg(PlotDlgMsg::CopySetup));
+        copy_button = copy_button.on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::CopySetup)));
     }
     let mut delete_button = button(text(t!("Delete")).size(11))
         .style(btn(false))
         .padding([4, 12]);
     if is_named && !print_all_options {
-        delete_button = delete_button.on_press(Message::PlotDlg(PlotDlgMsg::DeleteSetup));
+        delete_button = delete_button.on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::DeleteSetup)));
     }
     let mut import_button = button(text(t!("Import…")).size(11))
         .style(btn(false))
         .padding([4, 12]);
     if !print_all_options && s.import_draft.is_none() {
-        import_button = import_button.on_press(Message::PlotDlg(PlotDlgMsg::Import(
+        import_button = import_button.on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Import(
             PageSetupImportMsg::Pick,
-        )));
+        ))));
     }
     let left_bar = row![new_button, copy_button, delete_button, import_button,].spacing(4);
 
@@ -1536,7 +1589,7 @@ pub fn view_window(
             .style(muted_style)
             .width(form::LABEL_WIDTH),
         crate::ui::dropdown_list::pick_list(printer_sel, printer_opts, |value| value.to_string())
-            .on_select(|choice| Message::PlotDlg(PlotDlgMsg::Printer(choice.raw)))
+            .on_select(|choice| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Printer(choice.raw))))
             .text_size(12)
             .padding([3, 6])
             .width(Length::Fill),
@@ -1569,14 +1622,14 @@ pub fn view_window(
                 crate::tr!("plot", "raster-dpi").into(),
                 &s.raster_dpi,
                 &raster_hint,
-                |v| Message::PlotDlg(PlotDlgMsg::RasterDpi(v)),
+                |v| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::RasterDpi(v))),
                 60.0,
             ),
             form::labeled_field_hint(
                 crate::tr!("plot", "vector-dpi").into(),
                 &s.vector_dpi,
                 &vector_hint,
-                |v| Message::PlotDlg(PlotDlgMsg::VectorDpi(v)),
+                |v| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::VectorDpi(v))),
                 60.0,
             ),
         ]
@@ -1595,7 +1648,7 @@ pub fn view_window(
                 checkbox(s.open_when_done)
                     .label(crate::tr!("plot", "open-when-done"))
                     .text_size(12)
-                    .on_toggle(|_| Message::PlotDlg(PlotDlgMsg::Flag(PlotFlag::OpenWhenDone))),
+                    .on_toggle(|_| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Flag(PlotFlag::OpenWhenDone)))),
                 drop_row(
                     crate::tr!("plot", "output-folder").into(),
                     folders,
@@ -1614,7 +1667,7 @@ pub fn view_window(
             field_row(t!("Copies"), &s.copies, PlotDlgMsg::Copies, 60),
             Space::new().width(Length::Fill),
             button(text(t!("Properties…")).size(11))
-                .on_press(Message::PlotDlg(PlotDlgMsg::PrinterProperties))
+                .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PrinterProperties)))
                 .style(btn(false))
                 .padding([4, 10]),
         ]
@@ -1661,9 +1714,9 @@ pub fn view_window(
             if selected_is_custom {
                 buttons = buttons.push(
                     button(text(t!("Remove")).size(11))
-                        .on_press(Message::PlotDlg(PlotDlgMsg::CustomPaper(
+                        .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::CustomPaper(
                             CustomPaperMsg::Remove,
-                        )))
+                        ))))
                         .style(btn(false))
                         .padding([4, 10]),
                 );
@@ -1671,9 +1724,9 @@ pub fn view_window(
             buttons
                 .push(
                     button(text(t!("Custom…")).size(11))
-                        .on_press(Message::PlotDlg(PlotDlgMsg::CustomPaper(
+                        .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::CustomPaper(
                             CustomPaperMsg::Open,
-                        )))
+                        ))))
                         .style(btn(false))
                         .padding([4, 10]),
                 )
@@ -1710,7 +1763,7 @@ pub fn view_window(
             area_options,
             |value| value.to_string(),
         )
-        .on_select(|choice| Message::PlotDlg(PlotDlgMsg::Area(choice.raw)))
+        .on_select(|choice| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Area(choice.raw))))
         .text_size(12)
         .padding([3, 6])
         .width(Length::Fill),
@@ -1720,7 +1773,7 @@ pub fn view_window(
     if s.area == "Window" && !print_all_options {
         area_row = area_row.push(
             button(text(t!("Pick…")).size(11))
-                .on_press(Message::PlotDlg(PlotDlgMsg::PickWindow))
+                .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PickWindow)))
                 .style(btn(false))
                 .padding([4, 10]),
         );
@@ -1854,11 +1907,11 @@ pub fn view_window(
             ),
             row![
                 button(text(t!("Load…")).size(11))
-                    .on_press(Message::PlotDlg(PlotDlgMsg::LoadStyle))
+                    .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::LoadStyle)))
                     .style(btn(false))
                     .padding([4, 10]),
                 button(text(t!("Edit…")).size(11))
-                    .on_press(Message::PlotStylePanelOpen)
+                    .on_press(Message::Plot(PlotMsg::StylePanelOpen))
                     .style(btn(false))
                     .padding([4, 10]),
             ]
@@ -2040,21 +2093,21 @@ pub fn view_window(
         .align_y(iced::Center)
         .push(
             button(text(t!("Set current")).size(11))
-                .on_press(Message::PlotDlg(PlotDlgMsg::SetCurrent))
+                .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::SetCurrent)))
                 .style(btn(false))
                 .padding([4, 12]),
         )
         .push(Space::new().width(6))
         .push(
             button(text(t!("Preview")).size(11))
-                .on_press(Message::PlotDlg(PlotDlgMsg::Preview))
+                .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Preview)))
                 .style(btn(false))
                 .padding([4, 12]),
         )
         .push(Space::new().width(6));
     toolbar_row = toolbar_row.push(
         button(text(action).size(11))
-            .on_press(Message::PlotDlg(PlotDlgMsg::Commit))
+            .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Commit)))
             .style(btn(true))
             .padding([4, 18]),
     );
@@ -2262,12 +2315,12 @@ pub fn view_preview<'a>(
         Space::new().width(Length::Fill),
         form::dialog_button_styled_opt(
             t!("Close"),
-            Some(Message::PlotDlg(PlotDlgMsg::PreviewClose)),
+            Some(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PreviewClose))),
             button::secondary
         ),
         form::dialog_button_styled_opt(
             t!("Plot"),
-            Some(Message::PlotDlg(PlotDlgMsg::PreviewPlot)),
+            Some(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PreviewPlot))),
             button::primary
         ),
     ]

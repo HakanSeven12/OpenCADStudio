@@ -337,7 +337,7 @@ fn edit_field<'a>(
         .width(Fill)
         .style(field_style);
     if enabled {
-        input = input.on_input(on_input).on_submit(Message::AttrEditorApply);
+        input = input.on_input(on_input).on_submit(Message::Attr(AttrMsg::EditorApply));
     }
     row![label(name, enabled), input]
         .spacing(6)
@@ -396,7 +396,7 @@ impl fmt::Display for LocalizedChoice {
 fn tabs<'a>(active: AttrTab) -> Element<'a, Message> {
     let tab = |name: Cow<'static, str>, this: AttrTab| -> Element<'a, Message> {
         button(text(name).size(11).width(Fill).align_x(iced::Center))
-            .on_press(Message::AttrEditorTab(this))
+            .on_press(Message::Attr(AttrMsg::EditorTab(this)))
             .style(button_style(this == active))
             .padding([5, 6])
             .width(Fill)
@@ -438,7 +438,7 @@ fn header<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
         .spacing(6)
         .align_y(iced::Center),
     )
-    .on_press(Message::AttrEditorSelectBlock)
+    .on_press(Message::Attr(AttrMsg::EditorSelectBlock))
     .style(button_style(false))
     .padding([5, 10]);
     container(
@@ -484,7 +484,7 @@ fn attribute_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
         .spacing(6);
         list = list.push(
             button(line)
-                .on_press(Message::AttrEditorSelect(idx))
+                .on_press(Message::Attr(AttrMsg::EditorSelect(idx)))
                 .padding([4, 6])
                 .width(Fill)
                 .style(move |theme: &Theme, status| {
@@ -527,8 +527,8 @@ fn attribute_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
     if !row.multiline {
         let sel = view.selected;
         value = value
-            .on_input(move |v| Message::AttrEditorInput { idx: sel, value: v })
-            .on_submit(Message::AttrEditorApply);
+            .on_input(move |v| Message::Attr(AttrMsg::EditorInput { idx: sel, value: v }))
+            .on_submit(Message::Attr(AttrMsg::EditorApply));
     }
     let side = |face: Element<'a, Message>, tip: Cow<'static, str>, m: Option<Message>| {
         let b = button(container(face).center_x(Fill))
@@ -548,12 +548,12 @@ fn attribute_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
         side(
             text("…").size(12).into(),
             t!("Edit the multi-line value"),
-            row.multiline.then_some(Message::AttrEditorEditValue),
+            row.multiline.then_some(Message::Attr(AttrMsg::EditorEditValue)),
         ),
         side(
             text("fx").size(12).into(),
             t!("Insert field"),
-            Some(Message::AttrEditorInsertField),
+            Some(Message::Attr(AttrMsg::EditorInsertField)),
         ),
     ]
     .spacing(6)
@@ -589,7 +589,7 @@ fn text_options_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
         chip(
             t!("Annotative").into_owned(),
             r.annotative,
-            Message::AttrEditorAnnotative(!r.annotative),
+            Message::Attr(AttrMsg::EditorAnnotative(!r.annotative)),
         ),
         crate::ui::icons::themed(ICON_ANNOTATIVE, 14.0),
     ]
@@ -601,13 +601,13 @@ fn text_options_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
             t!("Backwards").into_owned(),
             single && r.backwards,
             single,
-            Message::AttrEditorBackwards(!r.backwards),
+            Message::Attr(AttrMsg::EditorBackwards(!r.backwards)),
         ),
         chip_maybe(
             t!("Upside down").into_owned(),
             single && r.upside_down,
             single,
-            Message::AttrEditorUpsideDown(!r.upside_down),
+            Message::Attr(AttrMsg::EditorUpsideDown(!r.upside_down)),
         ),
     ]
     .spacing(6)
@@ -618,21 +618,21 @@ fn text_options_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
             justify,
             justify_sel,
             true,
-            Message::AttrEditorJustify
+            |v0| Message::Attr(AttrMsg::EditorJustify(v0))
         ),
         edit_field(
             t!("Height"),
             AttrField::Height,
             &r.height,
             true,
-            Message::AttrEditorHeight
+            |v0| Message::Attr(AttrMsg::EditorHeight(v0))
         ),
         edit_field(
             t!("Rotation"),
             AttrField::Rotation,
             &r.rotation,
             true,
-            Message::AttrEditorRotation
+            |v0| Message::Attr(AttrMsg::EditorRotation(v0))
         ),
         annotative,
     ]
@@ -645,21 +645,21 @@ fn text_options_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
             AttrField::Width,
             &r.width_factor,
             single,
-            Message::AttrEditorWidth
+            |v0| Message::Attr(AttrMsg::EditorWidth(v0))
         ),
         edit_field(
             t!("Oblique Angle"),
             AttrField::Oblique,
             &r.oblique,
             single,
-            Message::AttrEditorOblique
+            |v0| Message::Attr(AttrMsg::EditorOblique(v0))
         ),
         edit_field(
             t!("Boundary width"),
             AttrField::Boundary,
             &r.boundary_width,
             r.multiline,
-            Message::AttrEditorBoundary
+            |v0| Message::Attr(AttrMsg::EditorBoundary(v0))
         ),
     ]
     .spacing(8)
@@ -670,7 +670,7 @@ fn text_options_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
             view.styles.clone(),
             style_sel,
             true,
-            Message::AttrEditorTextStyle
+            |v0| Message::Attr(AttrMsg::EditorTextStyle(v0))
         ),
         row![left, right].spacing(14),
     ]
@@ -700,7 +700,7 @@ fn properties_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
             .collect::<Vec<_>>(),
         |value| value.to_string(),
     )
-    .on_select(|it: LwItem| Message::AttrEditorLineweight(it.0))
+    .on_select(|it: LwItem| Message::Attr(AttrMsg::EditorLineweight(it.0)))
     .text_size(12)
     .padding([4, 8])
     .width(Fill);
@@ -710,14 +710,14 @@ fn properties_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
             view.layers.clone(),
             Some(r.layer.clone()),
             true,
-            Message::AttrEditorLayer
+            |v0| Message::Attr(AttrMsg::EditorLayer(v0))
         ),
         pick_field(
             t!("Linetype"),
             view.linetypes.clone(),
             lt_sel,
             true,
-            Message::AttrEditorLinetype
+            |v0| Message::Attr(AttrMsg::EditorLinetype(v0))
         ),
         row![
             pick_field(
@@ -725,7 +725,7 @@ fn properties_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
                 colors,
                 Some(current),
                 true,
-                Message::AttrEditorColor
+                |v0| Message::Attr(AttrMsg::EditorColor(v0))
             ),
             row![label(t!("Lineweight"), true), lw]
                 .spacing(6)
@@ -737,7 +737,7 @@ fn properties_tab<'a>(view: &AttrEditorView<'a>) -> Element<'a, Message> {
             vec![view.plot_style.clone()],
             Some(view.plot_style.clone()),
             false,
-            |_| Message::AttrEditorApply,
+            |_| Message::Attr(AttrMsg::EditorApply),
         ),
     ]
     .spacing(8)
@@ -752,7 +752,7 @@ fn error_band<'a>(error: &str) -> Element<'a, Message> {
             text(error.to_string()).size(11),
             Space::new().width(Fill),
             button(crate::ui::icons::themed(crate::ui::icons::CLOSE, 10.0))
-                .on_press(Message::AttrEditorDismissError)
+                .on_press(Message::Attr(AttrMsg::EditorDismissError))
                 .style(button_style(false))
                 .padding([1, 6]),
         ]
@@ -777,7 +777,7 @@ fn error_band<'a>(error: &str) -> Element<'a, Message> {
 /// The question before another block is picked while changes are pending.
 fn question_card<'a>() -> Element<'a, Message> {
     let answer = |name: Cow<'static, str>, a: AttrAnswer, primary: bool| {
-        dialog_button(name, Message::AttrEditorAnswer(a), primary)
+        dialog_button(name, Message::Attr(AttrMsg::EditorAnswer(a)), primary)
     };
     container(
         column![
@@ -850,17 +850,17 @@ pub fn view_window<'a>(
     }
     let footer = row![
         button(text("?").size(12))
-            .on_press(Message::AttrEditorHelp)
+            .on_press(Message::Attr(AttrMsg::EditorHelp))
             .style(button_style(false))
             .padding([5, 11]),
         Space::new().width(Fill),
         dialog_button_styled_opt(
             t!("Apply"),
-            view.pending.then_some(Message::AttrEditorApply),
+            view.pending.then_some(Message::Attr(AttrMsg::EditorApply)),
             iced::widget::button::secondary,
         ),
-        dialog_button(t!("Cancel"), Message::AttrEditorCancel, false),
-        dialog_button(t!("OK"), Message::AttrEditorOk, true),
+        dialog_button(t!("Cancel"), Message::Attr(AttrMsg::EditorCancel), false),
+        dialog_button(t!("OK"), Message::Attr(AttrMsg::EditorOk), true),
     ]
     .spacing(6)
     .align_y(iced::Center);
@@ -869,4 +869,54 @@ pub fn view_window<'a>(
         .padding([10, 12])
         .width(sizing.width)
         .into()
+}
+
+/// The enhanced attribute editor: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum AttrMsg {
+    // ── Attribute editor dialog ───────────────────────────────────────────
+    /// Open the attribute editor for an INSERT (double-click / ATTEDIT).
+    EditorOpen(document::Handle),
+    /// Switch the editor's active tab.
+    EditorTab(AttrTab),
+    /// Select the row the Text Options / Properties tabs act on.
+    EditorSelect(usize),
+    /// Live edit of the attribute value at row `idx` (Attribute tab).
+    EditorInput {
+        idx: usize,
+        value: String,
+    },
+    // Text Options — all act on the selected row:
+    EditorTextStyle(String),
+    EditorJustify(String),
+    EditorHeight(String),
+    EditorRotation(String),
+    EditorWidth(String),
+    EditorOblique(String),
+    EditorBackwards(bool),
+    EditorUpsideDown(bool),
+    // Properties — all act on the selected row:
+    EditorLayer(String),
+    EditorLinetype(String),
+    EditorColor(String),
+    EditorLineweight(document::types::LineWeight),
+    /// Keep every attribute edit (Apply); the window stays open.
+    EditorApply,
+    /// Apply and close.
+    EditorOk,
+    /// Take back what was not applied and close.
+    EditorCancel,
+    EditorHelp,
+    /// Pick another block (asks first when there are changes).
+    EditorSelectBlock,
+    EditorAnswer(AttrAnswer),
+    EditorDismissError,
+    /// Edit a multi-line value in the text editor.
+    EditorEditValue,
+    /// Set the value from the Field dialog.
+    EditorInsertField,
+    EditorBoundary(String),
+    EditorAnnotative(bool),
+    /// A colour chosen in the colour window.
+    EditorColorValue(document::types::Color),
 }

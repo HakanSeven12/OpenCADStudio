@@ -40,6 +40,8 @@ use crate::ui::popup::context_menu::{
 use crate::ui::popup::quad_menu::{quad_panels_for_target, QuadMode, QuadMsg, QuadTarget, QuadUi};
 use document::Handle;
 use iced::{Point, Task};
+use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::window::options::OptionsMsg;
 
 impl OpenCADStudio {
     /// True while the viewport context menu is open on the active tab.
@@ -365,7 +367,7 @@ impl OpenCADStudio {
             }
             MenuAction::QuickSelect => self.update(Message::QSelectOpen),
             MenuAction::Properties => self.update(Message::ToggleProperties),
-            MenuAction::Options => self.update(Message::OptionsOpen),
+            MenuAction::Options => self.update(Message::Options(OptionsMsg::Open)),
             MenuAction::Undo => self.update(Message::Undo),
             MenuAction::Redo => self.update(Message::Redo),
             MenuAction::DrawOrderPickRef(above) => self.update(Message::DrawOrderPickRef(above)),
@@ -582,7 +584,7 @@ impl OpenCADStudio {
         msg: &Message,
     ) -> Option<Task<Message>> {
         let base = match msg {
-            Message::ShortcutPressed(key) => key.rsplit('+').next(),
+            Message::Shortcut(ShortcutMsg::Pressed(key)) => key.rsplit('+').next(),
             _ => None,
         };
         let escape = matches!(msg, Message::CommandEscape) || matches!(base, Some("ESCAPE"));
@@ -1244,7 +1246,7 @@ impl OpenCADStudio {
     /// yields for non-menu keys.
     pub(in crate::app) fn intercept_quad_key(&mut self, msg: &Message) -> Option<Task<Message>> {
         let base = match msg {
-            Message::ShortcutPressed(key) => key.rsplit('+').next(),
+            Message::Shortcut(ShortcutMsg::Pressed(key)) => key.rsplit('+').next(),
             _ => None,
         };
         if matches!(msg, Message::CommandEscape) || base == Some("ESCAPE") {
@@ -1268,7 +1270,7 @@ impl OpenCADStudio {
             .is_some_and(|quad| quad.mode == QuadMode::Hover);
         let key = matches!(
             msg,
-            Message::ShortcutPressed(_)
+            Message::Shortcut(ShortcutMsg::Pressed(_))
                 | Message::DynTabNext
                 | Message::DynTabPrev
                 | Message::CommandFinalize

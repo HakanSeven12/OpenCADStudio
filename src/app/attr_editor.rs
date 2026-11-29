@@ -12,6 +12,7 @@ use document::entities::{AttachmentPoint, HorizontalAlignment, VerticalAlignment
 use document::{EntityType, Handle};
 use iced::Task;
 use std::sync::{Arc, Mutex};
+use crate::ui::window::attribute_editor::AttrMsg;
 
 pub(crate) struct AttrEditorSession {
     /// The tab the edited block belongs to.
@@ -572,25 +573,27 @@ impl OpenCADStudio {
     /// The window's own messages (the field edits are in `update`).
     pub(in crate::app) fn on_attr_editor_msg(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::AttrEditorApply => {
+            Message::Attr(AttrMsg::EditorApply) => {
                 self.attr_editor_apply();
             }
-            Message::AttrEditorOk => {
+            Message::Attr(AttrMsg::EditorOk) => {
                 if self.attr_editor_apply() {
                     self.attr_editor_end(true);
                 }
             }
-            Message::AttrEditorCancel => self.attr_editor_end(false),
-            Message::AttrEditorHelp => self.command_line.push_info(
+            Message::Attr(AttrMsg::EditorCancel) => self.attr_editor_end(false),
+            Message::Attr(AttrMsg::EditorHelp) => self.command_line.push_info(
                 crate::t!(
                     "Edits the values, text options and properties of the attributes of a block reference."
                 )
                 .as_ref(),
             ),
-            Message::AttrEditorSelectBlock => self.attr_editor_select_block(None),
-            Message::AttrEditorAnswer(answer) => self.attr_editor_select_block(Some(answer)),
-            Message::AttrEditorDismissError => self.attr_editor_error = None,
-            Message::AttrEditorEditValue => {
+            Message::Attr(AttrMsg::EditorSelectBlock) => self.attr_editor_select_block(None),
+            Message::Attr(AttrMsg::EditorAnswer(answer)) => {
+                self.attr_editor_select_block(Some(answer))
+            }
+            Message::Attr(AttrMsg::EditorDismissError) => self.attr_editor_error = None,
+            Message::Attr(AttrMsg::EditorEditValue) => {
                 let i = self.active_tab;
                 let Some(row) = self.attr_editor_rows.get(self.attr_editor_selected) else {
                     return Task::none();
@@ -618,24 +621,24 @@ impl OpenCADStudio {
                     height,
                 });
             }
-            Message::AttrEditorInsertField => {
+            Message::Attr(AttrMsg::EditorInsertField) => {
                 self.active_modal = None;
                 self.open_field_dialog(crate::ui::window::field_dialog::FieldTarget::AttrEditor);
             }
-            Message::AttrEditorAnnotative(on) => {
+            Message::Attr(AttrMsg::EditorAnnotative(on)) => {
                 if let Some(r) = self.attr_row_selected_mut() {
                     r.annotative = on;
                 }
                 self.attr_editor_preview();
             }
-            Message::AttrEditorBoundary(s) => {
+            Message::Attr(AttrMsg::EditorBoundary(s)) => {
                 if let Some(r) = self.attr_row_selected_mut() {
                     r.boundary_width = s;
                 }
                 self.attr_editor_editing = Some(AttrField::Boundary);
                 self.attr_editor_preview();
             }
-            Message::AttrEditorColorValue(color) => {
+            Message::Attr(AttrMsg::EditorColorValue(color)) => {
                 if let Some(r) = self.attr_row_selected_mut() {
                     r.color = color;
                 }
@@ -656,47 +659,47 @@ impl OpenCADStudio {
         // envelopes and the rest of the app pass through untouched.
         let window_action = matches!(
             msg,
-            Message::AttrEditorTab(_)
-                | Message::AttrEditorSelect(_)
-                | Message::AttrEditorInput { .. }
-                | Message::AttrEditorTextStyle(_)
-                | Message::AttrEditorJustify(_)
-                | Message::AttrEditorHeight(_)
-                | Message::AttrEditorRotation(_)
-                | Message::AttrEditorWidth(_)
-                | Message::AttrEditorOblique(_)
-                | Message::AttrEditorBoundary(_)
-                | Message::AttrEditorBackwards(_)
-                | Message::AttrEditorUpsideDown(_)
-                | Message::AttrEditorAnnotative(_)
-                | Message::AttrEditorLayer(_)
-                | Message::AttrEditorLinetype(_)
-                | Message::AttrEditorColor(_)
-                | Message::AttrEditorColorValue(_)
-                | Message::AttrEditorLineweight(_)
-                | Message::AttrEditorApply
-                | Message::AttrEditorOk
-                | Message::AttrEditorSelectBlock
-                | Message::AttrEditorEditValue
-                | Message::AttrEditorInsertField
+            Message::Attr(AttrMsg::EditorTab(_))
+                | Message::Attr(AttrMsg::EditorSelect(_))
+                | Message::Attr(AttrMsg::EditorInput { .. })
+                | Message::Attr(AttrMsg::EditorTextStyle(_))
+                | Message::Attr(AttrMsg::EditorJustify(_))
+                | Message::Attr(AttrMsg::EditorHeight(_))
+                | Message::Attr(AttrMsg::EditorRotation(_))
+                | Message::Attr(AttrMsg::EditorWidth(_))
+                | Message::Attr(AttrMsg::EditorOblique(_))
+                | Message::Attr(AttrMsg::EditorBoundary(_))
+                | Message::Attr(AttrMsg::EditorBackwards(_))
+                | Message::Attr(AttrMsg::EditorUpsideDown(_))
+                | Message::Attr(AttrMsg::EditorAnnotative(_))
+                | Message::Attr(AttrMsg::EditorLayer(_))
+                | Message::Attr(AttrMsg::EditorLinetype(_))
+                | Message::Attr(AttrMsg::EditorColor(_))
+                | Message::Attr(AttrMsg::EditorColorValue(_))
+                | Message::Attr(AttrMsg::EditorLineweight(_))
+                | Message::Attr(AttrMsg::EditorApply)
+                | Message::Attr(AttrMsg::EditorOk)
+                | Message::Attr(AttrMsg::EditorSelectBlock)
+                | Message::Attr(AttrMsg::EditorEditValue)
+                | Message::Attr(AttrMsg::EditorInsertField)
         );
         if !window_action {
             return None;
         }
         let typing_same = matches!(
             (field, msg),
-            (AttrField::Height, Message::AttrEditorHeight(_))
-                | (AttrField::Rotation, Message::AttrEditorRotation(_))
-                | (AttrField::Width, Message::AttrEditorWidth(_))
-                | (AttrField::Oblique, Message::AttrEditorOblique(_))
-                | (AttrField::Boundary, Message::AttrEditorBoundary(_))
+            (AttrField::Height, Message::Attr(AttrMsg::EditorHeight(_)))
+                | (AttrField::Rotation, Message::Attr(AttrMsg::EditorRotation(_)))
+                | (AttrField::Width, Message::Attr(AttrMsg::EditorWidth(_)))
+                | (AttrField::Oblique, Message::Attr(AttrMsg::EditorOblique(_)))
+                | (AttrField::Boundary, Message::Attr(AttrMsg::EditorBoundary(_)))
         );
         if typing_same
             || matches!(
                 msg,
-                Message::AttrEditorCancel
-                    | Message::AttrEditorDismissError
-                    | Message::AttrEditorHelp
+                Message::Attr(AttrMsg::EditorCancel)
+                    | Message::Attr(AttrMsg::EditorDismissError)
+                    | Message::Attr(AttrMsg::EditorHelp)
             )
         {
             return None;

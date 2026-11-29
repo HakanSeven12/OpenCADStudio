@@ -5,6 +5,7 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::title_bar::{DoubleClick, TitleBarMsg};
+use crate::ui::window::options::OptionsMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_title_bar(&mut self, msg: TitleBarMsg) -> Task<Message> {
@@ -54,6 +55,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::window::options::OptionsMsg;
     use crate::app::{Message, OpenCADStudio};
     use crate::ui::title_bar::TitleBarMsg;
 
@@ -71,9 +73,9 @@ mod tests {
         for maximized in [true, false] {
             app.main_maximized = maximized;
             std::hint::black_box(app.view_main());
-            let _ = app.update_root(Message::OptionsOpen);
+            let _ = app.update_root(Message::Options(OptionsMsg::Open));
             std::hint::black_box(app.view_main());
-            let _ = app.update_root(Message::OptionsCloseDiscard);
+            let _ = app.update_root(Message::Options(OptionsMsg::CloseDiscard));
         }
         // The toolbar below the ribbon and the menus in the title bar.
         app.show_menu_bar = true;

@@ -18,6 +18,8 @@ use iced::widget::{container, row};
 use iced::widget::{mouse_area, Space};
 use iced::{Element, Fill, Point, Size, Task, Vector};
 pub use crate::ui::dock::WindowPlacement;
+use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::window::plot::PlotMsg;
 
 /// Where a tool dialog's state lives, which decides what a tab switch does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -943,7 +945,7 @@ impl OpenCADStudio {
     pub(crate) fn os_window_key(&mut self, id: iced::window::Id, key: String) -> Task<Message> {
         match window_content(&self.os_windows, id) {
             Some(Detached::Tool(kind)) => {
-                self.on_tool_window_msg(kind, Message::ShortcutPressed(key))
+                self.on_tool_window_msg(kind, Message::Shortcut(ShortcutMsg::Pressed(key)))
             }
             // Esc while the pallet's window is dragged by its title bar puts
             // the window back where the drag began.
@@ -1949,7 +1951,7 @@ pub(in crate::app) mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         // Plot › Edit… (plot style).
-        let _ = app.update_root(Message::PlotDialogOpen);
+        let _ = app.update_root(Message::Plot(PlotMsg::DialogOpen));
         press_in_tools(&mut app, "Edit…");
         assert!(app.tool_open(ModalKind::Plotstyle) && !app.tool_open(ModalKind::Plot));
         let _ = app.update_root(Message::ToolWindow(
@@ -2458,7 +2460,7 @@ pub(in crate::app) mod tests {
     fn plot_commit_from_its_window_closes_the_plot_tool() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        let _ = app.update_root(Message::PlotDialogOpen);
+        let _ = app.update_root(Message::Plot(PlotMsg::DialogOpen));
         assert!(app.tool_open(ModalKind::Plot));
         app.plot_dialog.to_file = true;
         app.plot_dialog.file_svg = false;
@@ -2472,7 +2474,7 @@ pub(in crate::app) mod tests {
     fn plot_blocked_by_a_missing_style_table_says_so_in_the_dialog() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        let _ = app.update_root(Message::PlotDialogOpen);
+        let _ = app.update_root(Message::Plot(PlotMsg::DialogOpen));
         app.plot_dialog.to_file = true;
         app.plot_dialog.file_svg = false;
         app.plot_dialog.style_name = "missing.ctb".into();
@@ -2494,7 +2496,7 @@ pub(in crate::app) mod tests {
     fn plot_stays_open_beside_the_drawing() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        let _ = app.update_root(Message::PlotDialogOpen);
+        let _ = app.update_root(Message::Plot(PlotMsg::DialogOpen));
         assert_eq!(app.active_modal, None);
         assert!(app.tool_open(ModalKind::Plot));
     }

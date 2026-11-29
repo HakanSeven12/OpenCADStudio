@@ -1,5 +1,6 @@
 use super::*;
 use super::super::util::*;
+use crate::ui::window::wblock::WblockMsg;
 
 impl OpenCADStudio {
     /// Write `source` to `path` (WBLOCK and -WBLOCK): an existing block, the
@@ -43,7 +44,11 @@ impl OpenCADStudio {
                 .and_then(|ext| ext.to_str())
                 .unwrap_or_default();
             if let Err(error) = session.check_destination(&self.tabs[i].scene.document, ext) {
-                return Task::done(Message::WblockWriteFinished("*".into(), path, Err(error)));
+                return Task::done(Message::Wblock(WblockMsg::WriteFinished(
+                    "*".into(),
+                    path,
+                    Err(error),
+                )));
             }
         }
         let document = self.tabs[i].document_for_save();
@@ -121,7 +126,7 @@ impl OpenCADStudio {
                         ifccad_session.as_ref(),
                     )
                 },
-                move |result| Message::WblockWriteFinished(display, path, result),
+                move |result| Message::Wblock(WblockMsg::WriteFinished(display, path, result)),
             )
         }
         #[cfg(target_arch = "wasm32")]
@@ -200,7 +205,7 @@ impl OpenCADStudio {
                     .map_err(|e| e.to_string())?;
                     crate::io::save(&document, &worker_path).map_err(|e| e.to_string())
                 },
-                move |result| Message::WblockWriteFinished(block_name, path, result),
+                move |result| Message::Wblock(WblockMsg::WriteFinished(block_name, path, result)),
             )
         }
         // Web: extraction is pure document manipulation (it reads the clone
@@ -225,7 +230,11 @@ impl OpenCADStudio {
                 // Same reporting the background path used for a failed
                 // extraction — straight through the existing message.
                 Err(error) => {
-                    return Task::done(Message::WblockWriteFinished(block_name, path, Err(error)))
+                    return Task::done(Message::Wblock(WblockMsg::WriteFinished(
+                        block_name,
+                        path,
+                        Err(error),
+                    )))
                 }
             };
             let ext = path

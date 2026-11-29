@@ -4,6 +4,7 @@ use iced::futures::{executor::block_on, stream, FutureExt, StreamExt};
 use iced_test::core::{renderer::Headless, shell, window};
 use iced_test::futures::subscription;
 use iced_test::runtime::user_interface::{Cache, UserInterface};
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 fn apply_focus_task(
     app: &OpenCADStudio,
@@ -143,7 +144,7 @@ fn check_copy_after(start: Option<Message>, typed: &str, expected: usize) {
         assert_eq!(statuses[1], iced::event::Status::Captured);
         assert!(!messages
             .iter()
-            .any(|m| matches!(m, Message::ShortcutPressed(_))));
+            .any(|m| matches!(m, Message::Shortcut(ShortcutMsg::Pressed(_)))));
         assert!(app.clipboard.is_empty());
         let task = app.update(start);
         let _ = apply_focus_task(&app, &mut renderer, &mut cache, task);
@@ -155,7 +156,7 @@ fn check_copy_after(start: Option<Message>, typed: &str, expected: usize) {
     assert!(
         messages
             .iter()
-            .any(|m| matches!(m, Message::ShortcutPressed(_))),
+            .any(|m| matches!(m, Message::Shortcut(ShortcutMsg::Pressed(_)))),
         "Ctrl+C did not reach the shortcut subscription; widget status: {:?}",
         statuses[1]
     );
@@ -393,7 +394,7 @@ fn a_polygon_picked_from_a_clicked_box_copies_via_iced_keyboard() {
     assert!(
         messages
             .iter()
-            .any(|m| matches!(m, Message::ShortcutPressed(_))),
+            .any(|m| matches!(m, Message::Shortcut(ShortcutMsg::Pressed(_)))),
         "Ctrl+C did not reach the shortcut subscription; widget status: {:?}",
         statuses[1]
     );
@@ -448,7 +449,7 @@ fn objects_gathered_by_select_copy_via_iced_keyboard() {
     assert!(
         messages
             .iter()
-            .any(|m| matches!(m, Message::ShortcutPressed(_))),
+            .any(|m| matches!(m, Message::Shortcut(ShortcutMsg::Pressed(_)))),
         "Ctrl+C did not reach the shortcut subscription; widget status: {:?}",
         statuses[1]
     );

@@ -17,7 +17,7 @@ pub fn view_window<'a>(
             container(
                 checkbox(*checked)
                     .label(name.clone())
-                    .on_toggle(move |_| Message::PrintAllToggle(layout.clone()))
+                    .on_toggle(move |_| Message::Print(PrintMsg::AllToggle(layout.clone())))
                     .size(16)
                     .text_size(12),
             )
@@ -57,8 +57,8 @@ pub fn view_window<'a>(
         .style(button::primary)
         .padding([5, 18]);
     if selected > 0 {
-        pdf = pdf.on_press(Message::PrintAllPdf);
-        print = print.on_press(Message::PrintAllPrint);
+        pdf = pdf.on_press(Message::Print(PrintMsg::AllPdf));
+        print = print.on_press(Message::Print(PrintMsg::AllPrint));
     }
 
     let list_panel = container(list)
@@ -83,11 +83,11 @@ pub fn view_window<'a>(
             .size(12),
             row![
                 button(text(t!("Select all")).size(11))
-                    .on_press(Message::PrintAllSelectAll)
+                    .on_press(Message::Print(PrintMsg::AllSelectAll))
                     .style(button::secondary)
                     .padding([4, 10]),
                 button(text(t!("Select none")).size(11))
-                    .on_press(Message::PrintAllSelectNone)
+                    .on_press(Message::Print(PrintMsg::AllSelectNone))
                     .style(button::secondary)
                     .padding([4, 10]),
                 Space::new().width(Length::Fill),
@@ -102,7 +102,7 @@ pub fn view_window<'a>(
                     .style(muted),
                 Space::new().width(Length::Fill),
                 button(text(t!("Options…")).size(11))
-                    .on_press(Message::PrintAllOptions)
+                    .on_press(Message::Print(PrintMsg::AllOptions))
                     .style(button::secondary)
                     .padding([5, 12]),
                 pdf,
@@ -117,4 +117,35 @@ pub fn view_window<'a>(
     .width(sizing.width)
     .height(sizing.height)
     .into()
+}
+
+/// Printing to a printer and the Print All dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PrintMsg {
+    /// Send current layout to the system printer (via lp / lpr).
+    ToPrinter,
+    /// Callback from the async printer job.
+    /// Web never constructs it — printing opens the PDF preview instead.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Result(Result<String, String>),
+    /// Open the paper-layout batch output dialog.
+    AllOpen,
+    /// Toggle one paper layout in the batch.
+    AllToggle(String),
+    /// Select or clear every paper layout in the batch.
+    AllSelectAll,
+    AllSelectNone,
+    /// Edit the shared batch output settings in the Plot dialog.
+    AllOptions,
+    /// Save the selected layouts as one multi-page PDF.
+    AllPdf,
+    /// Save the selected layouts as one multi-page PDF at a given path
+    /// (automation: no file picker).
+    AllPdfTo(std::path::PathBuf),
+    /// Callback after the multi-page PDF path is picked or cancelled.
+    AllPdfPath(Option<std::path::PathBuf>),
+    /// Send the selected layouts to the configured printer as one job.
+    AllPrint,
+    /// Completion of a Print All PDF or printer job.
+    AllFinished(Result<String, String>),
 }

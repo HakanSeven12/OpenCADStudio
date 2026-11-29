@@ -14,6 +14,7 @@ macro_rules! trp {
     };
 }
 use crate::io::xref_model::wildcard_match;
+use crate::ui::window::plot::PlotMsg;
 
 /// Run a flow written as straight-line prompts (`?` returns the step).
 fn flow(
@@ -1188,7 +1189,7 @@ impl OpenCADStudio {
             }
             // The web plots through the PLOT dialog's download.
             #[cfg(target_arch = "wasm32")]
-            "-PLOT" => return Some(Task::done(Message::PlotDialogOpen)),
+            "-PLOT" => return Some(Task::done(Message::Plot(PlotMsg::DialogOpen))),
             #[cfg(not(target_arch = "wasm32"))]
             "-PLOT" if rest.is_empty() => {
                 let stem = self.tabs[i]

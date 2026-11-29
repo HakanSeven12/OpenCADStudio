@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 // The free-form text prompts (table cell content, TEXT / MTEXT bodies)
 // change what Space / Enter / typing mean at the command line. These
@@ -230,7 +231,7 @@ use super::*;
 
         // Pressing SPACE runs FINALIZE, which finishes the edit instead of
         // inserting a space.
-        let _ = app.update(Message::ShortcutPressed("SPACE".to_string()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("SPACE".to_string())));
         assert!(
             app.tabs[0].active_cmd.is_none(),
             "SPACE bound to FINALIZE must finalize, not insert a space"

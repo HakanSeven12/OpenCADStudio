@@ -6,6 +6,7 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::properties::FieldKey;
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 impl OpenCADStudio {
     /// Apply what was typed into `key`, as Enter on that field would. A field
@@ -66,6 +67,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::window::shortcuts::ShortcutMsg;
     use crate::app::{Message, OpenCADStudio};
     use crate::ui::properties::FieldKey;
 
@@ -147,13 +149,13 @@ mod tests {
             panic!("a geometry field first: {first:?}");
         };
         type_into(&mut app, field, "1");
-        let _ = app.update(Message::ShortcutPressed("TAB".into()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("TAB".into())));
         let order = app.tabs[app.active_tab].properties.tab_order();
         let active = app.tabs[app.active_tab].properties.active_field.clone();
         assert_eq!(active.as_ref(), order.get(1 % order.len()));
         assert!(app.tabs[app.active_tab].properties.edit_buf.is_empty());
 
-        let _ = app.update(Message::ShortcutPressed("SHIFT+TAB".into()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("SHIFT+TAB".into())));
         assert_eq!(
             app.tabs[app.active_tab].properties.active_field,
             Some(FieldKey::Geom(field))

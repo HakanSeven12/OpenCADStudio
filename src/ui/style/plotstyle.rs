@@ -8,6 +8,7 @@ use iced::widget::{button, column, container, row, scrollable, text, text_input,
 use iced::{Background, Border, Element, Theme};
 use std::borrow::Cow;
 use std::fmt;
+use crate::ui::window::plot::PlotMsg;
 
 #[derive(Clone, Debug, PartialEq)]
 struct PlotLineweightItem {
@@ -116,19 +117,19 @@ pub fn view_window<'a>(
     let toolbar = container(
         row![
             button(text(t!("Load CTB/STB")).size(11))
-                .on_press(Message::PlotStyleLoad)
+                .on_press(Message::Plot(PlotMsg::StyleLoad))
                 .style(btn_s(false))
                 .padding([4, 10]),
             button(text(t!("Save")).size(11))
-                .on_press(Message::PlotStylePanelSaveDirect)
+                .on_press(Message::Plot(PlotMsg::StylePanelSaveDirect))
                 .style(btn_s(true))
                 .padding([4, 14]),
             button(text(t!("Save As…")).size(11))
-                .on_press(Message::PlotStylePanelSave)
+                .on_press(Message::Plot(PlotMsg::StylePanelSave))
                 .style(btn_s(false))
                 .padding([4, 10]),
             button(text(t!("Clear Table")).size(11))
-                .on_press(Message::PlotStyleClear)
+                .on_press(Message::Plot(PlotMsg::StyleClear))
                 .style(btn_s(false))
                 .padding([4, 10]),
             Space::new().width(sizing.width),
@@ -197,7 +198,7 @@ pub fn view_window<'a>(
                 .spacing(6)
                 .align_y(iced::Center),
             )
-            .on_press(Message::PlotStylePanelSelectAci(aci))
+            .on_press(Message::Plot(PlotMsg::StylePanelSelectAci(aci)))
             .style(move |theme: &Theme, st| {
                 let palette = theme.palette();
                 let pair = match (is_sel, st) {
@@ -371,7 +372,7 @@ pub fn view_window<'a>(
                         .style(btn_s(false))
                         .padding([4, 10]),
                     button(text(t!("Reset")).size(11))
-                        .on_press(Message::PlotStylePanelColorBuf(String::new()))
+                        .on_press(Message::Plot(PlotMsg::StylePanelColorBuf(String::new())))
                         .style(btn_s(false))
                         .padding([4, 10]),
                 ]
@@ -382,14 +383,14 @@ pub fn view_window<'a>(
             lbl(t!("Lineweight:")),
             crate::ui::dropdown_list::pick_list(Some(current_lw), lw_items, |item| item
                 .to_string(),)
-            .on_select(|item: PlotLineweightItem| { Message::PlotStylePanelLwSet(item.index) })
+            .on_select(|item: PlotLineweightItem| { Message::Plot(PlotMsg::StylePanelLwSet(item.index)) })
             .text_size(11)
             .padding([3, 5])
             .width(iced::Length::Fill),
             // ── Screening ────────────────────────────────────────────────────
             lbl(t!("Screening (0-100):")),
             text_input("100", screen_buf)
-                .on_input(Message::PlotStylePanelScreenBuf)
+                .on_input(|v0| Message::Plot(PlotMsg::StylePanelScreenBuf(v0)))
                 .style(field_style)
                 .size(11)
                 .padding([4, 8]),

@@ -1912,7 +1912,7 @@ impl OpenCADStudio {
                 | Message::ViewportLeftRelease
                 | Message::PanePress(_)
                 | Message::PaneRelease(_)
-                | Message::ShortcutPressed(_)
+                | Message::Shortcut(ShortcutMsg::Pressed(_))
                 | Message::MTextOk
                 | Message::MTextCancel
                 | Message::TextInlineOk
@@ -2364,6 +2364,7 @@ mod sheets;
 mod xrefs;
 pub(crate) use sheets::new_guid_v4;
 pub(crate) use sheets::{layout_listing, page_setup_read};
+use crate::ui::window::shortcuts::ShortcutMsg;
 pub(crate) mod block_ops;
 pub(crate) mod spellcheck;
 pub(crate) mod text_ops;

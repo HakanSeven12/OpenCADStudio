@@ -145,20 +145,20 @@ pub fn view_window<'a>(
         };
         let key_box = if armed {
             button(text(key_label).size(13))
-                .on_press(Message::ShortcutCaptureClear)
+                .on_press(Message::Shortcut(ShortcutMsg::CaptureClear))
                 .padding([3, 6])
                 .width(Length::Fixed(KEY_WIDTH))
                 .style(button::primary)
         } else if duplicate {
             // The whole field turns red, not just the text.
             button(text(key_label).size(13))
-                .on_press(Message::ShortcutCaptureStart(idx))
+                .on_press(Message::Shortcut(ShortcutMsg::CaptureStart(idx)))
                 .padding([3, 6])
                 .width(Length::Fixed(KEY_WIDTH))
                 .style(button::danger)
         } else {
             button(text(key_label).size(13).style(muted_style))
-                .on_press(Message::ShortcutCaptureStart(idx))
+                .on_press(Message::Shortcut(ShortcutMsg::CaptureStart(idx)))
                 .padding([3, 6])
                 .width(Length::Fixed(KEY_WIDTH))
                 .style(button::secondary)
@@ -166,11 +166,11 @@ pub fn view_window<'a>(
         let unknown_command = !command.is_empty() && unknown_commands.contains(command.trim());
         let command_box = text_input(t!("command").as_ref(), command)
             .id(command_input_id(idx))
-            .on_input(move |value| Message::ShortcutEditorInput {
+            .on_input(move |value| Message::Shortcut(ShortcutMsg::EditorInput {
                 idx,
                 field: ShortcutField::Command,
                 value,
-            })
+            }))
             .size(13)
             .padding([3, 6])
             .width(Length::Fill);
@@ -196,10 +196,10 @@ pub fn view_window<'a>(
                 crate::ui::kit::dropdown_option(
                     name.clone(),
                     name.clone(),
-                    Message::ShortcutEditorSuggestionPick {
+                    Message::Shortcut(ShortcutMsg::EditorSuggestionPick {
                         idx,
                         command: name.clone(),
-                    },
+                    }),
                     false,
                 )
             })
@@ -211,12 +211,12 @@ pub fn view_window<'a>(
                 // No row is marked until an arrow key marks one: Enter alone
                 // must leave the typed text as it is.
                 .select_first_by_default(false)
-                .on_escape(Message::ShortcutEditorSuggestionDismiss),
+                .on_escape(Message::Shortcut(ShortcutMsg::EditorSuggestionDismiss)),
             crate::ui::kit::dropdown_width(
                 offered.iter().map(String::as_str),
                 SUGGESTION_LIST_MIN_WIDTH,
             ),
-            Message::ShortcutEditorSuggestionDismiss,
+            Message::Shortcut(ShortcutMsg::EditorSuggestionDismiss),
             !offered.is_empty(),
         );
         // Draft rows get a check (finish the addition, without applying) and
@@ -233,14 +233,14 @@ pub fn view_window<'a>(
                     crate::ui::icons::CHECK,
                     12.0,
                 ))
-                .on_press_maybe(done_ok.then_some(Message::ShortcutEditorDraftAccept))
+                .on_press_maybe(done_ok.then_some(Message::Shortcut(ShortcutMsg::EditorDraftAccept)))
                 .padding([2, 6])
                 .style(button::success),
                 button(crate::ui::icons::themed_danger_text(
                     crate::ui::icons::CLOSE,
                     12.0,
                 ))
-                .on_press(Message::ShortcutCaptureCancel)
+                .on_press(Message::Shortcut(ShortcutMsg::CaptureCancel))
                 .padding([2, 6])
                 .style(button::danger),
             ]
@@ -252,7 +252,7 @@ pub fn view_window<'a>(
                     crate::ui::icons::TRASH,
                     12.0,
                 ))
-                .on_press(Message::ShortcutEditorRemove(idx))
+                .on_press(Message::Shortcut(ShortcutMsg::EditorRemove(idx)))
                 .padding([2, 6])
                 .style(button::danger)
             ]
@@ -273,17 +273,17 @@ pub fn view_window<'a>(
     // cancel affordance (Esc works too).
     let add = if pending_add {
         button(text(t!("Cancel add (Esc)")).size(12))
-            .on_press(Message::ShortcutCaptureCancel)
+            .on_press(Message::Shortcut(ShortcutMsg::CaptureCancel))
             .padding([6, 18])
             .style(button::danger)
     } else {
-        dialog_button(format!("+ {}", t!("Add")), Message::ShortcutEditorAdd, false)
+        dialog_button(format!("+ {}", t!("Add")), Message::Shortcut(ShortcutMsg::EditorAdd), false)
     };
     let toolbar = row![
         crate::ui::kit::search_field(
             t!("Search…").as_ref(),
             filter,
-            Message::ShortcutEditorFilter
+            |v0| Message::Shortcut(ShortcutMsg::EditorFilter(v0))
         ),
         add,
     ]
@@ -349,10 +349,10 @@ pub fn view_window<'a>(
             .size(12)
             .style(danger_text_style),
             button(text(t!("Yes, reset")).size(12).wrapping(iced::widget::text::Wrapping::None))
-                .on_press(Message::ShortcutEditorResetConfirm)
+                .on_press(Message::Shortcut(ShortcutMsg::EditorResetConfirm))
                 .padding([6, 18])
                 .style(button::danger),
-            dialog_button(t!("No"), Message::ShortcutEditorResetDeny, false),
+            dialog_button(t!("No"), Message::Shortcut(ShortcutMsg::EditorResetDeny), false),
         ]
         .spacing(8)
         .align_y(iced::Center)
@@ -365,16 +365,16 @@ pub fn view_window<'a>(
                 .style(muted_style),
             dialog_button(
                 t!("Reset to default"),
-                Message::ShortcutEditorResetAsk,
+                Message::Shortcut(ShortcutMsg::EditorResetAsk),
                 false
             ),
             dialog_button(t!("Export..."), Message::KeyListExport(false), false),
             // Import is greyed out while a draft row is pending.
-            dialog_button(t!("Import..."), Message::ShortcutEditorImport, false)
-                .on_press_maybe((!pending_add).then_some(Message::ShortcutEditorImport)),
+            dialog_button(t!("Import..."), Message::Shortcut(ShortcutMsg::EditorImport), false)
+                .on_press_maybe((!pending_add).then_some(Message::Shortcut(ShortcutMsg::EditorImport))),
             Space::new().width(Length::Fill),
-            dialog_button(t!("Apply"), Message::ShortcutEditorApply, false),
-            dialog_button(t!("Apply & Exit"), Message::ShortcutEditorApplyExit, true),
+            dialog_button(t!("Apply"), Message::Shortcut(ShortcutMsg::EditorApply), false),
+            dialog_button(t!("Apply & Exit"), Message::Shortcut(ShortcutMsg::EditorApplyExit), true),
         ]
         .spacing(8)
         .align_y(iced::Center)
@@ -423,7 +423,7 @@ pub fn view_window<'a>(
                 ..Default::default()
             }),
     )
-    .on_press(Message::ShortcutEditorCloseKeep)
+    .on_press(Message::Shortcut(ShortcutMsg::EditorCloseKeep))
     .interaction(iced::mouse::Interaction::Idle);
     let panel = container(
         column![
@@ -431,11 +431,11 @@ pub fn view_window<'a>(
             Space::new().height(10),
             row![
                 button(text(t!("Discard & close")).size(12))
-                    .on_press(Message::ShortcutEditorCloseDiscard)
+                    .on_press(Message::Shortcut(ShortcutMsg::EditorCloseDiscard))
                     .padding([4, 12])
                     .style(button::danger),
                 button(text(t!("Keep editing")).size(12))
-                    .on_press(Message::ShortcutEditorCloseKeep)
+                    .on_press(Message::Shortcut(ShortcutMsg::EditorCloseKeep))
                     .padding([4, 12])
                     .style(button::secondary),
             ]
@@ -460,6 +460,57 @@ pub fn view_window<'a>(
         .align_x(iced::alignment::Horizontal::Center)
         .align_y(iced::alignment::Vertical::Center);
     iced::widget::stack![content, iced::widget::opaque(shield), centered].into()
+}
+
+
+/// The keyboard shortcut editor: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ShortcutMsg {
+    EditorInput {
+        idx: usize,
+        field: ShortcutField,
+        value: String,
+    },
+    /// A row of a Command box's suggestion list was picked: the command
+    /// replaces the typed text of row `idx`.
+    EditorSuggestionPick {
+        idx: usize,
+        command: String,
+    },
+    /// Close the suggestion list (Esc, or a click outside it).
+    EditorSuggestionDismiss,
+    EditorFilter(String),
+    EditorAdd,
+    EditorRemove(usize),
+    EditorApply,
+    /// Apply the working rows and close the dialog.
+    EditorApplyExit,
+    /// The check button on a draft row: finish the addition without applying.
+    EditorDraftAccept,
+    /// Pick an xlsx/csv/txt shortcut file and merge it into the editor rows.
+    EditorImport,
+    /// The picked file's bytes, or the read error (none when cancelled).
+    EditorImported(Option<Result<Vec<u8>, String>>),
+    /// Show the "Reset to default" confirmation.
+    EditorResetAsk,
+    /// Reset bindings and rows to the shipped defaults.
+    EditorResetConfirm,
+    /// Hide the reset confirmation without resetting.
+    EditorResetDeny,
+    /// Discard un-applied rows and close the editor.
+    EditorCloseDiscard,
+    /// Keep editing: hide the discard confirmation.
+    EditorCloseKeep,
+    /// The user clicked a row's Key cell: arm capture for that row.
+    CaptureStart(usize),
+    /// A key combination was pressed while a row's Key cell was armed.
+    CaptureKey(String),
+    /// Disarm capture without filling the row.
+    CaptureClear,
+    /// Cancel capture (Esc): also discards an unfinished draft row.
+    CaptureCancel,
+    /// Canonical key emitted by the global keyboard subscription.
+    Pressed(String),
 }
 
 #[cfg(test)]

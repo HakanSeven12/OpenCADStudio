@@ -3,6 +3,12 @@ use super::*;
 use crate::io::plot_style::PlotStyleTableExt as _;
 use crate::scene::model::object::PropValue;
 pub(crate) use crate::entities::common::color_to_json as color_value;
+use crate::ui::window::wblock::WblockMsg;
+use crate::ui::window::xref_manager::XrefMsg;
+use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::window::attribute_editor::AttrMsg;
+use crate::ui::window::print_all::PrintMsg;
+use crate::ui::window::plot::PlotMsg;
 
 pub(crate) fn control_color(value: &Value) -> Result<document::types::Color, Value> {
     crate::entities::common::color_from_json(value).map_err(|error| failure("invalid_color", error))
@@ -1734,7 +1740,7 @@ impl OpenCADStudio {
         if modifier || !(is_named_key(base) || base.chars().count() == 1) {
             return Err(failure("unknown_key", &format!("Unknown key name: {name}")));
         }
-        let task = self.update(Message::ShortcutPressed(key.clone()));
+        let task = self.update(Message::Shortcut(ShortcutMsg::Pressed(key.clone())));
         self.set_control_result(json!({"key": key}));
         Ok(task)
     }
@@ -1964,14 +1970,16 @@ impl OpenCADStudio {
                     "image" => OUT_IMAGE.to_string(),
                     other => other.to_string(),
                 };
-                Message::PlotDlg(PlotDlgMsg::Printer(device))
+                Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Printer(device)))
             }
             // The open right-click menu turns into its editor.
             "context_menu_customize" => {
                 Message::ContextMenuPick(crate::ui::popup::context_menu::MenuAction::Customize)
             }
             // The Plot dialog's Plot / Export button.
-            "plot_commit" => Message::PlotDlg(crate::ui::window::plot::PlotDlgMsg::Commit),
+            "plot_commit" => {
+                Message::Plot(PlotMsg::Dlg(crate::ui::window::plot::PlotDlgMsg::Commit))
+            }
             // The Plugin Manager's Install button for `owner/repo`.
             "plugin_install" => Message::PluginInstall(string(req, "value")?.to_string()),
             // The Plugin Manager's search box.
@@ -2533,12 +2541,12 @@ impl OpenCADStudio {
                                 ))
                             }
                         };
-                        Message::WblockSourceMode(mode)
+                        Message::Wblock(WblockMsg::SourceMode(mode))
                     }
-                    "block" => Message::WblockBlockSelect(v.to_string()),
-                    "base_x" => Message::WblockBaseX(v.to_string()),
-                    "base_y" => Message::WblockBaseY(v.to_string()),
-                    "base_z" => Message::WblockBaseZ(v.to_string()),
+                    "block" => Message::Wblock(WblockMsg::BlockSelect(v.to_string())),
+                    "base_x" => Message::Wblock(WblockMsg::BaseX(v.to_string())),
+                    "base_y" => Message::Wblock(WblockMsg::BaseY(v.to_string())),
+                    "base_z" => Message::Wblock(WblockMsg::BaseZ(v.to_string())),
                     "object_mode" => {
                         let mode = match v.to_ascii_lowercase().as_str() {
                             "retain" => WblockObjectMode::Retain,
@@ -2551,9 +2559,9 @@ impl OpenCADStudio {
                                 ))
                             }
                         };
-                        Message::WblockObjectMode(mode)
+                        Message::Wblock(WblockMsg::ObjectMode(mode))
                     }
-                    "file" => Message::WblockFilePath(v.to_string()),
+                    "file" => Message::Wblock(WblockMsg::FilePath(v.to_string())),
                     "unit" => {
                         let unit = v
                             .trim()
@@ -2569,7 +2577,7 @@ impl OpenCADStudio {
                             .map_err(|_| {
                                 failure("invalid_value", "unit is an insertion unit code or name")
                             })?;
-                        Message::WblockUnit(unit)
+                        Message::Wblock(WblockMsg::Unit(unit))
                     }
                     _ => return Err(failure("invalid_value", "Unknown write block dialog field")),
                 }
@@ -2584,45 +2592,45 @@ impl OpenCADStudio {
                 let (key, v) = value.split_once('=').unwrap_or((value, ""));
                 let idx = self.attr_editor_selected;
                 match key {
-                    "tab" => Message::AttrEditorTab(match v {
+                    "tab" => Message::Attr(AttrMsg::EditorTab(match v {
                         "text" => AttrTab::TextOptions,
                         "properties" => AttrTab::Properties,
                         _ => AttrTab::Attribute,
-                    }),
-                    "row" => Message::AttrEditorSelect(
+                    })),
+                    "row" => Message::Attr(AttrMsg::EditorSelect(
                         v.parse::<usize>()
                             .map_err(|_| failure("invalid_value", "row=<n>"))?,
-                    ),
-                    "value" => Message::AttrEditorInput {
+                    )),
+                    "value" => Message::Attr(AttrMsg::EditorInput {
                         idx,
                         value: v.into(),
-                    },
-                    "style" => Message::AttrEditorTextStyle(v.into()),
-                    "justify" => Message::AttrEditorJustify(v.into()),
-                    "height" => Message::AttrEditorHeight(v.into()),
-                    "rotation" => Message::AttrEditorRotation(v.into()),
-                    "width" => Message::AttrEditorWidth(v.into()),
-                    "oblique" => Message::AttrEditorOblique(v.into()),
-                    "boundary" => Message::AttrEditorBoundary(v.into()),
-                    "backwards" => Message::AttrEditorBackwards(v == "1"),
-                    "upside_down" => Message::AttrEditorUpsideDown(v == "1"),
-                    "annotative" => Message::AttrEditorAnnotative(v == "1"),
-                    "layer" => Message::AttrEditorLayer(v.into()),
-                    "linetype" => Message::AttrEditorLinetype(v.into()),
-                    "color" => Message::AttrEditorColor(v.into()),
-                    "apply" => Message::AttrEditorApply,
-                    "ok" => Message::AttrEditorOk,
-                    "cancel" => Message::AttrEditorCancel,
-                    "help" => Message::AttrEditorHelp,
-                    "select_block" => Message::AttrEditorSelectBlock,
-                    "answer" => Message::AttrEditorAnswer(match v {
+                    }),
+                    "style" => Message::Attr(AttrMsg::EditorTextStyle(v.into())),
+                    "justify" => Message::Attr(AttrMsg::EditorJustify(v.into())),
+                    "height" => Message::Attr(AttrMsg::EditorHeight(v.into())),
+                    "rotation" => Message::Attr(AttrMsg::EditorRotation(v.into())),
+                    "width" => Message::Attr(AttrMsg::EditorWidth(v.into())),
+                    "oblique" => Message::Attr(AttrMsg::EditorOblique(v.into())),
+                    "boundary" => Message::Attr(AttrMsg::EditorBoundary(v.into())),
+                    "backwards" => Message::Attr(AttrMsg::EditorBackwards(v == "1")),
+                    "upside_down" => Message::Attr(AttrMsg::EditorUpsideDown(v == "1")),
+                    "annotative" => Message::Attr(AttrMsg::EditorAnnotative(v == "1")),
+                    "layer" => Message::Attr(AttrMsg::EditorLayer(v.into())),
+                    "linetype" => Message::Attr(AttrMsg::EditorLinetype(v.into())),
+                    "color" => Message::Attr(AttrMsg::EditorColor(v.into())),
+                    "apply" => Message::Attr(AttrMsg::EditorApply),
+                    "ok" => Message::Attr(AttrMsg::EditorOk),
+                    "cancel" => Message::Attr(AttrMsg::EditorCancel),
+                    "help" => Message::Attr(AttrMsg::EditorHelp),
+                    "select_block" => Message::Attr(AttrMsg::EditorSelectBlock),
+                    "answer" => Message::Attr(AttrMsg::EditorAnswer(match v {
                         "save" => AttrAnswer::Save,
                         "discard" => AttrAnswer::Discard,
                         _ => AttrAnswer::Stay,
-                    }),
-                    "dismiss" => Message::AttrEditorDismissError,
-                    "edit_value" => Message::AttrEditorEditValue,
-                    "insert_field" => Message::AttrEditorInsertField,
+                    })),
+                    "dismiss" => Message::Attr(AttrMsg::EditorDismissError),
+                    "edit_value" => Message::Attr(AttrMsg::EditorEditValue),
+                    "insert_field" => Message::Attr(AttrMsg::EditorInsertField),
                     _ => return Err(failure("invalid_value", "Unknown attribute editor field")),
                 }
             }
@@ -4917,14 +4925,14 @@ impl OpenCADStudio {
                 let spec = string(req, "value")?;
                 let open = self.focus_dialog(crate::app::ModalKind::PrintAll);
                 match spec.split_once('=') {
-                    _ if spec == "open" => Message::PrintAllOpen,
+                    _ if spec == "open" => Message::Print(PrintMsg::AllOpen),
                     _ if !open => {
                         return Err(failure("no_dialog", "The Print All window is not open"));
                     }
                     Some(("pdf", path)) if !path.is_empty() => {
-                        Message::PrintAllPdfTo(std::path::PathBuf::from(path))
+                        Message::Print(PrintMsg::AllPdfTo(std::path::PathBuf::from(path)))
                     }
-                    _ if spec == "print" => Message::PrintAllPrint,
+                    _ if spec == "print" => Message::Print(PrintMsg::AllPrint),
                     _ if spec == "close" => Message::CloseModal,
                     _ => return Err(failure("invalid_value", spec)),
                 }
@@ -5267,9 +5275,9 @@ impl OpenCADStudio {
             "dialog_ok" => match self.active_modal {
                 Some(crate::app::ModalKind::Unsaved) => Message::UnsavedDialogSave,
                 Some(crate::app::ModalKind::BlockEditChanges) => Message::BlockEditChangesSave,
-                Some(crate::app::ModalKind::WriteBlock) => Message::WblockApply,
+                Some(crate::app::ModalKind::WriteBlock) => Message::Wblock(WblockMsg::Apply),
                 Some(crate::app::ModalKind::XrefAttach) => {
-                    Message::XrefAttach(crate::ui::window::xref_attach::XrefAttachMsg::Apply)
+                    Message::Xref(XrefMsg::Attach(crate::ui::window::xref_attach::XrefAttachMsg::Apply))
                 }
                 Some(crate::app::ModalKind::BlockDefinition) => Message::BlockDefApply,
                 Some(crate::app::ModalKind::AttDef) => {

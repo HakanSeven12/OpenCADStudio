@@ -64,6 +64,8 @@ pub(in crate::app) fn native_paths_match(left: &std::path::Path, right: &std::pa
 }
 
 use crate::output::pdf_export::{PdfPageInput, PlotContent};
+use crate::ui::window::print_all::PrintMsg;
+use crate::ui::window::plot::PlotMsg;
 
 /// The dialog's sheet orientation as a catalogue value.
 pub(crate) fn plot_dialog_orientation(
@@ -1840,9 +1842,9 @@ impl OpenCADStudio {
         F: FnOnce() -> Result<String, String> + Send + 'static,
     {
         if background {
-            background_task(crate::t!("Print all"), work, Message::PrintAllFinished)
+            background_task(crate::t!("Print all"), work, |v0| Message::Print(PrintMsg::AllFinished(v0)))
         } else {
-            Task::done(Message::PrintAllFinished(work()))
+            Task::done(Message::Print(PrintMsg::AllFinished(work())))
         }
     }
 
@@ -2264,7 +2266,7 @@ impl OpenCADStudio {
                         crate::output::print_to_printer::print_wires_with(page, options),
                     )
                 },
-                Message::PrintResult,
+                |v0| Message::Print(PrintMsg::Result(v0)),
             )
         }
     }
@@ -2645,9 +2647,9 @@ impl OpenCADStudio {
             crate::t!("Printer capabilities"),
             move || crate::output::plot_device::printer_capabilities(&printer),
             move |caps| {
-                Message::PlotDlg(crate::ui::window::plot::PlotDlgMsg::PrinterMedia(
+                Message::Plot(PlotMsg::Dlg(crate::ui::window::plot::PlotDlgMsg::PrinterMedia(
                     name, caps,
-                ))
+                )))
             },
         )
     }
@@ -2777,9 +2779,9 @@ impl OpenCADStudio {
                 crate::t!("Printer options"),
                 move || crate::output::print_to_printer::printer_options(&printer),
                 move |result| {
-                    Message::PlotDlg(crate::ui::window::plot::PlotDlgMsg::PrinterOptionsLoaded(
+                    Message::Plot(PlotMsg::Dlg(crate::ui::window::plot::PlotDlgMsg::PrinterOptionsLoaded(
                         name, result,
-                    ))
+                    )))
                 },
             )
         }
@@ -3116,8 +3118,8 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            M::LoadStyle => Task::done(Message::PlotStyleLoad),
-            M::SaveStyle => Task::done(Message::PlotStylePanelSave),
+            M::LoadStyle => Task::done(Message::Plot(PlotMsg::StyleLoad)),
+            M::SaveStyle => Task::done(Message::Plot(PlotMsg::StylePanelSave)),
             M::Style(name) => {
                 if name == STYLE_NONE {
                     self.active_plot_style = None;
@@ -3807,7 +3809,7 @@ impl OpenCADStudio {
             }
             if to_file {
                 // Tested clipped export (opens a save dialog).
-                return Task::done(Message::PlotWindowExport);
+                return Task::done(Message::Plot(PlotMsg::WindowExport));
             }
             let tmp = crate::output::print_to_printer::temp_pdf_path("print");
             let opts = self.plot_print_options(&d);
@@ -3835,9 +3837,9 @@ impl OpenCADStudio {
         if to_file {
             // Reuse the tested PDF export flow (it opens a save dialog).
             return Task::done(if d.file_dwf && cfg!(not(target_arch = "wasm32")) {
-                Message::PlotExportDwf
+                Message::Plot(PlotMsg::ExportDwf)
             } else {
-                Message::PlotExport
+                Message::Plot(PlotMsg::Export)
             });
         }
 
@@ -4458,7 +4460,7 @@ impl OpenCADStudio {
                     .await
                     .map(|h| crate::sys::handle_path(&h))
             },
-            Message::PlotStylePanelSavePath,
+            |v0| Message::Plot(PlotMsg::StylePanelSavePath(v0)),
         )
     }
 }

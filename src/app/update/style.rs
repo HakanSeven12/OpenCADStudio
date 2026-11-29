@@ -17,6 +17,8 @@ use document::types::Color as AcadColor;
 use document::{EntityType as AcadEntityType, Handle};
 use iced::time::Instant;
 use iced::{mouse, Point, Task};
+use crate::ui::window::attribute_editor::AttrMsg;
+use crate::ui::window::options::OptionsMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn mlstyle_mut(
@@ -954,7 +956,9 @@ impl OpenCADStudio {
                 UiColor::ModelBackground => Message::ModelSpaceBgChanged(hex),
                 UiColor::PaperBackground => Message::PaperSpaceBgChanged(hex),
                 UiColor::DeskBackground => Message::DeskSpaceBgChanged(hex),
-                UiColor::Theme(index) => Message::OptionsThemeColorChanged(index, hex),
+                UiColor::Theme(index) => {
+                    Message::Options(OptionsMsg::ThemeColorChanged(index, hex))
+                }
                 UiColor::Crosshair => Message::CrosshairColorChanged(hex),
                 UiColor::SnapMarker => Message::SnapMarkerColorChanged(hex),
                 UiColor::CommandText => Message::CommandTextColorChanged(hex),
@@ -1025,7 +1029,7 @@ impl OpenCADStudio {
             )),
             Some(crate::app::ColorPickTarget::MText) => Some(Message::MTextColorChanged(color)),
             Some(crate::app::ColorPickTarget::AttrEditor) => {
-                Some(Message::AttrEditorColorValue(color))
+                Some(Message::Attr(AttrMsg::EditorColorValue(color)))
             }
             Some(crate::app::ColorPickTarget::MTextMask) => {
                 // Picked from the Background Mask window: its draft takes it.

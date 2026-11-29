@@ -7,6 +7,7 @@ use crate::app::settings::MenuBarPosition;
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::interface_settings::{InterfaceMsg, Snapshot, INTERFACE_SETTINGS_ID};
 use crate::ui::ribbon::RibbonLayout;
+use crate::ui::window::options::OptionsMsg;
 
 /// The theme names the popover offers: every built-in theme, then Custom.
 /// Built once; the list does not change while the app runs.
@@ -44,7 +45,9 @@ impl OpenCADStudio {
             }
             InterfaceMsg::List(list) => self.interface_settings.open_list = list,
             InterfaceMsg::Layout(toolbar) => self.set_interface_layout(toolbar),
-            InterfaceMsg::Theme(name) => return self.update(Message::OptionsThemeChanged(name)),
+            InterfaceMsg::Theme(name) => {
+                return self.update(Message::Options(OptionsMsg::ThemeChanged(name)))
+            }
             InterfaceMsg::QatShown(shown) => self.edit_ribbon_layout(|layout| {
                 layout.qat_hidden = !shown;
             }),
@@ -110,7 +113,7 @@ impl OpenCADStudio {
             InterfaceMsg::Options => {
                 self.ribbon.close_dropdown();
                 self.options_tab = crate::ui::window::options::OptionsTab::Display;
-                return self.update(Message::OptionsOpen);
+                return self.update(Message::Options(OptionsMsg::Open));
             }
         }
         Task::none()

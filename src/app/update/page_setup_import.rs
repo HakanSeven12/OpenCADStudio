@@ -6,6 +6,7 @@ use crate::app::{Message, OpenCADStudio};
 use crate::ui::window::plot::{PageSetupImportDraft, PageSetupImportMsg, PlotDlgMsg};
 use iced::Task;
 use std::path::{Path, PathBuf};
+use crate::ui::window::plot::PlotMsg;
 
 /// Read the named page setups of the drawing at `path` off the UI thread.
 /// The result names the file the way the chooser shows it.
@@ -20,7 +21,7 @@ fn read_page_setups_task(path: PathBuf) -> Task<Message> {
             crate::io::load_file(&path)
                 .map(|document| (file, crate::scene::document_page_setups(&document)))
         },
-        |result| Message::PlotDlg(PlotDlgMsg::Import(PageSetupImportMsg::Loaded(result))),
+        |result| Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Import(PageSetupImportMsg::Loaded(result)))),
     )
 }
 

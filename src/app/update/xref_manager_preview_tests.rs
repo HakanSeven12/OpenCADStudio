@@ -1,6 +1,7 @@
 //! The Xref Manager decodes a selected reference's preview on a worker.
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::window::xref_manager::{SelectExtend, XrefRowId};
+use crate::ui::window::xref_manager::XrefMsg;
 
 /// An app whose drawing references an 8 x 8 PNG, the Xref Manager filled;
 /// the image row.
@@ -44,14 +45,14 @@ fn app_with_an_image(stem: &str) -> (OpenCADStudio, XrefRowId) {
 #[test]
 fn a_row_click_decodes_its_preview_on_a_worker() {
     let (mut app, row) = app_with_an_image("click");
-    let task = app.update(Message::XrefManagerSelect(row));
+    let task = app.update(Message::Xref(XrefMsg::ManagerSelect(row)));
     assert!(
         app.xref_manager.previews.is_empty(),
         "no decode during the click"
     );
     let message = OpenCADStudio::first_task_message(task);
     assert!(
-        matches!(message, Message::XrefPreviewRead(_, _, Some(_))),
+        matches!(message, Message::Xref(XrefMsg::PreviewRead(_, _, Some(_)))),
         "{message:?}"
     );
     let _ = app.update(message);

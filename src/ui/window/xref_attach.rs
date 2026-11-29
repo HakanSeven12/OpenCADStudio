@@ -15,6 +15,7 @@ use crate::t;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{LABEL_WIDTH, button_style, dialog_button, field_style, form_radio};
 use crate::ui::window::block_definition::{group, labeled_checkbox};
+use crate::ui::window::xref_manager::XrefMsg;
 
 /// What the read for an attach's placement ghost found in a file: its
 /// model-space objects and units; none when the file was not read or holds
@@ -158,7 +159,7 @@ impl XrefAttachState {
 }
 
 fn msg(m: XrefAttachMsg) -> Message {
-    Message::XrefAttach(m)
+    Message::Xref(XrefMsg::Attach(m))
 }
 
 fn number_field<'a>(

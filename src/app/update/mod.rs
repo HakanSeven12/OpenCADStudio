@@ -6,6 +6,10 @@ use crate::ui::font_picker::FontChoice;
 use crate::ui::PropertiesPanel;
 use iced::time::Instant;
 use iced::Task;
+use crate::ui::window::wblock::WblockMsg;
+use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::window::alias_editor::AliasMsg;
+use crate::ui::window::attribute_editor::AttrMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -40,7 +44,7 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::TogglePolar
             | Message::ToggleOTrack
             | Message::ToggleDynInput
-            | Message::ShortcutPressed(_)
+            | Message::Shortcut(ShortcutMsg::Pressed(_))
             | Message::TabNew
             | Message::OpenFile
             | Message::SaveFile
@@ -701,7 +705,7 @@ impl OpenCADStudio {
         | Message::LayerStateEditorLayerLinetype(_, name)
         | Message::RibbonLinetypeChanged(name)
         | Message::PropLinetypeChanged(name)
-        | Message::AttrEditorLinetype(name) = &msg
+        | Message::Attr(AttrMsg::EditorLinetype(name)) = &msg
         {
             if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                 if crate::io::linetypes::ensure_catalog_linetype(&mut tab.scene.document, name) {
@@ -928,7 +932,7 @@ impl OpenCADStudio {
                 Message::CommandFinalize => {
                     return self.update(Message::ColorPicker(ColorPickerMsg::Ok));
                 }
-                Message::ShortcutPressed(key) => match key.rsplit('+').next() {
+                Message::Shortcut(ShortcutMsg::Pressed(key)) => match key.rsplit('+').next() {
                     Some("ESCAPE") => {
                         return self.update(Message::ColorPicker(ColorPickerMsg::Cancel));
                     }
@@ -960,8 +964,8 @@ impl OpenCADStudio {
         // (non-blocked) messages. (#126)
         if self.active_modal == Some(super::ModalKind::LinetypeManager) {
             let step = match &msg {
-                Message::ShortcutPressed(key) if key == "ARROWUP" => Some(false),
-                Message::ShortcutPressed(key) if key == "ARROWDOWN" => Some(true),
+                Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ARROWUP" => Some(false),
+                Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ARROWDOWN" => Some(true),
                 Message::ArrowKeyPressed {
                     direction: ArrowKey::Up,
                     extend_selection: false,
@@ -984,7 +988,9 @@ impl OpenCADStudio {
                     Message::CommandAppendChar(s) if s.chars().count() == 1 => {
                         s.chars().next().map(|c| c.to_ascii_uppercase())
                     }
-                    Message::ShortcutPressed(key) if key.len() == 1 => key.chars().next(),
+                    Message::Shortcut(ShortcutMsg::Pressed(key)) if key.len() == 1 => {
+                        key.chars().next()
+                    }
                     _ => None,
                 };
                 let answer = match letter {
@@ -998,12 +1004,12 @@ impl OpenCADStudio {
                 }
             }
             if matches!(msg, Message::CommandEscape)
-                || matches!(&msg, Message::ShortcutPressed(key) if key.rsplit('+').next() == Some("ESCAPE"))
+                || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ESCAPE"))
             {
                 // Esc backs out of a pending ALIASEDIT draft first, mirroring
                 // the shortcut editor's capture cancel; the next Esc closes.
                 if self.active_modal == Some(super::ModalKind::Aliases) && self.alias_pending_add {
-                    return self.update(Message::AliasEditorDraftCancel);
+                    return self.update(Message::Alias(AliasMsg::EditorDraftCancel));
                 }
                 if self.active_modal == Some(super::ModalKind::BlockDefinition) {
                     if let Some(ref mut state) = self.block_definition {
@@ -1040,7 +1046,7 @@ impl OpenCADStudio {
             }
             if self.active_modal == Some(super::ModalKind::BlockDefinition)
                 && (matches!(msg, Message::CommandFinalize)
-                    || matches!(&msg, Message::ShortcutPressed(key) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
+                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
                 if let Some(ref state) = self.block_definition {
                     if state.confirm_redefine.is_some() {
@@ -1054,25 +1060,25 @@ impl OpenCADStudio {
             // Enter in the unsaved-block question saves and closes.
             if self.active_modal == Some(super::ModalKind::BlockEditChanges)
                 && (matches!(msg, Message::CommandFinalize)
-                    || matches!(&msg, Message::ShortcutPressed(key) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
+                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
                 return self.update(Message::BlockEditChangesSave);
             }
             if self.active_modal == Some(super::ModalKind::BlockEditPicker)
                 && (matches!(msg, Message::CommandFinalize)
-                    || matches!(&msg, Message::ShortcutPressed(key) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
+                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
                 return self.apply_bedit_dialog();
             }
             if self.active_modal == Some(super::ModalKind::BlockSaveAs)
                 && (matches!(msg, Message::CommandFinalize)
-                    || matches!(&msg, Message::ShortcutPressed(key) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
+                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
                 return self.apply_block_save_as_dialog();
             }
             if self.active_modal == Some(super::ModalKind::InsertAttributes)
                 && (matches!(msg, Message::CommandFinalize)
-                    || matches!(&msg, Message::ShortcutPressed(key) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
+                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
                 return self.update(Message::InsertAttrDialog(
                     crate::ui::window::insert_attr_dialog::InsertAttrMsg::Ok,
@@ -1080,9 +1086,9 @@ impl OpenCADStudio {
             }
             if self.active_modal == Some(super::ModalKind::WriteBlock)
                 && (matches!(msg, Message::CommandFinalize)
-                    || matches!(&msg, Message::ShortcutPressed(key) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
+                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
-                return self.update(Message::WblockApply);
+                return self.update(Message::Wblock(WblockMsg::Apply));
             }
             if is_modal_blocked_key_msg(&msg) {
                 return Task::none();
@@ -1097,7 +1103,7 @@ impl OpenCADStudio {
         }
         // Tab in a Properties field applies it and moves to the next field
         // (Shift+Tab: the previous one) instead of cycling Dynamic Input.
-        if let Message::ShortcutPressed(key) = &msg {
+        if let Message::Shortcut(ShortcutMsg::Pressed(key)) = &msg {
             if matches!(key.as_str(), "TAB" | "SHIFT+TAB") {
                 if let Some(task) = self.prop_tab(key == "TAB") {
                     return task;

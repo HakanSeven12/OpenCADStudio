@@ -726,7 +726,7 @@ impl XrefManagerPanel {
                 crate::t!("Attach").into_owned(),
                 Some(Message::XAttachPick),
                 self.attach_open,
-                Message::XrefManagerAttachMenu,
+                Message::Xref(XrefMsg::ManagerAttachMenu),
                 vec![
                     menu_item(
                         crate::t!("Attach Image").into_owned(),
@@ -751,12 +751,12 @@ impl XrefManagerPanel {
         } else {
             split_button(
                 crate::t!("Refresh").into_owned(),
-                Some(Message::XrefManagerRefresh),
+                Some(Message::Xref(XrefMsg::ManagerRefresh)),
                 self.refresh_open,
-                Message::XrefManagerRefreshMenu,
+                Message::Xref(XrefMsg::ManagerRefreshMenu),
                 vec![menu_item(
                     crate::t!("Reload All References").into_owned(),
-                    Some(Message::XrefManagerReloadAll),
+                    Some(Message::Xref(XrefMsg::ManagerReloadAll)),
                     None,
                 )],
             )
@@ -769,7 +769,7 @@ impl XrefManagerPanel {
             let msg = if active {
                 Message::Noop
             } else {
-                Message::XrefManagerToggleTree
+                Message::Xref(XrefMsg::ManagerToggleTree)
             };
             kit::text_button(label, Some(msg), active)
         };
@@ -827,39 +827,39 @@ impl XrefManagerPanel {
                 };
                 split_button(
                     crate::t!("Change Path").into_owned(),
-                    Some(Message::XrefManagerPathMenu),
+                    Some(Message::Xref(XrefMsg::ManagerPathMenu)),
                     self.path_open,
-                    Message::XrefManagerPathMenu,
+                    Message::Xref(XrefMsg::ManagerPathMenu),
                     vec![
                         menu_item(
                             crate::t!("Make Absolute").into_owned(),
-                            Some(Message::XrefManagerOp(XrefPaletteOp::Pathtype(
+                            Some(Message::Xref(XrefMsg::ManagerOp(XrefPaletteOp::Pathtype(
                                 Pathtype::Full,
-                            ))),
+                            )))),
                             None,
                         ),
                         menu_item(
                             crate::t!("Make Relative").into_owned(),
-                            Some(Message::XrefManagerOp(XrefPaletteOp::Pathtype(
+                            Some(Message::Xref(XrefMsg::ManagerOp(XrefPaletteOp::Pathtype(
                                 Pathtype::Relative,
-                            ))),
+                            )))),
                             relative_gate,
                         ),
                         menu_item(
                             crate::t!("Remove Path").into_owned(),
-                            Some(Message::XrefManagerOp(XrefPaletteOp::Pathtype(
+                            Some(Message::Xref(XrefMsg::ManagerOp(XrefPaletteOp::Pathtype(
                                 Pathtype::None,
-                            ))),
+                            )))),
                             None,
                         ),
                         menu_item(
                             crate::t!("Select New Path").into_owned(),
-                            Some(Message::XrefPathPick),
+                            Some(Message::Xref(XrefMsg::PathPick)),
                             new_path_gate,
                         ),
                         menu_item(
                             crate::t!("Find and Replace").into_owned(),
-                            Some(Message::XrefFindReplacePrompt),
+                            Some(Message::Xref(XrefMsg::FindReplacePrompt)),
                             None,
                         ),
                     ],
@@ -874,14 +874,14 @@ impl XrefManagerPanel {
             None => kit::tooltip(
                 kit::text_button(
                     crate::t!("Detach").into_owned(),
-                    Some(Message::XrefManagerOp(XrefPaletteOp::Detach)),
+                    Some(Message::Xref(XrefMsg::ManagerOp(XrefPaletteOp::Detach))),
                     false,
                 ),
                 crate::tr!("insert", "xref-detach-tip"),
                 kit::TipPosition::Bottom,
             ),
         };
-        let help = toolbar_btn(crate::t!("Help").into_owned(), Some(Message::XrefHelpOpen));
+        let help = toolbar_btn(crate::t!("Help").into_owned(), Some(Message::Xref(XrefMsg::HelpOpen)));
         let toolbar = kit::toolbar(vec![attach, refresh, change_path, detach, help]);
 
         // ── File References pane title ──────────────────────────────────
@@ -932,7 +932,7 @@ impl XrefManagerPanel {
                     .center_x(Length::Fixed(COL_GUTTER))
                     .height(Length::Fixed(ROW_H)),
                 )
-                .on_press(Message::XrefColGrab(i))
+                .on_press(Message::Xref(XrefMsg::ColGrab(i)))
                 .interaction(iced::mouse::Interaction::ResizingHorizontally);
                 header_row = header_row.push(grab);
             }
@@ -947,8 +947,8 @@ impl XrefManagerPanel {
                 .padding(ROW_PAD)
                 .width(Fill),
         )
-        .on_move(Message::XrefColMove)
-        .on_release(Message::XrefColRelease)
+        .on_move(|v0| Message::Xref(XrefMsg::ColMove(v0)))
+        .on_release(Message::Xref(XrefMsg::ColRelease))
         .into();
 
         // ── Reference rows ────────────────────────────────────────────────
@@ -1077,7 +1077,7 @@ impl XrefManagerPanel {
             if shown {
                 Message::Noop
             } else {
-                Message::XrefManagerTogglePreview
+                Message::Xref(XrefMsg::ManagerTogglePreview)
             }
         };
         let pane_tabs = kit::tabs(
@@ -1156,7 +1156,7 @@ impl XrefManagerPanel {
                 .width(Fill)
                 .height(Length::Fixed(km::SPLITTER_H)),
         )
-        .on_press(Message::XrefSplitGrab)
+        .on_press(Message::Xref(XrefMsg::SplitGrab))
         .interaction(iced::mouse::Interaction::ResizingVertically);
         // The toolbar band keeps a tool gap above it; the rest of the top
         // inset puts it as far from the title bar as from the left.
@@ -1177,8 +1177,8 @@ impl XrefManagerPanel {
         // Panel-wide move/release tracking for the split drag (mirrors the
         // header divider tracking for columns).
         let content: Element<'_, Message> = mouse_area(content.spacing(0))
-            .on_move(Message::XrefSplitMove)
-            .on_release(Message::XrefSplitRelease)
+            .on_move(|v0| Message::Xref(XrefMsg::SplitMove(v0)))
+            .on_release(Message::Xref(XrefMsg::SplitRelease))
             .into();
         // Fixed to the dock width like the block palette: the panel never
         // sizes itself from its (wider) table content, so the dock width
@@ -1398,7 +1398,7 @@ fn toolbar_tip(label: String, tip: String) -> Element<'static, Message> {
 /// `main_msg` runs the default action; `toggle` flips this menu (closing the
 /// others is handled at the message site); `items` are the menu's items.
 /// Dismissal (Escape / outside click) funnels to
-/// [`Message::XrefManagerDismissMenus`].
+/// [`Message::Xref(XrefMsg::ManagerDismissMenus)`].
 fn split_button(
     main_label: String,
     main_msg: Option<Message>,
@@ -1419,7 +1419,7 @@ fn split_button(
         .width(Length::Fixed(width))
         .alignment(iced_aw::drop_down::Alignment::Bottom)
         .offset(km::LINE * 2.0)
-        .on_dismiss(Message::XrefManagerDismissMenus)
+        .on_dismiss(Message::Xref(XrefMsg::ManagerDismissMenus))
         .into()
 }
 
@@ -1446,12 +1446,12 @@ fn row_menu_for(
 ) -> Element<'static, Message> {
     let op = |label: &str, op: XrefPaletteOp| {
         let enabled = !nested || matches!(op, XrefPaletteOp::Open);
-        Item::new(label, Message::XrefRowOp(id.clone(), op)).enabled(enabled)
+        Item::new(label, Message::Xref(XrefMsg::RowOp(id.clone(), op))).enabled(enabled)
     };
     let pathtype = |label: &str, pt: Pathtype| {
         Item::new(
             label,
-            Message::XrefRowOp(id.clone(), XrefPaletteOp::Pathtype(pt)),
+            Message::Xref(XrefMsg::RowOp(id.clone(), XrefPaletteOp::Pathtype(pt))),
         )
         .enabled(pt != current)
     };
@@ -1464,7 +1464,7 @@ fn row_menu_for(
         Item::Separator,
         Item::submenu(
             crate::t!("Change Path Type"),
-            Message::XrefRowChangePathEnter,
+            Message::Xref(XrefMsg::RowChangePathEnter),
             vec![
                 pathtype(&crate::t!("Make Absolute"), Pathtype::Full),
                 pathtype(&crate::t!("Make Relative"), Pathtype::Relative),
@@ -1476,16 +1476,16 @@ fn row_menu_for(
         Item::Separator,
         Item::new(
             crate::t!("Select New Path"),
-            Message::XrefRowPathPick(id.clone()),
+            Message::Xref(XrefMsg::RowPathPick(id.clone())),
         )
         .enabled(!nested),
         Item::new(
             crate::t!("Find and Replace..."),
-            Message::XrefRowFindReplacePrompt(id.clone()),
+            Message::Xref(XrefMsg::RowFindReplacePrompt(id.clone())),
         )
         .enabled(!nested),
     ];
-    menu::with_submenus(items, Message::XrefRowChangePathLeave)
+    menu::with_submenus(items, Message::Xref(XrefMsg::RowChangePathLeave))
 }
 
 fn xref_row<'a>(
@@ -1519,7 +1519,7 @@ fn xref_row<'a>(
             })
             .center(Length::Fill),
         )
-        .on_press(Message::XrefManagerToggleExpand(key))
+        .on_press(Message::Xref(XrefMsg::ManagerToggleExpand(key)))
         .style(kit::cell_button_style)
         .width(Length::Fixed(km::INDENT))
         .height(Length::Fixed(ROW_H))
@@ -1582,7 +1582,7 @@ fn xref_row<'a>(
             .height(Length::Fixed(ROW_H))
             .width(Fill),
     )
-    .on_press(Message::XrefManagerSelect(row_id.clone()));
+    .on_press(Message::Xref(XrefMsg::ManagerSelect(row_id.clone())));
     let (nested, current) = (
         display.is_nested,
         crate::io::xref_model::pathtype_of(&entry.saved_path),
@@ -1594,7 +1594,7 @@ fn xref_row<'a>(
     kit::press_first(
         cm,
         iced::mouse::Button::Right,
-        Message::XrefRowRightClick(row_id),
+        Message::Xref(XrefMsg::RowRightClick(row_id)),
     )
 }
 
@@ -1620,7 +1620,7 @@ fn tree_row(
             })
             .center(Length::Fill),
         )
-        .on_press(Message::XrefManagerToggleExpand(key))
+        .on_press(Message::Xref(XrefMsg::ManagerToggleExpand(key)))
         .style(kit::cell_button_style)
         .width(Length::Fixed(km::INDENT))
         .height(Length::Fixed(ROW_H))
@@ -1649,7 +1649,7 @@ fn tree_row(
             .height(Length::Fixed(ROW_H))
             .width(Fill),
     )
-    .on_press(Message::XrefManagerSelect(row_id.clone()));
+    .on_press(Message::Xref(XrefMsg::ManagerSelect(row_id.clone())));
     let (nested, current) = (
         display.is_nested,
         crate::io::xref_model::pathtype_of(&entry.saved_path),
@@ -1661,7 +1661,7 @@ fn tree_row(
     kit::press_first(
         cm,
         iced::mouse::Button::Right,
-        Message::XrefRowRightClick(row_id),
+        Message::Xref(XrefMsg::RowRightClick(row_id)),
     )
 }
 
@@ -1909,6 +1909,83 @@ fn detail_row<'a>(
         false,
         None,
     )
+}
+
+
+/// The External References palette and the attach dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum XrefMsg {
+    /// Rescan the active drawing's references into the palette.
+    ManagerRefresh,
+    /// Toggle one palette row (stable row id) in the multi-selection set.
+    ManagerSelect(XrefRowId),
+    /// Right-click on a palette row: single-select it when outside the
+    /// selection (the context menu then acts on the selection).
+    RowRightClick(XrefRowId),
+    /// Flip the palette's list/tree presentation.
+    ManagerToggleTree,
+    /// Start a reference-table column divider drag (column index).
+    ColGrab(usize),
+    /// Pointer moved (table header space) during a column drag.
+    ColMove(iced::Point),
+    /// Pointer released during a column drag.
+    ColRelease,
+    /// Start a table/lower-pane split divider drag.
+    SplitGrab,
+    /// Pointer moved (panel space) during a split drag.
+    SplitMove(iced::Point),
+    /// Pointer released during a split drag.
+    SplitRelease,
+    /// Flip the palette's details/preview lower pane.
+    ManagerTogglePreview,
+    /// The end of the worker that decoded an Xref Manager preview: the
+    /// panel's refresh count when it was asked for, the cache key, and the
+    /// preview (`None`: the file has none).
+    PreviewRead(u64, (u64, String), Option<iced::widget::image::Handle>),
+    /// Toggle the Attach dropdown menu.
+    ManagerAttachMenu,
+    /// Toggle the Refresh dropdown menu.
+    ManagerRefreshMenu,
+    /// Toggle the Change Path dropdown menu.
+    ManagerPathMenu,
+    /// Open the Reference Manager help window.
+    HelpOpen,
+    /// Close all palette dropdown menus (overlay dismissal).
+    ManagerDismissMenus,
+    /// Open the file picker for Select New Path (anchor entry).
+    PathPick,
+    /// Result of the Select New Path picker.
+    PathPickResult(Result<std::path::PathBuf, String>),
+    /// Reload every direct reference (toolbar Reload All).
+    ManagerReloadAll,
+    /// Expand/collapse one tree parent (block-record handle key).
+    ManagerToggleExpand(u64),
+    /// Selection-scoped palette operation (detach/unload/reload/overlay/pathtype).
+    ManagerOp(XrefPaletteOp),
+    /// Row-scoped palette operation: selects the row by stable id, then
+    /// applies the operation to it.
+    RowOp(
+        XrefRowId,
+        XrefPaletteOp,
+    ),
+    /// Prefill the command line for Find & Replace across references
+    /// (`XREF Path Find <old> <new>`); the CLI parses and runs it.
+    FindReplacePrompt,
+    /// Pick a new path for a specific row (stable id).
+    RowPathPick(XrefRowId),
+    /// Prefill the command line for Find & Replace for a specific row id.
+    RowFindReplacePrompt(XrefRowId),
+    RowChangePathEnter,
+    RowChangePathLeave,
+    /// The Reference slide-out's xref fading: amount dragged, drag done,
+    /// switch.
+    FadeSlide(u8),
+    FadeCommit,
+    FadeToggle,
+    /// An edit in the Attach External Reference dialog.
+    Attach(crate::ui::window::xref_attach::XrefAttachMsg),
+    /// Result of the dialog's Browse picker.
+    AttachBrowseResult(Result<std::path::PathBuf, String>),
 }
 
 #[cfg(test)]
@@ -2407,7 +2484,7 @@ mod tests {
     fn published_ops(ui: MenuSimulator) -> Vec<(XrefRowId, XrefPaletteOp)> {
         let mut ops = Vec::new();
         for message in ui.into_messages() {
-            if let Message::XrefRowOp(id, op) = message {
+            if let Message::Xref(XrefMsg::RowOp(id, op)) = message {
                 ops.push((id, op));
             }
         }
@@ -2441,7 +2518,7 @@ mod tests {
         })]);
         let mut saw_enter = false;
         for message in ui.into_messages() {
-            if matches!(message, Message::XrefRowChangePathEnter) {
+            if matches!(message, Message::Xref(XrefMsg::RowChangePathEnter)) {
                 saw_enter = true;
             }
         }

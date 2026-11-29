@@ -5,6 +5,7 @@ use iced::Task;
 use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 /// True when the live `SPACE` binding resolves to something other than
 /// `COMMANDSPACE`. The view's key-dispatch closure must stay a non-capturing fn
@@ -706,6 +707,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod suggestion_tests {
+    use crate::ui::window::shortcuts::ShortcutMsg;
     use crate::app::{Message, OpenCADStudio};
     use crate::ui::window::shortcuts::{suggestions, ShortcutField};
 
@@ -723,11 +725,11 @@ mod suggestion_tests {
         let _ = app.update(Message::ShortcutsPanelOpen);
         app.shortcut_editor_rows = (0..ROWS).map(|row| (key(row), "CIRCLE".to_string())).collect();
         if !typed.is_empty() {
-            let _ = app.update(Message::ShortcutEditorInput {
+            let _ = app.update(Message::Shortcut(ShortcutMsg::EditorInput {
                 idx,
                 field: ShortcutField::Command,
                 value: typed.to_string(),
-            });
+            }));
         }
         app
     }
@@ -857,7 +859,7 @@ mod suggestion_tests {
     fn the_list_closes_when_its_row_changes() {
         let mut app = editor_with_typed(1, "lin");
         assert!(shown(&app, "LINE").is_some());
-        let _ = app.update(Message::ShortcutEditorRemove(0));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::EditorRemove(0)));
         assert_eq!(app.shortcut_suggest, None);
 
         let mut app = editor_with_typed(1, "lin");
@@ -867,7 +869,7 @@ mod suggestion_tests {
         assert_eq!(shown(&app, "LINE"), None, "a moved row shows no list");
 
         let mut app = editor_with_typed(0, "lin");
-        let _ = app.update(Message::ShortcutEditorSuggestionDismiss);
+        let _ = app.update(Message::Shortcut(ShortcutMsg::EditorSuggestionDismiss));
         assert_eq!(shown(&app, "LINE"), None);
         assert_eq!(app.shortcut_editor_rows[0].1, "LIN", "the typed text stays");
     }
@@ -1201,13 +1203,13 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         let count = app.tabs.len();
         let start = app.active_tab;
-        let _ = app.update(Message::ShortcutPressed("CTRL+TAB".into()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+TAB".into())));
         assert_eq!(app.active_tab, (start + 1) % count);
-        let _ = app.update(Message::ShortcutPressed("CTRL+SHIFT+TAB".into()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+SHIFT+TAB".into())));
         assert_eq!(app.active_tab, start);
         // A configuration saved before the binding existed.
         app.shortcut_bindings.remove("CTRL+TAB");
-        let _ = app.update(Message::ShortcutPressed("CTRL+TAB".into()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+TAB".into())));
         assert_eq!(app.active_tab, (start + 1) % count);
     }
 
@@ -1237,7 +1239,7 @@ mod tests {
     }
 
     fn press(app: &mut OpenCADStudio, key: &str) {
-        let _ = app.update(Message::ShortcutPressed(format!("{ACCEL}+{key}")));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(format!("{ACCEL}+{key}"))));
     }
 
     /// Ctrl+PgDn and Ctrl+PgUp (Cmd on macOS) move to the next and the
@@ -1338,9 +1340,9 @@ mod tests {
         cfg.shortcuts.known_defaults.clear();
         app.apply_config(cfg);
         let key = format!("{ACCEL}+SHIFT+A");
-        let _ = app.update(Message::ShortcutPressed(key.clone()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(key.clone())));
         assert_eq!(style(&app), before ^ 1);
-        let _ = app.update(Message::ShortcutPressed(key));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(key)));
         assert_eq!(style(&app), before);
         // The Groups panel's Group Selection button, and its light.
         let _ = app.dispatch_command("TOGGLEGROUPS");
@@ -1363,9 +1365,9 @@ mod tests {
         let style = |app: &OpenCADStudio| app.tabs[i].scene.document.header.pick_style;
         let before = style(&app);
         let key = format!("{ACCEL}+H");
-        let _ = app.update(Message::ShortcutPressed(key.clone()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(key.clone())));
         assert_eq!(style(&app), before ^ 1);
-        let _ = app.update(Message::ShortcutPressed(key));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(key)));
         assert_eq!(style(&app), before);
     }
 

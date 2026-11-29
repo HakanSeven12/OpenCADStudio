@@ -310,6 +310,8 @@ use overlay::{
     qselect_overlay, text_inline_overlay, viewport_context_menu_overlay, viewport_quad_overlay,
 };
 use viewcube::{viewcube_nav_controls, viewcube_ucs_picker, UCS_PICKER_W};
+use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::window::options::OptionsMsg;
 
 // Re-export the text-input element ids so sibling modules can address them at
 // the `view::` path as before the split.
@@ -704,7 +706,7 @@ pub(crate) fn window_event_with_context(
                 return None;
             }
             if status == Status::Ignored || crate::app::shortcuts::is_global_key(&shortcut) {
-                return Some(Message::ShortcutPressed(shortcut));
+                return Some(Message::Shortcut(ShortcutMsg::Pressed(shortcut)));
             }
             // A text field captured the key. SPACE rebound away from
             // COMMANDSPACE still fires from the command line, but
@@ -773,9 +775,9 @@ fn shortcut_capture_key_event(
     // Esc backs out of capture (and abandons an unfinished draft row) —
     // binding the ESCAPE key itself is still possible via SHORTCUTS SET.
     if matches!(key, keyboard::Key::Named(keyboard::key::Named::Escape)) {
-        return Some(Message::ShortcutCaptureCancel);
+        return Some(Message::Shortcut(ShortcutMsg::CaptureCancel));
     }
-    shortcut_key_name(&key, modifiers).map(Message::ShortcutCaptureKey)
+    shortcut_key_name(&key, modifiers).map(|v0| Message::Shortcut(ShortcutMsg::CaptureKey(v0)))
 }
 
 fn shortcut_key_name(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> Option<String> {
@@ -5406,7 +5408,7 @@ fn start_page_content<'a>(
             },
         )
         .into(),
-        outline_btn(crate::tr!("action", "options"), Message::OptionsOpen).into(),
+        outline_btn(crate::tr!("action", "options"), Message::Options(OptionsMsg::Open)).into(),
     ];
     secondary_items
         .push(outline_btn(crate::tr!("action", "plugins"), Message::PluginManagerOpen).into());

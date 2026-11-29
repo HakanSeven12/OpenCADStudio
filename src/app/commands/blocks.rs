@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::window::wblock::WblockMsg;
 
 /// The symbol-kind words `XBIND` accepts.
 /// The source of the reference named `name`, resolved against `base_dir`;
@@ -1129,10 +1130,10 @@ impl OpenCADStudio {
                             crate::t!("WBLOCK  Select entities first, or: WBLOCK <block name>  or  WBLOCK *").as_ref(),
                         );
                     } else {
-                        return Some(Task::done(Message::WblockSave("*".to_string())));
+                        return Some(Task::done(Message::Wblock(WblockMsg::Save("*".to_string()))));
                     }
                 } else {
-                    return Some(Task::done(Message::WblockSave(rest.to_string())));
+                    return Some(Task::done(Message::Wblock(WblockMsg::Save(rest.to_string()))));
                 }
             }
 

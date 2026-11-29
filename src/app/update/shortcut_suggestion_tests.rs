@@ -1,4 +1,6 @@
 
+use crate::ui::window::shortcuts::ShortcutMsg;
+
     use super::Message;
     use crate::app::OpenCADStudio;
     use crate::ui::window::shortcuts::command_input_id;
@@ -22,10 +24,10 @@
         let mut other = iced::widget::text_input::State::<Paragraph>::new();
         other.move_cursor_to(1);
 
-        let task = app.update(Message::ShortcutEditorSuggestionPick {
+        let task = app.update(Message::Shortcut(ShortcutMsg::EditorSuggestionPick {
             idx: 0,
             command: "LINE".to_owned(),
-        });
+        }));
         if let Some(mut stream) = iced_runtime::task::into_stream(task) {
             while let Some(action) = iced::futures::executor::block_on(stream.next()) {
                 if let iced_runtime::Action::Widget(mut operation) = action {

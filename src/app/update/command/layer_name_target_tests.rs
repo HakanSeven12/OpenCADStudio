@@ -5,6 +5,7 @@ use super::*;
 // #22 migration lands.
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::window::layers::LayerSortCol;
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 #[test]
 fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
@@ -455,7 +456,7 @@ fn layer_transparency_out_of_range_says_so_and_keeps_the_value() {
     let _ = app.update(Message::LayerTransparencyFocus(None));
     assert_eq!(panel_transparency(&app, "0"), 30);
     let _ = app.update(Message::LayerTransparencyEdit("0".to_string(), "60".into()));
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(app.tabs[i].layers.transparency_edit.is_none());
     assert_eq!(panel_transparency(&app, "0"), 30);
 }
@@ -480,7 +481,7 @@ fn layer_rename_to_a_taken_name_says_why_and_stays_open() {
     assert!(app.tabs[i].scene.document.layers.contains("ZULU"));
     assert_eq!(app.tabs[i].history.undo_stack.len(), before, "no undo step");
     // Esc gives up: the old name stays and the field closes.
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(app.tabs[i].layers.editing.is_none());
     assert!(app.tabs[i].layers.edit_buf.is_empty());
     // Invalid characters and protected layers are refused the same way.
@@ -494,7 +495,7 @@ fn layer_rename_to_a_taken_name_says_why_and_stays_open() {
             "{layer} → {typed} refused"
         );
         assert!(app.tabs[i].scene.document.layers.contains(layer));
-        let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     }
     // A click elsewhere after a refused name keeps the old one and moves on.
     let _ = app.update(Message::LayerRenameStart("ZULU".to_string()));
@@ -553,15 +554,15 @@ fn layer_table_keys_after_a_click() {
     assert_eq!(selected(&app), ["ALPHA"]);
     let _ = app.update(arrow(ArrowKey::Down, true));
     assert_eq!(selected(&app), ["ALPHA", "ZULU"]);
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(selected(&app).is_empty());
     let _ = app.update(Message::LayerSelect("ZULU".into()));
-    let _ = app.update(Message::ShortcutPressed("CTRL+A".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+A".into())));
     assert_eq!(selected(&app).len(), 3);
     let _ = app.update(Message::LayerSelect("ZULU".into()));
-    let _ = app.update(Message::ShortcutPressed("F2".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("F2".into())));
     assert_eq!(app.tabs[i].layers.editing.as_deref(), Some("ZULU"));
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     // A click in the drawing hands the keys back.
     let _ = app.update(Message::ViewportLeftPress);
     assert!(!app.tabs[i].layers.keys_active);
@@ -1254,7 +1255,7 @@ fn layer_description_is_typed_and_applied_in_one_step() {
     assert_eq!(row(&app, "ZULU").description, "Walls");
     assert_eq!(app.tabs[i].history.undo_stack.len(), before + 1);
     let _ = app.update(Message::LayerDescriptionEdit("ZULU".into(), "Doors".into()));
-    let _ = app.update(Message::ShortcutPressed("ESCAPE".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert_eq!(
         app.tabs[i]
             .scene

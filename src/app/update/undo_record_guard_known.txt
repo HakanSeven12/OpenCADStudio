@@ -85,12 +85,12 @@ AnnoObjectScaleToggle
 DispSilhChanged
 IsolinesChanged
 LayerMenu
-OptionsCloseDiscard
-PlotDlg(Commit)
+Options(CloseDiscard)
+Plot(Dlg)
 RibbonToolClick
 SetRenderMode(FlatShaded)
 SetRenderMode(GouraudShaded)
-ShortcutPressed
+Shortcut(Pressed)
 SyncViewportAnnotationScale
 TabSwitch
 automation:run INSUNITS

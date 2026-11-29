@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::app::{Message, OpenCADStudio};
+use crate::ui::window::plot::PlotMsg;
 
 fn app_with_test_table() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -16,7 +17,7 @@ fn invalid_screening_keeps_last_valid_value_and_reports_error() {
     let mut app = app_with_test_table();
 
     let old_error_revision = app.command_line.error_revision;
-    let _ = app.update(Message::PlotStylePanelScreenBuf("200".into()));
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelScreenBuf("200".into())));
 
     assert_eq!(
         app.active_plot_style.as_ref().unwrap().aci_entries[1].screening,
@@ -39,7 +40,7 @@ fn invalid_color_is_reported_without_changing_the_entry() {
     app.ps_screening_buf = "70".into();
     let old_error_revision = app.command_line.error_revision;
 
-    let _ = app.update(Message::PlotStylePanelColorBuf("#fff".into()));
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelColorBuf("#fff".into())));
 
     let entry = &app.active_plot_style.as_ref().unwrap().aci_entries[1];
     assert_eq!(entry.color, Some([12, 34, 56]));
@@ -59,7 +60,7 @@ fn invalid_lineweight_is_reported_without_changing_the_entry() {
     app.ps_screening_buf = "70".into();
     let old_error_revision = app.command_line.error_revision;
 
-    let _ = app.update(Message::PlotStylePanelLwBuf("200".into()));
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelLwBuf("200".into())));
 
     let entry = &app.active_plot_style.as_ref().unwrap().aci_entries[1];
     assert_eq!(entry.color, Some([12, 34, 56]));
@@ -71,9 +72,9 @@ fn invalid_lineweight_is_reported_without_changing_the_entry() {
 #[test]
 fn closing_plot_style_panel_restores_unsaved_table_edits() {
     let mut app = app_with_test_table();
-    let _ = app.update(Message::PlotStylePanelOpen);
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelOpen));
 
-    let _ = app.update(Message::PlotStylePanelScreenBuf("72".into()));
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelScreenBuf("72".into())));
     assert_eq!(
         app.active_plot_style.as_ref().unwrap().aci_entries[1].screening,
         72
@@ -91,12 +92,12 @@ fn closing_plot_style_panel_restores_unsaved_table_edits() {
 #[test]
 fn closing_after_save_keeps_saved_table_and_discards_later_edits() {
     let mut app = app_with_test_table();
-    let _ = app.update(Message::PlotStylePanelOpen);
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelOpen));
 
-    let _ = app.update(Message::PlotStylePanelScreenBuf("72".into()));
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelScreenBuf("72".into())));
     app.commit_plotstyle_panel_baseline();
 
-    let _ = app.update(Message::PlotStylePanelScreenBuf("80".into()));
+    let _ = app.update(Message::Plot(PlotMsg::StylePanelScreenBuf("80".into())));
     app.close_active_modal();
 
     assert_eq!(

@@ -1,5 +1,6 @@
 use super::*;
 use super::super::util::*;
+use crate::ui::window::attribute_editor::AttrMsg;
 
 impl OpenCADStudio {
     /// What a double-click on an object opens: a table cell, a constraint
@@ -164,7 +165,7 @@ impl OpenCADStudio {
             && self.double_click_block_attedit
             && self.tabs[i].active_block_edit.is_none()
         {
-            return Some(Task::done(Message::AttrEditorOpen(handle)));
+            return Some(Task::done(Message::Attr(AttrMsg::EditorOpen(handle))));
         }
         let is_insert = matches!(
             self.tabs[i].scene.document.get_entity(handle),

@@ -64,11 +64,11 @@ pub fn view_window<'a>(
         let alias_key = alias.trim().to_uppercase();
         let duplicate = !alias_key.is_empty() && duplicate_aliases.contains(alias_key.as_str());
         let alias_box = text_input(t!("alias").as_ref(), alias)
-            .on_input(move |v| Message::AliasEditorInput {
+            .on_input(move |v| Message::Alias(AliasMsg::EditorInput {
                 idx,
                 field: AliasField::Alias,
                 value: v,
-            })
+            }))
             .size(13)
             .padding([3, 6])
             .width(Length::Fixed(120.0));
@@ -79,11 +79,11 @@ pub fn view_window<'a>(
         };
         let unknown_command = !cmd.trim().is_empty() && unknown_commands.contains(cmd.trim());
         let cmd_box = text_input(t!("command").as_ref(), cmd)
-            .on_input(move |v| Message::AliasEditorInput {
+            .on_input(move |v| Message::Alias(AliasMsg::EditorInput {
                 idx,
                 field: AliasField::Command,
                 value: v,
-            })
+            }))
             .size(13)
             .padding([3, 6])
             .width(sizing.width);
@@ -104,14 +104,14 @@ pub fn view_window<'a>(
                     crate::ui::icons::CHECK,
                     12.0,
                 ))
-                .on_press_maybe(done_ok.then_some(Message::AliasEditorDraftAccept))
+                .on_press_maybe(done_ok.then_some(Message::Alias(AliasMsg::EditorDraftAccept)))
                 .padding([2, 6])
                 .style(button::success),
                 button(crate::ui::icons::themed_danger_text(
                     crate::ui::icons::CLOSE,
                     12.0,
                 ))
-                .on_press(Message::AliasEditorDraftCancel)
+                .on_press(Message::Alias(AliasMsg::EditorDraftCancel))
                 .padding([2, 6])
                 .style(button::danger),
             ]
@@ -123,7 +123,7 @@ pub fn view_window<'a>(
                     crate::ui::icons::TRASH,
                     12.0,
                 ))
-                .on_press(Message::AliasEditorRemove(idx))
+                .on_press(Message::Alias(AliasMsg::EditorRemove(idx)))
                 .padding([2, 6])
                 .style(button::danger)
             ]
@@ -140,12 +140,12 @@ pub fn view_window<'a>(
     // cancel affordance (Esc works too).
     let add = if pending_add {
         button(text(t!("Cancel add (Esc)")).size(12))
-            .on_press(Message::AliasEditorDraftCancel)
+            .on_press(Message::Alias(AliasMsg::EditorDraftCancel))
             .padding([4, 10])
             .style(button::danger)
     } else {
         button(text(t!("+ Add alias")).size(12))
-            .on_press(Message::AliasEditorAdd)
+            .on_press(Message::Alias(AliasMsg::EditorAdd))
             .padding([4, 10])
             .style(button::secondary)
     };
@@ -171,11 +171,11 @@ pub fn view_window<'a>(
                 .size(12)
                 .style(danger_text_style),
                 button(text(t!("Yes, reset")).size(12))
-                    .on_press(Message::AliasEditorResetConfirm)
+                    .on_press(Message::Alias(AliasMsg::EditorResetConfirm))
                     .padding([4, 10])
                     .style(button::danger),
                 button(text(t!("No")).size(12))
-                    .on_press(Message::AliasEditorResetDeny)
+                    .on_press(Message::Alias(AliasMsg::EditorResetDeny))
                     .padding([4, 10])
                     .style(button::secondary),
             ]
@@ -187,7 +187,7 @@ pub fn view_window<'a>(
         (
             row![
                 button(text(t!("Reset to default")).size(12))
-                    .on_press(Message::AliasEditorResetAsk)
+                    .on_press(Message::Alias(AliasMsg::EditorResetAsk))
                     .padding([4, 10])
                     .style(button::secondary),
                 button(text(t!("Export...")).size(12))
@@ -200,7 +200,7 @@ pub fn view_window<'a>(
             row![
                 add,
                 button(text(t!("Import PGP…")).size(12))
-                    .on_press_maybe((!pending_add).then_some(Message::AliasEditorImport))
+                    .on_press_maybe((!pending_add).then_some(Message::Alias(AliasMsg::EditorImport)))
                     .padding([4, 10])
                     .style(button::secondary)
             ]
@@ -209,11 +209,11 @@ pub fn view_window<'a>(
     };
     // Apply — primary action; commits the rows to ocad.pgp and stays open.
     let apply = button(text(t!("Apply")).size(12))
-        .on_press(Message::AliasEditorApply)
+        .on_press(Message::Alias(AliasMsg::EditorApply))
         .padding([4, 16])
         .style(button::primary);
     let apply_exit = button(text(t!("Apply & Exit")).size(12))
-        .on_press(Message::AliasEditorApplyExit)
+        .on_press(Message::Alias(AliasMsg::EditorApplyExit))
         .padding([4, 16])
         .style(button::primary);
     // The reset confirmation takes over the whole action bar.
@@ -289,7 +289,7 @@ pub fn view_window<'a>(
                 ..Default::default()
             }),
     )
-    .on_press(Message::AliasEditorCloseKeep)
+    .on_press(Message::Alias(AliasMsg::EditorCloseKeep))
     .interaction(iced::mouse::Interaction::Idle);
     let panel = container(
         column![
@@ -297,11 +297,11 @@ pub fn view_window<'a>(
             Space::new().height(10),
             row![
                 button(text(t!("Discard & close")).size(12))
-                    .on_press(Message::AliasEditorCloseDiscard)
+                    .on_press(Message::Alias(AliasMsg::EditorCloseDiscard))
                     .padding([4, 12])
                     .style(button::danger),
                 button(text(t!("Keep editing")).size(12))
-                    .on_press(Message::AliasEditorCloseKeep)
+                    .on_press(Message::Alias(AliasMsg::EditorCloseKeep))
                     .padding([4, 12])
                     .style(button::secondary),
             ]
@@ -326,4 +326,43 @@ pub fn view_window<'a>(
         .align_x(iced::alignment::Horizontal::Center)
         .align_y(iced::alignment::Vertical::Center);
     iced::widget::stack![content, iced::widget::opaque(shield), centered].into()
+}
+
+/// The command alias editor: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum AliasMsg {
+    // ── Command Alias Editor (ALIASEDIT) ────────────────────────────────
+    /// Open the command-alias editor modal, seeding rows from the alias table.
+    EditorOpen,
+    /// Pick an AutoCAD/OpenCAD PGP file, then merge supported aliases for review.
+    EditorImport,
+    EditorImported(Option<Result<Vec<u8>, String>>),
+    /// Live edit of the alias or command in row `idx`.
+    EditorInput {
+        idx: usize,
+        field: AliasField,
+        value: String,
+    },
+    /// Append a blank alias row.
+    EditorAdd,
+    /// Remove alias row `idx`.
+    EditorRemove(usize),
+    /// Commit the edited rows to the alias table (Apply button); stays open.
+    EditorApply,
+    /// Apply the working rows and close the dialog.
+    EditorApplyExit,
+    /// The check button on a draft row: finish the addition without applying.
+    EditorDraftAccept,
+    /// Cancel a pending draft row (Esc / Cancel add).
+    EditorDraftCancel,
+    /// Show the "Reset to default" confirmation.
+    EditorResetAsk,
+    /// Reset aliases to the shipped defaults.
+    EditorResetConfirm,
+    /// Hide the reset confirmation without resetting.
+    EditorResetDeny,
+    /// Discard un-applied rows and close the editor.
+    EditorCloseDiscard,
+    /// Keep editing: hide the discard confirmation.
+    EditorCloseKeep,
 }

@@ -1,5 +1,6 @@
 use super::*;
 use super::super::util::*;
+use crate::ui::window::xref_manager::XrefMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_layer_toggle_vp_freeze(
@@ -460,7 +461,7 @@ impl OpenCADStudio {
         }
         match key {
             "DELETE" if self.xref_manager.detach_gate().is_none() => Some(self.update(
-                Message::XrefManagerOp(crate::ui::window::xref_manager::XrefPaletteOp::Detach),
+                Message::Xref(XrefMsg::ManagerOp(crate::ui::window::xref_manager::XrefPaletteOp::Detach)),
             )),
             "DELETE" => Some(Task::none()),
             "ESCAPE" => {

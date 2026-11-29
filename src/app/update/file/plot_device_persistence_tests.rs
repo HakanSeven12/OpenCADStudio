@@ -1,6 +1,7 @@
 use super::*;
 
 use super::*;
+use crate::ui::window::plot::PlotMsg;
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
@@ -31,11 +32,11 @@ fn picked_plot_style_rebinds_same_basename_across_ifccad_save_and_open() {
     assert_ne!(initial.source.sha256, replacement.source.sha256);
     for picked in [&initial, &replacement] {
         let id = app.tabs[i].id;
-        let _task = app.update(Message::PlotStyleLoaded(
+        let _task = app.update(Message::Plot(PlotMsg::StyleLoaded(
             id,
             layout.clone(),
             Ok(Some(picked.clone())),
-        ));
+        )));
         assert!(app.tabs[i].dirty);
         let tab = &app.tabs[i];
         let bytes = ocs_save::write_external_for_edit(

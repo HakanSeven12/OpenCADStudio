@@ -3126,6 +3126,7 @@ inquiry =
     .k-n =   __ocs_fmt_0__: __ocs_fmt_1__
     .v = = __ocs_fmt_0__
     .addselected-creating-a-new-kind-is-not-support = ADDSELECTED: yangi __ocs_fmt_0__ yaratiş qöllab-quvvatlanmaydi.
+    .addselected-block-not-defined = ADDSELECTED: block "__ocs_fmt_0__" is not defined in this drawing.
     .addselected-selected-object-not-found = ADDSELECTED: tanlangan obyekt topilmadi.
     .add-selected-drawing-a-new-kind-on-layer-layer = Tanlanganiga öxşaşni qöşiş: "__ocs_fmt_1__" qatlamida yangi __ocs_fmt_0__ çizilmoqda.
     .angle-angle = Burçak = __ocs_arg_angle__°

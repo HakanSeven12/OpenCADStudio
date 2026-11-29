@@ -2169,6 +2169,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "ACI Color Index" => Some(("styles", "aci-color-index")),
         "ACI:" => Some(("styles", "aci")),
         "ADDSELECTED: creating a new {kind} is not supported." => Some(("inquiry", "addselected-creating-a-new-kind-is-not-support")),
+        "ADDSELECTED: block \"{block_name}\" is not defined in this drawing." => Some(("inquiry", "addselected-block-not-defined")),
         "ADDSELECTED: selected object not found." => Some(("inquiry", "addselected-selected-object-not-found")),
         "ALIGN  Scale objects based on alignment points? [Y/N]:" => Some(("modify", "align-scale-objects-based-on-alignment-points")),
         "ALIGN  Select objects:" => Some(("modify", "align-select-objects")),

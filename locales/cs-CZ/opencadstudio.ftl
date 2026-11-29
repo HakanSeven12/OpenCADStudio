@@ -3130,6 +3130,7 @@ inquiry =
     .k-n =   __ocs_fmt_0__: __ocs_fmt_1__
     .v = = __ocs_fmt_0__
     .addselected-creating-a-new-kind-is-not-support = ADDSELECTED: vytvoření nového objektu __ocs_fmt_0__ není podporováno.
+    .addselected-block-not-defined = ADDSELECTED: block "__ocs_fmt_0__" is not defined in this drawing.
     .addselected-selected-object-not-found = ADDSELECTED: vybraný objekt nebyl nalezen.
     .add-selected-drawing-a-new-kind-on-layer-layer = Přidat vybrané: kreslení nového objektu __ocs_fmt_0__ na hladině „__ocs_fmt_1__“.
     .angle-angle = Úhel = __ocs_arg_angle__°

@@ -3125,6 +3125,7 @@ inquiry =
     .k-n =   __ocs_fmt_0__: __ocs_fmt_1__
     .v = = __ocs_fmt_0__
     .addselected-creating-a-new-kind-is-not-support = ADDSELECTED: 새 __ocs_fmt_0__ 생성은 지원되지 않습니다.
+    .addselected-block-not-defined = ADDSELECTED: block "__ocs_fmt_0__" is not defined in this drawing.
     .addselected-selected-object-not-found = ADDSELECTED: 선택한 개체를 찾을 수 없습니다.
     .add-selected-drawing-a-new-kind-on-layer-layer = 선택 항목 추가: "__ocs_fmt_1__" 레이어에 새 __ocs_fmt_0__를 그립니다.
     .angle-angle = 각도 = __ocs_arg_angle__°

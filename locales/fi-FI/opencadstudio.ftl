@@ -3125,6 +3125,7 @@ inquiry =
     .k-n =   __ocs_fmt_0__: __ocs_fmt_1__
     .v = = __ocs_fmt_0__
     .addselected-creating-a-new-kind-is-not-support = ADDSELECTED: uuden __ocs_fmt_0__:n luomista ei tueta.
+    .addselected-block-not-defined = ADDSELECTED: block "__ocs_fmt_0__" is not defined in this drawing.
     .addselected-selected-object-not-found = ADDSELECTED: valittua objektia ei löydy.
     .add-selected-drawing-a-new-kind-on-layer-layer = Lisää valitut: piirrä uusi __ocs_fmt_0__ tasolle "__ocs_fmt_1__".
     .angle-angle = Kulma = __ocs_arg_angle__°

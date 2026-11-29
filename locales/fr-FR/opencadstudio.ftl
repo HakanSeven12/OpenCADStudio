@@ -3126,6 +3126,7 @@ inquiry =
     .k-n = __ocs_fmt_0__: __ocs_fmt_1__
     .v = = __ocs_fmt_0__
     .addselected-creating-a-new-kind-is-not-support = ADDSELECTED : la création d'un nouveau __ocs_fmt_0__ n'est pas prise en charge.
+    .addselected-block-not-defined = ADDSELECTED: block "__ocs_fmt_0__" is not defined in this drawing.
     .addselected-selected-object-not-found = ADDSELECTED : objet sélectionné introuvable.
     .add-selected-drawing-a-new-kind-on-layer-layer = Ajouter la sélection : dessinez un nouvel objet __ocs_fmt_0__ sur le calque « __ocs_fmt_1__ ».
     .angle-angle = Angle = __ocs_arg_angle__°

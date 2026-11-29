@@ -3114,6 +3114,7 @@ inquiry =
     .k-n = __ocs_fmt_0__: __ocs_fmt_1__
     .v = = __ocs_fmt_0__
     .addselected-creating-a-new-kind-is-not-support = ADDSELECTED: एक नया __ocs_fmt_0__ बनाना समर्थित नहीं है।
+    .addselected-block-not-defined = ADDSELECTED: block "__ocs_fmt_0__" is not defined in this drawing.
     .addselected-selected-object-not-found = ADDSELECTED: चयनित ऑब्जेक्ट नहीं मिला।
     .add-selected-drawing-a-new-kind-on-layer-layer = चयनित जैसा जोड़ें: लेयर “__ocs_fmt_1__” पर नया __ocs_fmt_0__ ऑब्जेक्ट बनाएँ।
     .angle-angle = कोण = __ocs_arg_angle__°

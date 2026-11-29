@@ -3125,6 +3125,7 @@ inquiry =
     .k-n = __ocs_fmt_0__：__ocs_fmt_1__ 項目：
     .v = = __ocs_fmt_0__
     .addselected-creating-a-new-kind-is-not-support = ADDSELECTED：不支援建立新的 __ocs_fmt_0__。
+    .addselected-block-not-defined = ADDSELECTED: block "__ocs_fmt_0__" is not defined in this drawing.
     .addselected-selected-object-not-found = ADDSELECTED：找不到所選物件。
     .add-selected-drawing-a-new-kind-on-layer-layer = 新增選中內容：在圖層 「__ocs_fmt_1__」 上繪製新的 __ocs_fmt_0__。
     .angle-angle = 角度 = __ocs_arg_angle__°

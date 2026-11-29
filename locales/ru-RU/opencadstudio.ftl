@@ -3129,6 +3129,7 @@ inquiry =
     .k-n = __ocs_fmt_0__: __ocs_fmt_1__
     .v = = __ocs_fmt_0__
     .addselected-creating-a-new-kind-is-not-support = ADDSELECTED: создание нового __ocs_fmt_0__ не поддерживается.
+    .addselected-block-not-defined = ADDSELECTED: block "__ocs_fmt_0__" is not defined in this drawing.
     .addselected-selected-object-not-found = ADDSELECTED: выбранный объект не найден.
     .add-selected-drawing-a-new-kind-on-layer-layer = Добавить Выбранный: нарисовать новый __ocs_fmt_0__ на слое "__ocs_fmt_1__".
     .angle-angle = Угол = __ocs_arg_angle__°

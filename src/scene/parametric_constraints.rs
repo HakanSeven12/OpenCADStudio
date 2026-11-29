@@ -658,18 +658,38 @@ fn dynamic_dimension_follow_points(
     if same(current_first, first) && same(current_second, second) {
         return false;
     }
+    // The dimension line keeps its distance from the geometry it measures,
+    // so it travels with the profile instead of staying where it was.
+    let up = glam::DVec3::Z;
+    let definition = to_dvec(definition);
+    let definition = match axis {
+        None => {
+            let normal =
+                |a: Vector3, b: Vector3| up.cross(to_dvec(b) - to_dvec(a)).normalize_or_zero();
+            let offset =
+                (definition - to_dvec(current_first)).dot(normal(current_first, current_second));
+            to_dvec(first) + normal(first, second) * offset
+        }
+        Some(axis) => {
+            let normal = up.cross(axis).normalize_or_zero();
+            let moved = (to_dvec(first) - to_dvec(current_first) + to_dvec(second)
+                - to_dvec(current_second))
+                * 0.5;
+            definition + normal * moved.dot(normal)
+        }
+    };
     let text = dimension.base().user_text.clone();
     let rebuilt = match axis {
         None => crate::entities::dimension::build::aligned::aligned_dimension_entity(
             to_dvec(first),
             to_dvec(second),
-            to_dvec(definition),
+            definition,
             text,
         ),
         Some(axis) => crate::entities::dimension::build::linear::linear_dimension_entity(
             to_dvec(first),
             to_dvec(second),
-            to_dvec(definition),
+            definition,
             axis,
             text,
         ),

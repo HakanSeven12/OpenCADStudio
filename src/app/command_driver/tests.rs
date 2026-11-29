@@ -4500,3 +4500,30 @@ mod dash_hatch_alias_tests {
         );
     }
 }
+
+
+// The dash forms of MTEXT and TEXT resolve to the interactive commands,
+// which already accept corner points and text from the command line.
+mod dash_text_alias_tests {
+    use super::super::*;
+
+    #[test]
+    fn dash_mtext_starts_the_mtext_command() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        for (cmd, prompt) in [
+            ("-MTEXT", "MTEXT"),
+
+        ] {
+            app.tabs[app.active_tab].active_cmd = None;
+            let task = app.dispatch_command(cmd);
+            app.drive_headless_task(task).unwrap();
+            assert!(app.command_line.last_error.is_none(), "{cmd}");
+            let active = app.tabs[app.active_tab]
+                .active_cmd
+                .as_ref()
+                .unwrap_or_else(|| panic!("{cmd} did not start a command"));
+            assert!(active.prompt().contains(prompt), "{cmd}: {}", active.prompt());
+        }
+    }
+}

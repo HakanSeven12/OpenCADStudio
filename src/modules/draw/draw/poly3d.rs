@@ -140,3 +140,8 @@ impl CadCommand for Poly3dCommand {
 
 // ── Autocomplete registry ─────────────────────────────────
 inventory::submit!(crate::command::CommandRegistration { names: &["3DPOLY"] }); // Poly3dCommand
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["3DPOLY"],
+    start: || Box::new(Poly3dCommand::new()),
+});

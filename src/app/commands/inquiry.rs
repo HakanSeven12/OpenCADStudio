@@ -427,20 +427,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(cmd));
             }
 
-            "BREAK" => {
-                use crate::modules::draw::modify::break_cmd::BreakInteractiveCommand;
-                let cmd = BreakInteractiveCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "BREAKATPOINT" => {
-                use crate::modules::draw::modify::break_cmd::BreakAtPointCommand;
-                let cmd = BreakAtPointCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
             "PEDIT" => {
                 use crate::modules::draw::modify::pedit::{PeditCommand, PeditTarget};
                 let info = self.tabs[i]
@@ -773,25 +759,6 @@ impl OpenCADStudio {
                 self.align_selected_bounds(i, cmd);
             }
 
-            "LENGTHEN" => {
-                use crate::modules::draw::modify::lengthen::LengthenCommand;
-                let cmd = LengthenCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "ADDVERTEX" => {
-                let cmd = crate::modules::draw::modify::vertex_edit::AddVertexCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "DELVERTEX" => {
-                let cmd = crate::modules::draw::modify::vertex_edit::DelVertexCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
             "DIVIDE" => {
                 use crate::modules::draw::inquiry::divide::DivideCommand;
                 let cmd = DivideCommand::new().with_blocks(self.tabs[i].scene.custom_block_names());
@@ -803,28 +770,6 @@ impl OpenCADStudio {
                 use crate::modules::draw::inquiry::divide::MeasureCommand;
                 let cmd =
                     MeasureCommand::new().with_blocks(self.tabs[i].scene.custom_block_names());
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            // ── Inquiry ──────────────────────────────────────────────────────
-            "DIST" => {
-                use crate::modules::draw::inquiry::dist::DistCommand;
-                let cmd = DistCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "ID" => {
-                use crate::modules::draw::inquiry::id::IdCommand;
-                let cmd = IdCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "AREA" => {
-                use crate::modules::draw::inquiry::area::AreaCommand;
-                let cmd = AreaCommand::new();
                 self.command_line.push_info(&cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(cmd));
             }
@@ -1857,7 +1802,7 @@ mod find_replace_command_tests {
         let _ = app.update(Message::DrawingUnitsApply);
 
         // Run DIST command
-        let _ = app.dispatch_inquiry("DIST", i);
+        let _ = app.dispatch_families("DIST", i);
         assert!(app.tabs[i].active_cmd.is_some());
 
         // First point

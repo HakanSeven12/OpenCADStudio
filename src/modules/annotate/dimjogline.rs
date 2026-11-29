@@ -277,3 +277,8 @@ mod tests {
         assert_eq!(actual, Some(point));
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMJOGLINE"],
+    start: || Box::new(DimJogLineCommand::new()),
+});

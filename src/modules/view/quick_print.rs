@@ -71,3 +71,8 @@ impl CadCommand for QuickPrintCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["QUICKPRINT", "QP"]
 }); // QuickPrintCommand
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["QUICKPRINT"],
+    start: || Box::new(QuickPrintCommand::new()),
+});

@@ -292,3 +292,8 @@ mod tests {
         assert_eq!(actual, dimensions);
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMBREAK"],
+    start: || Box::new(DimBreakCommand::new()),
+});

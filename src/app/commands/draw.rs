@@ -538,34 +538,9 @@ impl OpenCADStudio {
                 self.command_line.push_output("Regenerating model.");
             }
 
-            "DONUT" => {
-                use crate::modules::draw::draw::donut::DonutCommand;
-                let cmd = DonutCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
             "CIRCLE" => {
                 use crate::modules::draw::draw::circle::CircleCommand;
                 let new_cmd = CircleCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "CIRCLE_CD" => {
-                use crate::modules::draw::draw::circle::CircleCDCommand;
-                let new_cmd = CircleCDCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "CIRCLE_2P" => {
-                use crate::modules::draw::draw::circle::Circle2PCommand;
-                let new_cmd = Circle2PCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "CIRCLE_3P" => {
-                use crate::modules::draw::draw::circle::Circle3PCommand;
-                let new_cmd = Circle3PCommand::new();
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
@@ -586,72 +561,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
 
-            "ARC" => {
-                use crate::modules::draw::draw::arc::ArcCommand;
-                let new_cmd = ArcCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "ARC_3P" => {
-                use crate::modules::draw::draw::arc::Arc3PCommand;
-                let new_cmd = Arc3PCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "ARC_CSE" => {
-                use crate::modules::draw::draw::arc::ArcCSECommand;
-                let new_cmd = ArcCSECommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "ARC_SCE" => {
-                use crate::modules::draw::draw::arc::ArcSCECommand;
-                let new_cmd = ArcSCECommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "ARC_SCA" => {
-                use crate::modules::draw::draw::arc::ArcSCACommand;
-                let new_cmd = ArcSCACommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "ARC_SCL" => {
-                use crate::modules::draw::draw::arc::ArcSCLCommand;
-                let new_cmd = ArcSCLCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "ARC_SEA" => {
-                use crate::modules::draw::draw::arc::ArcSEACommand;
-                let new_cmd = ArcSEACommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "ARC_SER" => {
-                use crate::modules::draw::draw::arc::ArcSERCommand;
-                let new_cmd = ArcSERCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "ARC_SED" => {
-                use crate::modules::draw::draw::arc::ArcSEDCommand;
-                let new_cmd = ArcSEDCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "ARC_CSA" => {
-                use crate::modules::draw::draw::arc::ArcCSACommand;
-                let new_cmd = ArcCSACommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "ARC_CSL" => {
-                use crate::modules::draw::draw::arc::ArcCSLCommand;
-                let new_cmd = ArcCSLCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
             "ARC_CONT" => {
                 use crate::modules::draw::draw::arc::{continue_anchor, ArcContCommand};
                 // Prefer the anchor recorded when the last line/arc was drawn (it
@@ -711,18 +620,6 @@ impl OpenCADStudio {
                 }
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
-            "POLY" | "POLYGON" => {
-                use crate::modules::draw::draw::shapes::PolyCommand;
-                let new_cmd = PolyCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-            "POLY_C" => {
-                use crate::modules::draw::draw::shapes::PolyCCommand;
-                let new_cmd = PolyCCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
             "POLY_E" | "_POLY_E_EDGE" => {
                 use crate::modules::draw::draw::shapes::PolyECommand;
                 let new_cmd = if cmd == "_POLY_E_EDGE" {
@@ -737,27 +634,6 @@ impl OpenCADStudio {
             "PLINE" => {
                 use crate::modules::draw::draw::polyline::PlineCommand;
                 let new_cmd = PlineCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "3DPOLY" => {
-                use crate::modules::draw::draw::poly3d::Poly3dCommand;
-                let new_cmd = Poly3dCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "3DMESH" => {
-                use crate::modules::draw::draw::mesh3d::Mesh3dCommand;
-                let new_cmd = Mesh3dCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "3DFACE" => {
-                use crate::modules::draw::draw::face3d::Face3dCommand;
-                let new_cmd = Face3dCommand::new();
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
@@ -785,20 +661,6 @@ impl OpenCADStudio {
             "SOLID" | "SOLID2D" => {
                 use crate::modules::draw::draw::solid2d::Solid2dCommand;
                 let new_cmd = Solid2dCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "HELIX" => {
-                use crate::modules::draw::draw::helix::HelixCommand;
-                let new_cmd = HelixCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "TRACE" => {
-                use crate::modules::draw::draw::trace::TraceCommand;
-                let new_cmd = TraceCommand::new();
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
@@ -869,13 +731,6 @@ impl OpenCADStudio {
                 ));
             }
 
-            "CENTERREASSOCIATE" => {
-                use crate::modules::draw::draw::dimcenter::CenterReassociateCommand;
-                let new_cmd = CenterReassociateCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
             "CENTERDISASSOCIATE" | "_CENTERDISASSOCIATE_APPLY" => {
                 let handles: Vec<_> = self.tabs[i]
                     .scene
@@ -915,13 +770,6 @@ impl OpenCADStudio {
                         });
                     }
                 }
-            }
-
-            "DIMCENTER" => {
-                use crate::modules::draw::draw::dimcenter::DimCenterCommand;
-                let new_cmd = DimCenterCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
 
             "CENTERMARK" => {
@@ -1110,20 +958,6 @@ impl OpenCADStudio {
                 } else {
                     PointCommand::new()
                 };
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "RAY" => {
-                use crate::modules::draw::draw::ray::RayCommand;
-                let new_cmd = RayCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "XLINE" | "CONSTRUCTIONLINE" => {
-                use crate::modules::draw::draw::ray::XLineCommand;
-                let new_cmd = XLineCommand::new();
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
@@ -2691,13 +2525,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(command));
             }
 
-            // ── Model commands (3D primitives) ─────────────────────────────
-            "CYLINDER" => {
-                use crate::modules::model::cylinder_cmd::CylinderCommand;
-                let new_cmd = CylinderCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
             "BOX" | "WEDGE" | "CONE" | "SPHERE" | "PYRAMID" | "PYR" | "TORUS" => {
                 use crate::modules::model::primitive_cmd::PrimitiveCommand;
                 let new_cmd = PrimitiveCommand::new(cmd);

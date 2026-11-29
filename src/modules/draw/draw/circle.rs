@@ -2040,3 +2040,18 @@ mod tests {
         }
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["CIRCLE_CD"],
+    start: || Box::new(CircleCDCommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["CIRCLE_2P"],
+    start: || Box::new(Circle2PCommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["CIRCLE_3P"],
+    start: || Box::new(Circle3PCommand::new()),
+});

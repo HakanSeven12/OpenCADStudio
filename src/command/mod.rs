@@ -4411,6 +4411,24 @@ pub struct CommandRegistration {
 
 inventory::collect!(CommandRegistration);
 
+/// A command started by its name alone: the command line, a ribbon button
+/// and a script reach it the same way. Registered next to the command
+/// (`inventory::submit!`); the application starts it, shows its prompt and
+/// makes it the active command.
+pub struct CommandStart {
+    pub names: &'static [&'static str],
+    pub start: fn() -> Box<dyn CadCommand>,
+}
+
+inventory::collect!(CommandStart);
+
+/// The command started by `name` alone, if one is registered.
+pub fn command_start(name: &str) -> Option<&'static CommandStart> {
+    inventory::iter::<CommandStart>
+        .into_iter()
+        .find(|start| start.names.contains(&name))
+}
+
 /// One-line summary of a command or system variable from its wiki page.
 pub fn command_summary(name: &str) -> Option<&'static str> {
     static SUMMARIES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/command_summaries.rs"));

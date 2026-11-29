@@ -506,3 +506,8 @@ impl CadCommand for FaceEdgeCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["3DFACE", "EDGE"]
 });
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["3DFACE"],
+    start: || Box::new(Face3dCommand::new()),
+});

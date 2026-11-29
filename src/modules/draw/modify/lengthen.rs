@@ -742,3 +742,8 @@ mod tests {
         assert!((result.vertices[0].end_width - 5.0).abs() < 1e-12);
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["LENGTHEN"],
+    start: || Box::new(LengthenCommand::new()),
+});

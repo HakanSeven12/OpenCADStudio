@@ -273,3 +273,8 @@ mod tests {
         assert_eq!(spacing, None);
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMSPACE", "DSPACE"],
+    start: || Box::new(DimSpaceCommand::new()),
+});

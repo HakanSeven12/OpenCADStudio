@@ -547,3 +547,8 @@ mod measurement_tests {
         assert!(command.measurement_readout(DVec3::ZERO).is_none());
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["AREA"],
+    start: || Box::new(AreaCommand::new()),
+});

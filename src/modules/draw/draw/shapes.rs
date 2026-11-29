@@ -1832,3 +1832,13 @@ inventory::submit!(crate::command::CommandRegistration {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["RECT_ROT"]
 }); // RectRotCommand
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["POLY", "POLYGON"],
+    start: || Box::new(PolyCommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["POLY_C"],
+    start: || Box::new(PolyCCommand::new()),
+});

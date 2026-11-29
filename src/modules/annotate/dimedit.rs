@@ -179,3 +179,8 @@ impl CadCommand for DimEditCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["DIMEDIT"]
 });
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMEDIT"],
+    start: || Box::new(DimEditCommand::new()),
+});

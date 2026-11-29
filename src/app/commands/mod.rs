@@ -833,6 +833,13 @@ impl OpenCADStudio {
     /// `finish_dispatch`), or `None` to defer to the next — equivalent to one
     /// sequential `match` over all arms.
     fn dispatch_families(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        // Commands started by their name alone (crate::command::CommandStart).
+        if let Some(start) = crate::command::command_start(cmd) {
+            let command = (start.start)();
+            self.command_line.push_info(&command.prompt());
+            self.tabs[i].active_cmd = Some(command);
+            return Some(self.finish_dispatch(cmd));
+        }
         if let Some(t) = self.dispatch_text_layer(cmd, i) {
             return Some(t);
         }

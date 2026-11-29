@@ -312,3 +312,8 @@ fn apply_placement(dimension: &mut Dimension, placement: Placement) {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["DIMTED", "DIMTEDIT"]
 });
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMTEDIT", "DIMTED"],
+    start: || Box::new(DimTeditCommand::new()),
+});

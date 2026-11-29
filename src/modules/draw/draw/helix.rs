@@ -571,3 +571,8 @@ mod tests {
         assert_eq!(helix.turn_height * helix.turns, 5.0);
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["HELIX"],
+    start: || Box::new(HelixCommand::new()),
+});

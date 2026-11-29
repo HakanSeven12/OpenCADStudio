@@ -501,3 +501,13 @@ mod tests {
         assert!((after.vertices[0].bulge - expected_bulge).abs() < 1e-12);
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["BREAK"],
+    start: || Box::new(BreakInteractiveCommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["BREAKATPOINT"],
+    start: || Box::new(BreakAtPointCommand::new()),
+});

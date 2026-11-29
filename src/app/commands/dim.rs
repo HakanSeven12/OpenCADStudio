@@ -700,13 +700,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(cmd));
             }
 
-            "DIMEDIT" => {
-                use crate::modules::annotate::dimedit::DimEditCommand;
-                let cmd = DimEditCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
             // The Dimensions panel's text buttons: pick, then the option.
             "DIMTEDIT_ANGLE" | "DIMTEDIT_LEFT" | "DIMTEDIT_CENTER" | "DIMTEDIT_RIGHT" => {
                 use crate::modules::annotate::dimtedit::DimTeditCommand;
@@ -717,34 +710,6 @@ impl OpenCADStudio {
                     _ => "R",
                 };
                 let cmd = DimTeditCommand::with_option(option);
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "DIMTEDIT" | "DIMTED" => {
-                use crate::modules::annotate::dimtedit::DimTeditCommand;
-                let cmd = DimTeditCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "DIMBREAK" => {
-                use crate::modules::annotate::dimbreak::DimBreakCommand;
-                let cmd = DimBreakCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "DIMSPACE" | "DSPACE" => {
-                use crate::modules::annotate::dimspace::DimSpaceCommand;
-                let cmd = DimSpaceCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "DIMJOGLINE" => {
-                use crate::modules::annotate::dimjogline::DimJogLineCommand;
-                let cmd = DimJogLineCommand::new();
                 self.command_line.push_info(&cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(cmd));
             }
@@ -763,20 +728,6 @@ impl OpenCADStudio {
                     cmd = cmd.with_target(*handle, (**ml).clone());
                     self.tabs[i].scene.replace_selection(Default::default());
                 }
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "MLEADERALIGN" => {
-                use crate::modules::annotate::mleader_edit::MLeaderAlignCommand;
-                let cmd = MLeaderAlignCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "MLEADERCOLLECT" => {
-                use crate::modules::annotate::mleader_edit::MLeaderCollectCommand;
-                let cmd = MLeaderCollectCommand::new();
                 self.command_line.push_info(&cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(cmd));
             }
@@ -928,13 +879,6 @@ impl OpenCADStudio {
                 use crate::modules::view::plot_window::PlotWindowCommand;
                 let mut cmd = PlotWindowCommand::new();
                 cmd.twist = self.model_plot_twist();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "QUICKPRINT" => {
-                use crate::modules::view::quick_print::QuickPrintCommand;
-                let cmd = QuickPrintCommand::new();
                 self.command_line.push_info(&cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(cmd));
             }

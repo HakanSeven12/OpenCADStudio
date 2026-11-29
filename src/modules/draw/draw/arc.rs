@@ -4480,3 +4480,58 @@ mod acad_flow_tests {
         );
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ARC"],
+    start: || Box::new(ArcCommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ARC_3P"],
+    start: || Box::new(Arc3PCommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ARC_CSE"],
+    start: || Box::new(ArcCSECommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ARC_SCE"],
+    start: || Box::new(ArcSCECommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ARC_SCA"],
+    start: || Box::new(ArcSCACommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ARC_SCL"],
+    start: || Box::new(ArcSCLCommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ARC_SEA"],
+    start: || Box::new(ArcSEACommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ARC_SER"],
+    start: || Box::new(ArcSERCommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ARC_SED"],
+    start: || Box::new(ArcSEDCommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ARC_CSA"],
+    start: || Box::new(ArcCSACommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ARC_CSL"],
+    start: || Box::new(ArcCSLCommand::new()),
+});

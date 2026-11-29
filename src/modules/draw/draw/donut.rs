@@ -276,3 +276,8 @@ pub(crate) fn make_donut(
 
 // ── Autocomplete registry ─────────────────────────────────
 inventory::submit!(crate::command::CommandRegistration { names: &["DONUT"] }); // DonutCommand
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["DONUT"],
+    start: || Box::new(DonutCommand::new()),
+});

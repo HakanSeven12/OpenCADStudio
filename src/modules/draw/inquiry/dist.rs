@@ -313,3 +313,8 @@ mod measurement_tests {
         crate::entities::common::set_unit_context(previous);
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIST"],
+    start: || Box::new(DistCommand::new()),
+});

@@ -411,3 +411,13 @@ impl CadCommand for DelVertexCommand {
         CmdResult::Cancel
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["ADDVERTEX"],
+    start: || Box::new(AddVertexCommand::new()),
+});
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["DELVERTEX"],
+    start: || Box::new(DelVertexCommand::new()),
+});

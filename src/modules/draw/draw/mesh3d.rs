@@ -192,3 +192,8 @@ impl CadCommand for Mesh3dCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["3DMESH"] });
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["3DMESH"],
+    start: || Box::new(Mesh3dCommand::new()),
+});

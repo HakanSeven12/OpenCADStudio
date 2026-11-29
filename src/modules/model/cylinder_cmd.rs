@@ -944,3 +944,8 @@ mod cylinder_tests {
         assert_eq!(defaults().lock().unwrap().height, 42.0);
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["CYLINDER"],
+    start: || Box::new(CylinderCommand::new()),
+});

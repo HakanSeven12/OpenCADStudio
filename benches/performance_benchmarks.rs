@@ -1588,6 +1588,7 @@ fn build_selection_overlay_element(
         origin_screen: None,
         hover: false,
         selected: false,
+        canvas: (1920.0, 1080.0),
     }];
     let empty_glyphs: Arc<[GlyphEntry]> = Arc::from([]);
     let empty_selected: Arc<[bool]> = Arc::from([]);

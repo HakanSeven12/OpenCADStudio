@@ -4805,6 +4805,7 @@ dependencies = [
  "jsonschema 0.63.1",
  "libc",
  "log",
+ "objc2-app-kit 0.2.2",
  "ocs_plugin_api",
  "open",
  "rayon",

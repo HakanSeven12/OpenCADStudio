@@ -13686,20 +13686,6 @@ pub(crate) fn write_layout_unopened(document: &mut document::Document, layout_na
     drop_layout_viewports(document, block);
 }
 
-/// Size a sheet (overall paper) viewport to the paper limits `min`..`max`,
-/// framing the whole sheet with a small margin.
-fn fit_sheet_viewport(vp: &mut document::entities::Viewport, min: (f64, f64), max: (f64, f64)) {
-    let height = (max.1 - min.1).abs().max(1.0);
-    // Paper-space center is an (x, y) point with z = 0.
-    let center = document::types::Vector3::new((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0, 0.0);
-    vp.center = center;
-    vp.width = (max.0 - min.0).abs().max(1.0);
-    vp.height = height;
-    vp.view_target = center;
-    vp.view_center = document::types::Vector3::ZERO;
-    vp.view_height = height * 1.1;
-}
-
 /// Takes a layout's sheet (overall paper) viewport out of its block (entity
 /// and membership). Viewports onto the model are the user's drawing and stay:
 /// a file may carry them on a layout whose page setup was never filled in.

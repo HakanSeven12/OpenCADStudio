@@ -167,12 +167,12 @@ pub enum Message {
     /// running but its result is discarded.
     OpenCancel,
     #[cfg(target_arch = "wasm32")]
-    WebFileOpened(u64, crate::io::WebOpenOutcome),
+    WebFileOpened(u64, crate::loader::WebOpenOutcome),
     #[cfg(target_arch = "wasm32")]
-    WebFileCached(u64, crate::io::WebOpenOutcome, Result<(), String>),
+    WebFileCached(u64, crate::loader::WebOpenOutcome, Result<(), String>),
     FileOpened(
         u64,
-        Result<crate::io::OpenedDrawing, crate::io::OpenLoadError>,
+        Result<crate::loader::OpenedDrawing, crate::io::OpenLoadError>,
     ),
     RecoveryClose,
     RecoveryAttempt,

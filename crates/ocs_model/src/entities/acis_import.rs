@@ -87,7 +87,7 @@ fn attribute_index(color: document::types::Color) -> i64 {
 
 /// A true colour packed as a 32-bit colour value: the true-colour flag
 /// byte, then red, green and blue.
-pub(crate) fn packed_true_colour(r: u8, g: u8, b: u8) -> i32 {
+pub fn packed_true_colour(r: u8, g: u8, b: u8) -> i32 {
     ((0xC2u32 << 24) | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)) as i32
 }
 
@@ -139,7 +139,7 @@ fn paint_record(
 }
 
 /// Gives the faces and edges of `body`, written into `document` by
-/// [`solid_to_sat`](super::acis_export::solid_to_sat), colours of their own, by record index.
+/// [`solid_to_sat`](crate::entities::acis_export::solid_to_sat), colours of their own, by record index.
 pub fn paint_body(
     document: &mut document::entities::acis::SatDocument,
     body: &ocs_solid::model::Brep,
@@ -219,7 +219,7 @@ pub fn painted_body_entity(
     faces: &[Option<document::types::Color>],
     sheet: bool,
 ) -> Option<EntityType> {
-    let mut document = super::acis_export::solid_to_sat(body)?;
+    let mut document = crate::entities::acis_export::solid_to_sat(body)?;
     let base = colour.unwrap_or(document::types::Color::ByBlock);
     let own: std::collections::HashMap<u32, document::types::Color> = faces
         .iter()

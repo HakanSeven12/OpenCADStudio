@@ -13,7 +13,7 @@ Where the layers are going (crates, and the order of the work) is in [`TARGET.md
 | 0 foundations | `par`, `perf`, `sys`, `sysinfo`, `i18n`, `config`, `network`, `schema_validation`, `xml_depth`, `wildcard`, `paths`, `icon_assets` | Helpers with no knowledge of CAD or of the app |
 | 1 drawing model | `entities`, `display`, `text`, `parametric`, `filter`, `calc`, `catalog`, `media` | Entities and their geometry behaviour |
 | 2 files and rendering | `io`, `scene`, `snap`, `gpu_backend`, `ifc_plan` | Reading and writing files; turning the model into pictures |
-| 3 tool contract and output | `command`, `plugin_catalog`, `output` | What a command or an add-on package is; drawing output through the renderer (plot, print, PDF, SVG and DWF export) |
+| 3 tool contract and output | `command`, `plugin_catalog`, `output`, `loader` | What a command or an add-on package is; drawing output through the renderer (plot, print, PDF, SVG and DWF export); opening a drawing into the scene |
 | 4 tools | `modules`, `entity_creation` | The commands and ribbon tabs themselves |
 | 5 presentation | `ui`, `input` | Windows, widgets, input handling |
 | 6 app shell | `app`, `plugin`, `mcp`, `mcp_intent`, `mcp_ops`, `rest`, `cli`, `discussions`, `patreon`, `videos`, `model_tests` | The application and its front doors; the drawing model's tests that need the scene or the file code |

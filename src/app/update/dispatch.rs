@@ -439,7 +439,7 @@ impl OpenCADStudio {
                         recovery_read_stats: None,
                         recovery_bytes: None,
                     });
-                    Task::perform(crate::io::open_recent_web(path, state), move |outcome| {
+                    Task::perform(crate::loader::open_recent_web(path, state), move |outcome| {
                         Message::WebFileOpened(open_id, outcome)
                     })
                 }
@@ -730,7 +730,7 @@ impl OpenCADStudio {
                 Task::batch([
                     sdi_close,
                     Task::perform(
-                        crate::io::open_path_with_phase(path, progress, model_bg),
+                        crate::loader::open_path_with_phase(path, progress, model_bg),
                         move |result| Message::FileOpened(open_id, result),
                     ),
                 ])
@@ -798,7 +798,7 @@ impl OpenCADStudio {
                     recovery_bytes: None,
                 });
                 Task::perform(
-                    crate::io::web_drop::open_dropped(name, bytes, state),
+                    crate::loader::open_dropped(name, bytes, state),
                     move |outcome| Message::WebFileOpened(open_id, outcome),
                 )
             }
@@ -12412,7 +12412,7 @@ impl OpenCADStudio {
                             .unwrap_or(0);
                         self.close_active_modal();
                         return Task::perform(
-                            crate::io::open_path_with_phase(path, progress, model_bg),
+                            crate::loader::open_path_with_phase(path, progress, model_bg),
                             move |result| Message::FileOpened(open_id, result),
                         );
                     }
@@ -12444,7 +12444,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     Task::perform(
-                        crate::io::recover_path_with_phase(
+                        crate::loader::recover_path_with_phase(
                             path,
                             progress,
                             model_bg,
@@ -12462,7 +12462,7 @@ impl OpenCADStudio {
                         return self.drain_pending_open();
                     };
                     Task::perform(
-                        crate::io::recover_web_bytes(
+                        crate::loader::recover_web_bytes(
                             path.to_string_lossy().into_owned(),
                             bytes,
                             progress,

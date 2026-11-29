@@ -12,7 +12,7 @@ const HASH_MARKER: &str = "\nreport-source-sha256:";
 const PROTOCOL_VERSION: u16 = ocs_save::PROTOCOL_VERSION;
 const WORKER_URL: &str = "ocs-parse-worker.js?v=7";
 
-pub(super) async fn parse_document(
+pub(crate) async fn parse_document(
     name: &str,
     bytes: &[u8],
     recovery_mode: bool,
@@ -125,7 +125,7 @@ pub(super) async fn parse_document(
     result
 }
 
-pub(super) async fn sha256_document(bytes: &[u8]) -> Result<String, super::OpenLoadError> {
+pub(crate) async fn sha256_document(bytes: &[u8]) -> Result<String, super::OpenLoadError> {
     let options = WorkerOptions::new();
     options.set_type(WorkerType::Module);
     let worker = Worker::new_with_options(WORKER_URL, &options)

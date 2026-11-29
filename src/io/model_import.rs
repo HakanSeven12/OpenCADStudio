@@ -5,7 +5,9 @@ use document::entities::{Entity as _, Insert};
 use document::types::{Color, Matrix4, Transform, Vector3};
 use document::EntityType;
 
-use crate::scene::convert::acis_import::{painted_body_entity, sat_entities};
+use crate::entities::acis_import::painted_body_entity;
+
+use crate::entities::acis_import::sat_entities;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelFormat {
@@ -367,7 +369,7 @@ mod tests {
         ]
         .iter()
         .map(|body| {
-            crate::scene::convert::acis_export::solid_to_sat(body)
+            crate::entities::acis_export::solid_to_sat(body)
                 .expect("the body writes")
                 .to_sat_string()
         })
@@ -536,7 +538,7 @@ mod tests {
         ]
         .into_iter()
         .map(|body| {
-            crate::scene::convert::acis_export::solid_to_sat(&body.expect("the body is made"))
+            crate::entities::acis_export::solid_to_sat(&body.expect("the body is made"))
                 .expect("the body writes")
                 .to_sat_string()
         })

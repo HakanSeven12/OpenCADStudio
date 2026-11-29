@@ -1,6 +1,6 @@
 pub use crate::display::render_entity as acad_to_render;
-pub mod acis_export;
-pub mod acis_import;
+pub use crate::entities::acis_export;
+pub use crate::entities::acis_import;
 pub mod acis_kernel;
 pub(crate) mod dimension_tess;
 pub(crate) mod insert_tess;

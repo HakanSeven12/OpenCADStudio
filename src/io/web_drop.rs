@@ -136,39 +136,6 @@ pub fn take_dropped() -> Option<QueuedOpen> {
     lock_queue().pop_front()
 }
 
-/// Feed already-read bytes through the same loader tail the web picker uses
-/// (including the OPFS recent-copy payload), so `WebFileOpened` cannot tell
-/// the two doors apart.
-pub async fn open_dropped(
-    name: String,
-    bytes: Vec<u8>,
-    progress: std::sync::Arc<crate::io::OpenProgressState>,
-) -> crate::io::WebOpenOutcome {
-    // The dropped drawing's bytes also enter the xref registry (name-keyed,
-    // like dropped raster images): another drawing may reference it by
-    // name, and the registry — not the absent filesystem — is what
-    // re-resolves that reference when its host is reopened or reloaded.
-    super::xref::register_source(&name, std::sync::Arc::new(bytes.clone()));
-    progress.set(crate::io::OPEN_PHASE_READING, 500, 1, 2);
-    let bytes: std::sync::Arc<[u8]> = std::sync::Arc::from(bytes);
-    let size_bytes = bytes.len() as u64;
-    let result = super::load_web_bytes(&name, &bytes, progress, false, "", None).await;
-    let keep_for_recovery = result
-        .as_ref()
-        .err()
-        .is_some_and(|error| error.recovery_available);
-    let cache_bytes = (result.is_ok() && !super::host_bridge::is_embed_mode())
-        .then(|| std::sync::Arc::clone(&bytes));
-    crate::io::WebOpenOutcome {
-        name,
-        size_bytes,
-        result,
-        recovery_bytes: keep_for_recovery.then(|| std::sync::Arc::clone(&bytes)),
-        cache_bytes,
-        record_recent: false,
-    }
-}
-
 /// Register the document-level `dragenter`/`dragover`/`drop` listeners once.
 /// `dragover` MUST preventDefault or the browser navigates to the dropped file
 /// instead of delivering it to the page.

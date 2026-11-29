@@ -54,6 +54,7 @@ pub use ocs_base::icon_assets;
 pub(crate) mod ifc_plan;
 pub(crate) mod input;
 pub mod io;
+pub mod loader;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 #[cfg(not(target_arch = "wasm32"))]

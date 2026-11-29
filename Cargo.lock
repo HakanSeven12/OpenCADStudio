@@ -4860,6 +4860,7 @@ dependencies = [
  "i18n-embed-fl",
  "iced_core",
  "image",
+ "inventory",
  "js-sys",
  "libc",
  "log",

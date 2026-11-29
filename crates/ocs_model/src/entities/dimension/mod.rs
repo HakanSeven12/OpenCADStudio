@@ -158,3 +158,20 @@ pub fn clear_dim_picture_placement(entity: &mut EntityType) {
         }
     }
 }
+
+/// Builds the anonymous `*D` blocks of the dimensions that have none before a
+/// drawing is written. The geometry comes from what each dimension draws as,
+/// which the renderer computes (arrowhead blocks are flattened through its
+/// tessellation), so the renderer registers the baker here and the file code
+/// runs it without naming the renderer.
+pub struct DimensionBlockBaker(pub fn(&mut Document));
+
+inventory::collect!(DimensionBlockBaker);
+
+/// Runs every registered [`DimensionBlockBaker`] on `doc`. With none
+/// registered (a build without the renderer), the blocks stay as they are.
+pub fn bake_dimension_blocks(doc: &mut Document) {
+    for baker in inventory::iter::<DimensionBlockBaker> {
+        (baker.0)(doc);
+    }
+}

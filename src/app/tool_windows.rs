@@ -267,12 +267,21 @@ pub(crate) fn main_window_frames() -> iced::Subscription<iced::time::Instant> {
 }
 
 impl OpenCADStudio {
+    /// How many desktop windows tools and pallets have open (none on the
+    /// web, which has no `os_windows`).
+    fn os_window_count(&self) -> usize {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.os_windows.len();
+        #[cfg(target_arch = "wasm32")]
+        0
+    }
+
     /// The update iced runs: one message, then open tools parked again.
     pub fn update_root(&mut self, msg: Message) -> Task<Message> {
         let msg = self.route_tool_keyboard(msg);
         let windows_before = (
             self.tool_windows.len(),
-            self.os_windows.len(),
+            self.os_window_count(),
             self.active_modal.is_some(),
         );
         // A wasm build aborts on a panic, so there is nothing to catch.
@@ -295,7 +304,7 @@ impl OpenCADStudio {
         self.ribbon.status_bar_hidden = self.status_bar_hidden;
         let windows_after = (
             self.tool_windows.len(),
-            self.os_windows.len(),
+            self.os_window_count(),
             self.active_modal.is_some(),
         );
         if windows_after.0 < windows_before.0

@@ -736,7 +736,7 @@ pub(crate) fn create_with_frame_points(
     let (dxf, cpp) = match kind {
         Kind::Move => ("BLOCKMOVEACTION", "AcDbBlockMoveAction"),
         Kind::Scale => ("BLOCKSCALEACTION", "AcDbBlockScaleAction"),
-        Kind::Rotate => ("BLOCKROTATEACTION", "AcDbBlockRotationAction"),
+        Kind::Rotate => ("BLOCKROTATEACTION", "AcDbBlockRotateAction"),
         Kind::Flip => ("BLOCKFLIPACTION", "AcDbBlockFlipAction"),
         Kind::Stretch => ("BLOCKSTRETCHACTION", "AcDbBlockStretchAction"),
         Kind::PolarStretch => ("BLOCKPOLARSTRETCHACTION", "AcDbBlockPolarStretchAction"),

@@ -2639,3 +2639,41 @@ fn setvar_donutid(
     }
     Some(app.finish_dispatch(cmd))
 }
+
+/// The variables SETVAR still answers for in its own cases, by name, for
+/// its listing; a variable that moves into one of the tables above leaves
+/// this list.
+const OTHER_NAMES: &[&str] = &[
+    "FRAME",
+    "IMAGEFRAME",
+    "PDFFRAME",
+    "WIPEOUTFRAME",
+    "XCLIPFRAME",
+    "POINTCLOUDCLIPFRAME",
+    "TEXTFILL",
+    "ANGBASE",
+    "SKETCHINC",
+    "SKPOLY",
+    "SKTOLERANCE",
+    "CENTEREXE",
+    "CENTERLAYER",
+    "CENTERLTYPE",
+    "CENTERLTSCALE",
+    "CENTERLTYPEFILE",
+    "CENTERCROSSSIZE",
+    "CENTERCROSSGAP",
+    "CENTERMARKEXE",
+];
+
+/// SETVAR's listing of the variables it reads and writes: every table's
+/// names and the other ones, in alphabetical order, then the read-only ones.
+pub(crate) fn listing() -> String {
+    let header = crate::entities::header_vars::HEADER_VARS.iter().map(|var| var.name);
+    let app = APP_VARS.iter().flat_map(|var| var.names.iter().copied());
+    let command = COMMAND_VARS.iter().flat_map(|var| var.names.iter().copied());
+    let other = OTHER_NAMES.iter().copied();
+    let mut names: Vec<&str> = header.chain(app).chain(command).chain(other).collect();
+    names.sort_unstable();
+    names.dedup();
+    format!("SETVAR: {} | CLAYER CELTYPE TEXTSTYLE (read-only)", names.join(" "))
+}

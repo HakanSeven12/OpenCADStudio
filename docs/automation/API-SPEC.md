@@ -87,10 +87,13 @@ the machine, so the port alone is no credential.
 |---|---|
 | `200` | Success (read or update) |
 | `201` | A resource was created (document, entities, block, group, selection set, layout) |
-| `400` | Validation failure — the body keeps the symbolic `code` and message |
+| `400` | Validation failure, malformed `Content-Length`, or invalid UTF-8 percent-encoding — the body keeps the symbolic `code` and message |
 | `401` | Missing or wrong bearer token (`code:"unauthorized"`) |
 | `404` | Unknown route, unknown handle (`code:"entity_absent"`), or unknown layout (`code:"layout_missing"`) |
 | `409` | State conflict (`stale_state`, `document_not_active`) or GUI required (`gui_required`) |
+| `413` | Request body exceeds `MAX_BODY` (`64 MiB`) |
+| `431` | Request line or headers exceed size/count bounds |
+| `501` | Unsupported HTTP framing (`Transfer-Encoding`) |
 | `503` | Dispatcher busy |
 
 The REST layer generates `request_id`s and caches the active `document_id`
@@ -145,7 +148,9 @@ envelope; mutations use the envelope of §1).
 
 ### 3.4 TCP (`--serve --port N`)
 
-The same JSONL protocol as §3.3 over `127.0.0.1:<N>`, one client at a time.
+The same JSONL protocol as §3.3 over `127.0.0.1:<N>`, accepting up to 8
+concurrent connections (15 s idle/read deadline per connection; operations
+still execute sequentially on the session).
 Every request line carries `"token":"<token>"` (the §3.1 token); a line
 without it is answered `{"ok":false,"code":"unauthorized"}` and the
 connection is closed.

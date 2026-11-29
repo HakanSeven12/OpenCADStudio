@@ -4449,3 +4449,30 @@ mod add_selected_insert_tests {
     }
 }
 
+
+// DRAFTINGSETTINGS is the canonical AutoCAD command name for the drafting
+// settings window; it opens the same surface as DSETTINGS.
+mod drafting_settings_command_tests {
+    use super::super::*;
+    use crate::app::Message;
+
+    #[test]
+    fn drafting_settings_opens_the_settings_popup() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let task = app.dispatch_command("DRAFTINGSETTINGS");
+        app.drive_headless_task(task).unwrap();
+        assert!(
+            app.command_line.last_error.is_none(),
+            "{:?}",
+            app.command_line.last_error
+        );
+        assert_eq!(
+            app.active_modal,
+            Some(crate::app::ModalKind::DraftingSettings),
+            "the drafting settings window opened"
+        );
+        let task = app.update(Message::CloseModal);
+        app.drive_headless_task(task).unwrap();
+    }
+}

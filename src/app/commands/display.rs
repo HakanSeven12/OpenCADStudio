@@ -900,7 +900,7 @@ fn start_dsettings(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> 
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart {
-    names: &["DSETTINGS"],
+    names: &["DSETTINGS", "DRAFTINGSETTINGS"],
     start: start_dsettings,
 });
 

@@ -1040,6 +1040,7 @@ pub fn is_transparent(cmd: &str) -> bool {
                 | "POLAR"
                 | "OSNAP"
                 | "DSETTINGS"
+                | "DRAFTINGSETTINGS"
                 | "BAUTHORPALETTE"
                 | "BAUTHORPALETTECLOSE"
                 | "BPARAMETERS"
@@ -1159,6 +1160,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "CLEANSCREEN",
         "CUI",
         "DSETTINGS",
+        "DRAFTINGSETTINGS",
         "PARAMETERS",
         "PARAMETERSCLOSE",
         "TOOLPALETTES",

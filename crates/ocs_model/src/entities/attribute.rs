@@ -236,7 +236,10 @@ fn build_attr_layout(
                     AP::MiddleLeft | AP::MiddleCenter | AP::MiddleRight => MTextVAnchor::Middle,
                     _ => MTextVAnchor::Bottom,
                 };
-                (h, v, point)
+                // The embedded MTEXT's point is WCS; the layout is in the
+                // attribute's OCS.
+                let (x, y, z) = transform::wcs_point_to_ocs((point.x, point.y, point.z), normal);
+                (h, v, Vector3::new(x, y, z))
             }
             None => {
                 let h: f32 = match input.horizontal_alignment {
@@ -1351,7 +1354,7 @@ impl PropertyEditable for AttributeEntity {
         };
         // The embedded MTEXT of a multi-line attribute is what is drawn: it
         // moves, turns and grows with the attribute.
-        let before = self.insertion_point;
+        let before = (self.insertion_point, self.alignment_point);
         match field {
             "atte_ix" => self.insertion_point.x = v,
             "atte_iy" => self.insertion_point.y = v,
@@ -1375,10 +1378,23 @@ impl PropertyEditable for AttributeEntity {
             "atte_ob" => self.oblique_angle = v.to_radians(),
             _ => {}
         }
+        // A justified attribute is placed by its alignment point, a
+        // left/baseline one by its insertion point; the embedded MTEXT
+        // follows that one. Its point is WCS, the attribute's OCS.
+        let justified = !(matches!(self.horizontal_alignment, AHA::Left)
+            && matches!(self.vertical_alignment, AVA::Baseline));
+        let (was, now) = if justified {
+            (before.1, self.alignment_point)
+        } else {
+            (before.0, self.insertion_point)
+        };
+        let n = (self.normal.x, self.normal.y, self.normal.z);
+        let (dx, dy, dz) =
+            transform::ocs_point_to_wcs((now.x - was.x, now.y - was.y, now.z - was.z), n);
         if let Some(m) = self.embedded_mtext.as_mut() {
-            m.insertion_point.x += self.insertion_point.x - before.x;
-            m.insertion_point.y += self.insertion_point.y - before.y;
-            m.insertion_point.z += self.insertion_point.z - before.z;
+            m.insertion_point.x += dx;
+            m.insertion_point.y += dy;
+            m.insertion_point.z += dz;
         }
     }
 }

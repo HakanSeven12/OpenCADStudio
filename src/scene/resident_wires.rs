@@ -1246,10 +1246,14 @@ impl Scene {
             .collect();
         let mut saw_added = false;
         let mut new_handles_are_suffix = true;
-        let all_additions_appended = !added.is_empty() && append_start.is_some_and(|start| {
-            layout.order[start..].iter().filter(|handle| added.contains(handle)).count()
-                == added.len()
-        });
+        let all_additions_appended = !added.is_empty()
+            && append_start.is_some_and(|start| {
+                layout.order[start..]
+                    .iter()
+                    .filter(|handle| added.contains(handle))
+                    .count()
+                    == added.len()
+            });
         if !added.is_empty() && !all_additions_appended {
             for handle in &layout.order {
                 if added.contains(handle) {

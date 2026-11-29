@@ -12,7 +12,8 @@ fn scoped_reference_preview_keeps_only_relevant_reference_object_trees() {
         "PREVIEW",
         Vector3::ZERO,
         vec![EntityType::Insert(document::entities::Insert::new(
-            "nested", Vector3::ZERO,
+            "nested",
+            Vector3::ZERO,
         ))],
     );
     let doc = &mut scene.document;

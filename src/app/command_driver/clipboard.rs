@@ -337,11 +337,26 @@ impl OpenCADStudio {
             && deps.linetype_styles.is_empty()
             && deps.image_definitions.is_empty()
             && deps.table_fields.is_empty()
-            && deps.layers.iter().all(|record| document.layers.contains(&record.name))
-            && deps.linetypes.iter().all(|record| document.line_types.contains(&record.name))
-            && deps.text_styles.iter().all(|record| document.text_styles.contains(&record.name))
-            && deps.app_ids.iter().all(|record| document.app_ids.contains(&record.name))
-            && deps.blocks.iter().all(|record| document.block_records.contains(&record.name))
+            && deps
+                .layers
+                .iter()
+                .all(|record| document.layers.contains(&record.name))
+            && deps
+                .linetypes
+                .iter()
+                .all(|record| document.line_types.contains(&record.name))
+            && deps
+                .text_styles
+                .iter()
+                .all(|record| document.text_styles.contains(&record.name))
+            && deps
+                .app_ids
+                .iter()
+                .all(|record| document.app_ids.contains(&record.name))
+            && deps
+                .blocks
+                .iter()
+                .all(|record| document.block_records.contains(&record.name))
             && self.clipboard.iter().all(|entity| {
                 use document::EntityType::*;
                 entity.common().xdictionary_handle.is_none()
@@ -354,7 +369,8 @@ impl OpenCADStudio {
                                 && crate::scene::assoc_array::array_of_insert(
                                     document,
                                     reference.common.handle,
-                                ).is_none()
+                                )
+                                .is_none()
                         }
                         _ => false,
                     }
@@ -365,7 +381,10 @@ impl OpenCADStudio {
                         && constraint.refs.iter().all(|reference| {
                             clipboard_handles
                                 .get_or_init(|| {
-                                    self.clipboard.iter().map(|entity| entity.common().handle).collect()
+                                    self.clipboard
+                                        .iter()
+                                        .map(|entity| entity.common().handle)
+                                        .collect()
                                 })
                                 .contains(&reference.entity)
                         })

@@ -54,7 +54,12 @@ pub fn selection_svg(scene: &Scene, handles: &[Handle]) -> Option<String> {
 }
 
 pub fn wires_svg(wires: &[&WireModel]) -> Option<String> {
-    strokes_svg(&wires.iter().filter_map(|wire| stroke(wire)).collect::<Vec<_>>())
+    strokes_svg(
+        &wires
+            .iter()
+            .filter_map(|wire| stroke(wire))
+            .collect::<Vec<_>>(),
+    )
 }
 
 fn stroke(wire: &WireModel) -> Option<Stroke> {

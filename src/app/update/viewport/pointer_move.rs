@@ -1727,10 +1727,9 @@ impl OpenCADStudio {
             }
             self.tabs[i].snap_result = snap;
             let refresh_preview = refresh_replacement_preview
-                || self.tabs[i]
-                    .active_cmd
-                    .as_ref()
-                    .is_some_and(|cmd| matches!(cmd.name(), "FROM" | "MTP" | "POINTFILTER" | "TRACKING"));
+                || self.tabs[i].active_cmd.as_ref().is_some_and(|cmd| {
+                    matches!(cmd.name(), "FROM" | "MTP" | "POINTFILTER" | "TRACKING")
+                });
             if refresh_preview {
                 // Rebuild only the command overlay, not the resident drawing;
                 // the full snap pass still waits for the normal dwell tick.

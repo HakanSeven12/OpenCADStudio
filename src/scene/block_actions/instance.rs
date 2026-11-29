@@ -864,7 +864,11 @@ pub(crate) fn scoped_document_for_insert(doc: &Document, insert: Handle, def: Ha
     scoped.line_types = doc.line_types.clone();
     scoped.text_styles = doc.text_styles.clone();
     scoped.block_records = document::tables::Table::with_handle(doc.block_records.handle());
-    for source in doc.block_records.iter().filter(|r| !omitted_blocks.contains(&r.handle)) {
+    for source in doc
+        .block_records
+        .iter()
+        .filter(|r| !omitted_blocks.contains(&r.handle))
+    {
         let mut record = source.clone();
         if !visited_blocks.contains(&record.handle) {
             record.entity_handles.clear();
@@ -906,19 +910,13 @@ pub(crate) fn scoped_document_for_insert(doc: &Document, insert: Handle, def: Ha
 /// Local affine actions only read and modify the selected block and reference
 /// state. Validate their graph against the full baseline and keep the final
 /// representation in the full drawing, but limit the intermediate draft.
-pub(super) fn reference_evaluation_draft(
-    doc: &Document,
-    insert: Handle,
-    def: Handle,
-) -> Document {
+pub(super) fn reference_evaluation_draft(doc: &Document, insert: Handle, def: Handle) -> Document {
     // Small drafts, including those already scoped by the preview, are
     // cheaper to clone than to walk for their dependencies again.
     if doc.objects.len() >= 1024
-        && super::actions(doc, def)
-            .iter()
-            .all(|(_, _, kind, _)| {
-                matches!(kind, Kind::Move | Kind::Stretch | Kind::Flip | Kind::Scale)
-            })
+        && super::actions(doc, def).iter().all(|(_, _, kind, _)| {
+            matches!(kind, Kind::Move | Kind::Stretch | Kind::Flip | Kind::Scale)
+        })
     {
         scoped_document_for_insert(doc, insert, def)
     } else {

@@ -325,7 +325,9 @@ impl OpenCADStudio {
                 && before_members
                     .iter()
                     .filter(|handle| !added.contains(handle))
-                    .eq(after_members.iter().filter(|handle| !added.contains(handle)))
+                    .eq(after_members
+                        .iter()
+                        .filter(|handle| !added.contains(handle)))
             {
                 record.entity_handles.clone_from(after_members);
             }

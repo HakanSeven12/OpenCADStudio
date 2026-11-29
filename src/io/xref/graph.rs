@@ -4,7 +4,7 @@ use crate::io::xref_model::{child_key, normalize_lexical};
 use document::ifccad::IfccadExternalSourceContent;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum XrefResourceId {
+pub(crate) enum XrefResourceId {
     Desktop(String),
     Browser(u64),
 }
@@ -15,7 +15,7 @@ pub(super) fn desktop_identity(path: &Path) -> XrefResourceId {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct ParsedXrefSource {
+pub(crate) struct ParsedXrefSource {
     pub document: Document,
     pub context: Option<document::IfccadRoundtripContext>,
     pub content: Option<IfccadExternalSourceContent>,
@@ -61,7 +61,7 @@ pub(super) trait XrefResourceAccess {
     ) -> Result<Arc<ParsedXrefSource>, String>;
 }
 
-pub(super) struct PreparedXrefClosure {
+pub(crate) struct PreparedXrefClosure {
     pub document: Document,
     pub rows: Vec<ocs_save::ExternalReferenceRow>,
     pub diagnostics: Vec<String>,
@@ -152,7 +152,7 @@ struct Frame {
 
 /// Expand one directly referenced source; its own overlays never propagate.
 /// `ancestors` contains the open drawing and is separate from the read cache.
-pub(super) fn prepare_xref_closure(
+pub(crate) fn prepare_xref_closure(
     id: XrefResourceId,
     source: Arc<ParsedXrefSource>,
     key: u64,

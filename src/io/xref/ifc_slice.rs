@@ -123,7 +123,7 @@ fn register_app(doc: &mut Document, name: &str) {
     }
 }
 
-pub(super) fn views(doc: &Document) -> HashMap<Handle, View> {
+pub(crate) fn views(doc: &Document) -> HashMap<Handle, View> {
     doc.entities()
         .filter_map(|entity| {
             let EntityType::Insert(insert) = entity else {
@@ -142,12 +142,12 @@ type SourceModel = OnceLock<Result<PlanModel, String>>;
 
 /// Share a source snapshot across slices in one open or reload operation.
 #[derive(Default)]
-pub(super) struct ReadBatch {
+pub(crate) struct ReadBatch {
     models: Mutex<HashMap<PathBuf, Arc<SourceModel>>>,
 }
 
 impl ReadBatch {
-    pub(super) fn read(&self, raw: &str, base: &Path, view: &View) -> XrefRead {
+    pub(crate) fn read(&self, raw: &str, base: &Path, view: &View) -> XrefRead {
         let resolved = resolve_path(raw, base);
         let outcome = resolved.as_ref().map(|path| {
             let key = path.canonicalize().unwrap_or_else(|_| path.clone());
@@ -342,7 +342,7 @@ fn generate(model: &PlanModel, path: &Path, view: &View) -> Result<document::Rea
     Ok(document::ReadOutcome::new(doc, stats))
 }
 
-pub(super) fn source_keys(doc: &Document, block: Handle) -> Option<HashMap<Handle, Handle>> {
+pub(crate) fn source_keys(doc: &Document, block: Handle) -> Option<HashMap<Handle, Handle>> {
     doc.block_records
         .iter()
         .find(|br| br.handle == block && is_ifc(Path::new(&br.xref_path)))?;

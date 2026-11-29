@@ -9,9 +9,9 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-mod graph;
+pub(crate) mod graph;
 #[cfg(test)]
-mod graph_tests;
+pub(crate) mod graph_tests;
 mod source_read;
 
 pub(crate) struct ReferenceMergeCheckpoint(Vec<(Handle, Option<HashMap<Handle, Handle>>)>);
@@ -554,7 +554,7 @@ fn source_cache() -> &'static Mutex<(HashMap<String, Arc<Vec<u8>>>, VecDeque<Str
 // handle share a slot (a map that does not match the block is ignored, see
 // `matches_block`) and closed tabs keep theirs. A reopened host starts empty
 // and fills it as its xrefs are merged.
-fn merged_copies() -> &'static Mutex<HashMap<Handle, HashMap<Handle, Handle>>> {
+pub(crate) fn merged_copies() -> &'static Mutex<HashMap<Handle, HashMap<Handle, Handle>>> {
     static MERGED: OnceLock<Mutex<HashMap<Handle, HashMap<Handle, Handle>>>> = OnceLock::new();
     MERGED.get_or_init(|| Mutex::new(HashMap::default()))
 }
@@ -1202,8 +1202,6 @@ fn resolve_xrefs_with_filter(
     result
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod ifc_probe;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ifc_slice;
 
@@ -1213,7 +1211,7 @@ pub(crate) mod ifc_slice;
 #[derive(Clone, Debug)]
 pub struct XrefRead {
     resolved: Option<PathBuf>,
-    outcome: Option<Result<document::ReadOutcome, String>>,
+    pub(crate) outcome: Option<Result<document::ReadOutcome, String>>,
     source_sha256: Option<String>,
     content: Option<document::ifccad::IfccadExternalSourceContent>,
     context: Option<document::IfccadRoundtripContext>,

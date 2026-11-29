@@ -1,8 +1,12 @@
 //! Native acceptance tests for direct IFC slices and DWG persistence.
-use super::{
+use crate::io::xref::{
     ifc_slice::{self, View},
     *,
 };
+use document::types::Vector3;
+use document::{Document, EntityType, Handle};
+use rustc_hash::FxHashSet as HashSet;
+use std::path::Path;
 use crate::{
     ifc_plan,
     scene::{ChangeKind, Scene},

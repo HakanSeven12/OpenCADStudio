@@ -1486,7 +1486,6 @@ pub fn mtext_losses_on_save(
         .collect()
 }
 
-
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn stable_sha256_file(
     path: &Path,
@@ -1501,7 +1500,6 @@ pub(crate) fn stable_sha256_file(
     let after = crate::io::edit_lock::FileFingerprint::capture(path).ok()?;
     (after == before).then_some(digest)
 }
-
 
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone)]
@@ -3542,55 +3540,15 @@ mod layer_roundtrip_tests {
         );
     }
 
-    // #252: an entity added (as a plugin does) on a layer that no LAYER command
-    // ever created must keep that layer across a DWG save — `Scene::add_entity`
-    // auto-registers it so the writer resolves a real handle instead of NULL
-    // (which reopens as layer "0").
-    #[test]
-    fn dwg_preserves_entity_layer_auto_registered_on_add() {
-        use document::entities::Point;
-        use document::EntityType;
-
-        let mut scene = crate::scene::Scene::new();
-        crate::io::linetypes::populate_document(&mut scene.document);
-
-        let mut pt = Point::new();
-        pt.common.layer = "PLUGIN-LAYER".to_string();
-        let h = scene.add_entity(EntityType::Point(pt));
-        assert!(!h.is_null(), "entity was not added");
-
-        let path = std::env::temp_dir().join("ocs_entity_layer_rt.dwg");
-        save_as_version(&scene.document, &path, document::DxfVersion::AC1032).expect("save");
-        let loaded = load_file(&path).expect("load");
-        let _ = std::fs::remove_file(&path);
-
-        assert!(
-            loaded.layers.contains("PLUGIN-LAYER"),
-            "layer table dropped the auto-registered layer (#252)"
-        );
-        let ent = loaded
-            .get_entity(h)
-            .or_else(|| {
-                loaded
-                    .entities()
-                    .find(|e| matches!(e, EntityType::Point(_)))
-            })
-            .expect("point entity missing after round-trip");
-        assert_eq!(
-            ent.common().layer,
-            "PLUGIN-LAYER",
-            "entity collapsed to layer 0 on DWG save (#252)"
-        );
-    }
 }
 
 #[cfg(test)]
-mod pre_r2000_layer_plot_tests {
+pub(crate) mod pre_r2000_layer_plot_tests {
     use super::*;
     use document::tables::layer::Layer as DocLayer;
     use document::types::DxfVersion;
 
-    fn drawing_with_layers() -> Document {
+    pub(crate) fn drawing_with_layers() -> Document {
         let mut doc = Document::new();
         crate::io::linetypes::populate_document(&mut doc);
         for name in ["COARSE", "FINE"] {
@@ -3602,7 +3560,7 @@ mod pre_r2000_layer_plot_tests {
     }
 
     /// Tests run in parallel, so each gets its own file.
-    fn saved_path(test: &str, version: DxfVersion) -> std::path::PathBuf {
+    pub(crate) fn saved_path(test: &str, version: DxfVersion) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
             "ocs_plotflag_{test}_{}_{}.dwg",
             version.as_str(),
@@ -3668,41 +3626,6 @@ mod pre_r2000_layer_plot_tests {
         assert!(loaded.layers.get("COARSE").unwrap().is_plottable);
     }
 
-    /// The plot pass keeps a wire only when it is marked plottable, so an R14
-    /// drawing whose layers came back unplottable plotted a blank sheet while
-    /// every entity still drew on screen. Lock the whole chain here: load an
-    /// R14 drawing and check the wires the plot paths consume.
-    #[test]
-    fn every_wire_of_an_r14_drawing_stays_plottable() {
-        use document::entities::Line;
-        use document::types::Vector3;
-        use document::EntityType;
-
-        let mut doc = drawing_with_layers();
-        for (index, layer) in ["COARSE", "FINE"].into_iter().enumerate() {
-            let x = index as f64 * 10.0;
-            let mut line =
-                Line::from_points(Vector3::new(x, 0.0, 0.0), Vector3::new(x + 5.0, 5.0, 0.0));
-            line.common.layer = layer.to_string();
-            doc.add_entity(EntityType::Line(line)).expect("add line");
-        }
-        let path = saved_path("r14_wires", DxfVersion::AC1014);
-        save_as_version(&doc, &path, DxfVersion::AC1014).expect("save R14 DWG");
-        let bytes = std::fs::read(&path).expect("read R14 DWG");
-        let _ = std::fs::remove_file(&path);
-
-        let mut scene = crate::scene::Scene::new();
-        scene.document = load_bytes("r14.dwg", bytes).expect("load R14 DWG");
-        let (wires, _) = scene.plot_wire_groups(None);
-        assert!(!wires.is_empty(), "the R14 drawing tessellated to no wires");
-        let dropped = wires.iter().filter(|wire| !wire.plot_visible).count();
-        assert_eq!(
-            dropped,
-            0,
-            "{dropped} of {} wires would be dropped from the plot",
-            wires.len()
-        );
-    }
 }
 
 // ── Save-pipeline prepare tests ────────────────────────────────────────────
@@ -4032,13 +3955,13 @@ mod prepare_save_tests {
 }
 
 #[cfg(test)]
-mod dxf_annotation_scale_tests {
+pub(crate) mod dxf_annotation_scale_tests {
     use super::*;
     use document::objects::Scale;
 
     /// A drawing saved to DXF at this annotation scale, and opened again. A DXF
     /// holds the current scale only in its variable dictionary.
-    fn reopened_at(name: &str, scale: Option<Scale>) -> Document {
+    pub(crate) fn reopened_at(name: &str, scale: Option<Scale>) -> Document {
         let mut doc = Document::new();
         if let Some(scale) = scale {
             crate::entities::annotative::ensure_scale_object(&mut doc, &scale);
@@ -4063,16 +3986,6 @@ mod dxf_annotation_scale_tests {
         let again = load_bytes("drawing.dxf", bytes).expect("open");
         assert_eq!(again.header.current_annotation_scale, "1:100");
         assert_eq!(again.drawing_variable("CANNOSCALE"), Some("1:100"));
-    }
-
-    #[test]
-    fn a_metre_scale_opens_with_its_own_paper_to_drawing_ratio() {
-        let doc = reopened_at("1:50", Some(Scale::new("1:50", 1.0, 0.05)));
-        assert_eq!(doc.header.current_annotation_scale, "1:50");
-        let mut scene = crate::scene::Scene::new();
-        scene.document = doc;
-        scene.sync_annotation_scale_from_header();
-        assert!((scene.annotation_scale - 0.05).abs() < 1e-6);
     }
 
     #[test]

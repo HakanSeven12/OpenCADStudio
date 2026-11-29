@@ -84,7 +84,15 @@ pub(super) struct PendingLayerDelta {
     selected_before: Vec<Handle>,
     dirty_before: bool,
     before: Vec<(String, Option<document::tables::Layer>)>,
+    structure_before: Option<document::Document>,
     joined: bool,
+}
+
+impl PendingLayerDelta {
+    pub(super) fn capture_structure(&mut self, document: &mut document::Document) {
+        self.structure_before
+            .get_or_insert_with(|| document.snapshot_structure());
+    }
 }
 
 pub(super) struct PendingTextStyleDelta {
@@ -731,6 +739,7 @@ impl OpenCADStudio {
                     )
                 })
                 .collect(),
+            structure_before: None,
             joined,
         }
     }
@@ -836,7 +845,10 @@ impl OpenCADStudio {
             view: None,
             active_layer: None,
             layiso_state: None,
-            structure: Some(StructureSnapshot::Layers(entries)),
+            structure: Some(match pending.structure_before {
+                Some(before) => StructureSnapshot::Full(before),
+                None => StructureSnapshot::Layers(entries),
+            }),
             parametric_constraints: Vec::new(),
             reference_designations: Vec::new(),
             reference_session: None,

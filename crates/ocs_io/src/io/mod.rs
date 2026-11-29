@@ -62,6 +62,8 @@ pub mod web_drop;
 pub mod host_bridge;
 #[cfg(target_arch = "wasm32")]
 pub mod web_worker;
+#[cfg(target_arch = "wasm32")]
+pub use web_worker::cancel_active_parse_workers;
 // Same split as web_autosave: the ?file= deep-link parser (and its tests) are
 // pure and compile everywhere; the fetch/open half is wasm-only.
 pub mod web_link;

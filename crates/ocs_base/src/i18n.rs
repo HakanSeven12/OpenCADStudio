@@ -10,7 +10,7 @@ use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::OnceLock;
 
 #[path = "locale_catalog.rs"]
@@ -22,7 +22,7 @@ struct Localizations;
 
 /// User-selectable UI language. `System` keeps following the platform's
 /// preferred locale while explicit choices remain stable across restarts.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub enum Language {
     #[default]
     #[serde(rename = "system")]
@@ -267,10 +267,28 @@ pub fn loader() -> &'static FluentLanguageLoader {
     })
 }
 
+static ACTIVE_LANGUAGE: AtomicU8 = AtomicU8::new(0);
+
+fn language_to_index(language: Language) -> u8 {
+    Language::ALL
+        .iter()
+        .position(|candidate| *candidate == language)
+        .unwrap_or(0) as u8
+}
+
+fn active_language() -> Language {
+    let idx = ACTIVE_LANGUAGE.load(Ordering::Acquire) as usize;
+    Language::ALL.get(idx).copied().unwrap_or(Language::System)
+}
+
 /// Apply a user preference process-wide. The loader swaps resources atomically,
 /// so the next Iced view pass immediately receives the new language.
 pub fn set_language(language: Language) -> Result<(), i18n_embed::I18nEmbedError> {
-    switch_language(loader(), language)
+    let result = switch_language(loader(), language);
+    if result.is_ok() {
+        ACTIVE_LANGUAGE.store(language_to_index(language), Ordering::Release);
+    }
+    result
 }
 
 fn switch_language(
@@ -406,15 +424,22 @@ pub fn language_generation() -> u64 {
 /// translates hundreds of labels and the Properties panel translates dozens
 /// per selected object; without this each hit still walked the Fluent bundles
 /// and allocated a fresh `String`.
-fn cached_translation(source: &str, message_id: &str, attribute_id: &str) -> &'static str {
-    type Labels = RefCell<(u64, rustc_hash::FxHashMap<Box<str>, &'static str>)>;
+type LanguageLabelMap =
+    rustc_hash::FxHashMap<Language, rustc_hash::FxHashMap<Box<str>, &'static str>>;
+
+fn cached_translation(
+    source: &str,
+    message_id: &str,
+    attribute_id: &str,
+) -> &'static str {
     thread_local! {
-        static LABELS: Labels = RefCell::new((0, rustc_hash::FxHashMap::default()));
+        static LABELS: RefCell<LanguageLabelMap> = RefCell::default();
     }
     LABELS.with(|labels| {
         cached_translation_with(
             loader(),
             labels,
+            active_language(),
             LANGUAGE_GENERATION.load(Ordering::Acquire),
             source,
             message_id,
@@ -425,31 +450,38 @@ fn cached_translation(source: &str, message_id: &str, attribute_id: &str) -> &'s
 
 fn cached_translation_with(
     loader: &FluentLanguageLoader,
-    labels: &RefCell<(u64, rustc_hash::FxHashMap<Box<str>, &'static str>)>,
+    labels: &RefCell<LanguageLabelMap>,
+    language: Language,
     generation: u64,
     source: &str,
     message_id: &str,
     attribute_id: &str,
 ) -> &'static str {
-    let mut labels = labels.borrow_mut();
-    if labels.0 != generation {
-        labels.0 = generation;
-        labels.1.clear();
-    }
-    if let Some(&label) = labels.1.get(source) {
+    if let Some(&label) = labels.borrow().get(&language).and_then(|map| map.get(source)) {
+        if source.contains('[') {
+            let needs_refresh = OPTION_GROUPS.with(|cell| cell.borrow().0 != generation);
+            if needs_refresh {
+                record_option_groups_with_gen(generation, source, label);
+            }
+        }
         return label;
     }
     let label: &'static str = Box::leak(loader.get_attr(message_id, attribute_id).into_boxed_str());
-    labels.1.insert(source.into(), label);
-    record_option_groups(source, label);
+    labels
+        .borrow_mut()
+        .entry(language)
+        .or_default()
+        .insert(source.into(), label);
+    record_option_groups_with_gen(generation, source, label);
     label
 }
 
 thread_local! {
-    /// Translated `[A/B/C]` option list → the source list, recorded as
-    /// prompts are translated, so typed localized keywords can be mapped back.
-    static OPTION_GROUPS: RefCell<rustc_hash::FxHashMap<String, String>> =
-        RefCell::default();
+    /// Translated `[A/B/C]` option list → the source list paired with the
+    /// `LANGUAGE_GENERATION` that populated it, so language switches discard
+    /// stale option mappings cleanly.
+    static OPTION_GROUPS: RefCell<(u64, rustc_hash::FxHashMap<String, String>)> =
+        RefCell::new((0, rustc_hash::FxHashMap::default()));
 }
 
 /// The `[...]` option lists of a prompt, Fluent isolation marks removed.
@@ -461,7 +493,7 @@ fn option_groups(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn record_option_groups(source: &str, translated: &str) {
+fn record_option_groups_with_gen(generation: u64, source: &str, translated: &str) {
     if !source.contains('[') {
         return;
     }
@@ -469,15 +501,19 @@ fn record_option_groups(source: &str, translated: &str) {
     if source.len() != translated.len() {
         return;
     }
-    OPTION_GROUPS.with(|map| {
-        let mut map = map.borrow_mut();
-        if map.len() >= 16_384 {
-            map.clear();
+    OPTION_GROUPS.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if guard.0 != generation {
+            guard.0 = generation;
+            guard.1.clear();
+        }
+        if guard.1.len() >= 16_384 {
+            guard.1.clear();
         }
         for (source, translated) in source.into_iter().zip(translated) {
             if source != translated && source.split('/').count() == translated.split('/').count()
             {
-                map.insert(translated, source);
+                guard.1.insert(translated, source);
             }
         }
     });
@@ -489,12 +525,21 @@ fn record_option_groups(source: &str, translated: &str) {
 /// `World`. `_`-prefixed input is the source keyword already; `None` when
 /// nothing localized matches.
 pub fn source_option(prompt: &str, typed: &str) -> Option<String> {
+    source_option_at_gen(LANGUAGE_GENERATION.load(Ordering::Acquire), prompt, typed)
+}
+
+fn source_option_at_gen(generation: u64, prompt: &str, typed: &str) -> Option<String> {
     let typed = typed.trim().to_lowercase();
     if typed.is_empty() || typed.starts_with('_') {
         return None;
     }
-    OPTION_GROUPS.with(|map| {
-        let map = map.borrow();
+    OPTION_GROUPS.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if guard.0 != generation {
+            guard.0 = generation;
+            guard.1.clear();
+        }
+        let map = &guard.1;
         let mut prefixed = Vec::new();
         for group in option_groups(prompt) {
             let Some(source) = map.get(&group) else {
@@ -1266,17 +1311,18 @@ mod tests {
     #[test]
     fn cached_labels_match_the_loader_in_every_locale() {
         let sources = ["Import Styles", "Existing", "Ok", "Paused"];
+        let cache = RefCell::new(LanguageLabelMap::default());
         for (index, language) in Language::ALL.into_iter().enumerate() {
             let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
             load_language(&loader, language).expect("every embedded locale must load");
             let generation = index as u64;
-            let cache = RefCell::new((generation, rustc_hash::FxHashMap::default()));
             for source in sources {
                 let (message_id, attribute_id) =
                     catalog_ids(source).unwrap_or_else(|| panic!("{source} is a catalog source"));
                 let label = cached_translation_with(
                     &loader,
                     &cache,
+                    language,
                     generation,
                     source,
                     message_id,
@@ -1287,39 +1333,65 @@ mod tests {
                     loader.get_attr(message_id, attribute_id),
                     "{source} in {language:?}"
                 );
-                // A repeat call must serve the memo, not render again.
-                assert_eq!(
-                    cached_translation_with(
-                        &loader,
-                        &cache,
-                        generation,
-                        source,
-                        message_id,
-                        attribute_id,
-                    ),
-                    label
+                // A repeat call must serve the exact same &'static str allocation.
+                let again = cached_translation_with(
+                    &loader,
+                    &cache,
+                    language,
+                    generation,
+                    source,
+                    message_id,
+                    attribute_id,
                 );
+                assert!(std::ptr::eq(label, again));
             }
         }
     }
 
     #[test]
-    fn a_new_language_generation_rerenders_cached_labels() {
+    fn a_new_language_rerenders_and_reuses_per_language_memo_without_clearing() {
         let english = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
         load_language(&english, Language::EnUs).expect("English Fluent resources must parse");
         let chinese = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
         load_language(&chinese, Language::ZhCn).expect("Chinese Fluent resources must parse");
-        let cache = RefCell::new((0, rustc_hash::FxHashMap::default()));
+        let cache = RefCell::new(LanguageLabelMap::default());
         let source = "Draw";
-        let english_label =
-            cached_translation_with(&english, &cache, 0, source, "ribbon-tab", "draw");
-        let chinese_label =
-            cached_translation_with(&chinese, &cache, 1, source, "ribbon-tab", "draw");
+        let english_label = cached_translation_with(
+            &english,
+            &cache,
+            Language::EnUs,
+            0,
+            source,
+            "ribbon-tab",
+            "draw",
+        );
+        let chinese_label = cached_translation_with(
+            &chinese,
+            &cache,
+            Language::ZhCn,
+            1,
+            source,
+            "ribbon-tab",
+            "draw",
+        );
+        let english_again = cached_translation_with(
+            &english,
+            &cache,
+            Language::EnUs,
+            2,
+            source,
+            "ribbon-tab",
+            "draw",
+        );
         assert_eq!(english_label, "Draw");
         assert_eq!(chinese_label, chinese.get_attr("ribbon-tab", "draw"));
         assert_ne!(
             english_label, chinese_label,
-            "the memo must re-render on a language switch"
+            "the memo must serve the active language"
+        );
+        assert!(
+            std::ptr::eq(english_label, english_again),
+            "switching back to a previously visited language must reuse its allocation without leaking again"
         );
     }
 
@@ -1329,5 +1401,15 @@ mod tests {
         let before = LANGUAGE_GENERATION.load(Ordering::Acquire);
         switch_language(&loader, Language::DeDe).expect("German Fluent resources must parse");
         assert!(LANGUAGE_GENERATION.load(Ordering::Acquire) > before);
+    }
+
+    #[test]
+    fn option_groups_invalidate_when_language_generation_changes() {
+        record_option_groups_with_gen(10, "Select [Yes/No]:", "Select [Oui/Non]:");
+        assert_eq!(
+            source_option_at_gen(10, "Select [Oui/Non]:", "Oui").as_deref(),
+            Some("Yes")
+        );
+        assert_eq!(source_option_at_gen(11, "Select [Oui/Non]:", "Oui"), None);
     }
 }

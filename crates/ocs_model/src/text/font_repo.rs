@@ -123,8 +123,20 @@ pub fn missing_shx_fonts(doc: &Document) -> Vec<String> {
         .and_then(|p| p.parent());
     for style in doc.text_styles.iter() {
         // The primary font and the big font (Asian double-byte glyphs) are
-        // both plain .shx files the style depends on.
-        for file in [style.font_file.trim(), style.big_font_file.trim()] {
+        // both plain .shx files the style depends on. A bare primary name
+        // that is an installed TrueType family draws with that face.
+        let primary = style.font_file.trim();
+        let primary = if !style.true_type_font.trim().is_empty()
+            || (Path::new(primary).extension().is_none()
+                && crate::text::sysfont::family_for_reference_at(primary, base)
+                    .is_some())
+        {
+            None
+        } else {
+            style_shx_file(primary)
+        };
+        let big = style_shx_file(style.big_font_file.trim());
+        for file in primary.iter().chain(big.iter()) {
             if !shx_file_missing(file, base) {
                 continue;
             }
@@ -136,6 +148,21 @@ pub fn missing_shx_fonts(doc: &Document) -> Vec<String> {
     }
     missing.sort_by_key(|name| name.to_ascii_lowercase());
     missing
+}
+
+/// The `.shx` file a style's font field names: as stored when it has that
+/// extension, `<name>.shx` for a bare name (`GBCBIG`), `None` otherwise.
+pub fn style_shx_file(file: &str) -> Option<String> {
+    let file = file.trim();
+    if file.is_empty() {
+        None
+    } else if file.to_ascii_lowercase().ends_with(".shx") {
+        Some(file.to_string())
+    } else if Path::new(file).extension().is_none() {
+        Some(format!("{file}.shx"))
+    } else {
+        None
+    }
 }
 
 /// Whether `file` is an `.shx` font that draws with an unrelated stand-in:

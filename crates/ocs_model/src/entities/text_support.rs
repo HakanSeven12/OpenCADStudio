@@ -188,10 +188,10 @@ fn resolve_style(
     // double-byte characters. Resolve it like the primary font (next to the
     // drawing, then the per-user fonts folder) and pair it with the face; an
     // unresolvable big font just leaves those characters to the fallback.
-    if let Some(big) = style
-        .map(|s| s.big_font_file.trim())
-        .filter(|big| !big.is_empty() && big.to_ascii_lowercase().ends_with(".shx"))
+    if let Some(big) =
+        style.and_then(|s| crate::text::font_repo::style_shx_file(&s.big_font_file))
     {
+        let big = big.as_str();
         let base = document
             .source_path
             .as_deref()

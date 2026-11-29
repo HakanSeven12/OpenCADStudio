@@ -454,6 +454,63 @@ fn straight_polylines_on_a_circle_or_an_ellipse_become_one() {
     );
 }
 
+#[test]
+fn nearly_straight_runs_stay_polylines() {
+    // Twelve segments along a nearly straight run 20 long: on a circle and
+    // an ellipse thousands of units across, but read as either the curve
+    // runs far off the page.
+    let flat = on_ellipse(1.0e4, 1.0, 13, FRAC_PI_2 + 1.0e-3, FRAC_PI_2 - 1.0e-3);
+    let result = import(page(vec![stroked(lines(&flat), false, [0, 0, 0], 1.0)]));
+    assert!(
+        matches!(result.entities.as_slice(), [EntityType::LwPolyline(p)] if p.vertices.len() == 13),
+        "{:?}",
+        result.entities
+    );
+
+    // A closed thin strip: twelve vertices on the two long sides of a
+    // needle ellipse, none at its ends.
+    let mut strip = on_ellipse(1.0e4, 1.0, 6, FRAC_PI_2 + 1.0e-3, FRAC_PI_2 - 1.0e-3);
+    strip.extend(on_ellipse(
+        1.0e4,
+        1.0,
+        6,
+        -FRAC_PI_2 - 1.0e-3,
+        -FRAC_PI_2 + 1.0e-3,
+    ));
+    let mut segments = lines(&strip);
+    segments.push(line(strip[strip.len() - 1], strip[0]));
+    let result = import(page(vec![stroked(segments, true, [0, 0, 0], 1.0)]));
+    assert!(
+        result.entities.iter().all(|e| !matches!(
+            e,
+            EntityType::Ellipse(_) | EntityType::Circle(_) | EntityType::Arc(_)
+        )),
+        "{:?}",
+        result.entities
+    );
+
+    // A straight run 2 long whose vertices wobble a thousandth to either
+    // side, open and closed: no curve, however well a needle fits it.
+    let wobble: Vec<[f64; 2]> = (0..13)
+        .map(|i| [i as f64 / 6.0, if i % 2 == 0 { 1.0e-3 } else { -1.0e-3 }])
+        .collect();
+    for closed in [false, true] {
+        let mut segments = lines(&wobble);
+        if closed {
+            segments.push(line(wobble[12], wobble[0]));
+        }
+        let result = import(page(vec![stroked(segments, closed, [0, 0, 0], 1.0)]));
+        assert!(
+            result.entities.iter().all(|e| !matches!(
+                e,
+                EntityType::Ellipse(_) | EntityType::Circle(_) | EntityType::Arc(_)
+            )),
+            "closed {closed}: {:?}",
+            result.entities
+        );
+    }
+}
+
 fn corners(s: &Solid) -> [[f64; 2]; 4] {
     [
         s.first_corner,

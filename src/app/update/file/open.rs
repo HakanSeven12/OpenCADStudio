@@ -820,6 +820,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .load_parametric_constraints_from_document();
+        self.tabs[i].scene.mark_loaded_native_graph_current();
         self.tabs[i].active_layer = self.tabs[i]
             .scene
             .document

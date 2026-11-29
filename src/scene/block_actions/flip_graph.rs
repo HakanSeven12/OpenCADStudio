@@ -1064,7 +1064,11 @@ impl Plan {
         input: Value,
         testing: bool,
     ) -> Result<Option<Document>, &'static str> {
-        let mut staged = doc.clone();
+        let mut staged = if testing {
+            doc.clone()
+        } else {
+            instance::reference_evaluation_draft(doc, insert, def)
+        };
         let mut frames = self.load_canonical(doc, &mut staged, insert, testing)?;
         let states = self.states(|p| super::value(&staged, p))?;
         let anchor = if testing {

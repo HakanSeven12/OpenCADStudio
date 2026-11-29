@@ -291,6 +291,47 @@ impl OpenCADStudio {
         }
     }
 
+    fn align_added_entity_structure(
+        before: &mut document::Document,
+        after: &document::Document,
+        added_handles: &[Handle],
+    ) {
+        if added_handles.is_empty() {
+            return;
+        }
+        if before.next_handle() > after.next_handle() {
+            // A whole-document replacement can move the allocator backwards.
+            document::Document::align_added_entity_structure(before, after, added_handles);
+            return;
+        }
+
+        super::block_editor::normalize_allocation(before, after.next_handle());
+        before.header.handle_seed = after.header.handle_seed;
+        let added: rustc_hash::FxHashSet<_> = added_handles.iter().copied().collect();
+        let mut after_blocks = rustc_hash::FxHashMap::default();
+        for record in after.block_records.iter() {
+            after_blocks
+                .entry(record.handle)
+                .or_insert(&record.entity_handles);
+        }
+        // A paste usually changes membership in one space. Index the records
+        // once so unrelated block definitions only cost a lookup.
+        for record in before.block_records.iter_mut() {
+            let Some(&after_members) = after_blocks.get(&record.handle) else {
+                continue;
+            };
+            let before_members = &record.entity_handles;
+            if before_members != after_members
+                && before_members
+                    .iter()
+                    .filter(|handle| !added.contains(handle))
+                    .eq(after_members.iter().filter(|handle| !added.contains(handle)))
+            {
+                record.entity_handles.clone_from(after_members);
+            }
+        }
+    }
+
     pub(super) fn finish_pending_history(&mut self, i: usize) {
         if self.joins_outer_undo_scope(i) {
             return;
@@ -322,7 +363,7 @@ impl OpenCADStudio {
                     .get(&session.block_name)
                     .map(|record| (session.block_name.clone(), record.entity_handles.clone()))
             });
-        document::Document::align_added_entity_structure(
+        Self::align_added_entity_structure(
             &mut pending.structure_before,
             &structure_after,
             &added_handles,
@@ -1319,7 +1360,7 @@ impl OpenCADStudio {
                         (before.is_none() && after.is_some()).then_some(*handle)
                     })
                     .collect();
-                document::Document::align_added_entity_structure(
+                Self::align_added_entity_structure(
                     before_structure,
                     &after_structure,
                     &added_handles,

@@ -909,6 +909,7 @@ impl Scene {
             }
         }
         let tess_done = t_patch.elapsed();
+        let old_capacity = owned.capacity();
         // Capture whether any replaced/removed OLD run fed the Face3D/fill
         // pass before blanking its resident slots. Treating every removal as a
         // face change made deleting an ordinary line rescan/re-upload the whole
@@ -944,7 +945,7 @@ impl Scene {
         // the same effective SortEntitiesTable key used by the full builder;
         // hidden Modified entities retain a zero-length placeholder so grip
         // commit restores them at their original position.
-        {
+        let append_start = {
             let cache = self.sort_cache.borrow();
             let sort_map = cache.as_ref().and_then(|(_, index)| index.get(&block));
             let effective = |handle: Handle| {
@@ -960,7 +961,10 @@ impl Scene {
             let has_run = |handle: &Handle| {
                 layout.ranges.contains_key(handle) || layout.vacant.contains_key(handle)
             };
-            let needs_lookup = visible_changed.iter().any(|handle| !has_run(handle));
+            let last_key = layout.order.last().copied().map(effective);
+            let needs_lookup = visible_changed.iter().any(|handle| {
+                !has_run(handle) && last_key.is_some_and(|key| effective(*handle) <= key)
+            });
             let ordered: HashSet<Handle> = if needs_lookup {
                 layout.order.iter().copied().collect()
             } else {
@@ -991,13 +995,15 @@ impl Scene {
                 .map(|&(handle, _)| (effective(handle), handle))
                 .collect();
             unlisted.sort_unstable_by_key(|&(key, handle)| (key, handle.value()));
+            let append_start = (!needs_lookup).then_some(layout.order.len());
             for (key, handle) in unlisted {
                 let position = layout
                     .order
                     .partition_point(|&existing| effective(existing) <= key);
                 layout.order.insert(position, handle);
             }
-        }
+            append_start
+        };
 
         // Patch changed runs without shifting the resident Vec. Delete/hide
         // blanks the old slots; same-shaped Undo/Redo restores them in place.
@@ -1039,9 +1045,10 @@ impl Scene {
             let mut new_in_order: Vec<(usize, Handle, ChangeKind)> = Vec::new();
             if !new_handles.is_empty() {
                 let kinds: HashMap<Handle, ChangeKind> = deltas.iter().copied().collect();
-                for (index, handle) in layout.order.iter().enumerate() {
+                let start = append_start.unwrap_or(0);
+                for (offset, handle) in layout.order[start..].iter().enumerate() {
                     if new_handles.contains(handle) {
-                        new_in_order.push((index, *handle, kinds[handle]));
+                        new_in_order.push((start + offset, *handle, kinds[handle]));
                     }
                 }
             }
@@ -1065,7 +1072,8 @@ impl Scene {
             if placed >= known && next_run_start.is_none() {
                 let mut after = None;
                 let mut starts = HashMap::default();
-                for listed in layout.order.iter().rev() {
+                let start = append_start.unwrap_or(0);
+                for listed in layout.order[start..].iter().rev() {
                     if new_handles.contains(listed) {
                         starts.insert(*listed, after);
                     } else if let Some(range) = layout.ranges.get(listed) {
@@ -1238,12 +1246,18 @@ impl Scene {
             .collect();
         let mut saw_added = false;
         let mut new_handles_are_suffix = true;
-        for handle in &layout.order {
-            if added.contains(handle) {
-                saw_added = true;
-            } else if saw_added && layout.ranges.contains_key(handle) {
-                new_handles_are_suffix = false;
-                break;
+        let all_additions_appended = !added.is_empty() && append_start.is_some_and(|start| {
+            layout.order[start..].iter().filter(|handle| added.contains(handle)).count()
+                == added.len()
+        });
+        if !added.is_empty() && !all_additions_appended {
+            for handle in &layout.order {
+                if added.contains(handle) {
+                    saw_added = true;
+                } else if saw_added && layout.ranges.contains_key(handle) {
+                    new_handles_are_suffix = false;
+                    break;
+                }
             }
         }
         let face_pass_changed = old_face_pass_changed
@@ -1309,7 +1323,23 @@ impl Scene {
             }
         }
         let gpu_done = t_patch.elapsed();
-        if shareable {
+        if backed_here && all_additions_appended && added.len() == deltas.len() {
+            // An append keeps the offsets of every existing run. Advance the
+            // memo to the patched set and bind only the newly added runs.
+            let mut memo = self.resident_tess_memo.borrow_mut();
+            let mut backing = self.resident_memo_backing.borrow_mut();
+            for handle in added {
+                if let Some(&range) = layout.ranges.get(&handle) {
+                    backing.ranges.insert(handle, range);
+                    if let Some(run) = memo.get_mut(&handle) {
+                        *run = MemoRun::InSet;
+                    }
+                } else if matches!(memo.get(&handle), Some(MemoRun::Pending)) {
+                    memo.remove(&handle);
+                }
+            }
+            backing.set = Arc::downgrade(&arc);
+        } else if shareable {
             self.bind_memo_to_set(&arc, &layout.ranges);
         }
         let bind_done = t_patch.elapsed();
@@ -1341,7 +1371,7 @@ impl Scene {
                 to.saturating_sub(from).as_secs_f64() * 1000.0
             };
             crate::perf_record!(
-                "[perf] resident-patch {:>7.1}ms [blk_cache={:.1} tess={:.1} place={:.1} gpu_patch={:.1} memo_bind={:.1}] wires={} changes={} tessellated={} from_memo={}",
+                "[perf] resident-patch {:>7.1}ms [blk_cache={:.1} tess={:.1} place={:.1} gpu_patch={:.1} memo_bind={:.1}] wires={} changes={} tessellated={} from_memo={} capacity={}->{}",
                 t_patch.elapsed().as_secs_f64() * 1000.0,
                 blk_done.as_secs_f64() * 1000.0,
                 ms(blk_done, tess_done),
@@ -1352,6 +1382,8 @@ impl Scene {
                 deltas.len(),
                 tessellated,
                 from_memo,
+                old_capacity,
+                arc.capacity(),
             );
         }
         Some(arc)

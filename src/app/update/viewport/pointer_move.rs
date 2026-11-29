@@ -1726,12 +1726,11 @@ impl OpenCADStudio {
                 hit.screen.y += tile_b.y;
             }
             self.tabs[i].snap_result = snap;
-            if refresh_replacement_preview
-                || self.tabs[i]
-                    .active_cmd
-                    .as_ref()
-                    .is_some_and(|cmd| matches!(cmd.name(), "FROM" | "MTP" | "POINTFILTER" | "TRACKING"))
-            {
+            let refresh_preview = refresh_replacement_preview
+                || self.tabs[i].active_cmd.as_ref().is_some_and(|cmd| {
+                    matches!(cmd.name(), "FROM" | "MTP" | "POINTFILTER" | "TRACKING")
+                });
+            if refresh_preview {
                 // Rebuild only the command overlay, not the resident drawing;
                 // the full snap pass still waits for the normal dwell tick.
                 self.refresh_active_cmd_preview(i);
@@ -1747,7 +1746,7 @@ impl OpenCADStudio {
                 dwell.last_move_at = Instant::now();
                 dwell.point = p_full;
                 dwell.tab = i;
-                dwell.preview_dirty = true;
+                dwell.preview_dirty = !refresh_preview;
                 dwell.snap_resolved = false;
                 if run_discrete_preview || refresh_replacement_preview {
                     dwell.last_preview_snap_at = Instant::now();

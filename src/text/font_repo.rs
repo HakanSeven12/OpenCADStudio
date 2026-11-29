@@ -144,10 +144,10 @@ pub fn missing_shx_fonts(doc: &Document) -> Vec<String> {
 /// draws as it should.
 pub fn shx_file_missing(file: &str, base: Option<&Path>) -> bool {
     let file = file.trim();
-    !(file.is_empty()
-        || !file.to_ascii_lowercase().ends_with(".shx")
-        || crate::text::shape_files::is_bundled_shape_file(file)
-        || crate::text::lff::is_builtin(file)
+    let name = font_key(file);
+    !(!name.ends_with(".shx")
+        || crate::text::shape_files::is_bundled_shape_file(&name)
+        || crate::text::lff::is_builtin(&name)
         || crate::text::shape_files::find_shape_file(file, base).is_some())
 }
 
@@ -459,6 +459,8 @@ mod tests {
         // Fonts with a built-in stroke equivalent are not missing (#2156).
         let _ = doc.text_styles.add(mk("D", "romans.shx"));
         let _ = doc.text_styles.add(mk("E", "SIMPLEX.SHX"));
+        let _ = doc.text_styles.add(mk("G", r"C:\CAD\Fonts\ROMANS.SHX"));
+        let _ = doc.text_styles.add(mk("H", "SIMPLEX2.shx"));
         let missing = missing_shx_fonts(&doc);
         assert_eq!(missing, vec!["MISSING1.shx".to_string()]);
         let _ = std::fs::remove_file(dir.join("exists.shx"));

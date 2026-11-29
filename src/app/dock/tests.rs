@@ -4129,3 +4129,25 @@ fn esc_after_a_moved_hand_over_still_puts_the_pallet_back() {
     assert_eq!(app.dock.location(PanelId::Properties), before);
     assert!(!app.dock.is_separate(PanelId::Properties) && !has_window(&app, window));
 }
+
+/// The floating menu's Open in its own window (offered where no drag can
+/// take a pallet out, native Wayland): the pallet leaves the layout for a
+/// window of its own.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn open_in_its_own_window_moves_a_floating_pallet_out() {
+    use crate::ui::dock::{DockMsg, PanelId};
+    let mut app = dock_app();
+    app.main_window = Some(iced::window::Id::unique());
+    let id = PanelId::QuickCalc;
+    let _ = app.dock_set_open(id, true);
+    let _ = app.update_root(Message::Dock(DockMsg::FloatOut(id)));
+    assert!(app.dock.float_rect(id).is_some());
+    let _ = app.update_root(Message::Dock(DockMsg::Detach(id)));
+    let _ = app.update_root(Message::Noop);
+    assert!(app.dock.is_separate(id) && !app.dock.is_placed(id));
+    assert!(app
+        .os_windows
+        .iter()
+        .any(|w| w.content == crate::app::tool_windows::Detached::Panel(id)));
+}

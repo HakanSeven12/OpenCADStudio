@@ -372,6 +372,8 @@ start =
     .view-list = Liste
     .view-icons = Simgeler
     .view-preview = Büyük önizlemeler
+    .pin = Üste sabitle
+    .unpin = Sabitlemeyi kaldır
 
 donation =
     .title = Bağış Talebi
@@ -1507,6 +1509,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: ortak katman adı yok; eşleştirmek için LAYTRANS’ı dosyasız çalıştırın.
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: bu çizim bu birimi kullanamaz.
     .dwgunits-already-in = DWGUNITS: zaten __ocs_fmt_0__ biriminde.
+    .dwgunits-usage-unit-yes-no = DWGUNITS: kullanım DWGUNITS <birim> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: birim artık __ocs_fmt_0__. Nesneler ölçeklenmedi.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Geçerli çizimdeki nesneler yeni birime ölçeklensin mi? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: birim artık __ocs_fmt_0__. Dönüşüm yapılmadı; __ocs_fmt_1__ için fiziksel büyüklük tanımlı değil.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ → __ocs_fmt_1__; __ocs_fmt_2__ nesne __ocs_fmt_3__ katsayısıyla ölçeklendi, __ocs_fmt_4__ görünüm yeniden çerçevelendi.
     .laytrans-saved-mapping-s = LAYTRANS: __ocs_fmt_0__ eşleştirme kaydedildi.
@@ -6779,6 +6784,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9351,6 +9357,7 @@ block-flip-frame-feedback =
     .unavailable = Blok parametresi çerçevesi kullanılamıyor.
 
 tool-windows =
+    .detach = Kendi penceresinde aç
     .command-history = Komut Geçmişi
 
 ifccad-ui =

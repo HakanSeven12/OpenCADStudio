@@ -372,6 +372,8 @@ start =
     .view-list = Список
     .view-icons = Значки
     .view-preview = Крупные эскизы
+    .pin = Закрепить сверху
+    .unpin = Открепить
 
 donation =
     .title = Просьба о пожертвовании
@@ -1536,6 +1538,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: общих имён слоёв нет; запустите LAYTRANS без файла для сопоставления.
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: этот чертёж не поддерживает такую единицу.
     .dwgunits-already-in = DWGUNITS: уже в единицах __ocs_fmt_0__.
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: теперь __ocs_fmt_0__. Пересчёт не выполнен: размер __ocs_fmt_1__ не определён.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ → __ocs_fmt_1__; масштабировано объектов: __ocs_fmt_2__, коэффициент: __ocs_fmt_3__; перекомпоновано видовых экранов: __ocs_fmt_4__.
     .laytrans-saved-mapping-s = LAYTRANS: сохранено сопоставлений: __ocs_fmt_0__.
@@ -6841,6 +6846,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9436,6 +9442,7 @@ block-flip-frame-feedback =
     .unavailable = Система координат параметра блока недоступна.
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

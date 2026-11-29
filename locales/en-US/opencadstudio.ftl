@@ -372,6 +372,8 @@ start =
     .view-list = List
     .view-icons = Icons
     .view-preview = Large previews
+    .pin = Pin to top
+    .unpin = Unpin
 
 donation =
     .title = Request for Donation
@@ -1518,6 +1520,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: no layer names in common — use LAYTRANS with no file to map them.
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: not a unit this drawing can use.
     .dwgunits-already-in = DWGUNITS: already in __ocs_fmt_0__.
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: now __ocs_fmt_0__. Nothing was converted — __ocs_fmt_1__ has no size to convert from.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ to __ocs_fmt_1__ — __ocs_fmt_2__ object(s) scaled by __ocs_fmt_3__, __ocs_fmt_4__ viewport(s) reframed.
     .laytrans-saved-mapping-s = LAYTRANS: saved __ocs_fmt_0__ mapping(s).
@@ -6841,6 +6846,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9431,6 +9437,7 @@ block-flip-frame-feedback =
     .unavailable = The block parameter frame is unavailable.
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

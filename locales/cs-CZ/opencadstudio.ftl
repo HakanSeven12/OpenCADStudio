@@ -374,6 +374,8 @@ start =
     .view-list = Seznam
     .view-icons = Ikony
     .view-preview = Velké náhledy
+    .pin = Připnout nahoru
+    .unpin = Odepnout
 
 donation =
     .title = Žádost o dar
@@ -1537,6 +1539,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: žádné společné názvy hladin; pro mapování spusťte LAYTRANS bez souboru.
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: tuto jednotku nelze ve výkresu použít.
     .dwgunits-already-in = DWGUNITS: již v jednotkách __ocs_fmt_0__.
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: nyní __ocs_fmt_0__. Bez převodu: __ocs_fmt_1__ nemá definovanou velikost.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ → __ocs_fmt_1__; objektů změněných faktorem __ocs_fmt_3__: __ocs_fmt_2__; přepočtených výřezů: __ocs_fmt_4__.
     .laytrans-saved-mapping-s = LAYTRANS: uložená mapování: __ocs_fmt_0__.
@@ -6842,6 +6847,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9438,6 +9444,7 @@ block-flip-frame-feedback =
     .unavailable = Rámec parametru bloku není dostupný.
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

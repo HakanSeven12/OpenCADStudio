@@ -8,7 +8,7 @@
 
 use crate::app::Message;
 use crate::io::paper_catalog::{self, CustomPaper, Margins, PaperSize, PaperUnits};
-use crate::io::plot_device::PrinterCapabilities;
+use crate::output::plot_device::PrinterCapabilities;
 use crate::t;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form;
@@ -279,7 +279,7 @@ pub enum PlotDlgMsg {
     /// answer for a printer the user has since left is ignored.
     PrinterOptionsLoaded(
         String,
-        Result<Vec<crate::io::print_to_printer::PrinterOption>, String>,
+        Result<Vec<crate::output::print_to_printer::PrinterOption>, String>,
     ),
     /// One option of the properties editor was set to a choice keyword.
     PrinterOptionSet(String, String),
@@ -470,7 +470,7 @@ impl CustomPaperDraft {
 pub struct PrinterOptionsDraft {
     pub printer: String,
     /// `None` while the options are still being fetched.
-    pub options: Option<Vec<crate::io::print_to_printer::PrinterOption>>,
+    pub options: Option<Vec<crate::output::print_to_printer::PrinterOption>>,
     /// Current choice keyword per option key.
     pub choices: std::collections::BTreeMap<String, String>,
     /// Why the options could not be listed, when they could not.
@@ -1873,7 +1873,7 @@ pub fn view_window(
             section_label(t!("Shaded viewport options")),
             drop_row(
                 t!("Shade plot"),
-                choices(crate::io::plot::SHADE_PLOT_MODES),
+                choices(crate::output::plot::SHADE_PLOT_MODES),
                 Some(PlotChoice::localized(s.shade.clone())),
                 PlotDlgMsg::Shade,
                 width,

@@ -296,13 +296,29 @@ impl<'a> Graph<'a> {
         }
     }
 
+    pub(super) fn previous_endpoints(
+        &self,
+        doc: &Document,
+        values: Option<&BTreeMap<Handle, DVec3>>,
+    ) -> BTreeMap<Handle, DVec3> {
+        self.nodes
+            .iter()
+            .map(|(&handle, node)| {
+                let endpoint = values
+                    .and_then(|values| values.get(&handle))
+                    .copied()
+                    .unwrap_or_else(|| current(doc, &node.parameter));
+                (handle, endpoint)
+            })
+            .collect()
+    }
+
     pub(super) fn resolve(
         &self,
-        previous: &Document,
         staged: &mut Document,
         selected: &BTreeSet<Handle>,
         autonomous: &BTreeMap<Handle, ParameterFrame>,
-        values: Option<&BTreeMap<Handle, DVec3>>,
+        previous_endpoints: &BTreeMap<Handle, DVec3>,
         bases: Option<&BTreeMap<Handle, DVec3>>,
         active_frames: &mut BTreeMap<Handle, ParameterFrame>,
     ) -> Result<BTreeMap<Handle, ParameterFrame>, &'static str> {
@@ -328,10 +344,7 @@ impl<'a> Graph<'a> {
                     .copied()
                     .unwrap_or_else(|| ParameterFrame {
                         base: bases.and_then(|b| b.get(handle)).copied().unwrap_or(p.base),
-                        end: values
-                            .and_then(|v| v.get(handle))
-                            .copied()
-                            .unwrap_or_else(|| current(previous, p)),
+                        end: previous_endpoints[handle],
                     })
             };
             // Non-Point nodes are currently input sources only. Their base is

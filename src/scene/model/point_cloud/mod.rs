@@ -1,4 +1,5 @@
-pub(crate) use crate::entities::point_cloud::{definition, resolve_source, sources};
+pub(crate) use crate::entities::point_cloud::{definition, resolve_source};
+pub use crate::entities::point_cloud::register_source;
 // Point cloud scans drawn as points: the scan files a PointCloudEx entity
 // names are decoded once per file version, and the points it shows (placed
 // in the drawing, crops applied, coloured) are kept per placement so a
@@ -416,16 +417,6 @@ fn euler([x, y, z]: [f64; 3]) -> [[f64; 3]; 3] {
         [cy * sz, sx * sy * sz + cx * cz, cx * sy * sz - sx * cz],
         [-sy, sx * cy, cx * cy],
     ]
-}
-
-/// Where a stored (relative or moved) scan path was found for an opened
-/// drawing — the definition names the stored path.
-// ponytail: keyed by the stored path alone, like underlay sources; two open
-// drawings naming the same relative path in different folders share one.
-pub(crate) fn register_source(stored: &str, resolved: PathBuf) {
-    if let Ok(mut map) = sources().lock() {
-        map.insert(stored.to_string(), resolved);
-    }
 }
 
 /// One drawn point: position as two f32 (high + low, like every other

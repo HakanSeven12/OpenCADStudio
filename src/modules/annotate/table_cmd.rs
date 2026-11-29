@@ -1346,13 +1346,6 @@ pub(crate) enum TableCellEditStart {
     NoCell,
 }
 
-impl TableCellHit {
-    /// Flat cell index, matching the Properties palette ordering.
-    pub fn index(&self, table: &document::entities::Table) -> usize {
-        self.row * table.column_count() + self.column
-    }
-}
-
 /// TABLEDIT — edit a table cell's text by picking it. The pick only
 /// collects (table, point); the host resolves the cell and launches
 /// `TableCellEditCommand`, so the command-first flow and the double-click

@@ -372,6 +372,8 @@ start =
     .view-list = ລາຍການ
     .view-icons = ໄອຄອນ
     .view-preview = ຕົວຢ່າງຂະໜາດໃຫຍ່
+    .pin = Pin to top
+    .unpin = Unpin
 
 donation =
     .title = ຄຳຮ້ອງຂໍການບໍລິຈາກ
@@ -1538,6 +1540,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: ບໍ່ມີຊື່ເລເຢີທີ່ກົງກັນ — ໃຊ້ LAYTRANS ໂດຍບໍ່ມີໄຟລ໌ເພື່ອຈັບຄູ່ພວກມັນ.
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: ບໍ່ແມ່ນຫົວໜ່ວຍທີ່ຮູບແຕ້ມນີ້ສາມາດໃຊ້ໄດ້.
     .dwgunits-already-in = DWGUNITS: ເປັນ __ocs_fmt_0__ ຢູ່ແລ້ວ.
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: ຕອນນີ້ເປັນ __ocs_fmt_0__. ບໍ່ມີສິ່ງໃດຖືກປ່ຽນ — __ocs_fmt_1__ ບໍ່ມີຂະໜາດທີ່ຈະປ່ຽນ.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ ຫາ __ocs_fmt_1__ — __ocs_fmt_2__ ວັດຖຸ ຖືກປັບຂະໜາດໂດຍ __ocs_fmt_3__, __ocs_fmt_4__ ວິວພອດ ຖືກຈັດຂອບໃໝ່.
     .laytrans-saved-mapping-s = LAYTRANS: ບັນທຶກແລ້ວ __ocs_fmt_0__ ການຈັບຄູ່.
@@ -6841,6 +6846,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9423,6 +9429,7 @@ block-flip-frame-feedback =
     .unavailable = ກອບພາຣາມິເຕີຂອງບລັອກບໍ່ສາມາດໃຊ້ໄດ້.
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

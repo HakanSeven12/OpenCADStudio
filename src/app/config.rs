@@ -628,7 +628,10 @@ pub fn parse_theme_name(s: &str) -> Option<iced::Theme> {
 pub struct RecentConfig {
     /// Recently opened file paths, newest first.
     pub files: Vec<String>,
-    /// How many recent files to keep.
+    /// How many of `files`, from the top, are pinned. Pinned files stay at
+    /// the top and are never dropped by the limit.
+    pub pinned: usize,
+    /// How many unpinned recent files to keep.
     pub limit: usize,
     /// List, icons or large previews.
     pub view: super::RecentView,
@@ -638,6 +641,7 @@ impl Default for RecentConfig {
     fn default() -> Self {
         Self {
             files: Vec::new(),
+            pinned: 0,
             limit: super::recent::RECENT_DEFAULT,
             view: super::RecentView::default(),
         }

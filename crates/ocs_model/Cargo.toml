@@ -1,0 +1,71 @@
+[package]
+name = "ocs_model"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Open CAD Studio's drawing model: entities and their geometry, display styles, text and fonts, parametrics, filters, the calculator, catalogs and media pages."
+publish = false
+
+[features]
+# Set by the application's dev-dependency on this crate: the counters and
+# locks its tests read become part of the build.
+test-hooks = []
+
+[lints]
+workspace = true
+
+[dependencies]
+ocs_base = { path = "../ocs_base" }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+iced_core = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39" }
+bytemuck = { version = "1.25", features = ["derive"] }
+glam = { version = "0.34", features = ["bytemuck"] }
+log = "0.4"
+i18n-embed-fl = "0.10"
+inventory = "0.3"
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "8f6f3c746c73477e59e4b27aadf9999e374c6418", features = ["serde", "mline-pilot"] }
+ocs_geom = { path = "../ocs_geom" }
+ocs_solid = { path = "../ocs_solid" }
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "gif"] }
+hayro = "0.9.0"
+proj4rs = { version = "0.3", default-features = false, features = ["crs-definitions", "wasm-strict"] }
+crs-definitions = "0.6"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+roxmltree = "0.21"
+encoding_rs = "0.8"
+tiny-skia = "0.11"
+rustc-hash = "2"
+sha2 = "0.11"
+md-5 = "0.11"
+aes = "0.9"
+fontdb = "0.23"
+ttf-parser = "0.25"
+skrifa = "0.50"
+cosmic-text = "0.19"
+unicode-bidi = "0.3"
+lyon_tessellation = "1.0.20"
+lru = { version = "0.19", default-features = false }
+
+[dev-dependencies]
+ocs_base = { path = "../ocs_base", features = ["test-isolation"] }
+rstest = "0.29"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Security", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Graphics_Printing", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_Globalization", "Win32_Security_Authentication_Identity", "Win32_UI_Controls_Dialogs"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+getrandom = "0.4"
+ocs_plugin_api = { path = "../ocs_plugin_api", features = ["host"] }
+proj4wkt = { version = "0.2", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "=0.3.85", features = ["Window", "Response"] }

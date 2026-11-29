@@ -3,33 +3,6 @@
 // Stored alongside WireModels in the scene; rendered by the mesh pipeline
 // (wgpu TriangleList with depth test, flat normals).
 
-/// A tessellated triangle mesh ready to upload to the GPU.
-#[derive(Clone, Debug)]
-#[allow(dead_code)]
-pub struct MeshModel {
-    /// Unique identifier (entity handle value as decimal string).
-    pub name: String,
-    /// World-space vertex positions (high half of the double-single pair).
-    pub verts: Vec<[f32; 3]>,
-    /// Low residual paired with `verts` so meshes stay precise at UTM scale.
-    /// Empty = all-zero (legacy / interactive meshes near the origin).
-    pub verts_low: Vec<[f32; 3]>,
-    /// Per-vertex normals (may be empty if not available).
-    pub normals: Vec<[f32; 3]>,
-    /// Triangle indices into `verts` (every 3 values = one triangle).
-    pub indices: Vec<u32>,
-    /// Optional AcDbMaterial handle per triangle. Empty means the whole mesh
-    /// uses `MeshLodSet::material`; otherwise each entry aligns with one
-    /// `indices` triplet and overrides the entity material for that face.
-    pub triangle_material_handles: Vec<Option<document::Handle>>,
-    /// Optional ACIS face colour per triangle, aligned with `indices` triplets.
-    pub triangle_colors: Vec<Option<[f32; 4]>>,
-    /// RGBA colour in [0, 1].
-    pub color: [f32; 4],
-    /// Whether this mesh is currently selected.
-    pub selected: bool,
-}
-
 /// Bundle of mesh tessellations at different sampling densities, picked
 /// per frame by the render pipeline based on the projected pixel size of
 /// `world_aabb`. Phase 3.4 LOD ladder:
@@ -44,6 +17,7 @@ pub struct MeshModel {
 /// Levels 1 and 2 are display-only index buffers over its vertices
 /// ([`MeshLodSet::display_lods`]); a missing level draws level 0.
 pub use super::mass::MassProperties;
+pub use crate::display::mesh_model::MeshModel;
 
 /// The source of a mesh's view-dependent silhouette.
 #[derive(Clone, Debug)]
@@ -209,7 +183,7 @@ pub fn new_triangle_bvh_slots(
 pub fn build_mesh_triangle_bvh(mesh: &MeshModel) -> parry3d_f64::partitioning::Bvh {
     use parry3d_f64::bounding_volume::Aabb;
     use parry3d_f64::math::Vector;
-    use parry3d_f64::partitioning::{Bvh, BvhBuildStrategy};
+    use parry3d_f64::partitioning::Bvh;
 
     let tri_count = mesh.indices.len() / 3;
     if tri_count == 0 || mesh.verts.is_empty() {

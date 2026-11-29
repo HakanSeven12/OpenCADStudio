@@ -85,6 +85,10 @@ pub enum DockMsg {
     FloatMenu(Option<PanelId>),
     /// Floating menu's Allow docking check: flip it for the panel.
     FloatDockingToggle(PanelId),
+    /// Floating menu's Open in its own window, offered only where a drag
+    /// cannot take a pallet out of the main window (native Wayland).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Detach(PanelId),
     /// The pointer moved over a floating title bar, at this point in it
     /// (where its right-click menu opens).
     FloatBarPointer(iced::Point),

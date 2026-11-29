@@ -9,6 +9,9 @@
 use std::time::Duration;
 use ureq::tls::{RootCerts, TlsConfig};
 
+/// The User-Agent the application's own HTTP requests send.
+pub const USER_AGENT: &str = concat!("OpenCADStudio/", env!("OCS_APP_VERSION"));
+
 pub fn agent(timeout: Duration) -> ureq::Agent {
     let tls = TlsConfig::builder()
         .root_certs(RootCerts::PlatformVerifier)

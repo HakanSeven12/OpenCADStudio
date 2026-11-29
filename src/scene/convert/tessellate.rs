@@ -18,8 +18,12 @@ use document::types::Color as AcadColor;
 use document::{Document, EntityType, Handle};
 use glam::Vec3;
 
-use crate::scene::convert::acad_to_render::{convert, RenderObject};
-use crate::scene::model::wire_model::{DashClosure, SnapHint, TangentGeom, WireModel};
+use crate::display::render_entity::RenderObject;
+use crate::scene::convert::media_render::convert;
+use crate::display::wire_model::DashClosure;
+use crate::display::wire_model::SnapHint;
+use crate::display::wire_model::TangentGeom;
+use crate::display::wire_model::WireModel;
 pub(crate) use crate::display::dim_geom::{
     append_arrow, arrow_from_block_name, builtin_arrow_from_block_name, ArrowKind, DimGeom,
 };
@@ -44,7 +48,7 @@ pub(crate) fn split_ds_xyz(x: f64, y: f64, z: f64) -> ([f32; 3], [f32; 3]) {
 }
 
 fn oriented_text_corners(
-    verts: &[crate::scene::pipeline::text_gpu::TextVertex],
+    verts: &[crate::display::text_vertex::TextVertex],
     origin: [f64; 2],
     rotation: f64,
     pad: f64,
@@ -96,7 +100,7 @@ use crate::entities::field::{BOX_ABOVE as FIELD_BOX_ABOVE, BOX_BELOW as FIELD_BO
 fn field_run_corner_groups(
     document: &document::Document,
     entity: &EntityType,
-    stroke_groups: &[crate::scene::convert::acad_to_render::TextStroke],
+    stroke_groups: &[crate::display::render_entity::TextStroke],
     anno: f64,
     ref_origin: [f64; 2],
 ) -> Option<Vec<[[f64; 2]; 4]>> {
@@ -245,7 +249,7 @@ fn field_run_corner_groups(
 }
 
 fn oriented_mtext_corner_groups(
-    verts: &[crate::scene::pipeline::text_gpu::TextVertex],
+    verts: &[crate::display::text_vertex::TextVertex],
     text: &document::MText,
     rotation: f64,
     pad: f64,
@@ -485,7 +489,7 @@ fn split_mixed_polyline(
     pattern: [f32; 8],
     line_weight_px: f32,
     snap_pts: Vec<(glam::DVec3, SnapHint)>,
-    point_marker: Option<crate::scene::model::wire_model::PointMarker>,
+    point_marker: Option<crate::display::wire_model::PointMarker>,
     plinegen: bool,
     seg_widths: &[(f32, f32)],
     global_world_width: f32,
@@ -609,7 +613,7 @@ fn split_mixed_polyline(
                 aci: 0,
                 aabb: WireModel::UNBOUNDED_AABB,
                 plinegen: true,
-                geom: std::sync::Arc::new(crate::scene::WireGeom {
+                geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                     taper_widths,
                     pattern_stations: Vec::new(),
                     text_verts: Vec::new(),
@@ -618,13 +622,13 @@ fn split_mixed_polyline(
                     snap_pts: Vec::new(),
                     tangent_geoms: vec![tg.clone()],
                     key_vertices: Vec::new(),
-                    surfaces: crate::scene::model::wire_model::WireSurfaces {
+                    surfaces: crate::display::wire_model::WireSurfaces {
                         pick_tris: arc_pt,
                         pick_tris_low: arc_ptl,
                         ..Default::default()
                     }
                     .into_optional(),
-                    ..crate::scene::WireGeom::default()
+                    ..crate::display::wire_model::WireGeom::default()
                 }),
                 ..Default::default()
             });
@@ -755,7 +759,7 @@ fn split_mixed_polyline(
             aci: 0,
             aabb: WireModel::UNBOUNDED_AABB,
             plinegen,
-            geom: std::sync::Arc::new(crate::scene::WireGeom {
+            geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                 taper_widths,
                 pattern_stations: Vec::new(),
                 text_verts: Vec::new(),
@@ -764,13 +768,13 @@ fn split_mixed_polyline(
                 snap_pts,
                 tangent_geoms: straight_tangents,
                 key_vertices: key_vertices.to_vec(),
-                surfaces: crate::scene::model::wire_model::WireSurfaces {
+                surfaces: crate::display::wire_model::WireSurfaces {
                     pick_tris: pt,
                     pick_tris_low: ptl,
                     ..Default::default()
                 }
                 .into_optional(),
-                ..crate::scene::WireGeom::default()
+                ..crate::display::wire_model::WireGeom::default()
             }),
             ..Default::default()
         });
@@ -797,14 +801,14 @@ fn split_mixed_polyline(
                 plinegen: true,
                 display_visible: true,
                 plot_visible: true,
-                geom: std::sync::Arc::new(crate::scene::WireGeom {
-                    surfaces: crate::scene::model::wire_model::WireSurfaces {
+                geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
+                    surfaces: crate::display::wire_model::WireSurfaces {
                         fill_tris,
                         fill_tris_low,
                         ..Default::default()
                     }
                     .into_optional(),
-                    ..crate::scene::WireGeom::default()
+                    ..crate::display::wire_model::WireGeom::default()
                 }),
                 ..Default::default()
             });
@@ -965,7 +969,7 @@ fn point_cloud_wires(
         aci: 0,
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
-        geom: std::sync::Arc::new(crate::scene::WireGeom {
+        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
             taper_widths: Vec::new(),
             pattern_stations: Vec::new(),
             text_verts: Vec::new(),
@@ -974,13 +978,13 @@ fn point_cloud_wires(
             snap_pts: rendered.snap_pts,
             tangent_geoms: rendered.tangent_geoms,
             key_vertices: rendered.key_vertices,
-            surfaces: crate::scene::model::wire_model::WireSurfaces {
+            surfaces: crate::display::wire_model::WireSurfaces {
                 pick_tris,
                 pick_tris_low,
                 ..Default::default()
             }
             .into_optional(),
-            ..crate::scene::WireGeom::default()
+            ..crate::display::wire_model::WireGeom::default()
         }),
         ..Default::default()
     }];
@@ -1227,7 +1231,7 @@ fn tessellate_wires(
                         AcadColor::ByLayer | AcadColor::ByBlock => entity_color,
                         other => {
                             let [r, g, b, _] =
-                                crate::scene::convert::tess_util::aci_to_rgba(&other);
+                                crate::display::tess_util::aci_to_rgba(&other);
                             [r, g, b, entity_color[3]]
                         }
                     }
@@ -1254,7 +1258,7 @@ fn tessellate_wires(
                     aci: 0,
                     aabb: WireModel::UNBOUNDED_AABB,
                     plinegen: true,
-                    geom: std::sync::Arc::new(crate::scene::WireGeom {
+                    geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                         taper_widths: Vec::new(),
                         pattern_stations: Vec::new(),
                         text_verts: Vec::new(),
@@ -1263,13 +1267,13 @@ fn tessellate_wires(
                         snap_pts: Vec::new(),
                         tangent_geoms: Vec::new(),
                         key_vertices: Vec::new(),
-                        surfaces: crate::scene::model::wire_model::WireSurfaces {
+                        surfaces: crate::display::wire_model::WireSurfaces {
                             fill_tris,
                             fill_tris_low,
                             ..Default::default()
                         }
                         .into_optional(),
-                        ..crate::scene::WireGeom::default()
+                        ..crate::display::wire_model::WireGeom::default()
                     }),
                     ..Default::default()
                 });
@@ -1328,7 +1332,7 @@ fn tessellate_wires(
                     aci,
                     aabb: WireModel::UNBOUNDED_AABB,
                     plinegen: false,
-                    geom: std::sync::Arc::new(crate::scene::WireGeom {
+                    geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                         taper_widths: Vec::new(),
                         pattern_stations: Vec::new(),
                         text_verts: Vec::new(),
@@ -1337,7 +1341,7 @@ fn tessellate_wires(
                         snap_pts: Vec::new(),
                         tangent_geoms: Vec::new(),
                         key_vertices: Vec::new(),
-                        ..crate::scene::WireGeom::default()
+                        ..crate::display::wire_model::WireGeom::default()
                     }),
                     ..Default::default()
                 });
@@ -1453,7 +1457,7 @@ fn tessellate_wires(
                     force_text_strokes
                         || group.run.is_none()
                         || group.run.as_ref().is_some_and(|run| {
-                            crate::scene::text::web_font::requires_shaping(&run.text)
+                            crate::text::web_font::requires_shaping(&run.text)
                         })
                 }) {
                     let lx_v = group.origin[0];
@@ -1532,19 +1536,18 @@ fn tessellate_wires(
                 // They ride with the wire through the tess memo, hit-
                 // materialisation and (for block content) the block-expand
                 // transform — no separate document-wide collector.
-                let mut sdf_verts: Vec<crate::scene::pipeline::text_gpu::TextVertex> = Vec::new();
-                let mut searchable: Vec<crate::scene::model::wire_model::SearchableTextRun> =
+                let mut sdf_verts: Vec<crate::display::text_vertex::TextVertex> = Vec::new();
+                let mut searchable: Vec<crate::display::wire_model::SearchableTextRun> =
                     Vec::new();
                 {
-                    if let Ok(mut atlas) = crate::scene::text::sdf_atlas::text_atlas().lock() {
-                        use crate::scene::model::wire_model::{
-                            clean_searchable_text, SearchableTextRun,
-                        };
+                    if let Ok(mut atlas) = crate::text::sdf_atlas::text_atlas().lock() {
+                        use crate::display::wire_model::clean_searchable_text;
+                        use crate::display::wire_model::SearchableTextRun;
                         // Selection tints the whole run; otherwise inline `\C`
                         // colours (bin key) win, falling back to entity colour.
                         for group in &stroke_groups {
                             let Some(run) = &group.run else { continue };
-                            if crate::scene::text::web_font::requires_shaping(&run.text) {
+                            if crate::text::web_font::requires_shaping(&run.text) {
                                 continue;
                             }
                             // Searchable counterpart, cleaned once here and
@@ -1569,7 +1572,7 @@ fn tessellate_wires(
                                 text_contrast_background(entity, bg_color),
                             );
                             let (quads, pen_adv) =
-                                crate::scene::text::glyph_quads::layout_glyph_quads(
+                                crate::text::glyph_quads::layout_glyph_quads(
                                     &mut atlas,
                                     run.height,
                                     run.rotation,
@@ -1600,7 +1603,7 @@ fn tessellate_wires(
                                     0.0,
                                 );
                             } else {
-                                crate::scene::pipeline::text_gpu::push_glyph_vertices(
+                                crate::display::text_vertex::push_glyph_vertices(
                                     &mut sdf_verts,
                                     &quads,
                                     [slx_v, sly_v, elev_v],
@@ -1714,14 +1717,14 @@ fn tessellate_wires(
                             line_weight_px,
                             aabb: WireModel::UNBOUNDED_AABB,
                             plinegen: true,
-                            geom: std::sync::Arc::new(crate::scene::WireGeom {
-                                surfaces: crate::scene::model::wire_model::WireSurfaces {
+                            geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
+                                surfaces: crate::display::wire_model::WireSurfaces {
                                     fill_tris: ft,
                                     fill_tris_low: ftl,
                                     ..Default::default()
                                 }
                                 .into_optional(),
-                                ..crate::scene::WireGeom::default()
+                                ..crate::display::wire_model::WireGeom::default()
                             }),
                             ..Default::default()
                         });
@@ -1775,7 +1778,7 @@ fn tessellate_wires(
                                     }
                                     wires.push(WireModel {
                                         bg_adapt: (m.background_fill_flags & 0x02 != 0).then(|| {
-                                            Box::new(crate::scene::model::wire_model::BgAdaptInputs {
+                                            Box::new(crate::display::wire_model::BgAdaptInputs {
                                                 raw_color: fill_color,
                                                 canvas_color: true,
                                                 preserve_color: true,
@@ -1802,7 +1805,7 @@ fn tessellate_wires(
                                         line_weight_px,
                                         aabb: WireModel::UNBOUNDED_AABB,
                                         plinegen: true,
-                                        geom: std::sync::Arc::new(crate::scene::WireGeom {
+                                        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                                             taper_widths: Vec::new(),
                                             pattern_stations: Vec::new(),
                                             text_verts: Vec::new(),
@@ -1811,13 +1814,13 @@ fn tessellate_wires(
                                             snap_pts: vec![],
                                             tangent_geoms: vec![],
                                             key_vertices: vec![],
-                                            surfaces: crate::scene::model::wire_model::WireSurfaces {
+                                            surfaces: crate::display::wire_model::WireSurfaces {
                                                 fill_tris: ft,
                                                 fill_tris_low: ftl,
                                                 ..Default::default()
                                             }
                                             .into_optional(),
-                                            ..crate::scene::WireGeom::default()
+                                            ..crate::display::wire_model::WireGeom::default()
                                         }),
                                         ..Default::default()
                                     });
@@ -1863,7 +1866,7 @@ fn tessellate_wires(
                                         line_weight_px,
                                         aabb: WireModel::UNBOUNDED_AABB,
                                         plinegen: true,
-                                        geom: std::sync::Arc::new(crate::scene::WireGeom {
+                                        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                                             taper_widths: Vec::new(),
                                             pattern_stations: Vec::new(),
                                             text_verts: Vec::new(),
@@ -1872,7 +1875,7 @@ fn tessellate_wires(
                                             snap_pts: vec![],
                                             tangent_geoms: vec![],
                                             key_vertices: vec![],
-                                            ..crate::scene::WireGeom::default()
+                                            ..crate::display::wire_model::WireGeom::default()
                                         }),
                                         ..Default::default()
                                     });
@@ -1894,7 +1897,7 @@ fn tessellate_wires(
                     // bounds as a separate outline wire so the text box is
                     // visible for testing. The empty text wire below is left
                     // untouched (still the SDF + pick target).
-                    if !sdf_verts.is_empty() && crate::scene::text::sdf_atlas::text_box_debug() {
+                    if !sdf_verts.is_empty() && crate::text::sdf_atlas::text_box_debug() {
                         let [nx, ny, xx, xy] = text_aabb;
                         let (nx, ny, xx, xy) = (nx as f64, ny as f64, xx as f64, xy as f64);
                         let mut pts = Vec::with_capacity(5);
@@ -1926,7 +1929,7 @@ fn tessellate_wires(
                             aci: 0,
                             aabb: WireModel::UNBOUNDED_AABB,
                             plinegen: true,
-                            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                            geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                                 taper_widths: Vec::new(),
                                 pattern_stations: Vec::new(),
                                 text_verts: Vec::new(),
@@ -1935,7 +1938,7 @@ fn tessellate_wires(
                                 snap_pts: Vec::new(),
                                 tangent_geoms: Vec::new(),
                                 key_vertices: Vec::new(),
-                                ..crate::scene::WireGeom::default()
+                                ..crate::display::wire_model::WireGeom::default()
                             }),
                             ..Default::default()
                         });
@@ -1970,7 +1973,7 @@ fn tessellate_wires(
                         aci: 0,
                         aabb: text_aabb,
                         plinegen: true,
-                        geom: std::sync::Arc::new(crate::scene::WireGeom {
+                        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                             taper_widths: Vec::new(),
                             pattern_stations: Vec::new(),
                             text_verts: sdf_verts,
@@ -1980,7 +1983,7 @@ fn tessellate_wires(
                             snap_pts,
                             tangent_geoms: te.tangent_geoms,
                             key_vertices,
-                            ..crate::scene::WireGeom::default()
+                            ..crate::display::wire_model::WireGeom::default()
                         }),
                     });
                     return wires;
@@ -2038,7 +2041,7 @@ fn tessellate_wires(
                             aci: 0,
                             aabb: WireModel::UNBOUNDED_AABB,
                             plinegen: true,
-                            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                            geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                                 taper_widths: Vec::new(),
                                 pattern_stations: Vec::new(),
                                 text_verts: Vec::new(),
@@ -2047,7 +2050,7 @@ fn tessellate_wires(
                                 snap_pts: snap,
                                 tangent_geoms: tangents,
                                 key_vertices: keys,
-                                ..crate::scene::WireGeom::default()
+                                ..crate::display::wire_model::WireGeom::default()
                             }),
                             ..Default::default()
                         });
@@ -2086,7 +2089,7 @@ fn tessellate_wires(
                             aci: 0,
                             aabb: WireModel::UNBOUNDED_AABB,
                             plinegen: true,
-                            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                            geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                                 taper_widths: Vec::new(),
                                 pattern_stations: Vec::new(),
                                 text_verts: Vec::new(),
@@ -2095,13 +2098,13 @@ fn tessellate_wires(
                                 snap_pts: snap,
                                 tangent_geoms: tangents,
                                 key_vertices: keys,
-                                surfaces: crate::scene::model::wire_model::WireSurfaces {
+                                surfaces: crate::display::wire_model::WireSurfaces {
                                     fill_tris: bin.fill_tris,
                                     fill_tris_low: bin.fill_tris_low,
                                     ..Default::default()
                                 }
                                 .into_optional(),
-                                ..crate::scene::WireGeom::default()
+                                ..crate::display::wire_model::WireGeom::default()
                             }),
                             ..Default::default()
                         });
@@ -2145,7 +2148,7 @@ fn tessellate_wires(
                         aci: 0,
                         aabb: text_aabb,
                         plinegen: true,
-                        geom: std::sync::Arc::new(crate::scene::WireGeom {
+                        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                             taper_widths: Vec::new(),
                             pattern_stations: Vec::new(),
                             text_verts: sdf_verts,
@@ -2155,7 +2158,7 @@ fn tessellate_wires(
                             snap_pts: Vec::new(),
                             tangent_geoms: Vec::new(),
                             key_vertices: Vec::new(),
-                            ..crate::scene::WireGeom::default()
+                            ..crate::display::wire_model::WireGeom::default()
                         }),
                     });
                 }
@@ -2183,7 +2186,7 @@ fn tessellate_wires(
                         aci: 0,
                         aabb: WireModel::UNBOUNDED_AABB,
                         plinegen: true,
-                        geom: std::sync::Arc::new(crate::scene::WireGeom {
+                        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                             taper_widths: Vec::new(),
                             pattern_stations: Vec::new(),
                             text_verts: Vec::new(),
@@ -2192,7 +2195,7 @@ fn tessellate_wires(
                             snap_pts,
                             tangent_geoms: te.tangent_geoms,
                             key_vertices,
-                            ..crate::scene::WireGeom::default()
+                            ..crate::display::wire_model::WireGeom::default()
                         }),
                         ..Default::default()
                     });
@@ -2246,7 +2249,7 @@ fn tessellate_wires(
                             aci: 0,
                             aabb: WireModel::UNBOUNDED_AABB,
                             plinegen: true,
-                            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                            geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                                 taper_widths: Vec::new(),
                                 pattern_stations: Vec::new(),
                                 text_verts: Vec::new(),
@@ -2277,7 +2280,7 @@ fn tessellate_wires(
                                 snap_pts,
                                 tangent_geoms: te.tangent_geoms,
                                 key_vertices,
-                                ..crate::scene::WireGeom::default()
+                                ..crate::display::wire_model::WireGeom::default()
                             }),
                             ..Default::default()
                         }];
@@ -2421,7 +2424,7 @@ fn tessellate_wires(
                             aci: 0,
                             aabb: WireModel::UNBOUNDED_AABB,
                             plinegen: true,
-                            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                            geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                                 taper_widths: Vec::new(),
                                 pattern_stations: Vec::new(),
                                 text_verts: Vec::new(),
@@ -2430,13 +2433,13 @@ fn tessellate_wires(
                                 snap_pts: snap,
                                 tangent_geoms: tangents,
                                 key_vertices: keys,
-                                surfaces: crate::scene::model::wire_model::WireSurfaces {
+                                surfaces: crate::display::wire_model::WireSurfaces {
                                     pick_tris,
                                     pick_tris_low,
                                     ..Default::default()
                                 }
                                 .into_optional(),
-                                ..crate::scene::WireGeom::default()
+                                ..crate::display::wire_model::WireGeom::default()
                             }),
                             ..Default::default()
                         });
@@ -2482,7 +2485,7 @@ fn tessellate_wires(
                         display_visible: true,
                         snap_only: false,
                         plot_visible: true,
-                        geom: std::sync::Arc::new(crate::scene::WireGeom {
+                        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                             taper_widths: Vec::new(),
                             pattern_stations: Vec::new(),
                             text_verts: Vec::new(),
@@ -2491,13 +2494,13 @@ fn tessellate_wires(
                             snap_pts: snap,
                             tangent_geoms: tangents,
                             key_vertices: keys,
-                            surfaces: crate::scene::model::wire_model::WireSurfaces {
+                            surfaces: crate::display::wire_model::WireSurfaces {
                                 fill_tris,
                                 fill_tris_low,
                                 ..Default::default()
                             }
                             .into_optional(),
-                            ..crate::scene::WireGeom::default()
+                            ..crate::display::wire_model::WireGeom::default()
                         }),
                         ..Default::default()
                     });
@@ -2526,7 +2529,7 @@ fn tessellate_wires(
                         aci: 0,
                         aabb: WireModel::UNBOUNDED_AABB,
                         plinegen: true,
-                        geom: std::sync::Arc::new(crate::scene::WireGeom {
+                        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                             taper_widths: Vec::new(),
                             pattern_stations: Vec::new(),
                             text_verts: Vec::new(),
@@ -2535,7 +2538,7 @@ fn tessellate_wires(
                             snap_pts,
                             tangent_geoms: te.tangent_geoms,
                             key_vertices,
-                            ..crate::scene::WireGeom::default()
+                            ..crate::display::wire_model::WireGeom::default()
                         }),
                         ..Default::default()
                     });
@@ -2556,7 +2559,7 @@ fn tessellate_wires(
             } => {
                 let (local_pts, local_pts_low) = points_to_ds(points);
                 let key_vertices = te.key_vertices.into_iter().collect();
-                let station_data = crate::scene::model::wire_model::encode_pattern_stations(
+                let station_data = crate::display::wire_model::encode_pattern_stations(
                     stations,
                     source_length,
                     &point_segments,
@@ -2584,7 +2587,7 @@ fn tessellate_wires(
                     aci: 0,
                     plinegen,
                     aabb: WireModel::UNBOUNDED_AABB,
-                    geom: std::sync::Arc::new(crate::scene::WireGeom {
+                    geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                         taper_widths: Vec::new(),
                         pattern_stations: station_data,
                         text_verts: Vec::new(),
@@ -2593,7 +2596,7 @@ fn tessellate_wires(
                         snap_pts: te.snap_pts,
                         tangent_geoms: te.tangent_geoms,
                         key_vertices,
-                        ..crate::scene::WireGeom::default()
+                        ..crate::display::wire_model::WireGeom::default()
                     }),
                     ..Default::default()
                 };
@@ -2609,7 +2612,7 @@ fn tessellate_wires(
                             // Snap and pick data ride on one wire only.
                             wires.push(WireModel {
                                 plinegen: true,
-                                geom: std::sync::Arc::new(crate::scene::WireGeom {
+                                geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                                     points: base.points[start..end].to_vec(),
                                     points_low: base
                                         .points_low
@@ -2623,7 +2626,7 @@ fn tessellate_wires(
                                     tangent_geoms: Vec::new(),
                                     key_vertices: Vec::new(),
                                     // Every other buffer `base` carries is empty.
-                                    ..crate::scene::WireGeom::default()
+                                    ..crate::display::wire_model::WireGeom::default()
                                 }),
                                 ..base.clone()
                             });
@@ -2638,14 +2641,14 @@ fn tessellate_wires(
                     let mut solid_wire = WireModel {
                         pattern_length: 0.0,
                         pattern: [0.0; 8],
-                        geom: std::sync::Arc::new(crate::scene::WireGeom {
+                        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                             points: solid_pts,
                             points_low: solid_pts_low.into(),
                             pattern_stations: Vec::new(),
                             snap_pts: base.snap_pts.clone(),
                             tangent_geoms: base.tangent_geoms.clone(),
                             key_vertices: base.key_vertices.clone(),
-                            ..crate::scene::WireGeom::default()
+                            ..crate::display::wire_model::WireGeom::default()
                         }),
                         ..base
                     };
@@ -2739,7 +2742,7 @@ fn tessellate_wires(
                     aci: 0,
                     plinegen: false,
                     aabb: WireModel::UNBOUNDED_AABB,
-                    geom: std::sync::Arc::new(crate::scene::WireGeom {
+                    geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                         taper_widths: Vec::new(),
                         pattern_stations: Vec::new(),
                         text_verts: Vec::new(),
@@ -2748,13 +2751,13 @@ fn tessellate_wires(
                         snap_pts,
                         tangent_geoms: te.tangent_geoms,
                         key_vertices,
-                        surfaces: crate::scene::model::wire_model::WireSurfaces {
+                        surfaces: crate::display::wire_model::WireSurfaces {
                             pick_tris,
                             pick_tris_low,
                             ..Default::default()
                         }
                         .into_optional(),
-                        ..crate::scene::WireGeom::default()
+                        ..crate::display::wire_model::WireGeom::default()
                     }),
                     ..Default::default()
                 }];
@@ -2823,7 +2826,7 @@ fn tessellate_wires(
                     aci: 0,
                     plinegen: true,
                     aabb: WireModel::UNBOUNDED_AABB,
-                    geom: std::sync::Arc::new(crate::scene::WireGeom {
+                    geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                         taper_widths: widths,
                         pattern_stations: Vec::new(),
                         text_verts: Vec::new(),
@@ -2832,13 +2835,13 @@ fn tessellate_wires(
                         snap_pts,
                         tangent_geoms: te.tangent_geoms,
                         key_vertices,
-                        surfaces: crate::scene::model::wire_model::WireSurfaces {
+                        surfaces: crate::display::wire_model::WireSurfaces {
                             pick_tris,
                             pick_tris_low,
                             ..Default::default()
                         }
                         .into_optional(),
-                        ..crate::scene::WireGeom::default()
+                        ..crate::display::wire_model::WireGeom::default()
                     }),
                     ..Default::default()
                 }];
@@ -2933,7 +2936,7 @@ fn tessellate_wires(
         line_weight_px,
         aabb: WireModel::UNBOUNDED_AABB,
         plinegen: true,
-        geom: std::sync::Arc::new(crate::scene::WireGeom {
+        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
             taper_widths: Vec::new(),
             pattern_stations: Vec::new(),
             text_verts: Vec::new(),
@@ -2942,13 +2945,13 @@ fn tessellate_wires(
             snap_pts,
             tangent_geoms,
             key_vertices,
-            surfaces: crate::scene::model::wire_model::WireSurfaces {
+            surfaces: crate::display::wire_model::WireSurfaces {
                 pick_tris,
                 pick_tris_low,
                 ..Default::default()
             }
             .into_optional(),
-            ..crate::scene::WireGeom::default()
+            ..crate::display::wire_model::WireGeom::default()
         }),
         ..Default::default()
     }];
@@ -3040,7 +3043,7 @@ fn custom_arrow_from_block(
     let block_use = crate::scene::render_graph::block_use_from_handle(
         doc,
         record.handle,
-        crate::scene::render_graph::BlockRole::ArrowHead,
+        crate::entities::block_ref::BlockRole::ArrowHead,
         document::types::Vector3::ZERO,
     )?;
     let mut lines = Vec::new();
@@ -3183,7 +3186,7 @@ fn append_custom_hatch_geometry(
 
     if matches!(
         &model.pattern,
-        crate::scene::model::hatch_model::HatchPattern::Pattern(_)
+        crate::display::hatch_model::HatchPattern::Pattern(_)
     ) {
         let z = -base.z as f32;
         for [start, end] in model.pattern_segments() {
@@ -3296,7 +3299,7 @@ fn append_custom_band(wire: &WireModel, fill: &mut Vec<[f32; 3]>) {
 
 fn append_custom_wire_points(
     points: &[[f32; 3]],
-    points_low: &crate::scene::model::point_residuals::PointResiduals,
+    points_low: &crate::display::point_residuals::PointResiduals,
     base: document::types::Vector3,
     out: &mut Vec<[f32; 3]>,
 ) {
@@ -3338,25 +3341,12 @@ fn append_custom_fill_points(
     }
 }
 
-impl DimGeom {
-    pub(crate) fn new() -> Self {
-        Self {
-            ext2_start: None,
-            ext_lines: Vec::new(),
-            dim_lines: Vec::new(),
-            arrow_lines: Vec::new(),
-            arrow_fill: Vec::new(),
-            origin: document::types::Vector3::ZERO,
-        }
-    }
-}
-
 /// Convert a document `Color` to RGBA, falling back to `inherited` for
 /// `ByLayer` / `ByBlock` (assumes those are already resolved upstream).
 pub(crate) fn color_or_inherit(c: &AcadColor, inherited: [f32; 4]) -> [f32; 4] {
     match c.rgb() {
         Some(_) => {
-            let [r, g, b, _] = crate::scene::convert::tess_util::aci_to_rgba(c);
+            let [r, g, b, _] = crate::display::tess_util::aci_to_rgba(c);
             [r, g, b, inherited[3]]
         }
         None => inherited,
@@ -3412,7 +3402,7 @@ fn polyline_max_width(entity: &EntityType) -> f64 {
 // function stays as the dispatcher used by the main `tessellate()` path.
 
 use crate::entities::traits::FallbackTess;
-use crate::scene::convert::tess_util::FallbackGeometry as Geometry;
+use crate::display::tess_util::FallbackGeometry as Geometry;
 
 fn fallback_geometry(entity: &EntityType) -> Geometry {
     match entity {
@@ -3699,14 +3689,14 @@ mod tests {
             })
             .expect("straight-segment wire");
         let circle = WireModel {
-            geom: std::sync::Arc::new(crate::scene::WireGeom {
+            geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
                 tangent_geoms: vec![TangentGeom::PlanarCircle {
                     center: [5.0, 4.0, 0.0],
                     axis_x: [1.0, 0.0, 0.0],
                     axis_y: [0.0, 1.0, 0.0],
                     radius: 5.0,
                 }],
-                ..crate::scene::WireGeom::default()
+                ..crate::display::wire_model::WireGeom::default()
             }),
             ..Default::default()
         };

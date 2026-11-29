@@ -372,6 +372,8 @@ start =
     .view-list = Danh sách
     .view-icons = Biểu tượng
     .view-preview = Xem trước lớn
+    .pin = Ghim lên đầu
+    .unpin = Bỏ ghim
 
 donation =
     .title = Yêu cầu Ủng hộ
@@ -1531,6 +1533,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: không có tên lớp chung - sử dụng LAYTRANS không có tệp để ánh xạ chúng.
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: không phải là đơn vị mà bản vẽ này có thể sử dụng.
     .dwgunits-already-in = DWGUNITS: đã ở đơn vị __ocs_fmt_0__.
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: bây giờ __ocs_fmt_0__. Không có gì được chuyển đổi — __ocs_fmt_1__ không có kích thước để chuyển đổi.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ đến __ocs_fmt_1__ — __ocs_fmt_2__ đối tượng được chia tỷ lệ theo __ocs_fmt_3__, __ocs_fmt_4__ khung nhìn được điều chỉnh lại.
     .laytrans-saved-mapping-s = LAYTRANS: đã lưu __ocs_fmt_0__ ánh xạ.
@@ -6847,6 +6852,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9429,6 +9435,7 @@ block-flip-frame-feedback =
     .unavailable = Khung tham số khối không khả dụng.
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

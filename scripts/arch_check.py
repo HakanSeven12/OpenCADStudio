@@ -50,8 +50,8 @@ LAYERS = {
     "filter": 1, "calc": 1, "catalog": 1, "media": 1,
     # 2 file formats and rendering
     "io": 2, "scene": 2, "snap": 2, "gpu_backend": 2, "ifc_plan": 2,
-    # 3 the tool contract
-    "command": 3, "plugin_catalog": 3,
+    # 3 the tool contract, and drawing output through the renderer
+    "command": 3, "plugin_catalog": 3, "output": 3, "loader": 3,
     # 4 features: tools and ribbon tabs
     "modules": 4, "entity_creation": 4,
     # 5 presentation
@@ -59,6 +59,8 @@ LAYERS = {
     # 6 the app shell and its front doors
     "app": 6, "plugin": 6, "mcp": 6, "mcp_intent": 6, "mcp_ops": 6, "rest": 6, "cli": 6,
     "discussions": 6, "patreon": 6, "videos": 6,
+    # the drawing model's tests that need the scene or the file code
+    "model_tests": 6, "io_tests": 6,
 }
 
 # Same-layer pairs that are still upward: rendering must not depend on file

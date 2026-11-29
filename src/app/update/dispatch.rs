@@ -439,7 +439,7 @@ impl OpenCADStudio {
                         recovery_read_stats: None,
                         recovery_bytes: None,
                     });
-                    Task::perform(crate::io::open_recent_web(path, state), move |outcome| {
+                    Task::perform(crate::loader::open_recent_web(path, state), move |outcome| {
                         Message::WebFileOpened(open_id, outcome)
                     })
                 }
@@ -657,6 +657,11 @@ impl OpenCADStudio {
                 Task::none()
             }
 
+            Message::RecentTogglePin(path) => {
+                self.toggle_recent_pin(&path);
+                Task::none()
+            }
+
             Message::SetRecentLimit(limit) => {
                 self.set_recent_limit(limit);
                 // Resync the input box to the clamped, applied value.
@@ -725,7 +730,7 @@ impl OpenCADStudio {
                 Task::batch([
                     sdi_close,
                     Task::perform(
-                        crate::io::open_path_with_phase(path, progress, model_bg),
+                        crate::loader::open_path_with_phase(path, progress, model_bg),
                         move |result| Message::FileOpened(open_id, result),
                     ),
                 ])
@@ -793,7 +798,7 @@ impl OpenCADStudio {
                     recovery_bytes: None,
                 });
                 Task::perform(
-                    crate::io::web_drop::open_dropped(name, bytes, state),
+                    crate::loader::open_dropped(name, bytes, state),
                     move |outcome| Message::WebFileOpened(open_id, outcome),
                 )
             }
@@ -975,7 +980,7 @@ impl OpenCADStudio {
                         e.message,
                         total_ms,
                     );
-                    report.persist();
+                    report.persist(&crate::BUILD_INFO);
                     self.recovery_report = Some(report);
                     // The report modal holds the open queue; an automation
                     // client already has the error and must be able to open
@@ -1177,7 +1182,7 @@ impl OpenCADStudio {
                         }
                         self.missing_fonts_path = None;
                         self.close_active_modal();
-                        self.command_line.push_error(crate::t!(
+                        self.command_line.push_warning(crate::t!(
                             "None of the requested fonts are available from the selected source. Substitute fonts remain active; this notice will not repeat during this session."
                         ).as_ref());
                     }
@@ -5453,6 +5458,19 @@ impl OpenCADStudio {
             }
 
             Message::ViewportLeftRelease => self.on_viewport_left_release(),
+            Message::ViewportLeftReleaseCaptured => {
+                // The press that closed a popup reached the viewport, its
+                // release did not: without this the held press turns every
+                // later move into a lasso that no click can end.
+                let i = self.active_tab;
+                let mut sel = self.tabs[i].scene.selection.borrow_mut();
+                if sel.input.left_down {
+                    sel.clear_left_selection_gesture();
+                    drop(sel);
+                    self.drag_move = None;
+                }
+                Task::none()
+            }
 
             Message::ViewportRightPress => {
                 self.graphic_attributes.open_menu = None;
@@ -12393,7 +12411,7 @@ impl OpenCADStudio {
                             .unwrap_or(0);
                         self.close_active_modal();
                         return Task::perform(
-                            crate::io::open_path_with_phase(path, progress, model_bg),
+                            crate::loader::open_path_with_phase(path, progress, model_bg),
                             move |result| Message::FileOpened(open_id, result),
                         );
                     }
@@ -12425,7 +12443,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     Task::perform(
-                        crate::io::recover_path_with_phase(
+                        crate::loader::recover_path_with_phase(
                             path,
                             progress,
                             model_bg,
@@ -12443,7 +12461,7 @@ impl OpenCADStudio {
                         return self.drain_pending_open();
                     };
                     Task::perform(
-                        crate::io::recover_web_bytes(
+                        crate::loader::recover_web_bytes(
                             path.to_string_lossy().into_owned(),
                             bytes,
                             progress,
@@ -12501,7 +12519,7 @@ impl OpenCADStudio {
                 #[cfg(target_arch = "wasm32")]
                 {
                     let name = report.suggested_download_name();
-                    let body = report.log_text();
+                    let body = report.log_text(&crate::BUILD_INFO);
                     crate::sys::download_bytes(&name, body.as_bytes());
                 }
                 Task::none()
@@ -14087,10 +14105,10 @@ impl OpenCADStudio {
                         return Task::done(Message::PrintAllPdfPath(None));
                     };
                     iced::window::run(window_id, move |parent| {
-                        crate::io::pdf_export::pick_plot_path_owned(
+                        crate::output::pdf_export::pick_plot_path_owned(
                             stem,
                             parent,
-                            crate::io::pdf_export::PlotFileKind::Pdf,
+                            crate::output::pdf_export::PlotFileKind::Pdf,
                         )
                     })
                     .map(Message::PrintAllPdfPath)
@@ -14098,9 +14116,9 @@ impl OpenCADStudio {
                 #[cfg(target_os = "windows")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_async(
+                        crate::output::pdf_export::pick_plot_path_async(
                             stem,
-                            crate::io::pdf_export::PlotFileKind::Pdf,
+                            crate::output::pdf_export::PlotFileKind::Pdf,
                         ),
                         Message::PrintAllPdfPath,
                     )
@@ -14108,7 +14126,7 @@ impl OpenCADStudio {
                 #[cfg(target_arch = "wasm32")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_owned(stem),
+                        crate::output::pdf_export::pick_plot_path_owned(stem),
                         Message::PrintAllPdfPath,
                     )
                 }
@@ -14177,13 +14195,13 @@ impl OpenCADStudio {
                 // proposes `stem.dwf`.
                 #[cfg(not(target_arch = "wasm32"))]
                 let svg = if self.plot_dialog.file_image && !dwf {
-                    crate::io::pdf_export::PlotFileKind::Image
+                    crate::output::pdf_export::PlotFileKind::Image
                 } else if dwf || self.plot_dialog.file_dwf {
-                    crate::io::pdf_export::PlotFileKind::Dwf
+                    crate::output::pdf_export::PlotFileKind::Dwf
                 } else if self.plot_dialog.file_svg {
-                    crate::io::pdf_export::PlotFileKind::Svg
+                    crate::output::pdf_export::PlotFileKind::Svg
                 } else {
-                    crate::io::pdf_export::PlotFileKind::Pdf
+                    crate::output::pdf_export::PlotFileKind::Pdf
                 };
                 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
                 {
@@ -14191,21 +14209,21 @@ impl OpenCADStudio {
                         return Task::done(Message::PlotExportPath(None));
                     };
                     iced::window::run(window_id, move |parent| {
-                        crate::io::pdf_export::pick_plot_path_owned(stem, parent, svg)
+                        crate::output::pdf_export::pick_plot_path_owned(stem, parent, svg)
                     })
                     .map(Message::PlotExportPath)
                 }
                 #[cfg(target_os = "windows")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_async(stem, svg),
+                        crate::output::pdf_export::pick_plot_path_async(stem, svg),
                         Message::PlotExportPath,
                     )
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_owned(stem),
+                        crate::output::pdf_export::pick_plot_path_owned(stem),
                         Message::PlotExportPath,
                     )
                 }
@@ -14220,13 +14238,13 @@ impl OpenCADStudio {
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 let svg = if self.plot_dialog.file_image {
-                    crate::io::pdf_export::PlotFileKind::Image
+                    crate::output::pdf_export::PlotFileKind::Image
                 } else if self.plot_dialog.file_dwf {
-                    crate::io::pdf_export::PlotFileKind::Dwf
+                    crate::output::pdf_export::PlotFileKind::Dwf
                 } else if self.plot_dialog.file_svg {
-                    crate::io::pdf_export::PlotFileKind::Svg
+                    crate::output::pdf_export::PlotFileKind::Svg
                 } else {
-                    crate::io::pdf_export::PlotFileKind::Pdf
+                    crate::output::pdf_export::PlotFileKind::Pdf
                 };
                 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
                 {
@@ -14234,21 +14252,21 @@ impl OpenCADStudio {
                         return Task::done(Message::PlotWindowExportPath(None));
                     };
                     iced::window::run(window_id, move |parent| {
-                        crate::io::pdf_export::pick_plot_path_owned(stem, parent, svg)
+                        crate::output::pdf_export::pick_plot_path_owned(stem, parent, svg)
                     })
                     .map(Message::PlotWindowExportPath)
                 }
                 #[cfg(target_os = "windows")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_async(stem, svg),
+                        crate::output::pdf_export::pick_plot_path_async(stem, svg),
                         Message::PlotWindowExportPath,
                     )
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_owned(stem),
+                        crate::output::pdf_export::pick_plot_path_owned(stem),
                         Message::PlotWindowExportPath,
                     )
                 }
@@ -14270,6 +14288,9 @@ impl OpenCADStudio {
             Message::BackgroundTaskFailed { context, detail } => {
                 self.command_line
                     .push_error(crate::tf!("{context} failed: {detail}").as_ref());
+                if context == crate::app::commands::GEOMETRY_CLEANUP_SCAN_TASK {
+                    self.geometry_cleanup_stop_scan();
+                }
                 Task::none()
             }
             Message::UnderlayRastersDrawn(tab_id, generation, done) => {

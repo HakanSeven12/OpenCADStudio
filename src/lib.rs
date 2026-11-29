@@ -9,6 +9,15 @@ static AUDIT_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 pub mod app;
 
 pub use ocs_base::{perf_record, perf_record_diagnostic, t, tf, tr};
+pub use ocs_model::{impl_entity_basics, impl_entity_basics_with_text_styles};
+
+/// This binary's build, from build.rs, for the reports that name it.
+pub const BUILD_INFO: ocs_base::BuildInfo = ocs_base::BuildInfo {
+    full_version: env!("OCS_FULL_VERSION"),
+    revision: env!("OCS_GIT_REV"),
+    profile: env!("OCS_BUILD_PROFILE"),
+    features: env!("OCS_BUILD_FEATURES"),
+};
 
 /// The Quad display-option message, re-exported at the crate root so every
 /// surface reaches it as `crate::QuadOptionMsg` (see `app/mod.rs`).
@@ -35,37 +44,39 @@ pub(crate) fn with_headless_ui(test: impl FnOnce() + Send + 'static) {
         .join()
         .unwrap_or_else(|error| std::panic::resume_unwind(error));
 }
-pub mod calc;
-pub mod catalog;
+pub use ocs_model::calc;
+pub use ocs_model::catalog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cli;
 pub mod command;
 pub use ocs_base::config;
 pub mod discussions;
-pub mod display;
-pub mod entities;
+pub use ocs_model::display;
+pub use ocs_model::entities;
 pub(crate) mod entity_creation;
-pub mod filter;
+pub use ocs_model::filter;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gpu_backend;
 pub use ocs_base::i18n;
 pub use ocs_base::icon_assets;
-pub(crate) mod ifc_plan;
+pub use ocs_io::ifc_plan;
 pub(crate) mod input;
-pub mod io;
+pub use ocs_io::io;
+pub mod loader;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_intent;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_ops;
-pub mod media;
+pub use ocs_model::media;
 pub mod modules;
+pub mod output;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ocs_base::network;
 pub use ocs_base::par;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod parametric;
+pub use ocs_model::parametric;
 pub use ocs_base::paths;
 pub mod patreon;
 pub mod perf {
@@ -86,11 +97,16 @@ pub mod sys {
     pub mod crash_log;
 }
 pub use ocs_base::sysinfo;
-pub mod text;
+pub use ocs_model::text;
 pub mod ui;
 pub mod videos;
 pub use ocs_base::wildcard;
 pub use ocs_base::xml_depth;
+
+#[cfg(test)]
+mod model_tests;
+#[cfg(test)]
+mod io_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod isolation_tests {

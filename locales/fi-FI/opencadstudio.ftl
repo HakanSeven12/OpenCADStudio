@@ -372,6 +372,8 @@ start =
     .view-list = Luettelo
     .view-icons = Kuvakkeet
     .view-preview = Suuret esikatselut
+    .pin = Kiinnitä ylös
+    .unpin = Irrota
 
 donation =
     .title = Lahjoituspyyntö
@@ -1532,6 +1534,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: ei yhteisiä tasojen nimiä; yhdistä ne suorittamalla LAYTRANS ilman tiedostoa.
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: piirustus ei voi käyttää tätä yksikköä.
     .dwgunits-already-in = DWGUNITS: yksikkö on jo __ocs_fmt_0__.
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: nyt __ocs_fmt_0__. Muunnosta ei tehty: yksiköllä __ocs_fmt_1__ ei ole määritettyä kokoa.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ → __ocs_fmt_1__; __ocs_fmt_2__ objektia skaalattu kertoimella __ocs_fmt_3__, __ocs_fmt_4__ näkymää rajattu uudelleen.
     .laytrans-saved-mapping-s = LAYTRANS: tallennettu __ocs_fmt_0__ vastaavuutta.
@@ -6839,6 +6844,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9429,6 +9435,7 @@ block-flip-frame-feedback =
     .unavailable = Lohkoparametrin kehys ei ole käytettävissä.
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

@@ -1,4 +1,6 @@
 pub(crate) use crate::entities::names::valid_block_name;
+pub(crate) use crate::entities::common::sanitized_table_name;
+pub use crate::perf::OpenTimings;
 // Scene modules grouped by role:
 //   convert — DXF/ACIS entities → solids & tessellated geometry
 //   text    — LFF stroke + TrueType font engines and shaping
@@ -94,7 +96,7 @@ pub(crate) use crate::entities::centermark;
 pub mod clipboard;
 pub(crate) mod dimension_assoc;
 pub(crate) mod dimension_assoc_chain;
-pub mod drawing_vars;
+pub use crate::entities::drawing_vars;
 pub mod explode;
 pub(crate) mod mline_style;
 pub use dimension_assoc::{ReferenceStatus, ResolvedReference};
@@ -161,7 +163,7 @@ pub mod viewport_ref;
 mod viewport_underlay_tests;
 pub(crate) use selection::pe_url_of;
 pub mod parametric_constraints;
-pub mod xref_info;
+pub use crate::entities::xref_info;
 mod parametric_solve;
 
 #[cfg(test)]
@@ -1615,26 +1617,6 @@ pub(crate) fn wire_gpu_patch_enabled() -> bool {
     true
 }
 
-/// `raw` made fit to name a table entry (a block, layer, style or view):
-/// characters [`valid_block_name`] refuses become `_`, the name is cut to
-/// 255 characters, and `fallback` stands in when nothing is left. For names
-/// that come from outside files.
-pub(crate) fn sanitized_table_name(raw: &str, fallback: &str) -> String {
-    let name: String = raw
-        .trim()
-        .chars()
-        .map(|c| {
-            if valid_block_name(c.encode_utf8(&mut [0; 4])) {
-                c
-            } else {
-                '_'
-            }
-        })
-        .take(255)
-        .collect();
-    block_service::validate_block_name(&name).unwrap_or_else(|_| fallback.to_string())
-}
-
 /// Pre-built entity caches returned by [`build_derived_caches`].
 /// Produced in the file-load background task so the UI thread only assigns.
 #[derive(Debug, Clone)]
@@ -1663,19 +1645,6 @@ pub struct DerivedCaches {
     /// derived-cache build). Filled in by `open_path_with_phase`; surfaced in
     /// the open-complete breakdown log so open-time regressions are visible.
     pub timings: OpenTimings,
-}
-
-/// Wall-clock breakdown of the file-open phases, in milliseconds.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct OpenTimings {
-    pub parse_ms: u32,
-    pub purge_ms: u32,
-    pub caches_ms: u32,
-    pub xref_ms: u32,
-    /// The FINALIZING phase: `prepare_open_geometry` — first full Model
-    /// tessellation plus interaction index. Previously unmeasured, which made
-    /// it indistinguishable from parse time in an open that appeared to stall.
-    pub finalize_ms: u32,
 }
 
 /// Build hatch / image / mesh caches from a document without needing `&mut Scene`.
@@ -2779,6 +2748,10 @@ pub struct Scene {
     /// would align the UCS to, with the solid and face it outlines.
     ducs_face: Option<(Handle, u32)>,
     ducs_face_wires: Vec<WireModel>,
+    /// SOLIDEDIT: the outlines of the faces picked so far, and the key of
+    /// the picks they were built from.
+    picked_face_key: u64,
+    pub(crate) picked_face_wires: Vec<WireModel>,
     /// Control nets shown by CVSHOW, by surface.
     cv_net_wires: HashMap<Handle, Vec<WireModel>>,
     /// Color used to draw the selection highlight overlay wires (SELECTIONEFFECTCOLOR).
@@ -3671,6 +3644,8 @@ impl Scene {
             constraint_hover_wires: Vec::new(),
             ducs_face: None,
             ducs_face_wires: Vec::new(),
+            picked_face_key: 0,
+            picked_face_wires: Vec::new(),
             cv_net_wires: HashMap::default(),
             selection_color: crate::scene::model::wire_model::WireModel::SELECTED,
             selection_widen: 0.0,
@@ -4910,6 +4885,12 @@ impl Scene {
             // Visibility is a scene concern. Normal edit bookkeeping can
             // regenerate table pictures, prune fields and solve associations.
             let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+            if let Some(cache) = self.dynamic_preview_cache.as_mut() {
+                // Hiding the source for its overlay leaves the solve input intact.
+                if cache.geometry_epoch == self.geometry_epoch {
+                    cache.geometry_epoch = epoch;
+                }
+            }
             self.geometry_epoch = epoch;
             self.invalidate_projection_bounds();
             for (handle, _) in &changes {
@@ -5946,7 +5927,7 @@ impl Scene {
     /// Build WireModels from all document entities for the current layout.
     /// Returns a shared `Arc` so `build_primitive()` can skip the clone during
     /// navigation frames where no preview wires are active.
-    pub(super) fn entity_wires_arc(&self) -> Arc<Vec<WireModel>> {
+    pub(crate) fn entity_wires_arc(&self) -> Arc<Vec<WireModel>> {
         let key = (self.geometry_epoch, self.camera_generation);
         {
             let cache = self.wire_cache.borrow();
@@ -6646,19 +6627,29 @@ impl Scene {
     /// stops the two drifting apart again.
     fn wipeout_cache_current(&self, cached_epoch: u64, cached_empty: bool) -> bool {
         let any_wipeout = std::cell::OnceCell::<bool>::new();
+        let mut block_wipeouts = std::collections::HashMap::new();
         let dependencies = self.dependency_index_cache.borrow();
         let mask_hosts = dependencies
             .as_ref()
             .filter(|_| cached_empty && self.block_edit_block.is_none())
             .map(|index| &index.wipeout_hosts);
-        self.category_cache_valid(
+        self.category_cache_valid_with_kind(
             cached_epoch,
             CACHE_CATEGORY_WIPEOUT | CACHE_CATEGORY_INSERT_HATCH,
-            |h| {
+            |h, kind| {
                 // An INSERT only matters when a block it places holds a mask;
                 // moving plain geometry leaves the set as it was.
                 match self.document.get_entity(h) {
                     Some(EntityType::Wipeout(_)) => true,
+                    // An addition has no old placement to invalidate. Reuse
+                    // the mask cache when the new reference contains none.
+                    Some(EntityType::Insert(reference)) if kind == ChangeKind::Added => {
+                        render_graph::block_contains_wipeout(
+                            &self.document,
+                            &reference.block_name,
+                            &mut block_wipeouts,
+                        )
+                    }
                     // An empty cache has no old placements to remove. If the
                     // live graph also has no path from this entity to a mask,
                     // this edit cannot add one to the cached view.
@@ -11072,6 +11063,42 @@ impl Scene {
 
     /// Outline the planar solid face under `local` (relative to `bounds`), the
     /// face a Dynamic UCS would align to; `None` clears the outline.
+    /// The key of the faces [`Self::set_picked_faces`] last outlined.
+    pub fn picked_faces_key(&self) -> u64 {
+        self.picked_face_key
+    }
+
+    /// Outline the faces a solid edit has picked so far, in the selection
+    /// colour, until the picks change (`key`) or the command ends (`None`).
+    pub fn set_picked_faces(&mut self, key: u64, faces: Option<(Handle, &[u32])>) {
+        self.picked_face_key = key;
+        self.picked_face_wires = faces
+            .and_then(|(handle, faces)| {
+                self.restore_solid_models(&[handle]);
+                let body = self.solid_models.get(&handle)?;
+                Some(
+                    faces
+                        .iter()
+                        .flat_map(|&face| {
+                            crate::scene::model::solid_model::face_outline(body, face)
+                        })
+                        .map(|points| {
+                            let mut wire = WireModel::solid_f64(
+                                format!("picked-face:{}", handle.value()),
+                                points,
+                                WireModel::SELECTED,
+                                false,
+                            );
+                            wire.set_fixed_screen_width(2.0);
+                            wire
+                        })
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+        self.bump_hover();
+    }
+
     pub fn set_ducs_face_at(&mut self, at: Option<(iced::Rectangle, iced::Point)>) {
         let face = at.and_then(|(bounds, local)| {
             let camera = self.camera.borrow();
@@ -11957,7 +11984,13 @@ impl Scene {
                 tess_ms = crate::perf::elapsed_ms(t_tess_miss);
                 let t_materialize = perf.then(iced::time::Instant::now);
                 let total_new_wires: usize = chunks.iter().map(|c| c.wires.len()).sum();
-                out.reserve(total_new_wires);
+                // The assembled set is retained and patched in place. Leave
+                // room for small edits so the first append doesn't relocate
+                // every resident wire on the UI thread.
+                const RESIDENT_APPEND_ROOM: usize = 256;
+                if !out.is_empty() || total_new_wires != 0 {
+                    out.reserve_exact(total_new_wires + RESIDENT_APPEND_ROOM);
+                }
                 {
                     let mut memo = memo_cell.borrow_mut();
                     memo.reserve(misses.len());
@@ -13295,6 +13328,16 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     fn tessellation_context(&self) -> TessellationContext {
         #[cfg(test)]
         TESSELLATION_CONTEXTS.with(|count| count.set(count.get() + 1));
+        let (bg, anno, annotation_scale_handle, paper) = self.tessellation_style();
+        let blk_cache = self.block_cache_arc_for(
+            annotation_scale_handle,
+            self.annotation_all_visible(),
+            self.active_viewport,
+        );
+        (bg, anno, annotation_scale_handle, blk_cache, paper)
+    }
+
+    fn tessellation_style(&self) -> ([f32; 4], f32, Option<Handle>, bool) {
         let is_model = self.current_layout == "Model";
         let bg = if is_model {
             self.bg_color
@@ -13318,12 +13361,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         } else {
             self.paper_annotation_scale_handle()
         };
-        let blk_cache = self.block_cache_arc_for(
-            annotation_scale_handle,
-            self.annotation_all_visible(),
-            self.active_viewport,
-        );
-        (bg, anno, annotation_scale_handle, blk_cache, !is_model)
+        (bg, anno, annotation_scale_handle, !is_model)
     }
 
     fn tessellate_one(&self, e: &EntityType) -> Vec<WireModel> {
@@ -13646,20 +13684,6 @@ pub(crate) fn write_layout_unopened(document: &mut document::Document, layout_na
         }
     }
     drop_layout_viewports(document, block);
-}
-
-/// Size a sheet (overall paper) viewport to the paper limits `min`..`max`,
-/// framing the whole sheet with a small margin.
-fn fit_sheet_viewport(vp: &mut document::entities::Viewport, min: (f64, f64), max: (f64, f64)) {
-    let height = (max.1 - min.1).abs().max(1.0);
-    // Paper-space center is an (x, y) point with z = 0.
-    let center = document::types::Vector3::new((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0, 0.0);
-    vp.center = center;
-    vp.width = (max.0 - min.0).abs().max(1.0);
-    vp.height = height;
-    vp.view_target = center;
-    vp.view_center = document::types::Vector3::ZERO;
-    vp.view_height = height * 1.1;
 }
 
 /// Takes a layout's sheet (overall paper) viewport out of its block (entity

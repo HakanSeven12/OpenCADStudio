@@ -41,7 +41,9 @@ const WINDOW_DRAG_THRESHOLD: f32 = 5.0;
 /// itself: X11 reports no end to a window manager's move, macOS has no
 /// snapping.
 fn hand_move_to_system() -> bool {
-    cfg!(target_os = "windows")
+    // Tests drive the move themselves, the same on every platform; the
+    // move-loop tests set the system source and its moves explicitly.
+    cfg!(target_os = "windows") && !cfg!(test)
 }
 
 /// Windows: hand pallet window `window`, just torn out of the main window,
@@ -58,9 +60,11 @@ fn hand_over_if_pressed(window: iced::window::Id) -> Task<Message> {
     iced::window::run(window, |_| {
         // The key state reads the physical buttons: with the buttons swapped
         // (left-handed), the primary one is the physical right button.
-        // SAFETY: plain queries of a system setting and a button's state.
+        // SAFETY: a plain query of a system setting, no pointers involved.
         let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
         let primary = if swapped { VK_RBUTTON } else { VK_LBUTTON };
+        // SAFETY: a plain query of one virtual key's state, no pointers
+        // involved.
         (unsafe { GetAsyncKeyState(i32::from(primary)) } as u16 & 0x8000) != 0
     })
     .then(move |pressed| {

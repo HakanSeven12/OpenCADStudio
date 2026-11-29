@@ -1,18 +1,17 @@
 //! Cross-platform PDF underlay rasterisation.
 
 use std::mem::size_of;
-use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::palette::css::{TRANSPARENT, WHITE};
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
-use lru::LruCache;
 pub use crate::media::pdf_source::{page_size_inches, register_source, PageAdjust, PdfPage};
 pub(crate) use crate::media::pdf_source::{
     adjusted_cache, page_cache, source_bytes, source_cache, AdjustKey, BudgetedRasterCache, PageKey,
 };
+pub use crate::media::pdf_source::registered_source_bytes;
 
 const RASTER_DPI: f32 = 150.0;
 
@@ -22,93 +21,6 @@ const RASTER_DPI: f32 = 150.0;
 /// dimensions saturate at 65 535, i.e. a 17 GB allocation (abort or a
 /// multi-minute freeze).
 const MAX_PRINT_RASTER_PIXELS: f64 = 268_435_456.0;
-
-/// Per-cache byte budget for the derived rasters (page and adjusted caches
-/// each get one). Every zoom band a page is shown at adds a full-page RGBA
-/// that would otherwise stay resident for the whole process lifetime; past
-/// the budget the least recently used rasters are dropped and re-rasterised
-/// on demand. Tunable with `OCS_PDF_RASTER_CACHE_MB`.
-fn raster_cache_budget_bytes() -> usize {
-    const DEFAULT_MIB: usize = 64;
-    std::env::var("OCS_PDF_RASTER_CACHE_MB")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(DEFAULT_MIB)
-        .saturating_mul(1024 * 1024)
-}
-
-impl<K: std::hash::Hash + Eq + Clone, V: Clone> BudgetedRasterCache<K, V> {
-    pub(crate) fn new() -> Self {
-        Self {
-            entries: LruCache::new(NonZeroUsize::new(4096).expect("nonzero cache capacity")),
-            bytes: 0,
-        }
-    }
-
-    pub(crate) fn get(&mut self, key: &K) -> Option<V> {
-        self.entries.get(key).map(|(value, _)| value.clone())
-    }
-
-    pub(crate) fn pop(&mut self, key: &K) -> Option<V> {
-        let (value, old_bytes) = self.entries.pop(key)?;
-        self.bytes -= old_bytes;
-        Some(value)
-    }
-
-    fn insert(&mut self, key: K, value: V, bytes: usize) {
-        self.insert_with_budget(key, value, bytes, raster_cache_budget_bytes());
-    }
-
-    pub(crate) fn insert_with_budget(&mut self, key: K, value: V, bytes: usize, budget: usize) {
-        if bytes > budget {
-            return;
-        }
-        if let Some((_, old_bytes)) = self.entries.pop(&key) {
-            self.bytes -= old_bytes;
-        }
-        while self.bytes > budget - bytes {
-            let Some((_, (_, old_bytes))) = self.entries.pop_lru() else {
-                break;
-            };
-            self.bytes -= old_bytes;
-        }
-        if let Some((_, (_, old_bytes))) = self.entries.push(key, (value, bytes)) {
-            self.bytes -= old_bytes;
-        }
-        self.bytes += bytes;
-    }
-
-    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&K) -> bool) {
-        let stale: Vec<K> = self
-            .entries
-            .iter()
-            .filter(|(key, _)| !keep(key))
-            .map(|(key, _)| key.clone())
-            .collect();
-        for key in stale {
-            if let Some((_, old_bytes)) = self.entries.pop(&key) {
-                self.bytes -= old_bytes;
-            }
-        }
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.entries.clear();
-        self.bytes = 0;
-    }
-}
-
-/// Bytes registered for exactly this PDF reference (the attach flow keys by
-/// the same path the underlay definition stores). The web ARCHIVE/ETRANSMIT
-/// packages the underlay into the transmittal; `None` means no PDF was
-/// picked for this reference this session.
-pub fn registered_source_bytes(path: &str) -> Option<Arc<Vec<u8>>> {
-    source_cache()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .get(path)
-        .cloned()
-}
 
 /// Register bytes under a derived source name (a layer override of a
 /// file), leaving the file's own caches alone.

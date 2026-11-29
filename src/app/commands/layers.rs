@@ -219,8 +219,20 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
+            // `DWGUNITS <unit>` asks whether to scale the objects;
+            // `DWGUNITS <unit> Yes|No` answers it.
             cmd if cmd.starts_with("DWGUNITS ") => {
-                return Some(self.convert_drawing_units(cmd.trim_start_matches("DWGUNITS").trim()));
+                let args: Vec<&str> = cmd["DWGUNITS".len()..].split_whitespace().collect();
+                match args.as_slice() {
+                    [unit] => self.ask_drawing_units_scale(unit),
+                    [unit, answer] => {
+                        let scale = !answer.to_ascii_uppercase().starts_with('N');
+                        return Some(self.convert_drawing_units(unit, scale));
+                    }
+                    _ => self.command_line.push_error(
+                        crate::t!("DWGUNITS: usage DWGUNITS <unit> [Yes|No].").as_ref(),
+                    ),
+                }
             }
 
             // LAYTRANS — translate this drawing's layers onto a set taken from
@@ -1764,7 +1776,32 @@ impl OpenCADStudio {
     /// makes this different from picking a unit off the status bar. Unitless
     /// measures nothing, so a drawing coming from or going to it is relabelled
     /// and left alone.
-    pub(in crate::app) fn convert_drawing_units(&mut self, name: &str) -> Task<Message> {
+    /// Ask whether DWGUNITS scales the objects to `name`. A change that has
+    /// nothing to scale (the same unit, or unitless) needs no answer.
+    fn ask_drawing_units_scale(&mut self, name: &str) {
+        use crate::modules::draw::units;
+        let i = self.active_tab;
+        let from = self.tabs[i].scene.document.header.insertion_units;
+        let scales = units::code_for_keyword(name).is_some_and(|to| {
+            to != from
+                && units::conversion_factor(from, to).is_some_and(|f| (f - 1.0).abs() > 1e-12)
+        });
+        if !scales {
+            let _ = self.convert_drawing_units(name, true);
+            return;
+        }
+        let c = DrawingUnitsScaleCommand {
+            unit: name.to_string(),
+        };
+        self.command_line.push_info(&c.prompt());
+        self.tabs[i].active_cmd = Some(Box::new(c));
+    }
+
+    pub(in crate::app) fn convert_drawing_units(
+        &mut self,
+        name: &str,
+        scale: bool,
+    ) -> Task<Message> {
         use crate::command::EntityTransform;
         use crate::modules::draw::units;
 
@@ -1788,6 +1825,13 @@ impl OpenCADStudio {
 
         let factor = units::conversion_factor(from, to).filter(|f| (f - 1.0).abs() > 1e-12);
         let (from_label, to_label) = (units::label(from), units::label(to));
+        if !scale && factor.is_some() {
+            self.tabs[i].dirty = true;
+            self.command_line.push_output(
+                crate::tf!("DWGUNITS: now {to_label}. The objects were not scaled.").as_ref(),
+            );
+            return Task::none();
+        }
         let Some(factor) = factor else {
             self.tabs[i].dirty = true;
             self.command_line.push_output(
@@ -2669,3 +2713,58 @@ impl OpenCADStudio {
 #[cfg(test)]
 #[path = "laymrg_tests.rs"]
 mod laymrg_tests;
+
+use crate::command::CmdResult;
+
+/// DWGUNITS' second step: scale the objects to the new unit, or only
+/// change the unit. Dispatches `DWGUNITS <unit> Yes|No`; Enter is Yes.
+struct DrawingUnitsScaleCommand {
+    unit: String,
+}
+
+impl DrawingUnitsScaleCommand {
+    fn answer(&self, scale: bool) -> CmdResult {
+        let answer = if scale { "Yes" } else { "No" };
+        CmdResult::Dispatch(format!("DWGUNITS {} {answer}", self.unit))
+    }
+}
+
+impl crate::command::CadCommand for DrawingUnitsScaleCommand {
+    fn name(&self) -> &'static str {
+        "DWGUNITS"
+    }
+
+    fn prompt(&self) -> String {
+        crate::t!("DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:")
+            .into_owned()
+    }
+
+    fn options(&self) -> Vec<crate::command::CmdOption> {
+        vec![
+            crate::command::CmdOption::new("Yes", "YES"),
+            crate::command::CmdOption::new("No", "NO"),
+        ]
+    }
+
+    fn wants_text_input(&self) -> bool {
+        true
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        let t = text.trim().trim_start_matches('_').to_ascii_uppercase();
+        match t.as_str() {
+            "" => None,
+            "Y" | "YES" => Some(self.answer(true)),
+            "N" | "NO" => Some(self.answer(false)),
+            _ => Some(CmdResult::NeedPoint),
+        }
+    }
+
+    fn on_point(&mut self, _pt: glam::DVec3) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        self.answer(true)
+    }
+}

@@ -1,8 +1,8 @@
 //! Links between the layouts of one drawing written into one PDF.
 
 use super::plot::link_layouts_within;
-use crate::io::pdf_export::PdfPageInput;
-use crate::io::plot::{PlotContent, PlotLink};
+use crate::output::pdf_export::PdfPageInput;
+use crate::output::plot::{PlotContent, PlotLink};
 
 fn page(links: Vec<PlotLink>) -> PdfPageInput {
     PdfPageInput {

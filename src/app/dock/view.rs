@@ -982,7 +982,8 @@ impl OpenCADStudio {
             frame.y + self.dock_float_menu_at.y,
         );
         use crate::ui::kit::menu::{self, Item, Mark};
-        let items = vec![
+        #[allow(unused_mut)]
+        let mut items = vec![
             Item::new(
                 t!("Allow docking"),
                 Message::Dock(DockMsg::FloatDockingToggle(id)),
@@ -998,6 +999,18 @@ impl OpenCADStudio {
                 Message::Dock(DockMsg::DockTo(id, DockSide::Right)),
             ),
         ];
+        // Where no drag can take it out of the main window (native
+        // Wayland), the menu does.
+        #[cfg(not(target_arch = "wasm32"))]
+        if !crate::app::tool_windows::can_drag_dock() {
+            items.push(
+                Item::new(
+                    t!("Open in its own window"),
+                    Message::Dock(DockMsg::Detach(id)),
+                )
+                .icon(crate::ui::icons::DETACH),
+            );
+        }
         // At the pointer, kept inside the workspace.
         Some(menu::popup_at(
             items,

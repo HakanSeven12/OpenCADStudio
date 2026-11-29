@@ -277,6 +277,12 @@ impl OpenCADStudio {
         let EntityType::Dimension(dimension) = entity else {
             return 1.0;
         };
+        // A dimension continued from one measured through a viewport carries
+        // that one's DIMLFAC, which already holds the viewport's scale: its
+        // user part is the factor, or the scale is applied twice (#3806).
+        if let Some(scale) = MeasurementScale::read(&dimension.base().common.extended_data) {
+            return scale.user_lfac;
+        }
         dim_override::real(
             &dimension.base().common.extended_data,
             dim_override::DIMLFAC,

@@ -162,6 +162,10 @@ impl CadCommand for ZoomWindowCommand {
             Some(Some(c)) => {
                 CmdResult::Dispatch(format!("ZOOM CENTER {} {} {} 1X", c.x, c.y, c.z))
             }
+            // Enter at the first prompt takes the default: real-time zoom.
+            None if self.first.is_none() && !self.scale_prompt => {
+                CmdResult::Dispatch("ZOOM DYNAMIC".to_string())
+            }
             _ => CmdResult::Cancel,
         }
     }

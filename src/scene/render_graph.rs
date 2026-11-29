@@ -17,15 +17,13 @@ use crate::scene::view::render::{
     render_style_for_common_viewport, render_style_for_viewport, InheritStyle,
 };
 use crate::scene::BlockScalePolicy;
-pub(crate) use crate::entities::block_ref::{
-    block_contains_kind, block_record_by_name, block_use, dimension_picture_insert,
-    entity_owned_block_uses, layer_aci,
-};
+pub(crate) use crate::entities::block_ref::{block_contains_kind, block_record_by_name, block_use, entity_owned_block_uses, layer_aci};
 pub use crate::entities::block_ref::{
     array_offsets, block_base_point, block_contains_hatch, entity_render_block_uses,
     insert_instance_transform, insert_transform, insert_transform_with_base,
     insert_transform_with_policy, BlockRole, BlockUse,
 };
+pub(crate) use crate::entities::dimension::{clear_dim_picture_placement, dimension_picture_placement};
 
 pub type ResolvedStyle = ([f32; 4], f32, [f32; 8], f32, u8);
 
@@ -713,23 +711,6 @@ pub(crate) fn block_member_layer_hidden(
     })
 }
 
-/// World transform of a dimension's picture placement, or None when it is
-/// the identity (the usual case: OCS bakes its pictures in place).
-pub(crate) fn dimension_picture_placement(
-    base: &document::entities::dimension::DimensionBase,
-) -> Option<Transform> {
-    let insert = dimension_picture_insert(base, String::new());
-    let p = insert.insert_point;
-    let identity = p.x.abs() < 1e-9
-        && p.y.abs() < 1e-9
-        && p.z.abs() < 1e-9
-        && insert.rotation.abs() < 1e-12
-        && (insert.x_scale() - 1.0).abs() < 1e-12
-        && (insert.y_scale() - 1.0).abs() < 1e-12
-        && (insert.z_scale() - 1.0).abs() < 1e-12;
-    (!identity).then(|| insert.get_transform())
-}
-
 /// A dimension's picture placement as a world-space edit, or None when it is
 /// the identity. Edits move the picture's sub-entities in world space, so a
 /// placed picture has its placement folded into the subs and the dimension's
@@ -745,20 +726,6 @@ pub(crate) fn dim_picture_placement(
         return None;
     }
     dimension_picture_placement(d.base()).map(crate::entities::transform::EntityTransform::Affine)
-}
-
-/// Reset a dimension's picture placement to the identity once its subs carry
-/// it. Also undoes the transform moving the placement point along with the
-/// dimension, which would offset a picture baked in place.
-pub(crate) fn clear_dim_picture_placement(entity: &mut EntityType) {
-    if let EntityType::Dimension(d) = entity {
-        let base = d.base_mut();
-        if !base.block_name.trim().is_empty() {
-            base.insertion_point = Vector3::ZERO;
-            base.insertion_rotation = 0.0;
-            base.insertion_scale = Vector3::new(1.0, 1.0, 1.0);
-        }
-    }
 }
 
 pub fn insert_transform_at_scale(

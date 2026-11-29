@@ -84,7 +84,7 @@ fn explode_entity_in_context(
             else {
                 return vec![];
             };
-            crate::scene::centermark::mark_segments(&association)
+            crate::entities::centermark::mark_segments(&association)
                 .into_iter()
                 .map(|segment| {
                     let mut common = line.common.clone();
@@ -132,7 +132,7 @@ fn explode_entity_in_context(
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|entity| {
-                    !crate::scene::block_construction::is_construction(entity.common())
+                    !crate::entities::construction::is_construction(entity.common())
                 })
                 .map(normalize_insert_entity);
             // An associative array explodes into copies of its source
@@ -179,7 +179,7 @@ fn explode_entity_in_context(
 /// layer, colour, linetype and lineweight its preview names; ByBlock traits
 /// take the object's own.
 fn explode_proxy(entity: &EntityType, document: &Document) -> Vec<EntityType> {
-    use crate::scene::convert::proxy_graphics::{LT_BYBLOCK, LT_BYLAYER, ProxyColor, ProxyStyle};
+    use crate::display::proxy_graphics::{LT_BYBLOCK, LT_BYLAYER, ProxyColor, ProxyStyle};
     let Some(dec) = crate::scene::convert::tess::proxy_preview(document, entity) else {
         return vec![];
     };
@@ -635,7 +635,7 @@ fn explode_multileader(
     let arrows = tessellate(&geometry).into_iter().next();
     if let (Some(path), Some(mut model)) = (models.first(), arrows) {
         type Run = Vec<([f32; 3], [f32; 3])>;
-        let runs = |points: &[[f32; 3]], low: &crate::scene::model::point_residuals::PointResiduals| -> Vec<Run> {
+        let runs = |points: &[[f32; 3]], low: &crate::display::point_residuals::PointResiduals| -> Vec<Run> {
             let mut out: Vec<Vec<_>> = vec![Vec::new()];
             for (i, p) in points.iter().enumerate() {
                 if p[0].is_nan() {
@@ -670,7 +670,7 @@ fn explode_multileader(
     }
     let ctx = &ml.context;
     // Same stored-context correction and fallback scale as MultiLeaderTess.
-    let annotative = crate::scene::annotative::mleader_is_annotative(doc, ml);
+    let annotative = crate::entities::annotative::mleader_is_annotative(doc, ml);
     let correction = if annotative && ctx.scale_factor.abs() > 1e-12 {
         let ratio = anno_scale as f64 / ctx.scale_factor;
         if ratio.is_finite() && ratio > 0.0 {
@@ -840,10 +840,10 @@ fn text_frame_polyline(
 }
 
 fn explode_leader_wire(
-    model: &crate::scene::model::wire_model::WireModel,
+    model: &crate::display::wire_model::WireModel,
     common: EntityCommon,
 ) -> Vec<EntityType> {
-    let restore = |high: &[[f32; 3]], low: crate::scene::model::point_residuals::ResidualView<'_>| -> Vec<Vector3> {
+    let restore = |high: &[[f32; 3]], low: crate::display::point_residuals::ResidualView<'_>| -> Vec<Vector3> {
         high.iter()
             .enumerate()
             .map(|(i, h)| {
@@ -857,7 +857,7 @@ fn explode_leader_wire(
             .collect()
     };
     let points = restore(&model.points, model.points_low.view());
-    let fill = restore(&model.fill_tris, crate::scene::model::point_residuals::ResidualView::Xyz(&model.fill_tris_low));
+    let fill = restore(&model.fill_tris, crate::display::point_residuals::ResidualView::Xyz(&model.fill_tris_low));
     let mut pieces = Vec::new();
     for (index, run) in points.split(|p| p.x.is_nan()).enumerate() {
         for pair in run.windows(2) {
@@ -1157,7 +1157,7 @@ fn explode_region(region: &document::entities::Region) -> Vec<EntityType> {
             }
         }
         if out.is_empty() {
-            if let Some((plane, loops, _)) = crate::scene::model::presspull_model::profile_geometry(
+            if let Some((plane, loops, _)) = crate::entities::profile::profile_geometry(
                 &EntityType::Region(region.clone()),
             ) {
                 append_region_loops(&plane, &loops, &common, &mut out);
@@ -1360,13 +1360,13 @@ fn append_region_loops(
     };
     let normal = Vector3::new(normal_arr[0], normal_arr[1], normal_arr[2]);
     let normal_tuple = (normal.x, normal.y, normal.z);
-    let (ax, ay) = crate::scene::view::transform::ocs_axes(normal_tuple);
+    let (ax, ay) = crate::entities::transform::ocs_axes(normal_tuple);
     let ocs_x = DVec3::new(ax.0, ax.1, ax.2);
     let ocs_y = DVec3::new(ay.0, ay.1, ay.2);
 
     let make_circle = |centre: [f64; 2], radius: f64| -> EntityType {
         let wcs_c = plane.point_at(centre);
-        let (ox, oy, oz) = crate::scene::view::transform::wcs_point_to_ocs(
+        let (ox, oy, oz) = crate::entities::transform::wcs_point_to_ocs(
             (wcs_c[0], wcs_c[1], wcs_c[2]),
             normal_tuple,
         );
@@ -1403,7 +1403,7 @@ fn append_region_loops(
 
     let make_arc_from_piece = |piece: &CircularPiece| -> EntityType {
         let wcs_c = DVec3::from_array(plane.point_at(piece.centre));
-        let (ox, oy, oz) = crate::scene::view::transform::wcs_point_to_ocs(
+        let (ox, oy, oz) = crate::entities::transform::wcs_point_to_ocs(
             (wcs_c.x, wcs_c.y, wcs_c.z),
             normal_tuple,
         );
@@ -1597,7 +1597,7 @@ fn dim_seg(a: Vector3, b: Vector3, common: &document::entities::EntityCommon) ->
 }
 
 fn dim_geom_entities(
-    geometry: &crate::scene::convert::tessellate::DimGeom,
+    geometry: &crate::display::dim_geom::DimGeom,
     first_ext_common: &document::entities::EntityCommon,
     second_ext_common: &document::entities::EntityCommon,
     dim_common: &document::entities::EntityCommon,
@@ -1653,10 +1653,10 @@ fn dim_terminator(
     tip: Vector3,
     dx: f64,
     dy: f64,
-    arrow: &crate::scene::convert::tessellate::ArrowKind,
+    arrow: &crate::display::dim_geom::ArrowKind,
     common: &document::entities::EntityCommon,
 ) -> Vec<EntityType> {
-    use crate::scene::convert::tessellate::ArrowKind as A;
+    use crate::display::dim_geom::ArrowKind as A;
     let (dx, dy) = norm2(dx, dy, 1.0, 0.0);
     let (px, py) = (-dy, dx);
     // Point at `along` (down the dim line from the tip) and `perp` (sideways).
@@ -1887,8 +1887,8 @@ struct DimMetrics {
     dimltype: Handle,
     dimltex1: Handle,
     dimltex2: Handle,
-    arrow1: crate::scene::convert::tessellate::ArrowKind,
-    arrow2: crate::scene::convert::tessellate::ArrowKind,
+    arrow1: crate::display::dim_geom::ArrowKind,
+    arrow2: crate::display::dim_geom::ArrowKind,
 }
 
 fn dim_metrics(dim: &Dimension, doc: &Document) -> DimMetrics {
@@ -1904,7 +1904,8 @@ fn dim_metrics(dim: &Dimension, doc: &Document) -> DimMetrics {
             }
         })
         .unwrap_or(1.0);
-    use crate::scene::convert::tessellate::{arrow_from_block, ArrowKind};
+    use crate::scene::convert::tessellate::arrow_from_block;
+    use crate::display::dim_geom::ArrowKind;
     let dimasz = style
         .map(|s| s.dimasz * scale)
         .unwrap_or(0.18 * scale)
@@ -2216,7 +2217,7 @@ fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
     if let Dimension::Arc(arc) = dim {
         if let Some((local_arc, normal)) = crate::entities::dimension::arc_dimension_in_ocs(arc) {
             let (x_axis, y_axis) =
-                crate::scene::view::transform::ocs_axes((normal.x, normal.y, normal.z));
+                crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
             let plane = WorkingPlane::new(
                 DVec3::ZERO,
                 DVec3::new(x_axis.0, x_axis.1, x_axis.2),
@@ -2233,7 +2234,7 @@ fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
             crate::entities::dimension::large_radial_dimension_in_ocs(radial)
         {
             let (x_axis, y_axis) =
-                crate::scene::view::transform::ocs_axes((normal.x, normal.y, normal.z));
+                crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
             let plane = WorkingPlane::new(
                 DVec3::ZERO,
                 DVec3::new(x_axis.0, x_axis.1, x_axis.2),
@@ -2247,7 +2248,7 @@ fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
     }
     if let Some((local, normal)) = crate::entities::dimension::linear_dimension_in_ocs(dim) {
         let (x_axis, y_axis) =
-            crate::scene::view::transform::ocs_axes((normal.x, normal.y, normal.z));
+            crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
         let plane = WorkingPlane::new(
             DVec3::ZERO,
             DVec3::new(x_axis.0, x_axis.1, x_axis.2),
@@ -2702,6 +2703,8 @@ fn next_dimension_block_name(doc: &Document, next: &mut u64) -> String {
     }
 }
 
+inventory::submit!(crate::entities::dimension::DimensionBlockBaker(bake_dimension_blocks));
+
 /// Build missing anonymous dimension geometry blocks before writing.
 pub fn bake_dimension_blocks(doc: &mut Document) {
     drop_detached_dimension_blocks(doc);
@@ -3051,7 +3054,7 @@ mod tests {
             .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(d))))
             .unwrap();
         crate::scene::annotative::set_entity_annotative(&mut doc, handle, true);
-        assert!(crate::scene::annotative::create_annotation_context(&mut doc, handle, scale));
+        assert!(crate::entities::annotative::create_annotation_context(&mut doc, handle, scale));
 
         bake_dimension_blocks(&mut doc);
         let block = match doc.get_entity(handle) {
@@ -3073,7 +3076,7 @@ mod tests {
         assert!((text_height(&doc) - 250.0).abs() < 1e-6, "picture text {}", text_height(&doc));
         let entity = doc.get_entity(handle).unwrap().clone();
         let drawn = |doc: &Document| {
-            crate::scene::render_graph::entity_render_block_uses(doc, &entity, 100.0)
+            crate::entities::block_ref::entity_render_block_uses(doc, &entity, 100.0)
                 .iter()
                 .any(|u| u.active)
         };
@@ -3112,7 +3115,7 @@ mod tests {
         scale_object.handle = scale;
         doc.objects
             .insert(scale, document::objects::ObjectType::Scale(scale_object));
-        assert!(crate::scene::annotative::create_annotation_context(
+        assert!(crate::entities::annotative::create_annotation_context(
             doc, handle, scale
         ));
         for object in doc.objects.values_mut() {
@@ -3400,7 +3403,7 @@ mod tests {
         assert!(!expected.is_empty(), "the dimension explodes into no lines");
 
         let mut turned = EntityType::Dimension(Box::new(flat));
-        crate::scene::view::dispatch::apply_transform(
+        crate::entities::dispatch::apply_transform(
             &mut turned,
             &EntityTransform::Rotate {
                 center: DVec3::ZERO,

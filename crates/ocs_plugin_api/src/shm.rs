@@ -923,7 +923,11 @@ mod tests {
         let reader_thread = std::thread::spawn(move || {
             let mut reader = SharedDocumentReader::<DocumentViewData>::open(&path).unwrap();
             let mut max_seen = 0usize;
-            while !done_reader.load(Ordering::Relaxed) {
+            // Sample at least once: the host may publish all 80 versions and
+            // set `done` before this thread reaches the loop (the open/refresh
+            // itself latches a snapshot), so a pre-test `while !done` could
+            // finish with zero observations.
+            loop {
                 if reader.has_new_version() {
                     reader.refresh();
                 }
@@ -936,6 +940,10 @@ mod tests {
                     max_seen = count;
                 }
                 assert!(reader.entity_count() >= max_seen);
+                if done_reader.load(Ordering::Relaxed) {
+                    break;
+                }
+                std::thread::yield_now();
             }
             max_seen
         });

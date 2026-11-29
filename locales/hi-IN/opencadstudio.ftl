@@ -372,6 +372,8 @@ start =
     .view-list = सूची
     .view-icons = आइकन
     .view-preview = बड़े पूर्वावलोकन
+    .pin = ऊपर पिन करें
+    .unpin = अनपिन करें
 
 donation =
     .title = दान का अनुरोध
@@ -1521,6 +1523,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: कोई समान लेयर नाम नहीं; मैप करने के लिए LAYTRANS बिना फ़ाइल चलाएँ।
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: यह चित्र इस इकाई का उपयोग नहीं कर सकता।
     .dwgunits-already-in = DWGUNITS: पहले से __ocs_fmt_0__ में है।
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: अब __ocs_fmt_0__। रूपांतरण नहीं हुआ: __ocs_fmt_1__ का आकार निर्धारित नहीं है।
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ → __ocs_fmt_1__; __ocs_fmt_2__ ऑब्जेक्ट __ocs_fmt_3__ गुणक से स्केल किए, __ocs_fmt_4__ व्यूपोर्ट फिर फ़्रेम किए।
     .laytrans-saved-mapping-s = LAYTRANS: __ocs_fmt_0__ मैपिंग सहेजी गईं।
@@ -6828,6 +6833,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9420,6 +9426,7 @@ block-flip-frame-feedback =
     .unavailable = ब्लॉक पैरामीटर का फ्रेम उपलब्ध नहीं है।
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

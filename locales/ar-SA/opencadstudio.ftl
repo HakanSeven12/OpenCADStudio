@@ -372,6 +372,8 @@ start =
     .view-list = قائمة
     .view-icons = أيقونات
     .view-preview = معاينات كبيرة
+    .pin = تثبيت في الأعلى
+    .unpin = إلغاء التثبيت
 
 donation =
     .title = طلب تبرع
@@ -1545,6 +1547,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: لا توجد أسماء طبقات مشتركة؛ شغّل LAYTRANS دون ملف لمطابقتها.
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: لا يمكن استخدام هذه الوحدة في الرسم.
     .dwgunits-already-in = DWGUNITS: الوحدة بالفعل __ocs_fmt_0__.
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: الآن __ocs_fmt_0__. لم يتم التحويل لأن __ocs_fmt_1__ ليس له حجم محدد.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ → __ocs_fmt_1__؛ تم تحجيم __ocs_fmt_2__ عنصر بمعامل __ocs_fmt_3__ وإعادة تأطير __ocs_fmt_4__ منفذ عرض.
     .laytrans-saved-mapping-s = LAYTRANS: تم حفظ __ocs_fmt_0__ مطابقة.
@@ -6852,6 +6857,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9435,6 +9441,7 @@ block-flip-frame-feedback =
     .unavailable = إطار معلمة الكتلة غير متاح.
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

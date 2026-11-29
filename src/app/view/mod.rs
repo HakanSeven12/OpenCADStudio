@@ -459,6 +459,14 @@ pub(crate) fn window_event_with_context(
             crate::ui::ribbon::keytip_pointer_pressed();
             Some(Message::PropPointerPressed)
         }
+        // A popup (a tab's right-click menu) that the press closed still
+        // takes the release of that press, so the viewport never hears it.
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+            if status == Status::Captured && is_main =>
+        {
+            crate::ui::ribbon::keytip_pointer_pressed();
+            Some(Message::ViewportLeftReleaseCaptured)
+        }
         iced::Event::Mouse(
             iced::mouse::Event::ButtonPressed(_)
             | iced::mouse::Event::ButtonReleased(_)
@@ -1043,6 +1051,7 @@ impl OpenCADStudio {
                 &self.discussions,
                 self.discussions_loading,
                 &self.recent_files,
+                self.recent_pinned,
                 &self.recent_thumbs,
                 self.recent_limit,
                 &self.recent_limit_input,
@@ -1627,6 +1636,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     vec![crate::ui::overlay::UcsIconParams {
                         view_proj: vp_cam.view_proj_rte(full),
                         bounds: full,
+                        canvas: (vw, vh),
                         axes: (ux.as_vec3(), uy.as_vec3(), uz.as_vec3()),
                         origin_screen,
                         hover: self.ucs_icon_hover,
@@ -1667,6 +1677,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             crate::ui::overlay::UcsIconParams {
                                 view_proj: cam.view_proj_rte(b),
                                 bounds: b,
+                                canvas: (vw, vh),
                                 axes: (ux.as_vec3(), uy.as_vec3(), uz.as_vec3()),
                                 origin_screen,
                                 hover: i == active && self.ucs_icon_hover,
@@ -2846,13 +2857,26 @@ bg={bg_ms:.1}ms n={view_count}"
                 // test in update.rs already maps clicks through the active tile.
                 let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
                 let rect = tab.scene.active_model_tile_bounds(vw, vh);
+                // A single tile is the whole canvas: the corner widgets are then
+                // aligned by the layout, not pinned at a pixel position taken from
+                // `vp_size`, which is measured after this view is built and can be
+                // a transient value for the frame a dialog closes.
+                let whole_canvas = viewcube::tile_is_whole_canvas(rect, (vw, vh));
+                let (controls_pad, picker_pad) = viewcube::corner_paddings();
                 let cube_x = (rect.x + rect.width - VIEWCUBE_HIT_SIZE - VIEWCUBE_PAD).max(0.0);
                 let cube_y = (rect.y + VIEWCUBE_PAD).max(0.0);
 
                 // Cube hit area + nav controls (home / roll / nudge) as one layer.
-                let controls = iced::widget::pin(viewcube_nav_controls(None))
-                    .position(iced::Point::new(cube_x, cube_y));
-                viewport_stack = viewport_stack.push(controls);
+                if whole_canvas {
+                    viewport_stack = viewport_stack.push(viewcube::top_right_layer(
+                        viewcube_nav_controls(None),
+                        controls_pad,
+                    ));
+                } else {
+                    let controls = iced::widget::pin(viewcube_nav_controls(None))
+                        .position(iced::Point::new(cube_x, cube_y));
+                    viewport_stack = viewport_stack.push(controls);
+                }
 
                 // WCS / named-UCS selector under the cube.
                 let ucs_current = tab
@@ -2863,15 +2887,17 @@ bg={bg_ms:.1}ms n={view_count}"
                 // Epoch-memoised (#34): Arc clone per frame, rebuilt only
                 // after a UCS-table bump.
                 let ucs_names = tab.scene.cached_ucs_names();
-                let picker = iced::widget::pin(iced::widget::opaque(viewcube_ucs_picker(
-                    ucs_current,
-                    ucs_names,
-                )))
-                .position(iced::Point::new(
-                    cube_x + VIEWCUBE_HIT_SIZE * 0.5 - UCS_PICKER_W * 0.5,
-                    cube_y + VIEWCUBE_HIT_SIZE + 10.0,
-                ));
-                viewport_stack = viewport_stack.push(picker);
+                let picker = iced::widget::opaque(viewcube_ucs_picker(ucs_current, ucs_names));
+                if whole_canvas {
+                    viewport_stack =
+                        viewport_stack.push(viewcube::top_right_layer(picker, picker_pad));
+                } else {
+                    viewport_stack =
+                        viewport_stack.push(iced::widget::pin(picker).position(iced::Point::new(
+                            cube_x + VIEWCUBE_HIT_SIZE * 0.5 - UCS_PICKER_W * 0.5,
+                            cube_y + VIEWCUBE_HIT_SIZE + 10.0,
+                        )));
+                }
             }
 
             if let Some(dyn_ol) = dyn_input_overlay {
@@ -3106,17 +3132,27 @@ bg={bg_ms:.1}ms n={view_count}"
                 {
                     let tools = crate::ui::ribbon::table_cell_tools();
                     let align = crate::ui::ribbon::table_cell_alignments();
+                    // Rows and columns side by side: above | left,
+                    // below | right, delete rows | delete columns.
+                    let rows_cols: Vec<_> = [0, 3, 1, 4, 2, 5]
+                        .iter()
+                        .map(|&i| tools[i].clone())
+                        .collect();
                     // Rows and columns, merging and locking, the nine
                     // alignments three to a row, formats, inserts, linked
-                    // data and the cell's text, two to a row.
-                    crate::ui::side_toolbar::view_grid(&[
-                        (&tools[..6], 2),
-                        (&tools[6..9], 2),
-                        (&align[..], 3),
-                        (&tools[9..12], 2),
-                        (&tools[12..16], 2),
-                        (&tools[16..], 2),
-                    ])
+                    // data and the cell's text, two to a row: a panel in the
+                    // hatch panel's style.
+                    crate::ui::side_toolbar::view_panel(
+                        "Table Cell",
+                        &[
+                            ("Rows and Columns", &rows_cols[..], 2),
+                            ("Merge and Lock", &tools[6..9], 2),
+                            ("Alignment", &align[..], 3),
+                            ("Format", &tools[9..12], 2),
+                            ("Insert", &tools[12..16], 2),
+                            ("Data", &tools[16..], 2),
+                        ],
+                    )
                 }
             } else if self.ribbon.xref_context() {
                 crate::ui::side_toolbar::view(&crate::ui::ribbon::xref_tools())
@@ -3405,9 +3441,13 @@ bg={bg_ms:.1}ms n={view_count}"
             // the cursor position (canvas-relative) anchors the menu under
             // the cursor instead of drifting into window-relative space.
             if !tab.is_start {
-                let (ctx_pos, highlighted) = {
+                let (ctx_pos, highlighted, placed) = {
                     let sel = tab.scene.selection.borrow();
-                    (sel.menu.open_at, sel.menu.ui.highlighted)
+                    (
+                        sel.menu.open_at,
+                        sel.menu.ui.highlighted,
+                        sel.menu.placed.clone(),
+                    )
                 };
                 if let Some(p) = ctx_pos {
                     if let Some(draft) = &self.context_menu_editing {
@@ -3426,6 +3466,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             command_line_inset,
                             &menu,
                             highlighted,
+                            placed,
                         ));
                     }
                 }
@@ -5192,6 +5233,7 @@ pub(super) fn start_page_view<'a>(
     discussions: &'a [crate::discussions::DiscussionEntry],
     discussions_loading: bool,
     recents: &'a [std::path::PathBuf],
+    pinned: usize,
     thumbs: &'a std::collections::HashMap<std::path::PathBuf, Option<iced::widget::image::Handle>>,
     recent_limit: usize,
     recent_limit_input: &'a str,
@@ -5209,6 +5251,7 @@ pub(super) fn start_page_view<'a>(
             discussions,
             discussions_loading,
             recents,
+            pinned,
             thumbs,
             recent_limit,
             recent_limit_input,
@@ -5230,6 +5273,7 @@ fn start_page_content<'a>(
     discussions: &'a [crate::discussions::DiscussionEntry],
     discussions_loading: bool,
     recents: &'a [std::path::PathBuf],
+    pinned: usize,
     thumbs: &'a std::collections::HashMap<std::path::PathBuf, Option<iced::widget::image::Handle>>,
     recent_limit: usize,
     recent_limit_input: &'a str,
@@ -5522,6 +5566,7 @@ fn start_page_content<'a>(
 
     let recent = recent_files_panel(
         recents,
+        pinned,
         thumbs,
         recent_limit,
         recent_limit_input,
@@ -6007,8 +6052,43 @@ fn start_page_content<'a>(
 /// Recent files as tiles: small thumbnails wrapping across the panel, or one
 /// large preview per row. A tile opens its file; the list view keeps the
 /// remove buttons.
+/// The pin toggle of a recent document: a filled pin while it is pinned.
+fn recent_pin_button<'a>(path: &std::path::Path, pinned: bool) -> Element<'a, Message> {
+    let icon = if pinned {
+        crate::ui::icons::PIN_ACTIVE
+    } else {
+        crate::ui::icons::PIN
+    };
+    let tip = if pinned {
+        crate::tr!("start", "unpin")
+    } else {
+        crate::tr!("start", "pin")
+    };
+    iced::widget::tooltip(
+        button(crate::ui::icons::themed_secondary(icon, 12.0))
+            .on_press(Message::RecentTogglePin(path.to_path_buf()))
+            .padding([4, 6])
+            .style(|theme: &Theme, status| button::Style {
+                background: matches!(status, button::Status::Hovered)
+                    .then_some(Background::Color(crate::ui::style::chrome::hover(theme))),
+                text_color: crate::ui::style::chrome::text(theme),
+                border: Border {
+                    radius: 3.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+        container(text(tip).size(crate::ui::style::text::UI))
+            .padding(crate::ui::style::start_metrics::CHIP_PAD)
+            .style(container::rounded_box),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .into()
+}
+
 fn recent_tiles<'a>(
     recents: &'a [std::path::PathBuf],
+    pinned: usize,
     thumbs: &'a std::collections::HashMap<std::path::PathBuf, Option<iced::widget::image::Handle>>,
     large: bool,
 ) -> iced::widget::Column<'a, Message> {
@@ -6025,7 +6105,7 @@ fn recent_tiles<'a>(
             11,
         )
     };
-    let tile = |path: &'a std::path::PathBuf| -> Element<'a, Message> {
+    let tile = |(i, path): (usize, &'a std::path::PathBuf)| -> Element<'a, Message> {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -6052,8 +6132,14 @@ fn recent_tiles<'a>(
                 },
                 ..Default::default()
             });
-        let mut label = column![text(crate::ui::text_util::elide(&name, name_chars))
-            .size(crate::ui::style::text::UI_LARGE)];
+        let mut label = column![row![
+            text(crate::ui::text_util::elide(&name, name_chars))
+                .size(crate::ui::style::text::UI_LARGE)
+                .width(if large { Fill } else { iced::Length::Shrink }),
+            recent_pin_button(path, i < pinned),
+        ]
+        .spacing(crate::ui::style::start_metrics::GAP_XS)
+        .align_y(iced::Center)];
         if large {
             let dir = path
                 .parent()
@@ -6088,9 +6174,9 @@ fn recent_tiles<'a>(
         .into()
     };
     if large {
-        column(recents.iter().map(tile)).spacing(crate::ui::style::start_metrics::GAP)
+        column(recents.iter().enumerate().map(tile)).spacing(crate::ui::style::start_metrics::GAP)
     } else {
-        column![iced::widget::Row::with_children(recents.iter().map(tile))
+        column![iced::widget::Row::with_children(recents.iter().enumerate().map(tile))
             .spacing(crate::ui::style::start_metrics::GAP_S)
             .wrap()]
         .width(Fill)
@@ -6099,6 +6185,7 @@ fn recent_tiles<'a>(
 
 pub(super) fn recent_files_panel<'a>(
     recents: &'a [std::path::PathBuf],
+    pinned: usize,
     thumbs: &'a std::collections::HashMap<std::path::PathBuf, Option<iced::widget::image::Handle>>,
     limit: usize,
     limit_input: &'a str,
@@ -6171,7 +6258,7 @@ pub(super) fn recent_files_panel<'a>(
         .into()
     } else if view != RecentView::List {
         iced::widget::scrollable(
-            recent_tiles(recents, thumbs, view == RecentView::Preview).padding(iced::Padding {
+            recent_tiles(recents, pinned, thumbs, view == RecentView::Preview).padding(iced::Padding {
                 right: 12.0,
                 ..iced::Padding::ZERO
             }),
@@ -6186,7 +6273,7 @@ pub(super) fn recent_files_panel<'a>(
             right: 12.0,
             ..iced::Padding::ZERO
         });
-        for path in recents {
+        for (i, path) in recents.iter().enumerate() {
             let name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -6277,7 +6364,11 @@ pub(super) fn recent_files_panel<'a>(
                 }
             });
 
-            col = col.push(row![open_btn, remove_btn].spacing(0).align_y(iced::Center));
+            col = col.push(
+                row![open_btn, recent_pin_button(path, i < pinned), remove_btn]
+                    .spacing(0)
+                    .align_y(iced::Center),
+            );
         }
         iced::widget::scrollable(col).height(Fill).into()
     };
@@ -6632,6 +6723,7 @@ mod tests {
             &[],
             false,
             &[],
+            0,
             &std::collections::HashMap::new(),
             50,
             "18446744073709551615",

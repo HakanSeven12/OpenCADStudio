@@ -226,7 +226,7 @@ mod copy_and_viewport_commands {
             out(&app)
         );
 
-        let _ = app.run_command_line("DWGUNITS m");
+        let _ = app.run_command_line("DWGUNITS m Yes");
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
 
         assert_eq!(app.tabs[i].scene.document.header.insertion_units, 6);

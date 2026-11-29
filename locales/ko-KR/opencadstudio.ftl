@@ -372,6 +372,8 @@ start =
     .view-list = 목록
     .view-icons = 아이콘
     .view-preview = 큰 미리 보기
+    .pin = 맨 위에 고정
+    .unpin = 고정 해제
 
 donation =
     .title = 기부 요청
@@ -1532,6 +1534,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: 공통 도면층 이름이 없습니다. 파일 없이 LAYTRANS를 실행하여 매핑하세요.
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: 이 도면에서 사용할 수 없는 단위입니다.
     .dwgunits-already-in = DWGUNITS: 이미 __ocs_fmt_0__ 단위입니다.
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: 현재 단위는 __ocs_fmt_0__입니다. __ocs_fmt_1__의 크기가 정의되지 않아 변환하지 않았습니다.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ → __ocs_fmt_1__. 객체 __ocs_fmt_2__개를 __ocs_fmt_3__배로 조정하고 뷰포트 __ocs_fmt_4__개를 다시 맞췄습니다.
     .laytrans-saved-mapping-s = LAYTRANS: 매핑 __ocs_fmt_0__개를 저장했습니다.
@@ -6839,6 +6844,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9421,6 +9427,7 @@ block-flip-frame-feedback =
     .unavailable = 블록 매개변수 프레임을 사용할 수 없습니다.
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

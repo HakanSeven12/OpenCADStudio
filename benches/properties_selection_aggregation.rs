@@ -5,7 +5,7 @@
 //!
 //! Measures the REAL selection-rebuild aggregation entry production calls:
 //! `aggregate_sections` (reached through the `#[doc(hidden)]`
-//! `PropSection::aggregate_selection` bridge), exactly as the selection-rebuild
+//! `app::aggregate_selection` bridge), exactly as the selection-rebuild
 //! block in `src/app/properties.rs::refresh_properties` invokes it for a
 //! multi-selection: identity working plane (no UCS transform), document-free
 //! rows, `text_style_names` collected from the document's text-style table.
@@ -170,8 +170,10 @@ fn run_scenario(label: &str, n: usize, identical: bool) {
     let calls = WARMUP + RUNS * ITERATIONS;
 
     for _ in 0..WARMUP {
-        let sections =
-            PropSection::aggregate_selection(black_box(&selected), black_box(&text_style_names));
+        let sections = OpenCADStudio::app::aggregate_selection(
+            black_box(&selected),
+            black_box(&text_style_names),
+        );
         let (rows, hash) = sink_of(&sections);
         rows_acc = rows_acc.wrapping_add(rows);
         hash_acc = hash_acc.wrapping_add(hash);
@@ -180,7 +182,7 @@ fn run_scenario(label: &str, n: usize, identical: bool) {
         let mut acc_ms = 0.0;
         for _ in 0..ITERATIONS {
             let start = Instant::now();
-            let sections = PropSection::aggregate_selection(
+            let sections = OpenCADStudio::app::aggregate_selection(
                 black_box(&selected),
                 black_box(&text_style_names),
             );
@@ -216,7 +218,7 @@ build-only pass {build_ms:.4} ms ({build_rows} pre-merge rows)"
 fn main() {
     println!(
         "properties selection aggregation: production entry `aggregate_sections` \
-(`PropSection::aggregate_selection` bridge), {RUNS}x{ITERATIONS} calls/sample + {WARMUP} warmup"
+(`app::aggregate_selection` bridge), {RUNS}x{ITERATIONS} calls/sample + {WARMUP} warmup"
     );
     run_scenario("(a) 500 identical lines      ", 500, true);
     run_scenario("(b) 500 mixed lines/circles  ", 500, false);

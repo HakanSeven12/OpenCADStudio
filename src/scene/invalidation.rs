@@ -195,6 +195,15 @@ impl Scene {
         category: u16,
         in_category: impl Fn(Handle) -> bool,
     ) -> bool {
+        self.category_cache_valid_with_kind(cached_epoch, category, |handle, _| in_category(handle))
+    }
+
+    pub(super) fn category_cache_valid_with_kind(
+        &self,
+        cached_epoch: u64,
+        category: u16,
+        mut in_category: impl FnMut(Handle, ChangeKind) -> bool,
+    ) -> bool {
         if cached_epoch == self.geometry_epoch {
             return true;
         }
@@ -216,7 +225,7 @@ impl Scene {
                             return false;
                         }
                     }
-                    ChangeKind::Added | ChangeKind::Modified if in_category(handle) => {
+                    ChangeKind::Added | ChangeKind::Modified if in_category(handle, kind) => {
                         return false;
                     }
                     ChangeKind::Added | ChangeKind::Modified => {}
@@ -1236,7 +1245,32 @@ impl Scene {
                     self.constraint_network_moves
                         .extend(moved.into_iter().filter(|handle| !named.contains(handle)));
                 }
+                // The solve moved geometry the refreshes above never saw (a
+                // changed dimensional value resizes the profile), so what is
+                // associated with it follows those moves too.
+                let mut solved = refreshed.clone();
                 Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
+                if !solved.is_empty() {
+                    let mut members = None;
+                    if self.associative_centers_possible(&solved) {
+                        self.note_center_disassociations(&solved);
+                        let followed = self.refresh_associative_centerlines(&solved);
+                        Self::absorb_refreshed(&mut solved, &mut members, followed);
+                        let followed = self.refresh_associative_center_marks(&solved);
+                        Self::absorb_refreshed(&mut solved, &mut members, followed);
+                    }
+                    let followed = self.refresh_associative_dimensions(&solved);
+                    Self::absorb_refreshed(&mut solved, &mut members, followed);
+                    let followed = self.refresh_associative_hatches(&solved);
+                    Self::absorb_refreshed(&mut solved, &mut members, followed);
+                    let followed = self.refresh_associative_sweeps(&solved);
+                    Self::absorb_refreshed(&mut solved, &mut members, followed);
+                    let followed = self.refresh_associative_surfaces(&solved);
+                    Self::absorb_refreshed(&mut solved, &mut members, followed);
+                    let followed = self.refresh_associative_path_arrays(&solved);
+                    Self::absorb_refreshed(&mut solved, &mut members, followed);
+                    Self::absorb_refreshed(&mut changes, &mut refreshed_handles, solved);
+                }
             }
         }
         if sync_native_graph

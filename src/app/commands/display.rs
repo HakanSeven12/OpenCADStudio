@@ -1197,7 +1197,7 @@ impl OpenCADStudio {
             // why it could not), and how a plot will reach them. The report
             // a user pastes into a bug report instead of a screenshot.
             "PRINTERS" => {
-                for line in crate::io::print_to_printer::printer_report() {
+                for line in crate::output::print_to_printer::printer_report() {
                     self.command_line.push_output(&line);
                 }
             }
@@ -1206,7 +1206,7 @@ impl OpenCADStudio {
             // offline network queue).
             cmd if cmd.starts_with("PRINTERS ") => {
                 let name = cmd["PRINTERS ".len()..].trim();
-                for line in crate::io::print_to_printer::printer_media_report(name) {
+                for line in crate::output::print_to_printer::printer_media_report(name) {
                     self.command_line.push_output(&line);
                 }
             }

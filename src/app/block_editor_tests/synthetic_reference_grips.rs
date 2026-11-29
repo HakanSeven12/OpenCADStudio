@@ -327,6 +327,53 @@ fn synthetic_swing_door_thickness_grip_tracks_requested_position() {
     }
 }
 
+#[test]
+fn synthetic_linear_grip_accepts_an_absolute_length_with_or_without_dynamic_input() {
+    for dynamic_input in [false, true] {
+        let (mut app, _, rotated, id) = swing_door();
+        let i = app.active_tab;
+        let start = grip(&mut app, rotated, id, 1);
+        app.dyn_input = dynamic_input;
+        app.tabs[i].last_cursor_world = start.world + DVec3::new(30., 20., 0.);
+        assert!(app.start_test_action_grip(rotated, start.id));
+        app.sync_dyn_fields();
+        if dynamic_input {
+            assert_eq!(app.tabs[i].dyn_fields.len(), 1);
+            let _ = app.update(Message::CommandAppendChar("8".into()));
+            assert_eq!(app.tabs[i].dyn_fields[0].buffer.as_deref(), Some("8"));
+            let _ = app.update(Message::CommandFinalize);
+        } else {
+            app.command_line.input = "8".into();
+            let _ = app.update(Message::CommandSubmit);
+        }
+        assert_eq!(app.command_line.last_error, None);
+        assert!(app.tabs[i].active_cmd.is_none());
+        let end = grip(&mut app, rotated, id, 1);
+        assert!(end.world.distance(start.world + 4. * start.dir.unwrap()) < EPS);
+    }
+}
+
+#[test]
+fn synthetic_linear_grip_keeps_the_midpoint_when_typing_the_full_length() {
+    let (mut app, _, mirrored, id) = window();
+    let i = app.active_tab;
+    let doc = &mut app.tabs[i].scene.document;
+    let def = actions::instance::definition(doc, mirrored).unwrap();
+    let p = actions::all_parameters(doc, def)
+        .into_iter()
+        .find(|p| p.id == id)
+        .unwrap();
+    distance::set_base_location(doc, def, p.handle, true).unwrap();
+    let before = actions::instance::frame(doc, mirrored, &p).unwrap();
+    let start = grip(&mut app, mirrored, id, 0);
+    assert!(app.start_test_action_grip(mirrored, start.id));
+    let _ = app.feed_active_cmd("80");
+    assert_eq!(app.command_line.last_error, None);
+    let after = actions::instance::frame(&app.tabs[i].scene.document, mirrored, &p).unwrap();
+    assert!((after.end.distance(after.base) - 80.).abs() < EPS);
+    assert!((after.base + after.end).distance(before.base + before.end) < EPS);
+}
+
 /// The window after one 20 unit drag of `role` (0 base, 1 end), in block
 /// coordinates: jambs, outer and inner sill, glazing.
 fn window_after(role: usize) -> [((f64, f64), (f64, f64)); 5] {

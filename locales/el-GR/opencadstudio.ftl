@@ -372,6 +372,8 @@ start =
     .view-list = Λίστα
     .view-icons = Εικονίδια
     .view-preview = Μεγάλες προεπισκοπήσεις
+    .pin = Καρφίτσωμα στην κορυφή
+    .unpin = Ξεκαρφίτσωμα
 
 donation =
     .title = Έκκληση για δωρεά
@@ -1534,6 +1536,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: δεν υπάρχουν κοινά ονόματα επιπέδων· εκτελέστε LAYTRANS χωρίς αρχείο για αντιστοίχιση.
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: αυτή η μονάδα δεν μπορεί να χρησιμοποιηθεί στο σχέδιο.
     .dwgunits-already-in = DWGUNITS: ήδη σε __ocs_fmt_0__.
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: πλέον __ocs_fmt_0__. Δεν έγινε μετατροπή: το __ocs_fmt_1__ δεν έχει καθορισμένο μέγεθος.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ → __ocs_fmt_1__· __ocs_fmt_2__ αντικείμενα κλιμακώθηκαν κατά __ocs_fmt_3__, __ocs_fmt_4__ θυρίδες προβολής επαναπλαισιώθηκαν.
     .laytrans-saved-mapping-s = LAYTRANS: αποθηκεύτηκαν __ocs_fmt_0__ αντιστοιχίσεις.
@@ -6840,6 +6845,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9432,6 +9438,7 @@ block-flip-frame-feedback =
     .unavailable = Το πλαίσιο της παραμέτρου του μπλοκ δεν είναι διαθέσιμο.
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

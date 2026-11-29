@@ -11,7 +11,7 @@
 use document::entities::{Dimension, DimensionLinear, Text};
 use document::types::Vector3;
 use document::EntityType;
-use OpenCADStudio::io::pdf_export::{
+use OpenCADStudio::output::pdf_export::{
     export_pdf, PdfPageInput, PdfPlotOptions, PlotContent, PlotWire,
 };
 use OpenCADStudio::scene::Scene;

@@ -372,6 +372,8 @@ start =
     .view-list = 一覧
     .view-icons = アイコン
     .view-preview = 大きいプレビュー
+    .pin = 先頭に固定
+    .unpin = 固定を解除
 
 donation =
     .title = 寄付のお願い
@@ -1523,6 +1525,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: 共通の画層名がありません。マッピングするにはファイルを指定せずにLAYTRANSを実行してください。
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: この図面では使用できない単位です。
     .dwgunits-already-in = DWGUNITS: すでに __ocs_fmt_0__ です。
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: 単位を __ocs_fmt_0__ にしました。__ocs_fmt_1__ に基準となる大きさがないため変換は行っていません。
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ → __ocs_fmt_1__。__ocs_fmt_2__ 個のオブジェクトを __ocs_fmt_3__ 倍にし、__ocs_fmt_4__ 個のビューポートを再調整しました。
     .laytrans-saved-mapping-s = LAYTRANS: __ocs_fmt_0__ 件のマッピングを保存しました。
@@ -6828,6 +6833,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9410,6 +9416,7 @@ block-flip-frame-feedback =
     .unavailable = ブロックパラメータの座標枠を使用できません。
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

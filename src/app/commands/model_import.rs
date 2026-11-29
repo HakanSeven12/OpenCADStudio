@@ -2401,7 +2401,7 @@ mod svg_paste_tests {
         let line = app.tabs[i].scene.add_entity(document::EntityType::Line(
             document::entities::Line::from_coords(0.0, 0.0, 0.0, 40.0, 20.0, 0.0),
         ));
-        let svg = crate::io::svg_clipboard::selection_svg(&app.tabs[i].scene, &[line])
+        let svg = crate::output::svg_clipboard::selection_svg(&app.tabs[i].scene, &[line])
             .expect("the line draws");
         let blocks = app.tabs[i].scene.document.block_records.len();
         // The markup is read on a worker; its result places the block.

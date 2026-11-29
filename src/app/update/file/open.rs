@@ -29,7 +29,7 @@ impl OpenCADStudio {
             // the real name is unknown until then, so show a generic label
             // meanwhile.
             let (open_id, state) = self.begin_web_open("Opening…".into(), 0);
-            Task::perform(crate::io::pick_and_load_web(state), move |outcome| {
+            Task::perform(crate::loader::pick_and_load_web(state), move |outcome| {
                 Message::WebFileOpened(open_id, outcome)
             })
         }
@@ -41,7 +41,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn open_web_bytes(&mut self, name: String, bytes: Vec<u8>) -> Task<Message> {
         let (open_id, state) = self.begin_web_open(name.clone(), bytes.len() as u64);
         Task::perform(
-            crate::io::open_bytes_web(name, std::sync::Arc::from(bytes), state),
+            crate::loader::open_bytes_web(name, std::sync::Arc::from(bytes), state),
             move |outcome| Message::WebFileOpened(open_id, outcome),
         )
     }
@@ -781,7 +781,7 @@ impl OpenCADStudio {
             )
         });
         if let Some(report) = recovery_report.as_mut() {
-            report.persist();
+            report.persist(&crate::BUILD_INFO);
         }
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -820,6 +820,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .load_parametric_constraints_from_document();
+        self.tabs[i].scene.mark_loaded_native_graph_current();
         self.tabs[i].active_layer = self.tabs[i]
             .scene
             .document

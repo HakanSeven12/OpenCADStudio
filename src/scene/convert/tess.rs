@@ -36,7 +36,7 @@ pub(crate) fn polyline_lt_path(
     if !matches!(e, EntityType::LwPolyline(_) | EntityType::Polyline2D(_)) {
         return None;
     }
-    let rendered = convert::acad_to_render::convert(e, document)?;
+    let rendered = convert::media_render::convert(e, document)?;
     match rendered.object {
         RenderObject::Lines(points) | RenderObject::SegmentedLines(points) => {
             let closure = convert::tessellate::dash_closure_of(

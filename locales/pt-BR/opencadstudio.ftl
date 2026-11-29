@@ -372,6 +372,8 @@ start =
     .view-list = Lista
     .view-icons = Ícones
     .view-preview = Visualizações grandes
+    .pin = Fixar no topo
+    .unpin = Desafixar
 
 donation =
     .title = Pedido de doação
@@ -1533,6 +1535,9 @@ common =
     .laytrans-no-layer-names-in-common-use-laytrans-with-no-file-to-map-them = LAYTRANS: nenhum nome de camada em comum; execute LAYTRANS sem arquivo para mapeá-los.
     .dwgunits-not-a-unit-this-drawing-can-use = DWGUNITS: este desenho não pode usar essa unidade.
     .dwgunits-already-in = DWGUNITS: já está em __ocs_fmt_0__.
+    .dwgunits-usage-unit-yes-no = DWGUNITS: usage DWGUNITS <unit> [Yes|No].
+    .dwgunits-now-objects-not-scaled = DWGUNITS: now __ocs_fmt_0__. The objects were not scaled.
+    .dwgunits-scale-objects-prompt = DWGUNITS  Scale objects in the current drawing to the new unit? <Yes>:
     .dwgunits-now-nothing-was-converted-has-no-size-to-convert-from = DWGUNITS: agora __ocs_fmt_0__. Nada foi convertido: __ocs_fmt_1__ não tem tamanho definido.
     .dwgunits-to-object-s-scaled-by-viewport-s-reframed = DWGUNITS: __ocs_fmt_0__ → __ocs_fmt_1__; __ocs_fmt_2__ objeto(s) escalado(s) por __ocs_fmt_3__, __ocs_fmt_4__ viewport(s) reenquadrado(s).
     .laytrans-saved-mapping-s = LAYTRANS: __ocs_fmt_0__ mapeamento(s) salvo(s).
@@ -6840,6 +6845,7 @@ manage =
     .geometry-cleanup-rotate-longer = Rotate Longer
     .geometry-cleanup-rotate-shorter = Rotate Shorter
     .geometry-cleanup-scan = Scan
+    .geometry-cleanup-scanning = Scanning __ocs_fmt_0__ objects…
     .geometry-cleanup-select-types = Select error types and tolerances
     .geometry-cleanup-settings = Geometry Cleanup Settings
     .geometry-cleanup-settings-unreadable = The settings file cannot be read: __ocs_fmt_0__
@@ -9432,6 +9438,7 @@ block-flip-frame-feedback =
     .unavailable = O referencial do parâmetro do bloco não está disponível.
 
 tool-windows =
+    .detach = Open in its own window
     .command-history = Command History
 
 ifccad-ui =

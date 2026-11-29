@@ -164,6 +164,124 @@ pub(in crate::scene) struct Plan {
     keep_cache: bool,
 }
 impl Plan {
+    /// Some native representations keep their insertion anchor by rebasing
+    /// the entire reflected block. This is only possible for full selections
+    /// that include the Base Point and all the parameter frames.
+    fn anchored_origin(
+        &self,
+        doc: &Document,
+        def: Handle,
+        insert: Handle,
+    ) -> Option<(Handle, DVec3)> {
+        let (handle, basepoint) = super::super::block_basepoint::parameter(doc, def)?;
+        let id = basepoint.parameter.parameter.element.eval.node_id;
+        let origin = v(basepoint.point);
+        let EntityType::Insert(reference) = doc.get_entity(insert)? else {
+            return None;
+        };
+        if instance::action_base(doc, insert, id)
+            .ok()??
+            .distance(origin)
+            > 1e-8
+            || v(super::super::render_graph::block_base_point(
+                doc,
+                &reference.block_name,
+            ))
+            .distance(origin)
+                > 1e-8
+        {
+            return None;
+        }
+        let members = authoring::members(doc, def);
+        let actions = actions(doc, def);
+        (!self.steps.is_empty()
+            && self.steps.iter().all(|step| {
+                actions.iter().any(|(action, record, _, _)| {
+                    *action == step.action
+                        && record.action_ids.contains(&id)
+                        && record.dependencies.contains(&handle)
+                        && members
+                            .iter()
+                            .all(|member| record.dependencies.contains(member))
+                        && self
+                            .parameters
+                            .iter()
+                            .all(|p| p.handle == step.axis || step.targets.contains(&p.handle))
+                })
+            }))
+        .then_some((handle, origin))
+    }
+
+    /// Rebasing a full reflection leaves the same directions and makes each
+    /// reflection pass through the insertion anchor. The axes are perpendicular,
+    /// so the transformation is its own inverse.
+    fn anchored_point(&self, mut point: DVec3, origin: DVec3, states: &[bool]) -> DVec3 {
+        for (step, enabled) in self.steps.iter().zip(states) {
+            if *enabled {
+                let axis = self
+                    .parameters
+                    .iter()
+                    .find(|p| p.handle == step.axis)
+                    .unwrap();
+                point = super::super::view::transform::reflected_point(
+                    point,
+                    origin,
+                    origin + (axis.end - axis.base),
+                    DVec3::Z,
+                );
+            }
+        }
+        point
+    }
+
+    fn anchored_frames(
+        &self,
+        mut frames: BTreeMap<Handle, ParameterFrame>,
+        origin: DVec3,
+        states: &[bool],
+    ) -> BTreeMap<Handle, ParameterFrame> {
+        for frame in frames.values_mut() {
+            frame.base = self.anchored_point(frame.base, origin, states);
+            frame.end = self.anchored_point(frame.end, origin, states);
+        }
+        frames
+    }
+
+    fn anchor_action_bases(
+        &self,
+        bases: &mut BTreeMap<Handle, DVec3>,
+        origin: DVec3,
+        states: &[bool],
+    ) {
+        for point in bases.values_mut() {
+            *point = self.anchored_point(*point, origin, states);
+        }
+    }
+
+    fn keep_origin(
+        evaluated: &mut Document,
+        definition: Handle,
+        handle: Handle,
+        origin: DVec3,
+    ) -> Result<(), &'static str> {
+        let Some(ObjectType::DynamicBlock(object)) = evaluated.objects.get_mut(&handle) else {
+            return Err(FRAME_ERROR);
+        };
+        let DynamicBlockData::BasePointParameter(point) = &mut object.data else {
+            return Err(FRAME_ERROR);
+        };
+        let shift = origin - v(point.point);
+        point.point = native(origin);
+        if shift != DVec3::ZERO {
+            let transform = crate::entities::transform::EntityTransform::Translate(shift);
+            for member in authoring::members(evaluated, definition) {
+                let entity = evaluated.get_entity_mut(member).ok_or(FRAME_ERROR)?;
+                super::super::view::dispatch::apply_transform(entity, &transform);
+            }
+        }
+        Ok(())
+    }
+
     pub fn new(doc: &Document, def: Handle) -> Option<Self> {
         let all = actions(doc, def);
         if !all.iter().any(|(_, _, kind, _)| *kind == Kind::Flip) {
@@ -225,6 +343,12 @@ impl Plan {
                     }
                     continue;
                 }
+                if matches!(
+                    doc.objects.get(dep),
+                    Some(ObjectType::BlockVisibilityParameter(_))
+                ) {
+                    continue;
+                }
                 let ObjectType::DynamicBlock(o) = doc.objects.get(dep)? else {
                     return None;
                 };
@@ -232,7 +356,8 @@ impl Plan {
                     DynamicBlockData::BasePointParameter(_)
                     | DynamicBlockData::LookupParameter(_)
                     | DynamicBlockData::LookupAction(_)
-                    | DynamicBlockData::LookupGrip(_) => {}
+                    | DynamicBlockData::LookupGrip(_)
+                    | DynamicBlockData::VisibilityGrip(_) => {}
                     DynamicBlockData::LinearGrip(_) | DynamicBlockData::FlipGrip(_) => {
                         grips.insert(*dep);
                     }
@@ -596,7 +721,12 @@ impl Plan {
         let actions: Vec<_> = self.steps.iter().map(|s| s.action).collect();
         let mut active = BTreeMap::new();
         let mut canonical = frames.clone();
-        let action_bases = instance::load_action_bases(doc, insert, def)?;
+        let anchor = self.anchored_origin(doc, def, insert);
+        let mut action_bases = instance::load_action_bases(doc, insert, def)?;
+        if let Some((_, origin)) = anchor {
+            let states = self.states(|p| instance::value(doc, insert, p))?;
+            self.anchor_action_bases(&mut action_bases, origin, &states);
+        }
         let resolved = super::rebuild_framed_with_flips(
             evaluated,
             baseline,
@@ -615,7 +745,13 @@ impl Plan {
             }
         }
         let states = self.states(|p| super::value(evaluated, p))?;
-        let visible = self.display_frames(&states, &canonical, &active)?;
+        let visible = if let Some((handle, origin)) = anchor {
+            Self::keep_origin(evaluated, def, handle, origin)?;
+            self.anchor_action_bases(&mut action_bases, origin, &states);
+            self.anchored_frames(canonical.clone(), origin, &states)
+        } else {
+            self.display_frames(&states, &canonical, &active)?
+        };
         let mut result = instance::materialize(doc, insert, def, evaluated)?;
         instance::save_resolved_frames(&mut result, &self.parameters, insert, &visible)?;
         instance::save_action_bases(&mut result, insert, def, &action_bases)?;
@@ -928,9 +1064,18 @@ impl Plan {
         input: Value,
         testing: bool,
     ) -> Result<Option<Document>, &'static str> {
-        let mut staged = doc.clone();
+        let mut staged = if testing {
+            doc.clone()
+        } else {
+            instance::reference_evaluation_draft(doc, insert, def)
+        };
         let mut frames = self.load_canonical(doc, &mut staged, insert, testing)?;
         let states = self.states(|p| super::value(&staged, p))?;
+        let anchor = if testing {
+            None
+        } else {
+            self.anchored_origin(doc, def, insert)
+        };
         let graph = chains::Graph::new(baseline, def)?;
         let values = frames.iter().map(|(h, f)| (*h, f.end)).collect();
         let bases = frames.iter().map(|(h, f)| (*h, f.base)).collect();
@@ -939,7 +1084,11 @@ impl Plan {
             .iter()
             .map(|(h, f)| (*h, graph.active_frame(*h, *f, &raw)))
             .collect();
-        let mut input = self.input(parameter, input, &states, &axes)?;
+        let mut input = if let Some((_, origin)) = anchor {
+            input.map_points(|point| self.anchored_point(point, origin, &states))
+        } else {
+            self.input(parameter, input, &states, &axes)?
+        };
         let previous = frames.clone();
         let mut base_changed = false;
         if let Value::Frame { base, end } = input {
@@ -953,8 +1102,13 @@ impl Plan {
                 f.end = end;
             }
         }
-        let action_bases = instance::update_action_bases(
-            doc,
+        if let Some((_, origin)) = anchor {
+            let mut bases = instance::load_action_bases(doc, insert, def)?;
+            self.anchor_action_bases(&mut bases, origin, &states);
+            instance::save_action_bases(&mut staged, insert, def, &bases)?;
+        }
+        let mut action_bases = instance::update_action_bases(
+            &staged,
             insert,
             def,
             &self.parameters,
@@ -992,7 +1146,13 @@ impl Plan {
             frames.get_mut(&parameter).ok_or(FRAME_ERROR)?.end = end;
         }
         let states = self.states(|p| super::value(&staged, p))?;
-        let visible = self.display_frames(&states, &frames, &active)?;
+        let visible = if let Some((handle, origin)) = anchor {
+            Self::keep_origin(&mut staged, def, handle, origin)?;
+            self.anchor_action_bases(&mut action_bases, origin, &states);
+            self.anchored_frames(frames.clone(), origin, &states)
+        } else {
+            self.display_frames(&states, &frames, &active)?
+        };
         let mut result = if testing {
             staged.clone()
         } else {

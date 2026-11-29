@@ -4,7 +4,7 @@
 
 use super::{failure, sheets, string, vision, OpenCADStudio};
 use crate::app::Message;
-use crate::io::pdf_export::{PdfPageInput, PdfPlotOptions, PlotContent, PlotQuality, PlotWire};
+use crate::output::pdf_export::{PdfPageInput, PdfPlotOptions, PlotContent, PlotQuality, PlotWire};
 use crate::scene::model::hatch_model::HatchPattern;
 use serde_json::{json, Value};
 use std::sync::{

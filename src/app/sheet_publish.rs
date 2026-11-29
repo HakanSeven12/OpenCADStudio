@@ -55,7 +55,7 @@ impl SheetPublish {
     /// The page `link` opens in the PDF: the sheet of its drawing (this
     /// sheet's `drawing` for a link without an address) and named location,
     /// or the drawing's first sheet when the link names no layout of it.
-    fn link_destination(&self, link: &crate::io::plot::PlotLink, drawing: &Path) -> Option<String> {
+    fn link_destination(&self, link: &crate::output::plot::PlotLink, drawing: &Path) -> Option<String> {
         let target = canonical(&link.drawing(Some(drawing))?);
         for layout in link.layout_candidates() {
             if let Some(name) = self
@@ -290,10 +290,10 @@ impl OpenCADStudio {
                 let Some(pdf) = job.pdf.as_mut() else {
                     return;
                 };
-                match crate::io::pdf_export::render_pdf_document(
+                match crate::output::pdf_export::render_pdf_document(
                     &pages,
                     style.as_ref(),
-                    crate::io::pdf_export::FontEmbedding::Whole,
+                    crate::output::pdf_export::FontEmbedding::Whole,
                 )
                     .and_then(|doc| pdf.append(doc, &titles, &names))
                 {
@@ -308,7 +308,7 @@ impl OpenCADStudio {
             Target::SingleSheetPdfs(folder) => {
                 for (page, title) in pages.iter().zip(&titles) {
                     let path = folder.join(crate::io::dsd::sheet_file_name(title));
-                    match crate::io::pdf_export::export_plot_pdf_pages(
+                    match crate::output::pdf_export::export_plot_pdf_pages(
                         std::slice::from_ref(page),
                         &path,
                         style.as_ref(),
@@ -327,7 +327,7 @@ impl OpenCADStudio {
     }
 
     /// The page of one sheet of the active drawing.
-    fn sheet_page(&mut self, sheet: &Sheet) -> Result<crate::io::pdf_export::PdfPageInput, String> {
+    fn sheet_page(&mut self, sheet: &Sheet) -> Result<crate::output::pdf_export::PdfPageInput, String> {
         let scene = &self.tabs[self.active_tab].scene;
         let layout = scene
             .layout_names()

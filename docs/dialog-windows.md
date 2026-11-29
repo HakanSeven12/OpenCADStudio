@@ -130,7 +130,8 @@ and the one its close path closes. Tools keep that code unchanged.
   different scales lands where the pointer is.
 - Native Wayland tells no window where it is on the screen: there the
   compositor moves a pallet's window and the drag docks nothing, and a pallet
-  dragged to the main window's edge stays inside it. Double-click, the menu
+  dragged to the main window's edge stays inside it. There a floating
+  pallet's menu has Open in its own window instead. Double-click, the menu
   and folding work.
 - Closing the window from the window manager closes the dialog or hides the
   pallet.

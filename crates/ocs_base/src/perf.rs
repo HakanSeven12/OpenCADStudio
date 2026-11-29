@@ -263,3 +263,16 @@ macro_rules! perf_record_diagnostic {
         $crate::perf::record_diagnostic(format_args!($($arg)*))
     };
 }
+
+/// Wall-clock breakdown of the file-open phases, in milliseconds.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OpenTimings {
+    pub parse_ms: u32,
+    pub purge_ms: u32,
+    pub caches_ms: u32,
+    pub xref_ms: u32,
+    /// The FINALIZING phase: `prepare_open_geometry` — first full Model
+    /// tessellation plus interaction index. Previously unmeasured, which made
+    /// it indistinguishable from parse time in an open that appeared to stall.
+    pub finalize_ms: u32,
+}

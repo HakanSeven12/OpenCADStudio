@@ -950,6 +950,7 @@ impl OpenCADStudio {
                     .iter()
                     .map(|p| p.to_string_lossy().into_owned())
                     .collect(),
+                pinned: self.recent_pinned,
                 limit: self.recent_limit,
                 view: self.recent_view,
             },
@@ -1039,7 +1040,8 @@ impl OpenCADStudio {
             crate::app::recent::RECENT_MIN,
             crate::app::recent::RECENT_MAX,
         );
-        self.recent_files.truncate(self.recent_limit);
+        self.recent_pinned = cfg.recent.pinned.min(self.recent_files.len());
+        self.recent_files.truncate(self.recent_pinned + self.recent_limit);
         self.recent_limit_input = self.recent_limit.to_string();
         self.recent_view = cfg.recent.view;
         // Thumbnails are decoded by a background task queued at boot

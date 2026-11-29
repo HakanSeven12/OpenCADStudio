@@ -275,6 +275,11 @@ impl CadCommand for SolidEditCommand {
         true
     }
 
+    fn picked_faces(&self) -> Option<(Handle, &[FacePick])> {
+        let target = self.target.filter(|_| !self.edges() && !self.picks.is_empty())?;
+        Some((target, &self.picks))
+    }
+
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;

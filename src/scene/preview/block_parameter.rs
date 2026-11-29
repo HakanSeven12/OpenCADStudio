@@ -4,7 +4,7 @@ use super::*;
 pub(in crate::scene) struct DynamicPreviewCache {
     insert: Handle,
     definition: Handle,
-    geometry_epoch: u64,
+    pub(in crate::scene) geometry_epoch: u64,
     block_epoch: u64,
     next_handle: u64,
     objects_len: usize,
@@ -66,7 +66,7 @@ impl Scene {
         });
         if !cache_valid {
             let scoped = crate::scene::block_actions::instance::scoped_document_for_insert(
-                &mut self.document,
+                &self.document,
                 handle,
                 definition,
             );
@@ -89,6 +89,7 @@ impl Scene {
             }
         }
         let scoped = &self.dynamic_preview_cache.as_ref()?.scoped;
+        let started = crate::perf::enabled().then(iced::time::Instant::now);
         let staged = crate::scene::block_actions::instance::evaluate_value(
             scoped,
             handle,
@@ -96,8 +97,15 @@ impl Scene {
             local,
         )
         .ok()?;
+        let evaluate_ms = crate::perf::elapsed_ms(started);
         let preview_doc = staged.as_ref().unwrap_or(scoped);
         let (wires, hatches) = self.reference_document_preview(preview_doc, handle)?;
+        if let Some(started) = started {
+            crate::perf_record!(
+                "[perf] block-grip-preview evaluate={evaluate_ms:.2}ms tessellate={:.2}ms",
+                started.elapsed().as_secs_f64() * 1000.0 - evaluate_ms,
+            );
+        }
         if let Some(cache) = self.dynamic_preview_cache.as_mut() {
             cache.last_eval = Some((parameter, local, wires.clone(), hatches.clone()));
         }
@@ -114,7 +122,7 @@ impl Scene {
         let entity @ EntityType::Insert(insert) = document.get_entity(handle)? else {
             return None;
         };
-        let (bg, anno, annotation, _resident_cache, paper) = self.tessellation_context();
+        let (bg, anno, annotation, paper) = self.tessellation_style();
         let depths = self.draw_depth_map();
         let cache = cache::block_cache::BlockCache::build_for_block(
             document,

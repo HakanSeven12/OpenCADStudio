@@ -1588,6 +1588,7 @@ fn build_selection_overlay_element(
         origin_screen: None,
         hover: false,
         selected: false,
+        canvas: (1920.0, 1080.0),
     }];
     let empty_glyphs: Arc<[GlyphEntry]> = Arc::from([]);
     let empty_selected: Arc<[bool]> = Arc::from([]);
@@ -1605,6 +1606,8 @@ fn build_selection_overlay_element(
         ucs_icons,
         vec![OstTrackPoint {
             screen: Point::new(500.0, 500.0),
+            temporary: false,
+            evicted: false,
         }],
         vec![(Point::new(0.0, 0.0), Point::new(100.0, 100.0))],
         None,

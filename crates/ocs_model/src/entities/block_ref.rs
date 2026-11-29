@@ -454,3 +454,64 @@ impl BlockUse {
             || self.insert.block_name.eq_ignore_ascii_case(stored)
     }
 }
+
+/// Move the terminator of every definition that grew in place. A path that
+/// appends entities into an existing definition — a reloaded external
+/// reference, a rebuilt representation — can leave the ENDBLK below them;
+/// records already terminated after their body are not touched. Model and
+/// paper space are laid out by the document layer and stay as they are.
+pub fn normalize_block_terminators(document: &mut document::Document) {
+    let model_space = document.header.model_space_block_handle;
+    let paper_space = document.header.paper_space_block_handle;
+    let names: Vec<String> = document
+        .block_records
+        .iter()
+        .filter(|record| record.handle != model_space && record.handle != paper_space)
+        .filter(|record| {
+            let end = record.block_end_handle;
+            let last_body = record
+                .entity_handles
+                .iter()
+                .map(|handle| handle.value())
+                .max()
+                .unwrap_or(0);
+            !end.is_null()
+                && (end.value() <= last_body
+                    || !matches!(document.get_entity(end), Some(EntityType::BlockEnd(_))))
+        })
+        .map(|record| record.name.clone())
+        .collect();
+    for name in names {
+        let Some(br_handle) = document.block_records.get(&name).map(|br| br.handle) else {
+            continue;
+        };
+        let stale = document
+            .block_records
+            .get(&name)
+            .map(|br| br.block_end_handle)
+            .filter(|handle| {
+                matches!(
+                    document.get_entity(*handle),
+                    Some(EntityType::BlockEnd(block))
+                        if block.common.owner_handle.is_null()
+                            || block.common.owner_handle == br_handle
+                )
+            });
+        let end_handle = document.allocate_handle();
+        let mut block_end = document::entities::BlockEnd::new();
+        block_end.common.handle = end_handle;
+        block_end.common.owner_handle = br_handle;
+        if document
+            .add_entity(EntityType::BlockEnd(block_end))
+            .is_err()
+        {
+            continue;
+        }
+        if let Some(stale) = stale {
+            document.remove_entity(stale);
+        }
+        if let Some(record) = document.block_records.get_mut(&name) {
+            record.block_end_handle = end_handle;
+        }
+    }
+}

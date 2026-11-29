@@ -6,7 +6,7 @@
 //! every indirect-object offset and startxref correct.
 
 use crate::io::crs::CrsDefinition;
-use crate::io::plot::PlotPage;
+use crate::output::plot::PlotPage;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
 #[derive(Clone, Debug, PartialEq)]

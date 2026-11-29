@@ -176,7 +176,7 @@ fn run_metrics(font: &Font, value: &str) -> Option<(f64, f64)> {
     [font.face.as_str(), "Arial"]
         .into_iter()
         .find_map(|family| {
-            crate::scene::text::sysfont::with_face_data_weighted(family, weight, |data, index| {
+            crate::text::sysfont::with_face_data_weighted(family, weight, |data, index| {
                 let face = ttf_parser::Face::parse(data, index).ok()?;
                 let upem = f64::from(face.units_per_em());
                 let cap = face
@@ -214,7 +214,7 @@ fn ascent_from_file(font: &Font) -> f64 {
     ]
     .into_iter()
     .find_map(|family| {
-        crate::scene::text::sysfont::with_face_data_weighted(family, weight, |data, index| {
+        crate::text::sysfont::with_face_data_weighted(family, weight, |data, index| {
             file_ascent(&ttf_parser::Face::parse(data, index).ok()?, font.height)
         })
         .flatten()

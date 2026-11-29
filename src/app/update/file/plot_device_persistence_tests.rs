@@ -325,7 +325,7 @@ fn selected_ctb_is_resolved_when_active_table_is_stale() {
 #[test]
 fn opening_plot_does_not_replace_sheet_when_printer_media_arrives() {
     use crate::io::paper_catalog::{resolve, Margins};
-    use crate::io::plot_device::{PrinterCapabilities, PrinterMedia};
+    use crate::output::plot_device::{PrinterCapabilities, PrinterMedia};
 
     let a2 = resolve("ISO_A2_(420.00_x_594.00_MM)").expect("A2");
     let a4 = resolve("ISO_A4_(210.00_x_297.00_MM)").expect("A4");

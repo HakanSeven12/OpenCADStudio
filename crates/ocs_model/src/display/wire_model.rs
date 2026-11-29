@@ -754,7 +754,7 @@ pub struct WireGeom {
     /// was impossible without re-layout. Each entry preserves one laid-out
     /// run (already positioned: MTEXT attachment/width/wrap, rotation and
     /// block placement are baked into `origin`/`rotation`/`height`), letting
-    /// `io::pdf_export` emit `BT … Tj ET` with an embedded font instead of
+    /// `output::pdf_export` emit `BT … Tj ET` with an embedded font instead of
     /// vector outlines. Empty on non-text wires; transformed alongside
     /// `text_verts` by the block-expand loop and preview clones.
     pub searchable_text: Vec<SearchableTextRun>,

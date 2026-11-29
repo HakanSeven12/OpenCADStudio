@@ -56,3 +56,13 @@ pub fn resolve_source(document: &Document, data: &PointCloudExData) -> Option<Pa
     }
     path.is_file().then_some(path)
 }
+
+/// Where a stored (relative or moved) scan path was found for an opened
+/// drawing — the definition names the stored path.
+// ponytail: keyed by the stored path alone, like underlay sources; two open
+// drawings naming the same relative path in different folders share one.
+pub fn register_source(stored: &str, resolved: PathBuf) {
+    if let Ok(mut map) = sources().lock() {
+        map.insert(stored.to_string(), resolved);
+    }
+}

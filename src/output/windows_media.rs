@@ -10,7 +10,7 @@
 //! the calls that fill them live in `print_to_printer.rs`.
 
 use crate::io::paper_catalog::{self, Margins, PaperSize, PaperUnits};
-use crate::io::plot_device::{PrinterCapabilities, PrinterMedia};
+use crate::output::plot_device::{PrinterCapabilities, PrinterMedia};
 
 /// `DC_PAPERNAMES` returns names in fixed-width slots of this many UTF-16
 /// units, NUL-padded (and not NUL-terminated when exactly full).

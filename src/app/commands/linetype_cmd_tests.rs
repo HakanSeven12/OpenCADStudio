@@ -257,7 +257,7 @@ fn drawn_spans(wire: &crate::scene::model::wire_model::WireModel) -> Vec<[f32; 2
     let mut at = 0.0_f32;
     for segment in wire.points.windows(2) {
         let length = step(segment[0], segment[1]);
-        for range in crate::io::pdf_export::dash_ranges(
+        for range in crate::output::pdf_export::dash_ranges(
             at,
             at + length,
             total,

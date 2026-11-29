@@ -204,7 +204,7 @@ pub enum LinkOutcome {
 pub(crate) async fn open_link(target: LinkTarget) -> LinkOutcome {
     match target {
         LinkTarget::Url { url, name } => {
-            match crate::scene::model::image_model::fetch_url_bytes(&url).await {
+            match crate::media::image_source::fetch_url_bytes(&url).await {
                 Ok(bytes) => enqueue_or_full(name, bytes),
                 Err(error) => LinkOutcome::Error(fetch_error_text(&url, error)),
             }
@@ -237,9 +237,9 @@ fn enqueue_or_full(name: String, bytes: Vec<u8>) -> LinkOutcome {
 #[cfg(target_arch = "wasm32")]
 fn fetch_error_text(
     url: &str,
-    error: crate::scene::model::image_model::RemoteFetchError,
+    error: crate::media::image_source::RemoteFetchError,
 ) -> String {
-    use crate::scene::model::image_model::RemoteFetchError;
+    use crate::media::image_source::RemoteFetchError;
     match error {
         RemoteFetchError::Network => format!(
             "Deep-linked drawing \"{url}\" could not be fetched: the network request failed (offline, DNS, or CORS)."

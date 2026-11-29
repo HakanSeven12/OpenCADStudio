@@ -22,9 +22,9 @@ use printpdf::{
 use std::path::Path;
 
 // Shared plot model: `PlotWire`, `PlotImage`, `PlotContent`, `PlotGroupSplits`
-// and friends live in `super::plot`. The `Pdf*` names remain as aliases so
+// and friends live in `crate::output::plot`. The `Pdf*` names remain as aliases so
 // the scene, the print pipeline and every other call site keep compiling.
-pub use super::plot::{
+pub use crate::output::plot::{
     PlotContent, PlotGroupSplits, PlotImage, PlotOptions as PdfPlotOptions,
     PlotPage as PdfPageInput, PlotQuality, PlotWire,
 };
@@ -123,16 +123,16 @@ fn persist_pdf(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// Write a complete PDF beside the destination, then replace it atomically.
 #[cfg(not(target_arch = "wasm32"))]
 fn write_pdf_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let temp_path = super::save_temp_path(path);
+    let temp_path = crate::io::save_temp_path(path);
     if let Err(error) = std::fs::write(&temp_path, bytes) {
         let _ = std::fs::remove_file(&temp_path);
         return Err(format!("Failed to write PDF data: {error}"));
     }
-    if let Err(error) = super::replace_save_file(&temp_path, path, false) {
+    if let Err(error) = crate::io::replace_save_file(&temp_path, path, false) {
         let _ = std::fs::remove_file(&temp_path);
         return Err(format!("Failed to replace PDF file: {error}"));
     }
-    super::remove_stale_save_temps(path);
+    crate::io::remove_stale_save_temps(path);
     Ok(())
 }
 
@@ -519,11 +519,11 @@ fn render_pdf_bytes_impl(
 ) -> Result<Vec<u8>, String> {
     let mut lo = render_pdf_document(pages, plot_style, FontEmbedding::Subset)?;
     let precise = if include_geopdf {
-        crate::io::geopdf_export::apply_metadata(&mut lo, pages)?
+        crate::output::geopdf_export::apply_metadata(&mut lo, pages)?
     } else {
         Vec::new()
     };
-    crate::io::geopdf_export::save_document(&mut lo, &precise)
+    crate::output::geopdf_export::save_document(&mut lo, &precise)
 }
 
 /// How the faces embedded-font text is drawn with go into the file.
@@ -768,7 +768,7 @@ pub(crate) fn page_link_annotations(page: &PdfPageInput) -> Vec<([f32; 4], LinkA
             (None, "") => continue,
             (None, url) => LinkAction::Uri(link_uri(url, link.is_web())),
         };
-        let mut turned = crate::io::plot::turned_bounds(page.content_rotation, area);
+        let mut turned = crate::output::plot::turned_bounds(page.content_rotation, area);
         if let Some(window) = clip {
             turned = [
                 turned[0].max(window[0]),
@@ -1152,7 +1152,7 @@ fn append_pdf_page(
                         270 => (0.0, paper_h as f64),
                         _ => (0.0, 0.0),
                     };
-                    crate::io::plot::turned_bounds(
+                    crate::output::plot::turned_bounds(
                         -f64::from(rotation_deg).to_radians(),
                         [
                             -tx / s,
@@ -1164,7 +1164,7 @@ fn append_pdf_page(
                 }
             };
             let marker_h = paper_h as f64 / s;
-            let window = crate::io::plot::turned_bounds(-turn, window);
+            let window = crate::output::plot::turned_bounds(-turn, window);
             draw_items.retain(|(_, _, _, item)| {
                 let bounds = match item {
                     DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
@@ -1212,9 +1212,9 @@ fn append_pdf_page(
             }
             let layer = match &item {
                 DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
-                    super::plot::wire_layer(&wire.wire, entity_layers)
+                    crate::output::plot::wire_layer(&wire.wire, entity_layers)
                 }
-                DrawItem::Hatch(hatch) => super::plot::hatch_layer(hatch, entity_layers),
+                DrawItem::Hatch(hatch) => crate::output::plot::hatch_layer(hatch, entity_layers),
                 DrawItem::Image(_) => None,
             };
             // A named (STB) table plots each entity with its own object style.
@@ -1592,7 +1592,7 @@ fn append_pdf_page(
             // low-coordinate drawings came out clean. The result is a sheet-mm value
             // in single digits, so f32 is lossless from here.
             // A circle or arc is drawn as its curve, not as chords.
-            if let Some(spans) = crate::io::plot::wire_arc_beziers(wire, page_h) {
+            if let Some(spans) = crate::output::plot::wire_arc_beziers(wire, page_h) {
                 let mm = |p: glam::DVec2, bezier: bool| LinePoint {
                     p: Point::new(Mm((p.x + ox) as f32), Mm((p.y + oy) as f32)),
                     bezier,
@@ -2580,7 +2580,7 @@ fn emit_hatch(
             .iter()
             .map(|&[bx, by]| glam::DVec2::new(bx as f64 + world_ox + ox, by as f64 + world_oy + oy))
             .collect();
-        let points = crate::io::plot::curved_ring(&points)
+        let points = crate::output::plot::curved_ring(&points)
             .into_iter()
             .map(|(p, bezier)| LinePoint {
                 p: Point::new(Mm(p.x as f32), Mm(p.y as f32)),
@@ -2676,7 +2676,7 @@ fn emit_hatch(
         } else {
             scale.max(1e-6)
         };
-        let fine = crate::io::plot::hatch_with_fine_arcs(hatch);
+        let fine = crate::output::plot::hatch_with_fine_arcs(hatch);
         let segments = fine.as_ref().unwrap_or(hatch).pattern_segments_for_plot();
         if segments.is_empty() {
             return;
@@ -3845,7 +3845,7 @@ mod tests {
         page.rotation_deg = rotation_deg;
         let crs = crate::io::crs::CrsDefinition::from_epsg(5514).unwrap();
         page.geopdf = Some(
-            crate::io::geopdf_export::GeoPdfFrame::for_window(
+            crate::output::geopdf_export::GeoPdfFrame::for_window(
                 &crs,
                 Some(1000.0),
                 (origin[0], origin[1], origin[0] + 20.0, origin[1] + 10.0),
@@ -5017,13 +5017,13 @@ mod tests {
         };
         let mut page = test_page(vec![wire]);
         page.content.links = vec![
-            crate::io::plot::PlotLink {
+            crate::output::plot::PlotLink {
                 entity: Some(document::Handle::new(31)),
                 url: "https://example.org/a b".into(),
                 ..Default::default()
             },
             // Plots nothing: its own area, opening a page of the file.
-            crate::io::plot::PlotLink {
+            crate::output::plot::PlotLink {
                 entity: Some(document::Handle::new(32)),
                 bounds: Some([100.0, 100.0, 140.0, 110.0]),
                 url: "sheets/b.dwg".into(),
@@ -5032,7 +5032,7 @@ mod tests {
                 ..Default::default()
             },
             // An address naming nothing and no page to open: no link.
-            crate::io::plot::PlotLink {
+            crate::output::plot::PlotLink {
                 bounds: Some([0.0, 0.0, 10.0, 10.0]),
                 ..Default::default()
             },

@@ -11,6 +11,7 @@ pub use crate::media::pdf_source::{page_size_inches, register_source, PageAdjust
 pub(crate) use crate::media::pdf_source::{
     adjusted_cache, page_cache, source_bytes, source_cache, AdjustKey, BudgetedRasterCache, PageKey,
 };
+pub use crate::media::pdf_source::registered_source_bytes;
 
 const RASTER_DPI: f32 = 150.0;
 
@@ -20,18 +21,6 @@ const RASTER_DPI: f32 = 150.0;
 /// dimensions saturate at 65 535, i.e. a 17 GB allocation (abort or a
 /// multi-minute freeze).
 const MAX_PRINT_RASTER_PIXELS: f64 = 268_435_456.0;
-
-/// Bytes registered for exactly this PDF reference (the attach flow keys by
-/// the same path the underlay definition stores). The web ARCHIVE/ETRANSMIT
-/// packages the underlay into the transmittal; `None` means no PDF was
-/// picked for this reference this session.
-pub fn registered_source_bytes(path: &str) -> Option<Arc<Vec<u8>>> {
-    source_cache()
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .get(path)
-        .cloned()
-}
 
 /// Register bytes under a derived source name (a layer override of a
 /// file), leaving the file's own caches alone.

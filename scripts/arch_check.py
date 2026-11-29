@@ -50,8 +50,8 @@ LAYERS = {
     "filter": 1, "calc": 1, "catalog": 1, "media": 1,
     # 2 file formats and rendering
     "io": 2, "scene": 2, "snap": 2, "gpu_backend": 2, "ifc_plan": 2,
-    # 3 the tool contract
-    "command": 3, "plugin_catalog": 3,
+    # 3 the tool contract, and drawing output through the renderer
+    "command": 3, "plugin_catalog": 3, "output": 3,
     # 4 features: tools and ribbon tabs
     "modules": 4, "entity_creation": 4,
     # 5 presentation

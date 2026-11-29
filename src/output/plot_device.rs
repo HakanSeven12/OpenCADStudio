@@ -264,7 +264,7 @@ pub fn default_printer_name() -> Option<String> {
 /// print job resolves "Default" through, so the dialog names what will print.
 #[cfg(target_os = "windows")]
 pub fn default_printer_name() -> Option<String> {
-    crate::io::print_to_printer::windows_default_printer().ok()
+    crate::output::print_to_printer::windows_default_printer().ok()
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -293,8 +293,8 @@ fn query_printer_capabilities(printer: &str) -> Option<PrinterCapabilities> {
 /// `windows_media`); `None` for a queue that lists no sheet.
 #[cfg(target_os = "windows")]
 fn query_printer_capabilities(printer: &str) -> Option<PrinterCapabilities> {
-    let raw = crate::io::print_to_printer::windows_printer_media(printer)?;
-    crate::io::windows_media::printer_media(&raw)
+    let raw = crate::output::print_to_printer::windows_printer_media(printer)?;
+    crate::output::windows_media::printer_media(&raw)
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -1,7 +1,7 @@
 //! Pixels of the dash layout through the real wire pipelines, storage and
 //! packed, plain and instanced: the screen must draw what the plot cuts.
 use super::*;
-use crate::io::pdf_export::dash_ranges;
+use crate::output::pdf_export::dash_ranges;
 use crate::scene::model::instance_model::RenderInstance;
 use crate::scene::model::wire_model::DashClosure;
 use crate::scene::view::camera::Camera;

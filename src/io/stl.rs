@@ -9,7 +9,7 @@
 //     3 × 3 × f32 vertices
 //     2-byte attribute (0)
 
-use crate::scene::model::mesh_model::MeshModel;
+use crate::display::mesh_model::MeshModel;
 
 /// Build a binary STL byte buffer from a slice of mesh models.
 /// Returns `None` if there are no triangles to export.
@@ -97,7 +97,7 @@ pub async fn pick_stl_path_owned(stem: String) -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::build_stl;
-    use crate::scene::model::mesh_model::MeshModel;
+    use crate::display::mesh_model::MeshModel;
 
     fn triangle(verts: Vec<[f32; 3]>, normals: Vec<[f32; 3]>) -> MeshModel {
         MeshModel {

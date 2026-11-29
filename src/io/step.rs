@@ -16,7 +16,7 @@ use ocs_solid::model::Brep;
 use solidcore_record::step::model as m;
 pub use step_export::Schema;
 
-use crate::scene::model::mesh_model::MeshModel;
+use crate::display::mesh_model::MeshModel;
 
 /// One object to export.
 pub struct StepItem {
@@ -448,7 +448,7 @@ fn outline(
 #[cfg(test)]
 mod tests {
     use super::{build_step, mesh_body, Schema, StepItem};
-    use crate::scene::model::mesh_model::MeshModel;
+    use crate::display::mesh_model::MeshModel;
     use ocs_solid::model::{self, Brep};
 
     /// The primitives the tests export, from Solidcore.

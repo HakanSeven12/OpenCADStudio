@@ -579,7 +579,7 @@ fn scan_formatted_text(text: &str, owner: &str, push: &mut impl FnMut(Dependency
 fn built_in_resource(dependency: &Dependency) -> bool {
     match dependency.kind {
         DependencyKind::Font | DependencyKind::BigFont | DependencyKind::Shape => {
-            crate::scene::text::lff::is_builtin(&dependency.reference)
+            crate::text::lff::is_builtin(&dependency.reference)
                 || crate::io::linetypes::is_bundled_shape_file(&dependency.reference)
         }
         DependencyKind::Linetype => {
@@ -1041,7 +1041,7 @@ mod native {
             }));
         }
         if dependency.kind == DependencyKind::Font {
-            if let Some((name, bytes)) = crate::scene::text::sysfont::transmittal_face(
+            if let Some((name, bytes)) = crate::text::sysfont::transmittal_face(
                 &dependency.reference,
                 dependency.bold,
                 dependency.italic,
@@ -1166,11 +1166,11 @@ mod web {
                     })
                 }
                 DependencyKind::Image => {
-                    crate::scene::model::image_model::registered_source_bytes(&dependency.reference)
+                    crate::media::image_source::registered_source_bytes(&dependency.reference)
                         .map(|bytes| registered_resource(&dependency, source_folder, bytes))
                 }
                 DependencyKind::Underlay => {
-                    crate::scene::model::pdf_raster::registered_source_bytes(&dependency.reference)
+                    crate::media::pdf_source::registered_source_bytes(&dependency.reference)
                         .map(|bytes| registered_resource(&dependency, source_folder, bytes))
                 }
                 DependencyKind::Font => true_type_resource(&dependency, source_folder),
@@ -1275,7 +1275,7 @@ mod web {
         if dependency.reference.to_ascii_lowercase().ends_with(".shx") {
             return None;
         }
-        crate::scene::text::sysfont::transmittal_face(
+        crate::text::sysfont::transmittal_face(
             &dependency.reference,
             dependency.bold,
             dependency.italic,

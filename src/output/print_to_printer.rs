@@ -13,7 +13,7 @@
 // rather than handing a file to an external viewer.
 
 #[cfg(not(target_arch = "wasm32"))]
-use crate::io::pdf_export;
+use crate::output::pdf_export;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn temp_pdf_path(kind: &str) -> std::path::PathBuf {
@@ -67,7 +67,7 @@ pub fn list_printers() -> Result<Vec<String>, String> {
 
 #[cfg(target_arch = "wasm32")]
 pub async fn print_wires_with(
-    _page: crate::io::pdf_export::PdfPageInput,
+    _page: crate::output::pdf_export::PdfPageInput,
     _opts: PrintOptions,
 ) -> Result<String, String> {
     Err("Printing is not available in the web version.".into())
@@ -116,7 +116,7 @@ pub fn list_printers() -> Result<Vec<String>, String> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn printer_report() -> Vec<String> {
     let mut lines = Vec::new();
-    match crate::io::plot_device::default_printer_name() {
+    match crate::output::plot_device::default_printer_name() {
         Some(name) => lines.push(crate::tf!("Default printer: {name}").into_owned()),
         None => lines.push(crate::t!("Default printer: none reported by the system").into_owned()),
     }
@@ -152,7 +152,7 @@ pub fn printer_report() -> Vec<String> {
 /// the answer like the plot dialog does).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn printer_media_report(printer: &str) -> Vec<String> {
-    let Some(caps) = crate::io::plot_device::printer_capabilities(printer) else {
+    let Some(caps) = crate::output::plot_device::printer_capabilities(printer) else {
         return vec![crate::tf!(
             "{printer}: the printer reports no sheets; the paper catalogue is used."
         )
@@ -582,7 +582,7 @@ pub fn open_printer_properties(_printer: Option<&str>) -> Result<(), String> {
 /// Render a page and send it to the selected printer.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn print_wires_with(
-    page: crate::io::pdf_export::PdfPageInput,
+    page: crate::output::pdf_export::PdfPageInput,
     opts: PrintOptions,
 ) -> Result<String, String> {
     let tmp_path = temp_pdf_path("print");
@@ -732,7 +732,7 @@ fn oriented_printer_devmode(
                 }) => {
                     (*dm).dmFields |= DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH;
                     (*dm).Anonymous1.Anonymous1.dmPaperSize =
-                        crate::io::windows_media::DMPAPER_USER as i16;
+                        crate::output::windows_media::DMPAPER_USER as i16;
                     (*dm).Anonymous1.Anonymous1.dmPaperWidth = width_tenths;
                     (*dm).Anonymous1.Anonymous1.dmPaperLength = length_tenths;
                 }
@@ -764,7 +764,7 @@ fn devmode_sheet_for(printer: &str, width_mm: f64, height_mm: f64) -> Option<Dev
     let tenths = |mm: f64| -> Option<i16> { i16::try_from((mm * 10.0).round() as i64).ok() };
     match windows_printer_media(printer) {
         Some(raw) => {
-            let listed = crate::io::windows_media::paper_id_for_sheet(&raw, width_mm, height_mm);
+            let listed = crate::output::windows_media::paper_id_for_sheet(&raw, width_mm, height_mm);
             if let Some(id) = listed {
                 return Some(DevmodeSheet::Id(id));
             }
@@ -793,8 +793,8 @@ fn devmode_sheet_for(printer: &str, width_mm: f64, height_mm: f64) -> Option<Dev
 #[cfg(target_os = "windows")]
 pub(crate) fn windows_printer_media(
     printer: &str,
-) -> Option<crate::io::windows_media::RawPrinterMedia> {
-    use crate::io::windows_media::{DeviceCapsSample, RawPrinterMedia, PAPER_NAME_CHARS};
+) -> Option<crate::output::windows_media::RawPrinterMedia> {
+    use crate::output::windows_media::{DeviceCapsSample, RawPrinterMedia, PAPER_NAME_CHARS};
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::Graphics::Gdi::{
@@ -913,7 +913,7 @@ pub(crate) fn windows_printer_media(
             dpi_y: caps(LOGPIXELSY),
         };
         unsafe { DeleteDC(hdc) };
-        crate::io::windows_media::device_margins_mm(&sample)
+        crate::output::windows_media::device_margins_mm(&sample)
     };
 
     Some(RawPrinterMedia {
@@ -1284,12 +1284,12 @@ pub fn take_preview_page() -> Option<std::sync::Arc<crate::scene::model::pdf_ras
 /// (`{stem}_preview.pdf`).
 pub fn preview_page_pdf(
     stem: &str,
-    page: &crate::io::pdf_export::PdfPageInput,
+    page: &crate::output::pdf_export::PdfPageInput,
 ) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = stem;
-        let bytes = crate::io::pdf_export::render_pdf_bytes(std::slice::from_ref(page), None)?;
+        let bytes = crate::output::pdf_export::render_pdf_bytes(std::slice::from_ref(page), None)?;
         let (pages, _) = crate::scene::model::pdf_raster::rasterize_preview_pages(
             std::sync::Arc::new(bytes),
             PREVIEW_DPI,
@@ -1304,7 +1304,7 @@ pub fn preview_page_pdf(
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let bytes = crate::io::pdf_export::render_pdf_bytes(std::slice::from_ref(page), None)?;
+        let bytes = crate::output::pdf_export::render_pdf_bytes(std::slice::from_ref(page), None)?;
         web_preview_overlay(stem, &bytes)
     }
 }
@@ -1314,9 +1314,9 @@ pub fn preview_page_pdf(
 #[cfg(target_arch = "wasm32")]
 pub fn preview_pages_pdf(
     stem: &str,
-    pages: &[crate::io::pdf_export::PdfPageInput],
+    pages: &[crate::output::pdf_export::PdfPageInput],
 ) -> Result<(), String> {
-    let bytes = crate::io::pdf_export::render_pdf_bytes(pages, None)?;
+    let bytes = crate::output::pdf_export::render_pdf_bytes(pages, None)?;
     web_preview_overlay(stem, &bytes)
 }
 
@@ -1860,7 +1860,7 @@ mod printer_properties_tests {
 
         // And the symptom the lost DEVMODE produced: the driver's default
         // sheet is one of the sheets it lists, so the report can name it.
-        let caps = crate::io::plot_device::printer_capabilities("Microsoft Print to PDF")
+        let caps = crate::output::plot_device::printer_capabilities("Microsoft Print to PDF")
             .expect("an installed printer reports sheets");
         assert!(
             caps.default_paper.is_some(),

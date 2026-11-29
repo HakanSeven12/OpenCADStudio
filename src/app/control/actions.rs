@@ -708,7 +708,7 @@ impl OpenCADStudio {
     /// the stored setup (layouts) or the app's plot defaults (Model).
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn control_plot(&mut self, req: &Value) -> Result<Task<Message>, Value> {
-        use crate::io::pdf_export::PdfPageInput;
+        use crate::output::pdf_export::PdfPageInput;
 
         let path = string(req, "path")?;
         let lower = path.to_ascii_lowercase();
@@ -822,7 +822,7 @@ impl OpenCADStudio {
             request.upside_down = req["upside_down"].as_bool().unwrap_or(false);
         }
         if let Some(shade) = req["shade"].as_str() {
-            request.shade = crate::io::plot::SHADE_PLOT_MODES
+            request.shade = crate::output::plot::SHADE_PLOT_MODES
                 .iter()
                 .find(|mode| mode.eq_ignore_ascii_case(shade))
                 .ok_or_else(|| failure("invalid_value", format!("Unknown shade mode '{shade}'")))?
@@ -1113,13 +1113,13 @@ impl OpenCADStudio {
                     .collect();
                 let file = format!("{stem}-{safe}.{ext}");
                 let result = if is_svg {
-                    crate::io::svg_export::export_svg_pages(
+                    crate::output::svg_export::export_svg_pages(
                         std::slice::from_ref(page),
                         std::path::Path::new(&file),
                         export_style,
                     )
                 } else {
-                    crate::io::pdf_export::export_plot_pdf_pages(
+                    crate::output::pdf_export::export_plot_pdf_pages(
                         std::slice::from_ref(page),
                         std::path::Path::new(&file),
                         export_style,
@@ -1135,13 +1135,13 @@ impl OpenCADStudio {
         // dialog's style fields, so the explicit request style rides along as
         // the export-level fallback.
         let result = if is_svg {
-            crate::io::svg_export::export_svg_pages(
+            crate::output::svg_export::export_svg_pages(
                 &pages,
                 std::path::Path::new(path),
                 export_style,
             )
         } else {
-            crate::io::pdf_export::export_plot_pdf_pages(
+            crate::output::pdf_export::export_plot_pdf_pages(
                 &pages,
                 std::path::Path::new(path),
                 export_style,

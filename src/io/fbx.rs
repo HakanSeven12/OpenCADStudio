@@ -9,7 +9,7 @@
 // null record closing the child list. The top level ends with a null record
 // and the fixed footer readers check.
 
-use crate::scene::model::mesh_model::MeshModel;
+use crate::display::mesh_model::MeshModel;
 
 const VERSION: u32 = 7400;
 const HEADER: &[u8] = b"Kaydara FBX Binary  \x00\x1a\x00";

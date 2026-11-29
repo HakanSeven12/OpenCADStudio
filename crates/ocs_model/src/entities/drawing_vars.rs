@@ -4,15 +4,15 @@
 use document::Document;
 
 /// A system variable stored in the drawing's variable dictionary.
-pub(crate) fn drawing_variable(doc: &Document, name: &str) -> Option<String> {
+pub fn drawing_variable(doc: &Document, name: &str) -> Option<String> {
     doc.drawing_variable(name).map(str::to_string)
 }
 
 /// Write a drawing variable, creating the variable dictionary and record when
 /// needed so new drawings preserve the value too.
-pub(crate) fn set_drawing_variable(doc: &mut Document, name: &str, value: &str) {
+pub fn set_drawing_variable(doc: &mut Document, name: &str, value: &str) {
     // The codec follows the header's root pointer; repair a stale one first.
-    crate::scene::annotative::root_named_dict_handle(doc);
+    crate::entities::annotative::root_named_dict_handle(doc);
     doc.set_drawing_variable(name, value);
 }
 

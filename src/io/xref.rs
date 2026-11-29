@@ -1591,7 +1591,7 @@ pub fn merge_xref_reads_in_session(
                     // The merged body landed above the pre-merge ENDBLK; any
                     // definition whose terminator now trails its body is
                     // re-terminated.
-                    crate::scene::normalize_block_terminators(doc);
+                    crate::entities::block_ref::normalize_block_terminators(doc);
                     if visretain {
                         restore_dependent_layers(doc, &block_name, kept_layers);
                     }
@@ -1641,7 +1641,7 @@ pub fn register_underlay_sources(doc: &Document, base_dir: &Path) {
             continue;
         }
         if let Some(bytes) = resolve_path(stored, base_dir).and_then(|p| std::fs::read(p).ok()) {
-            crate::scene::model::pdf_raster::register_source(stored, std::sync::Arc::new(bytes));
+            crate::media::pdf_source::register_source(stored, std::sync::Arc::new(bytes));
         }
     }
     // Point cloud scans are large and read lazily: register where they are.
@@ -1659,7 +1659,7 @@ pub fn register_underlay_sources(doc: &Document, base_dir: &Path) {
             .then(|| resolve_path(stored, base_dir))
             .flatten()
         {
-            crate::scene::model::point_cloud::register_source(stored, found);
+            crate::entities::point_cloud::register_source(stored, found);
         }
     }
 }
@@ -2470,7 +2470,7 @@ fn set_handle(entity: &mut EntityType, h: Handle) {
 
 /// Re-exported so CLI + tests share one derivation with the model.
 pub use crate::io::xref_model::child_key;
-pub use crate::scene::xref_info::{XrefInfo, XrefStatus};
+pub use crate::entities::xref_info::{XrefInfo, XrefStatus};
 
 /// Unified reference list for the XREF manager.
 ///
@@ -6037,7 +6037,7 @@ fn relative_point_cloud_path(doc: &mut Document, handle: Handle, host: &Path) {
             .is_file()
             .then(|| def.source_filename.clone())
         {
-            crate::scene::model::point_cloud::register_source(&relative, found.into());
+            crate::entities::point_cloud::register_source(&relative, found.into());
         }
         def.source_filename = relative;
     }

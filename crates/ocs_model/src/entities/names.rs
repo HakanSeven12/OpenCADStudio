@@ -202,3 +202,66 @@ pub fn valid_block_name(name: &str) -> bool {
                 )
         })
 }
+
+/// Why an operation is refused. One [`fmt::Display`] on
+/// [`BlockServiceError`] renders the user-facing text, so every path shows
+/// exactly the same sentence for the same scenario.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BlockServiceError {
+    NotFound(String),
+    InvalidName(String),
+    NameExists(String),
+    Referenced { name: String, count: usize },
+    InEditSession(String),
+    Protected(String),
+}
+
+impl std::fmt::Display for BlockServiceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BlockServiceError::NotFound(name) => write!(f, "block \"{name}\" does not exist"),
+            BlockServiceError::InvalidName(message) => f.write_str(message),
+            BlockServiceError::NameExists(name) => write!(f, "block \"{name}\" already exists"),
+            BlockServiceError::Referenced { name, count } => write!(
+                f,
+                "block \"{name}\" is referenced {count} time(s) in the drawing and cannot be removed"
+            ),
+            BlockServiceError::InEditSession(name) => write!(
+                f,
+                "block \"{name}\" is open in the block editor; close the editor first"
+            ),
+            BlockServiceError::Protected(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for BlockServiceError {}
+
+/// The name rules the plugin path already applies to block names, now shared
+/// by every path: 1-255 characters, no control characters and none of the
+/// symbol-table-reserved characters (`*` marks anonymous blocks, `|`
+/// xref-dependent ones; the rest are the DXF symbol-name exclusions). Names
+/// are trimmed. Matching a name against the table is case-insensitive
+/// (`Table::get` normalises to upper case).
+pub fn validate_block_name(raw: &str) -> Result<String, BlockServiceError> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err(BlockServiceError::InvalidName(
+            "a block name cannot be empty".to_owned(),
+        ));
+    }
+    if name.chars().count() > 255 {
+        return Err(BlockServiceError::InvalidName(
+            "a block name is limited to 255 characters".to_owned(),
+        ));
+    }
+    if let Some(bad) = name
+        .chars()
+        .find(|c| "<>/\\\":;?*|,=`".contains(*c) || c.is_control())
+    {
+        return Err(BlockServiceError::InvalidName(format!(
+            "a block name cannot contain {bad:?}"
+        )));
+    }
+    Ok(name.to_owned())
+}

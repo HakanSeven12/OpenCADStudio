@@ -684,7 +684,7 @@ pub static PLOT: OpDef = OpDef {
         ),
         opt(
             "shade",
-            Ty::EnumCi(crate::io::plot::SHADE_PLOT_MODES),
+            Ty::EnumCi(crate::output::plot::SHADE_PLOT_MODES),
             "Shaded viewport plot mode.",
         ),
         opt(

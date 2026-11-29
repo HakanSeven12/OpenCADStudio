@@ -1,4 +1,6 @@
 pub(crate) use crate::entities::names::valid_block_name;
+pub(crate) use crate::entities::common::sanitized_table_name;
+pub use crate::perf::OpenTimings;
 // Scene modules grouped by role:
 //   convert — DXF/ACIS entities → solids & tessellated geometry
 //   text    — LFF stroke + TrueType font engines and shaping
@@ -94,7 +96,7 @@ pub(crate) use crate::entities::centermark;
 pub mod clipboard;
 pub(crate) mod dimension_assoc;
 pub(crate) mod dimension_assoc_chain;
-pub mod drawing_vars;
+pub use crate::entities::drawing_vars;
 pub mod explode;
 pub(crate) mod mline_style;
 pub use dimension_assoc::{ReferenceStatus, ResolvedReference};
@@ -161,7 +163,7 @@ pub mod viewport_ref;
 mod viewport_underlay_tests;
 pub(crate) use selection::pe_url_of;
 pub mod parametric_constraints;
-pub mod xref_info;
+pub use crate::entities::xref_info;
 mod parametric_solve;
 
 #[cfg(test)]
@@ -1615,26 +1617,6 @@ pub(crate) fn wire_gpu_patch_enabled() -> bool {
     true
 }
 
-/// `raw` made fit to name a table entry (a block, layer, style or view):
-/// characters [`valid_block_name`] refuses become `_`, the name is cut to
-/// 255 characters, and `fallback` stands in when nothing is left. For names
-/// that come from outside files.
-pub(crate) fn sanitized_table_name(raw: &str, fallback: &str) -> String {
-    let name: String = raw
-        .trim()
-        .chars()
-        .map(|c| {
-            if valid_block_name(c.encode_utf8(&mut [0; 4])) {
-                c
-            } else {
-                '_'
-            }
-        })
-        .take(255)
-        .collect();
-    block_service::validate_block_name(&name).unwrap_or_else(|_| fallback.to_string())
-}
-
 /// Pre-built entity caches returned by [`build_derived_caches`].
 /// Produced in the file-load background task so the UI thread only assigns.
 #[derive(Debug, Clone)]
@@ -1663,19 +1645,6 @@ pub struct DerivedCaches {
     /// derived-cache build). Filled in by `open_path_with_phase`; surfaced in
     /// the open-complete breakdown log so open-time regressions are visible.
     pub timings: OpenTimings,
-}
-
-/// Wall-clock breakdown of the file-open phases, in milliseconds.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct OpenTimings {
-    pub parse_ms: u32,
-    pub purge_ms: u32,
-    pub caches_ms: u32,
-    pub xref_ms: u32,
-    /// The FINALIZING phase: `prepare_open_geometry` — first full Model
-    /// tessellation plus interaction index. Previously unmeasured, which made
-    /// it indistinguishable from parse time in an open that appeared to stall.
-    pub finalize_ms: u32,
 }
 
 /// Build hatch / image / mesh caches from a document without needing `&mut Scene`.

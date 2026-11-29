@@ -42,7 +42,7 @@ fn ratio(file_mm: f64, drawing_mm: Option<f64>) -> f64 {
 /// A block name from a product's, with the characters names cannot hold
 /// replaced.
 fn block_name(name: &str) -> String {
-    crate::scene::sanitized_table_name(name, "Part")
+    crate::entities::common::sanitized_table_name(name, "Part")
 }
 
 /// A STEP presentation colour as the drawing colour it imports as: one of
@@ -285,7 +285,7 @@ pub fn load(
     drawing_mm: Option<f64>,
 ) -> Result<Imported, ImportFailure> {
     let bytes =
-        crate::scene::model::pdf_raster::source_bytes(path).ok_or(ImportFailure::Missing)?;
+        crate::media::pdf_source::source_bytes(path).ok_or(ImportFailure::Missing)?;
     let stem = std::path::Path::new(&path.replace('\\', "/"))
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())

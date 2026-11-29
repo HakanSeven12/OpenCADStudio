@@ -969,7 +969,7 @@ fn sending_a_plot_saves_the_dialog_into_the_layout_when_asked() {
 #[test]
 fn paperupdate_decides_what_happens_to_an_unsupported_sheet() {
     use crate::io::paper_catalog::{resolve, Margins};
-    use crate::io::plot_device::{PrinterCapabilities, PrinterMedia};
+    use crate::output::plot_device::{PrinterCapabilities, PrinterMedia};
     let a3 = resolve("ISO_A3_(297.00_x_420.00_MM)").unwrap();
     let media = PrinterMedia {
         paper: a3.clone(),
@@ -1212,7 +1212,7 @@ fn a_selected_printer_is_stored_by_name() {
     assert_eq!(app.plot_dialog.printer.as_deref(), Some("OCS Test Printer"));
     // A media answer for a printer that is no longer selected is ignored.
     let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_PDF.into()));
-    let caps = std::sync::Arc::new(crate::io::plot_device::PrinterCapabilities::default());
+    let caps = std::sync::Arc::new(crate::output::plot_device::PrinterCapabilities::default());
     let _ = app.on_plot_dlg(PlotDlgMsg::PrinterMedia(
         "OCS Test Printer".into(),
         Some(caps),
@@ -1321,7 +1321,7 @@ fn an_invalid_custom_sheet_is_refused_with_a_reason() {
 #[cfg(not(target_os = "windows"))]
 #[test]
 fn driver_options_are_edited_remembered_and_sent_with_the_job() {
-    use crate::io::print_to_printer::parse_lpoptions;
+    use crate::output::print_to_printer::parse_lpoptions;
     const LPOPTIONS: &str = "MediaType/Media Type: *Stationery Photographic\n\
 ColorModel/Print Color Mode: *RGB Gray\n\
 cupsPrintQuality/Print Quality: *Normal High\n";

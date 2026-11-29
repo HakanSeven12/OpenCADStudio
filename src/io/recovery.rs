@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::io::xref::{XrefInfo, XrefStatus};
-use crate::scene::OpenTimings;
+use crate::perf::OpenTimings;
 #[cfg(not(target_arch = "wasm32"))]
 use sha2::{Digest, Sha256};
 pub use crate::catalog::plot_style::hex_digest;

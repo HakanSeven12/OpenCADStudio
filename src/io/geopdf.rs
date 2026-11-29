@@ -67,9 +67,9 @@ pub(crate) fn placement_for_source(
     drawing_crs: &CrsDefinition,
     drawing_unit_mm: f64,
 ) -> Result<GeoPlacement, String> {
-    let bytes = crate::scene::model::pdf_raster::source_bytes(path)
+    let bytes = crate::media::pdf_source::source_bytes(path)
         .ok_or_else(|| "The PDF source bytes are unavailable".to_string())?;
-    let pdf = crate::scene::model::pdf_password::open(path, bytes)
+    let pdf = crate::media::pdf_password::open(path, bytes)
         .map_err(|error| format!("Cannot open the GeoPDF: {error:?}"))?;
     let page_number = page
         .trim()
@@ -298,7 +298,7 @@ fn parse_crs_dictionary(dictionary: &Dict<'_>) -> Result<CrsDefinition, String> 
         .transpose()?;
     let authored = wkt
         .as_ref()
-        .map(|wkt| crate::scene::model::pdf_layers::text_string(wkt.as_bytes()))
+        .map(|wkt| crate::media::pdf_source::text_string(wkt.as_bytes()))
         .map(|wkt| CrsDefinition::from_wkt_parameters(&wkt))
         .transpose()?;
     if let (Some(coded), Some(authored)) = (&coded, &authored) {

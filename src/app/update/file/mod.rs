@@ -66,7 +66,7 @@ pub(in crate::app) fn raster_page_rgba(
     width: u32,
     height: u32,
 ) -> Result<image::RgbaImage, String> {
-    let svg = crate::io::svg_export::build_svg(page, None)?;
+    let svg = crate::output::svg_export::build_svg(page, None)?;
     #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
     let mut options = resvg::usvg::Options::default();
     #[cfg(not(target_arch = "wasm32"))]
@@ -173,7 +173,7 @@ pub(in crate::app) fn panic_detail(payload: Box<dyn std::any::Any + Send>) -> St
     }
 }
 
-use crate::io::pdf_export::{PdfPageInput, PlotContent};
+use crate::output::pdf_export::{PdfPageInput, PlotContent};
 
 mod settings;
 mod open;

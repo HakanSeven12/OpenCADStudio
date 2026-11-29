@@ -183,3 +183,43 @@ impl<K: std::hash::Hash + Eq + Clone, V: Clone> BudgetedRasterCache<K, V> {
         self.bytes = 0;
     }
 }
+
+/// Bytes registered for exactly this PDF reference (the attach flow keys by
+/// the same path the underlay definition stores). The web ARCHIVE/ETRANSMIT
+/// packages the underlay into the transmittal; `None` means no PDF was
+/// picked for this reference this session.
+pub fn registered_source_bytes(path: &str) -> Option<Arc<Vec<u8>>> {
+    source_cache()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .get(path)
+        .cloned()
+}
+
+/// A PDF text string: UTF-16 with a byte-order mark (big-endian per the
+/// standard; some producers write little-endian), UTF-8 with its mark, else
+/// PDFDocEncoding read as Latin-1. Trailing NULs some producers append are
+/// dropped.
+pub fn text_string(bytes: &[u8]) -> String {
+    let utf16 = |rest: &[u8], le: bool| {
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| {
+                let pair = [c[0], c[1]];
+                if le {
+                    u16::from_le_bytes(pair)
+                } else {
+                    u16::from_be_bytes(pair)
+                }
+            })
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    let text = match bytes {
+        [0xFE, 0xFF, rest @ ..] => utf16(rest, false),
+        [0xFF, 0xFE, rest @ ..] => utf16(rest, true),
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        _ => bytes.iter().map(|&b| b as char).collect(),
+    };
+    text.trim_end_matches(char::from(0)).to_string()
+}

@@ -5922,7 +5922,7 @@ mod tests {
         // 0.13 mm / 0.50 mm hierarchy survives the plot style at its true
         // ratio; the screen's 1 px floor does not reach the plot (#1749).
         let text =
-            crate::io::pdf_export::pdf_stream_text(&std::fs::read(&pdf).expect("pdf written"));
+            crate::output::pdf_export::pdf_stream_text(&std::fs::read(&pdf).expect("pdf written"));
         let tokens: Vec<&str> = text.split_whitespace().collect();
         let mut widths: Vec<f32> = tokens
             .windows(2)
@@ -6151,7 +6151,7 @@ mod tests {
         assert_eq!(response["status"], "completed", "{response}");
 
         let text =
-            crate::io::pdf_export::pdf_stream_text(&std::fs::read(&pdf).expect("pdf written"));
+            crate::output::pdf_export::pdf_stream_text(&std::fs::read(&pdf).expect("pdf written"));
         // Monochrome maps every index colour (ByLayer cyan frame, explicit
         // red) to black; the true-color line keeps its RGB by definition.
         assert!(
@@ -6181,7 +6181,7 @@ mod tests {
         );
         assert_eq!(response["status"], "completed", "{response}");
         let text =
-            crate::io::pdf_export::pdf_stream_text(&std::fs::read(&plain).expect("pdf written"));
+            crate::output::pdf_export::pdf_stream_text(&std::fs::read(&plain).expect("pdf written"));
         let color_ops: Vec<[f32; 3]> = {
             let tokens: Vec<&str> = text.split_whitespace().collect();
             tokens

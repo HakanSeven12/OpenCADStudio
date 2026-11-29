@@ -14106,10 +14106,10 @@ impl OpenCADStudio {
                         return Task::done(Message::PrintAllPdfPath(None));
                     };
                     iced::window::run(window_id, move |parent| {
-                        crate::io::pdf_export::pick_plot_path_owned(
+                        crate::output::pdf_export::pick_plot_path_owned(
                             stem,
                             parent,
-                            crate::io::pdf_export::PlotFileKind::Pdf,
+                            crate::output::pdf_export::PlotFileKind::Pdf,
                         )
                     })
                     .map(Message::PrintAllPdfPath)
@@ -14117,9 +14117,9 @@ impl OpenCADStudio {
                 #[cfg(target_os = "windows")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_async(
+                        crate::output::pdf_export::pick_plot_path_async(
                             stem,
-                            crate::io::pdf_export::PlotFileKind::Pdf,
+                            crate::output::pdf_export::PlotFileKind::Pdf,
                         ),
                         Message::PrintAllPdfPath,
                     )
@@ -14127,7 +14127,7 @@ impl OpenCADStudio {
                 #[cfg(target_arch = "wasm32")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_owned(stem),
+                        crate::output::pdf_export::pick_plot_path_owned(stem),
                         Message::PrintAllPdfPath,
                     )
                 }
@@ -14196,13 +14196,13 @@ impl OpenCADStudio {
                 // proposes `stem.dwf`.
                 #[cfg(not(target_arch = "wasm32"))]
                 let svg = if self.plot_dialog.file_image && !dwf {
-                    crate::io::pdf_export::PlotFileKind::Image
+                    crate::output::pdf_export::PlotFileKind::Image
                 } else if dwf || self.plot_dialog.file_dwf {
-                    crate::io::pdf_export::PlotFileKind::Dwf
+                    crate::output::pdf_export::PlotFileKind::Dwf
                 } else if self.plot_dialog.file_svg {
-                    crate::io::pdf_export::PlotFileKind::Svg
+                    crate::output::pdf_export::PlotFileKind::Svg
                 } else {
-                    crate::io::pdf_export::PlotFileKind::Pdf
+                    crate::output::pdf_export::PlotFileKind::Pdf
                 };
                 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
                 {
@@ -14210,21 +14210,21 @@ impl OpenCADStudio {
                         return Task::done(Message::PlotExportPath(None));
                     };
                     iced::window::run(window_id, move |parent| {
-                        crate::io::pdf_export::pick_plot_path_owned(stem, parent, svg)
+                        crate::output::pdf_export::pick_plot_path_owned(stem, parent, svg)
                     })
                     .map(Message::PlotExportPath)
                 }
                 #[cfg(target_os = "windows")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_async(stem, svg),
+                        crate::output::pdf_export::pick_plot_path_async(stem, svg),
                         Message::PlotExportPath,
                     )
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_owned(stem),
+                        crate::output::pdf_export::pick_plot_path_owned(stem),
                         Message::PlotExportPath,
                     )
                 }
@@ -14239,13 +14239,13 @@ impl OpenCADStudio {
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 let svg = if self.plot_dialog.file_image {
-                    crate::io::pdf_export::PlotFileKind::Image
+                    crate::output::pdf_export::PlotFileKind::Image
                 } else if self.plot_dialog.file_dwf {
-                    crate::io::pdf_export::PlotFileKind::Dwf
+                    crate::output::pdf_export::PlotFileKind::Dwf
                 } else if self.plot_dialog.file_svg {
-                    crate::io::pdf_export::PlotFileKind::Svg
+                    crate::output::pdf_export::PlotFileKind::Svg
                 } else {
-                    crate::io::pdf_export::PlotFileKind::Pdf
+                    crate::output::pdf_export::PlotFileKind::Pdf
                 };
                 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
                 {
@@ -14253,21 +14253,21 @@ impl OpenCADStudio {
                         return Task::done(Message::PlotWindowExportPath(None));
                     };
                     iced::window::run(window_id, move |parent| {
-                        crate::io::pdf_export::pick_plot_path_owned(stem, parent, svg)
+                        crate::output::pdf_export::pick_plot_path_owned(stem, parent, svg)
                     })
                     .map(Message::PlotWindowExportPath)
                 }
                 #[cfg(target_os = "windows")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_async(stem, svg),
+                        crate::output::pdf_export::pick_plot_path_async(stem, svg),
                         Message::PlotWindowExportPath,
                     )
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
                     Task::perform(
-                        crate::io::pdf_export::pick_plot_path_owned(stem),
+                        crate::output::pdf_export::pick_plot_path_owned(stem),
                         Message::PlotWindowExportPath,
                     )
                 }

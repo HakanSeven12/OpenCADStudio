@@ -1425,6 +1425,26 @@ pub fn parse_color(label: &str) -> Option<document::types::Color> {
 /// shaders, which decode the normalized value back.
 pub const MITER_LIMIT: f64 = 8.0;
 
+/// `raw` made fit to name a table entry (a block, layer, style or view):
+/// characters [`valid_block_name`] refuses become `_`, the name is cut to
+/// 255 characters, and `fallback` stands in when nothing is left. For names
+/// that come from outside files.
+pub fn sanitized_table_name(raw: &str, fallback: &str) -> String {
+    let name: String = raw
+        .trim()
+        .chars()
+        .map(|c| {
+            if crate::entities::names::valid_block_name(c.encode_utf8(&mut [0; 4])) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(255)
+        .collect();
+    crate::entities::names::validate_block_name(&name).unwrap_or_else(|_| fallback.to_string())
+}
+
 #[cfg(test)]
 mod typed_range_tests {
     use super::*;

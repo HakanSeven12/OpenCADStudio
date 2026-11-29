@@ -1350,9 +1350,9 @@ mod tests {
         // bounded by vertex loops alone only on an analytic sphere.
         for body in [&analytic.bodies[0].body] {
             assert!(ocs_solid::model::check(body).is_empty(), "{:?}", ocs_solid::model::check(body));
-            let mesh = crate::scene::model::solid_model::tessellate(
+            let mesh = crate::display::solid_mesh::tessellate(
                 body,
-                crate::scene::model::solid_model::DisplayTolerance::new(0.1),
+                crate::display::solid_mesh::DisplayTolerance::new(0.1),
             );
             assert!(mesh.is_some_and(|mesh| !mesh.triangles.is_empty()), "the sphere meshes");
         }

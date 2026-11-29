@@ -14,13 +14,11 @@ pub mod brep_build;
 pub use crate::catalog::crs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod dsd;
-pub mod dwf_export;
 pub mod fbx;
 pub mod file_association;
 pub use crate::text::font_repo;
 pub(crate) mod fs_access;
 pub mod geopdf;
-pub mod geopdf_export;
 pub mod georef;
 pub mod gltf;
 pub mod iges_import;
@@ -33,22 +31,16 @@ pub mod ole_embed;
 pub use crate::catalog::paper_catalog;
 pub use crate::catalog::patterns;
 pub mod pdf_compact;
-pub mod pdf_export;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pdf_publish;
 pub mod picture_import;
-pub mod plot;
-pub mod plot_device;
 pub use crate::catalog::plot_style;
-pub mod print_to_printer;
 pub mod recovery;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod single_instance;
 pub mod step;
 pub mod step_import;
 pub mod stl;
-pub mod svg_clipboard;
-pub mod svg_export;
 pub mod svg_import;
 pub mod tds_import;
 pub mod tds_legacy;
@@ -76,7 +68,6 @@ pub(crate) mod web_link;
 // Same split again: the session-memory serialization half (and its tests)
 // compile everywhere; the localStorage half is wasm-only.
 pub(crate) mod web_session;
-pub mod windows_media;
 pub mod xref;
 pub mod xref_model;
 
@@ -606,7 +597,7 @@ async fn open_path_with_phase_attempt(
                         &cache_progress,
                         path2.parent(),
                     );
-                    caches.timings = crate::scene::OpenTimings {
+                    caches.timings = crate::perf::OpenTimings {
                         parse_ms,
                         purge_ms,
                         caches_ms: t_caches.elapsed().as_millis() as u32,
@@ -1123,7 +1114,7 @@ pub fn load_bytes_finalized(path: &Path, bytes: Vec<u8>) -> Result<Document, Str
     crate::scene::center_native::import(&mut doc);
     resolve_raster_image_paths(&mut doc, path.parent());
     doc.source_path = Some(path.to_string_lossy().into_owned());
-    crate::scene::text::sysfont::load_drawing_fonts(path.parent(), &doc);
+    crate::text::sysfont::load_drawing_fonts(path.parent(), &doc);
     // Opening is a field evaluation event (FIELDEVAL bit 1).
     crate::entities::field::update_fields(&mut doc, 1, None);
     Ok(doc)
@@ -1413,7 +1404,7 @@ fn finalize_loaded_outcome(
     crate::entities::field::local_header_dates(doc);
     resolve_raster_image_paths(doc, path.parent());
     doc.source_path = Some(path.to_string_lossy().into_owned());
-    crate::scene::text::sysfont::load_drawing_fonts(path.parent(), doc);
+    crate::text::sysfont::load_drawing_fonts(path.parent(), doc);
     // Opening is a field evaluation event (FIELDEVAL bit 1).
     crate::entities::field::update_fields(doc, 1, None);
     Ok(outcome)
@@ -1578,7 +1569,7 @@ pub(crate) fn normalize_block_origins(doc: &mut Document) {
             EntityType::Insert(reference) => doc
                 .dynamic_definition_for_insert(reference.common.handle)
                 .filter(|definition| {
-                    crate::scene::block_basepoint::parameter(doc, *definition).is_some()
+                    crate::entities::insert::block_base_point_parameter(doc, *definition).is_some()
                 })
                 .map(|_| reference.block_name.to_ascii_lowercase()),
             _ => None,
@@ -2114,8 +2105,8 @@ mod open_phase_tests;
 
 mod backup;
 pub use backup::write_backup;
-pub(crate) use crate::scene::drawing_vars::{drawing_variable, set_drawing_variable};
-pub use crate::scene::drawing_vars::{saved_active_layout, set_saved_active_layout};
+pub(crate) use crate::entities::drawing_vars::{drawing_variable, set_drawing_variable};
+pub use crate::entities::drawing_vars::{saved_active_layout, set_saved_active_layout};
 
 /// Structured native-save failure. The UI needs the OS error category after
 /// the worker completes so file-sharing violations can offer recovery actions
@@ -2678,7 +2669,7 @@ pub async fn pick_image_file() -> Result<(PathBuf, u32, u32), String> {
     // into the registry. Native decodes from the file itself, so an edited
     // image reloads and the bytes are not held for the session.
     #[cfg(target_arch = "wasm32")]
-    crate::scene::model::image_model::register_source(
+    crate::media::image_source::register_source(
         &path.to_string_lossy(),
         std::sync::Arc::new(handle.read().await),
     );
@@ -2693,13 +2684,13 @@ pub fn image_file_size(path: PathBuf) -> Result<(PathBuf, u32, u32), String> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| reference.clone());
-    let decoded = crate::scene::model::image_model::resolve_image(&reference).ok_or_else(|| {
+    let decoded = crate::media::image_source::resolve_image(&reference).ok_or_else(|| {
         // An over-budget decode refusal explains itself (dims + limit);
         // anything else stays the generic unsupported/corrupt message.
         // Only a note naming THIS pick explains its failure; the queue may
         // also hold refusals queued by concurrent re-resolution of other
         // references, which must survive for their own drains.
-        crate::scene::model::image_model::decode_refusals()
+        crate::media::image_source::decode_refusals()
             .iter()
             .find(|note| note.contains(&format!("\"{}\"", short)))
             .cloned()
@@ -2967,7 +2958,7 @@ where
     Ok(())
 }
 
-fn save_temp_path(path: &Path) -> PathBuf {
+pub(crate) fn save_temp_path(path: &Path) -> PathBuf {
     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (start, end) = save_temp_name_parts(path);
@@ -3001,7 +2992,7 @@ fn save_temp_name_parts(path: &Path) -> (String, String) {
 /// system stopped before their replace. A save that runs writes to its file
 /// all the time, so a file that nothing wrote to for an hour is not a
 /// running save of another instance.
-fn remove_stale_save_temps(path: &Path) {
+pub(crate) fn remove_stale_save_temps(path: &Path) {
     const STALE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
     let Ok(entries) = std::fs::read_dir(save_folder(path)) else {
         return;
@@ -3048,7 +3039,7 @@ pub(crate) fn stopped_save_temp(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn replace_save_file(
+pub(crate) fn replace_save_file(
     temp_path: &Path,
     path: &Path,
     require_new_destination: bool,
@@ -3065,7 +3056,7 @@ fn replace_save_file(
 }
 
 #[cfg(target_os = "windows")]
-fn replace_save_file(
+pub(crate) fn replace_save_file(
     temp_path: &Path,
     path: &Path,
     require_new_destination: bool,
@@ -3557,7 +3548,7 @@ fn reflect_current_annotation_scale(doc: &mut Document) {
     let Some(name) = drawing_variable(doc, "CANNOSCALE") else {
         return;
     };
-    let Some(handle) = crate::scene::annotative::scale_handle_by_name(doc, name.trim()) else {
+    let Some(handle) = crate::entities::annotative::scale_handle_by_name(doc, name.trim()) else {
         return;
     };
     let Some(ObjectType::Scale(scale)) = doc.objects.get(&handle) else {
@@ -3748,7 +3739,7 @@ fn fix_double_placed_dimension_pictures(doc: &mut Document) {
             continue;
         };
         let base = dimension.base();
-        let Some(placement) = crate::scene::render_graph::dimension_picture_placement(base) else {
+        let Some(placement) = crate::entities::dimension::dimension_picture_placement(base) else {
             continue;
         };
         let Some(record) = doc.block_records.get(&base.block_name) else {
@@ -3793,7 +3784,7 @@ fn fix_double_placed_dimension_pictures(doc: &mut Document) {
     }
     for handle in doubled {
         if let Some(entity) = doc.get_entity_mut(handle) {
-            crate::scene::render_graph::clear_dim_picture_placement(entity);
+            crate::entities::dimension::clear_dim_picture_placement(entity);
         }
     }
 }
@@ -4620,7 +4611,7 @@ mod dxf_annotation_scale_tests {
     fn reopened_at(name: &str, scale: Option<Scale>) -> Document {
         let mut doc = Document::new();
         if let Some(scale) = scale {
-            crate::scene::annotative::ensure_scale_object(&mut doc, &scale);
+            crate::entities::annotative::ensure_scale_object(&mut doc, &scale);
         }
         doc.header.current_annotation_scale = name.to_string();
         let bytes = save_to_bytes(&doc, "dxf", document::DxfVersion::AC1027).expect("save");

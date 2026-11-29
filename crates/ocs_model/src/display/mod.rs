@@ -9,6 +9,7 @@ pub mod hatch_model;
 pub mod hatch_patterns;
 pub mod instance_model;
 pub mod linetype_style;
+pub mod mesh_model;
 pub mod point_residuals;
 pub mod proxy_graphics;
 pub mod render_entity;

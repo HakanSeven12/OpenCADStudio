@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use document::entities::{PolyfaceFace, PolyfaceMesh, PolyfaceVertex};
 use document::types::Vector3;
 
-use crate::scene::sanitized_table_name;
+use crate::entities::common::sanitized_table_name;
 
 #[derive(Debug)]
 pub struct TdsMaterial {

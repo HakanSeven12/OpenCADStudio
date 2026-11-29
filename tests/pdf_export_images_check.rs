@@ -5,7 +5,7 @@ use document::entities::{Insert, Viewport, Wipeout};
 use document::types::{Vector2, Vector3};
 use document::EntityType;
 use std::sync::Arc;
-use OpenCADStudio::io::pdf_export::{
+use OpenCADStudio::output::pdf_export::{
     export_pdf, export_pdf_pages, PdfPageInput, PdfPlotOptions, PlotContent, PlotGroupSplits,
     PlotImage, PlotWire,
 };

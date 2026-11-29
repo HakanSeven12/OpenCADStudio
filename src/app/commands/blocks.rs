@@ -91,8 +91,8 @@ impl OpenCADStudio {
         i: usize,
         handles: &[document::Handle],
     ) -> Task<Message> {
-        let strokes = crate::io::svg_clipboard::selection_strokes(&self.tabs[i].scene, handles);
-        let Some(svg) = crate::io::svg_clipboard::strokes_svg(&strokes) else {
+        let strokes = crate::output::svg_clipboard::selection_strokes(&self.tabs[i].scene, handles);
+        let Some(svg) = crate::output::svg_clipboard::strokes_svg(&strokes) else {
             return Task::none();
         };
         #[cfg(target_arch = "wasm32")]

@@ -19,10 +19,10 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::io::pdf_export::{adapt_to_paper, dash_ranges, MIN_PLOT_PATTERN_MM};
-use crate::io::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
+use crate::output::pdf_export::{adapt_to_paper, dash_ranges, MIN_PLOT_PATTERN_MM};
+use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
 use crate::io::plot_style::PlotStyleTable;
-use crate::io::svg_export::{plot_stamp_label, plotted_color, stamp_wire_from_atlas};
+use crate::output::svg_export::{plot_stamp_label, plotted_color, stamp_wire_from_atlas};
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
 use crate::scene::model::underlay_vector::CAP_PER_EM;
 use crate::scene::model::wire_model::SearchableTextRun;
@@ -203,16 +203,16 @@ pub fn export_dwf_pages(
     fallback_plot_style: Option<&PlotStyleTable>,
 ) -> Result<(), String> {
     let bytes = build_dwf(sheets, fallback_plot_style)?;
-    let temp_path = super::save_temp_path(path);
+    let temp_path = crate::io::save_temp_path(path);
     if let Err(error) = std::fs::write(&temp_path, bytes) {
         let _ = std::fs::remove_file(&temp_path);
         return Err(format!("Failed to write DWF data: {error}"));
     }
-    if let Err(error) = super::replace_save_file(&temp_path, path, false) {
+    if let Err(error) = crate::io::replace_save_file(&temp_path, path, false) {
         let _ = std::fs::remove_file(&temp_path);
         return Err(format!("Failed to replace DWF file: {error}"));
     }
-    super::remove_stale_save_temps(path);
+    crate::io::remove_stale_save_temps(path);
     Ok(())
 }
 
@@ -629,7 +629,7 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
             }
         }
         runs.push(run);
-    } else if let Some(spans) = crate::io::plot::wire_arc_beziers(wire, view_h) {
+    } else if let Some(spans) = crate::output::plot::wire_arc_beziers(wire, view_h) {
         // A circle or arc is drawn along its curve, not along the screen's
         // chords.
         let mut run: Vec<[f64; 2]> = Vec::new();
@@ -781,7 +781,7 @@ fn emit_hatch(stream: &mut Stream, hatch: &HatchModel, context: &Context) {
 
     if matches!(hatch.pattern, HatchPattern::Pattern(_)) {
         let pen = context.pen(context.lineweight_mm(style_mm, hatch.line_weight_px));
-        let fine = crate::io::plot::hatch_with_fine_arcs(hatch);
+        let fine = crate::output::plot::hatch_with_fine_arcs(hatch);
         let segments = fine.as_ref().unwrap_or(hatch).pattern_segments_for_plot();
         let color = rgb_bytes([r, g, b]);
         let mut styled = false;
@@ -1767,7 +1767,7 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::io::plot::{PlotContent, PlotImage, PlotOptions, PlotQuality, PlotWire};
+    use crate::output::plot::{PlotContent, PlotImage, PlotOptions, PlotQuality, PlotWire};
     use crate::scene::model::hatch_model::{HatchModel, HatchPattern, PatFamily};
     use crate::scene::model::image_model::{ImageModel, ImageQuadVertex};
     use crate::scene::model::underlay_vector::dwf as reader;

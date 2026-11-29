@@ -62,6 +62,7 @@ pub mod mcp_intent;
 pub mod mcp_ops;
 pub use ocs_model::media;
 pub mod modules;
+pub mod output;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ocs_base::network;
 pub use ocs_base::par;

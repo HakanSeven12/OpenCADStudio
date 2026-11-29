@@ -18,8 +18,8 @@
 
 use std::path::Path;
 
-use crate::io::pdf_export::adapt_to_paper;
-use crate::io::plot::{PlotImage, PlotOptions, PlotPage, PlotWire};
+use crate::output::pdf_export::adapt_to_paper;
+use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotWire};
 use crate::io::plot_style::PlotStyleTable;
 use crate::scene::WireModel;
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
@@ -100,16 +100,16 @@ pub fn export_svg_pages(
 /// PDF and DWG savers: a failed write never truncates the previous file).
 #[cfg(not(target_arch = "wasm32"))]
 fn write_svg_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let temp_path = super::save_temp_path(path);
+    let temp_path = crate::io::save_temp_path(path);
     if let Err(error) = std::fs::write(&temp_path, bytes) {
         let _ = std::fs::remove_file(&temp_path);
         return Err(format!("Failed to write SVG data: {error}"));
     }
-    if let Err(error) = super::replace_save_file(&temp_path, path, false) {
+    if let Err(error) = crate::io::replace_save_file(&temp_path, path, false) {
         let _ = std::fs::remove_file(&temp_path);
         return Err(format!("Failed to replace SVG file: {error}"));
     }
-    super::remove_stale_save_temps(path);
+    crate::io::remove_stale_save_temps(path);
     Ok(())
 }
 
@@ -383,9 +383,9 @@ fn emit_page_content(
             let layer = if options.layer_attributes {
                 match &item {
                     DrawItem::WireFill(w) | DrawItem::Wire(w) | DrawItem::Text(w) => {
-                        crate::io::plot::wire_layer(&w.wire, &content.entity_layers)
+                        crate::output::plot::wire_layer(&w.wire, &content.entity_layers)
                     }
-                    DrawItem::Hatch(h) => crate::io::plot::hatch_layer(h, &content.entity_layers),
+                    DrawItem::Hatch(h) => crate::output::plot::hatch_layer(h, &content.entity_layers),
                     DrawItem::Image(_) => None,
                 }
             } else {
@@ -595,7 +595,7 @@ fn emit_wire(
     let mut pen_down = false;
     let mut any = false;
     // A circle or arc is drawn as its curve, not as chords.
-    let spans = crate::io::plot::wire_arc_beziers(wire, view_h).unwrap_or_default();
+    let spans = crate::output::plot::wire_arc_beziers(wire, view_h).unwrap_or_default();
     for (index, span) in spans.iter().enumerate() {
         let [p0, c1, c2, p3] = span.map(|p| map.apply(p.x + ox, p.y + oy));
         if index == 0 {
@@ -785,7 +785,7 @@ fn emit_hatch(
         } else {
             physical
         };
-        let fine = crate::io::plot::hatch_with_fine_arcs(hatch);
+        let fine = crate::output::plot::hatch_with_fine_arcs(hatch);
         let segments = fine.as_ref().unwrap_or(hatch).pattern_segments_for_plot();
         if segments.is_empty() {
             return;
@@ -849,7 +849,7 @@ fn emit_hatch(
             .filter(|(x, y)| x.is_finite() && y.is_finite())
             .map(|(x, y)| glam::DVec2::new(x, y))
             .collect();
-        let path = crate::io::plot::curved_ring(&points);
+        let path = crate::output::plot::curved_ring(&points);
         let mut index = 0;
         while index < path.len() {
             let (point, _) = path[index];
@@ -1512,9 +1512,9 @@ fn xml_escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::io::plot::PlotContent;
+    use crate::output::plot::PlotContent;
 
-    fn page_with(content: crate::io::plot::PlotContent, w: f64, h: f64) -> PlotPage {
+    fn page_with(content: crate::output::plot::PlotContent, w: f64, h: f64) -> PlotPage {
         PlotPage {
             content,
             paper_w: w,
@@ -1709,7 +1709,7 @@ mod tests {
             scale: 1.0,
             draw_depth: 0.3,
         };
-        let content_for = |hatch: HatchModel| crate::io::plot::PlotContent {
+        let content_for = |hatch: HatchModel| crate::output::plot::PlotContent {
             hatches: vec![hatch],
             entity_layers: std::collections::HashMap::from([(
                 crate::scene::Scene::handle_from_wire_name("128").expect("handle parses"),
@@ -1816,7 +1816,7 @@ mod tests {
             hatch(HatchPattern::Solid, [1.0, 1.0, 0.0, 1.0]),
         ];
         let render = |enabled| {
-            let content = crate::io::plot::PlotContent {
+            let content = crate::output::plot::PlotContent {
                 wires: wires.clone(),
                 hatches: hatches.clone(),
                 ..Default::default()
@@ -1851,20 +1851,20 @@ mod tests {
         roxmltree::Document::parse(&svg).expect("well-formed SVG");
 
         let pdf = |enabled| {
-            let content = crate::io::plot::PlotContent {
+            let content = crate::output::plot::PlotContent {
                 wires: wires.clone(),
                 hatches: hatches.clone(),
                 ..Default::default()
             };
             let mut page = page_with(content, 210.0, 297.0);
             page.options.non_scaling_stroke = enabled;
-            crate::io::pdf_export::render_pdf_bytes(&[page], None).expect("PDF")
+            crate::output::pdf_export::render_pdf_bytes(&[page], None).expect("PDF")
         };
         // Raw bytes and the stream-text trailer carry a per-render document ID;
         // the decoded content stream is the deterministic part and must not
         // react to this SVG-only flag.
         let stream_text = |bytes: &[u8]| {
-            let text = crate::io::pdf_export::pdf_stream_text(bytes);
+            let text = crate::output::pdf_export::pdf_stream_text(bytes);
             text.rsplit_once("%%EOF")
                 .map(|(_, content)| content.to_string())
                 .unwrap_or(text)
@@ -1907,7 +1907,7 @@ mod tests {
             [1.0, 0.0, 0.0, 1.0],
             false,
         );
-        let content = crate::io::plot::PlotContent {
+        let content = crate::output::plot::PlotContent {
             wires: std::sync::Arc::new(vec![PlotWire {
                 wire,
                 draw_depth: 0.5,
@@ -1933,7 +1933,7 @@ mod tests {
             [0.0, 0.0, 1.0, 1.0],
             false,
         );
-        let content = crate::io::plot::PlotContent {
+        let content = crate::output::plot::PlotContent {
             wires: std::sync::Arc::new(vec![PlotWire {
                 wire,
                 draw_depth: 0.5,
@@ -1950,7 +1950,7 @@ mod tests {
             [0.0, 0.0, 0.0, 1.0],
             false,
         );
-        let content = crate::io::plot::PlotContent {
+        let content = crate::output::plot::PlotContent {
             wires: std::sync::Arc::new(vec![PlotWire {
                 wire: helper,
                 draw_depth: 0.5,
@@ -2008,7 +2008,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>();
             assert_eq!(fills.len(), 1, "flags={flags:#x}");
-            let content = crate::io::plot::PlotContent {
+            let content = crate::output::plot::PlotContent {
                 wires: std::sync::Arc::new(fills),
                 ..Default::default()
             };
@@ -2059,7 +2059,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>();
             let render = |outlines| {
-                let content = crate::io::plot::PlotContent {
+                let content = crate::output::plot::PlotContent {
                     wires: std::sync::Arc::new(wires.clone()),
                     ..Default::default()
                 };
@@ -2080,7 +2080,7 @@ mod tests {
             {
                 vertex.uv = [-1.0, -1.0];
             }
-            let content = crate::io::plot::PlotContent {
+            let content = crate::output::plot::PlotContent {
                 wires: std::sync::Arc::new(fallback_wires),
                 ..Default::default()
             };
@@ -2360,7 +2360,7 @@ mod tests {
             font: "Arial".to_string(),
             adv_width: 10.0,
         }];
-        let content = crate::io::plot::PlotContent {
+        let content = crate::output::plot::PlotContent {
             wires: std::sync::Arc::new(vec![PlotWire {
                 wire,
                 draw_depth: 0.5,
@@ -2393,7 +2393,7 @@ mod tests {
         wire.plot_clip = Some(std::sync::Arc::from(
             [[10.0, 10.0], [90.0, 10.0], [50.0, 90.0]].as_slice(),
         ));
-        let content = crate::io::plot::PlotContent {
+        let content = crate::output::plot::PlotContent {
             wires: std::sync::Arc::new(vec![PlotWire {
                 wire,
                 draw_depth: 0.5,

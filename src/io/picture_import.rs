@@ -31,7 +31,7 @@ pub enum PictureRead {
 /// Reads the file at `path` (a source registered this session, else the
 /// disk) as a picture of `format`, fitted to `fit`.
 pub fn load(format: PictureFormat, path: &str, fit: [f64; 2]) -> PictureRead {
-    match crate::scene::model::pdf_raster::source_bytes(path) {
+    match crate::media::pdf_source::source_bytes(path) {
         Some(bytes) => read(format, &bytes, fit),
         None => PictureRead::Missing,
     }

@@ -268,7 +268,7 @@ pub struct PlotPage {
     pub plot_style: Option<PlotStyleTable>,
     /// Explicit model-space GeoPDF registration. Plot-file export may consume
     /// this; preview and ordinary printing always ignore it.
-    pub geopdf: Option<crate::io::geopdf_export::GeoPdfFrame>,
+    pub geopdf: Option<crate::output::geopdf_export::GeoPdfFrame>,
 }
 
 /// Bounds of the rectangle `[x0, y0, x1, y1]` turned counter-clockwise by

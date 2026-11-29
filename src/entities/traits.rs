@@ -364,10 +364,10 @@ impl EntityTypeOps for EntityType {
             |e| RenderConvertible::to_render(e, document),
             [
                 Point, Line, Circle, Arc, Ellipse, Spline, LwPolyline,
-                Polyline, Polyline2D, Polyline3D, Ray, XLine, RasterImage,
+                Polyline, Polyline2D, Polyline3D, Ray, XLine,
                 Wipeout, AttributeDefinition, AttributeEntity, MLine,
                 Tolerance, Solid, Face3D, PolygonMesh, PolyfaceMesh, Mesh,
-                Table, Text, MText, Leader, MultiLeader, Underlay, Shape,
+                Table, Text, MText, Leader, MultiLeader, Shape,
                 Ole2Frame, Helix, Light, Extended,
             ],
             _ => None,

@@ -64,8 +64,7 @@ impl NcopyCommand {
                         if crate::entities::curve::entity_curve(entity).is_some() {
                             return Vec::new();
                         }
-                        match entity
-                            .to_render_entity(document)
+                        match crate::scene::convert::media_render::convert(entity, document)
                             .map(|render| render.object)
                         {
                             Some(RenderObject::Dot(point)) => vec![point],

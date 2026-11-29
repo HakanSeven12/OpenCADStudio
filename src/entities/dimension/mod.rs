@@ -43,7 +43,7 @@ pub(crate) fn normalize_scripted_dimension(dim: &mut Dimension) {
     dim.base_mut().actual_measurement = dim.stored_measurement();
 }
 
-fn dimension_definition_point(dim: &Dimension) -> document::types::Vector3 {
+pub(crate) fn dimension_definition_point(dim: &Dimension) -> document::types::Vector3 {
     match dim {
         Dimension::Aligned(d) => d.definition_point,
         Dimension::Linear(d) => d.definition_point,
@@ -92,11 +92,7 @@ mod dimtad_tests;
 #[cfg(test)]
 mod dimtmove_leader_tests;
 #[cfg(test)]
-mod layout_parity_tests;
-#[cfg(test)]
 mod limits_format_tests;
-#[cfg(test)]
-mod linear_transform_tests;
 #[cfg(test)]
 mod text_width_factor_tests;
 

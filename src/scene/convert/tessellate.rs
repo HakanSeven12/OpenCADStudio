@@ -18,7 +18,8 @@ use document::types::Color as AcadColor;
 use document::{Document, EntityType, Handle};
 use glam::Vec3;
 
-use crate::scene::convert::acad_to_render::{convert, RenderObject};
+use crate::scene::convert::acad_to_render::RenderObject;
+use crate::scene::convert::media_render::convert;
 use crate::scene::model::wire_model::{DashClosure, SnapHint, TangentGeom, WireModel};
 pub(crate) use crate::display::dim_geom::{
     append_arrow, arrow_from_block_name, builtin_arrow_from_block_name, ArrowKind, DimGeom,

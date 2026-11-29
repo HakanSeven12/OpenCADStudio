@@ -12,8 +12,8 @@
 
 use document::entities::{EntityCommon, EntityType};
 use document::objects::{
-    Dictionary, DimContext, DimSubtype, EmbeddedMTextContext, HatchLoopContext, HatchScaleContext,
-    MTextAttributeContext, MTextContext, ObjectContextData, ObjectContextKind, ObjectType,
+    HatchLoopContext, HatchScaleContext, MTextContext, ObjectContextData, ObjectContextKind,
+    ObjectType,
 };
 use document::types::{Vector2, Vector3};
 use document::{Document, Handle};
@@ -28,6 +28,10 @@ pub use crate::entities::annotative::{
     is_annotative, object_scale_memberships, scale_handle_by_name,
 };
 pub(crate) use crate::entities::annotative::annotation_scales_dict;
+pub use crate::entities::annotative::{
+    create_annotation_context, ensure_scale_object, root_named_dict_handle,
+};
+pub(crate) use crate::entities::annotative::{annotative_marker, set_annotative_marker};
 
 static SELECTION_ANNO_DISPLAY: std::sync::atomic::AtomicI16 = std::sync::atomic::AtomicI16::new(1);
 static ANNO_MONITOR: std::sync::atomic::AtomicI16 = std::sync::atomic::AtomicI16::new(-2);
@@ -59,53 +63,6 @@ pub fn model_linetypes_follow_annotation(doc: &Document) -> bool {
         != Some(0)
 }
 
-/// Resolve the drawing's root named-objects dictionary, creating one if the
-/// file has none reachable.
-///
-/// The canonical pointer is `header.named_objects_dict_handle`, but DWGs
-/// written by some programs leave it dangling — pointing at a handle that never
-/// loaded, or at a non-dictionary — while the real named-object sub-dictionaries
-/// (`ACAD_LAYOUT`, `ACAD_SCALELIST`, …) are instead owned by an unrelated handle
-/// that is not a dictionary. When the pointer can't be resolved we adopt any
-/// top-level (`owner == NULL`) dictionary as the root; failing that we synthesise
-/// a fresh, empty root so that *registering* a new named-object entry (a page
-/// setup, an annotation scale, the `CTAB` variable) actually persists instead of
-/// silently no-opping against a missing dictionary.
-///
-/// Idempotent: the resolved or created handle is written back to the header, so
-/// later calls return the same dictionary rather than minting another root. On a
-/// well-formed drawing this returns the existing root untouched.
-pub fn root_named_dict_handle(doc: &mut Document) -> Handle {
-    let h = doc.header.named_objects_dict_handle;
-    if matches!(doc.objects.get(&h), Some(ObjectType::Dictionary(_))) {
-        return h;
-    }
-    // A top-level dictionary is already present (the standard root shape) — adopt
-    // the richest one (matching the DWG writer's own root heuristic) and repair
-    // the stale header pointer.
-    if let Some(root) = doc
-        .objects
-        .iter()
-        .filter_map(|(k, o)| match o {
-            ObjectType::Dictionary(d) if d.owner.is_null() => Some((*k, d.entries.len())),
-            _ => None,
-        })
-        .max_by_key(|&(_, n)| n)
-        .map(|(k, _)| k)
-    {
-        doc.header.named_objects_dict_handle = root;
-        return root;
-    }
-    // Nothing reachable — build a fresh, empty root named-objects dictionary.
-    let nh = doc.allocate_handle();
-    let mut d = Dictionary::new();
-    d.handle = nh;
-    d.owner = Handle::NULL;
-    doc.objects.insert(nh, ObjectType::Dictionary(d));
-    doc.header.named_objects_dict_handle = nh;
-    nh
-}
-
 /// Set the per-object annotative flag on the entity types that carry one
 /// (MTEXT, MULTILEADER, ATTRIB and ATTDEF). Turning it off also strips the per-object annotation
 /// context and legacy markers via [`clear_annotation_context`] so the object
@@ -126,30 +83,6 @@ pub fn set_entity_annotative(doc: &mut Document, handle: Handle, want: bool) {
     if !want {
         clear_annotation_context(doc, handle);
     }
-}
-
-/// The object's own annotative flag, which other programs read before its
-/// annotation contexts: `AnnotativeData { 1, on }`.
-fn set_annotative_marker(doc: &mut Document, handle: Handle, on: bool) {
-    crate::scene::view::dispatch::set_entity_xdata(
-        doc,
-        handle,
-        "AcadAnnotative",
-        annotative_marker(on),
-    );
-}
-
-fn annotative_marker(on: bool) -> Option<Vec<document::xdata::XDataValue>> {
-    use document::xdata::XDataValue;
-    on.then(|| {
-        vec![
-            XDataValue::String("AnnotativeData".into()),
-            XDataValue::ControlString("{".into()),
-            XDataValue::Integer16(1),
-            XDataValue::Integer16(1),
-            XDataValue::ControlString("}".into()),
-        ]
-    })
 }
 
 /// Make an INSERT's attribute annotative or not, as the attribute editor's
@@ -185,223 +118,6 @@ pub(crate) fn set_attribute_annotative(
     }
 }
 
-/// Derive the per-scale context payload for an entity from its current
-/// placement. Returns the concrete class name and the context kind, or `None`
-/// for entity types that do not carry a per-object annotation context.
-fn dimension_context_for(
-    doc: &Document,
-    dimension: &document::entities::Dimension,
-) -> Option<DimContext> {
-    use document::entities::Dimension;
-
-    let subtype = match dimension {
-        Dimension::Aligned(dim) => DimSubtype::Aligned {
-            dimline_pt: dim.definition_point,
-        },
-        Dimension::Linear(dim) => DimSubtype::Aligned {
-            dimline_pt: dim.definition_point,
-        },
-        Dimension::Angular2Ln(dim) => DimSubtype::Angular {
-            arc_pt: dim.dimension_arc,
-        },
-        Dimension::Angular3Pt(dim) => DimSubtype::Angular {
-            arc_pt: dim.definition_point,
-        },
-        Dimension::Diameter(dim) => DimSubtype::Diametric {
-            first_arc_pt: dim.angle_vertex,
-            def_pt: dim.definition_point,
-        },
-        Dimension::Radius(dim) => DimSubtype::Radial {
-            first_arc_pt: dim.definition_point,
-        },
-        Dimension::LargeRadial(dim) => DimSubtype::RadialLarge {
-            ovr_center: dim.override_center,
-            jog_point: dim.jog_point,
-        },
-        Dimension::Ordinate(dim) => DimSubtype::Ordinate {
-            feature_location_pt: dim.feature_location,
-            leader_endpt: dim.leader_endpoint,
-        },
-        Dimension::Arc(_) => return None,
-    };
-    let base = dimension.base();
-    let block = doc
-        .block_records
-        .iter()
-        .find(|record| record.name.eq_ignore_ascii_case(&base.block_name))
-        .map(|record| record.handle)
-        .unwrap_or(Handle::NULL);
-    Some(DimContext {
-        def_pt: Vector2::new(base.text_middle_point.x, base.text_middle_point.y),
-        is_def_textloc: base.text_user_positioned,
-        text_rotation: base.text_rotation,
-        block,
-        b293: false,
-        dimtofl: false,
-        dimosxd: false,
-        dimatfit: false,
-        dimtix: false,
-        dimtmove: false,
-        override_code: 0,
-        has_arrow2: false,
-        flip_arrow2: base.flip_arrow2,
-        flip_arrow1: base.flip_arrow1,
-        subtype,
-    })
-}
-
-fn mtext_context_for(m: &document::entities::MText) -> MTextContext {
-    MTextContext {
-        attachment: m.attachment_point as i32,
-        x_axis_dir: m
-            .dwg_x_direction
-            .unwrap_or_else(|| Vector3::new(m.rotation.cos(), m.rotation.sin(), 0.0)),
-        insertion: m.insertion_point,
-        rect_width: m.rectangle_width,
-        rect_height: m.rectangle_height.unwrap_or(0.0),
-        extents_width: m.extents_width,
-        extents_height: m.extents_height,
-        column_type: m.column_data.column_type as i32,
-        columns: (m.column_data.column_type != 0).then(|| document::objects::MTextColumns {
-            num_heights: m.column_data.column_count,
-            width: m.column_data.width,
-            gutter: m.column_data.gutter,
-            auto_height: m.column_data.auto_height,
-            flow_reversed: m.column_data.flow_reversed,
-            heights: m.column_data.heights.clone(),
-        }),
-    }
-}
-
-fn attribute_context_for(
-    insertion: Vector3,
-    alignment: Vector3,
-    rotation: f64,
-    horizontal_mode: i16,
-    embedded: Option<&document::entities::MText>,
-    scale: Handle,
-) -> MTextAttributeContext {
-    MTextAttributeContext {
-        horizontal_mode,
-        rotation,
-        insertion: Vector2::new(insertion.x, insertion.y),
-        alignment: Vector2::new(alignment.x, alignment.y),
-        enable_context: embedded.is_some(),
-        context: embedded.map(|mtext| EmbeddedMTextContext {
-            owner_handle: Handle::NULL,
-            reactors: Vec::new(),
-            xdictionary_handle: None,
-            has_binary_data: false,
-            class_version: 3,
-            has_file_to_extension_dictionary: true,
-            is_default: false,
-            scale,
-            mtext: mtext_context_for(mtext),
-        }),
-    }
-}
-
-fn context_kind_for(
-    doc: &Document,
-    entity: &EntityType,
-    scale: Handle,
-) -> Option<(&'static str, ObjectContextKind)> {
-    match entity {
-        EntityType::Insert(ins) => Some((
-            "ACDB_BLKREFOBJECTCONTEXTDATA_CLASS",
-            ObjectContextKind::BlkRef {
-                rotation: ins.rotation,
-                insertion: ins.insert_point,
-                scale_factor: Vector3::new(ins.x_scale(), ins.y_scale(), ins.z_scale()),
-            },
-        )),
-        EntityType::Text(t) => Some((
-            "ACDB_TEXTOBJECTCONTEXTDATA_CLASS",
-            ObjectContextKind::Text {
-                horizontal_mode: t.horizontal_alignment as i16,
-                rotation: t.rotation,
-                insertion: Vector2::new(t.insertion_point.x, t.insertion_point.y),
-                alignment: t
-                    .alignment_point
-                    .map(|p| Vector2::new(p.x, p.y))
-                    .unwrap_or(Vector2::new(0.0, 0.0)),
-            },
-        )),
-        EntityType::MText(m) => Some((
-            "ACDB_MTEXTOBJECTCONTEXTDATA_CLASS",
-            ObjectContextKind::MText(mtext_context_for(m)),
-        )),
-        EntityType::Dimension(dimension) => {
-            let context = dimension_context_for(doc, dimension)?;
-            Some((
-                context.subtype.class_name(),
-                ObjectContextKind::Dim(context),
-            ))
-        }
-        EntityType::MultiLeader(mleader) => Some((
-            "ACDB_MLEADEROBJECTCONTEXTDATA_CLASS",
-            ObjectContextKind::MLeader(mleader.context.clone()),
-        )),
-        EntityType::AttributeEntity(attribute) => Some((
-            "ACDB_MTEXTATTRIBUTEOBJECTCONTEXTDATA_CLASS",
-            ObjectContextKind::MTextAttribute(attribute_context_for(
-                attribute.insertion_point,
-                attribute.alignment_point,
-                attribute.rotation,
-                attribute.horizontal_alignment.to_value(),
-                attribute.embedded_mtext.as_deref(),
-                scale,
-            )),
-        )),
-        EntityType::AttributeDefinition(attribute) => Some((
-            "ACDB_MTEXTATTRIBUTEOBJECTCONTEXTDATA_CLASS",
-            ObjectContextKind::MTextAttribute(attribute_context_for(
-                attribute.insertion_point,
-                attribute.alignment_point,
-                attribute.rotation,
-                attribute.horizontal_alignment.to_value(),
-                attribute.embedded_mtext.as_deref(),
-                scale,
-            )),
-        )),
-        EntityType::Leader(leader) => Some((
-            "ACDB_LEADEROBJECTCONTEXTDATA_CLASS",
-            ObjectContextKind::Leader(document::objects::LeaderContext {
-                points: leader.vertices.clone(),
-                x_direction: leader.horizontal_direction,
-                annotation_enabled: !leader.annotation_handle.is_null(),
-                insertion_offset: Vector3::ZERO,
-                endpoint_projection: leader.annotation_offset,
-            }),
-        )),
-        EntityType::Tolerance(tolerance) => Some((
-            "ACDB_FCFOBJECTCONTEXTDATA_CLASS",
-            ObjectContextKind::Fcf {
-                location: tolerance.insertion_point,
-                horizontal_direction: tolerance.direction,
-            },
-        )),
-        EntityType::Hatch(hatch) => Some((
-            "ACDB_HATCHSCALECONTEXTDATA_CLASS",
-            ObjectContextKind::HatchScale(HatchScaleContext {
-                pattern_lines: hatch.pattern.lines.clone(),
-                pattern_scale: hatch.pattern_scale,
-                pattern_base: Vector3::ZERO,
-                loops: hatch
-                    .paths
-                    .iter()
-                    .map(|path| HatchLoopContext {
-                        loop_type: path.flags.bits() as i32,
-                        supports_context: true,
-                        boundary: None,
-                    })
-                    .collect(),
-            }),
-        )),
-        _ => None,
-    }
-}
-
 pub fn supports_annotation_context(entity: &EntityType) -> bool {
     match entity {
         EntityType::Insert(_)
@@ -418,136 +134,6 @@ pub fn supports_annotation_context(entity: &EntityType) -> bool {
         }
         _ => false,
     }
-}
-
-fn register_context_class(doc: &mut Document, dxf_name: &str) {
-    doc.register_object_context_class(dxf_name);
-    if doc.classes.get_by_name(dxf_name).is_some() {
-        return;
-    }
-    let cpp_name = match dxf_name {
-        "ACDB_MLEADEROBJECTCONTEXTDATA_CLASS" => "AcDbMLeaderObjectContextData",
-        "ACDB_MTEXTATTRIBUTEOBJECTCONTEXTDATA_CLASS" => "AcDbMTextAttributeObjectContextData",
-        "ACDB_LEADEROBJECTCONTEXTDATA_CLASS" => "AcDbLeaderObjectContextData",
-        "ACDB_FCFOBJECTCONTEXTDATA_CLASS" => "AcDbFcfObjectContextData",
-        _ => return,
-    };
-    use document::classes::{DxfClass, ProxyFlags};
-    let proxy_flags = ProxyFlags(
-        ProxyFlags::ERASE_ALLOWED.0
-            | ProxyFlags::CLONING_ALLOWED.0
-            | ProxyFlags::DISABLES_PROXY_WARNING_DIALOG.0,
-    );
-    doc.classes.add_or_update(DxfClass {
-        dxf_name: dxf_name.to_string(),
-        cpp_class_name: cpp_name.to_string(),
-        application_name: "ObjectDBX Classes".to_string(),
-        proxy_flags,
-        instance_count: 0,
-        was_zombie: false,
-        is_an_entity: false,
-        class_number: 0,
-        item_class_id: 0x1F3,
-        dwg_version: 0,
-        maintenance_version: 0,
-        unknown1: 0,
-        unknown2: 0,
-    });
-}
-
-/// Give an entity a per-object annotation context for `scale_handle`,
-/// synthesizing the extension-dictionary chain it hangs from when absent:
-///
-/// ```text
-/// entity xdict → "AcDbContextDataManager" → "ACDB_ANNOTATIONSCALES" → "*An" → leaf
-/// ```
-///
-/// The leaf is an [`ObjectContextData`] whose placement is copied from the
-/// entity's current geometry and whose `340` handle references `scale_handle`
-/// (an `AcDbScale` in `ACAD_SCALELIST`). Idempotent: a leaf for that scale is
-/// not duplicated. Exactly one leaf per object is marked `is_default` (the
-/// first one created — the native representation). Returns `false` for entity
-/// kinds that carry no per-object context (their annotative-ness is style-driven).
-pub fn create_annotation_context(
-    doc: &mut Document,
-    entity_handle: Handle,
-    scale_handle: Handle,
-) -> bool {
-    let Some((class_name, kind)) = doc
-        .get_entity(entity_handle)
-        .and_then(|entity| context_kind_for(doc, entity, scale_handle))
-    else {
-        return false;
-    };
-    // The writer emits a 500+ class number only for registered classes.
-    register_context_class(doc, class_name);
-
-    // Extension dictionary (hard-owns its entries; 280 = 1). Create it if the
-    // entity has none, and point the entity at it.
-    let xdict_h = match doc
-        .get_entity(entity_handle)
-        .and_then(|e| e.common().xdictionary_handle)
-    {
-        Some(h) if as_dict(doc, h).is_some() => h,
-        _ => {
-            let h = doc.allocate_handle();
-            let mut d = Dictionary::new();
-            d.handle = h;
-            d.owner = entity_handle;
-            d.hard_owner = true;
-            doc.objects.insert(h, ObjectType::Dictionary(d));
-            if let Some(e) = doc.get_entity_mut(entity_handle) {
-                e.common_mut().xdictionary_handle = Some(h);
-            }
-            h
-        }
-    };
-
-    let mgr_h = get_or_create_child_dict(doc, xdict_h, "AcDbContextDataManager");
-    let coll_h = get_or_create_child_dict(doc, mgr_h, "ACDB_ANNOTATIONSCALES");
-    set_annotative_marker(doc, entity_handle, true);
-
-    // Idempotent: if a leaf already applies to this scale, keep it.
-    let existing = as_dict(doc, coll_h)
-        .map(|d| {
-            d.entries.iter().any(|(_, lh)| {
-                matches!(
-                    doc.objects.get(lh),
-                    Some(ObjectType::ObjectContextData(c)) if c.scale == scale_handle
-                )
-            })
-        })
-        .unwrap_or(false);
-    if existing {
-        return true;
-    }
-
-    // The first representation created is the default (native) one.
-    let is_default = as_dict(doc, coll_h)
-        .map(|d| d.entries.is_empty())
-        .unwrap_or(true);
-    let n = as_dict(doc, coll_h).map(|d| d.entries.len()).unwrap_or(0) + 1;
-    let key = format!("*A{n}");
-
-    let leaf_h = doc.allocate_handle();
-    let leaf = ObjectContextData {
-        handle: leaf_h,
-        owner_handle: coll_h,
-        reactors: vec![coll_h],
-        xdictionary_handle: None,
-        class_version: 3,
-        has_file_to_extension_dictionary: true,
-        uses_legacy_mleader_context_base: false,
-        is_default,
-        scale: scale_handle,
-        kind,
-    };
-    doc.objects
-        .insert(leaf_h, ObjectType::ObjectContextData(leaf));
-    if let Some(ObjectType::Dictionary(coll)) = doc.objects.get_mut(&coll_h) {
-        coll.add_entry(key, leaf_h);
-    }
-    true
 }
 
 /// True when `common` belongs to an annotative object whose per-object scale
@@ -609,38 +195,6 @@ pub(crate) fn annotation_scale_handles_for_entity(
         .into_iter()
         .map(|(_, scale_handle)| scale_handle)
         .collect()
-}
-
-pub fn ensure_scale_object(doc: &mut Document, source: &document::objects::Scale) -> Handle {
-    if let Some(handle) = scale_handle_by_name(doc, &source.name) {
-        return handle;
-    }
-    let root = root_named_dict_handle(doc);
-    let scale_dictionary = as_dict(doc, root)
-        .and_then(|dictionary| dictionary.get("ACAD_SCALELIST"))
-        .filter(|handle| matches!(doc.objects.get(handle), Some(ObjectType::Dictionary(_))))
-        .unwrap_or_else(|| {
-            let handle = doc.allocate_handle();
-            let mut dictionary = Dictionary::new();
-            dictionary.handle = handle;
-            dictionary.owner = root;
-            doc.objects
-                .insert(handle, ObjectType::Dictionary(dictionary));
-            if let Some(ObjectType::Dictionary(root_dictionary)) = doc.objects.get_mut(&root) {
-                root_dictionary.add_entry("ACAD_SCALELIST", handle);
-            }
-            handle
-        });
-    let handle = doc.allocate_handle();
-    let mut scale = source.clone();
-    scale.handle = handle;
-    scale.owner_handle = scale_dictionary;
-    scale.is_temporary = false;
-    doc.objects.insert(handle, ObjectType::Scale(scale));
-    if let Some(ObjectType::Dictionary(dictionary)) = doc.objects.get_mut(&scale_dictionary) {
-        dictionary.add_entry(source.name.clone(), handle);
-    }
-    handle
 }
 
 /// Remove the per-object context representation that applies to `scale_handle`,
@@ -1601,23 +1155,6 @@ pub fn transform_annotation_contexts(
     changed
 }
 
-/// Get the child dictionary stored under `key` in `parent_h`, creating an empty
-/// one (owned by `parent_h`) and registering the entry when absent.
-fn get_or_create_child_dict(doc: &mut Document, parent_h: Handle, key: &str) -> Handle {
-    if let Some(h) = as_dict(doc, parent_h).and_then(|d| d.get(key)) {
-        return h;
-    }
-    let h = doc.allocate_handle();
-    let mut d = Dictionary::new();
-    d.handle = h;
-    d.owner = parent_h;
-    doc.objects.insert(h, ObjectType::Dictionary(d));
-    if let Some(ObjectType::Dictionary(p)) = doc.objects.get_mut(&parent_h) {
-        p.add_entry(key, h);
-    }
-    h
-}
-
 /// Remove an entity's per-object annotation context — the extension-dictionary
 /// `AcDbContextDataManager` → `ACDB_ANNOTATIONSCALES` → per-scale leaf subtree —
 /// and the legacy annotative XDATA markers, so [`is_annotative`] no longer fires
@@ -1651,9 +1188,9 @@ pub fn clear_annotation_context(doc: &mut Document, handle: Handle) {
         }
     }
     // Strip the legacy annotative XDATA markers the detection also honours.
-    crate::scene::view::dispatch::set_entity_xdata(doc, handle, "AcadAnnotative", None);
-    crate::scene::view::dispatch::set_entity_xdata(doc, handle, "AcAnnoPO", None);
-    crate::scene::view::dispatch::set_entity_xdata(doc, handle, "AcAnnotativeData", None);
+    crate::entities::dispatch::set_entity_xdata(doc, handle, "AcadAnnotative", None);
+    crate::entities::dispatch::set_entity_xdata(doc, handle, "AcAnnoPO", None);
+    crate::entities::dispatch::set_entity_xdata(doc, handle, "AcAnnotativeData", None);
 }
 
 /// Does a style name resolve to `name` (or to "Standard" when `name` is blank)?
@@ -1715,7 +1252,7 @@ pub fn apply_style_orientation(doc: &mut Document, handle: Handle, style: &str) 
     };
     if text_style_orientation(doc, style) {
         crate::scene::block_metadata::ensure_application(doc, "AcadAnnoPO");
-        crate::scene::view::dispatch::set_entity_xdata(
+        crate::entities::dispatch::set_entity_xdata(
             doc,
             handle,
             "AcadAnnoPO",

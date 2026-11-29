@@ -62,7 +62,7 @@ enum ShxKind {
     Bigfont,
 }
 
-struct ShxFile {
+pub(crate) struct ShxFile {
     kind: ShxKind,
     /// The unifont header's encoding: 0 = Unicode, 1 = packed multibyte,
     /// 2 = shape-file encoding. Classic shapes files have no such byte.
@@ -109,7 +109,7 @@ thread_local! {
     pub(crate) static FILE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn load_file(path: &str) -> Option<Arc<ShxFile>> {
+pub(crate) fn load_file(path: &str) -> Option<Arc<ShxFile>> {
     if let Ok(c) = file_cache().lock() {
         if let Some(hit) = c.get(path) {
             return hit.clone();
@@ -1131,41 +1131,4 @@ pub(crate) mod tests {
         assert!(((hi - lo) - 9.0).abs() < 0.05, "ink height {}", hi - lo);
     }
 
-    /// The open worker reads the font of each text style, also of a style
-    /// that no text in model space uses. The first refresh of the
-    /// Properties palette resolves each style on the UI thread
-    /// (`set_fixed_text_heights`), and read those font files there.
-    #[test]
-    fn the_open_worker_reads_the_font_of_a_style_that_no_text_uses() {
-        let path = tmp("unused-style.shx", &synthetic_bigfont());
-        let mut document = document::Document::new();
-        let mut style = document::tables::TextStyle::new("UNUSED");
-        style.font_file = path.clone();
-        document.text_styles.add(style).unwrap();
-
-        // The open worker.
-        let prepared = std::thread::spawn(move || {
-            let mut caches = crate::scene::build_derived_caches_impl(&document, None, None);
-            let (document, _) =
-                crate::scene::prepare_open_geometry(document, &mut caches, [0.0, 0.0, 0.0, 1.0]);
-            (document, FILE_READS.with(|count| count.get()))
-        })
-        .join()
-        .unwrap();
-        let (document, worker_reads) = prepared;
-        assert_eq!(worker_reads, 1, "the worker read the font file");
-
-        // The UI thread: the style is resolved from what the worker read.
-        let before = FILE_READS.with(|count| count.get());
-        crate::entities::common::set_fixed_text_heights(&document);
-        assert_eq!(
-            FILE_READS.with(|count| count.get()) - before,
-            0,
-            "the UI thread reads no font file"
-        );
-        assert!(
-            load_file(&path).is_some(),
-            "the font is in the cache for the draw"
-        );
-    }
 }

@@ -21,7 +21,7 @@ use glam::DVec3;
 /// `apply_geom_prop`'s grow loops, but `parse_f64` accepts anything up
 /// to `MAX_TYPED_MAGNITUDE` (1e15) — an unclamped request kept pushing
 /// rows/columns until the allocator failed.
-const MAX_TABLE_CELLS: usize = 1_000_000;
+pub(crate) const MAX_TABLE_CELLS: usize = 1_000_000;
 
 thread_local! {
     static PROPERTY_CELL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -122,26 +122,26 @@ pub fn set_prop_current_cell_active(active: bool) {
     PROPERTY_CELL_ACTIVE.with(|cell| cell.set(active));
 }
 
-fn prop_current_cell() -> usize {
+pub(crate) fn prop_current_cell() -> usize {
     PROPERTY_CELL.with(std::cell::Cell::get)
 }
 
-fn prop_current_cell_active() -> bool {
+pub(crate) fn prop_current_cell_active() -> bool {
     PROPERTY_CELL_ACTIVE.with(std::cell::Cell::get)
 }
 
-fn v3(v: &document::types::Vector3) -> Vec3 {
+pub(crate) fn v3(v: &document::types::Vector3) -> Vec3 {
     Vec3::new(v.x as f32, v.y as f32, v.z as f32)
 }
 
-fn table_axes(table: &Table) -> (Vec3, Vec3) {
+pub(crate) fn table_axes(table: &Table) -> (Vec3, Vec3) {
     let h = v3(&table.horizontal_direction).normalize_or(Vec3::X);
     let normal = v3(&table.normal).normalize_or(Vec3::Z);
     let down = h.cross(normal).normalize_or(Vec3::NEG_Y);
     (h, down)
 }
 
-fn merged_owner_and_span(
+pub(crate) fn merged_owner_and_span(
     table: &Table,
     row: usize,
     column: usize,
@@ -252,7 +252,7 @@ pub(crate) fn style_for_property<'a>(
 /// A cell's text height: the content's own format when it overrides it,
 /// else the cell, row, column or table style that sets it, else the row's
 /// cell style (`row_height`), else the content's value.
-fn cell_text_height(
+pub(crate) fn cell_text_height(
     table: &Table,
     row: &document::entities::table::TableRow,
     column: usize,
@@ -275,7 +275,7 @@ fn cell_text_height(
 
 /// A cell's text style: the content's own, else the cell, row, column or
 /// table style that sets it (by handle, or by name for a cell override).
-fn cell_text_style(
+pub(crate) fn cell_text_style(
     document: &document::Document,
     table: &Table,
     row: &document::entities::table::TableRow,
@@ -299,7 +299,7 @@ fn cell_text_style(
 
 /// The text style a table style's row style names: its handle, else the
 /// style of its name (a DXF file names it).
-fn row_style_text_style(
+pub(crate) fn row_style_text_style(
     document: &document::Document,
     style: Option<&document::objects::RowCellStyle>,
 ) -> Option<document::Handle> {
@@ -317,7 +317,7 @@ fn row_style_text_style(
 /// The face each text style draws with, resolved the way text of that style
 /// resolves anywhere else (a .shx file on disk before the built-in stroke
 /// font of its name), so a table's cells match the text of its picture.
-fn table_style_fonts(
+pub(crate) fn table_style_fonts(
     document: &document::Document,
 ) -> rustc_hash::FxHashMap<document::Handle, String> {
     document
@@ -331,7 +331,7 @@ fn table_style_fonts(
         .collect()
 }
 
-fn style_for_border<'a>(
+pub(crate) fn style_for_border<'a>(
     table: &'a Table,
     row: &'a document::entities::table::TableRow,
     column: usize,
@@ -426,7 +426,7 @@ pub(crate) fn resolved_table_margins(
 /// The margin a cell's text keeps from a side that neither the cell nor
 /// its cell style sets: the table's, as the table's stored picture keeps
 /// it, and half the text height only where the table has none.
-fn side_margin<T>(table_margin: T, text_height: T) -> T
+pub(crate) fn side_margin<T>(table_margin: T, text_height: T) -> T
 where
     T: Copy + Default + PartialOrd + From<u8> + std::ops::Div<Output = T>,
 {
@@ -437,7 +437,7 @@ where
     }
 }
 
-fn table_offsets(table: &Table, scale: f32) -> (Vec<f32>, Vec<f32>) {
+pub(crate) fn table_offsets(table: &Table, scale: f32) -> (Vec<f32>, Vec<f32>) {
     let mut columns = Vec::with_capacity(table.columns.len() + 1);
     columns.push(0.0);
     for column in &table.columns {
@@ -453,7 +453,7 @@ fn table_offsets(table: &Table, scale: f32) -> (Vec<f32>, Vec<f32>) {
 }
 
 #[derive(Clone, Copy)]
-struct TableBreakSegment {
+pub(crate) struct TableBreakSegment {
     start_row: usize,
     end_row: usize,
     origin: Vec3,
@@ -484,7 +484,7 @@ pub(crate) fn data_text_height(table: &Table, document: &document::Document) -> 
         .map_or(0.18, |style| style.data_row_style.text_height)
 }
 
-fn table_break_segments(
+pub(crate) fn table_break_segments(
     table: &Table,
     document: &document::Document,
     h: Vec3,
@@ -602,7 +602,7 @@ fn table_break_segments(
     segments
 }
 
-fn break_frame_for_row(
+pub(crate) fn break_frame_for_row(
     table: &Table,
     document: &document::Document,
     row: usize,
@@ -626,7 +626,7 @@ fn break_frame_for_row(
     (insertion, row_offsets.get(row).copied().unwrap_or(0.0))
 }
 
-fn break_frames_for_row(
+pub(crate) fn break_frames_for_row(
     table: &Table,
     document: &document::Document,
     row: usize,
@@ -711,7 +711,7 @@ fn break_frames_for_row(
     frames
 }
 
-fn format_cell_value(value: &document::entities::table::CellValue) -> String {
+pub(crate) fn format_cell_value(value: &document::entities::table::CellValue) -> String {
     let display = value.display();
     if !display.is_empty() {
         return display.to_string();
@@ -735,7 +735,7 @@ fn format_cell_value(value: &document::entities::table::CellValue) -> String {
     }
 }
 
-fn table_cell_reference(reference: &str) -> Option<(usize, usize)> {
+pub(crate) fn table_cell_reference(reference: &str) -> Option<(usize, usize)> {
     let reference = reference.trim();
     let split = reference
         .char_indices()
@@ -760,7 +760,7 @@ fn table_cell_reference(reference: &str) -> Option<(usize, usize)> {
 
 /// A cell as an arithmetic operand: a blank cell is 0, text that is not a
 /// number makes the whole expression fail (the cell keeps its literal text).
-fn formula_cell_number(table: &Table, reference: &str) -> Option<f64> {
+pub(crate) fn formula_cell_number(table: &Table, reference: &str) -> Option<f64> {
     let (row, column) = table_cell_reference(reference)?;
     let text = table
         .cell(row, column)
@@ -778,7 +778,7 @@ fn formula_cell_number(table: &Table, reference: &str) -> Option<f64> {
 /// (`A1:A18446744073709551615`), and `cell()` would return None for every
 /// out-of-bounds index anyway, so stopping at the last real row and column
 /// collects the same values without an unbounded loop on the render path.
-fn formula_range_values(table: &Table, first: &str, last: &str) -> Option<Vec<f64>> {
+pub(crate) fn formula_range_values(table: &Table, first: &str, last: &str) -> Option<Vec<f64>> {
     let (r1, c1) = table_cell_reference(first)?;
     let (r2, c2) = table_cell_reference(last)?;
     let row_end = r1.max(r2).min(table.rows.len().saturating_sub(1));
@@ -801,7 +801,7 @@ fn formula_range_values(table: &Table, first: &str, last: &str) -> Option<Vec<f6
 /// numbers, cell references, `+ - * / ^`, parentheses and the aggregate
 /// functions. A returned `None` means the body is not a well-formed
 /// expression, so the cell keeps its literal text.
-struct FormulaParser<'a> {
+pub(crate) struct FormulaParser<'a> {
     table: &'a Table,
     body: &'a [u8],
     pos: usize,
@@ -974,7 +974,7 @@ impl<'a> FormulaParser<'a> {
     }
 }
 
-fn evaluate_table_formula(table: &Table, expression: &str) -> Option<String> {
+pub(crate) fn evaluate_table_formula(table: &Table, expression: &str) -> Option<String> {
     let body = expression.trim().strip_prefix('=')?.trim();
     if let Some((row, column)) = table_cell_reference(body) {
         return table
@@ -984,7 +984,7 @@ fn evaluate_table_formula(table: &Table, expression: &str) -> Option<String> {
     FormulaParser::parse(table, body).map(|value| value.to_string())
 }
 
-fn fallback_content_centers(
+pub(crate) fn fallback_content_centers(
     bounds: [f32; 4],
     sizes: &[(f32, f32)],
     layout: document::entities::table::ContentLayoutFlags,
@@ -1082,7 +1082,7 @@ pub(crate) fn shown_cell_text(
     })
 }
 
-fn content_display_value(
+pub(crate) fn content_display_value(
     document: &document::Document,
     table: &Table,
     content: &document::entities::table::CellContent,
@@ -1270,7 +1270,7 @@ pub(crate) fn refresh_picture_formulas(
 
 /// Whether a cell's field is one formula: a `_text` container whose only
 /// child is an `AcExpr` field.
-fn is_formula_field(document: &document::Document, container: document::Handle) -> bool {
+pub(crate) fn is_formula_field(document: &document::Document, container: document::Handle) -> bool {
     use document::objects::ObjectType;
     let Some(ObjectType::Field(container)) = document.objects.get(&container) else {
         return false;
@@ -1284,7 +1284,7 @@ fn is_formula_field(document: &document::Document, container: document::Handle) 
     )
 }
 
-fn resolved_content_geometry(
+pub(crate) fn resolved_content_geometry(
     document: &document::Document,
     table: &Table,
     row: usize,
@@ -3099,7 +3099,7 @@ impl Grippable for Table {
 
 /// Height of the first piece of a broken table: the rows that fit in the
 /// break height (at least one). None when the table is whole.
-fn first_piece_height(table: &Table) -> Option<f64> {
+pub(crate) fn first_piece_height(table: &Table) -> Option<f64> {
     use document::entities::table::BreakOptionFlags;
     if !table
         .break_options
@@ -3122,7 +3122,7 @@ fn first_piece_height(table: &Table) -> Option<f64> {
 }
 
 /// Insertion point and the table's across and downward directions.
-fn grip_frame(table: &Table) -> (glam::DVec3, glam::DVec3, glam::DVec3) {
+pub(crate) fn grip_frame(table: &Table) -> (glam::DVec3, glam::DVec3, glam::DVec3) {
     let origin = glam::DVec3::new(
         table.insertion_point.x,
         table.insertion_point.y,
@@ -3142,7 +3142,7 @@ fn grip_frame(table: &Table) -> (glam::DVec3, glam::DVec3, glam::DVec3) {
 
 /// The column grips sit on the top edge of the first row whose cells do
 /// not span columns (below a merged title).
-fn column_grip_offset(table: &Table) -> f64 {
+pub(crate) fn column_grip_offset(table: &Table) -> f64 {
     let mut offset = 0.0;
     for (index, row) in table.rows.iter().enumerate() {
         let spans = table.merged_ranges.iter().any(|range| {
@@ -5319,87 +5319,6 @@ mod tests {
         );
     }
 
-    /// A new table shows its stored picture, whose cell text sits the table
-    /// style's margins in from the cell's edges. Drawn from its cells, as it
-    /// is once edited, the text stays where the picture put it: the style's
-    /// margins are not raised to half the text height.
-    #[test]
-    fn a_table_drawn_from_its_cells_puts_its_text_where_its_picture_does() {
-        use document::types::Vector3;
-        use document::EntityType;
-        let mut scene = crate::scene::Scene::new();
-        // Margins 0.06 and data text 0.18 high, top-centred: a margin
-        // smaller than half the text height.
-        let style = scene.document.allocate_handle();
-        scene.document.objects.insert(
-            style,
-            document::objects::ObjectType::TableStyle(document::objects::TableStyle::standard()),
-        );
-        let mut table = Table::new(Vector3::ZERO, 1, 2);
-        table.table_style_handle = Some(style);
-        for column in &mut table.columns {
-            column.width = 2.0;
-        }
-        table.rows[0].height = 0.36;
-        table.rows[0].style_id = 3;
-        table.set_cell_text(0, 0, "Mark");
-        table.set_cell_text(0, 1, "Qty");
-        // The first cell top-left, so its left margin shows too.
-        let cell = table.cell_mut(0, 0).unwrap();
-        let own = cell.style.get_or_insert_with(Default::default);
-        own.alignment = 1;
-        own.property_flags
-            .insert(document::entities::table::CellStylePropertyFlags::ALIGNMENT);
-        let handle = scene.add_entity(EntityType::Table(Box::new(table)));
-        let Some(EntityType::Table(placed)) = scene.document.get_entity(handle) else {
-            panic!("the table is in the drawing");
-        };
-        assert!(
-            placed.block_record_handle.is_some(),
-            "a new table has a picture"
-        );
-        let mut from_cells = (**placed).clone();
-        from_cells.block_record_handle = None;
-        // The box of the text drawn for `table`: left, bottom, right, top.
-        let text_box = |table: &Table| {
-            let entity = EntityType::Table(Box::new(table.clone()));
-            let wires = crate::scene::tessellate_entity(
-                &scene.document,
-                &Default::default(),
-                None,
-                [0.0, 0.0, 0.0, 1.0],
-                1.0,
-                None,
-                &entity,
-                None,
-                None,
-                None,
-                None,
-                &Default::default(),
-            );
-            let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-            for vertex in wires.iter().flat_map(|wire| &wire.text_verts) {
-                let x = vertex.pos[0] as f64 + vertex.pos_low[0] as f64;
-                let y = vertex.pos[1] as f64 + vertex.pos_low[1] as f64;
-                bounds = [
-                    bounds[0].min(x),
-                    bounds[1].min(y),
-                    bounds[2].max(x),
-                    bounds[3].max(y),
-                ];
-            }
-            assert!(bounds[0] <= bounds[2], "the cells' text is drawn");
-            bounds
-        };
-        let (picture, cells) = (text_box(placed), text_box(&from_cells));
-        assert!(
-            picture
-                .iter()
-                .zip(&cells)
-                .all(|(a, b)| (a - b).abs() < 1e-4),
-            "picture text {picture:?}, drawn from the cells {cells:?}"
-        );
-    }
     /// A cell taller text than its row, top-centred, with no margin of its
     /// own: the cell editor puts its text at the table's margin below the
     /// cell's top edge, as the table draws it, not half the text height down

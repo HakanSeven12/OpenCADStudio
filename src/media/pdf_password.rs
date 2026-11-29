@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
 
-const PADDING: [u8; 32] = [
+pub(crate) const PADDING: [u8; 32] = [
     0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
     0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A,
 ];
@@ -50,7 +50,7 @@ pub enum Check {
 }
 
 /// A password that opened a file.
-struct Grant {
+pub(crate) struct Grant {
     /// As supplied: the access checks run on it.
     typed: String,
     /// The user password the reader opens the file with.
@@ -58,7 +58,7 @@ struct Grant {
 }
 
 #[derive(Default)]
-struct Session {
+pub(crate) struct Session {
     /// Passwords tried on every PDF, in the order they were supplied.
     remembered: Vec<String>,
     /// The password that opened each file (also when not remembered for
@@ -69,23 +69,23 @@ struct Session {
     fresh: Option<String>,
 }
 
-fn session() -> &'static Mutex<Session> {
+pub(crate) fn session() -> &'static Mutex<Session> {
     static SESSION: OnceLock<Mutex<Session>> = OnceLock::new();
     SESSION.get_or_init(|| Mutex::new(Session::default()))
 }
 
-fn lock() -> std::sync::MutexGuard<'static, Session> {
+pub(crate) fn lock() -> std::sync::MutexGuard<'static, Session> {
     session().lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The file a derived source (`<file>#layers-off=…`) was made from.
-fn file_key(path: &str) -> &str {
+pub(crate) fn file_key(path: &str) -> &str {
     path.split_once("#layers-off=")
         .map_or(path, |(file, _)| file)
 }
 
 /// Keep `typed` as the password that opened `path`.
-fn grant(path: &str, security: &Security, bytes: &Arc<Vec<u8>>, typed: &str) {
+pub(crate) fn grant(path: &str, security: &Security, bytes: &Arc<Vec<u8>>, typed: &str) {
     let reader = security
         .user_password(bytes, typed)
         .unwrap_or_else(|| typed.to_string());
@@ -232,7 +232,7 @@ pub fn check(path: &str, stage: Stage, password: &str, remember: bool, owner: bo
 }
 
 /// The encryption dictionary's entries the password checks use.
-struct Security {
+pub(crate) struct Security {
     revision: u8,
     /// File key length in bytes (revisions 2–4).
     key_len: usize,
@@ -245,7 +245,7 @@ impl Security {
     // ponytail: byte search over the file for the trailer's /Encrypt and the
     // dictionary object; a dictionary inside a compressed object stream (not
     // allowed for /Encrypt) would be missed.
-    fn read(data: &[u8]) -> Option<Self> {
+    pub(crate) fn read(data: &[u8]) -> Option<Self> {
         let at = rfind_key(data, b"/Encrypt")?;
         let rest = skip_ws(data, at + b"/Encrypt".len());
         let dict = if data[rest..].starts_with(b"<<") {
@@ -405,7 +405,7 @@ impl Security {
     }
 }
 
-fn pad(password: &[u8]) -> [u8; 32] {
+pub(crate) fn pad(password: &[u8]) -> [u8; 32] {
     let mut out = PADDING;
     let n = password.len().min(32);
     out[..n].copy_from_slice(&password[..n]);
@@ -413,7 +413,7 @@ fn pad(password: &[u8]) -> [u8; 32] {
     out
 }
 
-fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
+pub(crate) fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
     let mut s: [u8; 256] = std::array::from_fn(|i| i as u8);
     let mut j = 0u8;
     for i in 0..256 {
@@ -431,7 +431,7 @@ fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+pub(crate) fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
@@ -442,7 +442,7 @@ pub(crate) fn is_encrypted(data: &[u8]) -> bool {
 
 /// The last `key` name that is not the start of a longer name
 /// (`/Encrypt`, not `/EncryptMetadata`).
-fn rfind_key(data: &[u8], key: &[u8]) -> Option<usize> {
+pub(crate) fn rfind_key(data: &[u8], key: &[u8]) -> Option<usize> {
     (0..data.len().saturating_sub(key.len())).rev().find(|&i| {
         data[i..].starts_with(key)
             && !data
@@ -451,21 +451,21 @@ fn rfind_key(data: &[u8], key: &[u8]) -> Option<usize> {
     })
 }
 
-fn skip_ws(data: &[u8], mut i: usize) -> usize {
+pub(crate) fn skip_ws(data: &[u8], mut i: usize) -> usize {
     while data.get(i).is_some_and(|c| c.is_ascii_whitespace()) {
         i += 1;
     }
     i
 }
 
-fn read_int(data: &[u8], i: usize) -> Option<(u64, usize)> {
+pub(crate) fn read_int(data: &[u8], i: usize) -> Option<(u64, usize)> {
     let end = i + data[i..].iter().take_while(|c| c.is_ascii_digit()).count();
     Some((std::str::from_utf8(&data[i..end]).ok()?.parse().ok()?, end))
 }
 
 /// The top-level `key value` pairs of the dictionary `data` starts with;
 /// values are kept as their source bytes.
-fn parse_dict(data: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
+pub(crate) fn parse_dict(data: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     if !data.starts_with(b"<<") {
         return None;
     }
@@ -497,11 +497,11 @@ fn parse_dict(data: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
 
 /// How deeply arrays may nest in an encryption dictionary; real ones nest
 /// one or two levels.
-const MAX_ARRAY_DEPTH: usize = 64;
+pub(crate) const MAX_ARRAY_DEPTH: usize = 64;
 
 /// Where the value starting at `i`, inside `arrays` arrays, ends; `None` when
 /// none starts there or arrays nest more than [`MAX_ARRAY_DEPTH`] deep.
-fn value_end(data: &[u8], i: usize, arrays: usize) -> Option<usize> {
+pub(crate) fn value_end(data: &[u8], i: usize, arrays: usize) -> Option<usize> {
     match *data.get(i)? {
         b'(' => {
             let (mut depth, mut j) = (0, i);
@@ -591,7 +591,7 @@ fn value_end(data: &[u8], i: usize, arrays: usize) -> Option<usize> {
 }
 
 /// A literal `( … )` or hex `< … >` string's bytes.
-fn decode_string(raw: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn decode_string(raw: &[u8]) -> Option<Vec<u8>> {
     match raw.first()? {
         b'<' => {
             let digits: Vec<u8> = raw[1..raw.len() - 1]
@@ -698,24 +698,6 @@ mod tests {
         std::thread::spawn(move || tx.send(f()));
         rx.recv_timeout(std::time::Duration::from_secs(10))
             .expect("the read did not end")
-    }
-
-    #[test]
-    fn a_value_that_is_only_a_delimiter_ends_the_read() {
-        for value in ["[>]", "[)]", "[(a) >]", "[[)]]"] {
-            let dict = format!("<< /Filter /Standard /V 1 /R 2 /O {value} /U (x) >>");
-            let file = with_encrypt(&dict);
-            assert!(
-                within_ten_seconds(move || Security::read(&file).is_none()),
-                "{value}"
-            );
-        }
-        // The file prompts of PDFATTACH and PDFIMPORT read every file so.
-        let path = "pdf-password-stray-delimiter.pdf";
-        let file = with_encrypt("<< /Filter /Standard /O [>] >>");
-        crate::scene::model::pdf_raster::register_source(path, Arc::new(file));
-        assert_eq!(within_ten_seconds(move || gate(path, true)), Gate::Open);
-        assert_eq!(within_ten_seconds(move || reopened_notice(path)), None);
     }
 
     #[test]

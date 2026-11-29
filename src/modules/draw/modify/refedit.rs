@@ -227,8 +227,7 @@ pub fn hit_paths(
             })
             .collect();
     }
-    match entity
-        .to_render_entity(document)
+    match crate::scene::convert::media_render::convert(entity, document)
         .map(|render| render.object)
     {
         Some(RenderObject::Dot(point)) => vec![vec![point]],

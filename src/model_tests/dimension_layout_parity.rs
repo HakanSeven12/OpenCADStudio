@@ -1,6 +1,11 @@
 // Tests for layout_parity.
-use super::*;
+use crate::entities::dimension::*;
+use document::entities::{Dimension, DimensionDiameter, DimensionLinear, DimensionRadius};
+use document::types::Vector3;
+use document::{Document, Handle};
+use glam::DVec3;
 use crate::scene::convert::dimension_tess::DimensionTess;
+use document::DimStyle;
 
 
 /// A document whose Standard style has imperial sizes and horizontal text.

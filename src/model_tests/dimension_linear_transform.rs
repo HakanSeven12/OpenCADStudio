@@ -1,8 +1,13 @@
 // Tests for linear_transform.
-use super::*;
+use crate::entities::dimension::*;
+use document::entities::{Dimension, DimensionAligned, DimensionLinear};
+use document::types::Vector3;
+use document::{Document, Handle};
+use glam::DVec3;
 use crate::scene::convert::dimension_tess::DimensionTess;
 
 use std::f64::consts::FRAC_PI_2;
+use crate::entities::transform::EntityTransform;
 
 /// A horizontal linear dimension measuring 10 units along X.
 fn horizontal() -> Dimension {

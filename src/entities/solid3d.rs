@@ -44,15 +44,15 @@ impl_acis_transformable!(Surface);
 
 // ── shared helpers ────────────────────────────────────────────────────────────
 
-fn dvec3(v: &document::types::Vector3) -> glam::DVec3 {
+pub(crate) fn dvec3(v: &document::types::Vector3) -> glam::DVec3 {
     glam::DVec3::new(v.x, v.y, v.z)
 }
 
-fn translate_acis_entity<T: document::Entity>(entity: &mut T, d: glam::DVec3) {
+pub(crate) fn translate_acis_entity<T: document::Entity>(entity: &mut T, d: glam::DVec3) {
     document::Entity::translate(entity, document::types::Vector3::new(d.x, d.y, d.z));
 }
 
-fn yes_no(value: bool) -> &'static str {
+pub(crate) fn yes_no(value: bool) -> &'static str {
     if value {
         "Yes"
     } else {
@@ -112,7 +112,7 @@ pub(crate) fn surface_property_xdata_values(state: SurfacePropertyState) -> Vec<
     ]
 }
 
-fn write_surface_property_state(surface: &mut Surface, state: SurfacePropertyState) {
+pub(crate) fn write_surface_property_state(surface: &mut Surface, state: SurfacePropertyState) {
     let mut record = ExtendedDataRecord::new(SURFACE_PROPERTIES_APP);
     record.values = surface_property_xdata_values(state);
     surface.common.extended_data.upsert_record(record);
@@ -140,14 +140,14 @@ pub(crate) fn surface_isoline_counts(surface: &Surface) -> [usize; 2] {
     ]
 }
 
-fn handle_text(handle: Option<document::Handle>) -> String {
+pub(crate) fn handle_text(handle: Option<document::Handle>) -> String {
     handle
         .filter(|handle| handle.is_valid())
         .map(|handle| format!("{:X}", handle.value()))
         .unwrap_or_else(|| "None".to_string())
 }
 
-fn acis_sections(
+pub(crate) fn acis_sections(
     acis: &document::entities::AcisData,
     wires: &[document::entities::Wire],
     silhouettes: &[document::entities::Silhouette],
@@ -268,7 +268,7 @@ fn acis_sections(
     ]
 }
 
-fn position_section(prefix: &str, p: &document::types::Vector3) -> PropSection {
+pub(crate) fn position_section(prefix: &str, p: &document::types::Vector3) -> PropSection {
     let fields = match prefix {
         "rgn" => ["rgn_px", "rgn_py", "rgn_pz"],
         "bdy" => ["bdy_px", "bdy_py", "bdy_pz"],
@@ -342,7 +342,7 @@ pub(crate) fn region_mass_props(region: &Region) -> crate::entities::traits::Mas
 }
 
 /// Measure decoded planar curves in a unit frame, retaining legacy wire-only input.
-fn region_area_perimeter(region: &Region) -> (f64, f64) {
+pub(crate) fn region_area_perimeter(region: &Region) -> (f64, f64) {
     let exact = (|| {
         let (plane, loops, true) = crate::entities::profile::profile_geometry(
             &EntityType::Region(region.clone()),
@@ -522,7 +522,7 @@ impl PropertyEditable for Body {
     }
 }
 
-fn embedded_name(entity: Option<&document::entities::EmbeddedEntity>) -> &'static str {
+pub(crate) fn embedded_name(entity: Option<&document::entities::EmbeddedEntity>) -> &'static str {
     match entity {
         Some(document::entities::EmbeddedEntity::Point(_)) => "Point",
         Some(document::entities::EmbeddedEntity::Line(_)) => "Line",
@@ -541,11 +541,11 @@ fn embedded_name(entity: Option<&document::entities::EmbeddedEntity>) -> &'stati
     }
 }
 
-fn vector_text(vector: &document::types::Vector3) -> String {
+pub(crate) fn vector_text(vector: &document::types::Vector3) -> String {
     format!("{:.6}, {:.6}, {:.6}", vector.x, vector.y, vector.z)
 }
 
-fn matrix_text(matrix: &[f64; 16]) -> String {
+pub(crate) fn matrix_text(matrix: &[f64; 16]) -> String {
     matrix
         .chunks_exact(4)
         .map(|row| {
@@ -558,7 +558,7 @@ fn matrix_text(matrix: &[f64; 16]) -> String {
         .join(" ")
 }
 
-fn sweep_options_text(options: &document::entities::SurfaceSweepOptions) -> String {
+pub(crate) fn sweep_options_text(options: &document::entities::SurfaceSweepOptions) -> String {
     format!(
         "draft {:.6} ({:.6}→{:.6}); twist {:.6}; scale {:.6}; align {:.6}; solid {}; flags {}/{}; align-start {}; bank {}; base {}; sweep-xform {}; path-xform {}; ref {}",
         options.draft_angle,
@@ -579,7 +579,7 @@ fn sweep_options_text(options: &document::entities::SurfaceSweepOptions) -> Stri
     )
 }
 
-fn surface_construction_section(surface: &Surface) -> PropSection {
+pub(crate) fn surface_construction_section(surface: &Surface) -> PropSection {
     use document::entities::SurfaceData;
     let mut props = vec![
         ro(
@@ -887,7 +887,7 @@ fn surface_construction_section(surface: &Surface) -> PropSection {
     }
 }
 
-fn translate_surface(surface: &mut Surface, delta: document::types::Vector3) {
+pub(crate) fn translate_surface(surface: &mut Surface, delta: document::types::Vector3) {
     let before = surface.point_of_reference;
     document::Entity::translate(surface, delta);
     if surface.point_of_reference == before {
@@ -983,7 +983,7 @@ impl PropertyEditable for Surface {
 
 use document::{types::Vector3, EntityType};
 
-const DISPLAY_DEFLECTION_COEFFICIENT: f64 = 2.5e-4;
+pub(crate) const DISPLAY_DEFLECTION_COEFFICIENT: f64 = 2.5e-4;
 
 /// Shared world-space chord tolerance for solid display.
 pub fn display_deflection(
@@ -1064,31 +1064,6 @@ mod tests {
             .take(points.len())
             .map(|(start, end)| Curve::Line(Line { start, end }))
             .collect()
-    }
-
-    #[test]
-    fn decoded_region_reports_exact_hole_area_perimeter_and_bounds() {
-        let loops = vec![
-            ring(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]),
-            ring(&[[2.0, 2.0], [2.0, 4.0], [4.0, 4.0], [4.0, 2.0]]),
-        ];
-        let EntityType::Region(mut region) =
-            crate::scene::model::presspull_model::region_from_loops(
-                &loops,
-                crate::entities::transform::WorkingPlane::default(),
-            )
-            .unwrap()
-        else {
-            unreachable!()
-        };
-        region.wires.clear();
-
-        let (area, perimeter) = region_area_perimeter(&region);
-        assert!((area - 96.0).abs() < 1e-8, "{area}");
-        assert!((perimeter - 48.0).abs() < 1e-8, "{perimeter}");
-        let (min, max) = crate::scene::convert::tess::entity_bounds(&EntityType::Region(region));
-        assert_eq!(min, [0.0, 0.0, 0.0]);
-        assert_eq!(max, [10.0, 10.0, 0.0]);
     }
 
     /// `Surface.u/v_isolines` are raw `i16` — a file can carry 32767 and the

@@ -92,6 +92,9 @@ pub mod videos;
 pub use ocs_base::wildcard;
 pub use ocs_base::xml_depth;
 
+#[cfg(test)]
+mod model_tests;
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod isolation_tests {
     /// This crate's tests reach `ocs_base` with its test isolation on

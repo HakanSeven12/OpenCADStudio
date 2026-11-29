@@ -778,6 +778,9 @@ impl OpenCADStudio {
             }
             GeometryCleanupMsg::Scanned(id, found) => self.geometry_cleanup_scanned(id, &found),
             GeometryCleanupMsg::CancelScan => self.geometry_cleanup_stop_scan(),
+            GeometryCleanupMsg::Scrolled { offset, height } => {
+                self.geometry_cleanup.scroll = (offset, height);
+            }
             GeometryCleanupMsg::FoldKept => {
                 self.geometry_cleanup.kept_open = !self.geometry_cleanup.kept_open;
             }

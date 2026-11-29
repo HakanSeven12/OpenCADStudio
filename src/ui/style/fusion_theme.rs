@@ -12,7 +12,7 @@
 //!
 //! These are `iced::Theme::Custom` values, so they are absent from
 //! `iced::Theme::ALL`. Anything enumerating themes must go through
-//! [`crate::app::config::all_themes`] instead.
+//! [`crate::ui::prefs::all_themes`] instead.
 
 use iced::theme::palette::Seed;
 use iced::{Color, Theme};

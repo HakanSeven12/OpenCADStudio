@@ -22,7 +22,7 @@ pub struct AuthoringVisualOptions {
 
 impl AuthoringVisualOptions {
     pub(crate) fn new(
-        prefs: &crate::app::settings::BlockEditorPreferences,
+        prefs: &crate::ui::prefs::BlockEditorPreferences,
         doc: &document::Document,
         bg: [f32; 4],
     ) -> Self {

@@ -8,7 +8,7 @@
 //! This module owns the persisted layout and the pure geometry used to draw
 //! and hit-test it; the app owns the transient drag / hover state.
 
-use crate::app::config::DockSide;
+use crate::ui::prefs::DockSide;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

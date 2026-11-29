@@ -7,7 +7,7 @@
 //!
 //! An `iced::Theme::Custom`, so it is absent from `iced::Theme::ALL`;
 //! anything enumerating themes must go through
-//! [`crate::app::config::all_themes`].
+//! [`crate::ui::prefs::all_themes`].
 
 use iced::theme::palette::Seed;
 use iced::{Color, Theme};

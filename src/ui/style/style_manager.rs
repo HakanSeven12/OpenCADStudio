@@ -412,7 +412,7 @@ fn card_frame<'a>(
 
 /// Choose source styles, then confirm each name collision individually.
 pub(crate) fn import_view<'a>(
-    draft: &'a crate::app::StyleImportDraft,
+    draft: &'a StyleImportDraft,
     target: &document::Document,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
@@ -438,7 +438,7 @@ pub(crate) fn import_view<'a>(
     } else {
         let mut rows = column![].spacing(4);
         for (name, on) in &draft.selected {
-            let label = if crate::app::style_import_exists(target, draft.kind, name) {
+            let label = if style_exists(target, draft.kind, name) {
                 format!("{} ({})", name, t!("Existing"))
             } else {
                 name.clone()

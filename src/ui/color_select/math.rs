@@ -98,7 +98,7 @@ pub fn nearest_aci(r: u8, g: u8, b: u8) -> u8 {
 
 /// `#RRGGBB`, upper case — the same format the Options hex fields store.
 pub fn hex_string(r: u8, g: u8, b: u8) -> String {
-    crate::app::config::rgb_to_hex([r, g, b])
+    crate::ui::prefs::rgb_to_hex([r, g, b])
 }
 
 /// Parse `#RRGGBB`, `RRGGBB`, `#RGB` or `RGB`. Unlike `config::parse_hex`,

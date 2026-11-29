@@ -106,7 +106,7 @@ pub struct StatusBarModes {
     pub otrack: bool,
     pub dynamic_ucs: bool,
     pub isometric_drafting: bool,
-    pub iso_plane: crate::app::settings::IsoPlane,
+    pub iso_plane: crate::ui::prefs::IsoPlane,
     pub clean_screen: bool,
     pub linear_format: i16,
     pub isolation_active: bool,

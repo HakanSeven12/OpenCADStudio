@@ -2,9 +2,10 @@
 pub(crate) mod graphics;
 pub(crate) mod spacemouse;
 use crate::app::Message;
-use crate::app::config::UiThemeConfig;
+use crate::ui::prefs::UiThemeConfig;
 use crate::app::settings;
-use crate::app::settings::{CursorType, RightClickMode};
+use crate::ui::prefs::CursorType;
+use crate::ui::prefs::RightClickMode;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};
 use iced::widget::{Space, button, column, container, row, scrollable, slider, text, text_input};
 use iced::{Background, Border, Element, Fill, Theme};
@@ -81,7 +82,7 @@ pub struct AppPrefs {
     /// ZOOMWHEEL: reverse the mouse-wheel zoom direction.
     pub zoom_wheel_reversed: bool,
     /// Which mouse gestures pan and orbit the model view.
-    pub navigation_style: crate::app::settings::NavigationStyle,
+    pub navigation_style: crate::ui::prefs::NavigationStyle,
     /// Scroll pans and Ctrl+scroll zooms (touchpads).
     pub touchpad_pan: bool,
     /// The numeric keypad's decimal key always types a decimal point.
@@ -283,7 +284,7 @@ pub fn view_window<'a>(
     command_text_color_input: &'a str,
     lineweight_display_scale: i32,
     lineweight_display: bool,
-    model_space: &'a crate::app::config::ModelSpaceThemeConfig,
+    model_space: &'a crate::ui::prefs::ModelSpaceThemeConfig,
     model_bg_input: &'a str,
     paper_bg_input: &'a str,
     desk_bg_input: &'a str,
@@ -296,7 +297,7 @@ pub fn view_window<'a>(
         .copied()
         .find(|candidate| *candidate == default_save_format);
 
-    let theme_options = crate::app::config::all_themes()
+    let theme_options = crate::ui::prefs::all_themes()
         .iter()
         .map(ToString::to_string)
         .chain(std::iter::once("Custom".to_string()))
@@ -646,17 +647,17 @@ pub fn view_window<'a>(
 
     let model_bg_rgb = model_space
         .custom_bg
-        .unwrap_or(crate::app::config::CLASSIC_CAD_DARK_BG);
+        .unwrap_or(crate::ui::prefs::CLASSIC_CAD_DARK_BG);
 
     let paper_bg_rgb = model_space
         .custom_paper_bg
-        .unwrap_or(crate::app::config::DEFAULT_PAPER_BG);
+        .unwrap_or(crate::ui::prefs::DEFAULT_PAPER_BG);
 
     let desk_bg_rgb = model_space
         .custom_desk_bg
-        .unwrap_or(crate::app::config::DEFAULT_DESK_BG);
+        .unwrap_or(crate::ui::prefs::DEFAULT_DESK_BG);
 
-    let mode_options = crate::app::config::ModelSpaceMode::ALL
+    let mode_options = crate::ui::prefs::ModelSpaceMode::ALL
         .into_iter()
         .map(|value| Labelled {
             label: crate::t!(value.label()).into_owned(),
@@ -834,7 +835,7 @@ pub fn view_window<'a>(
         .align_y(iced::Center),
     ];
 
-    if model_space.mode == crate::app::config::ModelSpaceMode::Custom {
+    if model_space.mode == crate::ui::prefs::ModelSpaceMode::Custom {
         display = display.push(Space::new().height(10)).push(
             row![
                 text(crate::t!("Model background")).size(12).width(140),
@@ -890,13 +891,13 @@ pub fn view_window<'a>(
         .push(Space::new().height(6))
         .push(
             text(match model_space.mode {
-                crate::app::config::ModelSpaceMode::MatchTheme => {
+                crate::ui::prefs::ModelSpaceMode::MatchTheme => {
                     crate::t!("Canvas background, grid, and default line colors automatically adapt to the active theme.")
                 }
-                crate::app::config::ModelSpaceMode::ClassicDark => {
+                crate::ui::prefs::ModelSpaceMode::ClassicDark => {
                     crate::t!("Model space canvas remains locked to classic CAD dark charcoal (#212830).")
                 }
-                crate::app::config::ModelSpaceMode::Custom => {
+                crate::ui::prefs::ModelSpaceMode::Custom => {
                     crate::t!("Custom background colors set above are applied to Model and Paper space.")
                 }
             })
@@ -1620,7 +1621,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         crate::ui::dropdown_list::pick_list(
             Some(prefs.navigation_style),
-            crate::app::settings::NavigationStyle::ALL,
+            crate::ui::prefs::NavigationStyle::ALL,
             |style| style.to_string(),
         )
         .on_select(Message::NavigationStyleChanged)
@@ -1846,10 +1847,10 @@ pub fn view_window<'a>(
         row![
             text(crate::t!("Hover delay")).size(12).width(150),
             slider(
-                0..=crate::app::settings::QUAD_HOVER_DELAY_MAX as i32,
+                0..=crate::ui::prefs::QUAD_HOVER_DELAY_MAX as i32,
                 prefs.quad_hover_delay_ms.clamp(
                     0,
-                    crate::app::settings::QUAD_HOVER_DELAY_MAX,
+                    crate::ui::prefs::QUAD_HOVER_DELAY_MAX,
                 ) as i32,
                 |ms| Message::QuadOption(crate::QuadOptionMsg::HoverDelay(ms as u64)),
             )
@@ -1859,7 +1860,7 @@ pub fn view_window<'a>(
                 "{} ms",
                 prefs.quad_hover_delay_ms.clamp(
                     0,
-                    crate::app::settings::QUAD_HOVER_DELAY_MAX,
+                    crate::ui::prefs::QUAD_HOVER_DELAY_MAX,
                 )
             ))
             .size(11)
@@ -1871,17 +1872,17 @@ pub fn view_window<'a>(
         row![
             text(crate::t!("Quad width")).size(12).width(150),
             slider(
-                crate::app::settings::QUAD_WIDTH_MIN as i32
-                    ..=crate::app::settings::QUAD_WIDTH_MAX as i32,
+                crate::ui::prefs::QUAD_WIDTH_MIN as i32
+                    ..=crate::ui::prefs::QUAD_WIDTH_MAX as i32,
                 i32::from(prefs.quad_width.clamp(
-                    crate::app::settings::QUAD_WIDTH_MIN,
-                    crate::app::settings::QUAD_WIDTH_MAX,
+                    crate::ui::prefs::QUAD_WIDTH_MIN,
+                    crate::ui::prefs::QUAD_WIDTH_MAX,
                 )),
                 |cols| Message::QuadOption(crate::QuadOptionMsg::Width(
                     cols
                         .clamp(
-                            crate::app::settings::QUAD_WIDTH_MIN as i32,
-                            crate::app::settings::QUAD_WIDTH_MAX as i32,
+                            crate::ui::prefs::QUAD_WIDTH_MIN as i32,
+                            crate::ui::prefs::QUAD_WIDTH_MAX as i32,
                         )
                         as u8
                 )),
@@ -1891,8 +1892,8 @@ pub fn view_window<'a>(
             text(format!(
                 "{} columns",
                 prefs.quad_width.clamp(
-                    crate::app::settings::QUAD_WIDTH_MIN,
-                    crate::app::settings::QUAD_WIDTH_MAX,
+                    crate::ui::prefs::QUAD_WIDTH_MIN,
+                    crate::ui::prefs::QUAD_WIDTH_MAX,
                 )
             ))
             .size(11)
@@ -1974,7 +1975,7 @@ pub fn view_window<'a>(
     let polar_options = [90.0f32, 45.0, 30.0, 22.5, 18.0, 15.0, 10.0, 5.0, 1.0]
         .into_iter()
         .map(|value| Labelled {
-            label: format!("{}°", crate::app::settings::format_snap_angle(value)),
+            label: format!("{}°", crate::ui::prefs::format_snap_angle(value)),
             value,
         })
         .collect::<Vec<_>>();
@@ -1986,7 +1987,7 @@ pub fn view_window<'a>(
             value: prefs.polar_increment_deg,
             label: format!(
                 "{}°",
-                crate::app::settings::format_snap_angle(prefs.polar_increment_deg)
+                crate::ui::prefs::format_snap_angle(prefs.polar_increment_deg)
             ),
         });
 

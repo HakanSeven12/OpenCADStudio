@@ -1,7 +1,7 @@
 //! Graphic Attributes palette: line attributes and the associative fill of
 //! the selected objects.
 
-use crate::app::config::DockSide;
+use crate::ui::prefs::DockSide;
 use crate::app::Message;
 use crate::ui::messages::ColorPickTarget;
 use crate::scene::Scene;

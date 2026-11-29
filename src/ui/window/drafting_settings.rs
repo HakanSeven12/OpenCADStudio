@@ -1,5 +1,5 @@
 use crate::app::Message;
-use crate::app::settings::IsoPlane;
+use crate::ui::prefs::IsoPlane;
 use crate::snap::{ALL_3D_SNAP_MODES, ALL_SNAP_MODES, SnapType};
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};
 use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text, text_input};

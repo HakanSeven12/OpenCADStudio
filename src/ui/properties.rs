@@ -2604,7 +2604,7 @@ mod tests {
             matches!(background, iced::Background::Color(color) if color.a == 1.0)
         }
 
-        for theme in crate::app::config::all_themes() {
+        for theme in crate::ui::prefs::all_themes() {
             let popup = crate::ui::kit::menu::frame_style(&theme);
             assert!(
                 popup.background.is_some_and(is_opaque),

@@ -335,7 +335,7 @@ mod tests {
     use super::*;
 
     fn every_theme() -> Vec<Theme> {
-        crate::app::config::all_themes()
+        crate::ui::prefs::all_themes()
     }
 
     #[test]

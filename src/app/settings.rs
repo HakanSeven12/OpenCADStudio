@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 pub use crate::scene::auto_constrain::{AutoConstrainSettings, AutoConstraintKind};
 pub use crate::modules::annotate::txt2mtxt::Txt2MtxtSettings;
 pub use crate::modules::insert::insert_block::BlockInsertOptions;
+pub use crate::ui::prefs::{BLOCK_DISPLAY_VARIABLES, BlockEditorPreferences, CursorType, IsoPlane, NavigationStyle, PaletteBlockRef, QUAD_HOVER_DELAY_MAX, QUAD_WIDTH_MAX, QUAD_WIDTH_MIN, RightClickMode, ZOOM_FACTOR_MAX, ZOOM_FACTOR_MIN, ZOOM_FACTOR_SYSVAR_MAX, clamp_zoom_factor, format_snap_angle, zoom_notch_percent, zoom_notch_steps};
+pub use crate::ui::prefs::{NavAction, NavButtons};
 
 /// Check Spelling preferences kept with the profile.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -54,58 +56,8 @@ impl Default for DimInspectSettings {
     }
 }
 
-/// Cursor shown over the drawing viewport.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CursorType {
-    #[default]
-    Crosshair,
-    Pointer,
-}
-
-impl CursorType {
-    pub const ALL: [Self; 2] = [Self::Crosshair, Self::Pointer];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Crosshair => "Crosshair",
-            Self::Pointer => "Desktop pointer",
-        }
-    }
-}
-
 /// Where the classic pull-down menus show; it lives with the menu bar.
 pub use crate::ui::menu_bar::MenuBarPosition;
-
-/// What a right-click in the drawing area does (SHORTCUTMENU in commercial solutions /
-/// "Right-click Customization").
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RightClickMode {
-    /// The default of commercial solutions: a right-click always opens the shortcut menu (Enter /
-    /// Cancel / the command's options while a command runs; Repeat / edit
-    /// tools when idle).
-    #[default]
-    ShortcutMenu,
-    /// The "time-sensitive right-click" of commercial solutions: a quick click is Enter (or
-    /// repeats the last command when idle); holding the button longer than
-    /// `right_click_hold_ms` opens the shortcut menu.
-    TimeSensitive,
-    /// Original Open CAD Studio behaviour: while a command runs the first
-    /// right-click is Enter and a second consecutive one opens the menu;
-    /// when idle a right-click opens the menu.
-    EnterFirst,
-}
-
-impl RightClickMode {
-    pub const ALL: [Self; 3] = [Self::ShortcutMenu, Self::TimeSensitive, Self::EnterFirst];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::ShortcutMenu => "Shortcut menu",
-            Self::TimeSensitive => "Time-sensitive (quick click = Enter)",
-            Self::EnterFirst => "Enter first, second click = menu",
-        }
-    }
-}
 
 /// SHORTCUTMENUDURATION bounds: below 100 ms every click reads as a hold,
 /// above 1000 ms the menu becomes unreachable in practice.
@@ -113,34 +65,12 @@ pub fn clamp_right_click_hold_ms(v: i32) -> i32 {
     v.clamp(100, 1000)
 }
 
-/// ZOOMFACTOR bounds.
-///
-/// `ZOOM_FACTOR_SYSVAR_MAX` is where the Options slider stops: the range the
-/// variable has elsewhere. Both the Options field and `SETVAR ZOOMFACTOR`
-/// reach `ZOOM_FACTOR_MAX` for anyone who wants a faster wheel; the value
-/// lives only in this application's own configuration file, so it is nobody
-/// else's to read.
-pub const ZOOM_FACTOR_MIN: i32 = 3;
-pub const ZOOM_FACTOR_SYSVAR_MAX: i32 = 100;
-pub const ZOOM_FACTOR_MAX: i32 = 200;
-
-/// QUADWIDTH bounds: below 2 columns the expanded quad cannot show the
-/// most-recently-used set and its tabs meaningfully, above 12 the row of
-/// icons is unreadable — the range the variable itself takes.
-pub const QUAD_WIDTH_MIN: u8 = 2;
-pub const QUAD_WIDTH_MAX: u8 = 12;
-
 /// Hold a QUADWIDTH inside the range the quad lays out, wherever it arrives
 /// from — the Options field, `SETVAR QUADWIDTH`, or a configuration file
 /// written by hand or by an older build.
 pub fn clamp_quad_width(v: u8) -> u8 {
     v.clamp(QUAD_WIDTH_MIN, QUAD_WIDTH_MAX)
 }
-
-/// QUADHOVERDELAY-style dwell bounds: above 2000 ms the hover quad becomes
-/// unreachable in practice; 0 opens it immediately. Shared with the Options
-/// slider so its range and labels cannot drift from this clamp.
-pub const QUAD_HOVER_DELAY_MAX: u64 = 2000;
 
 pub fn clamp_quad_hover_delay_ms(v: u64) -> u64 {
     v.min(QUAD_HOVER_DELAY_MAX)
@@ -186,239 +116,6 @@ where
 /// Interface scale in percent, kept to the range the Options list offers.
 pub fn clamp_ui_scale(percent: u16) -> u16 {
     percent.clamp(75, 200)
-}
-
-/// Hold a ZOOMFACTOR inside the range the application can store, wherever it
-/// arrives from — the slider, the Options field, or a configuration file
-/// written by hand or by an older build.
-pub fn clamp_zoom_factor(v: i32) -> i32 {
-    v.clamp(ZOOM_FACTOR_MIN, ZOOM_FACTOR_MAX)
-}
-
-/// The `Camera::zoom` step one wheel notch means at `factor`. Every 24 is one
-/// camera step, so the default 60 brings the view about a quarter nearer a
-/// notch and the system variable's top, 100, about a third (#1397).
-pub fn zoom_notch_steps(factor: i32) -> f32 {
-    factor as f32 / 24.0
-}
-
-/// How much nearer one wheel notch brings the view at `factor`, as a
-/// percentage — the number the Options window shows, so that what the slider
-/// and the field are setting is readable instead of implied. Derived from the
-/// camera's own law, never from a second copy of it.
-pub fn zoom_notch_percent(factor: i32) -> f32 {
-    let ratio = crate::scene::view::camera::Camera::ZOOM_STEP
-        .powf(zoom_notch_steps(clamp_zoom_factor(factor)));
-    (1.0 - ratio) * 100.0
-}
-
-/// Which mouse gestures pan and orbit the model view. Besides the own CAD
-/// default, the styles follow the programs they are named after, as FreeCAD
-/// offers them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NavigationStyle {
-    /// Middle button pans; Shift + middle button orbits.
-    #[default]
-    Cad,
-    /// Middle button orbits; Shift + middle button, or left + right, pans.
-    Blender,
-    /// Middle button pans; middle with the right (or left) button orbits
-    /// about the screen centre; a right click during a middle drag zooms.
-    Catia,
-    /// Middle button pans; middle with the left or right button orbits.
-    FreeCad,
-    /// Left button orbits, right button pans, both together tilt.
-    Gesture,
-    /// Alt + left orbits, Alt + middle pans, Alt + right zooms.
-    MayaGesture,
-    /// Middle pans; middle + right or Ctrl + right orbits; Ctrl + left zooms.
-    OpenCascade,
-    /// Left button orbits, middle pans, middle + left zooms.
-    OpenInventor,
-    /// Left button orbits, right pans, middle (or Shift + right) zooms.
-    OpenScad,
-    /// Middle pans; Shift + middle or middle + right orbits; left + right pans.
-    Revit,
-    /// Middle orbits; Shift + middle or middle + right pans; middle + left zooms.
-    SiemensNx,
-    /// Middle orbits; Ctrl + middle pans; Shift + middle zooms.
-    SolidWorks,
-    /// Right button orbits, middle pans.
-    TinkerCad,
-    /// No button needed: Shift pans, Alt orbits, Ctrl + Shift zooms.
-    Touchpad,
-}
-
-/// What a navigation drag does to the view.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NavAction {
-    Pan,
-    Orbit,
-    Zoom,
-    /// Turn about the view axis.
-    Roll,
-}
-
-/// The mouse buttons held down.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct NavButtons {
-    pub left: bool,
-    pub middle: bool,
-    pub right: bool,
-}
-
-impl NavigationStyle {
-    pub const ALL: [NavigationStyle; 14] = [
-        Self::Cad,
-        Self::Blender,
-        Self::Catia,
-        Self::FreeCad,
-        Self::Gesture,
-        Self::MayaGesture,
-        Self::OpenCascade,
-        Self::OpenInventor,
-        Self::OpenScad,
-        Self::Revit,
-        Self::SiemensNx,
-        Self::SolidWorks,
-        Self::TinkerCad,
-        Self::Touchpad,
-    ];
-
-    /// What dragging with `held` and the modifiers does, `None` when the
-    /// buttons do not navigate (a left drag selects, a right click opens the
-    /// menu). `dragging` is true while a navigation drag is under way, for
-    /// the styles where a button keeps one going that would not start it.
-    pub fn action(
-        self,
-        held: NavButtons,
-        shift: bool,
-        ctrl: bool,
-        alt: bool,
-        dragging: bool,
-    ) -> Option<NavAction> {
-        use NavAction::*;
-        let NavButtons {
-            left,
-            middle,
-            right,
-        } = held;
-        match (self, left, middle, right) {
-            (Self::Cad, false, true, false) => Some(if shift { Orbit } else { Pan }),
-            (Self::Blender, false, true, false) => Some(if shift { Pan } else { Orbit }),
-            (Self::Blender, true, false, true) => Some(Pan),
-            (Self::Catia, false, true, false) => Some(Pan),
-            (Self::Catia, _, true, _) => Some(Orbit),
-            (Self::FreeCad, false, true, false) => Some(Pan),
-            (Self::FreeCad, _, true, _) => Some(Orbit),
-            // The middle button may be let go once the right one is down.
-            (Self::FreeCad, false, false, true) if dragging => Some(Orbit),
-            (Self::Gesture, true, false, false) => Some(Orbit),
-            (Self::Gesture, false, false, true) => Some(Pan),
-            (Self::Gesture, true, false, true) => Some(Roll),
-            (Self::MayaGesture, true, false, false) if alt => Some(Orbit),
-            (Self::MayaGesture, false, true, false) if alt => Some(Pan),
-            (Self::MayaGesture, false, false, true) if alt => Some(Zoom),
-            (Self::MayaGesture, true, false, true) if alt => Some(Roll),
-            (Self::OpenCascade, true, false, false) if ctrl => Some(Zoom),
-            (Self::OpenCascade, false, false, true) if ctrl => Some(Orbit),
-            (Self::OpenCascade, false, true, true) => Some(Orbit),
-            (Self::OpenCascade, false, true, false) => Some(Pan),
-            (Self::OpenInventor, true, false, false) if !shift && !ctrl => Some(Orbit),
-            (Self::OpenInventor, false, true, false) => Some(Pan),
-            (Self::OpenInventor, true, true, false) => Some(Zoom),
-            (Self::OpenScad, true, false, false) => Some(Orbit),
-            (Self::OpenScad, false, false, true) => Some(if shift { Zoom } else { Pan }),
-            (Self::OpenScad, false, true, false) => Some(Zoom),
-            (Self::OpenScad, false, true, true) => Some(Orbit),
-            (Self::Revit, false, true, false) => Some(if shift { Orbit } else { Pan }),
-            (Self::Revit, false, true, true) => Some(Orbit),
-            (Self::Revit, true, false, true) => Some(Pan),
-            (Self::SiemensNx, false, true, false) => Some(if shift { Pan } else { Orbit }),
-            (Self::SiemensNx, false, true, true) => Some(Pan),
-            (Self::SiemensNx, true, true, false) => Some(Zoom),
-            (Self::SolidWorks, false, true, false) => Some(if ctrl {
-                Pan
-            } else if shift {
-                Zoom
-            } else {
-                Orbit
-            }),
-            (Self::TinkerCad, false, false, true) => Some(Orbit),
-            (Self::TinkerCad, false, true, false) => Some(Pan),
-            (Self::Touchpad, false, false, false) if ctrl && shift => Some(Zoom),
-            (Self::Touchpad, false, false, false) if shift => Some(Pan),
-            (Self::Touchpad, false, false, false) if alt => Some(Orbit),
-            (Self::Touchpad, true, false, false) if shift => Some(Orbit),
-            _ => None,
-        }
-    }
-
-    /// A middle click (no drag) brings the point under the pointer to the
-    /// centre of the view.
-    pub fn middle_click_recenters(self) -> bool {
-        !matches!(self, Self::Cad | Self::OpenCascade | Self::Touchpad)
-    }
-}
-
-impl std::fmt::Display for NavigationStyle {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&match self {
-            Self::Cad => crate::t!("CAD: Shift + middle button orbits"),
-            Self::Blender => crate::t!("Blender: middle button orbits, Shift pans"),
-            Self::Catia => crate::t!("CATIA: middle + left button orbits"),
-            Self::FreeCad => crate::t!("FreeCAD CAD: middle + left button orbits"),
-            Self::Gesture => crate::t!("Gesture: left button orbits, right button pans"),
-            Self::MayaGesture => crate::t!("Maya-Gesture: Alt + mouse buttons"),
-            Self::OpenCascade => crate::t!("OpenCascade: Ctrl + right button orbits"),
-            Self::OpenInventor => crate::t!("OpenInventor: left button orbits"),
-            Self::OpenScad => crate::t!("OpenSCAD: left button orbits, right button pans"),
-            Self::Revit => crate::t!("Revit: Shift + middle button orbits"),
-            Self::SiemensNx => crate::t!("Siemens NX: middle button orbits, Shift pans"),
-            Self::SolidWorks => crate::t!("SolidWorks: middle button orbits, Ctrl pans"),
-            Self::TinkerCad => crate::t!("TinkerCAD: right button orbits"),
-            Self::Touchpad => crate::t!("Touchpad: Shift pans, Alt orbits"),
-        })
-    }
-}
-
-/// Active pair of axes while isometric drafting is enabled.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum IsoPlane {
-    #[default]
-    Left,
-    Top,
-    Right,
-}
-
-impl IsoPlane {
-    pub const ALL: [Self; 3] = [Self::Left, Self::Top, Self::Right];
-
-    pub fn next(self) -> Self {
-        match self {
-            Self::Left => Self::Top,
-            Self::Top => Self::Right,
-            Self::Right => Self::Left,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Left => "Left",
-            Self::Top => "Top",
-            Self::Right => "Right",
-        }
-    }
-
-    /// The two drafting directions, in degrees in the active UCS plane.
-    pub fn angles(self) -> [f64; 2] {
-        match self {
-            Self::Left => [90.0, 150.0],
-            Self::Top => [30.0, 150.0],
-            Self::Right => [30.0, 90.0],
-        }
-    }
 }
 
 /// Canonical order of the user-toggleable object-snap modes. Drives the
@@ -547,18 +244,6 @@ where
     })
 }
 
-/// Render a drafting angle without a trailing `.0`, so `22.5` but `30`.
-///
-/// The polar pop-up formats its presets the same way; both are showing the
-/// same kind of number to the same person.
-pub fn format_snap_angle(deg: f32) -> String {
-    if (deg - deg.round()).abs() < 1e-4 {
-        format!("{}", deg.round() as i32)
-    } else {
-        format!("{deg}")
-    }
-}
-
 /// GRIPOBJLIMIT default: past this many selected objects, no grips are drawn.
 pub const DEFAULT_GRIP_OBJECT_LIMIT: i32 = 100;
 
@@ -570,143 +255,6 @@ pub const DEFAULT_GRIP_OBJECT_LIMIT: i32 = 100;
 /// `pub` so the `cargo bench` harness (external crate) measures the real
 /// constant alongside [`crate::app::apply_grip_budget`] as `ui_grip_budget`.
 pub const MAX_SELECTED_GRIPS: usize = 4096;
-
-/// The "settings" section of the consolidated config ([`crate::app::config`]).
-/// Field defaults mirror the app's in-code defaults so a missing key restores
-/// the value the app boots with.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct BlockEditorPreferences {
-    pub locked: bool,
-    pub action_color: String,
-    pub parameter_color: String,
-    pub grip_color: String,
-    pub grip_size: u8,
-    pub parameter_size: u8,
-    pub parameter_font: String,
-    pub text_horizontal: bool,
-    pub dependency_highlight: bool,
-    pub value_markers: bool,
-    pub dynamic_grip_color: u8,
-    pub grip_tips: bool,
-    pub action_bars: bool,
-    pub constraint_colors: [String; 4],
-}
-
-impl Default for BlockEditorPreferences {
-    fn default() -> Self {
-        Self {
-            locked: false,
-            action_color: "7".into(),
-            parameter_color: "170".into(),
-            grip_color: "141".into(),
-            grip_size: 8,
-            parameter_size: 12,
-            parameter_font: "Simplex.shx".into(),
-            text_horizontal: true,
-            dependency_highlight: true,
-            value_markers: true,
-            dynamic_grip_color: 140,
-            grip_tips: true,
-            action_bars: true,
-            constraint_colors: ["8".into(), "2".into(), "3".into(), "1".into()],
-        }
-    }
-}
-
-pub const BLOCK_DISPLAY_VARIABLES: &[(&str, &str)] = &[
-    ("BACTIONCOLOR", "Action color"),
-    ("BPARAMETERCOLOR", "Parameter color"),
-    ("BGRIPOBJCOLOR", "Grip color"),
-    ("BGRIPOBJSIZE", "Grip size (pixels)"),
-    ("BPARAMETERSIZE", "Parameter text size (pixels)"),
-    ("BPARAMETERFONT", "Parameter font"),
-    ("BPTEXTHORIZONTAL", "Keep parameter text horizontal"),
-    ("BDEPENDENCYHIGHLIGHT", "Highlight dependent geometry"),
-    ("BTMARKDISPLAY", "Show value-set markers"),
-    ("GRIPDYNCOLOR", "Dynamic grip color (index)"),
-    ("GRIPTIPS", "Show grip tips"),
-    ("BACTIONBARMODE", "Display actions in bars"),
-];
-
-impl BlockEditorPreferences {
-    pub(crate) fn display_variable(&self, name: &str) -> Option<String> {
-        Some(match name {
-            "BACTIONCOLOR" => self.action_color.clone(),
-            "BPARAMETERCOLOR" => self.parameter_color.clone(),
-            "BGRIPOBJCOLOR" => self.grip_color.clone(),
-            "BGRIPOBJSIZE" => self.grip_size.to_string(),
-            "BPARAMETERSIZE" => self.parameter_size.to_string(),
-            "BPARAMETERFONT" => self.parameter_font.clone(),
-            "BPTEXTHORIZONTAL" => u8::from(self.text_horizontal).to_string(),
-            "BDEPENDENCYHIGHLIGHT" => u8::from(self.dependency_highlight).to_string(),
-            "BTMARKDISPLAY" => u8::from(self.value_markers).to_string(),
-            "GRIPDYNCOLOR" => self.dynamic_grip_color.to_string(),
-            "GRIPTIPS" => u8::from(self.grip_tips).to_string(),
-            "BACTIONBARMODE" => u8::from(self.action_bars).to_string(),
-            _ => return None,
-        })
-    }
-
-    pub(crate) fn set_display_variable(
-        &mut self,
-        name: &str,
-        value: &str,
-    ) -> Result<(), &'static str> {
-        match name {
-            "BACTIONCOLOR" | "BPARAMETERCOLOR" | "BGRIPOBJCOLOR" => {
-                let value = crate::ui::overlay::authoring::normalize_color(value)
-                    .ok_or("Use BYLAYER, BYBLOCK, an index from 1 to 255, or RGB:r,g,b.")?;
-                match name {
-                    "BACTIONCOLOR" => self.action_color = value,
-                    "BPARAMETERCOLOR" => self.parameter_color = value,
-                    _ => self.grip_color = value,
-                }
-            }
-            "BGRIPOBJSIZE" | "BPARAMETERSIZE" | "GRIPDYNCOLOR" => {
-                let value = value
-                    .parse::<u8>()
-                    .ok()
-                    .filter(|v| *v > 0)
-                    .ok_or("Enter an integer from 1 to 255.")?;
-                if name == "GRIPDYNCOLOR" {
-                    self.dynamic_grip_color = value;
-                } else if name == "BGRIPOBJSIZE" {
-                    self.grip_size = value;
-                } else {
-                    self.parameter_size = value;
-                }
-            }
-            "BPARAMETERFONT" => {
-                let value = value.trim().trim_matches('"');
-                if value.is_empty() || value.chars().any(char::is_control) {
-                    return Err("Enter a font family, font file, or primary,bigfont pair.");
-                }
-                self.parameter_font = value.to_owned();
-            }
-            "BPTEXTHORIZONTAL"
-            | "BDEPENDENCYHIGHLIGHT"
-            | "BTMARKDISPLAY"
-            | "GRIPTIPS"
-            | "BACTIONBARMODE" => {
-                let value = match value {
-                    "0" => false,
-                    "1" => true,
-                    _ => return Err("Enter 0 or 1."),
-                };
-                match name {
-                    "BPTEXTHORIZONTAL" => self.text_horizontal = value,
-                    "BDEPENDENCYHIGHLIGHT" => self.dependency_highlight = value,
-                    "BTMARKDISPLAY" => self.value_markers = value,
-                    "GRIPTIPS" => self.grip_tips = value,
-                    _ => self.action_bars = value,
-                }
-            }
-            _ => return Err("Unknown display variable."),
-        }
-        Ok(())
-    }
-}
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -1217,21 +765,6 @@ pub struct UserSettings {
     /// Tool Palettes: reusable block tools, tabs and placement options.
     #[serde(default)]
     pub tool_palettes: crate::ui::window::tool_palettes::ToolPalettesData,
-}
-
-/// A block the Blocks palette lists from outside the current drawing (a
-/// recent or favorite entry): its name, the drawing it came from (empty for
-/// an unsaved drawing), when it was last used (Unix seconds), and whether it
-/// stands for a whole drawing inserted as a block.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PaletteBlockRef {
-    pub name: String,
-    #[serde(default)]
-    pub source: String,
-    #[serde(default)]
-    pub time: u64,
-    #[serde(default)]
-    pub drawing: bool,
 }
 
 /// The Edit Reference dialog's settings, remembered between sessions: give

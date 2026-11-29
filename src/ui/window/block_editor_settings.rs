@@ -1,7 +1,6 @@
-use crate::app::{
-    Message,
-    settings::{BLOCK_DISPLAY_VARIABLES, BlockEditorPreferences},
-};
+use crate::app::Message;
+use crate::ui::prefs::BLOCK_DISPLAY_VARIABLES;
+use crate::ui::prefs::BlockEditorPreferences;
 use iced::{
     Element, Fill,
     widget::{Space, button, checkbox, column, container, row, scrollable, text, text_input},

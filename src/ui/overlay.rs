@@ -9,7 +9,9 @@ use iced::mouse;
 use iced::widget::canvas;
 use iced::{Color, Element, Length, Point, Size, Theme};
 
-use crate::app::settings::{CursorType, IsoPlane};
+use crate::ui::prefs::CursorType;
+
+use crate::ui::prefs::IsoPlane;
 use crate::app::Message;
 use crate::scene::model::object::GripShape;
 use crate::scene::SelectionState;

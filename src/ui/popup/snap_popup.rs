@@ -3,7 +3,7 @@
 use iced::widget::{button, checkbox, column, container, row, text};
 use iced::{Background, Element, Fill, Length, Theme};
 
-use crate::app::settings::IsoPlane;
+use crate::ui::prefs::IsoPlane;
 use crate::app::Message;
 use crate::snap::{SnapType, Snapper, ALL_SNAP_MODES};
 use crate::t;

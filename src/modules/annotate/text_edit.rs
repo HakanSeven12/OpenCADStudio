@@ -360,6 +360,34 @@ pub fn current_justification(entity: &EntityType) -> Option<Justify> {
     }
 }
 
+/// MATCHPROP's text justification (finding 197): a TEXT takes the source
+/// TEXT's alignment (72/73), an MTEXT the source MTEXT's attachment point
+/// (71), re-anchored the way JUSTIFYTEXT does so the glyphs stay where they
+/// are. Needs the document to measure the text, so it runs after
+/// [`crate::entities::match_props::match_properties_kernel`]; `None` when
+/// nothing changes. Not in the preview: the glyphs stay where they are.
+pub fn match_text_justification(
+    src: &document::EntityType,
+    dst: &document::EntityType,
+    doc: &document::Document,
+    opts: &crate::entities::match_props::MatchOpts,
+) -> Option<document::EntityType> {
+    use document::EntityType as E;
+    if !opts.has(crate::entities::match_props::MatchOpts::TEXT)
+        || !matches!(
+            (src, dst),
+            (E::Text(_), E::Text(_)) | (E::MText(_), E::MText(_))
+        )
+    {
+        return None;
+    }
+    let j = current_justification(src)?;
+    if current_justification(dst) == Some(j) {
+        return None;
+    }
+    justified(dst, doc, j)
+}
+
 /// `entity` justified by `j` with its glyphs where they were.
 pub fn justified(entity: &EntityType, doc: &Document, j: Justify) -> Option<EntityType> {
     let frame = TextFrame::of(entity, doc)?;

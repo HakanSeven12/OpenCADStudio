@@ -128,7 +128,7 @@ impl OpenCADStudio {
                     // it is measured against the document after the kernel.
                     let doc = &app.tabs[i].scene.document;
                     if let Some(matched) = doc.get_entity(handle).and_then(|e| {
-                        crate::entities::match_props::match_text_justification(
+                        crate::modules::annotate::text_edit::match_text_justification(
                             se,
                             e,
                             doc,

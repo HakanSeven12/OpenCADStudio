@@ -281,6 +281,13 @@ impl OpenCADStudio {
                     document::EntityType::Dimension(d) => Some(d.base().style_name.clone()),
                     _ => None,
                 },
+                // A block reference template adopts the block name: a new
+                // reference of the same definition is drawn through the typed
+                // insert command (ADDSELECTED, issue #239).
+                match e {
+                    document::EntityType::Insert(ins) => Some(ins.block_name.clone()),
+                    _ => None,
+                },
             )
         });
         let Some((
@@ -293,6 +300,7 @@ impl OpenCADStudio {
             lt_scale,
             lw,
             template_dimstyle,
+            template_block,
         )) = info
         else {
             self.command_line
@@ -300,9 +308,37 @@ impl OpenCADStudio {
             return Task::none();
         };
         let Some(verb) = verb else {
-            self.command_line.push_error(
-                crate::tf!("ADDSELECTED: creating a new {kind} is not supported.").as_ref(),
+            // A block reference is created by a typed insert command seeded
+            // with the template's definition name. Never route the name through
+            // a command string: DWG-loaded names are not guaranteed to have
+            // passed validate_block_name.
+            let Some(block_name) = template_block else {
+                self.command_line.push_error(
+                    crate::tf!("ADDSELECTED: creating a new {kind} is not supported.").as_ref(),
+                );
+                return Task::none();
+            };
+            if self.tabs[i].scene.document.block_records.get(&block_name).is_none() {
+                self.command_line.push_error(
+                    crate::tf!("ADDSELECTED: block \"{block_name}\" is not defined in this drawing.").as_ref(),
+                );
+                return Task::none();
+            }
+            let preview = self.tabs[i].scene.block_preview_wires(&block_name);
+            let units = self.tabs[i]
+                .scene
+                .document
+                .header
+                .insertion_units
+                .to_string();
+            let cmd = crate::modules::insert::insert_block::InsertBlockCommand::classic_for_block(
+                block_name,
+                preview,
+                units,
             );
+            self.command_line.set_step_options(cmd.options());
+            self.command_line.push_info(&crate::command::CadCommand::prompt(&cmd));
+            self.tabs[i].active_cmd = Some(Box::new(cmd));
             return Task::none();
         };
 

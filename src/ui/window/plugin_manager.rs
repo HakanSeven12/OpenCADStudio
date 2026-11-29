@@ -367,7 +367,8 @@ fn external_card<'a>(
                 button::secondary,
             ));
             actions = actions.push(Space::new().width(6));
-        } else if installed == InstalledStatus::RestartToLoad {
+        } else if installed == InstalledStatus::RestartToLoad && progress.is_none() {
+            // A marketplace install's progress row brings its own Restart.
             actions = actions.push(pill_button(
                 t!("Restart"),
                 Message::PluginRestart,

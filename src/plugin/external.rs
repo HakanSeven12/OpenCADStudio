@@ -560,6 +560,45 @@ pub(crate) fn record_lock_entry_in_root(
     Ok(entry)
 }
 
+/// The first start with consent: no `plugin.lock.json` yet. Packages the
+/// plugin manager installed itself (they carry `.source_repo`) were chosen
+/// by the user there, so their current libraries are recorded as approved
+/// and keep loading; only dropped-in packages wait for consent.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn seed_lockfile_with_marketplace_installs(
+    lock_path: &Path,
+    plugins: &[ExternalPlugin],
+) {
+    if std::fs::symlink_metadata(lock_path).is_ok() {
+        return;
+    }
+    let mut lock = PluginLockfile::default();
+    for plugin in plugins {
+        if plugin.bundled || !plugin.dir.join(".source_repo").is_file() {
+            continue;
+        }
+        let Some(lib) = lib_file_for(plugin) else {
+            continue;
+        };
+        let (Some(library), Ok(sha256)) = (lib.file_name(), sha256_file(&lib)) else {
+            continue;
+        };
+        lock.plugins.insert(
+            plugin.id.clone(),
+            PluginLockEntry {
+                sha256,
+                library: library.to_string_lossy().into_owned(),
+                version: Some(plugin.version.clone()),
+                repository: plugin.repository.clone(),
+                release_tag: None,
+            },
+        );
+    }
+    if let Err(error) = save_lockfile_to(lock_path, &lock) {
+        log::warn!("plugin.lock.json: {error}");
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn revoke_lock_entry_in_root(plugins_root: &Path, id: &str) -> Result<(), String> {
     let lock_path = lockfile_path_in(plugins_root);
@@ -950,6 +989,9 @@ mod loader {
     ) -> Vec<(String, Result<(), String>)> {
         let discovered = super::discover();
         let lock_path = super::lockfile_path();
+        if let Some(path) = lock_path.as_deref() {
+            super::seed_lockfile_with_marketplace_installs(path, &discovered);
+        }
         let lockfile = lock_path
             .as_deref()
             .ok_or_else(|| "cannot locate plugins folder for plugin.lock.json".to_string())
@@ -1036,6 +1078,12 @@ mod loader {
                             "plugin_hash_mismatch: native library changed on disk (expected {expected}, actual {actual})"
                         )),
                     ));
+                    continue;
+                }
+                // A package that cannot be hashed (no library, unreadable
+                // file) is a package problem, not a lockfile one.
+                super::PluginTrustState::Unverifiable(error) if lockfile.is_ok() => {
+                    out.push((d.id.clone(), Err(error)));
                     continue;
                 }
                 super::PluginTrustState::Unverifiable(error) => {

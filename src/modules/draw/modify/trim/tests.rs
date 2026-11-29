@@ -3060,3 +3060,40 @@ fn trim_and_extend_move_a_linear_dimensions_extension_line() {
     assert!((d.definition_point.x - 7.0).abs() < 1e-9);
     assert!((d.base.actual_measurement - 7.0).abs() < 1e-9);
 }
+
+#[test]
+fn trimmed_cutting_edge_keeps_cutting_for_the_other_line() {
+    // Two lines crossing as an X, both picked as cutting edges: each one's
+    // outer end trims back to the crossing, one after the other.
+    let all = vec![
+        xline_at(0.0, 0.0, 10.0, 10.0, 1),
+        xline_at(0.0, 10.0, 10.0, 0.0, 2),
+    ];
+    let mut cmd = TrimCommand::with_cutting_edges(all, vec![Handle::new(1), Handle::new(2)]);
+    let CmdResult::ReplaceEntity(handle, pieces) =
+        cmd.on_entity_pick(Handle::new(1), DVec3::new(9.0, 9.0, 0.0))
+    else {
+        panic!("the first line must trim at the second");
+    };
+    assert_eq!((handle, pieces.len()), (Handle::new(1), 1));
+    cmd.on_entity_replaced(Handle::new(1), &[Handle::new(3)]);
+
+    let CmdResult::ReplaceEntity(handle, pieces) =
+        cmd.on_entity_pick(Handle::new(2), DVec3::new(9.0, 1.0, 0.0))
+    else {
+        panic!("the trimmed first line must still cut the second");
+    };
+    assert_eq!((handle, pieces.len()), (Handle::new(2), 1));
+    let EntityType::Line(line) = &pieces[0] else {
+        panic!("line expected");
+    };
+    let far = if line.start.x < line.end.x {
+        line.end
+    } else {
+        line.start
+    };
+    assert!(
+        (far.x - 5.0).abs() < 1e-9 && (far.y - 5.0).abs() < 1e-9,
+        "{far:?}"
+    );
+}

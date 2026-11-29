@@ -11,6 +11,14 @@ pub mod app;
 pub use ocs_base::{perf_record, perf_record_diagnostic, t, tf, tr};
 pub use ocs_model::{impl_entity_basics, impl_entity_basics_with_text_styles};
 
+/// This binary's build, from build.rs, for the reports that name it.
+pub const BUILD_INFO: ocs_base::BuildInfo = ocs_base::BuildInfo {
+    full_version: env!("OCS_FULL_VERSION"),
+    revision: env!("OCS_GIT_REV"),
+    profile: env!("OCS_BUILD_PROFILE"),
+    features: env!("OCS_BUILD_FEATURES"),
+};
+
 /// The Quad display-option message, re-exported at the crate root so every
 /// surface reaches it as `crate::QuadOptionMsg` (see `app/mod.rs`).
 pub(crate) use app::QuadOptionMsg;
@@ -51,9 +59,9 @@ pub use ocs_model::filter;
 pub mod gpu_backend;
 pub use ocs_base::i18n;
 pub use ocs_base::icon_assets;
-pub(crate) mod ifc_plan;
+pub use ocs_io::ifc_plan;
 pub(crate) mod input;
-pub mod io;
+pub use ocs_io::io;
 pub mod loader;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;

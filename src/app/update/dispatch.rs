@@ -980,7 +980,7 @@ impl OpenCADStudio {
                         e.message,
                         total_ms,
                     );
-                    report.persist();
+                    report.persist(&crate::BUILD_INFO);
                     self.recovery_report = Some(report);
                     // The report modal holds the open queue; an automation
                     // client already has the error and must be able to open
@@ -12520,7 +12520,7 @@ impl OpenCADStudio {
                 #[cfg(target_arch = "wasm32")]
                 {
                     let name = report.suggested_download_name();
-                    let body = report.log_text();
+                    let body = report.log_text(&crate::BUILD_INFO);
                     crate::sys::download_bytes(&name, body.as_bytes());
                 }
                 Task::none()

@@ -1,4 +1,4 @@
-use crate::io::xref::graph_tests::*;
+use crate::io::test_support::*;
 use crate::io::xref::graph::*;
 use document::entities::Insert;
 use document::tables::BlockRecord;

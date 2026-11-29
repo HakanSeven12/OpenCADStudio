@@ -781,7 +781,7 @@ impl OpenCADStudio {
             )
         });
         if let Some(report) = recovery_report.as_mut() {
-            report.persist();
+            report.persist(&crate::BUILD_INFO);
         }
 
         #[cfg(not(target_arch = "wasm32"))]

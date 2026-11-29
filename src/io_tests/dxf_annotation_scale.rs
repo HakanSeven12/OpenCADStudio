@@ -1,4 +1,4 @@
-use crate::io::dxf_annotation_scale_tests::*;
+use crate::io::test_support::*;
 use document::objects::Scale;
 
 #[test]

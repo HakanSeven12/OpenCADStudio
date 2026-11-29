@@ -153,6 +153,7 @@ pub(crate) const READ_OPS: &[&str] = &[
     "text_search",
     "text_audit",
     "keytips",
+    "design_center",
     "plugins",
     "capture",
     "compare_captures",

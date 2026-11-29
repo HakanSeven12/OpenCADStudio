@@ -637,24 +637,12 @@ jobs:
           chmod +x "$APP/Contents/MacOS/OpenCADStudio" "$APP/Contents/MacOS/OpenCADStudio-App"
           cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
           cp DWG.icns DXF.icns "$APP/Contents/Resources/"
-          # First-party Python scripting plugin stays out of process and uses
-          # the same API/toolchain and locked acadrust pin as the host build.
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-          def acadrust_source(path):
-              pkgs = re.findall(r"(?ms)^\[\[package\]\]\n(.*?)(?=^\[\[package\]\]|\Z)", Path(path).read_text())
-              for pkg in pkgs:
-                  if re.search(r'^name = "acadrust"$', pkg, re.M):
-                      m = re.search(r'^source = "([^"]+)"$', pkg, re.M)
-                      if m:
-                          return m.group(1)
-              raise SystemExit(f"acadrust source missing in {path}")
-          host = acadrust_source("Cargo.lock")
-          plugin = acadrust_source("plugins/opencad-python/Cargo.lock")
-          if host != plugin:
-              raise SystemExit(f"acadrust source mismatch: host={host} plugin={plugin}")
-          PY
+          # First-party Python scripting plugin. It remains out of process and
+          # uses the same API/toolchain as this host build. Its own lock file
+          # has to name the codec the plugin API pins, and a codec bump that
+          # forgot it failed the --locked build (v2026.42); follow the pin
+          # here, which also lets an older tag be rebuilt.
+          cargo update -p acadrust --manifest-path plugins/opencad-python/Cargo.toml
           # Stage with this workflow's own copy of the staging script: a
           # rebuilt older tag may carry one that no longer reads its lock
           # (v2026.42 looked for the codec under its pre-rename name).

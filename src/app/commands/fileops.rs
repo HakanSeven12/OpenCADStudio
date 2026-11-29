@@ -510,7 +510,6 @@ impl OpenCADStudio {
             // LAYERS opens the Layer Manager pallet (its close button or
             // the toggle message close it).
             "LAYERS" => {
-                self.pallet_as_window(crate::ui::dock::PanelId::Layers);
                 self.open_layers_pallet();
                 // Already in a window of its own, perhaps behind the main one.
                 if let Some(raise) = self.raise_pallet_window(crate::ui::dock::PanelId::Layers) {

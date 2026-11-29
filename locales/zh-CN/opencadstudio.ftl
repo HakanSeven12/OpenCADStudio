@@ -7496,6 +7496,8 @@ dock =
     .auto-hide = 自动隐藏
     .dock-left = 停靠到左侧
     .dock-right = 停靠到右侧
+    .float-in-main = 在主窗口中浮动
+    .detach-palette = 分离面板
     .new-group = 新建组
     .browser = 浏览器
     .node-graph = 节点图
@@ -9402,7 +9404,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = 在单独的窗口中打开
-    .back = 返回主窗口
     .command-history = 命令历史
 
 ifccad-ui =

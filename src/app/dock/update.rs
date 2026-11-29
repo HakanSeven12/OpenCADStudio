@@ -14,7 +14,11 @@ impl OpenCADStudio {
         use crate::app::config::DockSide;
         use crate::ui::dock::{DockDrag, DockMsg, FloatPanel};
         match m {
-            DockMsg::DockGrab(id) => self.dock_begin(DockDrag::moving(id, None), Some(id)),
+            DockMsg::DockGrab(id) => {
+                self.dock_begin(DockDrag::moving(id, None), Some(id));
+                #[cfg(not(target_arch = "wasm32"))]
+                return self.ask_main_window_at();
+            }
             DockMsg::IconPress(id) => {
                 // An icon press shows the icon's group and may also start
                 // dragging the pallet; a plain click never passes the drag
@@ -36,6 +40,8 @@ impl OpenCADStudio {
                     self.save_config();
                 }
                 self.dock_begin(DockDrag::moving(id, None), Some(id));
+                #[cfg(not(target_arch = "wasm32"))]
+                return self.ask_main_window_at();
             }
             DockMsg::GroupGrab(side, gi) => {
                 // The strips are rebuilt under the drag's capture layer, so
@@ -134,9 +140,20 @@ impl OpenCADStudio {
                 self.dock_drag = None;
                 self.dock_float_menu = None;
                 self.dock_clear_hover();
+                // From a pallet window's menu: the window closes as the
+                // update settles, and the main window gets the focus.
+                let separate = self.dock.detached.remove(&id).is_some();
                 if self.dock.dock(id, side, usize::MAX) {
                     self.save_config();
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                if separate {
+                    self.dock_window_menu = None;
+                    self.dock_reveal(id);
+                    return self.focus_main_window();
+                }
+                #[cfg(target_arch = "wasm32")]
+                let _ = separate;
             }
             DockMsg::FloatMenu(id) => {
                 self.dock_float_menu = id;
@@ -154,9 +171,12 @@ impl OpenCADStudio {
             DockMsg::Detach(_) => {}
             DockMsg::FloatDockingToggle(id) => {
                 self.dock_float_menu = None;
-                if self.dock.toggle_float_docking(id) {
-                    self.save_config();
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.dock_window_menu = None;
                 }
+                self.dock.toggle_docking(id);
+                self.save_config();
             }
             DockMsg::EdgeMenu(side) => {
                 self.dock_edge_menu = side;
@@ -195,10 +215,16 @@ impl OpenCADStudio {
             }
             DockMsg::AutoCollapseToggle(id) => {
                 // Docked: auto-hide for the whole edge; floating: this pallet.
-                if self.dock.toggle_auto_hide(id) {
+                let on = self.dock.toggle_auto_hide(id);
+                if on {
                     self.dock_peek = None;
                 }
                 self.save_config();
+                // A pallet window folded to its title bar opens again.
+                #[cfg(not(target_arch = "wasm32"))]
+                if !on {
+                    return self.unfold_pallet_windows(id);
+                }
             }
             DockMsg::Close(id) => return self.dock_set_open(id, false),
             DockMsg::Hover(_)
@@ -206,6 +232,8 @@ impl OpenCADStudio {
             | DockMsg::HoverExit
             | DockMsg::HoverStay
             | DockMsg::HoverSettled(_) => return self.dock_hover(m),
+            // A pallet window's drag has its own pointer feed.
+            DockMsg::DragMove(_) if self.dock_drag.is_some_and(|d| d.own_window().is_some()) => {}
             DockMsg::DragMove(point) => {
                 self.dock_drag_over(None);
                 self.dock_drag_move(point);
@@ -214,7 +242,41 @@ impl OpenCADStudio {
                 self.dock_drag_over(Some(window));
                 self.dock_drag_move(point);
             }
-            DockMsg::DragRelease => self.dock_drag_release(),
+            DockMsg::DragRelease => {
+                // A pallet's window of its own (also one just torn out of
+                // the main window) lands its own way.
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(window) = self.dock_drag.and_then(|d| d.own_window()) {
+                    return self.dock_window_drag_release(window);
+                }
+                self.dock_drag_release();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            m @ (DockMsg::WindowBarPress(_)
+            | DockMsg::WindowBarDoubleClick(_)
+            | DockMsg::WindowMenu(_)
+            | DockMsg::WindowResize(..)
+            | DockMsg::WindowPointer(..)
+            | DockMsg::WindowRelease(_)
+            | DockMsg::WindowAt(..)
+            | DockMsg::WorkspaceOrigin(_)
+            | DockMsg::WindowHover(..)
+            | DockMsg::WindowFoldSettled(..)
+            | DockMsg::DragCancel
+            | DockMsg::SystemMoveStarted(_)) => return self.on_pallet_window(m),
+            #[cfg(target_arch = "wasm32")]
+            DockMsg::WindowBarPress(_)
+            | DockMsg::WindowBarDoubleClick(_)
+            | DockMsg::WindowMenu(_)
+            | DockMsg::WindowResize(..)
+            | DockMsg::WindowPointer(..)
+            | DockMsg::WindowRelease(_)
+            | DockMsg::WindowAt(..)
+            | DockMsg::WorkspaceOrigin(_)
+            | DockMsg::WindowHover(..)
+            | DockMsg::WindowFoldSettled(..)
+            | DockMsg::DragCancel
+            | DockMsg::SystemMoveStarted(_) => {}
         }
         iced::Task::none()
     }
@@ -288,7 +350,7 @@ impl OpenCADStudio {
 
     /// Forget which strip cell and group grip are hovered, after the strips
     /// were rebuilt without the pointer leaving them.
-    fn dock_clear_hover(&mut self) {
+    pub(super) fn dock_clear_hover(&mut self) {
         self.dock_icon_hover = None;
         self.dock_grip_hover = None;
         self.dock_grip_lit = None;
@@ -306,7 +368,7 @@ impl OpenCADStudio {
     }
 
     /// Pointer released: land what was dragged and save a changed layout.
-    fn dock_drag_release(&mut self) {
+    pub(super) fn dock_drag_release(&mut self) {
         use crate::ui::dock::{DockDrag, DropTarget, FloatPanel};
         // A real drag rebuilds the strips under the drag's capture layer,
         // so no cell ever hears the pointer leave: drop the hover marks,
@@ -345,10 +407,7 @@ impl OpenCADStudio {
                     }
                     DropTarget::Float { x, y, bar } => {
                         let (w, h) = self.dock_float_size(panel);
-                        // A floating panel keeps its docking choice.
-                        let docking = self.dock.float_rect(panel).is_none_or(|f| f.docking);
                         self.dock.float(FloatPanel {
-                            docking,
                             bar,
                             ..FloatPanel::new(panel, x, y, w, h)
                         })
@@ -397,6 +456,7 @@ impl OpenCADStudio {
                 target,
                 grab,
                 bar,
+                source,
             } => {
                 let origin = origin.unwrap_or(point);
                 let moved = (point.x - origin.x).hypot(point.y - origin.y);
@@ -423,9 +483,12 @@ impl OpenCADStudio {
                 };
                 let target = if started {
                     // A floating panel that may not dock only floats.
-                    let found = match self.dock.float_rect(panel) {
-                        Some(f) if !f.docking => self.dock_float_target(panel, point, grab, bar),
-                        _ => self.dock_drop_target(panel, point, grab, bar),
+                    // Ctrl held, or docking off for the pallet: it only
+                    // floats.
+                    let found = if self.dock.docking(panel) && !self.ctrl_down {
+                        self.dock_drop_target(panel, point, grab, bar)
+                    } else {
+                        self.dock_float_target(panel, point, grab, bar)
                     };
                     // A whole group only moves between group positions: it
                     // cannot join another group or float.
@@ -453,6 +516,7 @@ impl OpenCADStudio {
                     target,
                     grab,
                     bar,
+                    source,
                 });
             }
             DockDrag::Split {
@@ -552,6 +616,11 @@ impl OpenCADStudio {
         }
         self.dock_drag = Some(drag);
         self.dock_drag_last = None;
+        // Whatever an earlier drag left to undo.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.dock_tear_undo = None;
+        }
         self.dock_edge_menu = None;
         self.dock_float_menu = None;
         if peek.is_some() {
@@ -574,7 +643,7 @@ impl OpenCADStudio {
     /// Whether a popup a pallet opened is showing: a colour dropdown in the
     /// Layer Manager or Properties, one of the Properties lists, or the
     /// Select Color window.
-    fn dock_popup_open(&self) -> bool {
+    pub(super) fn dock_popup_open(&self) -> bool {
         let tab = &self.tabs[self.active_tab];
         tab.layers.color_picker_row.is_some()
             || tab.properties.color_picker_open
@@ -849,18 +918,14 @@ impl OpenCADStudio {
     /// the middle of the drawing, where the dialog it replaced used to open;
     /// after that it opens wherever the user left it.
     pub(crate) fn open_layers_pallet(&mut self) {
-        use crate::ui::dock::{FloatPanel, PanelId};
+        use crate::ui::dock::PanelId;
         self.sync_ribbon_layers();
         self.show_layers = true;
-        if !self.dock.is_placed(PanelId::Layers) {
-            let (ww, wh) = self.dock_workspace_size();
-            let (w, h) = self.dock_float_size(PanelId::Layers);
-            let (x, y) = (((ww - w) * 0.5).max(0.0), ((wh - h) * 0.5).max(0.0));
-            self.dock
-                .float(FloatPanel::new(PanelId::Layers, x, y, w, h));
-            self.save_config();
+        if self.dock.is_placed(PanelId::Layers) {
+            self.dock.raise_float(PanelId::Layers);
+        } else {
+            self.float_pallet_centred(PanelId::Layers);
         }
-        self.dock.raise_float(PanelId::Layers);
         self.dock_reveal(PanelId::Layers);
         self.save_config();
     }
@@ -1198,6 +1263,16 @@ impl OpenCADStudio {
         if let Some(f) = self.dock.float_rect(id) {
             return (f.w, f.h);
         }
+        // In a window of its own: that window less its title bar, the size
+        // it floats at once it comes back (the drop preview places that).
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(window) = self
+            .os_windows
+            .iter()
+            .find(|w| w.content == crate::app::tool_windows::Detached::Panel(id))
+        {
+            return crate::app::tool_windows::pallet_size_in_main(window.placement);
+        }
         let (_, avail) = self.dock_workspace_size();
         let mut h = (avail * 0.6).clamp(crate::ui::dock::FLOAT_MIN_H, 520.0);
         // QuickCalc opens tall enough for its keypad and section headers.
@@ -1303,7 +1378,7 @@ impl OpenCADStudio {
         let y = (p.y - grab.y).clamp(0.0, (wh - 30.0).max(0.0));
         let (w, _) = self.dock_float_size(panel);
         let right = x + w + crate::ui::dock::DOCK_FLOAT_BAR_W;
-        let docking = self.dock.float_rect(panel).is_none_or(|f| f.docking);
+        let docking = self.dock.docking(panel) && !self.ctrl_down;
         // How far in from the workspace edge `side` the frame has to come to
         // touch it: the docked pallets there, else the edge itself.
         let reach = |side: DockSide| -> f32 {

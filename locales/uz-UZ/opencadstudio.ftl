@@ -7521,6 +7521,8 @@ dock =
     .auto-hide = Avto-yaşiriş
     .dock-left = Çapga mahkamlaş
     .dock-right = Öngga mahkamlaş
+    .float-in-main = Asosiy oynada suzuvchi
+    .detach-palette = Palitrani ajratish
     .new-group = Yangi guruh
     .browser = Brauzer
     .node-graph = Tugunlar grafi
@@ -9435,7 +9437,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Öz oynasida oçiş
-    .back = Asosiy oynaga qaytiş
     .command-history = Buyruqlar tarixi
 
 ifccad-ui =

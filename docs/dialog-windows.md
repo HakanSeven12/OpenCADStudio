@@ -8,15 +8,16 @@ and the web build share one code path for it.
 - Several dialogs can be open at once. A press on one brings it to the front.
 - On the desktop every dialog opens in a **window of its own**, sized to its
   content, so it can sit anywhere, for example on a second monitor.
-- Dock pallets stay in the dock. Any pallet can move into a window of its own
-  from its title bar, and back.
-- A manager that is both a dialog and a pallet opens by where it is called
-  from: its command (typed, or from the ribbon, a menu, the Quick Access
-  Toolbar) opens it in a window of its own on the desktop; the dock's pallet
-  menu opens it as a pallet on that edge. One already showing stays where it
-  is. These are Layer Manager (LAYERS), External References, QuickCalc,
-  Sheet Set Manager, Count (COUNTLIST), Layer Walk, Point Cloud Manager and
-  Command History.
+- Dock pallets stay in the dock. Dragged past the main window's edge, any
+  pallet moves into a window of its own; dragged back over the main window,
+  it docks or floats again.
+- A manager that is both a dialog and a pallet (Layer Manager, External
+  References, QuickCalc, Sheet Set Manager, Count, Layer Walk, Point Cloud
+  Manager, Command History) opens where it was last when its command, a
+  ribbon button or a menu calls it: docked, floating, or in a window of its
+  own. The first time it floats over the middle of the drawing. A window of
+  its own is only ever the user's choice: a drag past the main window's
+  edge.
 - The web build has one canvas, so there dialogs and pallets stay as frames
   inside it.
 
@@ -80,10 +81,58 @@ and the one its close path closes. Tools keep that code unchanged.
 - Esc in a dialog's window closes it. Enter answers it where Enter did before
   in the main window, unless a field took the Enter.
 - The colour picker a dialog opens is drawn over that dialog in its window.
-- A docked pallet's title bar, and a floating pallet's title-bar menu, have
-  "Open in its own window". The pallet's window has "Back to the main
-  window", which floats it in the main window again. A dialog's window is
-  only the dialog.
+- A docked pallet's title bar has "Detach palette", which floats it over the
+  drawing (as a double-click on the bar does). A dialog's window is only
+  the dialog.
+- A window of its own draws its 1 px lines (grid lines, separators,
+  outlines) one pixel of the screen it is on, also when that screen's scale
+  is not the main window's.
+- A pallet's window has no system frame. It has the vertical title bar a
+  pallet floating in the main window has (name, pin, close), on its left,
+  and the app draws its resize edges. On macOS the window keeps its frame
+  for the system's resizing, as the main window does, but hides the frame's
+  title and buttons and draws its own title bar there.
+- On Windows, dragging a pallet's window by its title bar hands the move
+  to the system, so it snaps to the screen's edges and shows Snap Layouts
+  like every window; the drop preview and docking below still work. A
+  pallet torn out of the main window is handed over the same way within the
+  same drag, as soon as its window is up and only while the button is still
+  held.
+- Drag the pallet's window by its title bar and it follows the pointer:
+  - over an icon strip, an edge or a docked group of the main window the
+    usual drop preview shows; release, and the window closes and the pallet
+    docks there;
+  - over the rest of the drawing area, release and the pallet floats in the
+    main window at that spot;
+  - anywhere else (another monitor, the ribbon) it stays a window of its own,
+    where it was dropped.
+  - Esc during the drag puts the window back where the drag began.
+- Drag a docked or floating pallet past the edge of the main window (a few
+  pixels past it, so a drag along the edge does nothing): it is torn out at
+  once and opens in a window of its own under the pointer, which follows the
+  pointer from then on. Released outside the main window it stays there and
+  gets the focus; brought back over the main window it docks or floats as a
+  pallet window dragged there does. Esc puts the pallet back where it was.
+  Inside the main window nothing changes. A whole group (dragged by its strip
+  band) stays in the main window.
+- Hold Ctrl during either drag and nothing docks: the pallet only floats or
+  moves.
+- With "Allow docking" off (title-bar menu) a drag never docks the pallet: it
+  only floats. The choice is the pallet's own (`docking` in its `panels`
+  entry), so it holds docked, floating or in a window of its own.
+- Double-click the window's title bar: the pallet floats in the main window.
+- Right-click the title bar: Allow docking, Dock left, Dock right, Float in
+  main window.
+- With the pin off, the window folds down to its title bar when the pointer
+  leaves it, and opens to its full size again after a moment on the bar,
+  like a floating pallet. It always opens at its full size.
+- On macOS screen places are counted in points, so a drag between screens of
+  different scales lands where the pointer is.
+- Native Wayland tells no window where it is on the screen: there the
+  compositor moves a pallet's window and the drag docks nothing, and a pallet
+  dragged to the main window's edge stays inside it. There a floating
+  pallet's menu has Open in its own window instead. Double-click, the menu
+  and folding work.
 - Closing the window from the window manager closes the dialog or hides the
   pallet.
 - The next open of either comes back where it last was. Placements are kept

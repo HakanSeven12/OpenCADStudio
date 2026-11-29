@@ -4808,6 +4808,7 @@ dependencies = [
  "libc",
  "log",
  "objc2-app-kit 0.2.2",
+ "objc2-foundation 0.2.2",
  "ocs_plugin_api",
  "open",
  "rayon",

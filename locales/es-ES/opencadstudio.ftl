@@ -7520,6 +7520,8 @@ dock =
     .auto-hide = Ocultar automáticamente
     .dock-left = Acoplar a la izquierda
     .dock-right = Acoplar a la derecha
+    .float-in-main = Flotar en la ventana principal
+    .detach-palette = Desacoplar paleta
     .new-group = Nuevo grupo
     .browser = Explorador
     .node-graph = Grafo de nodos
@@ -9436,7 +9438,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = Volver a la ventana principal
     .command-history = Command History
 
 ifccad-ui =

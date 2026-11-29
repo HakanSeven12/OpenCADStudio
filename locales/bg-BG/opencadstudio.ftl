@@ -7520,6 +7520,8 @@ dock =
     .auto-hide = Автоматично скриване
     .dock-left = Закачи вляво
     .dock-right = Закачи вдясно
+    .float-in-main = Плаващ в главния прозорец
+    .detach-palette = Откачи палитрата
     .new-group = Нова група
     .browser = Браузър
     .node-graph = Граф на възлите
@@ -9436,7 +9438,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = Обратно към главния прозорец
     .command-history = Command History
 
 ifccad-ui =

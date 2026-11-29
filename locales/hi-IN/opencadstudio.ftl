@@ -7508,6 +7508,8 @@ dock =
     .auto-hide = स्वतः छिपाएँ
     .dock-left = बाएँ डॉक करें
     .dock-right = दाएँ डॉक करें
+    .float-in-main = मुख्य विंडो में तैराएँ
+    .detach-palette = पैलेट अलग करें
     .new-group = नया समूह
     .browser = ब्राउज़र
     .node-graph = नोड ग्राफ़
@@ -9424,7 +9426,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = मुख्य विंडो पर वापस जाएँ
     .command-history = Command History
 
 ifccad-ui =

@@ -6,6 +6,94 @@ pub mod clipboard_svg;
 pub mod startup_times;
 pub mod ui_font;
 
+/// Where the pointer is on the screen, asked of the system itself: in
+/// physical pixels on X11 (also XWayland) and Windows, in points on macOS
+/// (top-left origin, as winit places windows there). `None` on native
+/// Wayland, which tells no app where it is, or when the system does not
+/// answer.
+///
+/// A pallet window dragged by its title bar follows this rather than its own
+/// pointer events: those are relative to where the window really is, which
+/// trails the moves asked of it, and no move event tells when it caught up.
+#[cfg(all(target_os = "linux", not(target_arch = "wasm32")))]
+pub fn screen_cursor() -> Option<iced::Point> {
+    use std::sync::{Mutex, OnceLock};
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::ConnectionExt as _;
+    use x11rb::rust_connection::RustConnection;
+    // Tests (also the application's, through `test-isolation`) drive drags
+    // with their own points, whatever display is around.
+    if cfg!(any(test, feature = "test-isolation")) || winit_uses_wayland() {
+        return None;
+    }
+    // One connection for the whole run: a drag asks on every motion.
+    static X: OnceLock<Option<Mutex<(RustConnection, u32)>>> = OnceLock::new();
+    let x = X.get_or_init(|| {
+        let (conn, screen) = x11rb::connect(None).ok()?;
+        let root = conn.setup().roots.get(screen)?.root;
+        Some(Mutex::new((conn, root)))
+    });
+    let x = x.as_ref()?.lock().ok()?;
+    let (conn, root) = &*x;
+    let reply = conn.query_pointer(*root).ok()?.reply().ok()?;
+    Some(iced::Point::new(
+        f32::from(reply.root_x),
+        f32::from(reply.root_y),
+    ))
+}
+
+#[cfg(target_os = "windows")]
+pub fn screen_cursor() -> Option<iced::Point> {
+    if cfg!(any(test, feature = "test-isolation")) {
+        return None;
+    }
+    let mut at = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+    // SAFETY: a plain query into a local POINT. The process is per-monitor
+    // DPI aware (winit), so these are physical pixels.
+    let ok = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut at) };
+    (ok != 0).then(|| iced::Point::new(at.x as f32, at.y as f32))
+}
+
+#[cfg(target_os = "macos")]
+pub fn screen_cursor() -> Option<iced::Point> {
+    use objc2_app_kit::{NSEvent, NSScreen};
+    use objc2_foundation::MainThreadMarker;
+    if cfg!(any(test, feature = "test-isolation")) {
+        return None;
+    }
+    // The update runs on the main thread, as AppKit wants.
+    let mtm = MainThreadMarker::new()?;
+    // AppKit counts up from the bottom of the main screen (the first one,
+    // with the menu bar); winit counts down from its top.
+    let main_height = NSScreen::screens(mtm).first()?.frame().size.height;
+    // SAFETY: a class method that only reads where the pointer is.
+    let at = unsafe { NSEvent::mouseLocation() };
+    Some(iced::Point::new(at.x as f32, (main_height - at.y) as f32))
+}
+
+#[cfg(not(any(
+    all(target_os = "linux", not(target_arch = "wasm32")),
+    target_os = "windows",
+    target_os = "macos"
+)))]
+#[allow(dead_code)]
+pub fn screen_cursor() -> Option<iced::Point> {
+    None
+}
+
+/// Whether the windows are native Wayland ones: winit prefers Wayland
+/// whenever a compositor socket is advertised. Such a window cannot learn or
+/// set where it is on the screen.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn winit_uses_wayland() -> bool {
+    cfg!(all(
+        unix,
+        not(target_os = "macos"),
+        not(target_arch = "wasm32")
+    )) && (std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+        || std::env::var_os("WAYLAND_SOCKET").is_some_and(|v| !v.is_empty()))
+}
+
 /// Drawing hyperlinks may open web pages, never local files or custom handlers.
 pub fn web_hyperlink(value: &str) -> Option<String> {
     if value.chars().any(char::is_control) {

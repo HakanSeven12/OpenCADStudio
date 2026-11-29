@@ -7520,6 +7520,8 @@ dock =
     .auto-hide = Αυτόματη απόκρυψη
     .dock-left = Πρόσδεση αριστερά
     .dock-right = Πρόσδεση δεξιά
+    .float-in-main = Αιώρηση στο κύριο παράθυρο
+    .detach-palette = Αποσύνδεση παλέτας
     .new-group = Νέα ομάδα
     .browser = Περιηγητής
     .node-graph = Γράφος κόμβων
@@ -9436,7 +9438,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = Επιστροφή στο κύριο παράθυρο
     .command-history = Command History
 
 ifccad-ui =

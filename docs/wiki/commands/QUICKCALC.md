@@ -22,5 +22,5 @@ related: CAL
 ## Notes
 - Start an expression with `*` to reuse the last answer (`ans`).
 - Click a history line to load it into the input again.
-- The panel can be docked or float as its own window.
+- The panel opens where it was last: docked, floating, or in a window of its own (drag it past the edge of the main window; desktop). The first time it floats over the middle of the drawing.
 - Typed with an expression on the same line, for example `QUICKCALC (2+3)*4`, the command shows the result on the command line without opening the panel.

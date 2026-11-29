@@ -7517,6 +7517,8 @@ dock =
     .auto-hide = Piilota automaattisesti
     .dock-left = Telakoi vasemmalle
     .dock-right = Telakoi oikealle
+    .float-in-main = Kelluta pääikkunassa
+    .detach-palette = Irrota paletti
     .new-group = Uusi ryhmä
     .browser = Selain
     .node-graph = Solmukaavio
@@ -9433,7 +9435,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = Takaisin pääikkunaan
     .command-history = Command History
 
 ifccad-ui =

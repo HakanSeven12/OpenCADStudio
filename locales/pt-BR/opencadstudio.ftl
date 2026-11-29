@@ -7520,6 +7520,8 @@ dock =
     .auto-hide = Ocultar automaticamente
     .dock-left = Encaixar à esquerda
     .dock-right = Encaixar à direita
+    .float-in-main = Flutuar na janela principal
+    .detach-palette = Desacoplar paleta
     .new-group = Novo grupo
     .browser = Navegador
     .node-graph = Grafo de nós
@@ -9436,7 +9438,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = Voltar à janela principal
     .command-history = Command History
 
 ifccad-ui =

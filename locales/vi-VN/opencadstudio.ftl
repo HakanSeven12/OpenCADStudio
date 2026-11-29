@@ -7527,6 +7527,8 @@ dock =
     .auto-hide = Tự động ẩn
     .dock-left = Neo bên trái
     .dock-right = Neo bên phải
+    .float-in-main = Nổi trong cửa sổ chính
+    .detach-palette = Tách bảng
     .new-group = Nhóm mới
     .browser = Trình duyệt
     .node-graph = Đồ thị nút
@@ -9433,7 +9435,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = Quay lại cửa sổ chính
     .command-history = Command History
 
 ifccad-ui =

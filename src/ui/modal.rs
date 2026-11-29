@@ -443,8 +443,8 @@ pub fn modal<'a>(
     .into()
 }
 
-/// The "open in its own window" button of a tool frame or pallet title bar.
-pub const DETACH_BUTTON_ID: &str = "detach-to-window";
+/// The "Detach palette" button of a docked pallet's title bar.
+pub const DETACH_BUTTON_ID: &str = "detach-palette";
 
 /// The messages a tool dialog's frame sends (see [`tool_frame`]).
 pub struct ToolFrameMessages {

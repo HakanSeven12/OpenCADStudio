@@ -371,6 +371,35 @@ pub fn view<'a>(items: Vec<Item>) -> Element<'a, Message> {
     view_at_least(items, 0.0)
 }
 
+/// A context menu of `items` with its top-left corner at `at`, in an area
+/// `area` big (the window or workspace it opens over), over a catcher that
+/// sends `close` on a press anywhere else and takes that press. It opens to
+/// the left of `at` when it would cross the area's right edge, and stays
+/// inside the area.
+pub fn popup_at<'a>(
+    items: Vec<Item>,
+    at: iced::Point,
+    area: iced::Size,
+    close: Message,
+) -> Element<'a, Message> {
+    let (w, h) = (width(&items), height(&items));
+    let x = if at.x + w <= area.width {
+        at.x
+    } else {
+        at.x - w
+    };
+    let x = x.clamp(0.0, (area.width - w).max(0.0));
+    let y = at.y.min(area.height - h).max(0.0);
+    let catcher = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+        .on_press(close.clone())
+        .on_right_press(close);
+    let menu = container(view(items))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(iced::Padding::ZERO.top(y).left(x));
+    iced::widget::stack![catcher, menu].into()
+}
+
 /// [`view`], at least `min_width` wide.
 pub fn view_at_least<'a>(items: Vec<Item>, min_width: f32) -> Element<'a, Message> {
     let width = width(&items).max(min_width);

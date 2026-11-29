@@ -7519,6 +7519,8 @@ dock =
     .auto-hide = 자동 숨기기
     .dock-left = 왼쪽에 도킹
     .dock-right = 오른쪽에 도킹
+    .float-in-main = 기본 창에서 띄우기
+    .detach-palette = 팔레트 분리
     .new-group = 새 그룹
     .browser = 브라우저
     .node-graph = 노드 그래프
@@ -9425,7 +9427,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = 기본 창으로 돌아가기
     .command-history = Command History
 
 ifccad-ui =

@@ -7519,6 +7519,8 @@ dock =
     .auto-hide = Autoukrywanie
     .dock-left = Zadokuj po lewej
     .dock-right = Zadokuj po prawej
+    .float-in-main = Pływający w oknie głównym
+    .detach-palette = Odłącz paletę
     .new-group = Nowa grupa
     .browser = Przeglądarka
     .node-graph = Graf węzłów
@@ -9438,7 +9440,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = Powrót do okna głównego
     .command-history = Command History
 
 ifccad-ui =

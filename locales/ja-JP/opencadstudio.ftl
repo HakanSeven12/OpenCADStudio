@@ -7508,6 +7508,8 @@ dock =
     .auto-hide = 自動的に隠す
     .dock-left = 左にドッキング
     .dock-right = 右にドッキング
+    .float-in-main = メイン ウィンドウでフローティング
+    .detach-palette = パレットを切り離す
     .new-group = 新しいグループ
     .browser = ブラウザー
     .node-graph = ノードグラフ
@@ -9414,7 +9416,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = メイン ウィンドウに戻る
     .command-history = Command History
 
 ifccad-ui =

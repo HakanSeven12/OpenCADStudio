@@ -14,7 +14,7 @@
 
 use super::{Message, ModalKind, OpenCADStudio};
 #[cfg(not(target_arch = "wasm32"))]
-use iced::widget::{column, container, row, text};
+use iced::widget::{container, row};
 use iced::widget::{mouse_area, Space};
 use iced::{Element, Fill, Point, Size, Task, Vector};
 pub use crate::ui::dock::WindowPlacement;
@@ -146,8 +146,8 @@ pub(crate) struct ToolDrag {
 impl WindowPlacement {
     /// The smallest window of its own (see `open_window`): a minimized
     /// window reports exactly this size.
-    const MIN_W: f32 = 240.0;
-    const MIN_H: f32 = 160.0;
+    pub(crate) const MIN_W: f32 = 240.0;
+    pub(crate) const MIN_H: f32 = 160.0;
 
     /// Whether this is where a window really was. A minimized window is
     /// parked far off screen (-32000 on Windows) and shrunk to the smallest
@@ -181,6 +181,12 @@ pub(crate) struct OsWindow {
     pub placing: bool,
     /// The window a dialog was opened from.
     pub opener: Option<iced::window::Id>,
+    /// An auto-hiding pallet's window folded down to its title bar while
+    /// the pointer is away (`placement` keeps its full size).
+    pub folded: bool,
+    /// Counts the pointer entering and leaving this window, so only the
+    /// latest one's timer folds or unfolds it.
+    pub fold_gen: u64,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -198,6 +204,8 @@ impl OsWindow {
             scale: crate::ui::icons::scale_factor(),
             placing: placement.x.is_finite() && placement.y.is_finite(),
             opener,
+            folded: false,
+            fold_gen: 0,
         }
     }
 }
@@ -465,6 +473,18 @@ impl OpenCADStudio {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
+            // The window whose raw pointer feeds a drag: written only when
+            // it changes, which is rare.
+            // A drag that ended without a release (its pallet closed) leaves
+            // nothing to undo behind.
+            if self.dock_drag.is_none() {
+                self.dock_tear_undo = None;
+            }
+            let feed = self.dock_pointer_feed();
+            if feed != self.pointer_feed {
+                self.pointer_feed = feed;
+                set_pointer_feed(feed);
+            }
             let reconciled = self.reconcile_os_windows();
             match self.tool_window_to_raise.take() {
                 Some(id) => Task::batch([reconciled, iced::window::gain_focus(id)]),
@@ -540,18 +560,14 @@ impl OpenCADStudio {
     }
 
     /// A manager pallet called up the way a dialog is (its command, a ribbon
-    /// button, a menu entry): on the desktop it opens in a window of its own,
-    /// on the web floating over the drawing like a dialog. One already
-    /// showing stays where it is; the dock's own menu opens it as a pallet.
-    pub(crate) fn pallet_as_window(&mut self, id: crate::ui::dock::PanelId) {
-        if self.dock_panel_wanted(id) {
+    /// button, a menu entry): it opens where it was last, docked, floating
+    /// or in a window of its own. The first time it floats over the middle
+    /// of the drawing, as a dialog would. A window of its own is the user's
+    /// choice: a drag past the main window's edge.
+    pub(crate) fn float_on_first_open(&mut self, id: crate::ui::dock::PanelId) {
+        if self.dock_panel_wanted(id) || self.dock.is_placed(id) || self.dock.is_separate(id) {
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.main_window.is_some() && !self.dock.is_separate(id) {
-            let _ = self.detach_panel(id);
-        }
-        #[cfg(target_arch = "wasm32")]
         self.float_pallet_centred(id);
     }
 
@@ -577,7 +593,6 @@ impl OpenCADStudio {
 
     /// Float pallet `id` over the middle of the drawing (where it floated
     /// last, when it did), out of the dock.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) fn float_pallet_centred(&mut self, id: crate::ui::dock::PanelId) {
         if self.dock.float_rect(id).is_none() {
             let (ww, wh) = self.dock_workspace_size();
@@ -840,8 +855,8 @@ impl OpenCADStudio {
             .unwrap_or(WindowPlacement {
                 x: f32::NAN,
                 y: f32::NAN,
-                w,
-                h: h + HEADER_H,
+                w: w + crate::ui::dock::DOCK_FLOAT_BAR_W,
+                h,
             });
         self.dock.separate(id, placement);
         self.dock_float_menu = None;
@@ -849,8 +864,20 @@ impl OpenCADStudio {
         Task::none()
     }
 
-    /// A pallet window's "back to the main window" button: it floats in the
-    /// main window again.
+    /// Dock pallet `id` dragged out past the main window's edge: it opens
+    /// in a window of its own with its top-left corner at `at` (physical
+    /// px), at the size it last had as a window. The drag goes on: the
+    /// window gets the focus once it is released.
+    pub(crate) fn detach_panel_at(&mut self, id: crate::ui::dock::PanelId, at: Point) {
+        let _ = self.detach_panel(id);
+        if let Some(placement) = self.dock.detached.get_mut(&id) {
+            placement.x = at.x;
+            placement.y = at.y;
+        }
+    }
+
+    /// A double-click on a pallet window's title bar, or its menu's Float in
+    /// main window: it floats over the middle of the main window again.
     pub(crate) fn return_os_window(&mut self, id: iced::window::Id) -> Task<Message> {
         let Some(window) = self
             .os_windows
@@ -864,18 +891,24 @@ impl OpenCADStudio {
             return Task::none();
         };
         self.dock.detached.remove(&panel);
+        self.dock_drag = None;
+        self.dock_window_menu = None;
         let (ww, wh) = self.dock_workspace_size();
-        let (w, h) = (
-            window.placement.w,
-            (window.placement.h - HEADER_H).max(160.0),
-        );
+        let (w, h) = pallet_size_in_main(window.placement);
         let (x, y) = (((ww - w) * 0.5).max(0.0), ((wh - h) * 0.5).max(0.0));
         self.dock
             .float(crate::ui::dock::FloatPanel::new(panel, x, y, w, h));
         self.dock.raise_float(panel);
         self.os_windows.retain(|window| window.id != id);
         self.save_config();
-        iced::window::close(id)
+        Task::batch([iced::window::close(id), self.focus_main_window()])
+    }
+
+    /// Give the main window the focus (a pallet came back into it).
+    pub(crate) fn focus_main_window(&self) -> Task<Message> {
+        self.main_window
+            .map(iced::window::gain_focus)
+            .unwrap_or_else(Task::none)
     }
 
     /// The window manager's close button on a window of its own: a tool
@@ -912,6 +945,14 @@ impl OpenCADStudio {
             Some(Detached::Tool(kind)) => {
                 self.on_tool_window_msg(kind, Message::ShortcutPressed(key))
             }
+            // Esc while the pallet's window is dragged by its title bar puts
+            // the window back where the drag began.
+            Some(Detached::Panel(_))
+                if key == "ESCAPE"
+                    && self.dock_drag.and_then(|drag| drag.own_window()) == Some(id) =>
+            {
+                self.dock_drag_cancel()
+            }
             Some(Detached::Panel(crate::ui::dock::PanelId::ExternalReferences)) => {
                 self.xref_manager_key(&key).unwrap_or_else(Task::none)
             }
@@ -931,6 +972,15 @@ impl OpenCADStudio {
 
     pub(crate) fn os_window_resized(&mut self, id: iced::window::Id, w: f32, h: f32) {
         if let Some(window) = self.os_windows.iter_mut().find(|window| window.id == id) {
+            // Folded down to its title bar, a pallet's window keeps its size:
+            // it opens at that size again. A pallet's window is never
+            // narrower than the least width otherwise, so a late report of
+            // the fold is no size either.
+            if matches!(window.content, Detached::Panel(_))
+                && (window.folded || w < WindowPlacement::MIN_W - 0.5)
+            {
+                return;
+            }
             // Minimizing reports the smallest size: the window keeps the
             // size it had.
             let candidate = WindowPlacement { w, h, ..window.placement };
@@ -945,10 +995,13 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn os_window_moved(&mut self, id: iced::window::Id, at: Point) {
+        // A pallet window the system moves during its drag (Windows).
+        self.dock_window_os_moved(id, at);
         if self.main_window == Some(id) {
             // Minimizing parks the window off screen: keep where it was.
             if at.x > -10000.0 && at.y > -10000.0 {
                 *MAIN_WINDOW_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
+                self.main_window_at = Some(at);
             }
             return;
         }
@@ -992,7 +1045,11 @@ impl OpenCADStudio {
         iced::window::move_to(id, at)
     }
 
-    fn remember_placement(&mut self, content: Option<Detached>, placement: WindowPlacement) {
+    pub(crate) fn remember_placement(
+        &mut self,
+        content: Option<Detached>,
+        placement: WindowPlacement,
+    ) {
         // A minimized window's rectangle is not where it was.
         if !placement.is_usable() {
             return;
@@ -1014,7 +1071,7 @@ impl OpenCADStudio {
     /// Open the windows that should be up and close the ones that should not:
     /// a tool asked into a window, a detached pallet that is open; a window
     /// whose tool closed or whose pallet hid or came back into the dock.
-    fn reconcile_os_windows(&mut self) -> Task<Message> {
+    pub(crate) fn reconcile_os_windows(&mut self) -> Task<Message> {
         let mut tasks = Vec::new();
         // Close what lost its reason to be open.
         let stale: Vec<iced::window::Id> = self
@@ -1135,6 +1192,7 @@ impl OpenCADStudio {
                 self.modal_title_for(kind),
                 true,
                 kind.fixed_size(),
+                false,
             );
             if let Some(tool) = self.tool_windows.iter_mut().find(|tool| tool.kind == kind) {
                 tool.window = Some(id);
@@ -1163,14 +1221,17 @@ impl OpenCADStudio {
                 placement = WindowPlacement {
                     x: f32::NAN,
                     y: f32::NAN,
-                    w,
-                    h: h.max(PALLET_WINDOW_MIN_H) + HEADER_H,
+                    w: w + crate::ui::dock::DOCK_FLOAT_BAR_W,
+                    h: h.max(PALLET_WINDOW_MIN_H),
                 };
             }
-            let (id, open) = open_window(placement, panel.title().to_string(), false, false);
+            let (id, open) = open_window(placement, panel.title().to_string(), false, false, true);
             self.os_windows
                 .push(OsWindow::new(id, Detached::Panel(panel), placement, None));
-            tasks.push(open.chain(own_window(id, self.main_window)));
+            tasks.push(
+                open.chain(own_window(id, self.main_window))
+                    .chain(hide_titlebar_buttons(id)),
+            );
         }
         Task::batch(tasks)
     }
@@ -1184,26 +1245,17 @@ impl OpenCADStudio {
         })
     }
 
-    /// What window `id` shows; `None` for the main window.
+    /// What window `id` shows; `None` for the main window. It is built,
+    /// laid out and drawn for the screen it is on, whose scale may not be the
+    /// main window's: its 1 px lines are one pixel of that screen.
     pub(crate) fn os_window_view(&self, id: iced::window::Id) -> Option<Element<'_, Message>> {
         let window = self.os_windows.iter().find(|window| window.id == id)?;
-        // A pallet's window has "back to the main window"; a dialog's window
-        // is only the dialog.
-        let back = iced::widget::button(
-            row![
-                crate::ui::icons::themed_secondary(crate::ui::icons::DOCK_BACK, 12.0),
-                text(crate::t!("Back to the main window")).size(11),
-            ]
-            .spacing(5)
-            .align_y(iced::Center),
-        )
-        .on_press(Message::OsWindowReturn(id))
-        .style(iced::widget::button::text)
-        .padding([3, 8]);
-        let back = container(back).id(iced::widget::Id::new(BACK_BUTTON_ID));
-        let header = container(row![Space::new().width(Fill), back].align_y(iced::Center))
-            .width(Fill)
-            .height(iced::Length::Fixed(HEADER_H));
+        crate::ui::icons::with_window_scale(Some(window.scale), || self.os_window_content(window))
+            .map(|content| crate::ui::screen_scale::on_screen(window.scale, content))
+    }
+
+    fn os_window_content<'a>(&'a self, window: &'a OsWindow) -> Option<Element<'a, Message>> {
+        let id = window.id;
         let body: Element<'_, Message> = match window.content {
             Detached::Tool(kind) => {
                 let tool = self.tool_windows.iter().find(|tool| tool.kind == kind)?;
@@ -1241,23 +1293,60 @@ impl OpenCADStudio {
             }
             Detached::Panel(panel) => {
                 let tab = self.tabs.get(self.active_tab)?;
-                // The pallet lays out to the width the window really gives
-                // it: the remembered placement can be wider than the window
-                // (#3019), which hid the table's last columns with no scroll.
-                let body = iced::widget::responsive(move |size| {
-                    self.panel_body(panel, size.width, true, tab)
-                });
-                self.os_window_drag_capture(id, column![header, body].into())
+                // The same vertical title bar as a pallet floating in the
+                // main window: drag it back in, double-click or right-click.
+                let bar = self.pallet_window_bar(id, panel);
+                let content: Element<'_, Message> = if window.folded {
+                    bar
+                } else {
+                    // The pallet lays out to the width the window really
+                    // gives it: the remembered placement can be wider than
+                    // the window (#3019), which hid the table's last columns
+                    // with no scroll.
+                    let body = iced::widget::responsive(move |size| {
+                        self.panel_body(panel, size.width, true, tab)
+                    });
+                    row![bar, body].into()
+                };
+                let content = self.os_window_drag_capture(id, content);
+                // Without a system frame, the main window's outline.
+                let line = if pallet_window_frameless() {
+                    crate::ui::style::kit_metrics::line()
+                } else {
+                    0.0
+                };
+                let content = crate::ui::title_bar::window_outline(content, line);
+                // Without a system frame the window's edges are the app's;
+                // folded down to its title bar it is not resized.
+                let content = crate::ui::title_bar::with_resize_edges_by(
+                    content,
+                    pallet_window_frameless() && !window.folded,
+                    move |dir| Message::Dock(crate::ui::dock::DockMsg::WindowResize(id, dir)),
+                );
+                // Its title-bar menu over a click catcher; always a stack,
+                // so the bar keeps its state (a double-click) as it opens.
+                let menu = self
+                    .pallet_window_menu(id, panel, window.placement)
+                    .unwrap_or_else(|| Space::new().width(0).height(0).into());
+                iced::widget::Stack::with_children([content, menu])
+                    .width(Fill)
+                    .height(Fill)
+                    .into()
             }
         };
+        // A pallet's window on the pallet surface, as a pallet floating in
+        // the main window; a dialog's window as before.
+        let pallet = matches!(window.content, Detached::Panel(_));
         Some(
             container(body)
                 .width(Fill)
                 .height(Fill)
-                .style(|theme: &iced::Theme| container::Style {
-                    background: Some(iced::Background::Color(
-                        theme.palette().background.base.color,
-                    )),
+                .style(move |theme: &iced::Theme| container::Style {
+                    background: Some(iced::Background::Color(if pallet {
+                        crate::ui::style::chrome::surface(theme)
+                    } else {
+                        theme.palette().background.base.color
+                    })),
                     ..Default::default()
                 })
                 .into(),
@@ -1298,13 +1387,53 @@ impl OpenCADStudio {
     }
 }
 
-/// A window of its own's "back to the main window" button.
+/// Whether a pallet's window opens without a system frame, with the app's
+/// title bar and edges: everywhere but macOS. There it keeps its frame for
+/// the system's resizing, as the main window does, but hides the frame's
+/// title and buttons and draws under its title bar (`open_window`,
+/// `hide_titlebar_buttons`): it looks the same.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) const BACK_BUTTON_ID: &str = "back-to-main-window";
+pub(crate) fn pallet_window_frameless() -> bool {
+    !cfg!(target_os = "macos")
+}
 
-/// The header strip of a window of its own.
+/// Whether dragging a pallet's window by its title bar can dock it: the
+/// app must place the windows itself and know where they are on the screen.
+/// Native Wayland tells no window where it is; there the compositor moves
+/// the window instead (Dock left / right and Float in main window still
+/// work).
 #[cfg(not(target_arch = "wasm32"))]
-const HEADER_H: f32 = 26.0;
+pub(crate) fn can_drag_dock() -> bool {
+    !crate::sys::winit_uses_wayland()
+}
+
+/// The size a pallet coming back from its window floats at in the main
+/// window: the window less its title bar.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn pallet_size_in_main(placement: WindowPlacement) -> (f32, f32) {
+    (
+        (placement.w - crate::ui::dock::DOCK_FLOAT_BAR_W).max(crate::ui::dock::DOCK_MIN_W),
+        placement.h.max(crate::ui::dock::FLOAT_MIN_H),
+    )
+}
+
+/// The window whose raw pointer motion and release reach the dock as
+/// `DockMsg::WindowPointer` / `WindowRelease` (a pallet's window while it is
+/// dragged by its title bar). While the button is held the system keeps
+/// sending a window its pointer even outside it, which a mouse area does
+/// not pass on.
+#[cfg(not(target_arch = "wasm32"))]
+static POINTER_FEED: std::sync::Mutex<Option<iced::window::Id>> = std::sync::Mutex::new(None);
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn set_pointer_feed(id: Option<iced::window::Id>) {
+    *POINTER_FEED.lock().unwrap_or_else(|e| e.into_inner()) = id;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn pointer_feed() -> Option<iced::window::Id> {
+    *POINTER_FEED.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// The least height a pallet's window opens at.
 #[cfg(not(target_arch = "wasm32"))]
@@ -1426,6 +1555,45 @@ fn own_window(_id: iced::window::Id, _owner: Option<iced::window::Id>) -> Task<M
     Task::none()
 }
 
+/// macOS: hide the close, minimize and zoom buttons of pallet window `id`.
+/// Its own title bar has a close button, and the system's would sit over
+/// it. (winit can do this at creation, `with_titlebar_buttons_hidden`, but
+/// iced's settings do not pass it on.)
+#[cfg(target_os = "macos")]
+fn hide_titlebar_buttons(id: iced::window::Id) -> Task<Message> {
+    use iced::window::raw_window_handle::RawWindowHandle;
+    use objc2_app_kit::{NSView, NSWindowButton};
+    iced::window::run(id, |window| {
+        let Ok(handle) = window.window_handle() else {
+            return;
+        };
+        let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+            return;
+        };
+        // SAFETY: the handle's view is this live window's content view, and
+        // window tasks run on the main thread.
+        let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+        let Some(ns_window) = view.window() else {
+            return;
+        };
+        for button in [
+            NSWindowButton::NSWindowCloseButton,
+            NSWindowButton::NSWindowMiniaturizeButton,
+            NSWindowButton::NSWindowZoomButton,
+        ] {
+            if let Some(button) = ns_window.standardWindowButton(button) {
+                button.setHidden(true);
+            }
+        }
+    })
+    .discard()
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))]
+fn hide_titlebar_buttons(_id: iced::window::Id) -> Task<Message> {
+    Task::none()
+}
+
 /// Open a window of its own at `placement` (centred when it has no place).
 #[cfg(not(target_arch = "wasm32"))]
 fn open_window(
@@ -1433,6 +1601,7 @@ fn open_window(
     _title: String,
     focus: bool,
     fixed: bool,
+    own_title_bar: bool,
 ) -> (iced::window::Id, Task<Message>) {
     // The main window's scale is the best guess before the window exists;
     // `os_window_scale` puts it right once it knows its own.
@@ -1455,6 +1624,9 @@ fn open_window(
             Size::new(240.0, 160.0)
         }),
         resizable: true,
+        // A pallet's window draws its own title bar (see
+        // `pallet_window_frameless`).
+        decorations: !(own_title_bar && pallet_window_frameless()),
         exit_on_close_request: false,
         // Opened from the app, which has the focus: above the main window.
         // Windows: an owned window instead (`own_window`).
@@ -1472,6 +1644,14 @@ fn open_window(
             application_id: crate::io::file_association::APP_ID.to_string(),
             ..Default::default()
         },
+        // macOS: the pallet's own title bar where the frame's was, as the
+        // main window draws its own (its buttons go in `hide_titlebar_buttons`).
+        #[cfg(target_os = "macos")]
+        platform_specific: iced::window::settings::PlatformSpecific {
+            title_hidden: own_title_bar,
+            titlebar_transparent: own_title_bar,
+            fullsize_content_view: own_title_bar,
+        },
         ..iced::window::Settings::default()
     });
     let open = if focus {
@@ -1483,7 +1663,7 @@ fn open_window(
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::app) mod tests {
     use super::*;
 
     /// A prompt opens over the main window on whichever monitor it is, not
@@ -1820,14 +2000,19 @@ mod tests {
             .find(|t| t.kind == ModalKind::About)
             .unwrap();
         assert!(tool.window == Some(window.id) && !tool.in_canvas());
-        // A dialog's window is only the dialog: no way back into the main one.
+        // A dialog's window is only the dialog: no pallet title bar to dock
+        // it with.
         let view = app.os_window_view(window.id).unwrap();
         let mut ui = iced_test::simulator::Simulator::with_size(
             iced::Settings::default(),
             (428.0, 328.0),
             view,
         );
-        assert!(ui.find(iced::widget::Id::new(BACK_BUTTON_ID)).is_err());
+        assert!(ui
+            .find(iced::widget::Id::new(
+                crate::app::dock::PALLET_WINDOW_BAR_ID
+            ))
+            .is_err());
         drop(ui);
         // Esc in its window closes it, as it closed the modal.
         let _ = app.update_root(Message::OsWindowKey(window.id, "ESCAPE".into()));
@@ -1873,8 +2058,8 @@ mod tests {
         assert_eq!((placement.x, placement.y), (2400.0, 120.0));
     }
 
-    /// The web's "window" for a manager: it floats over the drawing; the
-    /// dock's menu docks it again.
+    /// A manager floated over the middle of the drawing (as one called like
+    /// a dialog the first time); the dock's menu docks it again.
     #[test]
     fn a_manager_floats_over_the_drawing_when_called_like_a_dialog() {
         use crate::app::config::DockSide;
@@ -1918,7 +2103,7 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn focus_targets(task: Task<Message>) -> Vec<iced::window::Id> {
+    pub(in crate::app) fn focus_targets(task: Task<Message>) -> Vec<iced::window::Id> {
         drain(task).0
     }
 
@@ -1935,6 +2120,7 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         app.main_window = Some(iced::window::Id::unique());
         let _ = app.dispatch_command("LAYERS");
+        let _ = app.detach_panel(PanelId::Layers);
         let _ = app.update_root(Message::Noop);
         let manager = app
             .os_windows
@@ -2143,7 +2329,7 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn a_manager_opens_as_a_window_or_a_pallet_by_where_it_is_called() {
+    fn the_layer_manager_opens_where_it_was_left() {
         use crate::app::config::DockSide;
         use crate::ui::dock::{DockMsg, PanelId};
         let mut app = OpenCADStudio::new_for_test();
@@ -2154,11 +2340,17 @@ mod tests {
                 .iter()
                 .any(|window| window.content == Detached::Panel(PanelId::Layers))
         };
-        // Its command: a window of its own.
+        // Its command: a pallet floating over the drawing, not a window of
+        // its own (a pallet can be moved out of the main window by hand).
         let _ = app.dispatch_command("LAYERS");
         let _ = app.update_root(Message::Noop);
-        assert!(app.dock.is_separate(PanelId::Layers) && in_window(&app));
-        // Closed there, then opened from the dock's pallet menu: a pallet.
+        assert!(!app.dock.is_separate(PanelId::Layers) && !in_window(&app));
+        assert!(app.dock.float_rect(PanelId::Layers).is_some());
+        // Moved into a window of its own, closed there, then opened from the
+        // dock's pallet menu: a pallet.
+        let _ = app.detach_panel(PanelId::Layers);
+        let _ = app.update_root(Message::Noop);
+        assert!(in_window(&app));
         let id = app.os_windows[0].id;
         let _ = app.update_root(Message::WindowCloseRequested(id));
         assert!(!app.dock_panel_wanted(PanelId::Layers));
@@ -2178,6 +2370,37 @@ mod tests {
         assert!(!app.dock.is_separate(PanelId::Layers) && !in_window(&app));
     }
 
+    /// A manager pallet called up as a dialog (QUICKCALC here, as LAYERS,
+    /// COUNTLIST, XREF and the others) opens in the main window, floating
+    /// over the drawing the first time, never in a window of its own; after
+    /// that it opens where it was left.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_manager_called_as_a_dialog_opens_where_it_was_last() {
+        use crate::app::config::DockSide;
+        use crate::ui::dock::{DockMsg, PanelId};
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.main_window = Some(iced::window::Id::unique());
+        let id = PanelId::QuickCalc;
+        let _ = app.dispatch_command("QUICKCALC");
+        let _ = app.update_root(Message::Noop);
+        assert!(app.dock_panel_wanted(id));
+        assert!(app.dock.float_rect(id).is_some(), "floats the first time");
+        assert!(!app.dock.is_separate(id) && app.os_windows.is_empty());
+        // Docked, closed, called again: docked where it was.
+        let _ = app.update_root(Message::Dock(DockMsg::DockTo(id, DockSide::Left)));
+        let _ = app.dispatch_command("QUICKCALC");
+        assert!(!app.dock_panel_wanted(id), "toggled closed");
+        let _ = app.dispatch_command("QUICKCALC");
+        let _ = app.update_root(Message::Noop);
+        assert_eq!(
+            app.dock.location(id).map(|(side, _)| side),
+            Some(DockSide::Left)
+        );
+        assert!(app.os_windows.is_empty());
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_pallet_moves_into_its_own_window_hides_and_comes_back() {
@@ -2186,7 +2409,8 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         app.main_window = Some(iced::window::Id::unique());
         let _ = app.dock_set_open(PanelId::QuickCalc, true);
-        // The docked title bar's button, shown while it is hovered.
+        // The docked title bar's Detach palette button, shown while it is
+        // hovered: the pallet floats over the drawing.
         app.dock_title_hover = Some(PanelId::QuickCalc);
         let sent = {
             let tab = &app.tabs[app.active_tab];
@@ -2197,10 +2421,14 @@ mod tests {
         };
         assert!(sent
             .iter()
-            .any(|m| matches!(m, Message::Dock(DockMsg::Detach(PanelId::QuickCalc)))));
+            .any(|m| matches!(m, Message::Dock(DockMsg::FloatOut(PanelId::QuickCalc)))));
         for msg in sent {
             let _ = app.update_root(msg);
         }
+        assert!(app.dock.float_rect(PanelId::QuickCalc).is_some());
+        // Into a window of its own.
+        let _ = app.detach_panel(PanelId::QuickCalc);
+        let _ = app.update_root(Message::Noop);
         assert!(
             app.dock.is_separate(PanelId::QuickCalc) && !app.dock.is_placed(PanelId::QuickCalc)
         );

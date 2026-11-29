@@ -7521,6 +7521,8 @@ dock =
     .auto-hide = ເຊື່ອງອັດຕະໂນມັດ
     .dock-left = ຕິດຂອບຊ້າຍ
     .dock-right = ຕິດຂອບຂວາ
+    .float-in-main = ລອຍຢູ່ໃນໜ້າຕ່າງຫຼັກ
+    .detach-palette = ແຍກແຜງ
     .new-group = ກຸ່ມໃໝ່
     .browser = ບຣາວເຊີ
     .node-graph = ກຣາຟໂນດ
@@ -9427,7 +9429,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = ກັບໄປໜ້າຕ່າງຫຼັກ
     .command-history = Command History
 
 ifccad-ui =

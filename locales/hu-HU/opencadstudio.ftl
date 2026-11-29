@@ -7498,6 +7498,8 @@ dock =
     .auto-hide = Automatikus elrejtés
     .dock-left = Dokkolás balra
     .dock-right = Dokkolás jobbra
+    .float-in-main = Lebegtetés a főablakban
+    .detach-palette = Paletta leválasztása
     .new-group = Új csoport
     .browser = Böngésző
     .node-graph = Csomópontgráf
@@ -9414,7 +9416,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Megnyitás külön ablakban
-    .back = Vissza a főablakba
     .command-history = Parancselőzmények
 
 ifccad-ui =

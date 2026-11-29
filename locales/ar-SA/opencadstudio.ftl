@@ -7532,6 +7532,8 @@ dock =
     .auto-hide = إخفاء تلقائي
     .dock-left = إرساء إلى اليسار
     .dock-right = إرساء إلى اليمين
+    .float-in-main = عائم في النافذة الرئيسية
+    .detach-palette = فصل اللوحة
     .new-group = مجموعة جديدة
     .browser = المستعرض
     .node-graph = مخطط العقد
@@ -9439,7 +9441,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = العودة إلى النافذة الرئيسية
     .command-history = Command History
 
 ifccad-ui =

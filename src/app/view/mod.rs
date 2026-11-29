@@ -418,7 +418,37 @@ pub(crate) fn window_event_with_context(
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] is_main: bool,
 ) -> Option<Message> {
     use iced::event::Status;
+    // A pallet's window dragged by its title bar: its raw pointer, which the
+    // system keeps sending while the button is held, even outside it.
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::app::tool_windows::pointer_feed() == Some(win_id) {
+        use crate::ui::dock::DockMsg;
+        match ev {
+            iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                return Some(Message::Dock(DockMsg::WindowPointer(win_id, position)));
+            }
+            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+                crate::ui::ribbon::keytip_pointer_pressed();
+                return Some(Message::Dock(DockMsg::WindowRelease(win_id)));
+            }
+            iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                ..
+            }) => return Some(Message::Dock(DockMsg::DragCancel)),
+            _ => {}
+        }
+    }
     match ev {
+        // The pointer over a window of its own: an auto-hiding pallet's
+        // window folds while it is away.
+        #[cfg(not(target_arch = "wasm32"))]
+        iced::Event::Mouse(iced::mouse::Event::CursorEntered) if !is_main => Some(Message::Dock(
+            crate::ui::dock::DockMsg::WindowHover(win_id, true),
+        )),
+        #[cfg(not(target_arch = "wasm32"))]
+        iced::Event::Mouse(iced::mouse::Event::CursorLeft) if !is_main => Some(Message::Dock(
+            crate::ui::dock::DockMsg::WindowHover(win_id, false),
+        )),
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_))
             if crate::ui::ribbon::keytips_active() =>
         {
@@ -4267,28 +4297,18 @@ bg={bg_ms:.1}ms n={view_count}"
         crate::ui::title_bar::windows::set_maximize_free(
             !covered && !self.title_buttons_overlaid(),
         );
-        // A window without a system frame that is not maximized gets a 1 px
-        // border in the ribbon's dark hairline colour, so it stands apart
-        // from what lies behind it. Maximized it has none, but the same
-        // container, so no widget below loses its state.
-        let bordered = crate::ui::title_bar::frameless() && !self.main_maximized;
-        let line = if bordered {
-            crate::ui::icons::hairline()
-        } else {
-            0.0
-        };
-        let framed = container(iced::widget::stack![top, controls])
-            .padding(line)
-            .style(move |theme: &Theme| container::Style {
-                border: iced::Border {
-                    color: crate::ui::style::chrome::edge(theme),
-                    width: line,
-                    radius: 0.0.into(),
-                },
-                ..Default::default()
-            });
+        // Without a system frame and not maximized, the window's outline.
+        let outlined = crate::ui::title_bar::frameless() && !self.main_maximized;
+        let framed = crate::ui::title_bar::window_outline(
+            iced::widget::stack![top, controls],
+            if outlined {
+                crate::ui::style::kit_metrics::line()
+            } else {
+                0.0
+            },
+        );
         crate::ui::title_bar::with_resize_edges(
-            framed.into(),
+            framed,
             crate::ui::title_bar::app_draws_edges() && !self.main_maximized,
         )
     }

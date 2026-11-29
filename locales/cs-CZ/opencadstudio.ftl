@@ -7522,6 +7522,8 @@ dock =
     .auto-hide = Automaticky skrýt
     .dock-left = Ukotvit vlevo
     .dock-right = Ukotvit vpravo
+    .float-in-main = Plovoucí v hlavním okně
+    .detach-palette = Odpojit paletu
     .new-group = Nová skupina
     .browser = Prohlížeč
     .node-graph = Graf uzlů
@@ -9442,7 +9444,6 @@ block-flip-frame-feedback =
 
 tool-windows =
     .detach = Open in its own window
-    .back = Zpět do hlavního okna
     .command-history = Command History
 
 ifccad-ui =

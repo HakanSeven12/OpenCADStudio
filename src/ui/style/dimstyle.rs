@@ -2410,6 +2410,11 @@ impl canvas::Program<Message> for DimPreview {
         let first = kind_of(&self.arrows.first);
         let second = if s.dimsah { kind_of(&self.arrows.second) } else { kind_of(&self.arrows.first) };
         let tick = s.dimtsz > 0.0;
+        // DIMDLE runs the dimension line past each end drawn with a tick.
+        let tick_name = |name: &str| matches!(name, "Oblique" | "Architectural tick");
+        let tick_first = tick || tick_name(&self.arrows.first);
+        let tick_second =
+            tick || tick_name(if s.dimsah { &self.arrows.second } else { &self.arrows.first });
         let draw_text = |frame: &mut canvas::Frame, content: &str, at_p: Point, angle: f32| {
             let width = content.chars().count() as f32 * text_h * 0.6;
             if s.dimtfill != 0 || s.dimgap < 0.0 {
@@ -2566,9 +2571,10 @@ impl canvas::Program<Message> for DimPreview {
             // Text above the line sits on its outer side.
             let text_at = Point::new(mid.x + nn.0 * lift, mid.y + nn.1 * lift);
             let break_half = if above { 0.0 } else { width * 0.5 + gap.max(2.0) };
-            let ext_d = if tick { sz(s.dimdle) } else { 0.0 };
-            let p0 = Point::new(la.x - u.0 * ext_d, la.y - u.1 * ext_d);
-            let p3 = Point::new(lb.x + u.0 * ext_d, lb.y + u.1 * ext_d);
+            let ext_1 = if tick_first { sz(s.dimdle) } else { 0.0 };
+            let ext_2 = if tick_second { sz(s.dimdle) } else { 0.0 };
+            let p0 = Point::new(la.x - u.0 * ext_1, la.y - u.1 * ext_1);
+            let p3 = Point::new(lb.x + u.0 * ext_2, lb.y + u.1 * ext_2);
             let m1 = Point::new(mid.x - u.0 * break_half, mid.y - u.1 * break_half);
             let m2 = Point::new(mid.x + u.0 * break_half, mid.y + u.1 * break_half);
             if !s.dimsd1 {

@@ -1051,6 +1051,17 @@ mod web_fetch {
         use wasm_bindgen::JsCast;
         use wasm_bindgen_futures::JsFuture;
 
+        struct TimeoutGuard {
+            window: web_sys::Window,
+            id: i32,
+            _abort: wasm_bindgen::closure::Closure<dyn FnMut()>,
+        }
+        impl Drop for TimeoutGuard {
+            fn drop(&mut self) {
+                self.window.clear_timeout_with_handle(self.id);
+            }
+        }
+
         let window = web_sys::window().ok_or(RemoteFetchError::Network)?;
         let controller = web_sys::AbortController::new().map_err(|_| RemoteFetchError::Network)?;
         let init = web_sys::RequestInit::new();
@@ -1058,19 +1069,20 @@ mod web_fetch {
         init.set_signal(Some(&controller.signal()));
         let request = web_sys::Request::new_with_str_and_init(url, &init)
             .map_err(|_| RemoteFetchError::Network)?;
-        // Arm the deadline. The one-shot closure outlives the await on
-        // purpose: aborting a settled request is a no-op, and clearing the
-        // timer would need a handle threaded through the error paths for no
-        // behavioural gain.
-        let abort = wasm_bindgen::closure::Closure::once_into_js(move || controller.abort());
-        let abort = js_sys::Function::from(abort);
-        window
+        // Arm the deadline and clear the timer (and closure) on every exit path.
+        let abort = wasm_bindgen::closure::Closure::once(move || controller.abort());
+        let timer_id = window
             .set_timeout_with_callback_and_timeout_and_arguments(
-                abort.as_ref(),
+                abort.as_ref().unchecked_ref(),
                 TIMEOUT_MS,
                 &js_sys::Array::new(),
             )
             .map_err(|_| RemoteFetchError::Network)?;
+        let _timeout_guard = TimeoutGuard {
+            window: window.clone(),
+            id: timer_id,
+            _abort: abort,
+        };
 
         let response = JsFuture::from(window.fetch_with_request(&request))
             .await

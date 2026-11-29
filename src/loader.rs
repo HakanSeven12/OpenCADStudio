@@ -587,6 +587,7 @@ pub async fn open_dropped(
     name: String,
     bytes: Vec<u8>,
     progress: std::sync::Arc<crate::io::OpenProgressState>,
+    cache_recent: bool,
 ) -> crate::loader::WebOpenOutcome {
     // The dropped drawing's bytes also enter the xref registry (name-keyed,
     // like dropped raster images): another drawing may reference it by
@@ -601,7 +602,7 @@ pub async fn open_dropped(
         .as_ref()
         .err()
         .is_some_and(|error| error.recovery_available);
-    let cache_bytes = (result.is_ok() && !crate::io::host_bridge::is_embed_mode())
+    let cache_bytes = (cache_recent && result.is_ok() && !crate::io::host_bridge::is_embed_mode())
         .then(|| std::sync::Arc::clone(&bytes));
     crate::loader::WebOpenOutcome {
         name,

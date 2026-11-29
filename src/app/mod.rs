@@ -1772,6 +1772,11 @@ pub(super) struct OpenCADStudio {
     /// Startup load failures keyed by plugin id. The Plugin Manager uses these
     /// to distinguish an installed-but-failed package from one awaiting restart.
     plugin_load_errors: rustc_hash::FxHashMap<String, String>,
+    /// Third-party native plugins blocked at startup/discovery awaiting first-load
+    /// consent or re-consent after an on-disk binary change.
+    pending_plugin_approvals: Vec<crate::plugin::external::PendingPluginApproval>,
+    /// Summary when `plugin.lock.json` cannot be parsed or read, surfaced in the Plugin Manager.
+    plugin_lockfile_error: Option<String>,
     /// Curated plugin registry fetched from the OpenCADStudio repo.
     plugin_registry: Vec<crate::plugin::external::RegistryEntry>,
     /// True while the curated registry request is in flight.
@@ -2539,6 +2544,7 @@ pub enum ModalKind {
     About,
     Shortcuts,
     PluginManager,
+    PluginConsent,
     UpdateNotice,
     DonationPrompt,
     LayerStateManager,
@@ -3292,6 +3298,8 @@ impl OpenCADStudio {
             external_plugins: Vec::new(),
             loaded_plugin_ids: rustc_hash::FxHashSet::default(),
             plugin_load_errors: rustc_hash::FxHashMap::default(),
+            pending_plugin_approvals: Vec::new(),
+            plugin_lockfile_error: None,
             plugin_registry: Vec::new(),
             plugin_registry_loading: false,
             plugin_registry_error: None,
@@ -3591,13 +3599,26 @@ impl OpenCADStudio {
             crate::sys::startup_times::mark("App::new: loading external plugins");
             for (id, res) in crate::plugin::external::load_at_startup(&mut app) {
                 if let Err(e) = res {
-                    app.command_line
-                        .push_error(crate::tf!("Plugin '{id}' failed to load: {e}").as_ref());
+                    if !crate::plugin::external::is_consent_hold_error(&e) {
+                        let display_err = e.strip_prefix("plugin_lockfile_error: ").unwrap_or(&e);
+                        app.command_line.push_error(
+                            crate::tf!("Plugin '{id}' failed to load: {e}", e = display_err)
+                                .as_ref(),
+                        );
+                    }
                     app.plugin_load_errors.insert(id, e);
                 }
             }
             crate::sys::startup_times::mark("App::new: external plugins loaded");
             app.loaded_plugin_ids = crate::plugin::external::loaded_ids().into_iter().collect();
+            app.external_plugins = crate::plugin::external::discover();
+            app.pending_plugin_approvals =
+                crate::plugin::external::collect_pending_approvals(&app.external_plugins);
+            app.plugin_lockfile_error = crate::plugin::external::lockfile_error_summary();
+            if !app.pending_plugin_approvals.is_empty() {
+                app.pending_startup_modals
+                    .push_back(ModalKind::PluginConsent);
+            }
             app.rebuild_ribbon_modules();
         }
         crate::sys::startup_times::mark("App::new: done");

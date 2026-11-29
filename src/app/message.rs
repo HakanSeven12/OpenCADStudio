@@ -1891,6 +1891,15 @@ pub enum Message {
     PluginRestart,
     /// Delete an installed plugin's folder (effective next restart).
     PluginUninstall(String),
+    /// Record user consent for a third-party plugin's shown SHA-256 in `plugin.lock.json` (loads on restart).
+    PluginApprove {
+        id: String,
+        expected_sha256: String,
+    },
+    /// Back up an unreadable/corrupt `plugin.lock.json` and start a fresh lockfile.
+    PluginLockfileReset,
+    /// Keep unapproved third-party plugins blocked and dismiss the consent prompt.
+    PluginConsentDismiss,
     // ── Point Style (DDPTYPE) dialog ──────────────────────────────────────
     /// Set the full PDMODE value from a glyph-grid cell.
     PointStyleSetMode(i16),

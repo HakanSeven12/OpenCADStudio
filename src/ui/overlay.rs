@@ -3296,12 +3296,9 @@ impl canvas::Program<Message> for SelectionCanvas {
                 // Snap and grip anchors still need the resolved CAD point.
                 // The free crosshair can follow the window's latest cursor
                 // even when a geometry update is waiting for its coalesced move.
-                let pointer = cursor
-                    .position_in(bounds)
+                let pointer = cursor.position_in(bounds)
                     .or_else(|| self.selection.borrow().input.last_move_pos);
-                if let Some(cp) =
-                    crosshair_centre(hovered_grip, self.snap, self.crosshair.magnet, pointer)
-                {
+                if let Some(cp) = crosshair_centre(hovered_grip, self.snap, self.crosshair.magnet, pointer) {
                     let [r, g, b, a] = self.crosshair.color.map_or_else(
                         || {
                             crate::scene::view::render::adapt_to_bg(

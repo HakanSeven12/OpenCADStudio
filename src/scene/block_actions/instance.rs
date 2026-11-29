@@ -864,11 +864,7 @@ pub(crate) fn scoped_document_for_insert(doc: &Document, insert: Handle, def: Ha
     scoped.line_types = doc.line_types.clone();
     scoped.text_styles = doc.text_styles.clone();
     scoped.block_records = document::tables::Table::with_handle(doc.block_records.handle());
-    for source in doc
-        .block_records
-        .iter()
-        .filter(|r| !omitted_blocks.contains(&r.handle))
-    {
+    for source in doc.block_records.iter().filter(|r| !omitted_blocks.contains(&r.handle)) {
         let mut record = source.clone();
         if !visited_blocks.contains(&record.handle) {
             record.entity_handles.clear();

@@ -1424,3 +1424,1218 @@ pub(crate) fn parse_edge_color(value: &str) -> Option<Option<[u8; 3]>> {
         .and_then(crate::ui::color_select::math::color_rgb)
         .map(|(r, g, b)| Some([r, g, b]))
 }
+
+/// Variables with a handler of their own: a function that answers SETVAR
+/// for them and ends the command (`None` sends SETVAR on to its other
+/// cases).
+pub(crate) struct CommandVar {
+    pub names: &'static [&'static str],
+    pub run: fn(&mut OpenCADStudio, usize, &String, &Option<String>, &str) -> Option<Task<Message>>,
+}
+
+/// The variables with a handler of their own.
+pub(crate) const COMMAND_VARS: &[CommandVar] = &[
+    CommandVar {
+        names: &["CANNOSCALE", "ANNOALLVISIBLE", "ANNOAUTOSCALE", "HPLAYER", "MSLTSCALE"],
+        run: setvar_cannoscale,
+    },
+    CommandVar {
+        names: &["GROUPDISPLAYMODE"],
+        run: setvar_groupdisplaymode,
+    },
+    CommandVar {
+        names: &["LOGFILEMODE", "LOGFILEON", "LOGFILEOFF"],
+        run: setvar_logfilemode,
+    },
+    CommandVar {
+        names: &["LOGFILEPATH"],
+        run: setvar_logfilepath,
+    },
+    CommandVar {
+        names: &["SAVEFILEPATH"],
+        run: setvar_savefilepath,
+    },
+    CommandVar {
+        names: &["MEASUREMODE"],
+        run: setvar_measuremode,
+    },
+    CommandVar {
+        names: &["OFFSETGAPTYPE"],
+        run: setvar_offsetgaptype,
+    },
+    CommandVar {
+        names: &["MATCHMODE"],
+        run: setvar_matchmode,
+    },
+    CommandVar {
+        names: &["XDWGFADECTL", "LAYLOCKFADECTL"],
+        run: setvar_xdwgfadectl,
+    },
+    CommandVar {
+        names: &["CETRANSPARENCY"],
+        run: setvar_cetransparency,
+    },
+    CommandVar {
+        names: &["PDFIMPORTMODE", "PDFIMPORTFILTER", "PDFIMPORTLAYERS"],
+        run: setvar_pdfimportmode,
+    },
+    CommandVar {
+        names: &["PDFIMPORTIMAGEPATH"],
+        run: setvar_pdfimportimagepath,
+    },
+    CommandVar {
+        names: &["PDFSHXLAYER", "PDFSHXBESTFONT", "PDFSHXTEXTSETTINGS"],
+        run: setvar_pdfshxlayer,
+    },
+    CommandVar {
+        names: &["UCSORTHO", "UCSVIEW"],
+        run: setvar_ucsortho,
+    },
+    CommandVar {
+        names: &["DGNIMPORTMODE"],
+        run: setvar_dgnimportmode,
+    },
+    CommandVar {
+        names: &["SURFACEASSOCIATIVITY"],
+        run: setvar_surfaceassociativity,
+    },
+    CommandVar {
+        names: &["FIELDDISPLAY"],
+        run: setvar_fielddisplay,
+    },
+    CommandVar {
+        names: &["TRIMEXTENDMODE"],
+        run: setvar_trimextendmode,
+    },
+    CommandVar {
+        names: &["UCSDETECT"],
+        run: setvar_ucsdetect,
+    },
+    CommandVar {
+        names: &["SELECTSIMILARMODE"],
+        run: setvar_selectsimilarmode,
+    },
+    CommandVar {
+        names: &["OSNAPZ"],
+        run: setvar_osnapz,
+    },
+    CommandVar {
+        names: &["SELECTIONCYCLING"],
+        run: setvar_selectioncycling,
+    },
+    CommandVar {
+        names: &["VPCONTROL"],
+        run: setvar_vpcontrol,
+    },
+    CommandVar {
+        names: &["SDI"],
+        run: setvar_sdi,
+    },
+    CommandVar {
+        names: &["FILEDIA"],
+        run: setvar_filedia,
+    },
+    CommandVar {
+        names: &["PDFOSNAP", "DWFOSNAP", "DGNOSNAP", "UOSNAP"],
+        run: setvar_pdfosnap,
+    },
+    CommandVar {
+        names: &["SHOWHIST", "SOLIDHIST"],
+        run: setvar_showhist,
+    },
+    CommandVar {
+        names: &["DIMCONTINUEMODE"],
+        run: setvar_dimcontinuemode,
+    },
+    CommandVar {
+        names: &[
+            "CONSTRAINTSOLVEMODE",
+            "CONSTRAINTINFER",
+            "CONSTRAINTBARDISPLAY",
+            "CONSTRAINTBARMODE",
+            "CONSTRAINTNAMEFORMAT",
+            "DYNCONSTRAINTDISPLAY",
+            "CCONSTRAINTFORM",
+        ],
+        run: setvar_constraintsolvemode,
+    },
+    CommandVar {
+        names: &["DONUTID", "DONUTOD"],
+        run: setvar_donutid,
+    },
+];
+
+/// The variable with a handler of its own called `name`, if it is one.
+pub(crate) fn command_var(name: &str) -> Option<&'static CommandVar> {
+    COMMAND_VARS.iter().find(|var| var.names.contains(&name))
+}
+
+/// Annotation and hatch variables live with the drawing's
+/// annotation state rather than the generic scalar table:
+/// route them here so SETVAR can read and write them like
+/// the variables that have their own commands (#M025).
+fn setvar_cannoscale(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    _cmd: &str,
+) -> Option<Task<Message>> {
+    Some(app.annotation_setvar(i, &name, value.as_deref()))
+}
+
+/// GROUPDISPLAYMODE.
+fn setvar_groupdisplaymode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    app.group_display_setvar(value.as_deref());
+    Some(app.finish_dispatch(cmd))
+}
+
+/// LOGFILEMODE / LOGFILEON / LOGFILEOFF.
+fn setvar_logfilemode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    app.log_file_setvar(&name, value.as_deref());
+    Some(app.finish_dispatch(cmd))
+}
+
+/// LOGFILEPATH.
+fn setvar_logfilepath(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    app.log_file_path_setvar(value.as_deref());
+    Some(app.finish_dispatch(cmd))
+}
+
+/// SAVEFILEPATH.
+fn setvar_savefilepath(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    app.save_file_path_setvar(value.as_deref());
+    Some(app.finish_dispatch(cmd))
+}
+
+/// MEASUREMODE.
+fn setvar_measuremode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    app.measure_mode_setvar(value.as_deref());
+    Some(app.finish_dispatch(cmd))
+}
+
+/// OFFSETGAPTYPE.
+fn setvar_offsetgaptype(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    app.offset_gap_setvar(value.as_deref());
+    Some(app.finish_dispatch(cmd))
+}
+
+/// MATCHMODE.
+fn setvar_matchmode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    app.match_mode_setvar(value.as_deref());
+    Some(app.finish_dispatch(cmd))
+}
+
+/// XDWGFADECTL / LAYLOCKFADECTL.
+fn setvar_xdwgfadectl(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let locked = name == "LAYLOCKFADECTL";
+    let current = if locked {
+        crate::scene::cache::block_cache::layer_lock_fade_ctl()
+    } else {
+        crate::scene::cache::block_cache::xref_fade_ctl()
+    };
+    if let Some(value) = &value {
+        match value.parse::<i32>().ok().filter(|v| (-90..=90).contains(v)) {
+            Some(fade) if locked => app.set_layer_lock_fade(fade),
+            Some(fade) => app.set_xref_fade(fade),
+            // Refused: say why and ask again.
+            None => {
+                app.command_line
+                    .push_rejection("Requires an integer between -90 and 90.");
+                app.command_line.push_output(
+                    &crate::ui::command_line::value_prompt(&name, &current),
+                );
+                app.pending_setvar = Some(name.clone());
+            }
+        }
+    } else {
+        app.command_line.push_output(
+            &crate::ui::command_line::value_prompt(&name, &current),
+        );
+        app.pending_setvar = Some(name.clone());
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// CETRANSPARENCY.
+fn setvar_cetransparency(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = app.tabs[i].scene.document.current_entity_transparency();
+    if let Some(value) = &value {
+        match crate::scene::creation_style::parse_current_transparency(value) {
+            Some(transparency) => {
+                if current != transparency {
+                    app.push_undo_snapshot(i, name);
+                    if !app.tabs[i].scene.document.set_current_entity_transparency(transparency) {
+                        app.discard_last_undo_entry(i);
+                        app.command_line.push_error("CETRANSPARENCY: drawing variable dictionary is invalid.");
+                        return Some(app.finish_dispatch(cmd));
+                    }
+                    app.tabs[i].dirty = true;
+                    app.refresh_properties();
+                }
+                app.command_line.push_output(&format!("CETRANSPARENCY = {}", crate::scene::creation_style::current_transparency_label(transparency)));
+            }
+            None => app.command_line.push_rejection("CETRANSPARENCY: expected ByLayer (-1), ByBlock (-2), or an integer from 0 to 90."),
+        }
+    } else {
+        app.command_line
+            .push_output(&crate::ui::command_line::value_prompt(
+                "CETRANSPARENCY",
+                &crate::scene::creation_style::current_transparency_label(
+                    current,
+                ),
+            ));
+        app.pending_setvar = Some(name.clone());
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// Snapping to the geometry inside underlays (one switch for
+/// PDF underlays and underlays in general).
+/// The PDF Import Settings' options as bits.
+fn setvar_pdfimportmode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    use crate::modules::insert::pdf_import::{
+        import_settings, set_import_settings, ImportLayers,
+    };
+    let mut settings = import_settings();
+    let (current, max) = match name.as_str() {
+        "PDFIMPORTMODE" => (settings.mode(), 31),
+        "PDFIMPORTFILTER" => (settings.filter(), 15),
+        _ => (settings.layers_value(), 2),
+    };
+    if let Some(value) = &value {
+        match value.parse::<i16>().ok().filter(|v| (0..=max).contains(v)) {
+            Some(v) => {
+                match name.as_str() {
+                    "PDFIMPORTMODE" => settings.set_mode(v),
+                    "PDFIMPORTFILTER" => settings.set_filter(v),
+                    _ => {
+                        settings.layers = [
+                            ImportLayers::Pdf,
+                            ImportLayers::Object,
+                            ImportLayers::Current,
+                        ][v as usize]
+                    }
+                }
+                set_import_settings(settings);
+            }
+            None => app.command_line.push_rejection(&format!(
+                "Requires an integer between 0 and {max}."
+            )),
+        }
+    } else {
+        app.command_line
+            .push_output(&crate::ui::command_line::value_prompt(
+                &name, &current,
+            ));
+        app.pending_setvar = Some(name.clone());
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// A folder name; "." clears it.
+fn setvar_pdfimportimagepath(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    use crate::modules::insert::pdf_import::{image_path, set_image_path};
+    match &value {
+        Some(value) => {
+            let value = value.trim().trim_matches('"');
+            set_image_path(if value == "." {
+                String::new()
+            } else {
+                value.to_string()
+            });
+        }
+        None => {
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt_or_none(
+                    "PDFIMPORTIMAGEPATH",
+                    &image_path(),
+                ),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// PDFSHXTEXT's profile switches, taken as 1 / 0 or ON / OFF;
+/// PDFSHXTEXTSETTINGS shows its value as a number.
+fn setvar_pdfshxlayer(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    use crate::modules::insert::pdf_shx_text::{set_settings, settings};
+    let mut s = settings();
+    let on = match name.as_str() {
+        "PDFSHXLAYER" => s.current_layer,
+        "PDFSHXBESTFONT" => s.best_font,
+        _ => s.show_settings,
+    };
+    let current = if name == "PDFSHXTEXTSETTINGS" {
+        i16::from(on).to_string()
+    } else if on {
+        "ON".to_string()
+    } else {
+        "OFF".to_string()
+    };
+    let parsed = value.as_deref().map(|v| {
+        match v
+            .trim()
+            .trim_start_matches('_')
+            .to_ascii_uppercase()
+            .as_str()
+        {
+            "1" | "ON" => Some(true),
+            "0" | "OFF" => Some(false),
+            _ => None,
+        }
+    });
+    match parsed {
+        Some(Some(v)) => {
+            if v != on {
+                match name.as_str() {
+                    "PDFSHXLAYER" => s.current_layer = v,
+                    "PDFSHXBESTFONT" => s.best_font = v,
+                    _ => s.show_settings = v,
+                }
+                set_settings(s);
+                app.save_config();
+            }
+        }
+        Some(None) => {
+            app.command_line.push_rejection(
+                crate::t!("Requires 0 or 1 only, or option keyword.").as_ref(),
+            );
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(&name, &current),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(&name, &current),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// UCSORTHO / UCSVIEW.
+fn setvar_ucsortho(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    use crate::modules::view::view_cmd;
+    let current = i16::from(if name == "UCSORTHO" {
+        view_cmd::ucs_ortho()
+    } else {
+        view_cmd::ucs_view()
+    });
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+    {
+        Some(Some(mode)) => {
+            if current != mode {
+                if name == "UCSORTHO" {
+                    view_cmd::set_ucs_ortho(mode == 1);
+                } else {
+                    view_cmd::set_ucs_view(mode == 1);
+                }
+                app.save_config();
+            }
+        }
+        Some(None) => {
+            app.command_line
+                .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(&name, &current),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(&name, &current),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// DGNIMPORTMODE.
+fn setvar_dgnimportmode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    // Where DGNIMPORT puts the model: 0 a new drawing, 1 the
+    // current one keeping its definitions, 2 the current one
+    // with prefixed names.
+    use crate::modules::insert::dgn_import::{set_settings, settings};
+    let mut s = settings();
+    let current = s.mode;
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<u8>().ok().filter(|v| *v <= 2))
+    {
+        Some(Some(mode)) => {
+            if current != mode {
+                s.mode = mode;
+                set_settings(s);
+                app.save_config();
+            }
+        }
+        Some(None) => {
+            app.command_line
+                .push_rejection("Requires an integer between 0 and 2.");
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(
+                    "DGNIMPORTMODE",
+                    &current,
+                ),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(
+                    "DGNIMPORTMODE",
+                    &current,
+                ),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// SURFACEASSOCIATIVITY.
+fn setvar_surfaceassociativity(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    use crate::scene::model::sweep_model;
+    let current = i16::from(sweep_model::surface_associativity());
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+    {
+        Some(Some(mode)) => {
+            if current != mode {
+                sweep_model::set_surface_associativity(mode == 1);
+                app.save_config();
+            }
+        }
+        Some(None) => {
+            app.command_line
+                .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(
+                    "SURFACEASSOCIATIVITY",
+                    &current,
+                ),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(
+                    "SURFACEASSOCIATIVITY",
+                    &current,
+                ),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// FIELDDISPLAY.
+fn setvar_fielddisplay(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = i16::from(crate::entities::field::display());
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+    {
+        Some(Some(mode)) => {
+            if current != mode {
+                crate::entities::field::set_display(mode == 1);
+                // A profile setting: redraw the fields of every open drawing.
+                for tab in &mut app.tabs {
+                    let changes: Vec<_> = tab
+                        .scene
+                        .document
+                        .entities()
+                        .filter(|e| {
+                            crate::entities::field::hosts_field(
+                                &tab.scene.document,
+                                e,
+                            )
+                        })
+                        .map(|e| {
+                            (
+                                e.common().handle,
+                                crate::scene::ChangeKind::Modified,
+                            )
+                        })
+                        .collect();
+                    if !changes.is_empty() {
+                        tab.scene.bump_entities(&changes);
+                    }
+                }
+                app.save_config();
+            }
+        }
+        Some(None) => {
+            app.command_line
+                .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(
+                    "FIELDDISPLAY",
+                    &current,
+                ),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(
+                    "FIELDDISPLAY",
+                    &current,
+                ),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// TRIMEXTENDMODE.
+fn setvar_trimextendmode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    use crate::modules::draw::modify::trim;
+    let current = i16::from(trim::quick_mode());
+    let prompt =
+        crate::ui::command_line::value_prompt("TRIMEXTENDMODE", &current);
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+    {
+        Some(Some(mode)) => {
+            if current != mode {
+                trim::set_quick_mode(mode == 1);
+                app.save_config();
+            }
+        }
+        Some(None) => {
+            app.command_line
+                .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// UCSDETECT.
+fn setvar_ucsdetect(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = i16::from(app.dynamic_ucs);
+    let prompt = crate::ui::command_line::value_prompt("UCSDETECT", &current);
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+    {
+        Some(Some(mode)) => {
+            app.dynamic_ucs = mode == 1;
+            app.persist_settings_if_changed();
+        }
+        Some(None) => {
+            app.command_line
+                .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// SELECTSIMILARMODE.
+fn setvar_selectsimilarmode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = app.select_similar_mode;
+    let prompt =
+        crate::ui::command_line::value_prompt("SELECTSIMILARMODE", &current);
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<u16>().ok().filter(|v| *v <= 255))
+    {
+        Some(Some(mode)) => {
+            if app.select_similar_mode != mode {
+                app.select_similar_mode = mode;
+                app.persist_settings_if_changed();
+            }
+        }
+        Some(None) => {
+            let (min, max) = (0, 255);
+            app.command_line.push_rejection(&crate::tf!(
+                "Requires an integer between {min} and {max}."
+            ));
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// OSNAPZ.
+fn setvar_osnapz(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = i16::from(app.osnap_z);
+    let prompt = crate::ui::command_line::value_prompt("OSNAPZ", &current);
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+    {
+        Some(Some(mode)) => {
+            if app.osnap_z != (mode != 0) {
+                app.osnap_z = mode != 0;
+                app.persist_settings_if_changed();
+            }
+        }
+        Some(None) => {
+            let (min, max) = (0, 1);
+            app.command_line.push_rejection(&crate::tf!(
+                "Requires an integer between {min} and {max}."
+            ));
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// SELECTIONCYCLING.
+fn setvar_selectioncycling(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = app.selection_cycling;
+    let prompt =
+        crate::ui::command_line::value_prompt("SELECTIONCYCLING", &current);
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (-2..=2).contains(v)))
+    {
+        Some(Some(mode)) => {
+            if app.selection_cycling != mode {
+                app.set_selection_cycling(mode);
+                app.persist_settings_if_changed();
+            }
+        }
+        Some(None) => {
+            let (min, max) = (-2, 2);
+            app.command_line.push_rejection(&crate::tf!(
+                "Requires an integer between {min} and {max}."
+            ));
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// VPCONTROL.
+fn setvar_vpcontrol(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = i16::from(app.show_viewport_controls);
+    let prompt = crate::ui::command_line::value_prompt("VPCONTROL", &current);
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+    {
+        Some(Some(mode)) => {
+            app.show_viewport_controls = mode == 1;
+            app.persist_settings_if_changed();
+        }
+        Some(None) => {
+            app.command_line
+                .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// SDI 1: one drawing at a time (OPEN closes the current one).
+fn setvar_sdi(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = i16::from(app.sdi);
+    let prompt = crate::ui::command_line::value_prompt("SDI", &current);
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+    {
+        Some(Some(mode)) => app.sdi = mode == 1,
+        Some(None) => {
+            app.command_line
+                .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// FILEDIA.
+fn setvar_filedia(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = i16::from(crate::sys::file_dia());
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+    {
+        Some(Some(mode)) => {
+            if current != mode {
+                crate::sys::set_file_dia(mode == 1);
+                app.save_config();
+            }
+        }
+        Some(None) => {
+            app.command_line
+                .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt("FILEDIA", &current),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt("FILEDIA", &current),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// PDFOSNAP / DWFOSNAP / DGNOSNAP / UOSNAP.
+fn setvar_pdfosnap(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    use crate::scene::model::pdf_vector as pv;
+    use document::entities::UnderlayType;
+    // UOSNAP sets every kind and reads 2 while they differ.
+    let kind = match name.as_str() {
+        "PDFOSNAP" => Some(UnderlayType::Pdf),
+        "DWFOSNAP" => Some(UnderlayType::Dwf),
+        "DGNOSNAP" => Some(UnderlayType::Dgn),
+        _ => None,
+    };
+    let current = kind
+        .map_or_else(pv::uosnap, |kind| i16::from(pv::underlay_osnap(kind)));
+    if let Some(value) = &value {
+        match value
+            .parse::<i16>()
+            .ok()
+            .filter(|value| (0..=1).contains(value))
+        {
+            Some(mode) => {
+                if current != mode {
+                    match kind {
+                        Some(kind) => pv::set_underlay_osnap(kind, mode == 1),
+                        None => pv::set_uosnap(mode == 1),
+                    }
+                    app.tabs[i].scene.reseed_underlays();
+                    app.sync_underlay_tab();
+                }
+            }
+            None => app.command_line.push_rejection("Requires 0 or 1 only"),
+        }
+    } else {
+        app.command_line
+            .push_output(&crate::ui::command_line::value_prompt(
+                &name, &current,
+            ));
+        app.pending_setvar = Some(name.clone());
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// SHOWHIST / SOLIDHIST.
+fn setvar_showhist(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = if name == "SHOWHIST" {
+        app.tabs[i]
+            .scene
+            .document
+            .header
+            .show_solid_history
+            .clamp(0, 2)
+    } else {
+        i16::from(app.tabs[i].scene.document.header.record_solid_history)
+    };
+    if let Some(value) = &value {
+        let maximum = if name == "SHOWHIST" { 2 } else { 1 };
+        match value
+            .parse::<i16>()
+            .ok()
+            .filter(|value| (0..=maximum).contains(value))
+        {
+            Some(mode) => {
+                if current != mode {
+                    app.push_undo_snapshot(i, name);
+                    if name == "SHOWHIST" {
+                        app.tabs[i].scene.document.header.show_solid_history =
+                            mode;
+                        app.tabs[i].scene.bump_geometry();
+                    } else {
+                        app.tabs[i]
+                            .scene
+                            .document
+                            .header
+                            .record_solid_history = mode != 0;
+                    }
+                    app.tabs[i].dirty = true;
+                    app.refresh_properties();
+                }
+                app.command_line
+                    .push_output(&crate::tf!("{name} = {mode}"));
+            }
+            None => app.command_line.push_rejection(&crate::tf!(
+                "{name}: expected an integer from 0 to {maximum}."
+            )),
+        }
+    } else {
+        app.command_line.push_output(&crate::tf!(
+            "Enter new value for {name} <{current}>:"
+        ));
+        app.pending_setvar = Some(name.clone());
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// DIMCONTINUEMODE.
+fn setvar_dimcontinuemode(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = app.dimension_continue_mode;
+    if let Some(value) = &value {
+        match value.parse::<i16>() {
+            Ok(mode @ 0..=1) => {
+                app.dimension_continue_mode = mode;
+                app.persist_settings_if_changed();
+                app.command_line
+                    .push_output(&crate::tf!("DIMCONTINUEMODE = {mode}"));
+            }
+            _ => app.command_line.push_rejection(
+                crate::t!("SETVAR: DIMCONTINUEMODE requires 0 or 1.").as_ref(),
+            ),
+        }
+    } else {
+        app.command_line.push_output(
+            crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
+        );
+        app.pending_setvar = Some(name.clone());
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// The parametric constraint variables (CONSTRAINTSOLVEMODE, CONSTRAINTINFER,
+/// the constraint bar and name format, DYNCONSTRAINTDISPLAY, CCONSTRAINTFORM).
+fn setvar_constraintsolvemode(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = match name.as_str() {
+        "CONSTRAINTSOLVEMODE" => i16::from(app.constraint_solve_mode),
+        "CONSTRAINTINFER" => i16::from(app.constraint_infer),
+        "CONSTRAINTBARDISPLAY" => app.constraint_bar_display,
+        "CONSTRAINTBARMODE" => app.constraint_bar_mode,
+        "CONSTRAINTNAMEFORMAT" => {
+            i16::from(app.tabs[i].scene.constraint_name_format)
+        }
+        "DYNCONSTRAINTDISPLAY" => {
+            i16::from(app.tabs[i].scene.dynamic_constraint_display)
+        }
+        "CCONSTRAINTFORM" => i16::from(app.constraint_form_annotational),
+        _ => unreachable!(),
+    };
+    let maximum = match name.as_str() {
+        "CONSTRAINTBARDISPLAY" => 3,
+        "CONSTRAINTBARMODE" => 4095,
+        "CONSTRAINTNAMEFORMAT" => 2,
+        _ => 1,
+    };
+    if let Some(value) = &value {
+        match value
+            .parse::<i16>()
+            .ok()
+            .filter(|value| (0..=maximum).contains(value))
+        {
+            Some(mode) => {
+                match name.as_str() {
+                    "CONSTRAINTSOLVEMODE" => {
+                        app.constraint_solve_mode = mode != 0
+                    }
+                    "CONSTRAINTINFER" => app.constraint_infer = mode != 0,
+                    "CONSTRAINTBARDISPLAY" => {
+                        app.constraint_bar_display = mode
+                    }
+                    "CONSTRAINTBARMODE" => app.constraint_bar_mode = mode,
+                    "CONSTRAINTNAMEFORMAT" => {
+                        app.tabs[i].scene.constraint_name_format = mode as u8;
+                        app.tabs[i].scene.refresh_dynamic_dimension_texts();
+                        app.tabs[i].dirty = true;
+                    }
+                    "DYNCONSTRAINTDISPLAY" => {
+                        app.tabs[i].scene.dynamic_constraint_display =
+                            mode != 0;
+                        app.tabs[i].scene.refresh_hidden_dynamic_dimensions();
+                    }
+                    // The form new dimensional constraints take
+                    // (0 dynamic, 1 annotational), as DCFORM sets.
+                    "CCONSTRAINTFORM" => {
+                        app.constraint_form_annotational = mode != 0
+                    }
+                    _ => unreachable!(),
+                }
+                app.persist_settings_if_changed();
+                app.command_line
+                    .push_output(&crate::tf!("{name} = {mode}"));
+            }
+            None => app.command_line.push_rejection(&crate::tf!(
+                "{name}: expected an integer from 0 to {maximum}."
+            )),
+        }
+    } else {
+        app.command_line.push_output(
+            crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
+        );
+        app.pending_setvar = Some(name.clone());
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// DONUTID / DONUTOD.
+fn setvar_donutid(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let current = if name == "DONUTID" {
+        crate::modules::draw::defaults::get_donut_inner_diameter()
+    } else {
+        crate::modules::draw::defaults::get_donut_outer_diameter()
+    };
+    if let Some(value) = &value {
+        let parsed = value
+            .trim()
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|number| number.is_finite());
+        let valid = parsed.filter(|number| {
+            if name == "DONUTID" {
+                *number >= 0.0
+            } else {
+                *number > 0.0
+            }
+        });
+        if let Some(number) = valid {
+            if name == "DONUTID" {
+                crate::modules::draw::defaults::set_donut_inner_diameter(
+                    number,
+                );
+            } else {
+                crate::modules::draw::defaults::set_donut_outer_diameter(
+                    number,
+                );
+            }
+            app.command_line
+                .push_output(&crate::tf!("{name} = {number}"));
+        } else {
+            app.command_line.push_rejection(crate::t!(if name == "DONUTID" {
+                "SETVAR: DONUTID requires a finite value greater than or equal to zero."
+            } else {
+                "SETVAR: DONUTOD requires a finite value greater than zero."
+            }).as_ref());
+        }
+    } else {
+        app.command_line.push_output(
+            crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
+        );
+        app.pending_setvar = Some(name.clone());
+    }
+    Some(app.finish_dispatch(cmd))
+}

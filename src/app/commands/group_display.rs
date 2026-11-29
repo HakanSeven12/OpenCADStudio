@@ -19,7 +19,7 @@ impl OpenCADStudio {
     /// `GROUPDISPLAYMODE [value]`: a value outside 0–2 is refused and
     /// asked for again. Grips already shown keep their look until the
     /// selection is next made, as in the reference.
-    pub(super) fn group_display_setvar(&mut self, value: Option<&str>) {
+    pub(crate) fn group_display_setvar(&mut self, value: Option<&str>) {
         let ask = |app: &mut Self| {
             app.command_line
                 .push_output(&crate::ui::command_line::value_prompt(
@@ -52,7 +52,7 @@ impl OpenCADStudio {
     /// `MATCHMODE [value]`: the properties MATCHPROP transfers, a profile
     /// value. Any whole number from 0 is kept as given; anything else is
     /// refused and asked for again.
-    pub(super) fn match_mode_setvar(&mut self, value: Option<&str>) {
+    pub(crate) fn match_mode_setvar(&mut self, value: Option<&str>) {
         use crate::entities::match_props::{match_mode, set_match_mode};
         let ask = |app: &mut Self| {
             let (name, current) = ("MATCHMODE", match_mode());
@@ -88,7 +88,7 @@ impl OpenCADStudio {
     /// `MEASUREMODE [value]`, a profile setting: 1 starts MEASUREGEOM in
     /// quick measure (its Mode answer). Anything but 0 or 1 is refused and
     /// asked for again.
-    pub(super) fn measure_mode_setvar(&mut self, value: Option<&str>) {
+    pub(crate) fn measure_mode_setvar(&mut self, value: Option<&str>) {
         use crate::modules::draw::inquiry::measuregeom::{quick_default, set_quick_default};
         let ask = |app: &mut Self| {
             let (name, current) = ("MEASUREMODE", u8::from(quick_default()));
@@ -119,7 +119,7 @@ impl OpenCADStudio {
     /// `OFFSETGAPTYPE [value]`, a profile setting: 0 extends, 1 fillets and
     /// 2 chamfers the corners of a polyline offset outward. A value outside
     /// 0–2 is refused and asked for again.
-    pub(super) fn offset_gap_setvar(&mut self, value: Option<&str>) {
+    pub(crate) fn offset_gap_setvar(&mut self, value: Option<&str>) {
         use crate::modules::draw::modify::offset::{gap_type, set_gap_type};
         let ask = |app: &mut Self| {
             let (name, current) = ("OFFSETGAPTYPE", gap_type());

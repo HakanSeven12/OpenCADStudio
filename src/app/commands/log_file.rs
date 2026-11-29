@@ -11,7 +11,7 @@ pub(crate) use crate::ui::log_file::{
 
 impl OpenCADStudio {
     /// LOGFILEON / LOGFILEOFF / LOGFILEMODE [0|1].
-    pub(super) fn log_file_setvar(&mut self, name: &str, value: Option<&str>) {
+    pub(crate) fn log_file_setvar(&mut self, name: &str, value: Option<&str>) {
         let on = match name {
             "LOGFILEON" => true,
             "LOGFILEOFF" => false,
@@ -60,7 +60,7 @@ impl OpenCADStudio {
 
     /// SAVEFILEPATH [folder]: where autosave recovery copies go; `.` puts
     /// them back in the default folder (#2671).
-    pub(super) fn save_file_path_setvar(&mut self, value: Option<&str>) {
+    pub(crate) fn save_file_path_setvar(&mut self, value: Option<&str>) {
         match value.map(str::trim).filter(|value| !value.is_empty()) {
             None => {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -86,7 +86,7 @@ impl OpenCADStudio {
     }
 
     /// LOGFILEPATH [folder]: `.` puts the files back in the default folder.
-    pub(super) fn log_file_path_setvar(&mut self, value: Option<&str>) {
+    pub(crate) fn log_file_path_setvar(&mut self, value: Option<&str>) {
         match value.map(str::trim).filter(|value| !value.is_empty()) {
             None => {
                 let shown = log_file_folder()

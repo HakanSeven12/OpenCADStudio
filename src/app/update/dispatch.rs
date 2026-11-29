@@ -13039,6 +13039,10 @@ impl OpenCADStudio {
                     // Refresh the on-disk external-plugin list each time the manager
                     // opens so newly dropped-in packages show up.
                     self.external_plugins = crate::plugin::external::discover();
+                    self.pending_plugin_approvals =
+                        crate::plugin::external::collect_pending_approvals(&self.external_plugins);
+                    self.plugin_lockfile_error =
+                        crate::plugin::external::lockfile_error_summary();
                     self.refresh_plugin_tools();
                     self.marketplace_status.clear();
                     self.active_modal = Some(super::super::ModalKind::PluginManager);
@@ -13362,6 +13366,10 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     self.external_plugins = crate::plugin::external::discover();
+                    self.pending_plugin_approvals =
+                        crate::plugin::external::collect_pending_approvals(&self.external_plugins);
+                    self.plugin_lockfile_error =
+                        crate::plugin::external::lockfile_error_summary();
                 }
                 Task::none()
             }
@@ -13393,6 +13401,7 @@ impl OpenCADStudio {
                                 crate::tf!("Uninstalled '{id}'.").into_owned();
                             self.plugin_load_errors.remove(&id);
                             self.loaded_plugin_ids.remove(&id);
+                            self.pending_plugin_approvals.retain(|a| a.id != id);
                             self.rebuild_ribbon_modules();
                             self.external_plugins = crate::plugin::external::discover();
                         }
@@ -13404,6 +13413,88 @@ impl OpenCADStudio {
                 }
                 #[cfg(target_arch = "wasm32")]
                 let _ = id;
+                Task::none()
+            }
+            Message::PluginApprove {
+                id,
+                expected_sha256,
+            } => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.external_plugins = crate::plugin::external::discover();
+                    if let Some(plugin) = self
+                        .external_plugins
+                        .iter()
+                        .find(|plugin| plugin.id == id)
+                        .cloned()
+                    {
+                        match crate::plugin::external::approve_plugin(&plugin, &expected_sha256) {
+                            Ok(_) => {
+                                self.plugin_load_errors.remove(&id);
+                                self.marketplace_status = crate::t!(
+                                    "Approved '%{id}'. Restart to load.",
+                                    id = id
+                                )
+                                .into_owned();
+                            }
+                            Err(err) => {
+                                self.marketplace_status = crate::t!(
+                                    "Approval failed for '%{id}': %{error}",
+                                    id = id,
+                                    error = err
+                                )
+                                .into_owned();
+                            }
+                        }
+                    }
+                    self.pending_plugin_approvals =
+                        crate::plugin::external::collect_pending_approvals(&self.external_plugins);
+                    self.plugin_lockfile_error =
+                        crate::plugin::external::lockfile_error_summary();
+                    if self.pending_plugin_approvals.is_empty()
+                        && self.focus_dialog(super::super::ModalKind::PluginConsent)
+                    {
+                        self.close_active_modal();
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                let _ = (id, expected_sha256);
+                Task::none()
+            }
+            Message::PluginLockfileReset => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    match crate::plugin::external::reset_lockfile() {
+                        Ok(_) => {
+                            self.plugin_load_errors
+                                .retain(|_, err| !err.starts_with("plugin_lockfile_error:"));
+                            self.external_plugins = crate::plugin::external::discover();
+                            self.pending_plugin_approvals =
+                                crate::plugin::external::collect_pending_approvals(
+                                    &self.external_plugins,
+                                );
+                            self.plugin_lockfile_error =
+                                crate::plugin::external::lockfile_error_summary();
+                            self.marketplace_status = crate::t!(
+                                "Reset plugin.lock.json (backed up previous file)."
+                            )
+                            .into_owned();
+                        }
+                        Err(err) => {
+                            self.marketplace_status = crate::t!(
+                                "Failed to reset plugin.lock.json: %{error}",
+                                error = err
+                            )
+                            .into_owned();
+                        }
+                    }
+                }
+                Task::none()
+            }
+            Message::PluginConsentDismiss => {
+                if self.focus_dialog(super::super::ModalKind::PluginConsent) {
+                    self.close_active_modal();
+                }
                 Task::none()
             }
             Message::PointStyleSetMode(mode) => {

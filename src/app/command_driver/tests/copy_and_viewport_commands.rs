@@ -242,6 +242,55 @@ mod copy_and_viewport_commands {
         assert!(text.contains("US Survey Feet"), "{text}");
     }
 
+    /// A sheet laid out in the drawing's own unit converts with it (#3851):
+    /// an inch drawing drawn on an inch page becomes a millimetre drawing on
+    /// a millimetre page, its paper-space objects and viewports 25.4× larger
+    /// and the viewport scales unchanged.
+    #[test]
+    fn dwgunits_converts_paper_space_laid_out_in_the_drawing_unit() {
+        let mut app = new_app();
+        let i = app.active_tab;
+        app.tabs[i].scene.document.header.insertion_units = 1;
+        enter_layout(&mut app);
+        let name = app.tabs[i].scene.current_layout.clone();
+        for object in app.tabs[i].scene.document.objects.values_mut() {
+            if let document::objects::ObjectType::Layout(l) = object {
+                if l.name == name {
+                    l.plot_paper_units = 0;
+                    l.plot_scale_numerator = 1.0;
+                    l.plot_scale_denominator = 1.0;
+                    l.plot_flags.use_standard_scale = false;
+                }
+            }
+        }
+        let _ = app.run_command_line("VPORTS SINGLE");
+        let _ = app.feed_active_cmd("F");
+        let vps = layout_viewport_handles(&app);
+        assert_eq!(vps.len(), 1, "{}", out(&app));
+        let (w0, s0) = (vp(&app, vps[0]).width, vp(&app, vps[0]).scale());
+        let _ = app.run_command_line("LINE 0,0 10,0 ");
+
+        let _ = app.run_command_line("DWGUNITS mm Yes");
+        assert!(app.command_line.last_error.is_none(), "{}", out(&app));
+
+        assert_eq!(lines(&mut app), vec![(0.0, 0.0, 254.0, 0.0)], "{}", out(&app));
+        let v = vp(&app, vps[0]);
+        assert!((v.width - w0 * 25.4).abs() < 1e-6, "{}", out(&app));
+        assert!((v.scale() - s0).abs() < 1e-9, "{}", out(&app));
+        let page = app.tabs[i]
+            .scene
+            .document
+            .objects
+            .values()
+            .find_map(|object| match object {
+                document::objects::ObjectType::Layout(l) if l.name == name => {
+                    Some(l.plot_paper_units)
+                }
+                _ => None,
+            });
+        assert_eq!(page, Some(1));
+    }
+
     #[test]
     fn vp_lock_toggles_the_viewport_display_lock() {
         let mut app = new_app();

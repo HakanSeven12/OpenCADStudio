@@ -1836,8 +1836,21 @@ impl OpenCADStudio {
             return Task::none();
         };
 
-        let handles = units::model_space_handles(&self.tabs[i].scene);
-        let moved = handles.len();
+        let mut handles = units::model_space_handles(&self.tabs[i].scene);
+        // Paper space laid out in the old unit converts with the model; its
+        // page setup then plots the same sheet in the new unit.
+        let paper: std::collections::HashSet<document::Handle> =
+            match crate::entities::units::insunits_to_mm(from) {
+                Some(from_mm) => self.tabs[i]
+                    .scene
+                    .convert_layout_units(from_mm, to, factor)
+                    .into_iter()
+                    .collect(),
+                None => Default::default(),
+            };
+        handles.extend(paper.iter().copied());
+        let sheets = self.tabs[i].scene.sheet_viewport_handles();
+        let moved = handles.iter().filter(|h| !sheets.contains(h)).count();
         // A locked layer is protected from editing, not from the drawing
         // changing what its numbers mean. Converting all but the locked layers
         // would leave the drawing at two scales at once, so the locks are
@@ -1868,8 +1881,9 @@ impl OpenCADStudio {
             }
         }
 
-        // Model framing follows model units; sheet framing stays in paper units.
-        let sheets = self.tabs[i].scene.sheet_viewport_handles();
+        // Model framing follows model units. A sheet left in its own paper
+        // unit keeps its framing, so the viewport scales change; a converted
+        // sheet grew with the model and its scales stay.
         let scaled: std::collections::HashSet<document::Handle> = handles.iter().copied().collect();
         let mut reframed = 0usize;
         for entity in self.tabs[i].scene.document.entities_mut() {
@@ -1877,16 +1891,26 @@ impl OpenCADStudio {
             let document::entities::EntityType::Viewport(vp) = entity else {
                 continue;
             };
-            let is_sheet = !scaled.contains(&handle) && sheets.contains(&handle);
-            if is_sheet {
+            let is_sheet = sheets.contains(&handle);
+            let converted = paper.contains(&handle);
+            if is_sheet && !converted {
                 continue;
+            }
+            if is_sheet {
+                // The overall sheet viewport is not transformed with the
+                // rest; it frames paper space, which just grew.
+                vp.center = vp.center * factor;
+                vp.width *= factor;
+                vp.height *= factor;
             }
             vp.view_center = vp.view_center * factor;
             vp.view_height *= factor;
-            if vp.custom_scale.abs() > 1e-12 {
+            if !converted && vp.custom_scale.abs() > 1e-12 {
                 vp.custom_scale /= factor;
             }
-            if !scaled.contains(&handle) {
+            // The transform above already moved the view target of what it
+            // scaled; the sheet viewport was not part of it.
+            if is_sheet || !scaled.contains(&handle) {
                 vp.view_target = vp.view_target * factor;
             }
             reframed += 1;
@@ -1934,6 +1958,11 @@ impl OpenCADStudio {
         if header.point_display_size > 0.0 {
             header.point_display_size *= factor;
         }
+        header.model_space_limits_min = header.model_space_limits_min * factor;
+        header.model_space_limits_max = header.model_space_limits_max * factor;
+        header.model_space_extents_min = header.model_space_extents_min * factor;
+        header.model_space_extents_max = header.model_space_extents_max * factor;
+        header.model_space_insertion_base = header.model_space_insertion_base * factor;
 
         // A dimension style holds its text height and arrow size in drawing
         // units and multiplies them by DIMSCALE, so moving that one factor
@@ -1942,6 +1971,12 @@ impl OpenCADStudio {
         for style in self.tabs[i].scene.document.dim_styles.iter_mut() {
             if style.dimscale.abs() > 1e-12 {
                 style.dimscale *= factor;
+            }
+            // The alternate unit is reached from the primary one, which
+            // just changed: an inch drawing's ×25.4 to millimetres is ×1
+            // once the drawing itself is in millimetres.
+            if style.dimaltf.abs() > 1e-12 {
+                style.dimaltf /= factor;
             }
         }
 

@@ -775,6 +775,82 @@ impl Scene {
         self.styled_wire_fill_cache.borrow_mut().clear();
     }
 
+    /// DWGUNITS: carry the layouts laid out in the drawing's old unit
+    /// (`from_mm` millimetres per unit) over to the new one, `factor` new units
+    /// per old unit. Their limits, extents and plot window are rescaled and
+    /// the page setup says the new unit, so the sheet plots as before. Layouts
+    /// in a unit of their own are left alone. Returns the paper-space objects
+    /// of the converted layouts, for the caller to scale with the model.
+    pub(crate) fn convert_layout_units(
+        &mut self,
+        from_mm: f64,
+        to: i16,
+        factor: f64,
+    ) -> Vec<Handle> {
+        let scale2 = |p: &mut (f64, f64)| *p = (p.0 * factor, p.1 * factor);
+        let scale3 = |p: &mut (f64, f64, f64)| *p = (p.0 * factor, p.1 * factor, p.2 * factor);
+        let mut blocks = Vec::new();
+        let mut names = Vec::new();
+        for object in self.document.objects.values_mut() {
+            let ObjectType::Layout(l) = object else {
+                continue;
+            };
+            let is_model = l.name.eq_ignore_ascii_case("Model");
+            let mm_per_unit = 1.0 / Self::layout_unit_factor(l);
+            if !is_model && ((mm_per_unit - from_mm) / from_mm).abs() > 1e-6 {
+                continue;
+            }
+            scale2(&mut l.min_limits);
+            scale2(&mut l.max_limits);
+            scale3(&mut l.insertion_base);
+            scale3(&mut l.min_extents);
+            scale3(&mut l.max_extents);
+            if is_model {
+                continue;
+            }
+            l.plot_window_min_x *= factor;
+            l.plot_window_min_y *= factor;
+            l.plot_window_max_x *= factor;
+            l.plot_window_max_y *= factor;
+            // A fitted plot takes its unit from the window just scaled.
+            if !(l.plot_flags.use_standard_scale && l.plot_scale_type == 0) {
+                match to {
+                    1 | 4 => {
+                        l.plot_paper_units = if to == 1 { 0 } else { 1 };
+                        l.plot_scale_numerator = 1.0;
+                        l.plot_scale_denominator = 1.0;
+                    }
+                    _ => l.plot_scale_denominator *= factor,
+                }
+            }
+            l.raw_plot_settings_codes = None;
+            blocks.push(l.block_record);
+            names.push(l.name.clone());
+        }
+        let paper_space = self
+            .document
+            .block_records
+            .get("*Paper_Space")
+            .map(|record| record.handle);
+        if paper_space.is_some_and(|handle| blocks.contains(&handle)) {
+            let header = &mut self.document.header;
+            header.paper_space_limits_min = header.paper_space_limits_min * factor;
+            header.paper_space_limits_max = header.paper_space_limits_max * factor;
+            header.paper_space_extents_min = header.paper_space_extents_min * factor;
+            header.paper_space_extents_max = header.paper_space_extents_max * factor;
+            header.paper_space_insertion_base = header.paper_space_insertion_base * factor;
+        }
+        for name in &names {
+            self.paper_viewport_cache.borrow_mut().remove(name);
+            self.paper_sheet_render_cache.borrow_mut().remove(name);
+        }
+        self.document
+            .entities()
+            .filter(|entity| blocks.contains(&entity.common().owner_handle))
+            .map(|entity| entity.common().handle)
+            .collect()
+    }
+
     /// PlotSettings store the paper size and plot margins in millimetres, but a
     /// layout's paper space is laid out in its own units — its viewports,
     /// drawing limits and the sheet the user sees can be in inches, millimetres,

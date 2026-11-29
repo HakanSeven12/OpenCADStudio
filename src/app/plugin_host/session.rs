@@ -88,6 +88,32 @@ impl<'a> HostSession<'a> {
             "CELTYPE" => Some(HostSettingValue::Text(
                 self.document().header.current_linetype_name.clone(),
             )),
+            "CANNOSCALE" => Some(HostSettingValue::Text(
+                self.document().header.current_annotation_scale.clone(),
+            )),
+            "CANNOSCALEVALUE" => Some(HostSettingValue::Number(
+                self.document().header.annotation_scale_value,
+            )),
+            "TILEMODE" => Some(HostSettingValue::Number(f64::from(u8::from(
+                self.app.tabs[self.tab].scene.current_layout == "Model",
+            )))),
+            // 1 is the paper of a layout; a viewport answers with its own
+            // number (the VIEWPORT's id), the Model tab with its tiled one.
+            "CVPORT" => {
+                let scene = &self.app.tabs[self.tab].scene;
+                let id = if scene.current_layout == "Model" {
+                    2
+                } else {
+                    scene
+                        .active_viewport
+                        .and_then(|handle| match self.document().get_entity(handle) {
+                            Some(document::EntityType::Viewport(viewport)) => Some(viewport.id),
+                            _ => None,
+                        })
+                        .unwrap_or(1)
+                };
+                Some(HostSettingValue::Number(f64::from(id)))
+            }
             // Every numeric and point variable `getvar` reads; a point comes
             // as "x,y,z".
             other => {

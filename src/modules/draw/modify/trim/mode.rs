@@ -155,12 +155,18 @@ pub(crate) fn apply_pending_replacement(
     snapshot.index.remove(snapshot.all, old);
     snapshot.geos.retain(|geo| geo.handle() != old);
     let had_edges = !snapshot.edge_set.is_empty();
+    let was_edge = snapshot.edge_set.contains(&old);
     snapshot.edge_set.retain(|handle| *handle != old);
-    // Pieces never join a picked edge set; with none, every object cuts.
+    // A trimmed cutting edge keeps cutting: its pieces take its place in the
+    // edge set (two crossing edges trim each other in turn). Other pieces
+    // never join a picked edge set; with none, every object cuts.
+    if was_edge {
+        snapshot.edge_set.extend(new_handles.iter().copied());
+    }
     let all_cut = snapshot.edge_set.is_empty();
     for (mut piece, &handle) in pieces.into_iter().zip(new_handles) {
         piece.as_entity_mut().set_handle(handle);
-        if all_cut {
+        if all_cut || was_edge {
             let mut geos = build_geos(std::slice::from_ref(&piece));
             if snapshot.implied_edges {
                 imply_edge_geos(&mut geos);

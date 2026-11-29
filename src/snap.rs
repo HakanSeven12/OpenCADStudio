@@ -3447,38 +3447,66 @@ impl Snapper {
                 }));
             }
             let mut nearest: Option<(f32, SnapResult)> = None;
-            for wire in hovered {
-                self.for_each_discrete_feature(
-                    std::slice::from_ref(wire),
-                    || std::iter::once(wire),
-                    |world, snap_type, source| {
-                        let screen = world_to_screen(world, view_rot, eye, bounds);
-                        let d2 = dist2(screen, cursor_screen);
-                        if in_bounds(screen)
-                            && !self.skipped_in_cycle(world, snap_type)
-                            && nearest.as_ref().is_none_or(|(n, _)| d2 < *n)
-                        {
-                            nearest = Some((
-                                d2,
-                                SnapResult {
-                                    world,
-                                    screen,
-                                    snap_type,
-                                    tangent_obj: None,
-                                    deferred: None,
-                                    extension_base: None,
-                                    extension_base2: None,
-                                    extension_origin: None,
-                                    extension_dir: None,
-                                    viewport: None,
-                                    source,
-                                    secondary_source: None,
-                                    model_point: None,
-                                },
-                            ));
-                        }
-                    },
-                );
+            // A polyline offers the points of the segment under the cursor,
+            // not a vertex of another segment that happens to sit nearer
+            // (#3834); a wire with no straight segment under the cursor (an
+            // arc piece, a curve) offers all of its points. Once Shift+Tab
+            // has stepped past those, the object's other points follow.
+            for restrict in [true, false] {
+                for &wire in &hovered {
+                    let pieces: Vec<(Point, Point)> = wire
+                        .key_vertices
+                        .windows(2)
+                        .map(|pair| (DVec3::from_array(pair[0]), DVec3::from_array(pair[1])))
+                        .filter(|&(a, b)| near_cursor(a, b))
+                        .map(|(a, b)| {
+                            (
+                                world_to_screen(a, view_rot, eye, bounds),
+                                world_to_screen(b, view_rot, eye, bounds),
+                            )
+                        })
+                        .collect();
+                    self.for_each_discrete_feature(
+                        std::slice::from_ref(wire),
+                        || std::iter::once(wire),
+                        |world, snap_type, source| {
+                            let screen = world_to_screen(world, view_rot, eye, bounds);
+                            let d2 = dist2(screen, cursor_screen);
+                            let on_piece = !restrict
+                                || pieces.is_empty()
+                                || pieces
+                                    .iter()
+                                    .any(|&(a, b)| dist2_to_segment(screen, a, b) <= 1.0);
+                            if on_piece
+                                && in_bounds(screen)
+                                && !self.skipped_in_cycle(world, snap_type)
+                                && nearest.as_ref().is_none_or(|(n, _)| d2 < *n)
+                            {
+                                nearest = Some((
+                                    d2,
+                                    SnapResult {
+                                        world,
+                                        screen,
+                                        snap_type,
+                                        tangent_obj: None,
+                                        deferred: None,
+                                        extension_base: None,
+                                        extension_base2: None,
+                                        extension_origin: None,
+                                        extension_dir: None,
+                                        viewport: None,
+                                        source,
+                                        secondary_source: None,
+                                        model_point: None,
+                                    },
+                                ));
+                            }
+                        },
+                    );
+                }
+                if nearest.is_some() {
+                    break;
+                }
             }
             if let Some((_, found)) = nearest {
                 best = Some(found);
@@ -7279,6 +7307,57 @@ mod ext_tests {
         assert!((foot.world - DVec3::new(50.0, 0.0, 0.0)).length() < 1e-3);
         let end = pick(DVec3::new(47.5, 0.5, 0.0));
         assert_eq!(end.snap_type, SnapType::Endpoint);
+    }
+
+    #[test]
+    fn hovered_polyline_offers_the_ends_of_the_segment_under_the_cursor() {
+        // A Z: the outer end sits nearer the cursor than the inner vertex,
+        // but the cursor is on the middle segment, whose end it gets. (#3834)
+        let mut snapper = Snapper::default();
+        snapper.snap_enabled = true;
+        snapper.enabled = [SnapType::Endpoint, SnapType::Midpoint]
+            .into_iter()
+            .collect();
+        let verts = [
+            [233.0, 509.0, 0.0],
+            [148.0, 472.0, 0.0],
+            [1054.0, 241.0, 0.0],
+            [1001.0, 170.0, 0.0],
+        ];
+        let z = WireModel {
+            aabb: [148.0, 170.0, 1054.0, 509.0],
+            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                points: verts.iter().map(|p| p.map(|c| c as f32)).collect(),
+                key_vertices: verts.to_vec(),
+                ..crate::scene::WireGeom::default()
+            }),
+            ..Default::default()
+        };
+        let wires = vec![z];
+        let view_rot = Mat4::from_scale(Vec3::new(0.001, 0.001, 1.0));
+        let bounds = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 1000.0,
+        };
+        let at = DVec3::new(148.0 + 0.2 * 906.0, 472.0 - 0.2 * 231.0, 0.0);
+        let cursor = world_to_screen(at, view_rot, DVec3::ZERO, bounds);
+        let hit = snapper
+            .snap(
+                at,
+                cursor,
+                wires.as_slice(),
+                view_rot,
+                DVec3::ZERO,
+                bounds,
+                Vec3::ZERO,
+                (Vec3::X, Vec3::Y, Vec3::Z),
+                None,
+            )
+            .expect("the hovered segment's end");
+        assert_eq!(hit.snap_type, SnapType::Endpoint);
+        assert!((hit.world - DVec3::new(148.0, 472.0, 0.0)).length() < 1e-3);
     }
 
     #[test]

@@ -844,6 +844,46 @@ impl OpenCADStudio {
         self.command_line.dynamic_commands = cmds;
     }
 
+    /// A plugin builds its manifest, ribbon, dialogs and messages in the UI
+    /// language its runner started with (`OCS_LANGUAGE`). After a language
+    /// change, start the loaded plugins again — once no plugin command or
+    /// dialog is open, since those belong to the running runner — and fold
+    /// their new tabs into the ribbon.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn restart_plugins_when_idle(&mut self) {
+        if !self.plugin_restart_pending {
+            return;
+        }
+        let plugin_command = |command: &Option<Box<dyn crate::command::CadCommand>>| {
+            command
+                .as_ref()
+                .is_some_and(|command| command.owner_plugin_id().is_some())
+        };
+        let busy = self.plugin_dialog_state.is_some()
+            || self
+                .tabs
+                .iter()
+                .any(|tab| plugin_command(&tab.active_cmd) || plugin_command(&tab.suspended_cmd));
+        if busy {
+            return;
+        }
+        self.plugin_restart_pending = false;
+        for (id, result) in crate::plugin::external::restart_plugins(self) {
+            match result {
+                Ok(()) => {
+                    self.plugin_load_errors.remove(&id);
+                }
+                Err(e) => {
+                    self.command_line
+                        .push_error(crate::tf!("Plugin '{id}' failed to load: {e}").as_ref());
+                    self.plugin_load_errors.insert(id, e);
+                }
+            }
+        }
+        self.loaded_plugin_ids = crate::plugin::external::loaded_ids().into_iter().collect();
+        self.rebuild_ribbon_modules();
+    }
+
     /// Snapshot of disabled plugin ids — lets the registry skip them while it
     /// holds a `&mut` borrow of the app via `HostSession`.
     #[cfg(not(target_arch = "wasm32"))]

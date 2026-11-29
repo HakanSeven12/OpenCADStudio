@@ -275,6 +275,9 @@ impl OpenCADStudio {
                         self.command_line.push_output(&prefixed);
                     }
                 });
+                // A language change waits here for open plugin commands and
+                // dialogs to finish.
+                self.restart_plugins_when_idle();
                 Task::none()
             }
 
@@ -12142,6 +12145,16 @@ impl OpenCADStudio {
                         // Ribbon labels are built in the language they were
                         // made in; rebuild them so no restart is needed.
                         self.rebuild_ribbon_modules();
+                        // Plugins build theirs in the language their runner
+                        // started with: start them again in this one.
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            self.plugin_restart_pending =
+                                crate::plugin::external::with_manager(|manager| {
+                                    !manager.ids().is_empty()
+                                });
+                            self.restart_plugins_when_idle();
+                        }
                         #[cfg(target_arch = "wasm32")]
                         {
                             let script = crate::scene::text::web_font::preload_language(

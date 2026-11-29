@@ -440,10 +440,10 @@ pub(crate) use loader::{shutdown_plugins, with_manager};
 pub(crate) use loader::{shutdown_plugins, with_fresh_installed_manager, with_manager};
 
 #[cfg(all(not(target_arch = "wasm32"), not(test)))]
-pub(crate) use loader::{load_at_startup, loaded_ids};
+pub(crate) use loader::load_at_startup;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use loader::remove_plugin;
+pub(crate) use loader::{loaded_ids, remove_plugin, restart_plugins};
 #[cfg(test)]
 pub(crate) use loader::{remove_plugin_for_tests, spawn_into_manager_for_tests};
 pub use crate::plugin_catalog::{ExternalPlugin, RegistryEntry, ReleaseInfo};
@@ -651,6 +651,32 @@ mod loader {
     #[cfg(test)]
     pub(crate) fn remove_plugin_for_tests(id: &str) -> bool {
         remove_plugin(id)
+    }
+
+    /// Start every loaded plugin again (each runner reads the UI language
+    /// when it starts). Per-id results, as [`load_at_startup`] gives them.
+    pub(crate) fn restart_plugins(
+        app: &mut crate::app::OpenCADStudio,
+    ) -> Vec<(String, Result<(), String>)> {
+        // Out of the store while the plugins boot, as at startup: their
+        // nested declaration requests go through the boot window.
+        let Some(mut manager) = MANAGER.with(|m| m.borrow_mut().take()) else {
+            return Vec::new();
+        };
+        let results = {
+            let mut host = crate::app::plugin_host::HostSession::new(app, 0);
+            manager.restart_all(&mut host)
+        };
+        MANAGER.with(|m| *m.borrow_mut() = Some(manager));
+        results
+            .into_iter()
+            .map(|(id, result)| {
+                if let Err(e) = &result {
+                    eprintln!("[plugin] {id} FAILED to start again: {e}");
+                }
+                (id, result.map_err(|e| e.to_string()))
+            })
+            .collect()
     }
 
     /// Eagerly shut down all plugin runner processes.

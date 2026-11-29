@@ -63,4 +63,4 @@ cargo test --lib every_catalog_covers_and_formats_the_source_catalog
 
 ## Plugins
 
-A plugin can be translated the same way. Each plugin starts with the interface language in `OCS_LANGUAGE` (read it with `ocs_plugin_api::host_language()`), so a plugin can ship its own `.ftl` files and pick its labels from them. Translations of a plugin go to that plugin's own repository.
+A plugin can be translated the same way. Each plugin starts with the interface language in `OCS_LANGUAGE` (read it with `ocs_plugin_api::host_language()`), so a plugin can ship its own `.ftl` files and pick its labels from them. When the interface language changes, OCS starts its plugins again in the new one. Translations of a plugin go to that plugin's own repository.

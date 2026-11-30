@@ -424,7 +424,7 @@ pub fn view_window<'a>(
             crate::ui::dropdown_list::pick_list(selected_language, language_options, |choice| {
                 choice.label.clone()
             },)
-            .on_select(|choice| Message::LanguageChanged(choice.value))
+            .on_select(|choice| Message::Options(OptionsMsg::LanguageChanged(choice.value)))
             .width(sizing.width),
         ]
         .spacing(12)
@@ -480,7 +480,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(prefs.page_setup_on_new_layout)
-                .on_toggle(Message::PageSetupOnNewLayoutChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::PageSetupOnNewLayoutChanged(v0)))
                 .size(15),
             text(crate::t!("Show the page setup for new layouts")).size(12),
         ]
@@ -527,7 +527,7 @@ pub fn view_window<'a>(
                 &crate::io::SAVE_FORMAT_OPTIONS[..crate::io::SAVE_FORMAT_OPTIONS.len() - 1],
                 |value| value.to_string(),
             )
-            .on_select(|format: &str| Message::DefaultSaveFormatChanged(format.to_string()))
+            .on_select(|format: &str| Message::Options(OptionsMsg::DefaultSaveFormatChanged(format.to_string())))
             .width(sizing.width),
         ]
         .spacing(12)
@@ -539,7 +539,7 @@ pub fn view_window<'a>(
         Space::new().height(14),
         row![
             iced::widget::checkbox(file_assoc_enabled)
-                .on_toggle(Message::FileAssocChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::FileAssocChanged(v0)))
                 .size(15),
             text(crate::t!("Open .dwg and .dxf files with Open CAD Studio")).size(12),
         ]
@@ -554,7 +554,7 @@ pub fn view_window<'a>(
         Space::new().height(14),
         row![
             iced::widget::checkbox(show_constraint_values)
-                .on_toggle(Message::ShowConstraintValuesChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::ShowConstraintValuesChanged(v0)))
                 .size(15),
             text(crate::t!(
                 "Show values and parameter names on constraint markers"
@@ -602,7 +602,7 @@ pub fn view_window<'a>(
         Space::new().height(14),
         row![
             iced::widget::checkbox(prefs.backup_on_save)
-                .on_toggle(Message::BackupOnSaveChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::BackupOnSaveChanged(v0)))
                 .size(15),
             text(crate::t!(
                 "Keep a .bak copy when overwriting a drawing (ISAVEBAK)"
@@ -614,7 +614,7 @@ pub fn view_window<'a>(
         Space::new().height(8),
         row![
             iced::widget::checkbox(prefs.check_missing_fonts)
-                .on_toggle(Message::CheckMissingFontsChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::CheckMissingFontsChanged(v0)))
                 .size(15),
             text(crate::t!("Missing fonts")).size(12),
         ]
@@ -631,7 +631,7 @@ pub fn view_window<'a>(
                 |choice: &Labelled<crate::io::transmit::TransmittalLayout>| choice.label.clone(),
             )
             .on_select(|choice: Labelled<crate::io::transmit::TransmittalLayout>| {
-                Message::TransmittalLayoutChanged(choice.value)
+                Message::Options(OptionsMsg::TransmittalLayoutChanged(choice.value))
             })
             .width(Fill),
         ]
@@ -819,7 +819,7 @@ pub fn view_window<'a>(
                 |label: &String| label.clone(),
             )
             .on_select(|label: String| {
-                Message::UiScaleChanged(label.trim_end_matches('%').parse().unwrap_or(100))
+                Message::Options(OptionsMsg::UiScaleChanged(label.trim_end_matches('%').parse().unwrap_or(100)))
             })
             .width(sizing.width),
         ]
@@ -830,7 +830,7 @@ pub fn view_window<'a>(
             text(crate::t!("Model Space Appearance")).size(15),
             Space::new().width(Fill),
             button(text(crate::t!("Restore Defaults")).size(11))
-                .on_press(Message::RestoreModelSpaceDisplayDefaults)
+                .on_press(Message::Options(OptionsMsg::RestoreModelSpaceDisplayDefaults))
                 .padding([4, 10])
                 .style(button::secondary),
         ]
@@ -841,7 +841,7 @@ pub fn view_window<'a>(
             crate::ui::dropdown_list::pick_list(selected_mode, mode_options, |choice| choice
                 .label
                 .clone(),)
-            .on_select(|choice| Message::ModelSpaceModeChanged(choice.value))
+            .on_select(|choice| Message::Options(OptionsMsg::ModelSpaceModeChanged(choice.value)))
             .width(Fill),
         ]
         .spacing(10)
@@ -854,7 +854,7 @@ pub fn view_window<'a>(
                 text(crate::t!("Model background")).size(12).width(140),
                 color_swatch(crate::ui::messages::UiColor::ModelBackground, model_bg_rgb),
                 text_input("#RRGGBB", model_bg_input)
-                    .on_input(Message::ModelSpaceBgChanged)
+                    .on_input(|v0| Message::Options(OptionsMsg::ModelSpaceBgChanged(v0)))
                     .width(150),
             ]
             .spacing(10)
@@ -867,7 +867,7 @@ pub fn view_window<'a>(
             text(crate::t!("Paper background")).size(12).width(140),
             color_swatch(crate::ui::messages::UiColor::PaperBackground, paper_bg_rgb),
             text_input("#RRGGBB", paper_bg_input)
-                .on_input(Message::PaperSpaceBgChanged)
+                .on_input(|v0| Message::Options(OptionsMsg::PaperSpaceBgChanged(v0)))
                 .width(150),
         ]
         .spacing(10)
@@ -879,7 +879,7 @@ pub fn view_window<'a>(
             text(crate::t!("Desk surround")).size(12).width(140),
             color_swatch(crate::ui::messages::UiColor::DeskBackground, desk_bg_rgb),
             text_input("#RRGGBB", desk_bg_input)
-                .on_input(Message::DeskSpaceBgChanged)
+                .on_input(|v0| Message::Options(OptionsMsg::DeskSpaceBgChanged(v0)))
                 .width(150),
         ]
         .spacing(10)
@@ -891,7 +891,7 @@ pub fn view_window<'a>(
         .push(
             row![
                 text(crate::t!("Grid opacity")).size(12).width(140),
-                slider(5..=100, model_space.grid_opacity.clamp(5, 100), Message::GridOpacityChanged)
+                slider(5..=100, model_space.grid_opacity.clamp(5, 100), |v0| Message::Options(OptionsMsg::GridOpacityChanged(v0)))
                     .step(1)
                     .width(Fill),
                 text(format!("{}%", model_space.grid_opacity.clamp(5, 100)))
@@ -923,7 +923,7 @@ pub fn view_window<'a>(
         .push(
             row![
                 text(crate::t!("Crosshair size")).size(12).width(140),
-                slider(1..=100, cursor_size.clamp(1, 100), Message::CursorSizeChanged)
+                slider(1..=100, cursor_size.clamp(1, 100), |v0| Message::Options(OptionsMsg::CursorSizeChanged(v0)))
                     .step(1)
                     .width(Fill),
                 text(format!("{}%", cursor_size.clamp(1, 100)))
@@ -942,7 +942,7 @@ pub fn view_window<'a>(
                     cursor_options,
                     |choice| choice.label.clone(),
                 )
-                .on_select(|choice| Message::CursorTypeChanged(choice.value))
+                .on_select(|choice| Message::Options(OptionsMsg::CursorTypeChanged(choice.value)))
                 .width(Fill),
             ]
             .spacing(10)
@@ -954,7 +954,7 @@ pub fn view_window<'a>(
                 text(crate::t!("Crosshair color")).size(12).width(140),
                 crosshair_swatch,
                 text_input(crate::t!("#RRGGBB or blank").as_ref(), crosshair_color_input)
-                    .on_input(Message::CrosshairColorChanged)
+                    .on_input(|v0| Message::Options(OptionsMsg::CrosshairColorChanged(v0)))
                     .width(150),
             ]
             .spacing(10)
@@ -978,7 +978,7 @@ pub fn view_window<'a>(
                 text(crate::t!("Command line text color")).size(12).width(140),
                 command_swatch,
                 text_input(crate::t!("#RRGGBB or blank").as_ref(), command_text_color_input)
-                    .on_input(Message::CommandTextColorChanged)
+                    .on_input(|v0| Message::Options(OptionsMsg::CommandTextColorChanged(v0)))
                     .width(150),
             ]
             .spacing(10)
@@ -1010,7 +1010,7 @@ pub fn view_window<'a>(
                 slider(
                     25..=200,
                     lineweight_display_scale.clamp(25, 200),
-                    Message::LineweightDisplayScaleChanged,
+                    |v0| Message::Options(OptionsMsg::LineweightDisplayScaleChanged(v0)),
                 )
                 .step(1)
                 .width(Fill),
@@ -1031,7 +1031,7 @@ pub fn view_window<'a>(
         .push(
             row![
                 iced::widget::checkbox(prefs.textfill)
-                    .on_toggle(Message::TextFillChanged)
+                    .on_toggle(|v0| Message::Options(OptionsMsg::TextFillChanged(v0)))
                     .size(15),
                 text(crate::t!("Fill TrueType glyphs (TEXTFILL)")).size(12),
             ]
@@ -1044,7 +1044,7 @@ pub fn view_window<'a>(
         .push(
             row![
                 iced::widget::checkbox(prefs.show_menu_bar)
-                    .on_toggle(Message::MenuBarChanged)
+                    .on_toggle(|v0| Message::Options(OptionsMsg::MenuBarChanged(v0)))
                     .size(15),
                 text(crate::t!("Show the menu bar (MENUBAR)")).size(12),
             ]
@@ -1062,7 +1062,7 @@ pub fn view_window<'a>(
                     menu_bar_positions,
                     |choice| choice.label.clone(),
                 )
-                .on_select(|choice| Message::MenuBarPositionChanged(choice.value))
+                .on_select(|choice| Message::Options(OptionsMsg::MenuBarPositionChanged(choice.value)))
                 .width(sizing.width),
             ]
             .spacing(12)
@@ -1090,7 +1090,7 @@ pub fn view_window<'a>(
                     qat_positions,
                     |choice| choice.label.clone(),
                 )
-                .on_select(|choice| Message::QatPositionChanged(choice.value))
+                .on_select(|choice| Message::Options(OptionsMsg::QatPositionChanged(choice.value)))
                 .width(sizing.width),
             ]
             .spacing(12)
@@ -1100,7 +1100,7 @@ pub fn view_window<'a>(
         .push(
             row![
                 iced::widget::checkbox(prefs.show_status_bar)
-                    .on_toggle(Message::StatusBarChanged)
+                    .on_toggle(|v0| Message::Options(OptionsMsg::StatusBarChanged(v0)))
                     .size(15),
                 text(crate::tr!("interface-settings", "show-status-bar")).size(12),
             ]
@@ -1138,7 +1138,7 @@ pub fn view_window<'a>(
                 slider(
                     0..=50,
                     prefs.cliprompt_lines.clamp(0, 50),
-                    Message::ClipromptLinesChanged,
+                    |v0| Message::Options(OptionsMsg::ClipromptLinesChanged(v0)),
                 )
                 .step(1)
                 .width(Fill),
@@ -1245,7 +1245,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             text(crate::t!("Pick box size")).size(12).width(140),
-            slider(0..=50, selection.pick_box.clamp(0, 50), Message::PickBoxChanged)
+            slider(0..=50, selection.pick_box.clamp(0, 50), |v0| Message::Options(OptionsMsg::PickBoxChanged(v0)))
                 .step(1)
                 .width(Fill),
             text(selection.pick_box.clamp(0, 50).to_string())
@@ -1266,7 +1266,7 @@ pub fn view_window<'a>(
             slider(
                 crate::snap::MIN_OSNAP_RADIUS_PX as i32..=crate::snap::MAX_OSNAP_RADIUS_PX as i32,
                 selection.aperture,
-                Message::ApertureChanged,
+                |v0| Message::Options(OptionsMsg::ApertureChanged(v0)),
             )
             .step(1)
             .width(Fill),
@@ -1284,7 +1284,7 @@ pub fn view_window<'a>(
         row![
             // Checked is the inverse of PICKADD: plain clicks replace and Shift adds.
             iced::widget::checkbox(!selection.pick_add)
-                .on_toggle(Message::ShiftToAddToggled)
+                .on_toggle(|v0| Message::Options(OptionsMsg::ShiftToAddToggled(v0)))
                 .size(15),
             text(crate::t!("Use Shift to add to selection (PICKADD)")).size(12),
         ]
@@ -1293,7 +1293,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(selection.pick_first)
-                .on_toggle(Message::PickFirstToggled)
+                .on_toggle(|v0| Message::Options(OptionsMsg::PickFirstToggled(v0)))
                 .size(15),
             text(crate::t!("Noun/Verb Selection (PICKFIRST)")).size(12),
         ]
@@ -1302,7 +1302,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(selection.pick_auto & 1 != 0)
-                .on_toggle(|checked| Message::PickAutoBitToggled(1, checked))
+                .on_toggle(|checked| Message::Options(OptionsMsg::PickAutoBitToggled(1, checked)))
                 .size(15),
             text(crate::t!("Implied Windowing (PICKAUTO)")).size(12),
         ]
@@ -1311,7 +1311,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(selection.pick_auto & 2 != 0)
-                .on_toggle(|checked| Message::PickAutoBitToggled(2, checked))
+                .on_toggle(|checked| Message::Options(OptionsMsg::PickAutoBitToggled(2, checked)))
                 .size(15),
             text(crate::t!("Allow Press and Drag on Object")).size(12),
         ]
@@ -1320,7 +1320,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(selection.pick_auto & 4 != 0)
-                .on_toggle(|checked| Message::PickAutoBitToggled(4, checked))
+                .on_toggle(|checked| Message::Options(OptionsMsg::PickAutoBitToggled(4, checked)))
                 .size(15),
             text(crate::t!("Allow Press and Drag for Lasso")).size(12),
         ]
@@ -1338,7 +1338,7 @@ pub fn view_window<'a>(
                     _ => crate::t!("Two clicks or drag").into_owned(),
                 },
             )
-            .on_select(Message::PickDragModeChanged)
+            .on_select(|v0| Message::Options(OptionsMsg::PickDragModeChanged(v0)))
             .width(Fill),
         ]
         .spacing(8)
@@ -1354,7 +1354,7 @@ pub fn view_window<'a>(
                     _ => crate::t!("Relative to selection size").into_owned(),
                 },
             )
-            .on_select(Message::ScalePickModeChanged)
+            .on_select(|v0| Message::Options(OptionsMsg::ScalePickModeChanged(v0)))
             .width(Fill),
         ]
         .spacing(8)
@@ -1373,7 +1373,7 @@ pub fn view_window<'a>(
             text(crate::t!("Visual Effect Settings")).size(15),
             Space::new().width(Fill),
             button(text(crate::t!("Restore Defaults")).size(11))
-                .on_press(Message::RestoreSelectionVisualDefaults)
+                .on_press(Message::Options(OptionsMsg::RestoreSelectionVisualDefaults))
                 .padding([4, 10])
                 .style(button::secondary),
         ]
@@ -1653,14 +1653,14 @@ pub fn view_window<'a>(
             crate::ui::prefs::NavigationStyle::ALL,
             |style| style.to_string(),
         )
-        .on_select(Message::NavigationStyleChanged)
+        .on_select(|v0| Message::Options(OptionsMsg::NavigationStyleChanged(v0)))
         .text_size(12),
         Space::new().height(12),
         text(crate::t!("Zoom")).size(15),
         Space::new().height(10),
         row![
             iced::widget::checkbox(prefs.zoom_wheel_reversed)
-                .on_toggle(Message::ZoomWheelReversedChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::ZoomWheelReversedChanged(v0)))
                 .size(15),
             text(crate::t!("Reverse mouse wheel zoom (ZOOMWHEEL)")).size(12),
         ]
@@ -1669,7 +1669,7 @@ pub fn view_window<'a>(
         Space::new().height(8),
         row![
             iced::widget::checkbox(prefs.touchpad_pan)
-                .on_toggle(Message::TouchpadPanChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::TouchpadPanChanged(v0)))
                 .size(15),
             text(crate::t!("Touchpad: scroll pans, Ctrl+scroll or pinch zooms")).size(12),
         ]
@@ -1678,7 +1678,7 @@ pub fn view_window<'a>(
         Space::new().height(8),
         row![
             iced::widget::checkbox(prefs.keypad_decimal_point)
-                .on_toggle(Message::KeypadDecimalPointChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::KeypadDecimalPointChanged(v0)))
                 .size(15),
             text(crate::t!(
                 "Numeric keypad: the decimal key always types a point (off: the layout's character, so a comma separates coordinates)"
@@ -1695,12 +1695,12 @@ pub fn view_window<'a>(
                 prefs
                     .zoom_factor
                     .clamp(crate::ui::prefs::ZOOM_FACTOR_MIN, crate::ui::prefs::ZOOM_FACTOR_SYSVAR_MAX),
-                Message::ZoomFactorChanged,
+                |v0| Message::Options(OptionsMsg::ZoomFactorChanged(v0)),
             )
             .step(1)
             .width(Fill),
             text_input("60", zoom_factor_input)
-                .on_input(Message::ZoomFactorInputChanged)
+                .on_input(|v0| Message::Options(OptionsMsg::ZoomFactorInputChanged(v0)))
                 .width(52),
             text(crate::tf!(
                 "{:.1}% a notch",
@@ -1729,7 +1729,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(prefs.texteditmode)
-                .on_toggle(Message::TextEditModeChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::TextEditModeChanged(v0)))
                 .size(15),
             text(crate::t!("TEXTEDIT edits one object and ends (TEXTEDITMODE)")).size(12),
         ]
@@ -1738,7 +1738,7 @@ pub fn view_window<'a>(
         Space::new().height(12),
         row![
             iced::widget::checkbox(prefs.dimension_continue_mode == 1)
-                .on_toggle(Message::DimContinueModeChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::DimContinueModeChanged(v0)))
                 .size(15),
             text(crate::t!(
                 "Continued dimensions inherit the base dimension's layer and style (DIMCONTINUEMODE)"
@@ -1751,7 +1751,7 @@ pub fn view_window<'a>(
         row![
             text(crate::t!("QDIM origin priority")).size(12).width(150),
             crate::ui::dropdown_list::pick_list(selected_qdim, qdim_options, |choice| choice.label.clone())
-                .on_select(|choice| Message::QdimSnapPriorityChanged(choice.value))
+                .on_select(|choice| Message::Options(OptionsMsg::QdimSnapPriorityChanged(choice.value)))
                 .width(Fill),
         ]
         .spacing(10)
@@ -1770,7 +1770,7 @@ pub fn view_window<'a>(
             crate::ui::dropdown_list::pick_list(selected_auto_scale, auto_scale_options, |choice| {
                 choice.label.clone()
             })
-            .on_select(|choice| Message::AnnoAutoScaleChanged(choice.value))
+            .on_select(|choice| Message::Options(OptionsMsg::AnnoAutoScaleChanged(choice.value)))
             .width(Fill),
         ]
         .spacing(10)
@@ -1791,7 +1791,7 @@ pub fn view_window<'a>(
                 right_click_options,
                 |choice| choice.label.clone(),
             )
-            .on_select(|choice| Message::RightClickModeChanged(choice.value))
+            .on_select(|choice| Message::Options(OptionsMsg::RightClickModeChanged(choice.value)))
             .width(Fill),
         ]
         .spacing(10)
@@ -1802,7 +1802,7 @@ pub fn view_window<'a>(
             slider(
                 100..=1000,
                 prefs.right_click_hold_ms.clamp(100, 1000),
-                Message::RightClickHoldMsChanged
+                |v0| Message::Options(OptionsMsg::RightClickHoldMsChanged(v0))
             )
             .step(50)
             .width(Fill),
@@ -1953,7 +1953,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(double_click_block_refedit)
-                .on_toggle(Message::DoubleClickBlockRefeditChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::DoubleClickBlockRefeditChanged(v0)))
                 .size(15),
             text(crate::t!("Double-click to edit block in-place (REFEDIT)")).size(12),
         ]
@@ -1962,7 +1962,7 @@ pub fn view_window<'a>(
         Space::new().height(18),
         row![
             iced::widget::checkbox(double_click_block_attedit)
-                .on_toggle(Message::DoubleClickBlockAtteditChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::DoubleClickBlockAtteditChanged(v0)))
                 .size(15),
             text(crate::t!("Double-click attributed blocks to edit attributes (ATTEDIT)")).size(12),
         ]
@@ -1987,7 +1987,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(prefs.hatch_associative)
-                .on_toggle(Message::HatchAssociativeChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::HatchAssociativeChanged(v0)))
                 .size(15),
             text(crate::t!("New hatches follow their boundaries (HPASSOC)")).size(12),
         ]
@@ -2046,7 +2046,7 @@ pub fn view_window<'a>(
             crate::ui::dropdown_list::pick_list(Some(selected_polar), polar_options, |choice| {
                 choice.label.clone()
             })
-            .on_select(|choice| Message::PolarIncrementChanged(choice.value))
+            .on_select(|choice| Message::Options(OptionsMsg::PolarIncrementChanged(choice.value)))
             .width(Fill),
         ]
         .spacing(10)
@@ -2070,7 +2070,7 @@ pub fn view_window<'a>(
         Space::new().height(14),
         row![
             iced::widget::checkbox(prefs.autosnap_magnet)
-                .on_toggle(Message::AutoSnapMagnetChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::AutoSnapMagnetChanged(v0)))
                 .size(15),
             text(crate::t!("Magnet")).size(12),
         ]
@@ -2153,7 +2153,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(prefs.ucs_icon_at_origin)
-                .on_toggle(Message::UcsIconAtOriginChanged)
+                .on_toggle(|v0| Message::Options(OptionsMsg::UcsIconAtOriginChanged(v0)))
                 .size(15),
             text(crate::t!(
                 "Place the UCS icon at the origin (UCSICON ORigin)"
@@ -2183,10 +2183,10 @@ pub fn view_window<'a>(
                     slider(
                         0..=64,
                         drawing_prefs.isolines.clamp(0, 64),
-                        Message::IsolinesChanged,
+                        |v0| Message::Options(OptionsMsg::IsolinesChanged(v0)),
                     )
                     .step(1i16)
-                    .on_release(Message::IsolinesReleased)
+                    .on_release(Message::Options(OptionsMsg::IsolinesReleased))
                     .width(Fill),
                     text(drawing_prefs.isolines.clamp(0, 64).to_string())
                         .size(11)
@@ -2199,7 +2199,7 @@ pub fn view_window<'a>(
             .push(
                 row![
                     iced::widget::checkbox(drawing_prefs.display_silhouette)
-                        .on_toggle(Message::DispSilhChanged)
+                        .on_toggle(|v0| Message::Options(OptionsMsg::DispSilhChanged(v0)))
                         .size(15),
                     text(crate::t!("Show silhouette edges on solids (DISPSILH)")).size(12),
                 ]
@@ -2213,7 +2213,7 @@ pub fn view_window<'a>(
                     slider(
                         0..=200,
                         drawing_prefs.surface_u.clamp(0, 200),
-                        Message::SurfaceUChanged,
+                        |v0| Message::Options(OptionsMsg::SurfaceUChanged(v0)),
                     )
                     .step(1i16)
                     .width(Fill),
@@ -2231,7 +2231,7 @@ pub fn view_window<'a>(
                     slider(
                         0..=200,
                         drawing_prefs.surface_v.clamp(0, 200),
-                        Message::SurfaceVChanged,
+                        |v0| Message::Options(OptionsMsg::SurfaceVChanged(v0)),
                     )
                     .step(1i16)
                     .width(Fill),
@@ -2251,7 +2251,7 @@ pub fn view_window<'a>(
                         surface_type_options,
                         |choice| choice.label.clone(),
                     )
-                    .on_select(|choice| Message::SurfaceTypeChanged(choice.value))
+                    .on_select(|choice| Message::Options(OptionsMsg::SurfaceTypeChanged(choice.value)))
                     .width(Fill),
                 ]
                 .spacing(10)
@@ -2270,7 +2270,7 @@ pub fn view_window<'a>(
             .push(
                 row![
                     iced::widget::checkbox(drawing_prefs.record_solid_history)
-                        .on_toggle(Message::SolidHistChanged)
+                        .on_toggle(|v0| Message::Options(OptionsMsg::SolidHistChanged(v0)))
                         .size(15),
                     text(crate::t!(
                         "Record the history of composite solids (SOLIDHIST)"
@@ -2321,14 +2321,14 @@ pub fn view_window<'a>(
                 button(text(crate::t!("Change...")).size(11))
                     .padding([4, 10])
                     .style(button::secondary)
-                    .on_press(Message::ChooseFolder(folder)),
+                    .on_press(Message::Options(OptionsMsg::ChooseFolder(folder))),
             );
             if moved {
                 buttons = buttons.push(
                     button(text(crate::t!("Default")).size(11))
                         .padding([4, 10])
                         .style(button::secondary)
-                        .on_press(Message::FolderChosen(folder, None)),
+                        .on_press(Message::Options(OptionsMsg::FolderChosen(folder, None))),
                 );
             }
         }
@@ -2394,13 +2394,13 @@ pub fn view_window<'a>(
         Space::new().height(4),
         row![
             text_input(crate::t!("Blank drawing").as_ref(), qnew_template)
-                .on_input(Message::QnewTemplateChanged)
+                .on_input(|v0| Message::Options(OptionsMsg::QnewTemplateChanged(v0)))
                 .size(11)
                 .width(Fill),
             button(text(crate::t!("Browse...")).size(11))
                 .padding([4, 10])
                 .style(button::secondary)
-                .on_press(Message::QnewTemplateBrowse),
+                .on_press(Message::Options(OptionsMsg::QnewTemplateBrowse)),
         ]
         .spacing(10)
         .align_y(iced::Center),
@@ -2509,4 +2509,139 @@ pub enum OptionsMsg {
     Close,
     CloseDiscard,
     CloseKeep,
+    /// Options > Graphics: pin a backend (applies at next launch).
+    #[cfg(not(target_arch = "wasm32"))]
+    GraphicsBackendChanged(crate::gpu_backend::BackendChoice),
+    /// Options > Graphics: force the packed compatibility renderer.
+    #[cfg(not(target_arch = "wasm32"))]
+    GraphicsCompatToggled(bool),
+    /// Options > Graphics: prefer OpenGL on older GPUs.
+    #[cfg(not(target_arch = "wasm32"))]
+    GraphicsLegacyGlToggled(bool),
+    /// Set CURSORSIZE from the Display-page slider.
+    CursorSizeChanged(i32),
+    /// Set PICKBOX from the Selection-page slider.
+    PickBoxChanged(i32),
+    /// Set APERTURE (object-snap capture radius) from the Selection-page slider.
+    ApertureChanged(i32),
+    /// Choose whether double-clicking a block starts BEDIT or REFEDIT.
+    DoubleClickBlockRefeditChanged(bool),
+    /// Choose whether double-clicking a block with attributes starts ATTEDIT.
+    DoubleClickBlockAtteditChanged(bool),
+    /// Set CURSORTYPE from Options.
+    CursorTypeChanged(crate::ui::prefs::CursorType),
+    /// Set the model-space lineweight preview scale from Options.
+    LineweightDisplayScaleChanged(i32),
+    /// Edit the optional crosshair RGB value; blank restores automatic contrast.
+    CrosshairColorChanged(String),
+    CommandTextColorChanged(String),
+    /// Options → Files: the default template for new drawings.
+    QnewTemplateChanged(String),
+    QnewTemplateBrowse,
+    /// Options → Open and Save: preserve, structured-by-type, or flat packages.
+    TransmittalLayoutChanged(crate::io::transmit::TransmittalLayout),
+    /// Set the default type/version used when first saving a new drawing.
+    DefaultSaveFormatChanged(String),
+    /// Change Model Space canvas mode (MatchTheme, ClassicDark, Custom).
+    ModelSpaceModeChanged(crate::ui::prefs::ModelSpaceMode),
+    /// Change Model Space custom background color as hex or empty for default.
+    ModelSpaceBgChanged(String),
+    /// Change Paper Space custom sheet background color as hex or empty for default.
+    PaperSpaceBgChanged(String),
+    /// Change Paper Space desk surround background (#RRGGBB).
+    DeskSpaceBgChanged(String),
+    /// Change Grid opacity percentage (5–100).
+    GridOpacityChanged(u8),
+    /// Turn the AutoSnap Magnet on or off (the crosshairs lock onto a snap point).
+    AutoSnapMagnetChanged(bool),
+    /// Toggle "use Shift to add to selection"; this is the inverse of PICKADD.
+    ShiftToAddToggled(bool),
+    PickDragModeChanged(u8),
+    ScalePickModeChanged(u8),
+    PickAutoBitToggled(u8, bool),
+    PickFirstToggled(bool),
+    /// Toggle keeping a `.bak` copy when overwriting a drawing (ISAVEBAK).
+    BackupOnSaveChanged(bool),
+    CheckMissingFontsChanged(bool),
+    /// Options: open the Plot / Page Setup dialog for every new layout.
+    PageSetupOnNewLayoutChanged(bool),
+    /// Toggle filled TrueType glyphs (TEXTFILL).
+    TextFillChanged(bool),
+    /// Change how many prompt lines sit above the command window (CLIPROMPTLINES).
+    ClipromptLinesChanged(i32),
+    /// Toggle reversing the mouse-wheel zoom direction (ZOOMWHEEL).
+    ZoomWheelReversedChanged(bool),
+    NavigationStyleChanged(crate::ui::prefs::NavigationStyle),
+    TouchpadPanChanged(bool),
+    /// Options: the keypad decimal key always types a point.
+    KeypadDecimalPointChanged(bool),
+    /// Options: show the pull-down menus (MENUBAR).
+    MenuBarChanged(bool),
+    /// Options: where the pull-down menus show.
+    MenuBarPositionChanged(crate::ui::menu_bar::MenuBarPosition),
+    /// Options: where the Quick Access Toolbar shows.
+    QatPositionChanged(crate::ui::ribbon::QatPosition),
+    /// Options: show the status bar (STATUSBAR).
+    StatusBarChanged(bool),
+    /// Options: new hatches are associative (HPASSOC).
+    HatchAssociativeChanged(bool),
+    /// Interface scale in percent (Options > Display).
+    UiScaleChanged(u16),
+    /// Change how far one wheel notch zooms, from the Options slider
+    /// (ZOOMFACTOR).
+    ZoomFactorChanged(i32),
+    /// Edit the Options zoom-factor field; committed when it holds a number,
+    /// which is how a value above the system variable's own range is set
+    /// (ZOOMFACTOR).
+    ZoomFactorInputChanged(String),
+    /// Options → User Preferences: right-click behaviour (SHORTCUTMENU).
+    RightClickModeChanged(crate::ui::prefs::RightClickMode),
+    /// Options → User Preferences: time-sensitive hold threshold, ms.
+    RightClickHoldMsChanged(i32),
+    /// Toggle TEXTEDIT ending after one object (TEXTEDITMODE).
+    TextEditModeChanged(bool),
+    /// Toggle continued dimensions inheriting the base style (DIMCONTINUEMODE).
+    DimContinueModeChanged(bool),
+    /// Change which points QDIM measures from (0 endpoints, 1 intersections).
+    QdimSnapPriorityChanged(u8),
+    /// Change which annotative objects pick up a new scale (ANNOAUTOSCALE).
+    AnnoAutoScaleChanged(i8),
+    /// Change the polar tracking increment in degrees.
+    PolarIncrementChanged(f32),
+    /// Toggle drawing the UCS icon at the origin (UCSICON ORigin).
+    UcsIconAtOriginChanged(bool),
+    /// Choose another folder for fonts or plot styles (`None` result:
+    /// cancelled).
+    ChooseFolder(MovableFolder),
+    /// Use this folder, or the default one for `None`.
+    FolderChosen(
+        MovableFolder,
+        Option<std::path::PathBuf>,
+    ),
+    /// Change isolines per surface in the current drawing (ISOLINES).
+    IsolinesChanged(i16),
+    /// The isolines slider was released; rebuild the meshes if it moved.
+    IsolinesReleased,
+    /// Toggle silhouette edges in the current drawing (DISPSILH).
+    DispSilhChanged(bool),
+    /// Change surface density U in the current drawing (SURFU).
+    SurfaceUChanged(i16),
+    /// Change surface density V in the current drawing (SURFV).
+    SurfaceVChanged(i16),
+    /// Change the surface type in the current drawing (SURFTYPE).
+    SurfaceTypeChanged(i16),
+    /// Toggle recording composite-solid history in the current drawing (SOLIDHIST).
+    SolidHistChanged(bool),
+    /// Restore Model Space display/canvas appearance to defaults.
+    RestoreModelSpaceDisplayDefaults,
+    /// Restore Selection visual effect settings to defaults.
+    RestoreSelectionVisualDefaults,
+    /// Register or unregister as the .dwg/.dxf handler, from Options. Same
+    /// setting the FILEASSOC command carries.
+    FileAssocChanged(bool),
+    /// Toggle showing driven values/named-parameter names on constraint
+    /// pills, from Options. See `show_constraint_values`'s doc comment.
+    ShowConstraintValuesChanged(bool),
+    /// Switch the interface language and redraw localized views.
+    LanguageChanged(crate::i18n::Language),
 }

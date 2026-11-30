@@ -81,8 +81,8 @@ automation:run -BEDIT
 
 # Drawing variables, view state and plot settings.
 AnnoObject(ScaleToggle)
-DispSilhChanged
-IsolinesChanged
+Options(DispSilhChanged)
+Options(IsolinesChanged)
 Layer(Menu)
 Options(CloseDiscard)
 Plot(Dlg)

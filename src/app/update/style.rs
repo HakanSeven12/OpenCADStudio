@@ -960,15 +960,15 @@ impl OpenCADStudio {
             let hex = crate::app::config::rgb_to_hex([r, g, b]);
             use crate::app::UiColor;
             return Task::done(match target {
-                UiColor::ModelBackground => Message::ModelSpaceBgChanged(hex),
-                UiColor::PaperBackground => Message::PaperSpaceBgChanged(hex),
-                UiColor::DeskBackground => Message::DeskSpaceBgChanged(hex),
+                UiColor::ModelBackground => Message::Options(OptionsMsg::ModelSpaceBgChanged(hex)),
+                UiColor::PaperBackground => Message::Options(OptionsMsg::PaperSpaceBgChanged(hex)),
+                UiColor::DeskBackground => Message::Options(OptionsMsg::DeskSpaceBgChanged(hex)),
                 UiColor::Theme(index) => {
                     Message::Options(OptionsMsg::ThemeColorChanged(index, hex))
                 }
-                UiColor::Crosshair => Message::CrosshairColorChanged(hex),
+                UiColor::Crosshair => Message::Options(OptionsMsg::CrosshairColorChanged(hex)),
                 UiColor::SnapMarker => Message::Snap(SnapMsg::MarkerColorChanged(hex)),
-                UiColor::CommandText => Message::CommandTextColorChanged(hex),
+                UiColor::CommandText => Message::Options(OptionsMsg::CommandTextColorChanged(hex)),
             });
         }
         if matches!(

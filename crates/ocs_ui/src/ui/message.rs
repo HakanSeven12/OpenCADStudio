@@ -121,161 +121,26 @@ pub enum Message {
     Save(crate::ui::messages::SaveMsg),
     /// The Options dialog.
     Options(crate::ui::window::options::OptionsMsg),
-    /// Options > Graphics: pin a backend (applies at next launch).
-    #[cfg(not(target_arch = "wasm32"))]
-    GraphicsBackendChanged(crate::gpu_backend::BackendChoice),
-    /// Options > Graphics: force the packed compatibility renderer.
-    #[cfg(not(target_arch = "wasm32"))]
-    GraphicsCompatToggled(bool),
-    /// Options > Graphics: prefer OpenGL on older GPUs.
-    #[cfg(not(target_arch = "wasm32"))]
-    GraphicsLegacyGlToggled(bool),
-    /// Set CURSORSIZE from the Display-page slider.
-    CursorSizeChanged(i32),
-    /// Set PICKBOX from the Selection-page slider.
-    PickBoxChanged(i32),
-    /// Set APERTURE (object-snap capture radius) from the Selection-page slider.
-    ApertureChanged(i32),
-    /// Choose whether double-clicking a block starts BEDIT or REFEDIT.
-    DoubleClickBlockRefeditChanged(bool),
-    /// Choose whether double-clicking a block with attributes starts ATTEDIT.
-    DoubleClickBlockAtteditChanged(bool),
-    /// Set CURSORTYPE from Options.
-    CursorTypeChanged(crate::ui::prefs::CursorType),
-    /// Set the model-space lineweight preview scale from Options.
-    LineweightDisplayScaleChanged(i32),
-    /// Edit the optional crosshair RGB value; blank restores automatic contrast.
-    CrosshairColorChanged(String),
-    CommandTextColorChanged(String),
-    /// Options → Files: the default template for new drawings.
-    QnewTemplateChanged(String),
-    QnewTemplateBrowse,
-    /// Options → Open and Save: preserve, structured-by-type, or flat packages.
-    TransmittalLayoutChanged(crate::io::transmit::TransmittalLayout),
     /// NEW: the picked template a new drawing starts from (`None` = cancelled).
     NewFromTemplate(Option<std::path::PathBuf>),
     /// Open (true) or close the start page's template list.
     StartTemplates(bool),
-    /// Set the default type/version used when first saving a new drawing.
-    DefaultSaveFormatChanged(String),
-    /// Change Model Space canvas mode (MatchTheme, ClassicDark, Custom).
-    ModelSpaceModeChanged(crate::ui::prefs::ModelSpaceMode),
-    /// Change Model Space custom background color as hex or empty for default.
-    ModelSpaceBgChanged(String),
-    /// Change Paper Space custom sheet background color as hex or empty for default.
-    PaperSpaceBgChanged(String),
-    /// Change Paper Space desk surround background (#RRGGBB).
-    DeskSpaceBgChanged(String),
-    /// Change Grid opacity percentage (5–100).
-    GridOpacityChanged(u8),
     /// The selection options: highlight, preview, cycling and the filter list.
     Selection(crate::ui::messages::SelectionMsg),
     /// The grip options and the grip menu.
     Grip(crate::ui::messages::GripMsg),
-    /// Turn the AutoSnap Magnet on or off (the crosshairs lock onto a snap point).
-    AutoSnapMagnetChanged(bool),
-    /// Toggle "use Shift to add to selection"; this is the inverse of PICKADD.
-    ShiftToAddToggled(bool),
-    PickDragModeChanged(u8),
-    ScalePickModeChanged(u8),
-    PickAutoBitToggled(u8, bool),
-    PickFirstToggled(bool),
-    /// Toggle keeping a `.bak` copy when overwriting a drawing (ISAVEBAK).
-    BackupOnSaveChanged(bool),
-    CheckMissingFontsChanged(bool),
     /// A drawing was picked to import page setups from (`PSETUPIN`).
     PageSetupImportFile(std::path::PathBuf),
-    /// Options: open the Plot / Page Setup dialog for every new layout.
-    PageSetupOnNewLayoutChanged(bool),
-    /// Toggle filled TrueType glyphs (TEXTFILL).
-    TextFillChanged(bool),
-    /// Change how many prompt lines sit above the command window (CLIPROMPTLINES).
-    ClipromptLinesChanged(i32),
     /// The command line's display options.
     CommandLine(crate::ui::command_line::CommandLineMsg),
-    /// Toggle reversing the mouse-wheel zoom direction (ZOOMWHEEL).
-    ZoomWheelReversedChanged(bool),
-    NavigationStyleChanged(crate::ui::prefs::NavigationStyle),
     /// The status bar: its drafting aids, popups and the units, scales and angles it sets.
     StatusBar(crate::ui::messages::StatusBarMsg),
-    TouchpadPanChanged(bool),
-    /// Options: the keypad decimal key always types a point.
-    KeypadDecimalPointChanged(bool),
-    /// Options: show the pull-down menus (MENUBAR).
-    MenuBarChanged(bool),
     /// The Interface Settings popover (INTERFACESETTINGS).
     Interface(crate::ui::interface_settings::InterfaceMsg),
-    /// Options: where the pull-down menus show.
-    MenuBarPositionChanged(crate::ui::menu_bar::MenuBarPosition),
-    /// Options: where the Quick Access Toolbar shows.
-    QatPositionChanged(crate::ui::ribbon::QatPosition),
-    /// Options: show the status bar (STATUSBAR).
-    StatusBarChanged(bool),
     /// The ribbon: its tabs, panels, quick access toolbar and controls.
     Ribbon(crate::ui::ribbon::RibbonMsg),
-    /// Options: new hatches are associative (HPASSOC).
-    HatchAssociativeChanged(bool),
-    /// Interface scale in percent (Options > Display).
-    UiScaleChanged(u16),
-    /// Change how far one wheel notch zooms, from the Options slider
-    /// (ZOOMFACTOR).
-    ZoomFactorChanged(i32),
-    /// Edit the Options zoom-factor field; committed when it holds a number,
-    /// which is how a value above the system variable's own range is set
-    /// (ZOOMFACTOR).
-    ZoomFactorInputChanged(String),
-    /// Options → User Preferences: right-click behaviour (SHORTCUTMENU).
-    RightClickModeChanged(crate::ui::prefs::RightClickMode),
-    /// Options → User Preferences: time-sensitive hold threshold, ms.
-    RightClickHoldMsChanged(i32),
-    /// Toggle TEXTEDIT ending after one object (TEXTEDITMODE).
-    TextEditModeChanged(bool),
-    /// Toggle continued dimensions inheriting the base style (DIMCONTINUEMODE).
-    DimContinueModeChanged(bool),
-    /// Change which points QDIM measures from (0 endpoints, 1 intersections).
-    QdimSnapPriorityChanged(u8),
-    /// Change which annotative objects pick up a new scale (ANNOAUTOSCALE).
-    AnnoAutoScaleChanged(i8),
-    /// Change the polar tracking increment in degrees.
-    PolarIncrementChanged(f32),
     /// Which panels, tabs and bars the window shows.
     Panels(crate::ui::messages::PanelsMsg),
-    /// Toggle drawing the UCS icon at the origin (UCSICON ORigin).
-    UcsIconAtOriginChanged(bool),
-    /// Choose another folder for fonts or plot styles (`None` result:
-    /// cancelled).
-    ChooseFolder(crate::ui::window::options::MovableFolder),
-    /// Use this folder, or the default one for `None`.
-    FolderChosen(
-        crate::ui::window::options::MovableFolder,
-        Option<std::path::PathBuf>,
-    ),
-    /// Change isolines per surface in the current drawing (ISOLINES).
-    IsolinesChanged(i16),
-    /// The isolines slider was released; rebuild the meshes if it moved.
-    IsolinesReleased,
-    /// Toggle silhouette edges in the current drawing (DISPSILH).
-    DispSilhChanged(bool),
-    /// Change surface density U in the current drawing (SURFU).
-    SurfaceUChanged(i16),
-    /// Change surface density V in the current drawing (SURFV).
-    SurfaceVChanged(i16),
-    /// Change the surface type in the current drawing (SURFTYPE).
-    SurfaceTypeChanged(i16),
-    /// Toggle recording composite-solid history in the current drawing (SOLIDHIST).
-    SolidHistChanged(bool),
-    /// Restore Model Space display/canvas appearance to defaults.
-    RestoreModelSpaceDisplayDefaults,
-    /// Restore Selection visual effect settings to defaults.
-    RestoreSelectionVisualDefaults,
-    /// Register or unregister as the .dwg/.dxf handler, from Options. Same
-    /// setting the FILEASSOC command carries.
-    FileAssocChanged(bool),
-    /// Toggle showing driven values/named-parameter names on constraint
-    /// pills, from Options. See `show_constraint_values`'s doc comment.
-    ShowConstraintValuesChanged(bool),
-    /// Switch the interface language and redraw localized views.
-    LanguageChanged(crate::i18n::Language),
     /// Drop every entity from the active drawing.
     ClearScene,
     /// The Layer Translator.

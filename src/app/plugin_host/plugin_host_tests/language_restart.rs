@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::app::Message;
+use crate::ui::window::options::OptionsMsg;
 
 /// The test plugin named by `OCS_TEST_PLUGIN`, with the runner set up; `None`
 /// skips the test.
@@ -134,11 +135,11 @@ fn a_language_change_starts_the_loaded_plugins_again() {
     let mut app = OpenCADStudio::new_for_test();
     let (id, before, _package) = load(&mut app, &path);
 
-    let _ = app.update(Message::LanguageChanged(crate::i18n::Language::EnUs));
+    let _ = app.update(Message::Options(OptionsMsg::LanguageChanged(crate::i18n::Language::EnUs)));
     let after = runner(&id);
     let alive = after.as_ref().is_some_and(|runner| runner.is_alive());
     let tab = has_ribbon_tab(&app, &id);
-    let _ = app.update(Message::LanguageChanged(crate::i18n::Language::System));
+    let _ = app.update(Message::Options(OptionsMsg::LanguageChanged(crate::i18n::Language::System)));
     crate::plugin::external::remove_plugin_for_tests(&id);
 
     let after = after.expect("the plugin is loaded after the language change");
@@ -165,13 +166,13 @@ fn a_language_change_waits_for_an_open_plugin_dialog() {
     let (id, before, _package) = load(&mut app, &path);
     app.open_plugin_dialog(ocs_plugin_api::dialog::DialogDef::new("Dialog"));
 
-    let _ = app.update(Message::LanguageChanged(crate::i18n::Language::EnUs));
+    let _ = app.update(Message::Options(OptionsMsg::LanguageChanged(crate::i18n::Language::EnUs)));
     let during = runner(&id);
     app.plugin_dialog_state = None;
     app.active_modal = None;
     let _ = app.update(Message::DrainPluginRequests);
     let after = runner(&id);
-    let _ = app.update(Message::LanguageChanged(crate::i18n::Language::System));
+    let _ = app.update(Message::Options(OptionsMsg::LanguageChanged(crate::i18n::Language::System)));
     crate::plugin::external::remove_plugin_for_tests(&id);
 
     let during = during.expect("the plugin is loaded while its dialog is open");

@@ -2123,7 +2123,7 @@ mod tests {
         assert_eq!(app.zoom_factor, 200, "and neither is 2");
 
         // What the Options field reached is still reported here.
-        let _ = app.update(crate::app::Message::ZoomFactorInputChanged("150".into()));
+        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::ZoomFactorInputChanged("150".into())));
         assert_eq!(app.zoom_factor, 150);
         let _ = app.run_command_line("SETVAR ZOOMFACTOR 60");
         assert_eq!(app.zoom_factor, 60);
@@ -2289,7 +2289,7 @@ mod tests {
         let mut app = fresh_app();
 
         // An empty background restores MatchTheme.
-        let _ = app.update(crate::app::Message::ModelSpaceBgChanged("".to_string()));
+        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::ModelSpaceBgChanged("".to_string())));
         assert_eq!(
             app.model_space.mode,
             crate::app::config::ModelSpaceMode::MatchTheme
@@ -2300,7 +2300,7 @@ mod tests {
         app.model_space.mode = crate::app::config::ModelSpaceMode::Custom;
         app.model_space.custom_bg = Some([10, 20, 30]);
         app.model_space.selection_opacity = 99;
-        let _ = app.update(crate::app::Message::RestoreModelSpaceDisplayDefaults);
+        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreModelSpaceDisplayDefaults));
         assert_eq!(
             app.model_space.mode,
             crate::app::config::ModelSpaceMode::MatchTheme
@@ -2310,7 +2310,7 @@ mod tests {
             "Selection visual must not be wiped by display restore"
         );
 
-        let _ = app.update(crate::app::Message::RestoreSelectionVisualDefaults);
+        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults));
         assert_eq!(
             app.model_space.selection_opacity, 12,
             "Selection restore resets selection visual defaults"
@@ -2322,12 +2322,12 @@ mod tests {
         let mut app = fresh_app();
 
         // 1. Desk surround background message
-        let _ = app.update(crate::app::Message::DeskSpaceBgChanged(
+        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::DeskSpaceBgChanged(
             "#1a2b3c".to_string(),
-        ));
+        )));
         assert_eq!(app.model_space.custom_desk_bg, Some([0x1a, 0x2b, 0x3c]));
         assert_eq!(app.desk_bg_input, "#1a2b3c");
-        let _ = app.update(crate::app::Message::DeskSpaceBgChanged("".to_string()));
+        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::DeskSpaceBgChanged("".to_string())));
         assert_eq!(app.model_space.custom_desk_bg, None);
 
         // 2. GRIPSIZE, GRIPCOLOR, GRIPHOT, GRIPHOVER via command line & SETVAR
@@ -2347,7 +2347,7 @@ mod tests {
         assert_eq!(app.model_space.grip_color, 5);
 
         // Restore defaults resets grips
-        let _ = app.update(crate::app::Message::RestoreSelectionVisualDefaults);
+        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults));
         assert_eq!(app.model_space.grip_size, 5);
         assert_eq!(app.model_space.grip_color, 0);
         assert_eq!(app.model_space.grip_hot, 0);

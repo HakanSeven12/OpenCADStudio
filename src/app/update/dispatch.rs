@@ -1920,7 +1920,7 @@ impl OpenCADStudio {
             Message::RibbonMenu(msg) => {
                 use crate::ui::ribbon::RibbonMenuMsg;
                 let follow = match &msg {
-                    RibbonMenuMsg::ShowMenuBar(shown) => Some(Message::MenuBarChanged(*shown)),
+                    RibbonMenuMsg::ShowMenuBar(shown) => Some(Message::Options(OptionsMsg::MenuBarChanged(*shown))),
                     RibbonMenuMsg::ShowRibbon(shown) => Some(Message::Ribbon(RibbonMsg::VisibleChanged(*shown))),
                     _ => None,
                 };
@@ -6688,98 +6688,17 @@ impl OpenCADStudio {
             // ── Options / About windows ───────────────────────────────────
             Message::Options(msg) => self.update_options(msg),
 
-            #[cfg(not(target_arch = "wasm32"))]
-            Message::GraphicsBackendChanged(choice) => {
-                self.graphics_prefs.backend = choice;
-                crate::gpu_backend::save_prefs(self.graphics_prefs);
-                Task::none()
-            }
 
-            #[cfg(not(target_arch = "wasm32"))]
-            Message::GraphicsCompatToggled(on) => {
-                self.graphics_prefs.compat_renderer = on;
-                crate::gpu_backend::save_prefs(self.graphics_prefs);
-                Task::none()
-            }
 
-            #[cfg(not(target_arch = "wasm32"))]
-            Message::GraphicsLegacyGlToggled(on) => {
-                self.graphics_prefs.legacy_gl = on;
-                crate::gpu_backend::save_prefs(self.graphics_prefs);
-                Task::none()
-            }
 
-            Message::CursorSizeChanged(value) => {
-                self.cursor_size = value.clamp(1, 100);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::PickBoxChanged(value) => {
-                self.pick_box = value.clamp(0, 50);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::ApertureChanged(value) => {
-                self.snapper.osnap_radius_px = (value as f32).clamp(
-                    crate::snap::MIN_OSNAP_RADIUS_PX,
-                    crate::snap::MAX_OSNAP_RADIUS_PX,
-                );
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::DoubleClickBlockRefeditChanged(enabled) => {
-                self.double_click_block_refedit = enabled;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::DoubleClickBlockAtteditChanged(enabled) => {
-                self.double_click_block_attedit = enabled;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::CursorTypeChanged(value) => {
-                self.cursor_type = value;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::LineweightDisplayScaleChanged(value) => {
-                self.lineweight_display_scale = value.clamp(25, 200);
-                let scale = self.lineweight_display_scale as f32 / 100.0;
-                for tab in &mut self.tabs {
-                    tab.scene.display_settings.model_lineweight_scale = scale;
-                }
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::CrosshairColorChanged(value) => {
-                self.crosshair_color_input = value.clone();
-                if value.trim().is_empty() {
-                    self.crosshair_color = None;
-                    self.persist_settings_if_changed();
-                } else if let Some(rgb) = crate::app::config::parse_hex(&value) {
-                    self.crosshair_color = Some(rgb);
-                    self.persist_settings_if_changed();
-                }
-                Task::none()
-            }
 
-            Message::QnewTemplateChanged(path) => {
-                self.qnew_template = path;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            Message::TransmittalLayoutChanged(layout) => {
-                self.transmittal_layout = layout;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
             Message::StartTemplates(open) => {
                 self.start_templates = open.then(|| self.template_folder_files());
                 if self.start_templates.as_ref().is_some_and(Vec::is_empty) {
@@ -6806,36 +6725,6 @@ impl OpenCADStudio {
                 task
             }
             Message::NewFromTemplate(None) => Task::none(),
-            Message::QnewTemplateBrowse => Task::perform(
-                async {
-                    crate::sys::file_dialog()
-                        .add_filter(
-                            crate::t!("Drawing Template (*.dwt)").as_ref(),
-                            &["dwt", "DWT", "dwg", "DWG", "dxf", "DXF"],
-                        )
-                        .pick_file()
-                        .await
-                        .map(|handle| crate::sys::handle_path(&handle).display().to_string())
-                },
-                |path| match path {
-                    Some(path) => Message::QnewTemplateChanged(path),
-                    None => Message::Noop,
-                },
-            ),
-            Message::CommandTextColorChanged(value) => {
-                self.command_text_color_input = value.clone();
-                let color = if value.trim().is_empty() {
-                    None
-                } else if let Some(rgb) = crate::app::config::parse_hex(&value) {
-                    Some(rgb)
-                } else {
-                    return Task::none();
-                };
-                self.command_text_color = color;
-                crate::ui::command_line::set_text_color(color);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
             Message::Snap(SnapMsg::MarkerColorChanged(value)) => {
                 self.snap_marker_color_input = value.clone();
                 if value.trim().is_empty() {
@@ -6848,69 +6737,11 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::DefaultSaveFormatChanged(format) => {
-                self.default_save_format = crate::io::canonical_save_format(&format).to_string();
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::ModelSpaceModeChanged(mode) => {
-                self.model_space.mode = mode;
-                self.sync_model_space_theme(true);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::ModelSpaceBgChanged(hex) => {
-                self.model_bg_input = hex.clone();
-                if hex.trim().is_empty() {
-                    self.model_space.custom_bg = None;
-                    self.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
-                    self.sync_model_space_theme(true);
-                    self.persist_settings_if_changed();
-                } else if let Some(rgb) = crate::app::config::parse_hex(&hex) {
-                    self.model_space.custom_bg = Some(rgb);
-                    self.model_space.mode = crate::app::config::ModelSpaceMode::Custom;
-                    self.sync_model_space_theme(true);
-                    self.persist_settings_if_changed();
-                }
-                Task::none()
-            }
 
-            Message::PaperSpaceBgChanged(hex) => {
-                self.paper_bg_input = hex.clone();
-                if hex.trim().is_empty() {
-                    self.model_space.custom_paper_bg = None;
-                    self.sync_model_space_theme(true);
-                    self.persist_settings_if_changed();
-                } else if let Some(rgb) = crate::app::config::parse_hex(&hex) {
-                    self.model_space.custom_paper_bg = Some(rgb);
-                    self.sync_model_space_theme(true);
-                    self.persist_settings_if_changed();
-                }
-                Task::none()
-            }
 
-            Message::DeskSpaceBgChanged(hex) => {
-                self.desk_bg_input = hex.clone();
-                if hex.trim().is_empty() {
-                    self.model_space.custom_desk_bg = None;
-                    self.sync_model_space_theme(false);
-                    self.persist_settings_if_changed();
-                } else if let Some(rgb) = crate::app::config::parse_hex(&hex) {
-                    self.model_space.custom_desk_bg = Some(rgb);
-                    self.sync_model_space_theme(false);
-                    self.persist_settings_if_changed();
-                }
-                Task::none()
-            }
 
-            Message::GridOpacityChanged(opacity) => {
-                self.model_space.grid_opacity = opacity.clamp(5, 100);
-                self.sync_model_space_theme(false);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
             Message::Selection(SelectionMsg::AreaToggled(enabled)) => {
                 self.model_space.selection_area = enabled;
@@ -6974,11 +6805,6 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::AutoSnapMagnetChanged(on) => {
-                self.autosnap_magnet = on;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
             Message::Grip(GripMsg::ColorChanged(color)) => {
                 self.model_space.grip_color = color;
@@ -7001,19 +6827,6 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::RestoreModelSpaceDisplayDefaults => {
-                self.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
-                self.model_space.custom_bg = None;
-                self.model_space.custom_paper_bg = None;
-                self.model_space.custom_desk_bg = None;
-                self.model_space.grid_opacity = 18;
-                self.model_bg_input.clear();
-                self.paper_bg_input.clear();
-                self.desk_bg_input.clear();
-                self.sync_model_space_theme(true);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
             Message::Grip(GripMsg::ObjectLimitChanged(limit)) => {
                 self.grip_object_limit = limit.clamp(0, 32767);
@@ -7045,12 +6858,6 @@ impl OpenCADStudio {
             }
 
             // "Use Shift to add" is the inverse of PICKADD.
-            Message::ShiftToAddToggled(shift_to_add) => {
-                self.pick_add = !shift_to_add;
-                self.pick_add_retains = !shift_to_add;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
             Message::Save(SaveMsg::TimeChanged(minutes)) => {
                 self.savetime_min = minutes.max(0);
@@ -7059,43 +6866,9 @@ impl OpenCADStudio {
             }
 
             Message::PageSetupImportFile(path) => self.on_page_setup_import_file(path),
-            Message::PageSetupOnNewLayoutChanged(enabled) => {
-                self.plot_dialog.page_setup_on_new_layout = enabled;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            Message::BackupOnSaveChanged(enabled) => {
-                self.backup_on_save = enabled;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            Message::CheckMissingFontsChanged(enabled) => {
-                self.check_missing_fonts = enabled;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::TextFillChanged(filled) => {
-                crate::scene::text::sdf_atlas::set_textfill(filled);
-                self.invalidate_text_everywhere();
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::ClipromptLinesChanged(lines) => {
-                let lines = crate::app::settings::clamp_clipromptlines(lines);
-                self.cliprompt_lines = lines;
-                self.command_line
-                    .set_cliprompt_lines(lines.clamp(0, 50) as u8);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::ZoomWheelReversedChanged(reversed) => {
-                self.zoom_wheel_reversed = reversed;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
             Message::StatusBar(StatusBarMsg::ToggleDynamicUcs) => {
                 self.dynamic_ucs = !self.dynamic_ucs;
@@ -7111,122 +6884,33 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::NavigationStyleChanged(style) => {
-                self.navigation_style = style;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::MenuBarChanged(shown) => {
-                self.show_menu_bar = shown;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
             Message::TitleBar(msg) => self.on_title_bar(msg),
 
             Message::Interface(msg) => self.on_interface(msg),
 
-            Message::MenuBarPositionChanged(position) => self.on_interface(
-                crate::ui::interface_settings::InterfaceMsg::MenuBarPosition(position),
-            ),
 
-            Message::QatPositionChanged(position) => self.on_interface(
-                crate::ui::interface_settings::InterfaceMsg::QatPosition(position),
-            ),
 
-            Message::StatusBarChanged(shown) => self.on_interface(
-                crate::ui::interface_settings::InterfaceMsg::StatusBarShown(shown),
-            ),
 
-            Message::HatchAssociativeChanged(associative) => {
-                self.hatch_associative = associative;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::TouchpadPanChanged(enabled) => {
-                self.touchpad_pan = enabled;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::KeypadDecimalPointChanged(enabled) => {
-                crate::app::view::set_keypad_decimal_point(enabled);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::UiScaleChanged(percent) => {
-                self.ui_scale_percent = crate::app::settings::clamp_ui_scale(percent);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::ZoomFactorChanged(factor) => {
-                self.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
-                // The field beside the slider reads the same value, so the
-                // two never disagree about what the wheel is set to.
-                self.zoom_factor_input = self.zoom_factor.to_string();
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
             // Typed into freely; only committed when it parses, so clearing
             // the field to retype does not drop the wheel to its minimum.
             // This is the surface that reaches past the range the system
             // variable has.
-            Message::ZoomFactorInputChanged(value) => {
-                self.zoom_factor_input = value;
-                if let Ok(factor) = self.zoom_factor_input.trim().parse::<i32>() {
-                    self.zoom_factor = crate::app::settings::clamp_zoom_factor(factor);
-                    self.persist_settings_if_changed();
-                }
-                Task::none()
-            }
 
-            Message::RightClickModeChanged(mode) => {
-                self.right_click_mode = mode;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::RightClickHoldMsChanged(ms) => {
-                self.right_click_hold_ms = super::super::settings::clamp_right_click_hold_ms(ms);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::TextEditModeChanged(single) => {
-                self.texteditmode = single;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::DimContinueModeChanged(inherit) => {
-                self.dimension_continue_mode = i16::from(inherit);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::QdimSnapPriorityChanged(priority) => {
-                self.quick_dimension_snap_priority = priority.min(1);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
             // The sign carries on/off and the magnitude the mode, so switching
             // off and back on has to return to the mode that was chosen — the
             // same convention the status-bar pill uses when it negates.
-            Message::AnnoAutoScaleChanged(mode) => {
-                self.annotation_auto_scale = if mode == 0 {
-                    -self.annotation_auto_scale.abs().max(1)
-                } else {
-                    mode.clamp(1, 4)
-                };
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
             // Typed into freely; only committed when it parses, so clearing
             // the field to retype does not snap the crosshair back to zero.
@@ -7241,13 +6925,6 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PolarIncrementChanged(deg) => {
-                if deg.is_finite() && deg > 0.0 {
-                    self.polar_increment_deg = deg;
-                    self.persist_settings_if_changed();
-                }
-                Task::none()
-            }
 
             Message::Panels(PanelsMsg::ShowViewCubeChanged(show)) => {
                 self.show_viewcube = show;
@@ -7267,61 +6944,14 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::UcsIconAtOriginChanged(at_origin) => {
-                self.ucs_icon_at_origin = at_origin;
-                let i = self.active_tab;
-                self.tabs[i]
-                    .scene
-                    .set_active_vport_ucs_icon(self.show_ucs_icon, at_origin);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
             // ISOLINES is baked into solid meshes, so rebuild once on release.
-            Message::IsolinesChanged(value) => {
-                let value = value.max(0);
-                let changed = self
-                    .tabs
-                    .get(self.active_tab)
-                    .is_some_and(|tab| tab.scene.session.document.header.isolines != value);
-                if changed {
-                    self.set_drawing_var(|header| header.isolines = value);
-                    self.isolines_awaiting_regen = true;
-                }
-                Task::none()
-            }
 
-            Message::IsolinesReleased => {
-                if std::mem::take(&mut self.isolines_awaiting_regen) {
-                    self.regenerate_meshes();
-                }
-                Task::none()
-            }
 
-            Message::DispSilhChanged(on) => {
-                self.set_drawing_var(|header| header.display_silhouette = on);
-                Task::none()
-            }
 
-            Message::SurfaceUChanged(value) => {
-                self.set_drawing_var(|header| header.surface_u_density = value.clamp(0, 200));
-                Task::none()
-            }
 
-            Message::SurfaceVChanged(value) => {
-                self.set_drawing_var(|header| header.surface_v_density = value.clamp(0, 200));
-                Task::none()
-            }
 
-            Message::SurfaceTypeChanged(value) => {
-                self.set_drawing_var(|header| header.surface_type = value);
-                Task::none()
-            }
 
-            Message::SolidHistChanged(record) => {
-                self.set_drawing_var(|header| header.record_solid_history = record);
-                Task::none()
-            }
 
             Message::Panels(PanelsMsg::ShowHistChanged(mode)) => {
                 self.set_drawing_var(|header| header.show_solid_history = mode.clamp(0, 2));
@@ -7352,158 +6982,9 @@ impl OpenCADStudio {
                 }
             }
 
-            #[cfg(target_arch = "wasm32")]
-            Message::ChooseFolder(_) | Message::FolderChosen(..) => Task::none(),
-            #[cfg(not(target_arch = "wasm32"))]
-            Message::ChooseFolder(folder) => Task::perform(
-                async {
-                    rfd::AsyncFileDialog::new()
-                        .pick_folder()
-                        .await
-                        .map(|handle| crate::sys::handle_path(&handle))
-                },
-                move |picked| match picked {
-                    Some(path) => Message::FolderChosen(folder, Some(path)),
-                    None => Message::Noop,
-                },
-            ),
-            #[cfg(not(target_arch = "wasm32"))]
-            Message::FolderChosen(folder, path) => {
-                use crate::ui::window::options::MovableFolder;
-                match folder {
-                    MovableFolder::Fonts => crate::io::font_repo::set_fonts_folder(path),
-                    MovableFolder::PlotStyles => {
-                        crate::io::plot_style::set_plot_styles_folder(path)
-                    }
-                    MovableFolder::Support => crate::io::font_repo::set_support_folder(path),
-                }
-                self.save_config();
-                Task::none()
-            }
 
-            Message::PickDragModeChanged(mode) => {
-                self.pick_drag_mode = mode;
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            Message::ScalePickModeChanged(mode) => {
-                crate::modules::draw::defaults::set_scale_pick_mode(mode);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            Message::PickAutoBitToggled(bit, checked) => {
-                self.pick_auto = (self.pick_auto & !bit) | if checked { bit } else { 0 };
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            Message::PickFirstToggled(enabled) => {
-                self.set_pick_first(enabled);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::RestoreSelectionVisualDefaults => {
-                self.model_space.selection_area = true;
-                self.model_space.selection_opacity = 12;
-                self.model_space.selection_window_color = 0;
-                self.model_space.selection_crossing_color = 0;
-                self.model_space.selection_highlight_color = 0;
-                self.model_space.selection_effect = true;
-                self.model_space.selection_preview = 3;
-                self.model_space.selection_preview_limit = 20_000;
-                self.model_space.grip_size = 5;
-                self.model_space.grip_color = 0;
-                self.model_space.grip_hot = 0;
-                self.model_space.grip_hover = 0;
-                // The button restores the *visual* defaults, which is why the
-                // grip limit is here and PICKADD / PICKDRAG are not — those are
-                // how selection behaves, not how it looks.
-                self.grip_object_limit = crate::app::settings::DEFAULT_GRIP_OBJECT_LIMIT;
-                self.sync_model_space_theme(false);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
 
-            Message::FileAssocChanged(enabled) => {
-                // The same two calls FILEASSOC makes, so the checkbox and the
-                // command cannot leave the setting and the registration
-                // disagreeing.
-                self.file_assoc_enabled = enabled;
-                self.persist_settings_if_changed();
-                let outcome = if enabled {
-                    crate::io::file_association::register_as_handler()
-                } else {
-                    crate::io::file_association::unregister_handler()
-                };
-                match outcome {
-                    Ok(()) => {
-                        let said = if enabled {
-                            crate::t!("Registered as a .dwg/.dxf handler.")
-                        } else {
-                            crate::t!("No longer registered as a file handler.")
-                        };
-                        self.command_line.push_output(said.as_ref());
-                    }
-                    Err(why) => {
-                        // The setting is what the user asked for; the
-                        // registration is what the system allowed. Put the
-                        // checkbox back rather than showing a state that is not
-                        // true.
-                        self.file_assoc_enabled = !enabled;
-                        self.persist_settings_if_changed();
-                        self.command_line
-                            .push_error(crate::tf!("File association failed: {why}").as_ref());
-                    }
-                }
-                Task::none()
-            }
-            Message::ShowConstraintValuesChanged(enabled) => {
-                self.show_constraint_values = enabled;
-                self.persist_settings_if_changed();
-                // The no-selection Properties page caches this flag in its
-                // On/Off row; rebuild it so the button shows the new state
-                // and its next press sends the opposite value.
-                self.refresh_properties();
-                Task::none()
-            }
-            Message::LanguageChanged(language) => {
-                if self.language == language {
-                    return Task::none();
-                }
-                match crate::i18n::set_language(language) {
-                    Ok(()) => {
-                        self.language = language;
-                        self.persist_settings_if_changed();
-                        // Ribbon labels are built in the language they were
-                        // made in; rebuild them so no restart is needed.
-                        self.rebuild_ribbon_modules();
-                        // Plugins build theirs in the language their runner
-                        // started with: start them again in this one.
-                        #[cfg(not(target_arch = "wasm32"))]
-                        {
-                            self.plugin_restart_pending =
-                                crate::plugin::external::with_manager(|manager| {
-                                    !manager.ids().is_empty()
-                                });
-                            self.restart_plugins_when_idle();
-                        }
-                        #[cfg(target_arch = "wasm32")]
-                        {
-                            let script = crate::scene::text::web_font::preload_language(
-                                &crate::i18n::active_language_tag(),
-                            );
-                            return Task::batch([
-                                Task::done(Message::PollWebFonts),
-                                Task::done(Message::ApplyWebFont(script)),
-                            ]);
-                        }
-                    }
-                    Err(error) => self
-                        .command_line
-                        .push_error(crate::tf!("Unable to change UI language: {error}").as_ref()),
-                }
-                Task::none()
-            }
 
             Message::AboutOpen => {
                 self.active_modal = Some(super::super::ModalKind::About);

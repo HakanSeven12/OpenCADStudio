@@ -370,7 +370,7 @@ mod tests {
         let mut app = app();
         let _ = app.update(Message::Layout(LayoutMsg::Create));
         assert_ne!(app.active_modal, Some(crate::app::ModalKind::Plot));
-        let _ = app.update(Message::PageSetupOnNewLayoutChanged(true));
+        let _ = app.update(Message::Options(crate::ui::window::options::OptionsMsg::PageSetupOnNewLayoutChanged(true)));
         assert!(
             app.current_config().plot.page_setup_on_new_layout,
             "persisted"

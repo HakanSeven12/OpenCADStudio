@@ -3604,7 +3604,7 @@ mod tests {
         let stale = seed(&mut app, i);
 
         for value in [4i16, 3, 2, 1, 0] {
-            let _ = app.update(Message::IsolinesChanged(value));
+            let _ = app.update(Message::Options(crate::ui::window::options::OptionsMsg::IsolinesChanged(value)));
         }
         assert!(
             app.tabs[i].scene.models.meshes.contains_key(&stale),
@@ -3612,15 +3612,15 @@ mod tests {
         );
         assert_eq!(app.tabs[i].scene.session.document.header.isolines, 0);
 
-        let _ = app.update(Message::IsolinesReleased);
+        let _ = app.update(Message::Options(crate::ui::window::options::OptionsMsg::IsolinesReleased));
         assert!(
             !app.tabs[i].scene.models.meshes.contains_key(&stale),
             "releasing after a change rebuilds them",
         );
 
         let stale = seed(&mut app, i);
-        let _ = app.update(Message::IsolinesChanged(0));
-        let _ = app.update(Message::IsolinesReleased);
+        let _ = app.update(Message::Options(crate::ui::window::options::OptionsMsg::IsolinesChanged(0)));
+        let _ = app.update(Message::Options(crate::ui::window::options::OptionsMsg::IsolinesReleased));
         assert!(
             app.tabs[i].scene.models.meshes.contains_key(&stale),
             "releasing without a change must rebuild nothing",

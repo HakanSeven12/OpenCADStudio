@@ -8,6 +8,7 @@ use crate::ui::message::Message;
 use crate::gpu_backend::{ActiveGpu, BackendChoice, GraphicsPrefs};
 use iced::widget::{Space, checkbox, column, pick_list, row, text};
 use iced::{Element, Fill};
+use crate::ui::window::options::OptionsMsg;
 
 fn current_row(label: std::borrow::Cow<'static, str>, value: String) -> Element<'static, Message> {
     row![
@@ -32,7 +33,7 @@ pub fn view(prefs: GraphicsPrefs, active: ActiveGpu) -> Element<'static, Message
         BackendChoice::available(),
         |choice: &BackendChoice| crate::t!(choice.label()).into_owned(),
     )
-    .on_select(Message::GraphicsBackendChanged)
+    .on_select(|v0| Message::Options(OptionsMsg::GraphicsBackendChanged(v0)))
     .width(260);
 
     let mut col = column![
@@ -84,7 +85,7 @@ pub fn view(prefs: GraphicsPrefs, active: ActiveGpu) -> Element<'static, Message
         Space::new().height(12),
         row![
             checkbox(prefs.compat_renderer)
-                .on_toggle(Message::GraphicsCompatToggled)
+                .on_toggle(|v0| Message::Options(OptionsMsg::GraphicsCompatToggled(v0)))
                 .size(15),
             text(crate::t!(
                 "Use the compatibility renderer (for GPUs without shader storage buffers)"
@@ -99,7 +100,7 @@ pub fn view(prefs: GraphicsPrefs, active: ActiveGpu) -> Element<'static, Message
         col = col.push(Space::new().height(10)).push(
             row![
                 checkbox(prefs.legacy_gl)
-                    .on_toggle(Message::GraphicsLegacyGlToggled)
+                    .on_toggle(|v0| Message::Options(OptionsMsg::GraphicsLegacyGlToggled(v0)))
                     .size(15),
                 text(crate::t!(
                     "Prefer OpenGL on older GPUs (automatic backend only)"

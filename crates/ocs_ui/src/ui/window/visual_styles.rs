@@ -8,6 +8,7 @@ use iced::{
     Element, Fill,
     widget::{Space, button, checkbox, column, container, row, text, text_input},
 };
+use crate::ui::window::options::OptionsMsg;
 
 /// What the window shows: the active viewport's style and the live edge
 /// settings, plus the crease angle being typed.
@@ -58,7 +59,7 @@ pub fn view_window(v: View<'_>) -> Element<'_, Message> {
         checkbox(v.silhouette)
             .label(crate::t!("Show silhouette edges on solids (DISPSILH)"))
             .text_size(12)
-            .on_toggle(Message::DispSilhChanged),
+            .on_toggle(|v0| Message::Options(OptionsMsg::DispSilhChanged(v0))),
     ]
     .spacing(8);
     let body = column![

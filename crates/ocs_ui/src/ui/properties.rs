@@ -35,6 +35,7 @@ const LINETYPE_MENU_W: f32 = 220.0;
 use crate::ui::message::Message;
 use crate::scene::model::object::{PropSection, PropValue};
 use crate::ui::style::anno_object_scale::AnnoObjectMsg;
+use crate::ui::window::options::OptionsMsg;
 
 const VARIES_LABEL: &str = "*VARIES*";
 
@@ -2405,7 +2406,7 @@ fn render_params_visibility_toggle_row<'a>(value: bool) -> Element<'a, Message> 
         .spacing(6)
         .align_y(iced::Center),
     )
-    .on_press(Message::ShowConstraintValuesChanged(!value))
+    .on_press(Message::Options(OptionsMsg::ShowConstraintValuesChanged(!value)))
     .style(move |theme: &Theme, status| {
         let pair = crate::ui::kit::cell_field_pair(theme, status);
         button::Style {

@@ -7,6 +7,10 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::command_line::CommandHistoryMsg;
+use crate::ui::messages::MTextMsg;
+use crate::ui::messages::SpaceMouseMsg;
+use crate::ui::messages::LayoutMsg;
+use crate::ui::messages::ViewCubeMsg;
 
 /// True when the live `SPACE` binding resolves to something other than
 /// `COMMANDSPACE`. The view's key-dispatch closure must stay a non-capturing fn
@@ -601,20 +605,20 @@ impl OpenCADStudio {
                 self.arm_hover_after_navigation(i);
                 return Task::none();
             }
-            "SPACEMOUSETOP" => Message::ViewCubeHome,
-            "SPACEMOUSE" => Message::SpaceMousePreferences,
-            "SPACEMOUSEPAUSE" => Message::SpaceMousePause,
+            "SPACEMOUSETOP" => Message::ViewCube(ViewCubeMsg::Home),
+            "SPACEMOUSE" => Message::SpaceMouse(SpaceMouseMsg::Preferences),
+            "SPACEMOUSEPAUSE" => Message::SpaceMouse(SpaceMouseMsg::Pause),
             "SPACEMOUSEPAN" => {
-                Message::SpaceMouseMode(crate::input::spacemouse::NavigationMode::PanOnly)
+                Message::SpaceMouse(SpaceMouseMsg::Mode(crate::input::spacemouse::NavigationMode::PanOnly))
             }
             "SPACEMOUSEPANZOOM" => {
-                Message::SpaceMouseMode(crate::input::spacemouse::NavigationMode::PanZoom)
+                Message::SpaceMouse(SpaceMouseMsg::Mode(crate::input::spacemouse::NavigationMode::PanZoom))
             }
             "SPACEMOUSEAUTO" => {
-                Message::SpaceMouseMode(crate::input::spacemouse::NavigationMode::Auto)
+                Message::SpaceMouse(SpaceMouseMsg::Mode(crate::input::spacemouse::NavigationMode::Auto))
             }
             "SPACEMOUSE3D" => {
-                Message::SpaceMouseMode(crate::input::spacemouse::NavigationMode::Full3D)
+                Message::SpaceMouse(SpaceMouseMsg::Mode(crate::input::spacemouse::NavigationMode::Full3D))
             }
             "FINALIZE" => Message::CommandFinalize,
             "COMMANDSPACE" => Message::CommandSpace,
@@ -625,8 +629,8 @@ impl OpenCADStudio {
             "DYNTABPREV" => Message::DynTabPrev,
             "HISTORYPREV" => Message::CommandHistory(CommandHistoryMsg::Prev),
             "HISTORYNEXT" => Message::CommandHistory(CommandHistoryMsg::Next),
-            "CARETLEFT" => Message::MTextCaretMove(-1),
-            "CARETRIGHT" => Message::MTextCaretMove(1),
+            "CARETLEFT" => Message::MText(MTextMsg::CaretMove(-1)),
+            "CARETRIGHT" => Message::MText(MTextMsg::CaretMove(1)),
             "COMMANDHISTORY" => Message::CommandHistory(CommandHistoryMsg::Toggle),
             "TOGGLEOSNAP" => Message::ToggleSnapEnabled,
             "TOGGLE3DOSNAP" => Message::ToggleSnap3dEnabled,
@@ -665,17 +669,17 @@ impl OpenCADStudio {
             }
             // Ctrl+PgDn / Ctrl+PgUp (Cmd on macOS): the next / previous layout tab.
             "NEXTLAYOUT" | "PREVLAYOUT" => match self.neighbour_layout(action == "NEXTLAYOUT") {
-                Some(name) => Message::LayoutSwitch(name),
+                Some(name) => Message::Layout(LayoutMsg::Switch(name)),
                 None => return Task::none(),
             },
             "SELECTALL" => Message::SelectAllShortcut,
             "PASTECLIP" => Message::PasteShortcut,
 
             // The multiline text editor keeps its own history.
-            "UNDO" if self.mtext_editor.is_some() => Message::MTextUndo,
-            "REDO" if self.mtext_editor.is_some() => Message::MTextRedo,
+            "UNDO" if self.mtext_editor.is_some() => Message::MText(MTextMsg::Undo),
+            "REDO" if self.mtext_editor.is_some() => Message::MText(MTextMsg::Redo),
             // In the text editor Ctrl+F inserts a field instead of finding.
-            "FIND" if self.mtext_editor.is_some() => Message::MTextInsertField,
+            "FIND" if self.mtext_editor.is_some() => Message::MText(MTextMsg::InsertField),
             // Ctrl+X cuts the editor's selected text, not drawing objects.
             "CUTCLIP" if self.mtext_editor.is_some() => Message::Command("_MTED CUT".into()),
 
@@ -1221,17 +1225,17 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         while app.tabs[i].scene.layout_names().len() < 4 {
-            let _ = app.update(Message::LayoutCreate);
+            let _ = app.update(Message::Layout(LayoutMsg::Create));
         }
         let paper = app.tabs[i].scene.layout_names()[1..].to_vec();
-        let _ = app.update(Message::LayoutReorder {
+        let _ = app.update(Message::Layout(LayoutMsg::Reorder {
             from: paper[2].clone(),
             to: paper[0].clone(),
             after: false,
-        });
+        }));
         let names = app.tabs[i].scene.layout_names();
         assert_eq!(names[1], paper[2], "the reorder must change the tab order");
-        let _ = app.update(Message::LayoutSwitch("Model".into()));
+        let _ = app.update(Message::Layout(LayoutMsg::Switch("Model".into())));
         (app, names)
     }
 

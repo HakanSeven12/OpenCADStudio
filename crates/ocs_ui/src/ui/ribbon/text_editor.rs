@@ -15,6 +15,7 @@ use crate::t;
 use crate::ui::font_picker::{FontChoice, FontPickerEvent};
 use crate::ui::style::text as ui_text;
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::MTextMsg;
 
 /// What the tab shows of the open editor.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -169,7 +170,7 @@ fn style_gallery<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
                     .spacing(2)
                     .align_x(iced::Center),
             )
-            .on_press(Message::MTextStyle(name.clone()))
+            .on_press(Message::MText(MTextMsg::Style(name.clone())))
             .style(move |theme: &Theme, status| {
                 crate::ui::kit::dropdown_row_style(
                     theme,
@@ -201,7 +202,7 @@ fn style_gallery<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
 fn style_controls<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
     let list = style_gallery(state);
     let height = crate::ui::kit::tooltip(
-        number_box(t!("Height").into_owned(), &state.height, Message::MTextHeight, BOX_W),
+        number_box(t!("Height").into_owned(), &state.height, |v0| Message::MText(MTextMsg::Height(v0)), BOX_W),
         t!("Text Height").into_owned(),
         iced::widget::tooltip::Position::Bottom,
     );
@@ -228,7 +229,7 @@ fn format_lists<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
             .find(|font| font.label() == name.as_str())
             .cloned()
             .unwrap_or_else(|| FontChoice::of_name(&name));
-        Message::MTextFontPicker(FontPickerEvent::Pick(choice))
+        Message::MText(MTextMsg::FontPicker(FontPickerEvent::Pick(choice)))
     })
     .text_size(ui_text::UI)
     .width(LIST_W);
@@ -240,8 +241,8 @@ fn format_lists<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
             by_block: false,
             ..Default::default()
         },
-        Message::MTextColorChanged,
-        Message::MTextColorPickerToggle,
+        |v0| Message::MText(MTextMsg::ColorChanged(v0)),
+        Message::MText(MTextMsg::ColorPickerToggle),
         Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::MText, state.color),
     ))
     .width(LIST_W);
@@ -291,19 +292,19 @@ pub(super) fn format_more<'a>() -> Option<Element<'a, Message>> {
             number_box(
                 t!("Oblique Angle").into_owned(),
                 &state.oblique,
-                Message::MTextOblique,
+                |v0| Message::MText(MTextMsg::Oblique(v0)),
                 BOX_W
             ),
             number_box(
                 t!("Tracking").into_owned(),
                 &state.tracking,
-                Message::MTextCharSpace,
+                |v0| Message::MText(MTextMsg::CharSpace(v0)),
                 BOX_W
             ),
             number_box(
                 t!("Width Factor").into_owned(),
                 &state.width,
-                Message::MTextWidth,
+                |v0| Message::MText(MTextMsg::Width(v0)),
                 BOX_W
             ),
         ]

@@ -7,6 +7,7 @@ use crate::app::ModalKind;
 use crate::ui::window::drafting_settings::DraftingSettingsTab;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::drafting_settings::DraftingMsg;
+use crate::ui::messages::ViewportMsg;
 
 /// The dialog open as the app opens it: a tool window, with the keyboard.
 fn app_with_open_dialog() -> OpenCADStudio {
@@ -85,7 +86,7 @@ fn f9_while_the_dialog_has_the_keyboard_does_not_toggle_the_snap() {
     assert!(app.tool_open(ModalKind::DraftingSettings));
 
     // With the keyboard back on the drawing, F9 toggles the snap.
-    let _ = app.update_root(Message::ViewportLeftPress);
+    let _ = app.update_root(Message::Viewport(ViewportMsg::LeftPress));
     let task = app.update_root(Message::Shortcut(ShortcutMsg::Pressed("F9".into())));
     app.drive_headless_task(task).unwrap();
     assert!(app.snapper.grid_snap());

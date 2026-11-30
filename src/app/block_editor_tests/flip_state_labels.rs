@@ -8,6 +8,7 @@ use crate::scene::{
 };
 use crate::ui::properties::FieldKey;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::ViewportMsg;
 
 const BASE: &str = "  Ouvert — مفتوح — 1 + 2  ";
 const FLIPPED: &str = "Fermé — 關閉 \\ literal";
@@ -285,11 +286,11 @@ fn block_flip_grip_toggles_directly_and_reverses_the_arrow() {
                 },
             )
             .unwrap();
-        let _ = app.update(Message::ViewportLeftPressAt(iced::Point::new(
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(
             at.x + tile.x,
             at.y + tile.y,
-        )));
-        let _ = app.update(Message::ViewportLeftRelease);
+        ))));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     };
     let member_end = |app: &OpenCADStudio| {
         let doc = &app.tabs[app.active_tab].scene.session.document;

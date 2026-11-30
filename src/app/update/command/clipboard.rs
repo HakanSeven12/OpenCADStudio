@@ -1,5 +1,6 @@
 use super::*;
 use super::super::util::*;
+use crate::ui::messages::MTextMsg;
 
 /// Which text input, if any, holds focus when Ctrl+V arrives: a focused
 /// text input pastes natively, so the shortcut must not paste again.
@@ -100,10 +101,10 @@ impl OpenCADStudio {
             // sync clipboard read returns nothing there); native uses
             // iced's clipboard.
             #[cfg(target_arch = "wasm32")]
-            return Task::perform(crate::sys::read_clipboard_text(), Message::MTextPasteClip);
+            return Task::perform(crate::sys::read_clipboard_text(), |v0| Message::MText(MTextMsg::PasteClip(v0)));
             #[cfg(not(target_arch = "wasm32"))]
             return iced::clipboard::read_text()
-                .map(|result| Message::MTextPasteClip(result.ok().map(|text| (*text).clone())));
+                .map(|result| Message::MText(MTextMsg::PasteClip(result.ok().map(|text| (*text).clone()))));
         }
         if self.text_inline.is_some() {
             // Web: the iced text_input can't reach the async clipboard,

@@ -4,6 +4,7 @@ use super::*;
 use crate::app::{Message, OpenCADStudio};
 use crate::scene::annotative as anno;
 use document::Document;
+use crate::ui::messages::MTextMsg;
 
 const APP: &str = "OCS_DATA09";
 const BLOCK: &str = "DATA09_BLOCK";
@@ -307,10 +308,10 @@ fn commit_unchanged(handle: Handle) -> OpenCADStudio {
 fn commit_property(handle: Handle) -> OpenCADStudio {
     let mut f = fixture();
     open(&mut f.app, handle);
-    let _ = f.app.update(Message::MTextHeight("4.125".into()));
+    let _ = f.app.update(Message::MText(MTextMsg::Height("4.125".into())));
     let _ = f
         .app
-        .update(Message::MTextColorChanged(document::types::Color::Index(3)));
+        .update(Message::MText(MTextMsg::ColorChanged(document::types::Color::Index(3))));
     assert!(f.app.mtext_commit());
     f.app
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::messages::SaveMsg;
 
 impl OpenCADStudio {
     /// The drawing templates (.dwt) in the default template's folder.
@@ -78,7 +79,7 @@ impl OpenCADStudio {
                 }
                 return Some(self.open_from_command_line(std::path::PathBuf::from(path)));
             }
-            "SAVE" | "QSAVE" => return Some(Task::done(Message::SaveFile)),
+            "SAVE" | "QSAVE" => return Some(Task::done(Message::Save(SaveMsg::File))),
             // SAVEALL — write every open drawing that already has a file path.
             // Tabs without a path (never saved) are skipped with a note.
             "SAVEALL" => {
@@ -168,7 +169,7 @@ impl OpenCADStudio {
                 self.command_line.set_step_options(c.options());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            "SAVEAS" => return Some(Task::done(Message::SaveAs)),
+            "SAVEAS" => return Some(Task::done(Message::Save(SaveMsg::As))),
             // DXFOUT: Save As with the DXF format already chosen.
             "DXFOUT" => {
                 if self.read_only {
@@ -194,8 +195,8 @@ impl OpenCADStudio {
                 }
                 let format = crate::io::format_for_version(self.tabs[i].scene.session.document.version, true);
                 return Some(
-                    Task::done(Message::SaveAs)
-                        .chain(Task::done(Message::SaveDialogFormatChanged(format))),
+                    Task::done(Message::Save(SaveMsg::As))
+                        .chain(Task::done(Message::Save(SaveMsg::DialogFormatChanged(format)))),
                 );
             }
             cmd if cmd.starts_with("SAVEAS ") => {
@@ -852,7 +853,7 @@ impl OpenCADStudio {
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (i, format, path);
-            Task::done(Message::SaveAs)
+            Task::done(Message::Save(SaveMsg::As))
         }
     }
 

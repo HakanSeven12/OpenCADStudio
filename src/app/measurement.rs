@@ -63,6 +63,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod measurement_tests {
+    use crate::ui::messages::ViewportMsg;
     use super::*;
     use crate::app::Message;
     use crate::command::{all_registered_command_names, StepInput};
@@ -146,13 +147,13 @@ mod measurement_tests {
         let count = app.tabs[i].scene.session.document.entity_count();
         let dirty = app.tabs[i].dirty;
         let revision = app.tabs[i].edit_revision;
-        let _ = app.update(Message::ViewportMove(Point::new(350.0, 250.0)));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(350.0, 250.0))));
         finish_distance(&mut app);
         assert!(app.tabs[i].active_cmd.is_none());
         let result = app.measurement_readout(i).unwrap();
         assert!(app.command_line.history_plain_text().contains(&result.text));
-        let _ = app.update(Message::ViewportLeftRelease);
-        let _ = app.update(Message::ViewportMove(Point::new(450.0, 300.0)));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(450.0, 300.0))));
         let retained = app.measurement_readout(i).unwrap();
         assert_eq!(result.text, retained.text);
         assert_eq!(result.anchor, retained.anchor);
@@ -166,11 +167,11 @@ mod measurement_tests {
         let mut app = app();
         let i = app.active_tab;
         finish_distance(&mut app);
-        let _ = app.update(Message::ViewportMove(Point::new(350.0, 250.0)));
-        let _ = app.update(Message::ViewportLeftPress);
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(350.0, 250.0))));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
         assert!(app.measurement_readout(i).is_none());
         assert!(app.tabs[i].scene.selection.borrow().input.left_down);
-        let _ = app.update(Message::ViewportLeftRelease);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
         assert!(app.tabs[i]
             .scene
             .selection
@@ -186,9 +187,9 @@ mod measurement_tests {
         let i = app.active_tab;
         let _ = app.dispatch_command("DIST");
         for point in [Point::new(350.0, 250.0), Point::new(430.0, 280.0)] {
-            let _ = app.update(Message::ViewportMove(point));
-            let _ = app.update(Message::ViewportLeftPress);
-            let _ = app.update(Message::ViewportLeftRelease);
+            let _ = app.update(Message::Viewport(ViewportMsg::Move(point)));
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
         }
         assert!(app.tabs[i].active_cmd.is_none());
         assert!(app.measurement_readout(i).is_some());
@@ -200,9 +201,9 @@ mod measurement_tests {
         let i = app.active_tab;
         let _ = app.dispatch_command("DIST");
         let _ = app.feed_command(StepInput::Point(DVec3::ZERO));
-        let _ = app.update(Message::ViewportMove(Point::new(410.0, 310.0)));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(410.0, 310.0))));
         let first = app.measurement_readout(i).unwrap().text;
-        let _ = app.update(Message::ViewportMove(Point::new(510.0, 310.0)));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(510.0, 310.0))));
         assert_ne!(first, app.measurement_readout(i).unwrap().text);
         let _ = app.update(Message::CommandEscape);
         assert!(app.measurement_readout(i).is_none());
@@ -214,8 +215,8 @@ mod measurement_tests {
         let i = app.active_tab;
         for event in [
             Message::CommandEscape,
-            Message::ViewportRightPress,
-            Message::ViewportMiddlePress,
+            Message::Viewport(ViewportMsg::RightPress),
+            Message::Viewport(ViewportMsg::MiddlePress),
         ] {
             finish_distance(&mut app);
             assert!(app.measurement_readout(i).is_some());
@@ -240,9 +241,9 @@ mod measurement_tests {
         assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "AREA");
         assert!(app.measurement_readout(i).is_some());
         for p in [Point::new(350.0, 250.0), Point::new(410.0, 250.0)] {
-            let _ = app.update(Message::ViewportMove(p));
-            let _ = app.update(Message::ViewportLeftPress);
-            let _ = app.update(Message::ViewportLeftRelease);
+            let _ = app.update(Message::Viewport(ViewportMsg::Move(p)));
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
         }
         assert!(app.tabs[i].measurement.result.is_none());
         assert!(

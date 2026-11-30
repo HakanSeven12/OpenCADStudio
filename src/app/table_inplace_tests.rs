@@ -5,6 +5,8 @@ use document::types::Vector3;
 use document::{EntityType, Handle};
 use glam::DVec3;
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::messages::MTextMsg;
+use crate::ui::messages::ViewportMsg;
 
 pub(super) fn fixture(raw: &str) -> (OpenCADStudio, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -159,7 +161,7 @@ fn empty_cell_commit_and_escape_have_different_effects() {
     assert_eq!(source(&app, handle), "");
     start(&mut app, handle);
     let _ = app.update(Message::CommandAppendChar("discard".into()));
-    let _ = app.update(Message::MTextCancel);
+    let _ = app.update(Message::MText(MTextMsg::Cancel));
     assert_eq!(source(&app, handle), "");
 }
 
@@ -294,7 +296,7 @@ fn cursor_motion_with_nearest_snap_never_runs_snapping_during_editing() {
         iced::Point::new(400.0, 300.0),
         iced::Point::new(410.0, 320.0),
     ] {
-        let _ = app.update(Message::ViewportMove(p));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(p)));
         let _ = app.update(Message::SnapDwellTick);
         assert!(app.tabs[app.active_tab].snap_result.is_none());
         assert!(app.snap_dwell.is_none());
@@ -487,7 +489,7 @@ fn cursor_hover_keeps_the_draft_open_and_an_outside_viewport_click_commits() {
         "hover must not commit a draft"
     );
     assert_eq!(source(&app, handle), "draft");
-    let _ = app.update(Message::ViewportClick(None));
+    let _ = app.update(Message::Viewport(ViewportMsg::Click(None)));
     assert!(app.table_cell_editor.is_none());
     assert_eq!(source(&app, handle), "draft!");
 }
@@ -1502,9 +1504,9 @@ fn the_table_lines_stay_drawn_while_the_view_is_panned_in_a_cell_edit() {
     assert!(shown > 0, "the edited table's lines are drawn");
     // A pan starts where the pointer last moved.
     app.tabs[i].scene.selection.borrow_mut().input.last_move_pos = Some(iced::Point::new(400.0, 300.0));
-    let _ = app.update(Message::ViewportMiddlePress);
+    let _ = app.update(Message::Viewport(ViewportMsg::MiddlePress));
     assert!(!app.tabs[i].scene.drawing_feedback_shown());
     assert_eq!(lines(&app), shown, "a pan keeps the table's lines");
-    let _ = app.update(Message::ViewportMiddleRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::MiddleRelease));
     assert_eq!(lines(&app), shown);
 }

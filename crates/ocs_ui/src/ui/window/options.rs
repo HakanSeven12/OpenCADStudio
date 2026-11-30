@@ -13,6 +13,10 @@ use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::plot::PlotMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::SelectionMsg;
+use crate::ui::messages::SaveMsg;
+use crate::ui::messages::GripMsg;
+use crate::ui::messages::PluginMsg;
 
 /// Width of the vertical tab rail. Wide enough for the longest translated
 /// page name; German and Russian are the ones that set it.
@@ -427,7 +431,7 @@ pub fn view_window<'a>(
                 .size(12)
                 .width(Fill),
             button(text(crate::t!("Plugins…")).size(11))
-                .on_press(Message::PluginManagerOpen)
+                .on_press(Message::Plugin(PluginMsg::ManagerOpen))
                 .padding([4, 10])
                 .style(button::secondary),
         ]
@@ -569,7 +573,7 @@ pub fn view_window<'a>(
             slider(
                 0..=120,
                 prefs.savetime_min.clamp(0, 120),
-                Message::SaveTimeChanged
+                |v0| Message::Save(SaveMsg::TimeChanged(v0))
             )
             .step(1)
             .width(Fill),
@@ -1336,7 +1340,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(selection.selection_cycling)
-                .on_toggle(Message::SelectionCyclingChanged)
+                .on_toggle(|v0| Message::Selection(SelectionMsg::CyclingChanged(v0)))
                 .size(15),
             text(crate::t!("Selection Cycling")).size(12),
         ]
@@ -1355,7 +1359,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(model_space.selection_area)
-                .on_toggle(Message::SelectionAreaToggled)
+                .on_toggle(|v0| Message::Selection(SelectionMsg::AreaToggled(v0)))
                 .size(15),
             text(crate::t!("Indicate selection area with transparent fill (SELECTIONAREA)"))
                 .size(12),
@@ -1368,7 +1372,7 @@ pub fn view_window<'a>(
             slider(
                 0..=100,
                 model_space.selection_opacity.clamp(0, 100),
-                Message::SelectionOpacityChanged,
+                |v0| Message::Selection(SelectionMsg::OpacityChanged(v0)),
             )
             .step(1)
             .width(Fill),
@@ -1392,7 +1396,7 @@ pub fn view_window<'a>(
                 color_choice_options.clone(),
                 |choice| choice.label.clone(),
             )
-            .on_select(|choice| Message::SelectionWindowColorChanged(choice.value))
+            .on_select(|choice| Message::Selection(SelectionMsg::WindowColorChanged(choice.value)))
             .width(Fill),
         ]
         .spacing(10)
@@ -1405,7 +1409,7 @@ pub fn view_window<'a>(
                 color_choice_options.clone(),
                 |choice| choice.label.clone(),
             )
-            .on_select(|choice| Message::SelectionCrossingColorChanged(choice.value))
+            .on_select(|choice| Message::Selection(SelectionMsg::CrossingColorChanged(choice.value)))
             .width(Fill),
         ]
         .spacing(10)
@@ -1413,7 +1417,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(model_space.selection_effect)
-                .on_toggle(Message::SelectionEffectToggled)
+                .on_toggle(|v0| Message::Selection(SelectionMsg::EffectToggled(v0)))
                 .size(15),
             text(crate::t!("Show selection effect (SELECTIONEFFECT)")).size(12),
         ]
@@ -1427,7 +1431,7 @@ pub fn view_window<'a>(
                 color_choice_options.clone(),
                 |choice| choice.label.clone(),
             )
-            .on_select(|choice| Message::SelectionHighlightColorChanged(choice.value))
+            .on_select(|choice| Message::Selection(SelectionMsg::HighlightColorChanged(choice.value)))
             .width(Fill),
         ]
         .spacing(10)
@@ -1438,7 +1442,7 @@ pub fn view_window<'a>(
             slider(
                 10..=100,
                 model_space.selection_highlight_opacity.clamp(10, 100),
-                Message::SelectionHighlightOpacityChanged,
+                |v0| Message::Selection(SelectionMsg::HighlightOpacityChanged(v0)),
             )
             .step(5)
             .width(Fill),
@@ -1454,7 +1458,7 @@ pub fn view_window<'a>(
             slider(
                 0..=6,
                 model_space.selection_highlight_widen.min(6),
-                Message::SelectionHighlightWidenChanged,
+                |v0| Message::Selection(SelectionMsg::HighlightWidenChanged(v0)),
             )
             .step(1)
             .width(Fill),
@@ -1471,7 +1475,7 @@ pub fn view_window<'a>(
             // SELECTIONPREVIEW is a bitmask; bit 1 is the idle rollover and
             // bit 2 the one that runs while a command is gathering objects.
             iced::widget::checkbox(model_space.selection_preview & 1 != 0)
-                .on_toggle(Message::SelectionPreviewIdleToggled)
+                .on_toggle(|v0| Message::Selection(SelectionMsg::PreviewIdleToggled(v0)))
                 .size(15),
             text(crate::t!("Preview selection when no command is active")).size(12),
         ]
@@ -1480,7 +1484,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(model_space.selection_preview & 2 != 0)
-                .on_toggle(Message::SelectionPreviewCommandToggled)
+                .on_toggle(|v0| Message::Selection(SelectionMsg::PreviewCommandToggled(v0)))
                 .size(15),
             text(crate::t!("Preview selection during a command")).size(12),
         ]
@@ -1500,7 +1504,7 @@ pub fn view_window<'a>(
             slider(
                 1..=25,
                 model_space.grip_size.clamp(1, 25),
-                Message::GripSizeChanged,
+                |v0| Message::Grip(GripMsg::SizeChanged(v0)),
             )
             .step(1)
             .width(Fill),
@@ -1517,7 +1521,7 @@ pub fn view_window<'a>(
             slider(
                 0..=1000,
                 selection.grip_object_limit.clamp(0, 1000),
-                Message::GripObjectLimitChanged,
+                |v0| Message::Grip(GripMsg::ObjectLimitChanged(v0)),
             )
             .step(1)
             .width(Fill),
@@ -1545,7 +1549,7 @@ pub fn view_window<'a>(
                 color_choice_options.clone(),
                 |choice| choice.label.clone(),
             )
-            .on_select(|choice| Message::GripColorChanged(choice.value))
+            .on_select(|choice| Message::Grip(GripMsg::ColorChanged(choice.value)))
             .width(Fill),
         ]
         .spacing(10)
@@ -1558,7 +1562,7 @@ pub fn view_window<'a>(
                 color_choice_options.clone(),
                 |choice| choice.label.clone(),
             )
-            .on_select(|choice| Message::GripHotChanged(choice.value))
+            .on_select(|choice| Message::Grip(GripMsg::HotChanged(choice.value)))
             .width(Fill),
         ]
         .spacing(10)
@@ -1571,7 +1575,7 @@ pub fn view_window<'a>(
                 color_choice_options,
                 |choice| choice.label.clone(),
             )
-            .on_select(|choice| Message::GripHoverChanged(choice.value))
+            .on_select(|choice| Message::Grip(GripMsg::HoverChanged(choice.value)))
             .width(Fill),
         ]
         .spacing(10)

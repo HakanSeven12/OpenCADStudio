@@ -15,6 +15,7 @@ macro_rules! trp {
 }
 use crate::io::xref_model::wildcard_match;
 use crate::ui::window::plot::PlotMsg;
+use crate::ui::messages::LayoutMsg;
 
 /// Run a flow written as straight-line prompts (`?` returns the step).
 fn flow(
@@ -2455,7 +2456,7 @@ impl OpenCADStudio {
                 None => missing(self, &arg(1)),
             },
             "DELETE" => match find(&arg(1)).filter(|name| name != "Model") {
-                Some(name) => self.update(Message::LayoutDelete(name)),
+                Some(name) => self.update(Message::Layout(LayoutMsg::Delete(name))),
                 None => missing(self, &arg(1)),
             },
             "NEW" => self.create_layout_named(Some(arg(1)).filter(|name| !name.is_empty())),

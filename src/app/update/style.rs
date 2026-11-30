@@ -24,6 +24,7 @@ use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
 use crate::ui::style::tablestyle::TableStyleMsg;
 use crate::ui::style::mleaderstyle::MLeaderMsg;
+use crate::ui::messages::MTextMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn mlstyle_mut(
@@ -1032,7 +1033,7 @@ impl OpenCADStudio {
             Some(crate::app::ColorPickTarget::GraphPort(port)) => Some(Message::Graph(
                 crate::ui::node_graph::GraphMsg::Set(port, crate::app::control::color_value(color)),
             )),
-            Some(crate::app::ColorPickTarget::MText) => Some(Message::MTextColorChanged(color)),
+            Some(crate::app::ColorPickTarget::MText) => Some(Message::MText(MTextMsg::ColorChanged(color))),
             Some(crate::app::ColorPickTarget::AttrEditor) => {
                 Some(Message::Attr(AttrMsg::EditorColorValue(color)))
             }
@@ -1044,7 +1045,7 @@ impl OpenCADStudio {
                     draft.color = color;
                     None
                 } else {
-                    Some(Message::MTextMaskColor(Some(color)))
+                    Some(Message::MText(MTextMsg::MaskColor(Some(color))))
                 }
             }
             Some(crate::app::ColorPickTarget::Ribbon) => {

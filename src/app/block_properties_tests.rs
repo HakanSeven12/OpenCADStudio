@@ -7,6 +7,7 @@ use std::io::Cursor;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::properties::PropMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::window::hyperlink_dialog::HyperlinkMsg;
 
 fn fixture() -> OpenCADStudio {
     fixture_with_entities(vec![EntityType::Line(Line::from_points(
@@ -475,13 +476,13 @@ fn block_properties_hyperlink_editor_targets_definition_without_selecting_it() {
         app.hyperlink_editor_block,
         Some((app.tabs[i].id, definition))
     );
-    let _ = app.update(Message::HyperlinkUrlChanged(
+    let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::UrlChanged(
         "https://example.com/link".into(),
-    ));
-    let _ = app.update(Message::HyperlinkDescriptionChanged(
+    )));
+    let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::DescriptionChanged(
         "Definition link".into(),
-    ));
-    let _ = app.update(Message::HyperlinkApply);
+    )));
+    let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::Apply));
     app.finish_pending_history(i);
     assert!(app.tabs[i].scene.selected_entities().is_empty());
     assert_eq!(
@@ -490,7 +491,7 @@ fn block_properties_hyperlink_editor_targets_definition_without_selecting_it() {
     );
     assert!(app.hyperlink_editor_block.is_none());
     let _ = app.update(Message::Prop(PropMsg::HyperlinkOpen));
-    let _ = app.update(Message::HyperlinkRemove);
+    let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::Remove));
     app.finish_pending_history(i);
     assert_eq!(
         crate::scene::block_metadata::hyperlink(&app.tabs[i].scene.session.document, "PROPERTIES"),
@@ -636,18 +637,18 @@ fn block_properties_hyperlink_cancel_and_stale_context_do_not_modify_a_definitio
     let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.update(Message::Prop(PropMsg::HyperlinkOpen));
-    let _ = app.update(Message::HyperlinkUrlChanged(
+    let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::UrlChanged(
         "https://example.com/cancelled".into(),
-    ));
-    let _ = app.update(Message::HyperlinkCancel);
+    )));
+    let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::Cancel));
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert!(app.hyperlink_editor_block.is_none());
     let _ = app.update(Message::Prop(PropMsg::HyperlinkOpen));
-    let _ = app.update(Message::HyperlinkUrlChanged(
+    let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::UrlChanged(
         "https://example.com/stale".into(),
-    ));
+    )));
     app.hyperlink_editor_block = Some((app.tabs[i].id + 1, document::Handle::new(1)));
-    let _ = app.update(Message::HyperlinkApply);
+    let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::Apply));
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert!(app.hyperlink_editor_block.is_none());

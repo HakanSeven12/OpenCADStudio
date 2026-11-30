@@ -17,6 +17,7 @@ use document::sheet_set::{
 use glam::DVec3;
 use iced::Task;
 use std::path::{Path, PathBuf};
+use crate::ui::messages::LayoutMsg;
 
 /// The variables this family answers for.
 pub(super) const SHEET_SET_SYSVARS: &[&str] = &[
@@ -1514,7 +1515,7 @@ impl OpenCADStudio {
         if let Some(k) = self.tab_showing(&path) {
             return Task::batch([
                 self.update(Message::TabSwitch(k)),
-                Task::done(Message::LayoutSwitch(reference.name)),
+                Task::done(Message::Layout(LayoutMsg::Switch(reference.name))),
             ]);
         }
         if !path.exists() {
@@ -1542,7 +1543,7 @@ impl OpenCADStudio {
             (path.as_ref(), self.sheet_set_pending_layout.as_ref())
         {
             if ss::path_key(path) == *want {
-                task = Task::done(Message::LayoutSwitch(layout.clone()));
+                task = Task::done(Message::Layout(LayoutMsg::Switch(layout.clone())));
                 self.sheet_set_pending_layout = None;
                 if let Some(view) = self.sheet_set.pending_view.take() {
                     task = task.chain(Task::done(Message::Command(format!("VIEW RESTORE {view}"))));

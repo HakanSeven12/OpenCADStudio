@@ -1836,7 +1836,7 @@ impl OpenCADStudio {
         });
         // Most zero-unit tasks are `Task::none()` and have already completed
         // synchronously. SAVE/QSAVE are the deliberate exception: the command
-        // dispatcher returns a zero-unit Task::done(Message::SaveFile), and
+        // dispatcher returns a zero-unit Task::done(Message::Save(SaveMsg::File)), and
         // the operation must wait for that message before reporting its state.
         if task.units() == 0 && !track_zero_unit {
             return task;
@@ -1847,8 +1847,8 @@ impl OpenCADStudio {
         p.pending += 1;
         let id = p.id.clone();
         let end = id.clone();
-        task.map(move |m| Message::ControlStep(id.clone(), Box::new(m)))
-            .chain(Task::done(Message::ControlTaskDone(end)))
+        task.map(move |m| Message::Control(ControlMsg::Step(id.clone(), Box::new(m))))
+            .chain(Task::done(Message::Control(ControlMsg::TaskDone(end))))
     }
     pub(super) fn control_step(&mut self, id: String, msg: Message) -> Task<Message> {
         if self.control.pending.as_ref().is_none_or(|p| p.id != id) {
@@ -1911,13 +1911,13 @@ impl OpenCADStudio {
                 | Message::CommandFinalize
                 | Message::CommandOptionPick(_)
                 | Message::CommandEscape
-                | Message::ViewportLeftPress
-                | Message::ViewportLeftRelease
-                | Message::PanePress(_)
-                | Message::PaneRelease(_)
+                | Message::Viewport(ViewportMsg::LeftPress)
+                | Message::Viewport(ViewportMsg::LeftRelease)
+                | Message::Pane(PaneMsg::Press(_))
+                | Message::Pane(PaneMsg::Release(_))
                 | Message::Shortcut(ShortcutMsg::Pressed(_))
-                | Message::MTextOk
-                | Message::MTextCancel
+                | Message::MText(MTextMsg::Ok)
+                | Message::MText(MTextMsg::Cancel)
                 | Message::TextInlineOk
         ) {
             self.control.owner = None;
@@ -2315,7 +2315,7 @@ impl OpenCADStudio {
             } else {
                 None
             };
-            Task::done(Message::ControlScreenshot(path, screenshot))
+            Task::done(Message::Control(ControlMsg::Screenshot(path, screenshot)))
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -2340,11 +2340,11 @@ impl OpenCADStudio {
                         .map(|window| window.id)
                 });
             let Some(window) = named.or(self.main_window) else {
-                return Task::done(Message::ControlScreenshot(path, None));
+                return Task::done(Message::Control(ControlMsg::Screenshot(path, None)));
             };
             // A minimized window reports a failed capture instead.
             crate::app::screenshot_if_drawn(window)
-                .map(move |screenshot| Message::ControlScreenshot(path.clone(), screenshot))
+                .map(move |screenshot| Message::Control(ControlMsg::Screenshot(path.clone(), screenshot)))
         }
     }
 }
@@ -2366,6 +2366,10 @@ mod xrefs;
 pub(crate) use sheets::new_guid_v4;
 pub(crate) use sheets::{layout_listing, page_setup_read};
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::messages::MTextMsg;
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::PaneMsg;
+use crate::ui::messages::ControlMsg;
 pub(crate) mod block_ops;
 pub(crate) mod spellcheck;
 pub(crate) mod text_ops;
@@ -2389,6 +2393,7 @@ pub(super) fn controlled_open_pending(app: &OpenCADStudio) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::LayoutMsg;
     use super::*;
     pub(super) fn request(app: &mut OpenCADStudio, mut req: Value) -> Value {
         let state = app.control_state();
@@ -5224,7 +5229,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"start","cmd":"LINE"}));
-        let _ = app.update(Message::ViewportLeftPress);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
         let result = request(
             &mut app,
             json!({"op":"input","kind":"point","point":[10.,0.,0.]}),
@@ -5691,7 +5696,7 @@ mod tests {
         // The person clicks: the snapped world point under the cursor is the
         // answer, and the click leaves the selection untouched.
         app.tabs[app.active_tab].last_cursor_world = glam::DVec3::new(125.5, 64.25, 0.0);
-        let _ = app.update(Message::ViewportLeftPress);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
         let done = user_select_result(&mut app, "gp-1");
         assert_eq!(done["status"], "completed", "{done}");
         assert_eq!(done["result"]["point"], json!([125.5, 64.25, 0.0]));
@@ -5745,9 +5750,9 @@ mod tests {
                 (1.0 - ndc.y) * 0.5 * bounds.height,
             )
         };
-        let _ = app.update(Message::ViewportMove(iced::Point::new(
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(
             sx as f32, sy as f32,
-        )));
+        ))));
 
         assert!(
             app.tabs[i].snap_result.is_some(),
@@ -5760,7 +5765,7 @@ mod tests {
         );
 
         // The click answers the pick with the snapped endpoint.
-        let _ = app.update(Message::ViewportLeftPress);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
         let done = user_select_result(&mut app, "gp-snap");
         assert_eq!(done["status"], "completed", "{done}");
         assert_eq!(done["result"]["point"], json!([100.0, 0.0, 0.0]));
@@ -5802,9 +5807,9 @@ mod tests {
                 (1.0 - ndc.y) * 0.5 * bounds.height,
             )
         };
-        let _ = app.update(Message::ViewportMove(iced::Point::new(
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(
             sx as f32, sy as f32,
-        )));
+        ))));
         assert!(
             app.tabs[i].snap_result.is_some(),
             "no object-snap marker while a user_select is pending"
@@ -6914,7 +6919,7 @@ mod tests {
             request(&mut app, json!({"op":"run","cmd":"LINE 0,0 100,100"}))["status"],
             "completed"
         );
-        let _ = app.update(Message::LayoutSwitch("Layout1".into()));
+        let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
         let _ = app.run_command_line("MSPACE");
         let _ = app.run_command_line("ZOOM EXTENTS");
         let _ = app.run_command_line("PSPACE");
@@ -6962,7 +6967,7 @@ mod tests {
             "completed"
         );
         let i = app.active_tab;
-        let _ = app.update(Message::LayoutSwitch("Layout1".into()));
+        let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
         let _ = app.run_command_line("MSPACE");
         let _ = app.run_command_line("ZOOM EXTENTS");
         let _ = app.run_command_line("PSPACE");

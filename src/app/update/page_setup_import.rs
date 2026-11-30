@@ -201,6 +201,7 @@ impl OpenCADStudio {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    use crate::ui::messages::LayoutMsg;
     use crate::app::{Message, OpenCADStudio};
     use crate::ui::window::plot::{PageSetupImportMsg as I, PlotDlgMsg};
 
@@ -212,7 +213,7 @@ mod tests {
     fn app() -> OpenCADStudio {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        let _ = app.update(Message::LayoutSwitch("Layout1".into()));
+        let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
         app
     }
 
@@ -367,14 +368,14 @@ mod tests {
     #[test]
     fn a_new_layout_opens_its_page_setup_when_the_option_is_on() {
         let mut app = app();
-        let _ = app.update(Message::LayoutCreate);
+        let _ = app.update(Message::Layout(LayoutMsg::Create));
         assert_ne!(app.active_modal, Some(crate::app::ModalKind::Plot));
         let _ = app.update(Message::PageSetupOnNewLayoutChanged(true));
         assert!(
             app.current_config().plot.page_setup_on_new_layout,
             "persisted"
         );
-        let _ = app.update(Message::LayoutCreate);
+        let _ = app.update(Message::Layout(LayoutMsg::Create));
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::Plot));
         assert_eq!(app.plot_dialog.selected_setup, "*Layout3*");
     }

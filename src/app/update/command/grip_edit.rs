@@ -1,5 +1,6 @@
 use super::*;
 use super::super::util::*;
+use crate::ui::messages::ViewportMsg;
 
 /// Return `(new vertex grip id, old vertex count)` for Extend Vertex on the
 /// start or the end grip of an LWPOLYLINE: the new vertex is the first or the
@@ -245,7 +246,7 @@ impl OpenCADStudio {
         self.grip_ctrl_cycle = Some(cycle);
         // Show the new mode at the cursor without waiting for the next move.
         let at = self.tabs[i].last_cursor_screen;
-        Task::batch([task, Task::done(Message::ViewportMove(at))])
+        Task::batch([task, Task::done(Message::Viewport(ViewportMsg::Move(at)))])
     }
 
     /// The click that confirms Remove Vertex or Convert to Line: the menu's

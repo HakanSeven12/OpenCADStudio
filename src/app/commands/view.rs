@@ -4,6 +4,7 @@ use crate::ui::window::options::OptionsMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::window::layout_manager::LayoutManagerMsg;
 use crate::ui::window::named_parameters::NamedParametersMsg;
+use crate::ui::messages::PluginMsg;
 
 const WIKI_URL: &str = "https://github.com/HakanSeven12/OpenCADStudio/wiki";
 
@@ -423,7 +424,7 @@ impl OpenCADStudio {
             }
 
             "PLUGINS" | "PLUGINMANAGER" | "APPLOAD" => {
-                return Some(Task::done(Message::PluginManagerOpen));
+                return Some(Task::done(Message::Plugin(PluginMsg::ManagerOpen)));
             }
 
             "CHANGELOG" => {
@@ -4113,6 +4114,7 @@ mod vports_dropdown_tests {
 
 #[cfg(test)]
 mod viewport_highlight_tests {
+    use crate::ui::messages::ViewportMsg;
     use crate::ui::ribbon::RibbonMsg;
     use crate::app::{Message, OpenCADStudio};
 
@@ -4153,7 +4155,7 @@ mod viewport_highlight_tests {
         app.tabs[i].scene.sync_tiles_from_panes(800.0, 600.0);
         app.tabs[i].scene.view_state.active_model_tile.set(1);
 
-        let _ = app.update(Message::ViewportOutlineSwitchHover(true));
+        let _ = app.update(Message::Viewport(ViewportMsg::OutlineSwitchHover(true)));
         let (rect, alpha) = app
             .model_viewport_outline(&app.tabs[i])
             .expect("outline on the switch");
@@ -4162,11 +4164,11 @@ mod viewport_highlight_tests {
             "the right-hand viewport: {rect:?}"
         );
         assert!((alpha - 0.5).abs() < 1e-6);
-        let _ = app.update(Message::ViewportHighlightOpacity(70));
+        let _ = app.update(Message::Viewport(ViewportMsg::HighlightOpacity(70)));
         let (_, alpha) = app.model_viewport_outline(&app.tabs[i]).unwrap();
         assert!((alpha - 0.7).abs() < 1e-6, "the wheel step shows at once");
 
-        let _ = app.update(Message::ViewportOutlineSwitchHover(false));
+        let _ = app.update(Message::Viewport(ViewportMsg::OutlineSwitchHover(false)));
         assert!(
             app.model_viewport_outline(&app.tabs[i]).is_none(),
             "gone once the pointer leaves"
@@ -4192,7 +4194,7 @@ mod viewport_highlight_tests {
                 .borrow_mut()
                 .input
                 .pointer_away = true;
-            let _ = app.update(Message::ViewportOutlineSwitchHover(true));
+            let _ = app.update(Message::Viewport(ViewportMsg::OutlineSwitchHover(true)));
             assert!(app
                 .model_viewport_outline(&app.tabs[app.active_tab])
                 .is_some());
@@ -4221,7 +4223,7 @@ mod viewport_highlight_tests {
         );
 
         two(&mut app);
-        let _ = app.update(Message::ViewportHighlightOpacity(60));
+        let _ = app.update(Message::Viewport(ViewportMsg::HighlightOpacity(60)));
         assert!(
             app.model_viewport_outline(&app.tabs[i]).is_some(),
             "a wheel step keeps it"

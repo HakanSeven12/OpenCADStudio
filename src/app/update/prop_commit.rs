@@ -66,6 +66,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::ViewportMsg;
     use crate::ui::properties::PropMsg;
     use crate::ui::window::shortcuts::ShortcutMsg;
     use crate::app::{Message, OpenCADStudio};
@@ -135,7 +136,7 @@ mod tests {
     fn a_click_in_the_drawing_applies_the_value_before_the_pick() {
         let mut app = line_selected();
         type_into(&mut app, "start_x", "2");
-        let _ = app.update(Message::ViewportLeftPress);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
         assert_eq!(start_x(&mut app), 2.0);
     }
 

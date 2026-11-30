@@ -5,6 +5,7 @@ use crate::scene::{
 };
 use glam::DVec3;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::ViewportMsg;
 
 #[test]
 fn transported_flip_grip_uses_reference_frame_in_drawing_and_test_block() {
@@ -497,8 +498,8 @@ fn click_flip(app: &mut OpenCADStudio, grip: &crate::scene::model::object::GripD
         .project(grip.world, iced::Rectangle::with_size(size))
         .unwrap();
     drop(camera);
-    let _ = app.update(Message::ViewportLeftPressAt(iced::Point::new(at.x, at.y)));
-    let _ = app.update(Message::ViewportLeftRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(at.x, at.y))));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     assert!(app.tabs[app.active_tab].active_cmd.is_none());
     assert!(app.grip_popup.is_none());
     assert!(app.visibility_popup.is_none());

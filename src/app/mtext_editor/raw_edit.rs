@@ -666,6 +666,7 @@ impl crate::app::OpenCADStudio {
 #[cfg(test)]
 mod tests {
     use crate::app::OpenCADStudio;
+    use crate::ui::messages::MTextMsg;
     use glam::DVec3;
 
     fn app(raw: &str) -> OpenCADStudio {
@@ -1027,7 +1028,7 @@ mod tests {
         let plain = app.mtext_selected_text().unwrap();
         let end = cells(&app).len();
         caret(&mut app, end);
-        let _ = app.update(crate::app::Message::MTextPasteClip(Some(plain)));
+        let _ = app.update(crate::app::Message::MText(MTextMsg::PasteClip(Some(plain))));
         let after = cells(&app);
         assert_eq!(after.len(), 2 * end - 1);
         // The pasted copy has the same stacks and character formatting.
@@ -1046,7 +1047,7 @@ mod tests {
         app.mtext_undo();
         assert_eq!(raw(&app), r"x\S2^;{\C1;\Lab}\S1/2;");
         // Text from elsewhere is pasted as plain text, as before.
-        let _ = app.update(crate::app::Message::MTextPasteClip(Some("2/3".into())));
+        let _ = app.update(crate::app::Message::MText(MTextMsg::PasteClip(Some("2/3".into()))));
         assert!(raw(&app).ends_with("2/3"));
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::messages::ViewportMsg;
 
 #[test]
 fn block_alignment_runtime_grip_events_preview_history_and_native_roundtrips() {
@@ -88,11 +89,11 @@ fn block_alignment_runtime_grip_events_preview_history_and_native_roundtrips() {
                         iced::Rectangle::with_size(iced::Size::new(tile.width, tile.height)),
                     )
                     .unwrap();
-                let _ = app.update(Message::ViewportLeftPressAt(iced::Point::new(
+                let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(
                     at.x + tile.x,
                     at.y + tile.y,
-                )));
-                let _ = app.update(Message::ViewportLeftRelease);
+                ))));
+                let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
             };
             select(&mut app);
             let alignment = app.tabs[i].scene.alignment_grips(insert).remove(0);

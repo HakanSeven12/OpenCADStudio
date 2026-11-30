@@ -5,6 +5,8 @@ use document::{EntityType, Handle};
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::DocTabMsg;
+use crate::ui::messages::SaveMsg;
 
 fn fixture() -> (OpenCADStudio, usize, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -270,8 +272,8 @@ fn block_test_refuses_persistence_and_replacing_the_scratch_drawing() {
         false
     );
     assert_eq!(app.automation_op(r#"{"op":"new"}"#)["ok"], false);
-    let _ = app.update(Message::SaveFile);
-    let _ = app.update(Message::SaveAs);
+    let _ = app.update(Message::Save(SaveMsg::File));
+    let _ = app.update(Message::Save(SaveMsg::As));
     assert!(app.active_modal.is_none());
     assert_eq!(app.active_tab, test);
     assert!(app.tabs[test].current_path.is_none());
@@ -952,7 +954,7 @@ fn block_test_close_others_discards_the_test_without_prompting() {
     let _ = app.open_block_test(source);
     app.tabs[app.active_tab].dirty = true;
     let test = app.tabs[app.active_tab].id;
-    let _ = app.update(Message::DocTabCloseOthers(source));
+    let _ = app.update(Message::DocTab(DocTabMsg::CloseOthers(source)));
     assert!(!app.tabs.iter().any(|tab| tab.id == test));
     assert!(app.active_modal.is_none());
     assert!(app.tabs[source].active_block_edit.is_some());

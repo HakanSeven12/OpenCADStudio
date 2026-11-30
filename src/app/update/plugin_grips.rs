@@ -30,6 +30,7 @@ use iced::{Point, Rectangle, Task};
 use crate::app::{Message, OpenCADStudio};
 use crate::plugin::grip_points::{self, ActivePluginGrip, GripCandidate};
 use ocs_plugin_api::host::Ramp;
+use crate::ui::messages::PluginMsg;
 
 /// Poll slice for an outstanding delivery (kept tiny: the pump reschedules
 /// itself, so the app loop never waits on plugin latency).
@@ -716,7 +717,7 @@ impl OpenCADStudio {
             } else {
                 PUMP_CADENCE
             };
-            Task::perform(grip_pump_delay(cadence), |()| Message::PluginGripPump)
+            Task::perform(grip_pump_delay(cadence), |()| Message::Plugin(PluginMsg::GripPump))
         } else {
             Task::none()
         }

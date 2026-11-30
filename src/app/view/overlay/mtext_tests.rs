@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::mtext_editor::{EditorMenu, MTextEditorState, MTextFmt, ParaNumber};
 use iced_test::simulator::{self, Simulator};
+use crate::ui::messages::MTextMsg;
 
 macro_rules! label {
     ($id:literal) => {
@@ -38,7 +39,7 @@ fn bounds_of(ui: &mut Simulator<'_, Message>, label: impl Into<String>) -> Recta
 fn picked(messages: impl Iterator<Item = Message>) -> Vec<Message> {
     messages
         .map(|m| match m {
-            Message::MTextMenuPick(inner) => *inner,
+            Message::MText(MTextMsg::MenuPick(inner)) => *inner,
             other => other,
         })
         .collect()
@@ -78,7 +79,7 @@ fn every_menu_opens_from_its_trigger_without_touching_the_text() {
         ui.click(menu_title(key)).unwrap();
         assert!(
             ui.into_messages()
-                .any(|m| matches!(m, Message::MTextMenu(Some(found)) if found == menu)),
+                .any(|m| matches!(m, Message::MText(MTextMsg::Menu(Some(found))) if found == menu)),
             "{menu:?}"
         );
         assert_eq!(ed.content.text(), "Árvíz");
@@ -92,65 +93,65 @@ fn every_menu_opens_from_its_trigger_without_touching_the_text() {
 fn every_former_toolbar_command_is_in_a_menu() {
     let rows: Vec<(EditorMenu, String, fn(&Message) -> bool)> = vec![
         (EditorMenu::More, label!("superscript"), |m| {
-            matches!(m, Message::MTextScript(true))
+            matches!(m, Message::MText(MTextMsg::Script(true)))
         }),
         (EditorMenu::More, label!("subscript"), |m| {
-            matches!(m, Message::MTextScript(false))
+            matches!(m, Message::MText(MTextMsg::Script(false)))
         }),
         (EditorMenu::More, label!("stack"), |m| {
-            matches!(m, Message::MTextStack)
+            matches!(m, Message::MText(MTextMsg::Stack))
         }),
         (EditorMenu::More, label!("uppercase"), |m| {
-            matches!(m, Message::MTextFmt(MTextFmt::Uppercase))
+            matches!(m, Message::MText(MTextMsg::Fmt(MTextFmt::Uppercase)))
         }),
         (EditorMenu::More, label!("lowercase"), |m| {
-            matches!(m, Message::MTextFmt(MTextFmt::Lowercase))
+            matches!(m, Message::MText(MTextMsg::Fmt(MTextFmt::Lowercase)))
         }),
         (EditorMenu::More, label!("clear"), |m| {
-            matches!(m, Message::MTextClearFormatting)
+            matches!(m, Message::MText(MTextMsg::ClearFormatting))
         }),
         (
             EditorMenu::Paragraph,
             format!("{} 1.5", label!("line-spacing")),
-            |m| matches!(m, Message::MTextLineSpacing(f) if *f == 1.5),
+            |m| matches!(m, Message::MText(MTextMsg::LineSpacing(f)) if *f == 1.5),
         ),
         (
             EditorMenu::Columns,
             label!("static"),
-            |m| matches!(m, Message::MTextColumnMode(s) if s == "Static"),
+            |m| matches!(m, Message::MText(MTextMsg::ColumnMode(s)) if s == "Static"),
         ),
         (
             EditorMenu::Columns,
             label!("dynamic-manual"),
-            |m| matches!(m, Message::MTextColumnMode(s) if s == "Dynamic manual"),
+            |m| matches!(m, Message::MText(MTextMsg::ColumnMode(s)) if s == "Dynamic manual"),
         ),
         (EditorMenu::Columns, label!("reverse"), |m| {
-            matches!(m, Message::MTextColumnFlowReversed(true))
+            matches!(m, Message::MText(MTextMsg::ColumnFlowReversed(true)))
         }),
         (EditorMenu::Justify, t!("Middle Center").into_owned(), |m| {
             matches!(
                 m,
-                Message::MTextJustify(document::entities::mtext::AttachmentPoint::MiddleCenter)
+                Message::MText(MTextMsg::Justify(document::entities::mtext::AttachmentPoint::MiddleCenter))
             )
         }),
         (
             EditorMenu::Symbols,
             label!("degree"),
-            |m| matches!(m, Message::MTextInsert(s) if s == "°"),
+            |m| matches!(m, Message::MText(MTextMsg::Insert(s)) if s == "°"),
         ),
         (
             EditorMenu::Symbols,
             label!("diameter"),
-            |m| matches!(m, Message::MTextInsert(s) if s == "∅"),
+            |m| matches!(m, Message::MText(MTextMsg::Insert(s)) if s == "∅"),
         ),
         (EditorMenu::Find, label!("find-next"), |m| {
-            matches!(m, Message::MTextFindNext)
+            matches!(m, Message::MText(MTextMsg::FindNext))
         }),
         (EditorMenu::Find, label!("replace"), |m| {
-            matches!(m, Message::MTextReplaceNext)
+            matches!(m, Message::MText(MTextMsg::ReplaceNext))
         }),
         (EditorMenu::Find, label!("replace-all"), |m| {
-            matches!(m, Message::MTextReplaceAll)
+            matches!(m, Message::MText(MTextMsg::ReplaceAll))
         }),
     ];
     for (menu, row, expected) in rows {
@@ -171,32 +172,32 @@ fn menu_fields_take_typing_and_keep_the_menu_open() {
         (
             EditorMenu::More,
             label!("tracking"),
-            |m| matches!(m, Message::MTextCharSpace(s) if s.ends_with('7')),
+            |m| matches!(m, Message::MText(MTextMsg::CharSpace(s)) if s.ends_with('7')),
         ),
         (
             EditorMenu::Paragraph,
             label!("first-indent"),
-            |m| matches!(m, Message::MTextParagraphNumber(ParaNumber::FirstIndent, s) if s.ends_with('7')),
+            |m| matches!(m, Message::MText(MTextMsg::ParagraphNumber(ParaNumber::FirstIndent, s)) if s.ends_with('7')),
         ),
         (
             EditorMenu::Paragraph,
             label!("space-after"),
-            |m| matches!(m, Message::MTextParagraphNumber(ParaNumber::SpaceAfter, s) if s.ends_with('7')),
+            |m| matches!(m, Message::MText(MTextMsg::ParagraphNumber(ParaNumber::SpaceAfter, s)) if s.ends_with('7')),
         ),
         (
             EditorMenu::Columns,
             label!("count"),
-            |m| matches!(m, Message::MTextColumnCount(s) if s.ends_with('7')),
+            |m| matches!(m, Message::MText(MTextMsg::ColumnCount(s)) if s.ends_with('7')),
         ),
         (
             EditorMenu::Columns,
             label!("gutter"),
-            |m| matches!(m, Message::MTextColumnGutter(s) if s.ends_with('7')),
+            |m| matches!(m, Message::MText(MTextMsg::ColumnGutter(s)) if s.ends_with('7')),
         ),
         (
             EditorMenu::Find,
             label!("find-what"),
-            |m| matches!(m, Message::MTextFindText(s) if s.ends_with('7')),
+            |m| matches!(m, Message::MText(MTextMsg::FindText(s)) if s.ends_with('7')),
         ),
     ];
     for (menu, name, expected) in cases {
@@ -213,7 +214,7 @@ fn menu_fields_take_typing_and_keep_the_menu_open() {
         assert!(
             !messages
                 .iter()
-                .any(|m| matches!(m, Message::MTextMenu(None) | Message::MTextMenuPick(_))),
+                .any(|m| matches!(m, Message::MText(MTextMsg::Menu(None)) | Message::MText(MTextMsg::MenuPick(_)))),
             "{name}: {messages:?}"
         );
     }
@@ -263,7 +264,7 @@ fn a_press_outside_closes_the_popup_once_and_is_consumed() {
     assert_eq!(
         messages
             .iter()
-            .filter(|m| matches!(m, Message::MTextMenu(None)))
+            .filter(|m| matches!(m, Message::MText(MTextMsg::Menu(None))))
             .count(),
         1,
         "{messages:?}"
@@ -271,7 +272,7 @@ fn a_press_outside_closes_the_popup_once_and_is_consumed() {
     assert!(
         !messages
             .iter()
-            .any(|m| matches!(m, Message::MTextSelStart(_))),
+            .any(|m| matches!(m, Message::MText(MTextMsg::SelStart(_)))),
         "the caret must not move under a closing click: {messages:?}"
     );
 }
@@ -321,7 +322,7 @@ fn escape_closes_an_open_menu_before_the_editor() {
         .push(crate::app::tab_document::DocumentTab::new_drawing(1));
     app.active_tab = 1;
     app.open_mtext_editor(glam::DVec3::ZERO, None, "ab", 2.5, None);
-    let _ = app.update(Message::MTextMenu(Some(EditorMenu::Columns)));
+    let _ = app.update(Message::MText(MTextMsg::Menu(Some(EditorMenu::Columns))));
     assert_eq!(
         app.mtext_editor.as_ref().unwrap().menu,
         Some(EditorMenu::Columns)
@@ -341,19 +342,19 @@ fn a_menu_action_closes_the_menu_and_acts() {
         .push(crate::app::tab_document::DocumentTab::new_drawing(1));
     app.active_tab = 1;
     app.open_mtext_editor(glam::DVec3::ZERO, None, "ab", 2.5, None);
-    let _ = app.update(Message::MTextMenu(Some(EditorMenu::Symbols)));
-    let _ = app.update(Message::MTextMenuPick(Box::new(Message::MTextInsert(
+    let _ = app.update(Message::MText(MTextMsg::Menu(Some(EditorMenu::Symbols))));
+    let _ = app.update(Message::MText(MTextMsg::MenuPick(Box::new(Message::MText(MTextMsg::Insert(
         "°".into(),
-    ))));
+    ))))));
     let ed = app.mtext_editor.as_ref().unwrap();
     assert_eq!(ed.menu, None);
     assert_eq!(ed.content.text(), "ab°");
     // The same trigger again closes its menu; another one switches.
-    let _ = app.update(Message::MTextMenu(Some(EditorMenu::More)));
-    let _ = app.update(Message::MTextMenu(Some(EditorMenu::More)));
+    let _ = app.update(Message::MText(MTextMsg::Menu(Some(EditorMenu::More))));
+    let _ = app.update(Message::MText(MTextMsg::Menu(Some(EditorMenu::More))));
     assert_eq!(app.mtext_editor.as_ref().unwrap().menu, None);
-    let _ = app.update(Message::MTextMenu(Some(EditorMenu::More)));
-    let _ = app.update(Message::MTextMenu(Some(EditorMenu::Find)));
+    let _ = app.update(Message::MText(MTextMsg::Menu(Some(EditorMenu::More))));
+    let _ = app.update(Message::MText(MTextMsg::Menu(Some(EditorMenu::Find))));
     assert_eq!(
         app.mtext_editor.as_ref().unwrap().menu,
         Some(EditorMenu::Find)
@@ -404,22 +405,22 @@ fn the_ruler_handle_drags_the_box_width_and_the_band_is_not_text() {
     assert!(
         messages
             .iter()
-            .any(|m| matches!(m, Message::MTextBoxDrag(Some(w)) if (w - 25.0).abs() < 0.1)),
+            .any(|m| matches!(m, Message::MText(MTextMsg::BoxDrag(Some(w))) if (w - 25.0).abs() < 0.1)),
         "{messages:?}"
     );
     assert!(messages
         .iter()
-        .any(|m| matches!(m, Message::MTextBoxDrag(None))));
+        .any(|m| matches!(m, Message::MText(MTextMsg::BoxDrag(None)))));
     assert!(!messages
         .iter()
-        .any(|m| matches!(m, Message::MTextSelStart(_))));
+        .any(|m| matches!(m, Message::MText(MTextMsg::SelStart(_)))));
     // A press on the band away from the handle does not move the caret.
     let mut ui = overlay_sim(ed, Size::new(1280., 720.));
     ui.point_at(iced::Point::new(origin + 5.0 * scale, handle.y));
     ui.simulate(simulator::click());
     assert!(!ui
         .into_messages()
-        .any(|m| matches!(m, Message::MTextSelStart(_) | Message::MTextBoxDrag(_))));
+        .any(|m| matches!(m, Message::MText(MTextMsg::SelStart(_)) | Message::MText(MTextMsg::BoxDrag(_)))));
 }
 
 #[test]
@@ -427,7 +428,7 @@ fn a_ruler_drag_is_one_undo_step_and_the_field_takes_typing() {
     let mut app = app_with("ab");
     let before = app.mtext_editor.as_ref().unwrap().rect_width;
     for width in [Some(30.0), Some(31.5), Some(33.0), None] {
-        let _ = app.update(Message::MTextBoxDrag(width));
+        let _ = app.update(Message::MText(MTextMsg::BoxDrag(width)));
     }
     let ed = app.mtext_editor.as_ref().unwrap();
     assert_eq!(ed.rect_width, 33.0);
@@ -436,13 +437,13 @@ fn a_ruler_drag_is_one_undo_step_and_the_field_takes_typing() {
     app.mtext_undo();
     assert_eq!(app.mtext_editor.as_ref().unwrap().rect_width, before);
     // Typing: a valid width applies at once; a half-typed one is shown as typed.
-    let _ = app.update(Message::MTextRectWidthField("12.".into()));
+    let _ = app.update(Message::MText(MTextMsg::RectWidthField("12.".into())));
     let ed = app.mtext_editor.as_ref().unwrap();
     assert_eq!(
         (ed.rect_width, ed.rect_width_field().as_str()),
         (12.0, "12.")
     );
-    let _ = app.update(Message::MTextRectWidthField("x".into()));
+    let _ = app.update(Message::MText(MTextMsg::RectWidthField("x".into())));
     let ed = app.mtext_editor.as_ref().unwrap();
     assert_eq!((ed.rect_width, ed.rect_width_field().as_str()), (12.0, "x"));
     assert_eq!(
@@ -471,9 +472,9 @@ fn the_status_bar_counts_and_carries_the_three_actions() {
         ui.click(label.clone()).unwrap();
         let messages: Vec<_> = ui.into_messages().collect();
         let found = messages.iter().any(|m| match expected {
-            "cancel" => matches!(m, Message::MTextCancel),
-            "apply" => matches!(m, Message::MTextApply),
-            _ => matches!(m, Message::MTextOk),
+            "cancel" => matches!(m, Message::MText(MTextMsg::Cancel)),
+            "apply" => matches!(m, Message::MText(MTextMsg::Apply)),
+            _ => matches!(m, Message::MText(MTextMsg::Ok)),
         });
         assert!(found, "{label}: {messages:?}");
     }
@@ -581,7 +582,7 @@ fn the_style_menu_opens_under_the_style_list_and_picks_its_actions() {
         assert!(
             messages
                 .iter()
-                .any(|m| matches!(m, Message::MTextStyleManager)),
+                .any(|m| matches!(m, Message::MText(MTextMsg::StyleManager))),
             "{messages:?}"
         );
     }
@@ -596,7 +597,7 @@ fn the_style_menu_opens_under_the_style_list_and_picks_its_actions() {
     assert!(
         messages
             .iter()
-            .any(|m| matches!(m, Message::MTextNewStyleCreate)),
+            .any(|m| matches!(m, Message::MText(MTextMsg::NewStyleCreate))),
         "{messages:?}"
     );
 }

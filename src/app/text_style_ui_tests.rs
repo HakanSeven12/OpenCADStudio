@@ -8,6 +8,7 @@ use crate::ui::font_picker::{drawn_with, FontChoice, FontPickerEvent};
 use document::tables::TextStyle;
 use iced_test::Simulator;
 use crate::ui::style::textstyle::TextStyleMsg;
+use crate::ui::messages::MTextMsg;
 
 fn style(name: &str, font_file: &str, family: &str) -> TextStyle {
     let mut style = TextStyle::new(name);
@@ -185,7 +186,7 @@ fn the_origin_marks_sit_under_their_labels_in_both_themes() {
 fn the_font_field_shows_the_style_font_after_a_style_switch() {
     let mut app = mtext_editor("Text");
     shown(&mut window(&app, 1280.0), "lostfont.shx");
-    let _ = app.update(Message::MTextStyle("Roman".into()));
+    let _ = app.update(Message::MText(MTextMsg::Style("Roman".into())));
     // With nothing selected the style change is asked about first.
     let _ = app.update(Message::MTextDialog(
         crate::ui::window::mtext_dialogs::MTextDialogMsg::StyleYes,

@@ -20,6 +20,7 @@ use iced::futures::channel::oneshot;
 use iced::Task;
 
 use super::{Message, OpenCADStudio};
+use crate::ui::messages::PluginMsg;
 
 /// How long a command waits at most for its frame: a hidden window may not
 /// draw at all.
@@ -116,7 +117,7 @@ impl OpenCADStudio {
             resumes: vec![resume()],
             drawn: Some(sender),
         });
-        Some(Task::perform(receiver, |_| Message::PluginFrameResume))
+        Some(Task::perform(receiver, |_| Message::Plugin(PluginMsg::FrameResume)))
     }
 
     /// A frame was drawn (or the timeout passed): let the waiting command run.

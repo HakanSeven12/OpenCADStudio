@@ -33,6 +33,7 @@ use iced::{
 };
 
 use crate::ui::message::Message;
+use crate::ui::messages::LayoutMsg;
 
 thread_local! {
     /// Screen bounds of every ribbon dropdown button, keyed by dropdown id, so
@@ -1324,11 +1325,11 @@ impl<'a> ReorderTab<'a> {
                 bounds.contains(point).then(|| {
                     let after = point.x >= bounds.x + bounds.width / 2.0;
                     (
-                        Message::LayoutReorder {
+                        Message::Layout(LayoutMsg::Reorder {
                             from: from.clone(),
                             to: to.clone(),
                             after,
-                        },
+                        }),
                         bounds,
                         after,
                     )

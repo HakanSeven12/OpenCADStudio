@@ -858,3 +858,508 @@ pub enum ToolScope {
     /// Works on the current drawing: closes when another drawing comes up.
     Document,
 }
+
+/// The in-place MText editor: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum MTextMsg {
+    /// System-clipboard text read for the MText editor (`None` = empty/denied).
+    PasteClip(Option<String>),
+    ToolbarGrab,
+    ToolbarMove(iced::Point),
+    ToolbarRelease,
+    // ── In-place MText editor ───────────────────────────────────────────
+    /// Text-area edit action from the multi-line editor widget.
+    Edit(iced::widget::text_editor::Action),
+    /// Toolbar character-format toggle applied to the selection.
+    Fmt(MTextFmt),
+    /// Toolbar height field changed.
+    Height(String),
+    /// Toolbar text-style dropdown changed.
+    Style(String),
+    /// The toolbar font picker: open, search or pick.
+    FontPicker(crate::ui::font_picker::FontPickerEvent),
+    /// "Reset to style" on a first-row field (font, height, width, oblique).
+    ResetToStyle(&'static str),
+    /// Style menu: open the name of a new style from the selection, or from
+    /// its Cancel go back.
+    NewStyleOpen,
+    /// Style menu: the new style's name, as typed.
+    NewStyleName(String),
+    /// Style menu: make the new style from the selection.
+    NewStyleCreate,
+    /// Style menu: update the text's style from the selection.
+    UpdateStyleFromSelection,
+    /// Style menu: open the Text Style Manager on the text's style.
+    StyleManager,
+    /// Toolbar oblique-angle field changed.
+    Oblique(String),
+    /// Toolbar width-factor field changed.
+    Width(String),
+    /// Toolbar character-spacing field changed.
+    CharSpace(String),
+    /// Undo / redo editor text and inline-format operations.
+    Undo,
+    InsertField,
+    Redo,
+    /// Convert the selected numerator/separator/denominator to a stacked run.
+    Stack,
+    /// Superscript (true) or subscript (false) the selection.
+    Script(bool),
+    /// Remove inline character formatting from the selection (or all text).
+    ClearFormatting,
+    /// Insert a predefined symbol or field token at the caret.
+    Insert(String),
+    /// Per-object annotation flag edited from the text toolbar.
+    Annotative(bool),
+    /// The rotation field, in degrees, as typed.
+    Rotation(String),
+    /// Open a toolbar menu, or close it (`None`, or its own trigger again).
+    Menu(Option<EditorMenu>),
+    /// A menu action: the menu closes, then the message runs.
+    MenuPick(Box<crate::ui::message::Message>),
+    /// Right-click on the in-place editor's text at a visible offset.
+    ContextOpen(iced::Point, usize),
+    /// Open (or close) a submenu of the editor's right-click menu.
+    ContextGroup(Option<ContextGroup>),
+    /// Close the editor's right-click menu and the tag menu.
+    ContextClose,
+    /// A row of the right-click menu or of a tag: a `_MTED` tool.
+    ContextRun(String),
+    /// Open or close the menu of the tag under the text.
+    SmartTag(bool),
+    /// Paste Special: the clipboard text, pasted `PLAIN`, `NOCHAR` or
+    /// `NOPARA`.
+    PasteAs(String, Option<String>),
+    /// Bullets, numbering, or (`None`) plain paragraphs again.
+    List(Option<ListKind>),
+    /// Insert a tab at the caret.
+    Tab,
+    /// The line spacing factor typed in the Paragraph menu.
+    LineSpacingInput(String),
+    /// Line spacing exactly the factor (`true`) or at least it.
+    LineSpacingMode(bool),
+    /// Background mask on or off.
+    MaskToggle,
+    /// Mask colour: the drawing background (`None`) or a colour of its own.
+    MaskColor(Option<document::types::Color>),
+    /// The mask's border offset factor, as typed.
+    MaskScale(String),
+    /// The MTEXT's drawing direction.
+    Direction(document::entities::DrawingDirection),
+    /// Open (or, from its own row, close) the Fraction panel.
+    FractionOpen,
+    /// A Fraction panel field, as typed.
+    FractionPart(FractionPart, String),
+    /// The Fraction panel's stacking form.
+    FractionKind(document::entities::mtext_format::StackingType),
+    /// Insert the Fraction panel's fraction.
+    FractionInsert,
+    /// The status bar's box-width field, as typed.
+    RectWidthField(String),
+    /// A ruler drag: the width while it moves, `None` when it ends.
+    BoxDrag(Option<f64>),
+    HeightDrag(Option<f64>),
+    /// Column layout controls.
+    ColumnMode(String),
+    ColumnCount(String),
+    ColumnWidth(String),
+    ColumnGutter(String),
+    ColumnHeight(String),
+    ColumnFlowReversed(bool),
+    /// Paragraph indent/spacing controls.
+    ParagraphNumber(ParaNumber, String),
+    FindText(String),
+    ReplaceText(String),
+    FindNext,
+    ReplaceNext,
+    ReplaceAll,
+    /// Toolbar colour picker (same widget as Properties) — applies to the
+    /// selection, or the whole text when nothing is selected.
+    ColorChanged(document::types::Color),
+    /// Open / close the MText colour picker popup.
+    ColorPickerToggle,
+    /// Toolbar justification / attachment-point change.
+    Justify(document::entities::mtext::AttachmentPoint),
+    /// Toolbar paragraph-alignment change.
+    Align(ParaAlign),
+    /// Toolbar line-spacing change.
+    LineSpacing(f64),
+    /// Switch the editor body between raw code input (`false`) and the
+    /// rendered preview (`true`).
+    ShowPreview(bool),
+    /// Enter in a toolbar field: typing goes back to the text.
+    FieldSubmit,
+    /// Begin a preview text selection at the given visible-character offset.
+    SelStart(usize),
+    /// Extend the preview selection to the given visible-character offset.
+    SelTo(usize),
+    /// Move the preview caret by N visible characters.
+    CaretMove(i32),
+    /// A pointer selection in the text editor is finished (Match takes it).
+    SelEnd,
+    /// Import Text: the file picked.
+    Import(String),
+    /// The end of the worker that read an Import Text file: the editor it
+    /// was read for, and the file's MTEXT source or why it cannot be read.
+    ImportRead(u64, Result<String, String>),
+    /// Timer tick toggling the preview caret's blink phase.
+    CaretBlink,
+    /// Commit the editor: create or update the MText entity.
+    Ok,
+    /// Apply the buffer to the entity but leave the editor open (the button).
+    Apply,
+    /// Discard the editor without creating / changing the entity.
+    Cancel,
+}
+
+/// The drawing viewport's pointer events and highlight options: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ViewportMsg {
+    /// ViewCube press with the same owner tag, so a stale overlay event can
+    /// never fall through and rotate a different camera.
+    Click(Option<document::Handle>),
+    Move(iced::Point),
+    /// Position recorded by the pointer event itself, not the last hover.
+    LeftPressAt(iced::Point),
+    LeftPress,
+    LeftRelease,
+    /// A left release that a widget or popup captured before the viewport
+    /// saw it. Ends a viewport press it left armed.
+    LeftReleaseCaptured,
+    RightPress,
+    RightRelease,
+    MiddlePress,
+    MiddleRelease,
+    Scroll(iced::mouse::ScrollDelta),
+    Exit,
+    /// Viewport chip: switch the hovered-viewport outline (VPHIGHLIGHT).
+    HighlightToggle,
+    /// Viewport chip: wheel over the outline switch sets its strength
+    /// (VPHIGHLIGHTOPACITY, percent).
+    HighlightOpacity(u8),
+    /// The pointer entered (true) or left the viewport chip's outline switch.
+    OutlineSwitchHover(bool),
+}
+
+/// The split panes' pointer events, resizing and moves: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PaneMsg {
+    // ── Per-pane Model viewport (pane_grid) ───────────────────────────────
+    /// A pane_grid divider was dragged — resize the split.
+    Resized(iced::widget::pane_grid::ResizeEvent),
+    /// A pane body was clicked — focus that pane.
+    Clicked(iced::widget::pane_grid::Pane),
+    /// A pane was drag-and-dropped onto another — swap them.
+    Dragged(iced::widget::pane_grid::DragEvent),
+    /// Per-pane mouse events. `usize` = the pane's tile index; the `Point` is
+    /// pane-local (offset to canvas coords + focus in the handler).
+    Move(usize, iced::Point),
+    Press(usize),
+    /// Button-event position in pane-local coordinates.
+    PressAt(usize, iced::Point),
+    Release(usize),
+    RightPress(usize),
+    RightRelease(usize),
+    MiddlePress(usize),
+    MiddleRelease(usize),
+    Scroll(usize, iced::mouse::ScrollDelta),
+    /// Drag-handle pressed on the active pane's controls bar: arm a pane move —
+    /// the next pane released over is swapped with the active pane.
+    MoveStart,
+}
+
+/// The 3D mouse: its events and its settings: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum SpaceMouseMsg {
+    Wake,
+    Frame(iced::time::Instant),
+    Focus(iced::window::Id, bool),
+    Enabled(bool),
+    Mode(crate::input::spacemouse::NavigationMode),
+    PanSpeed(u16),
+    PanReversed(bool),
+    Pause,
+    Preferences,
+    DriverSettings,
+    Details,
+}
+
+/// The layout tabs: switching, ordering, creating, renaming and plotting layouts: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum LayoutMsg {
+    /// The notice redraw allows the next frame to build the scene.
+    Settled,
+    /// Switch to a named layout ("Model" or paper space layout name).
+    Switch(String),
+    /// Move a paper layout before/after another paper layout.
+    Reorder {
+        from: String,
+        to: String,
+        after: bool,
+    },
+    /// Create a new paper space layout.
+    Create,
+    /// Copy the named layout, its page setup and paper-space objects.
+    Copy(String),
+    /// Open the named layout's page setup.
+    PageSetup(String),
+    /// Plot the named layout.
+    Plot(String),
+    /// Delete the named paper space layout (Model cannot be deleted).
+    Delete(String),
+    /// Begin inline rename for the given layout tab.
+    RenameStart(String),
+    /// Live-update the rename text input buffer.
+    RenameEdit(String),
+    /// Commit the rename (Enter pressed in the text input).
+    RenameCommit,
+    /// Cancel an in-progress rename (Escape).
+    RenameCancel,
+}
+
+/// The drawing tabs and their context menu: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum DocTabMsg {
+    /// Drawing tab currently under the pointer; controls integrated close affordance.
+    Hover(Option<usize>),
+    /// Open or close the tab bar's ☰ menu; with a tab index, also switch to
+    /// that tab (a pick from the menu).
+    Menu(bool, Option<usize>),
+    /// The pointer has rested on tab `usize` (hover generation `u64`): list
+    /// its layouts if it is still there.
+    LayoutsSettled(usize, u64),
+    /// Close a tab's layouts list.
+    LayoutsClose,
+    /// Switch to drawing tab `usize` and its layout `String`.
+    Layout(usize, String),
+    /// Save every drawing that already has a file path.
+    SaveAll,
+    /// Close every non-Start drawing tab.
+    CloseAll,
+    /// Close every non-Start drawing tab except the given one.
+    CloseOthers(usize),
+    /// Copy the saved drawing's absolute path to the system clipboard.
+    CopyFullPath(usize),
+    /// Reveal the saved drawing in the platform file manager.
+    OpenFileLocation(usize),
+}
+
+/// The selection options: highlight, preview, cycling and the filter list: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum SelectionMsg {
+    /// Change Selection Area indicator toggle (SELECTIONAREA).
+    AreaToggled(bool),
+    /// Change Selection Area opacity percentage (0–100, SELECTIONAREAOPACITY).
+    OpacityChanged(u8),
+    HighlightOpacityChanged(u8),
+    HighlightWidenChanged(u8),
+    /// Change Window selection color ACI index (0 = Theme Primary, 1..=255 = ACI).
+    WindowColorChanged(u8),
+    /// Change Crossing selection color ACI index (0 = Theme Success, 1..=255 = ACI).
+    CrossingColorChanged(u8),
+    /// Change Selection Highlight color ACI index (0 = Theme Primary, 1..=255 = ACI).
+    HighlightColorChanged(u8),
+    /// Toggle the solid selection highlight (SELECTIONEFFECT).
+    EffectToggled(bool),
+    /// Toggle rollover preview while no command is running (SELECTIONPREVIEW bit 1).
+    PreviewIdleToggled(bool),
+    /// Toggle rollover preview during a command (SELECTIONPREVIEW bit 2).
+    PreviewCommandToggled(bool),
+    /// Toggle selection cycling from Options; the status-bar pill toggles the same flag.
+    CyclingChanged(bool),
+    /// Make every entity type selectable again (clear the filter).
+    FilterSelectAll,
+    /// Exclude every present entity type from selection.
+    FilterClearAll,
+}
+
+/// Saving: the save dialog, the outcome and a file in use: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum SaveMsg {
+    File,
+    As,
+    // ── Custom Save-As dialog ─────────────────────────────────────────────
+    DialogFormatChanged(String),
+    DialogFilenameChanged(String),
+    DialogConfirm,
+    DialogCancel,
+    /// Destination picked in the native OS save dialog (`None` = cancelled).
+    DialogPathPicked(Option<std::path::PathBuf>),
+    /// Change the automatic-save interval in minutes; 0 disables it (SAVETIME).
+    TimeChanged(i32),
+    /// Native background save/autosave completed.
+    #[cfg(not(target_arch = "wasm32"))]
+    Finished(SaveOutcome),
+    /// Retry the failed save after the other application releases the file.
+    #[cfg(not(target_arch = "wasm32"))]
+    FileInUseRetry,
+    /// Choose a different destination for the failed save.
+    #[cfg(not(target_arch = "wasm32"))]
+    FileInUseSaveAs,
+    /// Cancel the failed save and any pending close/quit continuation.
+    #[cfg(not(target_arch = "wasm32"))]
+    FileInUseCancel,
+}
+
+/// The recovery prompt for a damaged drawing: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum RecoveryMsg {
+    Close,
+    Attempt,
+    Decline,
+    SaveAs,
+    ShowLog,
+}
+
+/// The point style dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PointStyleMsg {
+    // ── Point Style (DDPTYPE) dialog ──────────────────────────────────────
+    /// Set the full PDMODE value from a glyph-grid cell.
+    SetMode(i16),
+    /// Choose size mode: `true` = relative to screen (PDSIZE < 0), `false` =
+    /// absolute units (PDSIZE > 0).
+    SizeRelative(bool),
+    /// Edit the point-size text field (magnitude only).
+    SizeInput(String),
+    /// Commit the point-size text field to the header with the current sign.
+    ApplySize,
+    /// Apply the point-size field and close the dialog (OK button).
+    Ok,
+}
+
+/// The ViewCube's snaps and nudges: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ViewCubeMsg {
+    Snap(crate::scene::CubeRegion),
+    /// World-frame view snap from a compass cardinal (N/E/S/W), bypassing the
+    /// UCS so the compass stays world-aligned.
+    SnapWorld(crate::scene::CubeRegion),
+    /// ViewCube home button → jump to the default isometric view.
+    Home,
+    /// ViewCube roll arrow → roll the view 90° (true = clockwise).
+    Roll(bool),
+    /// ViewCube nudge triangle → tip / spin the view 90°.
+    Nudge(crate::scene::NudgeDir),
+}
+
+/// The automation bridge: requests, steps, captures and its setup: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ControlMsg {
+    Request(Envelope),
+    Step(String, Box<crate::ui::message::Message>),
+    TaskDone(String),
+    Screenshot(String, Option<iced::window::Screenshot>),
+    /// Completion result from an off-UI-thread `capture` worker (`renderer: "gpu"` / `"cpu"`).
+    OffscreenCaptureDone(Result<serde_json::Value, serde_json::Value>),
+    /// A frame has been drawn (or the anti-hang timer expired) for a parked
+    /// `capture` request: take the screenshot now, so it shows the latest
+    /// state instead of the previous frame (C11).
+    CaptureFrame {
+        redrew: bool,
+    },
+    Toggle,
+    /// Copy a ready-to-paste MCP client config for this install (#2401).
+    CopySetup,
+}
+
+/// The grip options and the grip menu: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum GripMsg {
+    /// Change Grip size in pixels (1–25, GRIPSIZE).
+    SizeChanged(u8),
+    /// Change Unselected Grip color ACI index (0 = Theme Primary, 1..=255 = ACI, GRIPCOLOR).
+    ColorChanged(u8),
+    /// Change Selected/Hot Grip color ACI index (0 = Theme Danger, 1..=255 = ACI, GRIPHOT).
+    HotChanged(u8),
+    /// Change Hover/Warm Grip color ACI index (0 = Theme Primary Strong, 1..=255 = ACI, GRIPHOVER).
+    HoverChanged(u8),
+    /// Change the selected-object count past which grips stop being drawn
+    /// (0..=32767, 0 = no limit, GRIPOBJLIMIT).
+    ObjectLimitChanged(i32),
+    /// User picked an item in the multi-functional grip popup menu —
+    /// the index is into `grip_popup.items`.
+    MenuPick(usize),
+    /// Timer pulse while the cursor is dwelling on a grip; drives the
+    /// dwell-to-popup transition without requiring further mouse motion.
+    DwellTick,
+}
+
+/// Plugins: their dialogs, panels, frames and runs, and the plugin manager: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PluginMsg {
+    /// A pump tick for the active custom-grip drag (API v11): collects at
+    /// most one outstanding move answer, sends the newest parked point when
+    /// the channel is free, and reschedules itself while the drag lives.
+    #[cfg(not(target_arch = "wasm32"))]
+    GripPump,
+    /// Result of a plugin-requested file or folder picker
+    /// (`ModuleEvent::PluginFileDialog` / `PluginFolderDialog`).
+    /// `path` is `None` when the user cancels. On `Some`, the host dispatches
+    /// `"<command> <path>"` to the plugins with original case preserved.
+    FileDialogResult {
+        command: String,
+        path: Option<std::path::PathBuf>,
+    },
+    /// The window drew while a plugin command waited for it (or the wait
+    /// timed out): the command may run (#3650).
+    FrameDrawn,
+    /// Run the plugin command that waited for a frame.
+    FrameResume,
+    /// The plugin of the command running beside the window sent something,
+    /// or the check interval passed: serve it (#3650).
+    RunWake,
+    /// Ask the plugin command running beside the window to stop.
+    RunCancel,
+    // ── Plugin Manager window ───────────────────────────────────────────
+    ManagerOpen,
+    #[allow(dead_code)]
+    ManagerClose,
+    // ── Plugin marketplace (install from a linked repo's releases) ─────────
+    /// Edit the add-repository text field.
+    RepoInput(String),
+    /// Filter installed and available plugin cards.
+    SearchInput(String),
+    /// Link the repository currently in the text field.
+    RepoAdd,
+    /// Unlink a repository.
+    RepoRemove(String),
+    /// The curated registry was fetched.
+    RegistryFetched(Result<Vec<crate::plugin_catalog::RegistryEntry>, String>),
+    /// Retry the curated registry request after a connection failure.
+    RegistryRetry,
+    /// Expand or collapse raw registry error details.
+    RegistryErrorDetailsToggle,
+    /// Copy registry URL, platform, version, and raw error details.
+    RegistryCopyDiagnostics,
+    /// Installable releases and manifest API versions fetched for `owner/repo`.
+    ReleasesFetched(
+        String,
+        Result<Vec<crate::plugin_catalog::ReleaseInfo>, String>,
+    ),
+    /// Choose a release tag for a repo (`repo`, `tag`).
+    ReleaseSelect(String, String),
+    /// Select a plugin source and show its GitHub README in the detail pane.
+    ReadmeSelect(String),
+    /// A GitHub README fetch finished (`repo`, Markdown or error).
+    ReadmeFetched(String, Result<String, String>),
+    /// Install the selected release of `owner/repo`.
+    Install(String),
+    /// Install a specific newer release from an installed plugin card.
+    Update(String, String),
+    /// Result of installing `owner/repo`: the plugin id, or an error message.
+    Installed(String, Result<String, String>),
+    /// Quit (asking about unsaved drawings) and start the app again.
+    Restart,
+    /// Delete an installed plugin's folder (effective next restart).
+    Uninstall(String),
+    /// Record user consent for a third-party plugin's shown SHA-256 in `plugin.lock.json` (loads on restart).
+    Approve {
+        id: String,
+        expected_sha256: String,
+    },
+    /// Back up an unreadable/corrupt `plugin.lock.json` and start a fresh lockfile.
+    LockfileReset,
+    /// Keep unapproved third-party plugins blocked and dismiss the consent prompt.
+    ConsentDismiss,
+}

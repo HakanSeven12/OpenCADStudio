@@ -6,6 +6,7 @@ use document::entities::LwPolyline;
 use document::types::Vector2;
 use document::{EntityType, Handle};
 use glam::DVec3;
+use crate::ui::messages::ViewportMsg;
 
 fn app_with_polyline() -> (OpenCADStudio, usize, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -99,7 +100,7 @@ fn the_click_after_ctrl_removes_the_vertex_as_one_undo_step() {
     press_ctrl(&mut app);
 
     // The cursor has nothing to place while the removal waits for a click.
-    let _ = app.update(Message::ViewportMove(iced::Point::new(50.0, 50.0)));
+    let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(50.0, 50.0))));
     assert_eq!(
         polyline(&app, i, handle).vertices[1].location,
         Vector2::new(10.0, 0.0)

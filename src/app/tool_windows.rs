@@ -24,6 +24,8 @@ use crate::ui::window::layer_state_manager::LayerStateMsg;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::ribbon::RibbonMsg;
 pub use crate::ui::messages::ToolScope;
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::PaneMsg;
 
 /// One open tool dialog.
 #[derive(Debug, Clone)]
@@ -436,15 +438,15 @@ impl OpenCADStudio {
     fn route_tool_keyboard(&mut self, msg: Message) -> Message {
         if matches!(
             msg,
-            Message::ViewportLeftPress
-                | Message::ViewportLeftPressAt(_)
-                | Message::ViewportRightPress
-                | Message::ViewportMiddlePress
-                | Message::PaneClicked(_)
-                | Message::PanePress(_)
-                | Message::PanePressAt(..)
-                | Message::PaneRightPress(_)
-                | Message::PaneMiddlePress(_)
+            Message::Viewport(ViewportMsg::LeftPress)
+                | Message::Viewport(ViewportMsg::LeftPressAt(_))
+                | Message::Viewport(ViewportMsg::RightPress)
+                | Message::Viewport(ViewportMsg::MiddlePress)
+                | Message::Pane(PaneMsg::Clicked(_))
+                | Message::Pane(PaneMsg::Press(_))
+                | Message::Pane(PaneMsg::PressAt(..))
+                | Message::Pane(PaneMsg::RightPress(_))
+                | Message::Pane(PaneMsg::MiddlePress(_))
                 | Message::Ribbon(RibbonMsg::ToolClick { .. })
                 | Message::CommandInput(_)
         ) {
@@ -1574,6 +1576,7 @@ fn open_window(
 #[cfg(test)]
 pub(in crate::app) mod tests {
     use super::*;
+    use crate::ui::messages::SpaceMouseMsg;
 
     /// A prompt opens over the main window on whichever monitor it is, not
     /// centred on the primary one; with the main window's place unknown the
@@ -1682,7 +1685,7 @@ pub(in crate::app) mod tests {
         assert!(app.tool_open(ModalKind::BlockDefinition));
         // A press on the drawing gives the keyboard back: typing reaches the
         // command line and Esc does not close the dialog.
-        let _ = app.update_root(Message::ViewportLeftPress);
+        let _ = app.update_root(Message::Viewport(ViewportMsg::LeftPress));
         key(&mut app, Key::Character("l".into()), "l");
         assert_eq!(app.command_line.input, "l");
         key(&mut app, Key::Named(Named::Escape), "");
@@ -1772,7 +1775,7 @@ pub(in crate::app) mod tests {
                 // The drawing, not the question, owns these keys until the
                 // frame is raised again. A separate window is isolated by id.
                 if !native {
-                    let _ = app.update_root(Message::ViewportLeftPress);
+                    let _ = app.update_root(Message::Viewport(ViewportMsg::LeftPress));
                 }
                 send(
                     &mut app,
@@ -2018,7 +2021,7 @@ pub(in crate::app) mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn focus(app: &mut OpenCADStudio, id: iced::window::Id) {
-        let _ = app.update_root(Message::SpaceMouseFocus(id, true));
+        let _ = app.update_root(Message::SpaceMouse(SpaceMouseMsg::Focus(id, true)));
     }
 
     /// An app with the Layer manager open in a window of its own, focused.
@@ -2207,7 +2210,7 @@ pub(in crate::app) mod tests {
         let _ = open_layer_states_from_manager(&mut app);
         let dialog = dialog_window(&mut app, ModalKind::LayerStateManager);
         let main = app.main_window.expect("main window");
-        let _ = app.update_root(Message::SpaceMouseFocus(dialog.id, false));
+        let _ = app.update_root(Message::SpaceMouse(SpaceMouseMsg::Focus(dialog.id, false)));
         focus(&mut app, main);
         let closed = app.update_root(Message::WindowCloseRequested(dialog.id));
         assert!(focus_targets(closed).is_empty());
@@ -2452,7 +2455,7 @@ pub(in crate::app) mod tests {
         // A press on a frame takes the keyboard; one on the drawing gives it back.
         let _ = app.update_root(Message::ToolWindowRaise(ModalKind::About));
         assert_eq!(app.keyboard_tool, Some(ModalKind::About));
-        let _ = app.update_root(Message::ViewportLeftPress);
+        let _ = app.update_root(Message::Viewport(ViewportMsg::LeftPress));
         assert_eq!(app.keyboard_tool, None);
         // Its own close closes the tool, and only that one.
         let _ = app.update_root(Message::ToolWindow(

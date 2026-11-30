@@ -2629,6 +2629,9 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::ViewportMsg;
+    use crate::ui::messages::RecoveryMsg;
+    use crate::ui::messages::LayoutMsg;
     use crate::ui::ribbon::RibbonMsg;
     #[test]
     fn opening_a_dxf_draws_at_its_saved_annotation_scale() {
@@ -3576,7 +3579,7 @@ DEAD
         app.layout_settling = true;
         drop(app.view_main());
         assert_eq!(app.tabs[i].scene.tessellation.last_tess_wires.get(), before);
-        let _ = app.update(crate::app::Message::LayoutSettled);
+        let _ = app.update(crate::app::Message::Layout(LayoutMsg::Settled));
         assert!(!app.layout_settling);
         drop(app.view_main());
         assert!(app.tabs[i].scene.tessellation.last_tess_wires.get() > before);
@@ -6476,10 +6479,10 @@ DEAD
                     (1.0, 300.0),
                 ]
             };
-            let _ = app.update(Message::ViewportMove(iced::Point::new(
+            let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(
                 path[0].0, path[0].1,
-            )));
-            let _ = app.update(Message::ViewportLeftPress);
+            ))));
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
             // An intentional hold-to-lasso: a fast click and move alone must
             // not start a lasso while a click can also arm a window.
             let held_since = iced::time::Instant::now() - std::time::Duration::from_millis(260);
@@ -6490,7 +6493,7 @@ DEAD
                 .input
                 .left_press_time = Some(held_since);
             for &(x, y) in &path {
-                let _ = app.update(Message::ViewportMove(iced::Point::new(x, y)));
+                let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(x, y))));
             }
             {
                 let sel = app.tabs[i].scene.selection.borrow();
@@ -6514,7 +6517,7 @@ DEAD
                     );
                 }
             }
-            let _ = app.update(Message::ViewportLeftRelease);
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
             assert!(
                 !app.tabs[i].scene.session.selection_set.selected.is_empty(),
                 "marquee must select the line (add={add} rect={rect})"
@@ -6534,9 +6537,9 @@ DEAD
 
         let pressed = iced::Point::new(100.0, 180.0);
         let moved = iced::Point::new(450.0, 350.0);
-        let _ = app.update(Message::ViewportMove(pressed));
-        let _ = app.update(Message::ViewportLeftPress);
-        let _ = app.update(Message::ViewportMove(moved));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(pressed)));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(moved)));
         {
             let sel = app.tabs[i].scene.selection.borrow();
             assert!(
@@ -6545,7 +6548,7 @@ DEAD
             );
             assert!(!sel.gesture.poly_active, "the lasso must not arm");
         }
-        let _ = app.update(Message::ViewportLeftRelease);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
         let sel = app.tabs[i].scene.selection.borrow();
         assert_eq!(sel.gesture.box_anchor, Some(pressed));
         assert!(!sel.gesture.poly_active);
@@ -7087,7 +7090,7 @@ DEAD
             1,
             "queued drawing should wait until the report is acknowledged"
         );
-        let _ = app.update(Message::RecoveryClose);
+        let _ = app.update(Message::Recovery(RecoveryMsg::Close));
         assert!(
             app.pending_opens.is_empty(),
             "closing the report must release the queued drawing"

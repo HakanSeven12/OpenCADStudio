@@ -490,6 +490,7 @@ impl crate::app::OpenCADStudio {
 #[cfg(test)]
 mod tests {
     use crate::app::{Message, OpenCADStudio};
+    use crate::ui::messages::MTextMsg;
     use document::{EntityType, Handle, MText};
     use glam::DVec3;
 
@@ -558,12 +559,12 @@ mod tests {
         assert!(!app.tabs[1].dirty);
         assert_eq!(mt_of(&app, h), &before);
         // A typed height is saved as typed, and is then the exact one.
-        let _ = app.update(Message::MTextHeight("3".into()));
+        let _ = app.update(Message::MText(MTextMsg::Height("3".into())));
         app.mtext_apply();
         assert_eq!(mt_of(&app, h).height, 3.0);
         assert_eq!(mt_of(&app, h).line_spacing_factor, 1.1);
         // Undo of the typing goes back to the exact opened height.
-        let _ = app.update(Message::MTextHeight("4".into()));
+        let _ = app.update(Message::MText(MTextMsg::Height("4".into())));
         app.mtext_undo();
         assert_eq!(app.mtext_editor.as_ref().unwrap().height_value(), 3.0);
     }
@@ -573,14 +574,14 @@ mod tests {
         let (mut app, h) = with_text("ab");
         let before = mt_of(&app, h).clone();
         app.mtext_type("c");
-        let _ = app.update(Message::MTextHeight("x".into()));
-        let _ = app.update(Message::MTextOk);
+        let _ = app.update(Message::MText(MTextMsg::Height("x".into())));
+        let _ = app.update(Message::MText(MTextMsg::Ok));
         assert!(app.mtext_editor.is_some());
         assert_eq!(mt_of(&app, h), &before);
         assert_eq!(app.mtext_editor.as_ref().unwrap().content.text(), "abc");
         // Corrected, it saves and closes.
-        let _ = app.update(Message::MTextHeight("3".into()));
-        let _ = app.update(Message::MTextOk);
+        let _ = app.update(Message::MText(MTextMsg::Height("3".into())));
+        let _ = app.update(Message::MText(MTextMsg::Ok));
         assert!(app.mtext_editor.is_none());
         assert_eq!(mt_of(&app, h).value, "abc");
         assert_eq!(mt_of(&app, h).height, 3.0);
@@ -606,10 +607,10 @@ mod tests {
     fn a_new_text_takes_typing_after_its_height_is_changed() {
         let mut app = app();
         app.open_mtext_editor(DVec3::ZERO, None, "", 2.5, None);
-        let _ = app.update(Message::MTextHeight("5".into()));
-        let _ = app.update(Message::MTextHeight("50".into()));
+        let _ = app.update(Message::MText(MTextMsg::Height("5".into())));
+        let _ = app.update(Message::MText(MTextMsg::Height("50".into())));
         // A click right of an empty text's phantom glyph.
-        let _ = app.update(Message::MTextSelStart(1));
+        let _ = app.update(Message::MText(MTextMsg::SelStart(1)));
         app.mtext_type("a");
         app.mtext_type("b");
         let ed = app.mtext_editor.as_ref().unwrap();
@@ -632,7 +633,7 @@ mod tests {
     #[test]
     fn whole_text_colour_is_the_entity_colour_and_the_text_is_not_rewritten() {
         let (mut app, h) = with_text(r"\pxqc,t4;a{\C1;b}");
-        let _ = app.update(Message::MTextColorChanged(document::types::Color::Index(3)));
+        let _ = app.update(Message::MText(MTextMsg::ColorChanged(document::types::Color::Index(3))));
         assert_eq!(
             app.mtext_editor.as_ref().unwrap().whole_text_color(),
             document::types::Color::Index(3)
@@ -648,8 +649,8 @@ mod tests {
     #[test]
     fn one_undo_brings_back_every_value_of_the_step() {
         let (mut app, h) = with_text("ab");
-        let _ = app.update(Message::MTextRotation("45".into()));
-        let _ = app.update(Message::MTextColorChanged(document::types::Color::Index(3)));
+        let _ = app.update(Message::MText(MTextMsg::Rotation("45".into())));
+        let _ = app.update(Message::MText(MTextMsg::ColorChanged(document::types::Color::Index(3))));
         app.mtext_type("c");
         app.mtext_undo();
         assert_eq!(app.mtext_editor.as_ref().unwrap().content.text(), "ab");

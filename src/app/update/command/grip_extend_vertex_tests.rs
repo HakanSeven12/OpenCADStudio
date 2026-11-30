@@ -4,6 +4,7 @@ use crate::scene::model::object::GripMenuAction;
 use document::entities::LwPolyline;
 use document::types::Vector2;
 use document::{EntityType, Handle};
+use crate::ui::messages::GripMsg;
 
 /// A selected open polyline (1,2) → (11,3) → (9,14); its first segment is
 /// an arc.
@@ -57,7 +58,7 @@ fn pick_extend_vertex(app: &mut OpenCADStudio, i: usize, handle: Handle, grip_id
         selected: index,
         pinned: true,
     });
-    let _ = app.update(Message::GripMenuPick(index));
+    let _ = app.update(Message::Grip(GripMsg::MenuPick(index)));
 }
 
 /// Click at `world`: the click that places the new vertex.

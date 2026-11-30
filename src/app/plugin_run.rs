@@ -29,6 +29,8 @@ use iced::Task;
 use ocs_plugin_api::process::PluginProcess;
 
 use super::{Message, OpenCADStudio};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ui::messages::PluginMsg;
 
 /// How often a running command is looked at without a wake: its deadline
 /// is checked then.
@@ -124,7 +126,7 @@ impl OpenCADStudio {
                 interactive: None,
                 then: None,
             });
-            Some(Task::run(wakes, |()| Message::PluginRunWake))
+            Some(Task::run(wakes, |()| Message::Plugin(PluginMsg::RunWake)))
         }
     }
 

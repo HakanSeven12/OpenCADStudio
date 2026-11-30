@@ -1,6 +1,8 @@
 use super::*;
 
 use super::*;
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::PaneMsg;
 
 #[test]
 fn discrete_snap_preview_is_rate_limited_to_60_hz() {
@@ -45,7 +47,7 @@ fn drawing_app(command: &str) -> OpenCADStudio {
 /// does, not about the gate, whose own tests arm it explicitly.
 fn move_to(app: &mut OpenCADStudio, at: Point) {
     app.move_pass_due = None;
-    let _ = app.update(Message::ViewportMove(at));
+    let _ = app.update(Message::Viewport(ViewportMsg::Move(at)));
 }
 
 fn screen(app: &OpenCADStudio, point: glam::DVec3) -> Point {
@@ -165,7 +167,7 @@ fn otrack_rapid_moves_defer_and_stationary_ticks_acquire_once() {
         1,
         "must not toggle twice"
     );
-    let _ = app.update(Message::ViewportLeftPressAt(at));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
     assert!((app.last_point.unwrap() - glam::DVec3::new(40.0, 30.0, 0.0)).length() < 0.001);
 }
 
@@ -176,7 +178,7 @@ fn dynamic_ucs_point_command_uses_the_exact_button_position() {
     let target = glam::DVec3::new(40.0, 30.0, 0.0);
     let at = screen(&app, target);
 
-    let _ = app.update(Message::ViewportLeftPressAt(at));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
 
     assert!((app.last_point.unwrap() - target).length() < 0.001);
     assert!(app.dynamic_ucs);
@@ -230,8 +232,8 @@ fn ortho_in_a_3d_view_runs_up_the_z_axis_and_keeps_that_level() {
     let click = |app: &mut OpenCADStudio, aim: glam::DVec3| {
         let at = screen(app, aim);
         move_to(app, at);
-        let _ = app.update(Message::ViewportLeftPressAt(at));
-        let _ = app.update(Message::ViewportLeftRelease);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
         app.last_point.unwrap()
     };
     let start = click(&mut app, glam::DVec3::ZERO);
@@ -260,9 +262,9 @@ fn rapid_drawing_zigzag_uses_button_positions_without_hover_or_duplicate_release
                 move_to(&mut app, old);
                 let at = screen(&app, target);
                 let _ = app.update(if pane {
-                    Message::PanePressAt(0, at)
+                    Message::Pane(PaneMsg::PressAt(0, at))
                 } else {
-                    Message::ViewportLeftPressAt(at)
+                    Message::Viewport(ViewportMsg::LeftPressAt(at))
                 });
                 assert!(
                     (app.last_point.unwrap() - target).length() < 0.001,
@@ -277,7 +279,7 @@ fn rapid_drawing_zigzag_uses_button_positions_without_hover_or_duplicate_release
                 );
                 let after_press = app.last_point;
                 move_to(&mut app, old);
-                let _ = app.update(Message::ViewportLeftRelease);
+                let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
                 assert_eq!(app.last_point, after_press);
             }
             let _ = app.feed_command(crate::command::StepInput::Enter);
@@ -292,7 +294,7 @@ fn rapid_drawing_preview_coalesces_moves_and_flushes_latest_position() {
     for command in ["LINE", "PLINE", "RECTANG", "CIRCLE"] {
         let mut app = drawing_app(command);
         let at = screen(&app, glam::DVec3::new(40.0, 30.0, 0.0));
-        let _ = app.update(Message::ViewportLeftPressAt(at));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
         let at = screen(&app, glam::DVec3::new(50.0, 40.0, 0.0));
         move_to(&mut app, at);
         let i = app.active_tab;
@@ -355,7 +357,7 @@ fn drawing_preview_keeps_the_new_object_colour_on_full_and_fast_passes() {
                 .collect()
         };
         let at = screen(&app, glam::DVec3::new(40.0, 30.0, 0.0));
-        let _ = app.update(Message::ViewportLeftPressAt(at));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
         for (step, x) in [70.0, 75.0, 80.0, 85.0].into_iter().enumerate() {
             let at = screen(&app, glam::DVec3::new(x, 50.0, 0.0));
             move_to(&mut app, at);
@@ -484,16 +486,16 @@ fn stretch_cursor_move_keeps_live_lines_visible_even_during_fast_pointer_updates
 fn shift_axis_lock_follows_each_new_segment() {
     let mut app = drawing_app("PLINE");
     let start = screen(&app, glam::DVec3::ZERO);
-    let _ = app.update(Message::ViewportLeftPressAt(start));
-    let _ = app.update(Message::ViewportLeftRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     app.shift_down = true;
     app.snap_dwell = None;
     let at = screen(&app, glam::DVec3::new(40.0, 3.0, 0.0));
     move_to(&mut app, at);
     let first = app.axis_lock_dir.expect("locked to the first axis");
     assert!(first.x.abs() > 0.99, "{first:?}");
-    let _ = app.update(Message::ViewportLeftPressAt(at));
-    let _ = app.update(Message::ViewportLeftRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     // Shift is still down: the next segment goes up.
     // The first move after the click drifts on along the old axis.
     for to in [
@@ -518,7 +520,7 @@ fn rapid_drafting_polar_matches_authoritative_point() {
             let mut app = drawing_app("LINE");
             let i = app.active_tab;
             let start = screen(&app, glam::DVec3::ZERO);
-            let _ = app.update(Message::ViewportLeftPressAt(start));
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
             app.polar_mode = true;
             app.polar_increment_deg = 90.0;
             let first = screen(&app, glam::DVec3::new(20.0, 0.0, 0.0));
@@ -558,7 +560,7 @@ fn rapid_drafting_3d_matches_authoritative_z_axis() {
             let i = app.active_tab;
             let _ = app.apply_view_preset("SWISO");
             let start = screen(&app, glam::DVec3::ZERO);
-            let _ = app.update(Message::ViewportLeftPressAt(start));
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
             let anchor = app.last_point.expect("initial LINE point");
             app.ortho_mode = !polar;
             app.polar_mode = polar;
@@ -595,7 +597,7 @@ fn throttle_axis_lock_matches_authoritative_move() {
             app.ortho_mode = explicit_angle;
             let i = app.active_tab;
             let start = screen(&app, glam::DVec3::ZERO);
-            let _ = app.update(Message::ViewportLeftPressAt(start));
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
             app.shift_down = !explicit_angle;
             if explicit_angle {
                 app.angle_override = Some(glam::DVec3::X);
@@ -664,9 +666,9 @@ fn dimension_and_constrained_moves_coalesce_and_flush_preview() {
     app.ortho_mode = true;
     let i = app.active_tab;
     let first = screen(&app, glam::DVec3::new(0.0, 0.0, 0.0));
-    let _ = app.update(Message::ViewportLeftPressAt(first));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(first)));
     let second = screen(&app, glam::DVec3::new(40.0, 0.0, 0.0));
-    let _ = app.update(Message::ViewportLeftPressAt(second));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(second)));
     let start = screen(&app, glam::DVec3::new(40.0, 15.0, 0.0));
     move_to(&mut app, start);
     app.snap_dwell.as_mut().unwrap().last_move_at = Instant::now();
@@ -838,10 +840,10 @@ fn dynamic_input_guide_anchor_follows_a_wheel_zoom() {
     app.touchpad_pan = false;
     app.ctrl_down = false;
     app.zoom_wheel_reversed = false;
-    let _ = app.update(Message::ViewportScroll(iced::mouse::ScrollDelta::Lines {
+    let _ = app.update(Message::Viewport(ViewportMsg::Scroll(iced::mouse::ScrollDelta::Lines {
         x: 0.0,
         y: 3.0,
-    }));
+    })));
 
     let after = app.tabs[i].last_point_screen.expect("guide anchor");
     let expected = screen(&app, centre);
@@ -873,7 +875,7 @@ fn a_middle_button_pan_hides_the_drawing_feedback_until_release() {
     assert!(app.tabs[i].scene.drawing_feedback_shown());
     assert!(rubber_band_drawn(&app), "the circle follows the cursor");
 
-    let _ = app.update(Message::ViewportMiddlePress);
+    let _ = app.update(Message::Viewport(ViewportMsg::MiddlePress));
     move_to(&mut app, Point::new(from.x + 120.0, from.y - 60.0));
     assert!(
         !app.tabs[i].scene.drawing_feedback_shown(),
@@ -884,7 +886,7 @@ fn a_middle_button_pan_hides_the_drawing_feedback_until_release() {
         "a view being dragged shows no rubber band"
     );
 
-    let _ = app.update(Message::ViewportMiddleRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::MiddleRelease));
     assert!(app.tabs[i].scene.drawing_feedback_shown());
     assert!(rubber_band_drawn(&app));
 }
@@ -903,10 +905,10 @@ fn a_pan_release_puts_the_drawing_feedback_back_under_the_cursor() {
     assert_eq!(app.tabs[i].last_cursor_screen, from);
     let before = app.tabs[i].last_point_screen.expect("guide anchor");
 
-    let _ = app.update(Message::ViewportMiddlePress);
+    let _ = app.update(Message::Viewport(ViewportMsg::MiddlePress));
     let to = Point::new(from.x + 120.0, from.y - 60.0);
     move_to(&mut app, to);
-    let _ = app.update(Message::ViewportMiddleRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::MiddleRelease));
     let near = |a: Point, b: Point| (a.x - b.x).abs() < 0.01 && (a.y - b.y).abs() < 0.01;
     let cursor = app.tabs[i].last_cursor_screen;
     assert!(

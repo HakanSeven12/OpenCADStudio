@@ -8,6 +8,7 @@ use crate::ui::window::layers::LayerSortCol;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::ViewportMsg;
 
 #[test]
 fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
@@ -566,7 +567,7 @@ fn layer_table_keys_after_a_click() {
     assert_eq!(app.tabs[i].layers.editing.as_deref(), Some("ZULU"));
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     // A click in the drawing hands the keys back.
-    let _ = app.update(Message::ViewportLeftPress);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
     assert!(!app.tabs[i].layers.keys_active);
     let _ = app.update(arrow(ArrowKey::Up, false));
     assert_eq!(

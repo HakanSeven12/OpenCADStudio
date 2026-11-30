@@ -44,6 +44,7 @@ pub(crate) use self::clipboard::*;
 pub(crate) use self::qselect_cmd::*;
 pub(crate) use self::properties::*;
 use crate::app::update::qselect::QSelectMsg;
+use crate::ui::messages::GripMsg;
 
 impl OpenCADStudio {
     pub(super) fn on_command_append_char(&mut self, s: String) -> Task<Message> {
@@ -510,7 +511,7 @@ impl OpenCADStudio {
         // Grip popup open → Enter commits the highlighted item.
         if self.grip_popup.is_some() {
             let idx = self.grip_popup.as_ref().map(|p| p.selected).unwrap_or(0);
-            return Task::done(Message::GripMenuPick(idx));
+            return Task::done(Message::Grip(GripMsg::MenuPick(idx)));
         }
         // Any typed command-line text must be submitted rather than
         // finalising. The focused-input Enter routes through

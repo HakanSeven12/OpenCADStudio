@@ -20,6 +20,8 @@ use iced::{mouse, Point, Task};
 use crate::ui::window::xref_manager::XrefMsg;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::plugin_dialog::PluginDialogMsg;
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::PluginMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn open_save_dialog_window(&mut self, tab_idx: usize) -> Task<Message> {
@@ -200,7 +202,7 @@ impl OpenCADStudio {
                             .map(|h| crate::sys::handle_path(&h));
                         (command, path)
                     },
-                    |(command, path)| Message::PluginFileDialogResult { command, path },
+                    |(command, path)| Message::Plugin(PluginMsg::FileDialogResult { command, path }),
                 );
             }
             // A browser picks files, not folders.
@@ -217,7 +219,7 @@ impl OpenCADStudio {
                             .map(|h| crate::sys::handle_path(&h));
                         (command, path)
                     },
-                    |(command, path)| Message::PluginFileDialogResult { command, path },
+                    |(command, path)| Message::Plugin(PluginMsg::FileDialogResult { command, path }),
                 );
             }
         }
@@ -1964,7 +1966,7 @@ mod tests {
 
         // A click in the drawing gives Delete back to the drawing.
         let _ = app.update(Message::Xref(XrefMsg::ManagerSelect(row(&app, "SITE"))));
-        let _ = app.update(Message::ViewportLeftPress);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
         assert!(!app.xref_manager.keys_active);
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("DELETE".into())));
         assert!(has(&app, "SITE"));

@@ -9,6 +9,7 @@ use crate::ui::font_picker::{
 };
 use document::tables::TextStyle;
 use crate::ui::style::textstyle::TextStyleMsg;
+use crate::ui::messages::MTextMsg;
 
 fn style(name: &str, font_file: &str, family: &str) -> TextStyle {
     let mut style = TextStyle::new(name);
@@ -188,9 +189,9 @@ fn the_mtext_picker_writes_the_shx_file_the_style_would_store() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     app.open_mtext_editor(glam::DVec3::ZERO, None, "Text", 2.5, None);
-    let _ = app.update(Message::MTextFontPicker(FontPickerEvent::Pick(
+    let _ = app.update(Message::MText(MTextMsg::FontPicker(FontPickerEvent::Pick(
         FontChoice::Stroke("simplex.shx".to_string()),
-    )));
+    ))));
     let ed = app.mtext_editor.as_ref().unwrap();
     assert!(
         ed.content.text().contains("\\Fsimplex.shx;"),
@@ -199,9 +200,9 @@ fn the_mtext_picker_writes_the_shx_file_the_style_would_store() {
     );
     assert_eq!(FontChoice::of_name(&ed.font_field()).label(), "Simplex");
 
-    let _ = app.update(Message::MTextFontPicker(FontPickerEvent::Pick(
+    let _ = app.update(Message::MText(MTextMsg::FontPicker(FontPickerEvent::Pick(
         FontChoice::StyleDefault,
-    )));
+    ))));
     let ed = app.mtext_editor.as_ref().unwrap();
     assert!(!ed.content.text().contains("\\F"), "{}", ed.content.text());
 }

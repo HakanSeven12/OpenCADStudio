@@ -1347,6 +1347,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::ViewportMsg;
     use super::*;
     use crate::app::settings::RightClickMode;
     use crate::command::StepInput;
@@ -1371,7 +1372,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         app.tabs[0].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
-        let _ = app.update(Message::ViewportMove(Point::new(200.0, 150.0)));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(200.0, 150.0))));
         app
     }
 
@@ -1383,8 +1384,8 @@ mod tests {
     }
 
     fn right_click(app: &mut OpenCADStudio) {
-        let _ = app.update(Message::ViewportRightPress);
-        let _ = app.update(Message::ViewportRightRelease);
+        let _ = app.update(Message::Viewport(ViewportMsg::RightPress));
+        let _ = app.update(Message::Viewport(ViewportMsg::RightRelease));
     }
 
     fn menu_open(app: &OpenCADStudio) -> bool {
@@ -1575,13 +1576,13 @@ mod tests {
             app.right_click_hold_ms = 250;
             start(&mut app, "PLINE", &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]);
             // Held: opens the menu, PLINE keeps running.
-            let _ = app.update(Message::ViewportRightPress);
+            let _ = app.update(Message::Viewport(ViewportMsg::RightPress));
             {
                 let mut sel = app.tabs[0].scene.selection.borrow_mut();
                 sel.input.right_press_time =
                     iced::time::Instant::now().checked_sub(std::time::Duration::from_millis(400));
             }
-            let _ = app.update(Message::ViewportRightRelease);
+            let _ = app.update(Message::Viewport(ViewportMsg::RightRelease));
             assert!(menu_open(&app));
             assert_eq!(active(&app), Some("PLINE"));
             // Dismiss, then a quick click finishes the polyline.
@@ -1959,8 +1960,8 @@ mod tests {
             )));
             assert!(app.tabs[0].grip_base_pending);
             move_cursor_to(&mut app, DVec3::new(1.0, 1.0, 0.0));
-            let _ = app.update(Message::ViewportLeftPress);
-            let _ = app.update(Message::ViewportLeftRelease);
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
             let grip = app.tabs[0].active_grip.as_ref().expect("grip still hot");
             assert_eq!(grip.origin_world, grip.last_world);
             assert!(!app.tabs[0].grip_base_pending);
@@ -2158,6 +2159,7 @@ mod transparent_tests {
 
 #[cfg(test)]
 mod quad_tests {
+    use crate::ui::messages::ViewportMsg;
     use super::*;
     use glam::DVec3;
 
@@ -2179,7 +2181,7 @@ mod quad_tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         app.tabs[0].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
-        let _ = app.update(Message::ViewportMove(Point::new(200.0, 150.0)));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(200.0, 150.0))));
         app.quad = true;
         app.snapper.snap_enabled = false;
         app.snapper.grid_snap_on = false;
@@ -2202,8 +2204,8 @@ mod quad_tests {
     }
 
     fn right_click(app: &mut OpenCADStudio) {
-        let _ = app.update(Message::ViewportRightPress);
-        let _ = app.update(Message::ViewportRightRelease);
+        let _ = app.update(Message::Viewport(ViewportMsg::RightPress));
+        let _ = app.update(Message::Viewport(ViewportMsg::RightRelease));
     }
 
     fn quad_state(app: &OpenCADStudio) -> Option<QuadUi> {
@@ -2558,13 +2560,13 @@ mod quad_tests {
             let (mut app, handle) = quadded_line_app();
             app.quad_command_launch = true;
             app.tabs[0].scene.highlights.hover_highlight = Some(handle);
-            let _ = app.update(Message::ViewportRightPress);
+            let _ = app.update(Message::Viewport(ViewportMsg::RightPress));
             {
                 let mut sel = app.tabs[0].scene.selection.borrow_mut();
                 sel.input.right_press_time =
                     iced::time::Instant::now().checked_sub(std::time::Duration::from_millis(400));
             }
-            let _ = app.update(Message::ViewportRightRelease);
+            let _ = app.update(Message::Viewport(ViewportMsg::RightRelease));
             let quad = quad_state(&app).expect("the hold opens the No Selection quad");
             assert_eq!(quad.mode, QuadMode::NoSelection);
             assert_eq!(active(&app), None, "no launch happened");

@@ -1,5 +1,6 @@
 use super::*;
 use glam::DVec3;
+use crate::ui::messages::MTextMsg;
 
 fn mtext_with_corner_preview() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -29,7 +30,7 @@ fn mtext_preview_cleared_after_commit() {
     let mut app = mtext_with_corner_preview();
     open_editor(&mut app);
     app.mtext_type("Synthetic text");
-    let _ = app.update(Message::MTextOk);
+    let _ = app.update(Message::MText(MTextMsg::Ok));
     assert!(app.mtext_editor.is_none());
     assert_eq!(
         app.tabs[app.active_tab].scene.session.document.entities().count(),

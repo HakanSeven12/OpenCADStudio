@@ -6,6 +6,7 @@ use crate::scene::{
 };
 use glam::DVec3;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::ViewportMsg;
 
 fn points(wires: &[WireModel]) -> Vec<[f64; 3]> {
     let mut points = Vec::new();
@@ -1444,11 +1445,11 @@ fn block_move_point_targets_can_be_picked_in_the_viewport() {
             )
             .unwrap();
         app.shift_down = shift;
-        let _ = app.update(Message::ViewportLeftPressAt(iced::Point::new(
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(
             screen.x + tile.x,
             screen.y + tile.y,
-        )));
-        let _ = app.update(Message::ViewportLeftRelease);
+        ))));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
         app.shift_down = false;
     };
     let _ = app.dispatch_command("BACTION MOVE");
@@ -1618,19 +1619,19 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
                     iced::Point::new(lo.x, hi.y),
                 ];
                 drop(selection);
-                let _ = app.update(Message::ViewportLeftRelease);
+                let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
             } else if method == 2 {
-                let _ = app.update(Message::ViewportLeftPressAt(lo));
+                let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(lo)));
                 // A slow earlier pass (a loaded CI runner) must not withhold
                 // this move: the drag starts on it.
                 app.move_pass_due = None;
-                let _ = app.update(Message::ViewportMove(hi));
+                let _ = app.update(Message::Viewport(ViewportMsg::Move(hi)));
                 assert!(app.tabs[i].scene.selection.borrow().input.left_dragging);
-                let _ = app.update(Message::ViewportLeftRelease);
+                let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
             } else {
                 for p in [lo, hi] {
-                    let _ = app.update(Message::ViewportLeftPressAt(p));
-                    let _ = app.update(Message::ViewportLeftRelease);
+                    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(p)));
+                    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
                 }
             }
             app.shift_down = false;
@@ -1740,11 +1741,11 @@ fn block_move_marker_click_respects_pickadd_replacement() {
                 },
             )
             .unwrap();
-        let _ = app.update(Message::ViewportLeftPressAt(iced::Point::new(
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(
             screen.x + tile.x,
             screen.y + tile.y,
-        )));
-        let _ = app.update(Message::ViewportLeftRelease);
+        ))));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     };
     let _ = app.dispatch_command("BACTION MOVE");
     feed(&mut app, &root.name);
@@ -1888,10 +1889,10 @@ fn block_flip_action_targets_support_commands_and_reference_history() {
         .borrow()
         .project(child.end, iced::Rectangle::with_size(size))
         .unwrap();
-    let _ = app.update(Message::ViewportLeftPressAt(iced::Point::new(
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(
         marker.x, marker.y,
-    )));
-    let _ = app.update(Message::ViewportLeftRelease);
+    ))));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     assert!(app.tabs[i]
         .active_cmd
         .as_ref()
@@ -1920,15 +1921,15 @@ fn block_flip_action_targets_support_commands_and_reference_history() {
     app.pick_auto = 1;
     let _ = app.dispatch_command("BACTIONSET");
     feed(&mut app, "Add");
-    let _ = app.update(Message::ViewportLeftPressAt(iced::Point::new(
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(
         marker.x + 20.,
         marker.y - 10.,
-    )));
-    let _ = app.update(Message::ViewportMove(iced::Point::new(
+    ))));
+    let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(
         marker.x - 20.,
         marker.y + 10.,
-    )));
-    let _ = app.update(Message::ViewportLeftRelease);
+    ))));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     assert!(app.tabs[i]
         .active_cmd
         .as_ref()
@@ -2083,11 +2084,11 @@ fn check_move_parameter_targets(flip: bool) {
                 },
             )
             .unwrap();
-        let _ = app.update(Message::ViewportLeftPressAt(iced::Point::new(
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(
             at.x + tile.x,
             at.y + tile.y,
-        )));
-        let _ = app.update(Message::ViewportLeftRelease);
+        ))));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     };
     app.tabs[i].selected_authoring = Some(action);
     let _ = app.dispatch_command("BACTIONSET");

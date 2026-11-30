@@ -3,6 +3,8 @@ use super::super::Message;
 use super::*;
 use iced::widget::{button, column, container, mouse_area, row, text, tooltip};
 use iced::{Background, Border, Element, Length, Theme};
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::PaneMsg;
 
 fn viewport_tooltip<'a>(
     control: impl Into<Element<'a, Message>>,
@@ -351,18 +353,18 @@ pub(super) fn viewport_controls<'a>(
         if tile_count > 1 {
             let drag = mouse_area(vp_hover_cell(crate::ui::icons::MOVE, false, false))
                 .interaction(iced::mouse::Interaction::Grab)
-                .on_press(Message::PaneMoveStart);
+                .on_press(Message::Pane(PaneMsg::MoveStart));
             let drag = viewport_tooltip(drag, crate::tr!("viewport", "move"), "VPORTS");
             // Hover outline switch: one small icon, lit while the outline is
             // on. A click switches it; the wheel over it sets the strength.
             let (outline_on, outline_opacity) = hover_outline;
             let outline = mouse_area(vp_hover_cell(VPORTS_HIGHLIGHT_ICON, outline_on, false))
                 .interaction(iced::mouse::Interaction::Pointer)
-                .on_press(Message::ViewportHighlightToggle)
-                .on_enter(Message::ViewportOutlineSwitchHover(true))
-                .on_exit(Message::ViewportOutlineSwitchHover(false))
+                .on_press(Message::Viewport(ViewportMsg::HighlightToggle))
+                .on_enter(Message::Viewport(ViewportMsg::OutlineSwitchHover(true)))
+                .on_exit(Message::Viewport(ViewportMsg::OutlineSwitchHover(false)))
                 .on_scroll(move |delta| {
-                    Message::ViewportHighlightOpacity(outline_opacity_step(outline_opacity, delta))
+                    Message::Viewport(ViewportMsg::HighlightOpacity(outline_opacity_step(outline_opacity, delta)))
                 });
             let outline = viewport_tooltip(
                 outline,

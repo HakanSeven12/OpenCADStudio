@@ -24,6 +24,7 @@ use iced::{
     Background, Border, Color, Element, Event, Fill, Length, Rectangle, Size, Theme, Vector,
 };
 use crate::app::update::qselect::QSelectMsg;
+use crate::ui::messages::MTextMsg;
 
 pub(super) fn position_canvas_overlay<'a>(
     anchor: iced::Point,
@@ -337,7 +338,7 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                     if self.cell.is_some_and(|cell| !cell.contains(p)) {
                         return Some(
                             Action::publish(if self.inplace {
-                                Message::MTextOk
+                                Message::MText(MTextMsg::Ok)
                             } else {
                                 Message::TableEditorClick(p)
                             })
@@ -354,14 +355,14 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                     }
                     state.dragging = true;
                     let off = self.offset_at(p);
-                    return Some(Action::publish(Message::MTextSelStart(off)).and_capture());
+                    return Some(Action::publish(Message::MText(MTextMsg::SelStart(off))).and_capture());
                 }
             }
             Event::Mouse(Me::ButtonPressed(Button::Right)) if self.inplace => {
                 let p = cursor.position_in(bounds)?;
                 if self.cell.is_some_and(|cell| cell.contains(p)) {
                     let off = self.offset_at(p);
-                    return Some(Action::publish(Message::MTextContextOpen(p, off)).and_capture());
+                    return Some(Action::publish(Message::MText(MTextMsg::ContextOpen(p, off))).and_capture());
                 }
             }
             Event::Mouse(Me::CursorMoved { .. }) => {
@@ -370,9 +371,9 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                     let (x, y) = self.cell?.unproject(point);
                     let (_, y) = turn((self.rotation.0, -self.rotation.1), x, y);
                     return Some(
-                        Action::publish(Message::MTextHeightDrag(Some(f64::from(
+                        Action::publish(Message::MText(MTextMsg::HeightDrag(Some(f64::from(
                             (height + start - y).max(0.001),
-                        ))))
+                        )))))
                         .and_capture(),
                     );
                 }
@@ -385,25 +386,25 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                     } else {
                         self.dragged_width(width, point.x - start)?
                     };
-                    return Some(Action::publish(Message::MTextBoxDrag(Some(width))).and_capture());
+                    return Some(Action::publish(Message::MText(MTextMsg::BoxDrag(Some(width)))).and_capture());
                 }
                 if state.dragging {
                     if let Some(p) = cursor.position_in(bounds) {
                         let off = self.offset_at(p);
-                        return Some(Action::publish(Message::MTextSelTo(off)));
+                        return Some(Action::publish(Message::MText(MTextMsg::SelTo(off))));
                     }
                 }
             }
             Event::Mouse(Me::ButtonReleased(Button::Left)) => {
                 if state.height_drag.take().is_some() {
-                    return Some(Action::publish(Message::MTextHeightDrag(None)).and_capture());
+                    return Some(Action::publish(Message::MText(MTextMsg::HeightDrag(None))).and_capture());
                 }
                 if state.width_drag.take().is_some() {
-                    return Some(Action::publish(Message::MTextBoxDrag(None)).and_capture());
+                    return Some(Action::publish(Message::MText(MTextMsg::BoxDrag(None))).and_capture());
                 }
                 if state.dragging {
                     state.dragging = false;
-                    return Some(Action::publish(Message::MTextSelEnd).and_capture());
+                    return Some(Action::publish(Message::MText(MTextMsg::SelEnd)).and_capture());
                 }
             }
             _ => {}
@@ -907,8 +908,8 @@ fn with_editor_menus<'a>(
         layers = layers
             .push(
                 mouse_area(iced::widget::Space::new().width(Fill).height(Fill))
-                    .on_press(Message::MTextContextClose)
-                    .on_right_press(Message::MTextContextClose),
+                    .on_press(Message::MText(MTextMsg::ContextClose))
+                    .on_right_press(Message::MText(MTextMsg::ContextClose)),
             )
             .push(position_canvas_overlay_clamped(at, bottom_inset, Vector::ZERO, panel));
     }
@@ -995,7 +996,7 @@ pub(super) fn mtext_inplace_overlay<'a>(
             .center_y(58)
             .padding([2, 3]),
     )
-    .on_press(Message::MTextToolbarGrab)
+    .on_press(Message::MText(MTextMsg::ToolbarGrab))
     .interaction(iced::mouse::Interaction::Grab);
     let toolbar = container(
         row![
@@ -1035,8 +1036,8 @@ pub(super) fn mtext_inplace_overlay<'a>(
         surface,
         position_canvas_overlay(anchor, toolbar.into())
     ])
-    .on_move(Message::MTextToolbarMove)
-    .on_release(Message::MTextToolbarRelease)
+    .on_move(|v0| Message::MText(MTextMsg::ToolbarMove(v0)))
+    .on_release(Message::MText(MTextMsg::ToolbarRelease))
     .into()
 }
 
@@ -1077,7 +1078,7 @@ pub(super) fn mtext_editor_overlay<'a>(
         iced::widget::Space::new().width(Fill).height(Fill),
         t!("Text Editor"),
         content,
-        Message::MTextOk,
+        Message::MText(MTextMsg::Ok),
         modal_offset,
         crate::ui::modal::ModalOptions::STANDARD,
     )
@@ -1090,7 +1091,7 @@ fn reset_menu(field: &'static str, value: &str) -> Element<'static, Message> {
     let row = iced::widget::mouse_area(
         container(text(crate::tf!("Reset to style ({value})")).size(12)).padding([5, 12]),
     )
-    .on_press(Message::MTextResetToStyle(field))
+    .on_press(Message::MText(MTextMsg::ResetToStyle(field)))
     .interaction(iced::mouse::Interaction::Pointer);
     container(row)
         .style(container::bordered_box)
@@ -1121,7 +1122,7 @@ fn mtext_editor_content<'a>(
      -> Element<'static, Message> {
         text_input(placeholder, val)
             .on_input(on)
-            .on_submit(Message::MTextFieldSubmit)
+            .on_submit(Message::MText(MTextMsg::FieldSubmit))
             .width(iced::Length::Fixed(w))
             .padding(3)
             .size(12)
@@ -1203,11 +1204,11 @@ fn mtext_editor_content<'a>(
         crate::ui::dropdown_list::pick_list(Some(ed.style.clone()), style_opts, |value| {
             value.to_string()
         })
-        .on_select(Message::MTextStyle)
+        .on_select(|v0| Message::MText(MTextMsg::Style(v0)))
         .text_size(11)
         .width(iced::Length::Fixed(if toolbar_only { 82.0 } else { 96.0 }));
     let annotative = checkbox(ed.annotative)
-        .on_toggle(Message::MTextAnnotative)
+        .on_toggle(|v0| Message::MText(MTextMsg::Annotative(v0)))
         .size(14);
     // Without a font of its own the text draws with the style's, which the
     // field shows (the mark under the label says "By style").
@@ -1226,7 +1227,7 @@ fn mtext_editor_content<'a>(
         file,
         width: iced::Length::Fixed(if toolbar_only { 120.0 } else { 150.0 }),
         read_only: false,
-        on_event: Message::MTextFontPicker,
+        on_event: |v0| Message::MText(MTextMsg::FontPicker(v0)),
     });
     // Same colour picker as the Properties panel (named swatches + "More…" full
     // palette), applied to the selection or the whole text.
@@ -1238,8 +1239,8 @@ fn mtext_editor_content<'a>(
             by_block: false,
             ..Default::default()
         },
-        Message::MTextColorChanged,
-        Message::MTextColorPickerToggle,
+        |v0| Message::MText(MTextMsg::ColorChanged(v0)),
+        Message::MText(MTextMsg::ColorPickerToggle),
         Message::OpenColorWindow(crate::app::ColorPickTarget::MText, ed.whole_text_color()),
     ))
     .width(iced::Length::Fixed(if toolbar_only {
@@ -1286,7 +1287,7 @@ fn mtext_editor_content<'a>(
                 small_input(
                     "2.5",
                     ed.span_field("height", &ed.height),
-                    Message::MTextHeight,
+                    |v0| Message::MText(MTextMsg::Height(v0)),
                     64.0
                 )
             )
@@ -1300,7 +1301,7 @@ fn mtext_editor_content<'a>(
                 small_input(
                     "1",
                     ed.span_field("width", &ed.width),
-                    Message::MTextWidth,
+                    |v0| Message::MText(MTextMsg::Width(v0)),
                     64.0
                 )
             )
@@ -1315,7 +1316,7 @@ fn mtext_editor_content<'a>(
                     small_input(
                         "0",
                         ed.span_field("oblique", &ed.oblique),
-                        Message::MTextOblique,
+                        |v0| Message::MText(MTextMsg::Oblique(v0)),
                         52.0
                     ),
                     text("°").size(12)
@@ -1329,7 +1330,7 @@ fn mtext_editor_content<'a>(
             t!("Rotation"),
             None,
             row![
-                small_input("0", &ed.rotation, Message::MTextRotation, 52.0),
+                small_input("0", &ed.rotation, |v0| Message::MText(MTextMsg::Rotation(v0)), 52.0),
                 text("°").size(12)
             ]
             .spacing(3)
@@ -3191,6 +3192,7 @@ fn qselect_condition_summary(condition: &crate::app::QSelectCondition) -> String
 
 #[cfg(test)]
 mod measurement_tests {
+    use crate::ui::messages::ViewportMsg;
     use super::*;
     #[test]
     fn measurement_overlay_passes_all_clicks_on_text() {
@@ -3199,9 +3201,9 @@ mod measurement_tests {
             grip_tip_overlay,
         ] {
             let underlay = mouse_area(Space::new().width(Fill).height(Fill))
-                .on_press(Message::ViewportLeftPress)
-                .on_right_press(Message::ViewportRightPress)
-                .on_middle_press(Message::ViewportMiddlePress);
+                .on_press(Message::Viewport(ViewportMsg::LeftPress))
+                .on_right_press(Message::Viewport(ViewportMsg::RightPress))
+                .on_middle_press(Message::Viewport(ViewportMsg::MiddlePress));
             let mut ui = iced_test::simulator(stack![
                 underlay,
                 make_overlay(
@@ -3228,13 +3230,13 @@ mod measurement_tests {
             let messages: Vec<_> = ui.into_messages().collect();
             assert!(messages
                 .iter()
-                .any(|m| matches!(m, Message::ViewportLeftPress)));
+                .any(|m| matches!(m, Message::Viewport(ViewportMsg::LeftPress))));
             assert!(messages
                 .iter()
-                .any(|m| matches!(m, Message::ViewportRightPress)));
+                .any(|m| matches!(m, Message::Viewport(ViewportMsg::RightPress))));
             assert!(messages
                 .iter()
-                .any(|m| matches!(m, Message::ViewportMiddlePress)));
+                .any(|m| matches!(m, Message::Viewport(ViewportMsg::MiddlePress))));
         }
     }
     #[test]
@@ -3303,6 +3305,7 @@ mod measurement_tests {
 
 #[cfg(test)]
 mod cell_editor_wheel_tests {
+    use crate::ui::messages::ViewportMsg;
     use super::*;
     #[test]
     fn wheel_over_the_typed_in_cell_still_zooms_the_drawing() {
@@ -3350,7 +3353,7 @@ mod cell_editor_wheel_tests {
             background: false,
         };
         let drawing =
-            mouse_area(Space::new().width(Fill).height(Fill)).on_scroll(Message::ViewportScroll);
+            mouse_area(Space::new().width(Fill).height(Fill)).on_scroll(|v0| Message::Viewport(ViewportMsg::Scroll(v0)));
         let mut ui = iced_test::simulator::Simulator::with_size(
             Default::default(),
             iced::Size::new(800.0, 600.0),
@@ -3365,12 +3368,13 @@ mod cell_editor_wheel_tests {
         })]);
         assert!(ui
             .into_messages()
-            .any(|m| matches!(m, Message::ViewportScroll(_))));
+            .any(|m| matches!(m, Message::Viewport(ViewportMsg::Scroll(_)))));
     }
 }
 
 #[cfg(test)]
 mod quad_view_tests {
+    use crate::ui::messages::ViewportMsg;
     use super::*;
     use crate::ui::popup::quad_menu::{QuadIcon, QuadItem, QuadMode};
 
@@ -3409,7 +3413,7 @@ mod quad_view_tests {
     /// a viewport with a passive click surface underneath.
     fn press_at(overlay: Element<'static, Message>, at: iced::Point) -> Vec<Message> {
         let underlay =
-            mouse_area(Space::new().width(Fill).height(Fill)).on_press(Message::ViewportLeftPress);
+            mouse_area(Space::new().width(Fill).height(Fill)).on_press(Message::Viewport(ViewportMsg::LeftPress));
         let mut ui = iced_test::simulator::Simulator::with_size(
             Default::default(),
             iced::Size::new(600.0, 450.0),
@@ -3475,7 +3479,7 @@ mod quad_view_tests {
         )));
         assert!(!messages
             .iter()
-            .any(|m| matches!(m, Message::ViewportLeftPress)));
+            .any(|m| matches!(m, Message::Viewport(ViewportMsg::LeftPress))));
     }
 
     #[test]

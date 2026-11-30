@@ -624,6 +624,7 @@ fn word_range(cells: &[Cell], off: usize) -> (usize, usize) {
 
 use crate::scene::convert::tessellate;
 use crate::scene::model::wire_model::WireModel;
+use crate::ui::messages::MTextMsg;
 
 /// Where the caret at `caret` stands: its x and the bottom and top of its
 /// line, as the preview draws it (the leading edge of the cell after it, or
@@ -1281,7 +1282,7 @@ impl super::OpenCADStudio {
             "U" => MTextFmt::Underline,
             _ => return None,
         };
-        Some(self.update(crate::app::Message::MTextFmt(fmt)))
+        Some(self.update(crate::app::Message::MText(MTextMsg::Fmt(fmt))))
     }
 
     /// Visible-character count of the current text.

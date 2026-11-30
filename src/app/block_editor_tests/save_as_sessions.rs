@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::messages::DocTabMsg;
 
 #[test]
 fn save_as_forks_unsaved_edits_and_undoes_as_one_drawing_step() {
@@ -1146,7 +1147,7 @@ fn close_all_resumes_after_discarding_a_dirty_block() {
     let second = app.tabs.last().unwrap().id;
     begin(&mut app, reference);
     circle(&mut app, 1.0);
-    let _ = app.update(Message::DocTabCloseAll);
+    let _ = app.update(Message::DocTab(DocTabMsg::CloseAll));
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditChanges));
     let _ = app.update(Message::BlockEditChangesDiscard);
     assert!(!app

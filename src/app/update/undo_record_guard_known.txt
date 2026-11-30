@@ -4,7 +4,7 @@
 
 # By design: the drawing is made, opened or saved. These are not edits.
 FileOpened
-SaveFinished(SaveOutcome)
+Save(Finished)
 UnsavedDialogSave
 ScriptLine during EXIT
 ScriptPump
@@ -27,9 +27,9 @@ GeometryCleanup(Keep)
 CommandInput during PLINE
 CommandOptionPick during PLINE
 ContextMenuPick(Grip)
-GripMenuPick
+Grip(MenuPick)
 SetModifiers
-ViewportLeftPressAt(Point) during PLINE
+Viewport(LeftPressAt) during PLINE
 
 # By design: a cancelled command takes back what it placed, and a cancelled
 # grip edit puts back the entity that it changed.
@@ -42,7 +42,7 @@ EnterViewport(Handle) during ALIGNSPACE
 
 # No undo step when the guard was added, and known then: a layout becomes
 # current (the first use of a layout also adds its viewport).
-LayoutSwitch
+Layout(Switch)
 automation:run TILEMODE
 control:layout_activate
 

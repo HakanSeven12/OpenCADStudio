@@ -1636,7 +1636,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
             "test grip hit failed: {hit:?}; bounds={bounds:?}, cursor={:?}",
             app.cursor_pos
         );
-        let _ = app.update(Message::ViewportLeftPressAt(app.cursor_pos));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(app.cursor_pos)));
         assert_eq!(
             app.tabs[i].active_cmd.as_ref().map(|c|c.name()),
             Some("BTESTBLOCK"),
@@ -3278,6 +3278,7 @@ use crate::app::tool_windows::tests::focus_targets;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::ViewportMsg;
 
 /// A dock app whose main window stands at the screen's origin, with Quick
 /// Calc in a window of its own on a second screen to the right (physical

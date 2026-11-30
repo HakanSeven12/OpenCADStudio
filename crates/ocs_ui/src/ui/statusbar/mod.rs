@@ -27,6 +27,8 @@ use crate::ui::statusbar::status_menu::Entry as StatusMenuEntry;
 use crate::ui::window::drafting_settings::DraftingSettingsTab;
 use crate::ui::statusbar::statusbar_config::{StatusBarConfig, StatusPill};
 use crate::ui::wrap_bar::WrapBar;
+use crate::ui::messages::LayoutMsg;
+use crate::ui::messages::PluginMsg;
 
 /// Height of one status-bar row. Matches the drawing-tab strip above it so the
 /// three horizontal strips — tabs, status bar, command line — line up, and it
@@ -277,7 +279,7 @@ impl StatusBar {
                 t!("Open or create a drawing to add a layout."),
             )
         } else {
-            add_button.on_press(Message::LayoutCreate).into()
+            add_button.on_press(Message::Layout(LayoutMsg::Create)).into()
         };
 
         // ── Right side ────────────────────────────────────────────────────
@@ -369,7 +371,7 @@ impl StatusBar {
             match busy.cancel {
                 Some(false) => pills.push(tip(
                     button(text(crate::tr!("plugin-busy", "cancel")).size(12))
-                        .on_press(Message::PluginRunCancel)
+                        .on_press(Message::Plugin(PluginMsg::RunCancel))
                         .padding([3, 8])
                         .into(),
                     crate::tr!("plugin-busy", "cancel-tip").into(),
@@ -739,7 +741,7 @@ impl StatusBar {
                 let renaming = rename_state
                     .filter(|(orig, _)| orig.as_str() == name.as_str())
                     .map(|(_, edit)| edit.as_str());
-                let switch_msg = Message::LayoutSwitch(name.to_owned());
+                let switch_msg = Message::Layout(LayoutMsg::Switch(name.to_owned()));
                 left.push(space_tab(
                     name.to_owned(),
                     is_active,
@@ -1159,12 +1161,12 @@ fn osnap_btn<'a>(
 fn layout_tab_context_menu(name: String) -> Element<'static, Message> {
     use crate::ui::kit::menu::{view as menu, Item};
     menu(vec![
-        Item::new(t!("New Layout"), Message::LayoutCreate),
-        Item::new(t!("Copy"), Message::LayoutCopy(name.clone())),
-        Item::new(t!("Rename"), Message::LayoutRenameStart(name.clone())),
-        Item::new(t!("Delete"), Message::LayoutDelete(name.clone())),
-        Item::new(t!("Page Setup"), Message::LayoutPageSetup(name.clone())),
-        Item::new(t!("Plot"), Message::LayoutPlot(name)),
+        Item::new(t!("New Layout"), Message::Layout(LayoutMsg::Create)),
+        Item::new(t!("Copy"), Message::Layout(LayoutMsg::Copy(name.clone()))),
+        Item::new(t!("Rename"), Message::Layout(LayoutMsg::RenameStart(name.clone()))),
+        Item::new(t!("Delete"), Message::Layout(LayoutMsg::Delete(name.clone()))),
+        Item::new(t!("Page Setup"), Message::Layout(LayoutMsg::PageSetup(name.clone()))),
+        Item::new(t!("Plot"), Message::Layout(LayoutMsg::Plot(name))),
     ])
 }
 
@@ -1223,8 +1225,8 @@ fn space_tab<'a>(
         // Inline rename text input with a cancel (✕) button.
         let input = text_input("", edit_val)
             .id(iced::widget::Id::new(LAYOUT_RENAME_INPUT_ID))
-            .on_input(Message::LayoutRenameEdit)
-            .on_submit(Message::LayoutRenameCommit)
+            .on_input(|v0| Message::Layout(LayoutMsg::RenameEdit(v0)))
+            .on_submit(Message::Layout(LayoutMsg::RenameCommit))
             .size(12)
             .padding([3, 6])
             .width(Length::Fixed(90.0));
@@ -1233,7 +1235,7 @@ fn space_tab<'a>(
             crate::ui::icons::CLOSE,
             10.0,
         ))
-        .on_press(Message::LayoutRenameCancel)
+        .on_press(Message::Layout(LayoutMsg::RenameCancel))
         .style(button::subtle)
         .padding([4, 4]);
 

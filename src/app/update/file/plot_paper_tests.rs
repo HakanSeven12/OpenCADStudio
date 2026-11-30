@@ -2,6 +2,7 @@ use super::*;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::window::plot::PlotDlgMsg;
+use crate::ui::messages::LayoutMsg;
 
 mod geopdf;
 
@@ -92,7 +93,7 @@ fn solids_and_thick_band_fills_reach_model_and_layout_plots() {
         );
     };
     check(&app, "model");
-    let _ = app.update(Message::LayoutSwitch("Layout1".into()));
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
     let _ = app.run_command_line("MSPACE");
     let _ = app.run_command_line("ZOOM EXTENTS");
     let _ = app.run_command_line("PSPACE");
@@ -104,7 +105,7 @@ fn solids_and_thick_band_fills_reach_model_and_layout_plots() {
 fn app_with_printer_named_sheet() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
-    let _ = app.update(Message::LayoutSwitch("Layout1".into()));
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
     let i = app.active_tab;
     // Millimetre drawing units, so a ratio plots as written; the metre
     // case has its own test.
@@ -154,7 +155,7 @@ fn a_new_drawing_starts_with_a_compatible_default_layout() {
     use document::objects::{PlotRotation, PlotType, ScaledType};
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
-    let _ = app.update(Message::LayoutSwitch("Layout1".into()));
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
     let ps = layout_settings(&app);
     assert_eq!(ps.paper_size, "ISO_A4_(210.00_x_297.00_MM)");
     assert_eq!((ps.paper_width, ps.paper_height), (210.0, 297.0));
@@ -713,7 +714,7 @@ fn fixture_page_setups_round_trip_through_the_dialog_unchanged() {
     ];
     for (layout, rotation, medium, pdf) in expectations {
         let orientation = "Landscape";
-        let _ = app.update(Message::LayoutSwitch(layout.into()));
+        let _ = app.update(Message::Layout(LayoutMsg::Switch(layout.into())));
         let i = app.active_tab;
         let before = app.tabs[i].scene.plot_settings_for(layout).unwrap();
         assert_eq!(before.rotation, rotation, "{layout}");
@@ -745,7 +746,7 @@ fn fixture_page_setups_round_trip_through_the_dialog_unchanged() {
     // The system printer's sheet keeps its driver's margins and lands on
     // the layout the way the source application places it: the medium's
     // top margin on the left, its left margin at the bottom.
-    let _ = app.update(Message::LayoutSwitch("A3 - plotter".into()));
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("A3 - plotter".into())));
     let ((x0, y0), (x1, y1)) = app.tabs[app.active_tab].scene.paper_limits().unwrap();
     assert!((x0 + 20.02365112304687).abs() < 1e-9 && (y0 + 4.995333194732666).abs() < 1e-9);
     assert!((x1 - 399.96533203125).abs() < 1e-6 && (y1 - 292.015317440033).abs() < 1e-6);
@@ -759,7 +760,7 @@ fn fixture_page_setups_round_trip_through_the_dialog_unchanged() {
 fn fixture_pdf_layout_takes_a_new_sheet_in_canonical_form() {
     use document::objects::{PaperMargin, PlotRotation};
     let mut app = app_with_fixture();
-    let _ = app.update(Message::LayoutSwitch("A4 1-100".into()));
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("A4 1-100".into())));
     let _ = app.on_plot_dialog_open();
     let _ = app.on_plot_dlg(PlotDlgMsg::Paper("ISO_A3_(297.00_x_420.00_MM)".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
@@ -1462,7 +1463,7 @@ fn direct_model_preview_normalizes_inherited_paper_layout_scale() {
     app.tabs[i]
         .scene
         .add_entity(document::EntityType::Line(Line::from_points(from, to)));
-    let _ = app.update(Message::LayoutSwitch("Layout1".into()));
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
 
     // A saved paper setup uses the paper-only Layout area and a fixed 1:1
     // scale. Direct PREVIEW inherits those fields after switching to Model.
@@ -1473,7 +1474,7 @@ fn direct_model_preview_normalizes_inherited_paper_layout_scale() {
     app.plot_dialog.center = true;
     app.plot_dialog.paper_width_mm = 210.0;
     app.plot_dialog.paper_height_mm = 297.0;
-    let _ = app.update(Message::LayoutSwitch("Model".into()));
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Model".into())));
 
     app.refresh_current_plot_context();
     assert_eq!(app.plot_dialog.area, "Extents");

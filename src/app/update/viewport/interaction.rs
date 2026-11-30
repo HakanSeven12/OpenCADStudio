@@ -1,5 +1,7 @@
 use super::*;
 use super::super::util::*;
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::PaneMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_tick(&mut self, t: Instant) -> Task<Message> {
@@ -301,8 +303,8 @@ impl OpenCADStudio {
         if self.move_owed.is_none()
             || matches!(
                 msg,
-                Message::ViewportMove(_)
-                    | Message::PaneMove(..)
+                Message::Viewport(ViewportMsg::Move(_))
+                    | Message::Pane(PaneMsg::Move(..))
                     | Message::MoveCoalesceTick
                     | Message::BoxPreviewTick
             )

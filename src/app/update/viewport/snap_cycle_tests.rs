@@ -5,6 +5,7 @@ use crate::snap::SnapType;
 use document::{entities::Line, types::Vector3, EntityType};
 use glam::DVec3;
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::messages::ViewportMsg;
 
 /// Start points of the two lines: 0.875 units apart, both in the aperture.
 const P: DVec3 = DVec3::new(40.0, 30.0, 0.0);
@@ -62,7 +63,7 @@ fn screen(app: &OpenCADStudio, point: DVec3) -> Point {
 /// `rapid_drawing_tests::move_to`).
 fn move_to(app: &mut OpenCADStudio, at: Point) {
     app.move_pass_due = None;
-    let _ = app.update(Message::ViewportMove(at));
+    let _ = app.update(Message::Viewport(ViewportMsg::Move(at)));
 }
 
 /// The pointer two pixels from P, towards Q.
@@ -109,8 +110,8 @@ fn tab_steps_through_the_snaps_under_the_cursor_and_starts_again() {
     assert_eq!(app.tabs[app.active_tab].dyn_active, 0, "the field stays");
 
     // A click takes the snap Tab showed, and ends the cycle.
-    let _ = app.update(Message::ViewportLeftPressAt(at));
-    let _ = app.update(Message::ViewportLeftRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     assert!((app.last_point.expect("a point") - Q).length() < 1e-6);
     assert_eq!(app.snapper.cycle_len(), 0);
 }
@@ -195,8 +196,8 @@ fn tab_leaves_a_snap_it_cannot_step_past() {
     let mut app = two_lines_app(&[SnapType::Parallel]);
     let base = DVec3::new(20.0, 60.0, 0.0);
     let click = screen(&app, base);
-    let _ = app.update(Message::ViewportLeftPressAt(click));
-    let _ = app.update(Message::ViewportLeftRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(click)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     assert!((app.last_point.expect("the first point") - base).length() < 1e-3);
     let dir = (P_FAR - P).normalize();
     app.snapper.parallel_ref = Some((dir, P));
@@ -291,8 +292,8 @@ fn the_shift_tab_key_shows_the_last_snap_and_a_click_takes_it() {
     let last = far_endpoints()[1];
     assert_at(&app, last, "Shift+Tab");
 
-    let _ = app.update(Message::ViewportLeftPressAt(at));
-    let _ = app.update(Message::ViewportLeftRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     assert!((app.last_point.expect("a point") - last).length() < 1e-6);
     assert_eq!(app.snapper.cycle_len(), 0);
 }

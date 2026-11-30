@@ -361,6 +361,14 @@ type EmbedImageReader = fn(&str) -> Result<crate::io::ole_embed::EmbeddedImage, 
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::EmbedImageRead;
+use crate::ui::messages::MTextMsg;
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::LayoutMsg;
+use crate::ui::messages::RecoveryMsg;
+use crate::ui::window::hyperlink_dialog::HyperlinkMsg;
+use crate::ui::messages::ViewCubeMsg;
+use crate::ui::messages::GripMsg;
+use crate::ui::messages::PluginMsg;
 
 /// Read and decode an `embed_image` picture (run on a worker thread).
 #[cfg(not(target_arch = "wasm32"))]
@@ -1397,9 +1405,9 @@ impl OpenCADStudio {
         self.ctrl_down = modifiers.contains("ctrl");
         self.shift_down = modifiers.contains("shift");
         let tasks = [
-            self.update(Message::ViewportMove(cursor)),
-            self.update(Message::ViewportLeftPress),
-            self.update(Message::ViewportLeftRelease),
+            self.update(Message::Viewport(ViewportMsg::Move(cursor))),
+            self.update(Message::Viewport(ViewportMsg::LeftPress)),
+            self.update(Message::Viewport(ViewportMsg::LeftRelease)),
         ];
         (self.ctrl_down, self.shift_down) = saved;
         Ok(Task::batch(tasks))
@@ -1670,10 +1678,10 @@ impl OpenCADStudio {
         let mut outcome = Ok(());
         for event in events {
             let message = if let Some(xy) = event.get("move").and_then(|v| coords(v, 2)) {
-                Message::ViewportMove(iced::Point::new(xy[0] as f32, xy[1] as f32))
+                Message::Viewport(ViewportMsg::Move(iced::Point::new(xy[0] as f32, xy[1] as f32)))
             } else if let Some(at) = event.get("move_world").and_then(|v| coords(v, 3)) {
                 match self.control_world_to_canvas(glam::DVec3::new(at[0], at[1], at[2])) {
-                    Ok(cursor) => Message::ViewportMove(cursor),
+                    Ok(cursor) => Message::Viewport(ViewportMsg::Move(cursor)),
                     Err(error) => {
                         outcome = Err(error);
                         break;
@@ -1681,9 +1689,9 @@ impl OpenCADStudio {
                 }
             } else if let Some(button) = event.get("press").and_then(Value::as_str) {
                 match button {
-                    "left" => Message::ViewportLeftPress,
-                    "right" => Message::ViewportRightPress,
-                    "middle" => Message::ViewportMiddlePress,
+                    "left" => Message::Viewport(ViewportMsg::LeftPress),
+                    "right" => Message::Viewport(ViewportMsg::RightPress),
+                    "middle" => Message::Viewport(ViewportMsg::MiddlePress),
                     _ => {
                         outcome = Err(failure("invalid_request", "press is left, right or middle"));
                         break;
@@ -1691,9 +1699,9 @@ impl OpenCADStudio {
                 }
             } else if let Some(button) = event.get("release").and_then(Value::as_str) {
                 match button {
-                    "left" => Message::ViewportLeftRelease,
-                    "right" => Message::ViewportRightRelease,
-                    "middle" => Message::ViewportMiddleRelease,
+                    "left" => Message::Viewport(ViewportMsg::LeftRelease),
+                    "right" => Message::Viewport(ViewportMsg::RightRelease),
+                    "middle" => Message::Viewport(ViewportMsg::MiddleRelease),
                     _ => {
                         outcome = Err(failure(
                             "invalid_request",
@@ -1703,12 +1711,12 @@ impl OpenCADStudio {
                     }
                 }
             } else if let Some(lines) = event.get("wheel").and_then(Value::as_f64) {
-                Message::ViewportScroll(iced::mouse::ScrollDelta::Lines {
+                Message::Viewport(ViewportMsg::Scroll(iced::mouse::ScrollDelta::Lines {
                     x: 0.0,
                     y: lines as f32,
-                })
+                }))
             } else if event.get("leave").and_then(Value::as_bool) == Some(true) {
-                Message::ViewportExit
+                Message::Viewport(ViewportMsg::Exit)
             } else {
                 outcome = Err(failure(
                     "invalid_request",
@@ -1960,13 +1968,13 @@ impl OpenCADStudio {
                 _ => Message::DynTabNext,
             },
             // The recovery prompt's Recover button; `close_modal` declines.
-            "recovery_accept" => Message::RecoveryAttempt,
+            "recovery_accept" => Message::Recovery(RecoveryMsg::Attempt),
             // The conversion-loss warning's choices: save with the losses it
             // lists, or drop the held-back save.
             "conversion_loss_save_anyway" => Message::ConversionLossProceed,
             "conversion_loss_back" => Message::ConversionLossBack,
             // Show a layout (or "Model"), as clicking its tab does.
-            "layout_switch" => Message::LayoutSwitch(string(req, "value")?.into()),
+            "layout_switch" => Message::Layout(LayoutMsg::Switch(string(req, "value")?.into())),
             // Pick the Plot dialog's output device: a printer name, "pdf", "svg"
             // or "image".
             "plot_printer" => {
@@ -1988,9 +1996,9 @@ impl OpenCADStudio {
                 Message::Plot(PlotMsg::Dlg(crate::ui::window::plot::PlotDlgMsg::Commit))
             }
             // The Plugin Manager's Install button for `owner/repo`.
-            "plugin_install" => Message::PluginInstall(string(req, "value")?.to_string()),
+            "plugin_install" => Message::Plugin(PluginMsg::Install(string(req, "value")?.to_string())),
             // The Plugin Manager's search box.
-            "plugin_search" => Message::PluginSearchInput(string(req, "value")?.to_string()),
+            "plugin_search" => Message::Plugin(PluginMsg::SearchInput(string(req, "value")?.to_string())),
             // The "changed outside" modal's suggested actions (D6): reload
             // the disk copy, keep the in-memory one and overwrite, save as,
             // or dismiss. Native only — the web build has no such dialog.
@@ -2279,7 +2287,7 @@ impl OpenCADStudio {
                         self.tabs[i].last_cursor_world =
                             glam::DVec3::new(xy[0], xy[1], xy.get(2).copied().unwrap_or(0.0));
                         self.block_palette.pressed = Some(it);
-                        Message::ViewportLeftRelease
+                        Message::Viewport(ViewportMsg::LeftRelease)
                     }
                     "menu" => {
                         let (action, spec) = arg
@@ -4009,7 +4017,7 @@ impl OpenCADStudio {
                     if self.mtext_editor.is_none() {
                         return Err(failure("no_editor", "No multiline text is edited"));
                     }
-                    Message::MTextImport(path.to_string())
+                    Message::MText(MTextMsg::Import(path.to_string()))
                 } else if let Some(range) = spec.strip_prefix("select=") {
                     if self.mtext_editor.is_none() {
                         return Err(failure("no_editor", "No multiline text is edited"));
@@ -4018,9 +4026,9 @@ impl OpenCADStudio {
                         .split_once(',')
                         .and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?)))
                         .ok_or_else(|| failure("invalid_value", spec))?;
-                    let _ = self.update(Message::MTextSelStart(from));
-                    let _ = self.update(Message::MTextSelTo(to));
-                    Message::MTextSelEnd
+                    let _ = self.update(Message::MText(MTextMsg::SelStart(from)));
+                    let _ = self.update(Message::MText(MTextMsg::SelTo(to)));
+                    Message::MText(MTextMsg::SelEnd)
                 } else {
                 if !self.focus_dialog(crate::app::ModalKind::MTextDialog) {
                     return Err(failure("no_dialog", "No Text Editor window is open"));
@@ -4563,16 +4571,16 @@ impl OpenCADStudio {
                     _ => Err(failure("invalid_value", spec)),
                 };
                 match key {
-                    "address" => Message::HyperlinkUrlChanged(value.to_string()),
-                    "text" => Message::HyperlinkDescriptionChanged(value.to_string()),
+                    "address" => Message::HyperlinkDialog(HyperlinkMsg::UrlChanged(value.to_string())),
+                    "text" => Message::HyperlinkDialog(HyperlinkMsg::DescriptionChanged(value.to_string())),
                     "target" => Message::HyperlinkDialog(H::ViewTarget(value == "view")),
                     "view" => Message::HyperlinkDialog(H::View(value.to_string())),
                     "relative" => Message::HyperlinkDialog(H::Relative(flag()?)),
                     "dwf" => Message::HyperlinkDialog(H::Dwf(flag()?)),
                     "browse" => Message::HyperlinkDialog(H::Browse),
-                    "ok" => Message::HyperlinkApply,
-                    "remove" => Message::HyperlinkRemove,
-                    "cancel" => Message::HyperlinkCancel,
+                    "ok" => Message::HyperlinkDialog(HyperlinkMsg::Apply),
+                    "remove" => Message::HyperlinkDialog(HyperlinkMsg::Remove),
+                    "cancel" => Message::HyperlinkDialog(HyperlinkMsg::Cancel),
                     _ => return Err(failure("invalid_value", "Unknown Hyperlink window field")),
                 }
             }
@@ -5503,16 +5511,16 @@ impl OpenCADStudio {
                     .ok()
                     .filter(|index| *index < entries)
                     .ok_or_else(|| failure("invalid_value", "value is a menu entry index"))?;
-                Message::GripMenuPick(index)
+                Message::Grip(GripMsg::MenuPick(index))
             }
             "mtext_insert" => {
                 if self.mtext_editor.is_none() {
                     return Err(failure("editor_closed", "MText editor is closed"));
                 }
-                Message::MTextInsert(string(req, "value")?.into())
+                Message::MText(MTextMsg::Insert(string(req, "value")?.into()))
             }
-            "mtext_commit" => Message::MTextOk,
-            "mtext_cancel" => Message::MTextCancel,
+            "mtext_commit" => Message::MText(MTextMsg::Ok),
+            "mtext_cancel" => Message::MText(MTextMsg::Cancel),
             "text_input" => Message::TextInlineInput(string(req, "value")?.into()),
             "text_commit" => Message::TextInlineOk,
             // One Esc key press, as the keyboard gives it: a command that
@@ -5545,19 +5553,19 @@ impl OpenCADStudio {
                         "Pointer coordinates are outside viewport_size",
                     ));
                 }
-                let move_task = self.update(Message::ViewportMove(iced::Point::new(x, y)));
+                let move_task = self.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(x, y))));
                 let event = match name {
-                    "pointer_press" => self.update(Message::ViewportLeftPress),
-                    "pointer_release" => self.update(Message::ViewportLeftRelease),
+                    "pointer_press" => self.update(Message::Viewport(ViewportMsg::LeftPress)),
+                    "pointer_release" => self.update(Message::Viewport(ViewportMsg::LeftRelease)),
                     // Right button: the context menu / Enter behaviour chosen in
-                    // Options (see `Message::ViewportRightRelease`).
-                    "pointer_right_press" => self.update(Message::ViewportRightPress),
-                    "pointer_right_release" => self.update(Message::ViewportRightRelease),
+                    // Options (see `Message::Viewport(ViewportMsg::RightRelease)`).
+                    "pointer_right_press" => self.update(Message::Viewport(ViewportMsg::RightPress)),
+                    "pointer_right_release" => self.update(Message::Viewport(ViewportMsg::RightRelease)),
                     _ => Task::none(),
                 };
                 return Ok(Task::batch([move_task, event]));
             }
-            "view_home" => Message::ViewCubeHome,
+            "view_home" => Message::ViewCube(ViewCubeMsg::Home),
             "zoom_extents" => return Ok(self.dispatch_command("ZOOM EXTENTS")),
             "undo" => Message::Undo,
             "redo" => Message::Redo,

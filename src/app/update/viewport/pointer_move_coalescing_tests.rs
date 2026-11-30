@@ -4,6 +4,7 @@ use crate::app::{Message, OpenCADStudio};
 use iced::time::Instant;
 use iced::Point;
 use std::time::Duration;
+use crate::ui::messages::ViewportMsg;
 
 /// A drawing-sized app. `gate` arms the coalescing gate the way a pass of
 /// that cost would have left it; `None` leaves it as a fresh app has it.
@@ -79,7 +80,7 @@ fn a_message_that_reads_the_cursor_answers_the_withheld_move_first() {
     assert!(app.move_owed.is_some(), "the move must be withheld first");
     // A bare press carries no position and resolves from `last_move_pos`,
     // which only an answered move writes.
-    let _ = app.flush_owed_pointer_move(&Message::ViewportLeftPress);
+    let _ = app.flush_owed_pointer_move(&Message::Viewport(ViewportMsg::LeftPress));
     assert!(
         app.move_owed.is_none(),
         "a message that reads the cursor must not find the move still owed"
@@ -95,7 +96,7 @@ fn a_message_that_reads_the_cursor_answers_the_withheld_move_first() {
 fn a_newer_move_does_not_flush_the_one_it_supersedes() {
     let mut app = app(Some(Duration::from_millis(50)));
     let _ = app.on_pointer_move_coalesced(Point::new(10.0, 20.0));
-    let _ = app.flush_owed_pointer_move(&Message::ViewportMove(Point::new(30.0, 40.0)));
+    let _ = app.flush_owed_pointer_move(&Message::Viewport(ViewportMsg::Move(Point::new(30.0, 40.0))));
     assert!(
         app.move_owed.is_some(),
         "flushing for the next move would answer a position it replaces"

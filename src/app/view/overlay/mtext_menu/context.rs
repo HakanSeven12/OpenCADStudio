@@ -2,6 +2,7 @@
 //! automatic list just changed. Submenus open in place under their row.
 use super::*;
 use crate::app::mtext_editor::context_menu::{ContextGroup as G, SmartTag};
+use crate::ui::messages::MTextMsg;
 
 macro_rules! m {
     ($id:literal) => {
@@ -13,7 +14,7 @@ const BOLT: &[u8] = include_bytes!("../../../../../assets/icons/ui/bolt.svg");
 const WIDTH: f32 = 300.0;
 
 fn run(command: &str) -> Message {
-    Message::MTextContextRun(command.to_string())
+    Message::MText(MTextMsg::ContextRun(command.to_string()))
 }
 
 /// A row: its mark, label and shortcut hint; greyed when `command` is None.
@@ -61,7 +62,7 @@ fn group_header(name: String, group: G, open: bool, enabled: bool) -> Element<'s
         .align_y(iced::Alignment::Center)
         .height(Fill),
     )
-    .on_press_maybe(enabled.then_some(Message::MTextContextGroup(Some(group))))
+    .on_press_maybe(enabled.then_some(Message::MText(MTextMsg::ContextGroup(Some(group)))))
     .padding(iced::Padding::ZERO.right(km::MENU_PAD_X))
     .width(Fill)
     .height(ROW_H)
@@ -287,7 +288,7 @@ pub(in crate::app::view::overlay) fn smart_tag(
         }
     };
     let base = button(crate::ui::icons::semantic(BOLT, 14.0))
-        .on_press(Message::MTextSmartTag(!ed.smart_tag_open))
+        .on_press(Message::MText(MTextMsg::SmartTag(!ed.smart_tag_open)))
         .padding(3)
         .style(trigger_style(ed.smart_tag_open));
     let panel = ed.smart_tag_open.then(|| match tag {
@@ -329,6 +330,6 @@ pub(in crate::app::view::overlay) fn smart_tag(
     });
     Some((
         iced::Point::new(anchor.x, anchor.y + 2.0),
-        popup::anchored(base, panel, Message::MTextSmartTag(false)),
+        popup::anchored(base, panel, Message::MText(MTextMsg::SmartTag(false))),
     ))
 }

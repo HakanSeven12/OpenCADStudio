@@ -3,6 +3,7 @@ use super::*;
 use crate::app::{Message, OpenCADStudio};
 use document::types::Color;
 use document::DxfVersion;
+use crate::ui::messages::MTextMsg;
 
 /// An existing MTEXT opened in the editor.
 fn existing(mt: MText) -> (OpenCADStudio, Handle) {
@@ -42,7 +43,7 @@ fn mask_on_off_keeps_the_frame_bit_transparency_and_untouched_factor() {
     mt.background_transparency = 37;
     mt.background_scale = 8.0; // outside 1–5, imported
     let (mut app, h) = existing(mt);
-    let _ = app.update(Message::MTextMaskToggle);
+    let _ = app.update(Message::MText(MTextMsg::MaskToggle));
     assert!(ed(&app).mask().on);
     app.mtext_apply();
     let saved = stored(&app, h);
@@ -54,7 +55,7 @@ fn mask_on_off_keeps_the_frame_bit_transparency_and_untouched_factor() {
     assert_eq!(saved.background_transparency, 37);
     assert_eq!(saved.background_scale, 8.0, "an untouched factor is kept");
     // Off again: only the fill bits go.
-    let _ = app.update(Message::MTextMaskToggle);
+    let _ = app.update(Message::MText(MTextMsg::MaskToggle));
     app.mtext_apply();
     let saved = stored(&app, h);
     assert_eq!(saved.background_fill_flags, 0x10);
@@ -65,13 +66,13 @@ fn mask_on_off_keeps_the_frame_bit_transparency_and_untouched_factor() {
 fn mask_colour_and_factor_are_written_and_a_new_factor_must_be_1_to_5() {
     let (mut app, h) = existing(text("mask"));
     // Off: the colour and factor are inactive.
-    let _ = app.update(Message::MTextMaskColor(Some(Color::Index(5))));
+    let _ = app.update(Message::MText(MTextMsg::MaskColor(Some(Color::Index(5)))));
     assert!(ed(&app).mask_draft.is_none());
-    let _ = app.update(Message::MTextMaskToggle);
-    let _ = app.update(Message::MTextMaskColor(Some(Color::Index(5))));
-    let _ = app.update(Message::MTextMaskScale("7".into()));
+    let _ = app.update(Message::MText(MTextMsg::MaskToggle));
+    let _ = app.update(Message::MText(MTextMsg::MaskColor(Some(Color::Index(5)))));
+    let _ = app.update(Message::MText(MTextMsg::MaskScale("7".into())));
     assert!(!app.mtext_commit(), "an invalid factor blocks saving");
-    let _ = app.update(Message::MTextMaskScale("2,5".into()));
+    let _ = app.update(Message::MText(MTextMsg::MaskScale("2,5".into())));
     assert!(app.mtext_commit());
     let saved = stored(&app, h);
     assert_eq!(saved.background_fill_flags, 0x01, "its own colour");
@@ -86,11 +87,11 @@ fn drawing_background_keeps_the_stored_colour_and_undo_steps_back() {
     mt.background_color = Color::Index(3);
     let (mut app, h) = existing(mt);
     assert!(ed(&app).mask().on && !ed(&app).mask().window);
-    let _ = app.update(Message::MTextMaskColor(None));
+    let _ = app.update(Message::MText(MTextMsg::MaskColor(None)));
     assert!(ed(&app).mask().window);
     app.mtext_undo();
     assert!(!ed(&app).mask().window);
-    let _ = app.update(Message::MTextMaskColor(None));
+    let _ = app.update(Message::MText(MTextMsg::MaskColor(None)));
     app.mtext_apply();
     let saved = stored(&app, h);
     assert_eq!(saved.background_fill_flags, 0x03);
@@ -124,10 +125,10 @@ fn the_mask_is_drawn_once_switched_on() {
     for value in ["mask"] {
         let (mut app, h) = existing(text(value));
         let off = wires(&app, h);
-        let _ = app.update(Message::MTextMaskToggle);
+        let _ = app.update(Message::MText(MTextMsg::MaskToggle));
         app.mtext_apply();
         assert!(wires(&app, h) > off, "{value}: the fill adds geometry");
-        let _ = app.update(Message::MTextMaskToggle);
+        let _ = app.update(Message::MText(MTextMsg::MaskToggle));
         app.mtext_apply();
         assert_eq!(wires(&app, h), off, "{value}");
         // The stored frame bit draws its rectangle on that route too.
@@ -141,9 +142,9 @@ fn the_mask_is_drawn_once_switched_on() {
 #[test]
 fn a_mask_survives_dwg_2004_and_later_and_dxf() {
     let (mut app, h) = existing(text("mask"));
-    let _ = app.update(Message::MTextMaskToggle);
-    let _ = app.update(Message::MTextMaskColor(Some(Color::Index(4))));
-    let _ = app.update(Message::MTextMaskScale("3".into()));
+    let _ = app.update(Message::MText(MTextMsg::MaskToggle));
+    let _ = app.update(Message::MText(MTextMsg::MaskColor(Some(Color::Index(4)))));
+    let _ = app.update(Message::MText(MTextMsg::MaskScale("3".into())));
     assert!(app.mtext_commit());
     let want = stored(&app, h);
     for version in [
@@ -191,10 +192,10 @@ fn multileader_text_has_neither_option() {
         .unwrap();
     app.open_mtext_editor(DVec3::ZERO, Some(h), "x", 2.5, None);
     assert!(!ed(&app).entity_options_supported());
-    let _ = app.update(Message::MTextMaskToggle);
-    let _ = app.update(Message::MTextDirection(
+    let _ = app.update(Message::MText(MTextMsg::MaskToggle));
+    let _ = app.update(Message::MText(MTextMsg::Direction(
         document::entities::DrawingDirection::TopToBottom,
-    ));
+    )));
     assert!(ed(&app).mask_draft.is_none() && ed(&app).direction.is_none());
 }
 
@@ -204,14 +205,14 @@ fn direction_normal_vertical_and_by_style_are_saved_and_undone() {
     let (mut app, h) = existing(text("abc"));
     assert_eq!(ed(&app).direction_value(), D::LeftToRight);
     // (Vertical text's own caret boxes come with #2374.)
-    let _ = app.update(Message::MTextDirection(D::TopToBottom));
+    let _ = app.update(Message::MText(MTextMsg::Direction(D::TopToBottom)));
     assert_eq!(ed(&app).build_mtext().drawing_direction, D::TopToBottom);
     app.mtext_undo();
     assert_eq!(ed(&app).direction_value(), D::LeftToRight);
-    let _ = app.update(Message::MTextDirection(D::TopToBottom));
+    let _ = app.update(Message::MText(MTextMsg::Direction(D::TopToBottom)));
     app.mtext_apply();
     assert_eq!(stored(&app, h).drawing_direction, D::TopToBottom);
-    let _ = app.update(Message::MTextDirection(D::ByStyle));
+    let _ = app.update(Message::MText(MTextMsg::Direction(D::ByStyle)));
     app.mtext_apply();
     assert_eq!(stored(&app, h).drawing_direction, D::ByStyle);
     for version in [DxfVersion::AC1015, DxfVersion::AC1032] {

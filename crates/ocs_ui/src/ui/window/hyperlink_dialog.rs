@@ -20,6 +20,11 @@ pub enum HyperlinkMsg {
     Dwf(bool),
     Browse,
     Help,
+    UrlChanged(String),
+    DescriptionChanged(String),
+    Apply,
+    Remove,
+    Cancel,
 }
 
 fn msg(m: HyperlinkMsg) -> Message {
@@ -118,7 +123,7 @@ fn label<'a>(value: String) -> Element<'a, Message> {
 
 fn file_card<'a>(address: &'a str, options: &'a HyperlinkOptions) -> Element<'a, Message> {
     let input = text_input(&crate::tr!("hyperlink-dialog", "address-hint"), address)
-        .on_input(Message::HyperlinkUrlChanged)
+        .on_input(|v0| Message::HyperlinkDialog(HyperlinkMsg::UrlChanged(v0)))
         .size(12)
         .padding([4, 8])
         .width(Fill)
@@ -245,7 +250,7 @@ pub fn view<'a>(
     let shown = card(
         crate::tr!("hyperlink-dialog", "text"),
         text_input("", description)
-            .on_input(Message::HyperlinkDescriptionChanged)
+            .on_input(|v0| Message::HyperlinkDialog(HyperlinkMsg::DescriptionChanged(v0)))
             .size(12)
             .padding([4, 8])
             .width(Fill)
@@ -286,19 +291,19 @@ pub fn view<'a>(
     if options.edit {
         footer = footer.push(dialog_button_styled_opt(
             crate::tr!("hyperlink-dialog", "remove"),
-            Some(Message::HyperlinkRemove),
+            Some(Message::HyperlinkDialog(HyperlinkMsg::Remove)),
             button::danger,
         ));
     }
     footer = footer
         .push(dialog_button_styled_opt(
             crate::t!("Cancel"),
-            Some(Message::HyperlinkCancel),
+            Some(Message::HyperlinkDialog(HyperlinkMsg::Cancel)),
             button::secondary,
         ))
         .push(dialog_button_styled_opt(
             crate::t!("OK"),
-            ready.then_some(Message::HyperlinkApply),
+            ready.then_some(Message::HyperlinkDialog(HyperlinkMsg::Apply)),
             button::primary,
         ));
     column![body, Space::new().height(Fill), footer]

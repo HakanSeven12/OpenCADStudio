@@ -18,6 +18,7 @@ use iced::widget::{
 use iced::{Background, Border, Element, Fill, Length, Theme};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
+use crate::ui::messages::PluginMsg;
 
 /// Empty lane kept at the right edge of scroll content so the vertical
 /// scrollbar never covers card controls.
@@ -337,7 +338,7 @@ fn external_card<'a>(
             .width(Fill)
             .padding(0)
             .style(button::text)
-            .on_press(Message::PluginReadmeSelect(repo))
+            .on_press(Message::Plugin(PluginMsg::ReadmeSelect(repo)))
             .into()
     } else {
         info_body.width(Fill).into()
@@ -353,17 +354,17 @@ fn external_card<'a>(
             };
             actions = actions.push(pill_button(
                 label,
-                Message::PluginApprove {
+                Message::Plugin(PluginMsg::Approve {
                     id: p.id.clone(),
                     expected_sha256: approval.sha256.clone(),
-                },
+                }),
                 button::primary,
             ));
             actions = actions.push(Space::new().width(6));
         } else if installed == InstalledStatus::LockfileError {
             actions = actions.push(pill_button(
                 t!("Reset Lockfile"),
-                Message::PluginLockfileReset,
+                Message::Plugin(PluginMsg::LockfileReset),
                 button::secondary,
             ));
             actions = actions.push(Space::new().width(6));
@@ -371,7 +372,7 @@ fn external_card<'a>(
             // A marketplace install's progress row brings its own Restart.
             actions = actions.push(pill_button(
                 t!("Restart"),
-                Message::PluginRestart,
+                Message::Plugin(PluginMsg::Restart),
                 button::primary,
             ));
             actions = actions.push(Space::new().width(6));
@@ -383,7 +384,7 @@ fn external_card<'a>(
     } else if let (Some(repo), Some(tag)) = (repository, update_tag) {
         actions = actions.push(pill_button(
             t!("Update to  %{tag}", tag = tag),
-            Message::PluginUpdate(repo, tag),
+            Message::Plugin(PluginMsg::Update(repo, tag)),
             button::primary,
         ));
         actions = actions.push(Space::new().width(6));
@@ -402,7 +403,7 @@ fn external_card<'a>(
     } else {
         actions = actions.push(pill_button(
             t!("Uninstall"),
-            Message::PluginUninstall(p.id.clone()),
+            Message::Plugin(PluginMsg::Uninstall(p.id.clone())),
             button::danger,
         ));
     }
@@ -499,7 +500,7 @@ fn progress_action<'a>(m: &MarketView, repo: &str) -> Option<Element<'a, Message
     }
     m.installed_now
         .contains_key(repo)
-        .then(|| pill_button(t!("Restart"), Message::PluginRestart, button::primary))
+        .then(|| pill_button(t!("Restart"), Message::Plugin(PluginMsg::Restart), button::primary))
 }
 
 /// Whether this build can install `release`.
@@ -653,14 +654,14 @@ fn install_controls<'a>(
     } else {
         let r = repo_s.clone();
         crate::ui::dropdown_list::pick_list(selected, tags, |value| value.to_string())
-            .on_select(move |tag| Message::PluginReleaseSelect(r.clone(), tag))
+            .on_select(move |tag| Message::Plugin(PluginMsg::ReleaseSelect(r.clone(), tag)))
             .text_size(12)
             .into()
     };
     let action = match selected_release {
         Some(release) if release_compatible(release) => pill_button(
             t!("Install"),
-            Message::PluginInstall(repo_s.clone()),
+            Message::Plugin(PluginMsg::Install(repo_s.clone())),
             button::success,
         ),
         Some(_) => status_badge(t!("Incompatible"), StatusKind::Danger),
@@ -673,7 +674,7 @@ fn install_controls<'a>(
         controls = controls.push(Space::new().width(6));
         controls = controls.push(pill_icon_button(
             crate::ui::icons::CLOSE,
-            Message::PluginRepoRemove(repo_s),
+            Message::Plugin(PluginMsg::RepoRemove(repo_s)),
             button::danger,
         ));
     }
@@ -715,14 +716,14 @@ fn repository_display_name(repository: &str) -> String {
 fn add_repository_card<'a>(m: &MarketView) -> Element<'a, Message> {
     let form = row![
         text_input(t!("GitHub URL or owner/repository").as_ref(), m.input)
-            .on_input(Message::PluginRepoInput)
-            .on_submit(Message::PluginRepoAdd)
+            .on_input(|v0| Message::Plugin(PluginMsg::RepoInput(v0)))
+            .on_submit(Message::Plugin(PluginMsg::RepoAdd))
             .size(13)
             .width(Fill),
         Space::new().width(8),
         pill_button(
             t!("Add repository"),
-            Message::PluginRepoAdd,
+            Message::Plugin(PluginMsg::RepoAdd),
             button::primary,
         ),
     ]
@@ -777,7 +778,7 @@ fn registry_notice<'a>(m: &MarketView) -> Option<Element<'a, Message>> {
     if let Some(error) = m.registry_error {
         let (title, message) = registry_error_message(error);
         let actions = row![
-            pill_button(t!("Retry"), Message::PluginRegistryRetry, button::primary,),
+            pill_button(t!("Retry"), Message::Plugin(PluginMsg::RegistryRetry), button::primary,),
             Space::new().width(6),
             pill_button(
                 if m.registry_error_details_open {
@@ -785,13 +786,13 @@ fn registry_notice<'a>(m: &MarketView) -> Option<Element<'a, Message>> {
                 } else {
                     t!("Show details")
                 },
-                Message::PluginRegistryErrorDetailsToggle,
+                Message::Plugin(PluginMsg::RegistryErrorDetailsToggle),
                 button::secondary,
             ),
             Space::new().width(6),
             pill_button(
                 t!("Copy details"),
-                Message::PluginRegistryCopyDiagnostics,
+                Message::Plugin(PluginMsg::RegistryCopyDiagnostics),
                 button::secondary,
             ),
         ]
@@ -881,7 +882,7 @@ fn marketplace_section<'a>(
             .width(Fill)
             .padding(0)
             .style(button::text)
-            .on_press(Message::PluginReadmeSelect(e.repo.clone()));
+            .on_press(Message::Plugin(PluginMsg::ReadmeSelect(e.repo.clone())));
         let actions = row![
             Space::new().width(Fill),
             install_controls(
@@ -932,7 +933,7 @@ fn marketplace_section<'a>(
         .width(Fill)
         .padding(0)
         .style(button::text)
-        .on_press(Message::PluginReadmeSelect(repo.clone()));
+        .on_press(Message::Plugin(PluginMsg::ReadmeSelect(repo.clone())));
         let actions = row![
             Space::new().width(Fill),
             install_controls(m, repo, tags, selected, true, progress_action(m, repo)),
@@ -1059,7 +1060,7 @@ fn readme_panel<'a>(
                     Space::new().height(4),
                     pill_button(
                         t!("Retry"),
-                        Message::PluginReadmeSelect(repo.to_string()),
+                        Message::Plugin(PluginMsg::ReadmeSelect(repo.to_string())),
                         button::secondary,
                     ),
                 ]
@@ -1216,7 +1217,7 @@ pub fn view_window<'a>(
         .height(height)
         .width(Fill);
     let search = text_input(t!("Search plugins…").as_ref(), market.search)
-        .on_input(Message::PluginSearchInput)
+        .on_input(|v0| Message::Plugin(PluginMsg::SearchInput(v0)))
         .size(13)
         .padding([7, 10])
         .width(Fill);
@@ -1328,10 +1329,10 @@ pub fn view_consent_modal<'a>(
                 Space::new().width(Fill),
                 pill_button(
                     approve_label,
-                    Message::PluginApprove {
+                    Message::Plugin(PluginMsg::Approve {
                         id: item.id.clone(),
                         expected_sha256: item.sha256.clone(),
-                    },
+                    }),
                     button::primary,
                 ),
             ];
@@ -1355,13 +1356,13 @@ pub fn view_consent_modal<'a>(
     let footer = row![
         pill_button(
             t!("Open Plugin Manager"),
-            Message::PluginManagerOpen,
+            Message::Plugin(PluginMsg::ManagerOpen),
             button::secondary,
         ),
         Space::new().width(Fill),
         pill_button(
             t!("Keep Blocked"),
-            Message::PluginConsentDismiss,
+            Message::Plugin(PluginMsg::ConsentDismiss),
             button::secondary,
         ),
     ]

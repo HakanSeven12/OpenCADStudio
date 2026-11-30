@@ -11,6 +11,7 @@ use crate::ui::window::mtext_tool_dialogs::{
     StackDraft, StyleChangeDraft,
 };
 use iced::Task;
+use crate::ui::messages::MTextMsg;
 
 /// Reads an Import Text file into MTEXT source.
 pub(in crate::app) type ImportReader = fn(&str) -> Result<String, String>;
@@ -407,7 +408,7 @@ impl OpenCADStudio {
                     .map(|h| crate::sys::handle_path(&h))
             },
             |path| match path {
-                Some(path) => Message::MTextImport(path.to_string_lossy().into_owned()),
+                Some(path) => Message::MText(MTextMsg::Import(path.to_string_lossy().into_owned())),
                 None => Message::Noop,
             },
         )
@@ -432,7 +433,7 @@ impl OpenCADStudio {
         crate::app::update::background_task(
             crate::t!("Import Text"),
             move || reader(&path),
-            move |read| Message::MTextImportRead(opened, read),
+            move |read| Message::MText(MTextMsg::ImportRead(opened, read)),
         )
     }
 

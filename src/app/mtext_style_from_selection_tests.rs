@@ -11,6 +11,7 @@ use document::entities::{EntityType, Text};
 use document::tables::TextStyle;
 use document::types::Vector3;
 use glam::DVec3;
+use crate::ui::messages::MTextMsg;
 
 /// A drawing whose style "Notes" has a fixed height of 2.5, width 0.8 and a
 /// 15° oblique angle, with one TEXT in it that follows all three; the editor
@@ -87,12 +88,12 @@ fn the_selection_shares_only_the_values_all_its_characters_have() {
 #[test]
 fn a_new_style_takes_the_selection_and_the_text_then_follows_it() {
     let mut app = editing("\\fArial|b1|i0;\\W1.5;\\Q20;Text", 5.0);
-    let _ = app.update(Message::MTextMenu(Some(EditorMenu::Style)));
-    let _ = app.update(Message::MTextNewStyleOpen);
+    let _ = app.update(Message::MText(MTextMsg::Menu(Some(EditorMenu::Style))));
+    let _ = app.update(Message::MText(MTextMsg::NewStyleOpen));
     assert_eq!(ed(&app).menu, Some(EditorMenu::NewStyle));
     assert_eq!(ed(&app).new_style_name, "Notes (1)");
-    let _ = app.update(Message::MTextNewStyleName("Heading".into()));
-    let _ = app.update(Message::MTextNewStyleCreate);
+    let _ = app.update(Message::MText(MTextMsg::NewStyleName("Heading".into())));
+    let _ = app.update(Message::MText(MTextMsg::NewStyleCreate));
 
     let heading = style(&app, "Heading").expect("the new style");
     assert_eq!(heading.true_type_font, "Arial");
@@ -118,7 +119,7 @@ fn a_new_style_takes_the_selection_and_the_text_then_follows_it() {
 fn updating_the_style_reaches_its_texts_in_one_undo_step() {
     let mut app = editing("a{\\Q20;b}c", 2.5);
     app.mtext_editor.as_mut().unwrap().sel = Some((1, 2));
-    let _ = app.update(Message::MTextUpdateStyleFromSelection);
+    let _ = app.update(Message::MText(MTextMsg::UpdateStyleFromSelection));
 
     let notes = style(&app, "Notes").unwrap();
     assert!(close(notes.oblique_angle.to_degrees(), 20.0));
@@ -141,7 +142,7 @@ fn updating_the_style_reaches_its_texts_in_one_undo_step() {
 #[test]
 fn a_whole_text_code_the_updated_style_repeats_goes() {
     let mut app = editing("\\W1.5;\\Q20;Text", 2.5);
-    let _ = app.update(Message::MTextUpdateStyleFromSelection);
+    let _ = app.update(Message::MText(MTextMsg::UpdateStyleFromSelection));
     let notes = style(&app, "Notes").unwrap();
     assert!(close(notes.width_factor, 1.2));
     assert!(close(notes.oblique_angle.to_degrees(), 20.0));
@@ -153,7 +154,7 @@ fn a_whole_text_code_the_updated_style_repeats_goes() {
 fn values_the_selection_does_not_share_leave_the_style_as_it_was() {
     let mut app = editing("a{\\W2;b}{\\H2x;c}", 2.5);
     let before = style(&app, "Notes").unwrap();
-    let _ = app.update(Message::MTextUpdateStyleFromSelection);
+    let _ = app.update(Message::MText(MTextMsg::UpdateStyleFromSelection));
     assert_eq!(style(&app, "Notes").unwrap(), before);
     assert!(!app.tabs[app.active_tab].dirty);
 }
@@ -161,16 +162,16 @@ fn values_the_selection_does_not_share_leave_the_style_as_it_was() {
 #[test]
 fn a_style_that_asks_for_the_height_keeps_asking() {
     let mut app = editing("Text", 5.0);
-    let _ = app.update(Message::MTextStyle("Standard".into()));
-    let _ = app.update(Message::MTextUpdateStyleFromSelection);
+    let _ = app.update(Message::MText(MTextMsg::Style("Standard".into())));
+    let _ = app.update(Message::MText(MTextMsg::UpdateStyleFromSelection));
     assert_eq!(style(&app, "Standard").unwrap().height, 0.0);
 }
 
 #[test]
 fn a_stroke_font_is_stored_as_its_shx_file() {
     let mut app = editing("\\Fromans.shx;Text", 2.5);
-    let _ = app.update(Message::MTextNewStyleName("Roman".into()));
-    let _ = app.update(Message::MTextNewStyleCreate);
+    let _ = app.update(Message::MText(MTextMsg::NewStyleName("Roman".into())));
+    let _ = app.update(Message::MText(MTextMsg::NewStyleCreate));
     let roman = style(&app, "Roman").unwrap();
     assert_eq!(roman.font_file, "romans.shx");
     assert!(roman.true_type_font.is_empty());
@@ -179,19 +180,19 @@ fn a_stroke_font_is_stored_as_its_shx_file() {
 #[test]
 fn a_taken_name_and_a_referenced_style_are_refused() {
     let mut app = editing("\\Q20;Text", 2.5);
-    let _ = app.update(Message::MTextNewStyleName("notes".into()));
-    let _ = app.update(Message::MTextNewStyleCreate);
+    let _ = app.update(Message::MText(MTextMsg::NewStyleName("notes".into())));
+    let _ = app.update(Message::MText(MTextMsg::NewStyleCreate));
     assert!(!app.tabs[app.active_tab].dirty);
 
     let doc = &mut app.tabs[app.active_tab].scene.session.document;
     doc.text_styles.get_mut("Notes").unwrap().xref_dependent = true;
-    let _ = app.update(Message::MTextStyle("Notes".into()));
+    let _ = app.update(Message::MText(MTextMsg::Style("Notes".into())));
     // With nothing selected the style change is asked about first.
     let _ = app.update(Message::MTextDialog(
         crate::ui::window::mtext_dialogs::MTextDialogMsg::StyleYes,
     ));
     assert!(ed(&app).object_style.read_only);
-    let _ = app.update(Message::MTextUpdateStyleFromSelection);
+    let _ = app.update(Message::MText(MTextMsg::UpdateStyleFromSelection));
     assert!(close(
         style(&app, "Notes").unwrap().oblique_angle.to_degrees(),
         15.0
@@ -201,7 +202,7 @@ fn a_taken_name_and_a_referenced_style_are_refused() {
 #[test]
 fn the_editor_follows_an_apply_in_the_style_manager() {
     let mut app = editing("Text", 2.5);
-    let _ = app.update(Message::MTextStyleManager);
+    let _ = app.update(Message::MText(MTextMsg::StyleManager));
     assert_eq!(app.textstyle_selected, "Notes");
     app.tabs[app.active_tab]
         .scene

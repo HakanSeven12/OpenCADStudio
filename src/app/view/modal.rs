@@ -4,6 +4,7 @@ use iced::widget::{button, column, container, row, text, Space};
 use iced::{Background, Element, Fill, Fit, Theme};
 use std::borrow::Cow;
 use crate::ui::window::layers::LayerMsg;
+use crate::ui::messages::SaveMsg;
 
 #[cfg(test)]
 #[path = "conversion_loss_tests.rs"]
@@ -2266,7 +2267,7 @@ fn save_as_dialog_window<'a>(
         items.push(crate::ui::style::form::labeled_field(
             t!("File name:"),
             filename,
-            Message::SaveDialogFilenameChanged,
+            |v0| Message::Save(SaveMsg::DialogFilenameChanged(v0)),
             field_width,
         ));
         items.push(Space::new().height(8).into());
@@ -2278,7 +2279,7 @@ fn save_as_dialog_window<'a>(
         t!("Format:"),
         options,
         sel_fmt,
-        Message::SaveDialogFormatChanged,
+        |v0| Message::Save(SaveMsg::DialogFormatChanged(v0)),
         field_width,
     ));
     items.push(Space::new().height(16).into());
@@ -2296,11 +2297,11 @@ fn save_as_dialog_window<'a>(
             Space::new().width(Fit),
             dialog_button(
                 t!("Save as..."),
-                Message::SaveDialogConfirm,
+                Message::Save(SaveMsg::DialogConfirm),
                 button::primary
             ),
             Space::new().width(8),
-            dialog_button(t!("Cancel"), Message::SaveDialogCancel, button::secondary),
+            dialog_button(t!("Cancel"), Message::Save(SaveMsg::DialogCancel), button::secondary),
         ]
         .into(),
     );
@@ -2506,19 +2507,19 @@ fn file_in_use_dialog_window(
             row![
                 dialog_button(
                     t!("Retry"),
-                    Message::SaveFileInUseRetry,
+                    Message::Save(SaveMsg::FileInUseRetry),
                     button::primary
                 ),
                 Space::new().width(8),
                 dialog_button(
                     t!("Save As"),
-                    Message::SaveFileInUseSaveAs,
+                    Message::Save(SaveMsg::FileInUseSaveAs),
                     button::secondary
                 ),
                 Space::new().width(8),
                 dialog_button(
                     t!("Cancel"),
-                    Message::SaveFileInUseCancel,
+                    Message::Save(SaveMsg::FileInUseCancel),
                     button::secondary
                 ),
             ],

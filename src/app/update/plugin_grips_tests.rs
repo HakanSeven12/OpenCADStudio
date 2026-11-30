@@ -34,6 +34,7 @@ use ocs_plugin_api::host::{
 
 use crate::app::{Message, OpenCADStudio};
 use crate::plugin::grip_points::{self, PluginGripHover};
+use crate::ui::messages::ViewportMsg;
 
 fn app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -713,8 +714,8 @@ fn custom_grip_second_press_at_uses_event_point_without_a_preceding_move() {
 
     // Deliberately do not send ViewportMove: ViewportLeftPressAt owns the
     // event-time cursor position and must refresh the drag before release.
-    let _ = app.update(Message::ViewportLeftPressAt(end));
-    let _ = app.update(Message::ViewportLeftRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(end)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
 
     let events = state.events.borrow();
     assert_eq!(

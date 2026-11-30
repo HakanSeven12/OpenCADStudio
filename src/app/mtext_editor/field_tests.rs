@@ -5,6 +5,7 @@ use crate::app::{Message, OpenCADStudio};
 use document::fields::NewField;
 use document::objects::ObjectType;
 use document::DxfVersion;
+use crate::ui::messages::MTextMsg;
 
 /// An MTEXT whose value is `template` with each `%<\_FldIdx n>%` shown as
 /// `values[n]`, opened in the editor.
@@ -245,11 +246,11 @@ fn formatting_beside_a_field_is_saved_and_over_it_is_refused() {
     select(&mut app, 0, 1);
     app.mtext_apply_fmt(MTextFmt::Underline);
     caret(&mut app, 0);
-    let _ = app.update(Message::MTextFontPicker(
+    let _ = app.update(Message::MText(MTextMsg::FontPicker(
         crate::ui::font_picker::FontPickerEvent::Pick(crate::ui::font_picker::FontChoice::Stroke(
             "Simplex".into(),
         )),
-    ));
+    )));
     assert_eq!(raw(&app), r"\fSimplex;{\La} 12 b");
     assert!(app.mtext_commit());
     assert_eq!(container(&app, h).1, r"\fSimplex;{\La} %<\_FldIdx 0>% b");

@@ -371,6 +371,96 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         let options = &mut self.hyperlink_options;
         match message {
+            HyperlinkMsg::UrlChanged(value) => {
+                return {
+                    self.hyperlink_editor_url = value;
+                    self.hyperlink_editor_dirty = true;
+                    Task::none()
+                };
+            }
+            HyperlinkMsg::DescriptionChanged(value) => {
+                return {
+                    self.hyperlink_editor_description = value;
+                    self.hyperlink_editor_dirty = true;
+                    Task::none()
+                };
+            }
+            HyperlinkMsg::Apply => {
+                return {
+                    if !self.hyperlink_editor_dirty {
+                        self.close_active_modal();
+                        return Task::none();
+                    }
+                    let url = self.hyperlink_editor_url.trim().to_owned();
+                    if self.hyperlink_editor_mixed
+                        && url.is_empty()
+                        && !self.hyperlink_options.view_target
+                    {
+                        self.command_line.push_info(
+                            crate::t!("Enter a URL, or use Remove to clear all hyperlinks.").as_ref(),
+                        );
+                        return Task::none();
+                    }
+                    let description = self.hyperlink_editor_description.trim().to_owned();
+                    if self.hyperlink_editor_block.is_some() {
+                        return self.apply_block_property_hyperlink(&url, &description);
+                    }
+                    if let Some(block_def) = self.block_definition.as_mut() {
+                        block_def.hyperlink_url = url;
+                        block_def.hyperlink_desc = description;
+                        self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
+                        return Task::none();
+                    }
+                    let link = self.hyperlink_from_dialog();
+                    let i = self.active_tab;
+                    let handles = self.hyperlink_editor_handles.clone();
+                    self.apply_property_op(i, "HYPERLINK", &handles, |app, handle| {
+                        let document = &mut app.tabs[i].scene.session.document;
+                        if link.is_empty() {
+                            crate::scene::hyperlink::set(document, handle, None);
+                        } else {
+                            crate::scene::hyperlink::set(document, handle, Some(&link));
+                        }
+                    });
+                    self.close_active_modal();
+                    Task::none()
+                };
+            }
+            HyperlinkMsg::Remove => {
+                return {
+                    if self.hyperlink_editor_block.is_some() {
+                        return self.apply_block_property_hyperlink("", "");
+                    }
+                    if let Some(block_def) = self.block_definition.as_mut() {
+                        block_def.hyperlink_url.clear();
+                        block_def.hyperlink_desc.clear();
+                        self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
+                        return Task::none();
+                    }
+                    let i = self.active_tab;
+                    let handles = self.hyperlink_editor_handles.clone();
+                    self.apply_property_op(i, "HYPERLINK", &handles, |app, handle| {
+                        crate::scene::view::dispatch::set_entity_xdata(
+                            &mut app.tabs[i].scene.session.document,
+                            handle,
+                            "PE_URL",
+                            None,
+                        );
+                    });
+                    self.close_active_modal();
+                    Task::none()
+                };
+            }
+            HyperlinkMsg::Cancel => {
+                return {
+                    if self.block_definition.is_some() {
+                        self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
+                        return Task::none();
+                    }
+                    self.close_active_modal();
+                    Task::none()
+                };
+            }
             HyperlinkMsg::ViewTarget(on) => {
                 options.view_target = on;
                 if on && options.view.is_empty() {
@@ -396,7 +486,7 @@ impl OpenCADStudio {
                     },
                     |path| match path {
                         Some(path) => {
-                            Message::HyperlinkUrlChanged(path.to_string_lossy().into_owned())
+                            Message::HyperlinkDialog(HyperlinkMsg::UrlChanged(path.to_string_lossy().into_owned()))
                         }
                         None => Message::Noop,
                     },

@@ -2854,6 +2854,7 @@ fn rename_symbol(doc: &mut document::Document, ty: &str, old: &str, new: &str) -
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::GripMsg;
     use crate::app::OpenCADStudio;
 
     fn fresh_app() -> OpenCADStudio {
@@ -3154,9 +3155,9 @@ mod tests {
         assert_eq!(app.model_space.grip_hover, 2);
 
         // Direct messages
-        let _ = app.update(crate::app::Message::GripSizeChanged(12));
+        let _ = app.update(crate::app::Message::Grip(GripMsg::SizeChanged(12)));
         assert_eq!(app.model_space.grip_size, 12);
-        let _ = app.update(crate::app::Message::GripColorChanged(5));
+        let _ = app.update(crate::app::Message::Grip(GripMsg::ColorChanged(5)));
         assert_eq!(app.model_space.grip_color, 5);
 
         // Restore defaults resets grips

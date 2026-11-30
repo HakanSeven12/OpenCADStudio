@@ -9,6 +9,7 @@ use crate::app::mtext_editor::{
 };
 use document::entities::mtext_format::StackingType;
 use iced::widget::column;
+use crate::ui::messages::MTextMsg;
 pub(super) mod popup;
 pub(super) mod context;
 
@@ -24,7 +25,7 @@ const HEADER_H: f32 = km::MENU_ITEM_H;
 
 /// A press outside the open popup closes it; the editor routes the rest.
 fn close() -> Message {
-    Message::MTextMenu(None)
+    Message::MText(MTextMsg::Menu(None))
 }
 
 /// Readable but clearly secondary: the panel text at reduced opacity.
@@ -114,7 +115,7 @@ fn row_button(mark: impl Into<Mark>, name: String, on_press: Message) -> Element
 
 /// An action: the menu closes, then `message` runs.
 fn item(mark: impl Into<Mark>, name: String, message: Message) -> Element<'static, Message> {
-    row_button(mark, name, Message::MTextMenuPick(Box::new(message)))
+    row_button(mark, name, Message::MText(MTextMsg::MenuPick(Box::new(message))))
 }
 
 fn check(on: bool) -> Mark {
@@ -268,7 +269,7 @@ pub(super) fn style_menu(ed: &MTextEditorState) -> Element<'static, Message> {
     let open = matches!(ed.menu, Some(EditorMenu::Style | EditorMenu::NewStyle));
     let base = iced::widget::tooltip(
         button(crate::ui::icons::themed(MORE, 14.0))
-            .on_press(Message::MTextMenu(Some(EditorMenu::Style)))
+            .on_press(Message::MText(MTextMsg::Menu(Some(EditorMenu::Style))))
             .padding([5, 6])
             .style(trigger_style(open)),
         container(text(t!("Style")).size(ui_text::UI))
@@ -287,7 +288,7 @@ fn style_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         .push(row_button(
             Mark::Svg(NEW),
             t!("New style from selection…").into_owned(),
-            Message::MTextNewStyleOpen,
+            Message::MText(MTextMsg::NewStyleOpen),
         ))
         .push(if ed.object_style.read_only {
             inert(
@@ -299,14 +300,14 @@ fn style_panel(ed: &MTextEditorState) -> Element<'static, Message> {
             item(
                 Mark::Svg(REFRESH),
                 update,
-                Message::MTextUpdateStyleFromSelection,
+                Message::MText(MTextMsg::UpdateStyleFromSelection),
             )
         })
         .separator()
         .push(item(
             "",
             t!("Text Style Manager…").into_owned(),
-            Message::MTextStyleManager,
+            Message::MText(MTextMsg::StyleManager),
         ))
         .build()
 }
@@ -316,8 +317,8 @@ fn new_style_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         text(t!("Name")).size(ui_text::UI).width(Fill),
         text_input("", &ed.new_style_name)
             .id(crate::app::mtext_editor::NEW_STYLE_NAME_ID)
-            .on_input(Message::MTextNewStyleName)
-            .on_submit(Message::MTextNewStyleCreate)
+            .on_input(|v0| Message::MText(MTextMsg::NewStyleName(v0)))
+            .on_submit(Message::MText(MTextMsg::NewStyleCreate))
             .size(ui_text::UI)
             .padding(2)
             .width(150),
@@ -330,11 +331,11 @@ fn new_style_panel(ed: &MTextEditorState) -> Element<'static, Message> {
     let buttons = row![
         Space::new().width(Fill),
         button(text(label!("cancel")).size(ui_text::UI))
-            .on_press(Message::MTextNewStyleOpen)
+            .on_press(Message::MText(MTextMsg::NewStyleOpen))
             .padding([3, 10])
             .style(button::secondary),
         button(text(t!("Create")).size(ui_text::UI))
-            .on_press_maybe(named.then_some(Message::MTextNewStyleCreate))
+            .on_press_maybe(named.then_some(Message::MText(MTextMsg::NewStyleCreate)))
             .padding([3, 10])
             .style(button::primary),
     ]
@@ -368,7 +369,7 @@ pub(super) fn toolbar_menu(ed: &MTextEditorState, menu: EditorMenu) -> Element<'
         .spacing(5)
         .align_y(iced::Alignment::Center),
     )
-    .on_press(Message::MTextMenu(Some(menu)))
+    .on_press(Message::MText(MTextMsg::Menu(Some(menu))))
     .padding([4, 8])
     .style(trigger_style(open));
     let shown = open.then(|| panel(ed, ed.menu.unwrap_or(menu)));
@@ -385,7 +386,7 @@ fn more_panel(ed: &MTextEditorState) -> Element<'static, Message> {
                 Mark::Svg(SUPERSCRIPT)
             },
             label!("superscript"),
-            Message::MTextScript(true),
+            Message::MText(MTextMsg::Script(true)),
         ))
         .push(item(
             if ed.script_active(Script::Sub) {
@@ -394,33 +395,33 @@ fn more_panel(ed: &MTextEditorState) -> Element<'static, Message> {
                 Mark::Svg(SUBSCRIPT)
             },
             label!("subscript"),
-            Message::MTextScript(false),
+            Message::MText(MTextMsg::Script(false)),
         ))
-        .push(item("½", label!("stack"), Message::MTextStack))
+        .push(item("½", label!("stack"), Message::MText(MTextMsg::Stack)))
         .push(row_button(
             "",
             label!("fraction"),
-            Message::MTextFractionOpen,
+            Message::MText(MTextMsg::FractionOpen),
         ))
         .separator()
         .push(field(
             label!("tracking"),
             ed.span_field("tracking", &ed.char_space),
-            Message::MTextCharSpace,
+            |v0| Message::MText(MTextMsg::CharSpace(v0)),
         ))
         .separator()
         .push(item(
             Mark::Svg(UPPERCASE),
             label!("uppercase"),
-            Message::MTextFmt(MTextFmt::Uppercase),
+            Message::MText(MTextMsg::Fmt(MTextFmt::Uppercase)),
         ))
         .push(item(
             Mark::Svg(LOWERCASE),
             label!("lowercase"),
-            Message::MTextFmt(MTextFmt::Lowercase),
+            Message::MText(MTextMsg::Fmt(MTextFmt::Lowercase)),
         ))
         .separator()
-        .push(item("", label!("clear"), Message::MTextClearFormatting))
+        .push(item("", label!("clear"), Message::MText(MTextMsg::ClearFormatting)))
         .build()
 }
 
@@ -439,7 +440,7 @@ fn paragraph_panel(ed: &MTextEditorState) -> Element<'static, Message> {
                 Mark::Text("•")
             },
             label!("bullets"),
-            Message::MTextList(Some(ListKind::Bullet)),
+            Message::MText(MTextMsg::List(Some(ListKind::Bullet))),
         ))
         .push(item(
             if list == Some(ListKind::Number) {
@@ -448,40 +449,40 @@ fn paragraph_panel(ed: &MTextEditorState) -> Element<'static, Message> {
                 Mark::Text("1.")
             },
             label!("numbering"),
-            Message::MTextList(Some(ListKind::Number)),
+            Message::MText(MTextMsg::List(Some(ListKind::Number))),
         ))
         .push(item(
             check(list.is_none()),
             label!("no-list"),
-            Message::MTextList(None),
+            Message::MText(MTextMsg::List(None)),
         ))
-        .push(item(Mark::Svg(TAB), label!("tab"), Message::MTextTab))
+        .push(item(Mark::Svg(TAB), label!("tab"), Message::MText(MTextMsg::Tab)))
         .separator();
     for (factor, name) in [(1.0, "1"), (1.5, "1.5"), (2.0, "2")] {
         panel = panel.push(item(
             check((ed.line_spacing - factor).abs() < 1e-3),
             format!("{} {name}", label!("line-spacing")),
-            Message::MTextLineSpacing(factor),
+            Message::MText(MTextMsg::LineSpacing(factor)),
         ));
     }
     let panel = panel
         .push(field(
             label!("spacing-factor"),
             &factor,
-            Message::MTextLineSpacingInput,
+            |v0| Message::MText(MTextMsg::LineSpacingInput(v0)),
         ))
         .push(row_button(
             check(!exact),
             label!("at-least"),
-            Message::MTextLineSpacingMode(false),
+            Message::MText(MTextMsg::LineSpacingMode(false)),
         ))
         .push(row_button(
             check(exact),
             label!("exactly"),
-            Message::MTextLineSpacingMode(true),
+            Message::MText(MTextMsg::LineSpacingMode(true)),
         ));
     let number = |name: String, value: &str, kind: ParaNumber| {
-        field(name, value, move |v| Message::MTextParagraphNumber(kind, v))
+        field(name, value, move |v| Message::MText(MTextMsg::ParagraphNumber(kind, v)))
     };
     panel
         .separator()
@@ -530,7 +531,7 @@ fn columns_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         panel = panel.push(item(
             check(mode == current),
             name,
-            Message::MTextColumnMode(mode.into()),
+            Message::MText(MTextMsg::ColumnMode(mode.into())),
         ));
     }
     panel
@@ -538,27 +539,27 @@ fn columns_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         .push(field(
             label!("count"),
             &ed.column_count,
-            Message::MTextColumnCount,
+            |v0| Message::MText(MTextMsg::ColumnCount(v0)),
         ))
         .push(field(
             label!("height"),
             &ed.rect_height,
-            Message::MTextColumnHeight,
+            |v0| Message::MText(MTextMsg::ColumnHeight(v0)),
         ))
         .push(field(
             label!("width"),
             &ed.column_width,
-            Message::MTextColumnWidth,
+            |v0| Message::MText(MTextMsg::ColumnWidth(v0)),
         ))
         .push(field(
             label!("gutter"),
             &ed.column_gutter,
-            Message::MTextColumnGutter,
+            |v0| Message::MText(MTextMsg::ColumnGutter(v0)),
         ))
         .push(row_button(
             check(ed.column_flow_reversed),
             label!("reverse"),
-            Message::MTextColumnFlowReversed(!ed.column_flow_reversed),
+            Message::MText(MTextMsg::ColumnFlowReversed(!ed.column_flow_reversed)),
         ))
         .build()
 }
@@ -573,7 +574,7 @@ fn justify_panel(ed: &MTextEditorState) -> Element<'static, Message> {
                 panel.push(item(
                     check(choice.0 == ed.attachment),
                     t!(choice.to_string()).into_owned(),
-                    Message::MTextJustify(choice.0),
+                    Message::MText(MTextMsg::Justify(choice.0)),
                 ))
             },
         )
@@ -611,7 +612,7 @@ pub(super) fn symbols() -> Vec<(&'static str, String)> {
 fn symbols_panel() -> Element<'static, Message> {
     let mut cells: Vec<Element<'static, Message>> = symbols()
         .into_iter()
-        .map(|(symbol, name)| item(symbol, name, Message::MTextInsert(symbol.into())))
+        .map(|(symbol, name)| item(symbol, name, Message::MText(MTextMsg::Insert(symbol.into()))))
         .collect();
     let mut panel = Panel::new(title(EditorMenu::Symbols), 440.0);
     while !cells.is_empty() {
@@ -653,20 +654,20 @@ fn find_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         .push(input(
             label!("find-what"),
             &ed.find_text,
-            Message::MTextFindText,
+            |v0| Message::MText(MTextMsg::FindText(v0)),
         ))
         .push(input(
             label!("replace-with"),
             &ed.replace_text,
-            Message::MTextReplaceText,
+            |v0| Message::MText(MTextMsg::ReplaceText(v0)),
         ))
         .separator()
         .push(
             row![
                 Space::new().width(Fill),
-                action(label!("find-next"), Message::MTextFindNext),
-                action(label!("replace"), Message::MTextReplaceNext),
-                action(label!("replace-all"), Message::MTextReplaceAll),
+                action(label!("find-next"), Message::MText(MTextMsg::FindNext)),
+                action(label!("replace"), Message::MText(MTextMsg::ReplaceNext)),
+                action(label!("replace-all"), Message::MText(MTextMsg::ReplaceAll)),
             ]
             .spacing(6)
             .padding([0, 6])
@@ -685,8 +686,8 @@ fn fraction_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         row![
             text(name).size(ui_text::UI).width(Fill),
             text_input("", &value)
-                .on_input(move |v| Message::MTextFractionPart(part, v))
-                .on_submit(Message::MTextFractionInsert)
+                .on_input(move |v| Message::MText(MTextMsg::FractionPart(part, v)))
+                .on_submit(Message::MText(MTextMsg::FractionInsert))
                 .size(ui_text::UI)
                 .padding(2)
                 .width(96),
@@ -701,17 +702,17 @@ fn fraction_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         row_button(
             check(draft.kind == kind),
             name,
-            Message::MTextFractionKind(kind),
+            Message::MText(MTextMsg::FractionKind(kind)),
         )
     };
     let buttons = row![
         Space::new().width(Fill),
         button(text(label!("cancel")).size(ui_text::UI))
-            .on_press(Message::MTextFractionOpen)
+            .on_press(Message::MText(MTextMsg::FractionOpen))
             .padding([3, 10])
             .style(button::secondary),
         button(text(label!("insert")).size(ui_text::UI))
-            .on_press(Message::MTextFractionInsert)
+            .on_press(Message::MText(MTextMsg::FractionInsert))
             .padding([3, 10])
             .style(button::primary),
     ]
@@ -777,7 +778,7 @@ fn background_panel(ed: &MTextEditorState) -> Element<'static, Message> {
     let panel = panel.push(row_button(
         check(mask.on),
         label!("use-mask"),
-        Message::MTextMaskToggle,
+        Message::MText(MTextMsg::MaskToggle),
     ));
     if !mask.on {
         return panel.build();
@@ -787,18 +788,18 @@ fn background_panel(ed: &MTextEditorState) -> Element<'static, Message> {
         .push(field(
             label!("border"),
             &mask.scale,
-            Message::MTextMaskScale,
+            |v0| Message::MText(MTextMsg::MaskScale(v0)),
         ))
         .separator()
         .push(row_button(
             check(mask.window),
             label!("drawing-background"),
-            Message::MTextMaskColor(None),
+            Message::MText(MTextMsg::MaskColor(None)),
         ))
         .push(
             scrollable(color_select::color_list(
                 color_select::ColorExtras::default(),
-                |color| Message::MTextMaskColor(Some(color)),
+                |color| Message::MText(MTextMsg::MaskColor(Some(color))),
                 Message::OpenColorWindow(crate::app::ColorPickTarget::MTextMask, mask.color),
             ))
             .height(Length::Shrink.max(220.0))
@@ -823,7 +824,7 @@ fn position_panel(ed: &MTextEditorState) -> Element<'static, Message> {
             item(
                 if current == value { Mark::Check } else { mark },
                 name,
-                Message::MTextDirection(value),
+                Message::MText(MTextMsg::Direction(value)),
             )
         } else {
             inert(mark, name, label!("options-unavailable"))

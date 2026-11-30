@@ -2,6 +2,7 @@
 //! alignment and the menus that hold the rest of the editor's commands.
 use super::*;
 use crate::app::mtext_editor::{EditorMenu, FormatState, MTextEditorState, MTextFmt, ParaAlign};
+use crate::ui::messages::MTextMsg;
 
 macro_rules! label {
     ($id:literal) => {
@@ -72,7 +73,7 @@ pub(super) fn format_row(ed: &MTextEditorState) -> Element<'static, Message> {
             FormatState::Unavailable => label!("format-unavailable"),
         };
         let control = button(crate::ui::icons::themed(bytes, 18.0))
-            .on_press_maybe((state != FormatState::Unavailable).then_some(Message::MTextFmt(kind)))
+            .on_press_maybe((state != FormatState::Unavailable).then_some(Message::MText(MTextMsg::Fmt(kind))))
             .padding(3)
             .style(move |theme: &Theme, status| {
                 let mut style = if state == FormatState::On {
@@ -117,33 +118,33 @@ pub(super) fn format_row(ed: &MTextEditorState) -> Element<'static, Message> {
         separator(),
         icon(
             include_bytes!("../../../../assets/icons/ui/undo.svg"),
-            Message::MTextUndo,
+            Message::MText(MTextMsg::Undo),
             label!("undo")
         ),
         icon(
             include_bytes!("../../../../assets/icons/ui/redo.svg"),
-            Message::MTextRedo,
+            Message::MText(MTextMsg::Redo),
             label!("redo")
         ),
         separator(),
         icon(
             include_bytes!("../../../../assets/icons/mt_align_left.svg"),
-            Message::MTextAlign(ParaAlign::Left),
+            Message::MText(MTextMsg::Align(ParaAlign::Left)),
             label!("align-left")
         ),
         icon(
             include_bytes!("../../../../assets/icons/mt_align_center.svg"),
-            Message::MTextAlign(ParaAlign::Center),
+            Message::MText(MTextMsg::Align(ParaAlign::Center)),
             label!("align-center")
         ),
         icon(
             include_bytes!("../../../../assets/icons/mt_align_right.svg"),
-            Message::MTextAlign(ParaAlign::Right),
+            Message::MText(MTextMsg::Align(ParaAlign::Right)),
             label!("align-right")
         ),
         icon(
             include_bytes!("../../../../assets/icons/mt_align_justify.svg"),
-            Message::MTextAlign(ParaAlign::Justify),
+            Message::MText(MTextMsg::Align(ParaAlign::Justify)),
             label!("align-justify")
         ),
         separator(),
@@ -173,13 +174,13 @@ pub(super) fn compact_status_bar(ed: &MTextEditorState) -> Element<'static, Mess
     row![
         text(label!("box-width")).size(11),
         text_input("", &ed.rect_width_field())
-            .on_input(Message::MTextRectWidthField)
+            .on_input(|v0| Message::MText(MTextMsg::RectWidthField(v0)))
             .width(76)
             .padding([2, 4])
             .size(11),
-        action(t!("Cancel").into_owned(), Message::MTextCancel, false),
-        action(t!("Apply").into_owned(), Message::MTextApply, false),
-        action(t!("Close Text Editor").into_owned(), Message::MTextOk, true),
+        action(t!("Cancel").into_owned(), Message::MText(MTextMsg::Cancel), false),
+        action(t!("Apply").into_owned(), Message::MText(MTextMsg::Apply), false),
+        action(t!("Close Text Editor").into_owned(), Message::MText(MTextMsg::Ok), true),
     ]
     .spacing(4)
     .align_y(iced::Alignment::Center)
@@ -202,7 +203,7 @@ pub(super) fn status_bar(ed: &MTextEditorState, width: Length) -> Element<'stati
         row![
             text(label!("box-width")).size(11),
             text_input("", &ed.rect_width_field())
-                .on_input(Message::MTextRectWidthField)
+                .on_input(|v0| Message::MText(MTextMsg::RectWidthField(v0)))
                 .width(90)
                 .padding([3, 5])
                 .size(11),
@@ -227,9 +228,9 @@ pub(super) fn status_bar(ed: &MTextEditorState, width: Length) -> Element<'stati
             separator(),
             box_width,
             Space::new().width(width),
-            action(t!("Cancel").into_owned(), Message::MTextCancel, false),
-            action(t!("Apply").into_owned(), Message::MTextApply, false),
-            action(t!("Close Text Editor").into_owned(), Message::MTextOk, true),
+            action(t!("Cancel").into_owned(), Message::MText(MTextMsg::Cancel), false),
+            action(t!("Apply").into_owned(), Message::MText(MTextMsg::Apply), false),
+            action(t!("Close Text Editor").into_owned(), Message::MText(MTextMsg::Ok), true),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center),

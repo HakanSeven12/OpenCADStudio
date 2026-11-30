@@ -1,5 +1,6 @@
 use super::*;
 use super::super::util::*;
+use crate::ui::messages::ViewportMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn arm_hover_after_navigation(&mut self, i: usize) {
@@ -177,8 +178,8 @@ impl OpenCADStudio {
                 }
                 TouchAction::Orbit(delta) => self.orbit_active_view(i, delta.x, delta.y),
                 TouchAction::Tap(2) => {
-                    tasks.push(self.update(Message::ViewportRightPress));
-                    tasks.push(self.update(Message::ViewportRightRelease));
+                    tasks.push(self.update(Message::Viewport(ViewportMsg::RightPress)));
+                    tasks.push(self.update(Message::Viewport(ViewportMsg::RightRelease)));
                 }
                 TouchAction::Tap(_) => {
                     tasks.push(Task::done(Message::Command("ZOOM E".to_string())));

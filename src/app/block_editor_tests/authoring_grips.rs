@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::ViewportMsg;
 
 #[test]
 fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
@@ -49,11 +50,11 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
                 },
             )
             .unwrap();
-        let _ = app.update(Message::ViewportLeftPressAt(iced::Point::new(
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(
             at.x + tile.x,
             at.y + tile.y,
-        )));
-        let _ = app.update(Message::ViewportLeftRelease);
+        ))));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     };
     let check = |app: &OpenCADStudio, insert: Handle, expected: Vector3| {
         let doc = &app.tabs[app.active_tab].scene.session.document;
@@ -373,11 +374,11 @@ fn authoring_edit_mouse_selection_endpoint_label_marker_history_and_reopen() {
                 },
             )
             .unwrap();
-        let _ = app.update(Message::ViewportLeftPressAt(iced::Point::new(
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(
             s.x + b.x,
             s.y + b.y,
-        )));
-        let _ = app.update(Message::ViewportLeftRelease);
+        ))));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     };
     click(&mut app, Vector3::new(4., 3., 0.));
     assert_eq!(app.tabs[i].selected_authoring, Some(p.handle));
@@ -615,7 +616,7 @@ fn authoring_parameter_grip_drag_shows_preview_before_commit() {
         .borrow()
         .project(glam::DVec3::new(7., 2., 0.), bounds)
         .unwrap();
-    let _ = app.update(Message::ViewportMove(iced::Point::new(cursor.x, cursor.y)));
+    let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(cursor.x, cursor.y))));
 
     assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
     assert_eq!(
@@ -741,8 +742,8 @@ fn double_clicking_block_parameter_label_starts_rename() {
         app.last_vp_click_time =
             Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
         app.last_vp_click_pos = Some(cursor_local);
-        let _ = app.update(Message::ViewportMove(cursor));
-        let _ = app.update(Message::ViewportLeftPressAt(cursor));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(cursor)));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(cursor)));
 
         assert_eq!(app.tabs[i].selected_authoring, Some(parameter));
         let expected_field = if kind == "POLAR" {

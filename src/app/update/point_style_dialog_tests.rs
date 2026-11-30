@@ -1,4 +1,6 @@
 
+use crate::ui::messages::PointStyleMsg;
+
     use super::{Message, OpenCADStudio};
     use crate::app::ModalKind;
 
@@ -22,9 +24,9 @@
     fn closing_point_style_discards_glyph_and_size_edits() {
         let mut app = open_with_values(2, 3.0);
 
-        let _ = app.update(Message::PointStyleSetMode(3));
-        let _ = app.update(Message::PointStyleSizeInput("8".into()));
-        let _ = app.update(Message::PointStyleApplySize);
+        let _ = app.update(Message::PointStyle(PointStyleMsg::SetMode(3)));
+        let _ = app.update(Message::PointStyle(PointStyleMsg::SizeInput("8".into())));
+        let _ = app.update(Message::PointStyle(PointStyleMsg::ApplySize));
         let _ = app.update(Message::CloseModal);
 
         let header = &app.tabs[app.active_tab].scene.session.document.header;
@@ -37,8 +39,8 @@
         let mut app = open_with_values(2, 3.0);
         let old_error_revision = app.command_line.error_revision;
 
-        let _ = app.update(Message::PointStyleSizeInput("abc".into()));
-        let _ = app.update(Message::PointStyleApplySize);
+        let _ = app.update(Message::PointStyle(PointStyleMsg::SizeInput("abc".into())));
+        let _ = app.update(Message::PointStyle(PointStyleMsg::ApplySize));
 
         assert_eq!(
             app.tabs[app.active_tab]
@@ -51,7 +53,7 @@
         assert_eq!(app.active_modal, Some(ModalKind::PointStyle));
         assert!(app.command_line.error_revision > old_error_revision);
 
-        let _ = app.update(Message::PointStyleOk);
+        let _ = app.update(Message::PointStyle(PointStyleMsg::Ok));
         assert_eq!(app.active_modal, Some(ModalKind::PointStyle));
         assert_eq!(
             app.tabs[app.active_tab]
@@ -69,9 +71,9 @@
         let i = app.active_tab;
         let undo_depth = app.tabs[i].history.undo_stack.len();
 
-        let _ = app.update(Message::PointStyleSetMode(35));
-        let _ = app.update(Message::PointStyleSizeInput("8".into()));
-        let _ = app.update(Message::PointStyleOk);
+        let _ = app.update(Message::PointStyle(PointStyleMsg::SetMode(35)));
+        let _ = app.update(Message::PointStyle(PointStyleMsg::SizeInput("8".into())));
+        let _ = app.update(Message::PointStyle(PointStyleMsg::Ok));
 
         let header = &app.tabs[i].scene.session.document.header;
         assert_eq!(header.point_display_mode, 35);
@@ -85,9 +87,9 @@
     fn accepting_relative_point_size_preserves_the_relative_sign() {
         let mut app = open_with_values(2, 3.0);
 
-        let _ = app.update(Message::PointStyleSizeRelative(true));
-        let _ = app.update(Message::PointStyleSizeInput("5".into()));
-        let _ = app.update(Message::PointStyleOk);
+        let _ = app.update(Message::PointStyle(PointStyleMsg::SizeRelative(true)));
+        let _ = app.update(Message::PointStyle(PointStyleMsg::SizeInput("5".into())));
+        let _ = app.update(Message::PointStyle(PointStyleMsg::Ok));
 
         assert_eq!(
             app.tabs[app.active_tab]

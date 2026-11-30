@@ -3,6 +3,7 @@ use crate::io::recovery::{RecoveryReport, RecoveryStatus};
 use crate::ui::style::common::muted_style;
 use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Background, Border, Element, Fill, Length, Shrink, Theme};
+use crate::ui::messages::RecoveryMsg;
 
 fn status_style(status: RecoveryStatus) -> impl Fn(&Theme) -> iced::widget::text::Style + Copy {
     move |theme: &Theme| iced::widget::text::Style {
@@ -126,7 +127,7 @@ pub fn view_window<'a>(
     if recovered && report.save_as_required && allow_save_copy {
         actions = actions.push(
             button(text(crate::tr!("recovery", "save-copy")).size(12))
-                .on_press(Message::RecoverySaveAs)
+                .on_press(Message::Recovery(RecoveryMsg::SaveAs))
                 .style(button::primary)
                 .padding([6, 14]),
         );
@@ -134,14 +135,14 @@ pub fn view_window<'a>(
     if report.log_path.is_some() || cfg!(target_arch = "wasm32") {
         actions = actions.push(
             button(text(crate::tr!("recovery", "show-log")).size(12))
-                .on_press(Message::RecoveryShowLog)
+                .on_press(Message::Recovery(RecoveryMsg::ShowLog))
                 .style(button::secondary)
                 .padding([6, 14]),
         );
     }
     actions = actions.push(
         button(text(crate::tr!("action", "close")).size(12))
-            .on_press(Message::RecoveryClose)
+            .on_press(Message::Recovery(RecoveryMsg::Close))
             .style(button::secondary)
             .padding([6, 14]),
     );
@@ -184,11 +185,11 @@ pub fn view_prompt<'a>(
     let actions = row![
         Space::new().width(content_width),
         button(text(crate::tr!("recovery", "decline")).size(12))
-            .on_press(Message::RecoveryDecline)
+            .on_press(Message::Recovery(RecoveryMsg::Decline))
             .style(button::secondary)
             .padding([6, 14]),
         button(text(crate::tr!("recovery", "attempt")).size(12))
-            .on_press(Message::RecoveryAttempt)
+            .on_press(Message::Recovery(RecoveryMsg::Attempt))
             .style(button::primary)
             .padding([6, 14]),
     ]

@@ -9,6 +9,8 @@ use crate::scene::view::camera::Camera;
 use document::entities::{Insert, Line};
 use document::types::Vector3;
 use document::{EntityType, Handle};
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::LayoutMsg;
 
 /// The size of the made drawing. The limits do not change with it: that is
 /// what the tests show.
@@ -166,7 +168,7 @@ fn script_part(app: &mut OpenCADStudio, line: &str) {
 }
 
 fn pointer_to(app: &mut OpenCADStudio, x: f32, y: f32) {
-    let _ = app.update(Message::ViewportMove(iced::Point::new(x, y)));
+    let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(x, y))));
 }
 
 fn entities(app: &OpenCADStudio) -> usize {
@@ -598,19 +600,19 @@ fn a_pan_and_a_wheel_zoom_do_no_work() {
     let before = view(&app);
     within_limit(&mut app, "pan with the middle button", |app| {
         pointer_to(app, 400.0, 300.0);
-        let _ = app.update(Message::ViewportMiddlePress);
+        let _ = app.update(Message::Viewport(ViewportMsg::MiddlePress));
         pointer_to(app, 450.0, 320.0);
         pointer_to(app, 470.0, 330.0);
-        let _ = app.update(Message::ViewportMiddleRelease);
+        let _ = app.update(Message::Viewport(ViewportMsg::MiddleRelease));
     });
     let panned = view(&app);
     assert_ne!(panned.0, before.0, "the view moved");
 
     within_limit(&mut app, "zoom with the wheel", |app| {
-        let _ = app.update(Message::ViewportScroll(iced::mouse::ScrollDelta::Lines {
+        let _ = app.update(Message::Viewport(ViewportMsg::Scroll(iced::mouse::ScrollDelta::Lines {
             x: 0.0,
             y: 1.0,
-        }));
+        })));
     });
     assert_ne!(view(&app).1, panned.1, "the view zoomed");
 }
@@ -665,12 +667,12 @@ fn a_change_of_the_layer_of_all_lines_is_one_pass() {
 fn a_layout_switch_assembles_the_display_one_time() {
     let mut app = large_drawing();
     within_limit(&mut app, "switch to a paper layout", |app| {
-        let _ = app.update(Message::LayoutSwitch("Layout1".to_string()));
+        let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".to_string())));
     });
     assert_eq!(app.tabs[app.active_tab].scene.session.current_layout, "Layout1");
 
     within_limit(&mut app, "switch back to model space", |app| {
-        let _ = app.update(Message::LayoutSwitch("Model".to_string()));
+        let _ = app.update(Message::Layout(LayoutMsg::Switch("Model".to_string())));
     });
     assert_eq!(app.tabs[app.active_tab].scene.session.current_layout, "Model");
     assert_eq!(shown(&app).0, LINES);

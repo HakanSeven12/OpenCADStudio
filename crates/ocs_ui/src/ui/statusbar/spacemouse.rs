@@ -3,6 +3,7 @@ use crate::ui::message::Message;
 use crate::input::spacemouse::{NavigationMode, Preferences, Status};
 use iced::widget::{button, row, text};
 use iced::Element;
+use crate::ui::messages::SpaceMouseMsg;
 
 pub fn view(
     preferences: Preferences,
@@ -29,7 +30,7 @@ pub fn view(
     ))))];
     for mode in NavigationMode::ALL {
         entries.push(Entry::close(entry(
-            Item::new(crate::t!(mode.label()), Message::SpaceMouseMode(mode))
+            Item::new(crate::t!(mode.label()), Message::SpaceMouse(SpaceMouseMsg::Mode(mode)))
                 .mark(Mark::Radio(mode == preferences.mode)),
         )));
     }
@@ -45,11 +46,11 @@ pub fn view(
         } else {
             "Pause SpaceMouse"
         }),
-        Message::SpaceMousePause,
+        Message::SpaceMouse(SpaceMouseMsg::Pause),
     ))));
     for (label, message) in [
-        ("SpaceMouse preferences…", Message::SpaceMousePreferences),
-        ("3Dconnexion settings…", Message::SpaceMouseDriverSettings),
+        ("SpaceMouse preferences…", Message::SpaceMouse(SpaceMouseMsg::Preferences)),
+        ("3Dconnexion settings…", Message::SpaceMouse(SpaceMouseMsg::DriverSettings)),
     ] {
         entries.push(Entry::close(entry(Item::new(crate::t!(label), message))));
     }

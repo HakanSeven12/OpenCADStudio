@@ -2,6 +2,7 @@
 //! own messages and checked on the source and the rendered cells.
 use super::*;
 use crate::app::{Message, OpenCADStudio};
+use crate::ui::messages::MTextMsg;
 
 fn app(raw: &str) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -47,7 +48,7 @@ fn every_selection_of_abc12_raises_and_lowers_and_restores_exactly() {
             ] {
                 let mut app = app(text);
                 select(&mut app, a, b);
-                let _ = app.update(Message::MTextScript(script == Script::Super));
+                let _ = app.update(Message::MText(MTextMsg::Script(script == Script::Super)));
                 assert_eq!(raw(&app), format!("{head}{code}{tail}"), "{a}..{b}");
                 assert!(ed(&app).script_active(script));
                 let other = if script == Script::Super {
@@ -57,7 +58,7 @@ fn every_selection_of_abc12_raises_and_lowers_and_restores_exactly() {
                 };
                 assert!(!ed(&app).script_active(other), "the two exclude each other");
                 // The same entry again restores the original text exactly.
-                let _ = app.update(Message::MTextScript(script == Script::Super));
+                let _ = app.update(Message::MText(MTextMsg::Script(script == Script::Super)));
                 assert_eq!(raw(&app), text);
                 assert_eq!(ed(&app).sel, Some((a, b)));
             }
@@ -69,9 +70,9 @@ fn every_selection_of_abc12_raises_and_lowers_and_restores_exactly() {
 fn switching_index_kind_swaps_it_and_undo_restores_each_step() {
     let mut app = app("x2");
     select(&mut app, 1, 2);
-    let _ = app.update(Message::MTextScript(true));
+    let _ = app.update(Message::MText(MTextMsg::Script(true)));
     assert_eq!(raw(&app), r"x{\H0.7x;\S2^;}");
-    let _ = app.update(Message::MTextScript(false));
+    let _ = app.update(Message::MText(MTextMsg::Script(false)));
     assert_eq!(raw(&app), r"x{\H0.7x;\S^2;}");
     assert!(ed(&app).script_active(Script::Sub));
     let selected = ed(&app).sel.unwrap();
@@ -89,7 +90,7 @@ fn switching_index_kind_swaps_it_and_undo_restores_each_step() {
 fn an_index_keeps_the_formatting_of_its_characters_and_the_text_around_it() {
     let mut app = app(r"{\C1;\Labc}12");
     select(&mut app, 0, 2);
-    let _ = app.update(Message::MTextScript(true));
+    let _ = app.update(Message::MText(MTextMsg::Script(true)));
     assert_eq!(raw(&app), r"{\C1;\L{\H0.7x;\Sab^;}c}12");
     let cells = doc_to_cells(&ed(&app).doc);
     let Cell::Stack { props, .. } = &cells[0] else {
@@ -114,18 +115,18 @@ fn unsupported_index_selections_leave_source_and_history_untouched() {
         let mut app = app(source);
         select(&mut app, a, b);
         let undo = ed(&app).undo.len();
-        let _ = app.update(Message::MTextScript(true));
+        let _ = app.update(Message::MText(MTextMsg::Script(true)));
         assert_eq!(raw(&app), source);
         assert_eq!(ed(&app).undo.len(), undo);
     }
     // A subscript cannot start with a space: readers skip one after `^`.
     let mut app = self::app("a b");
     select(&mut app, 1, 3);
-    let _ = app.update(Message::MTextScript(false));
+    let _ = app.update(Message::MText(MTextMsg::Script(false)));
     assert_eq!(raw(&app), "a b");
     // Without a selection there is nothing to raise.
     let mut app = self::app("ab");
-    let _ = app.update(Message::MTextScript(true));
+    let _ = app.update(Message::MText(MTextMsg::Script(true)));
     assert_eq!(raw(&app), "ab");
 }
 
@@ -138,22 +139,22 @@ fn fractions_are_created_in_all_three_forms_and_empty_parts_are_refused() {
     ] {
         let mut app = app("ab");
         select(&mut app, 1, 1);
-        let _ = app.update(Message::MTextFractionOpen);
+        let _ = app.update(Message::MText(MTextMsg::FractionOpen));
         assert_eq!(ed(&app).menu, Some(EditorMenu::Fraction));
-        let _ = app.update(Message::MTextFractionPart(
+        let _ = app.update(Message::MText(MTextMsg::FractionPart(
             FractionPart::Numerator,
             "1".into(),
-        ));
+        )));
         // An empty denominator is refused and the popup stays open.
-        let _ = app.update(Message::MTextFractionInsert);
+        let _ = app.update(Message::MText(MTextMsg::FractionInsert));
         assert_eq!(raw(&app), "ab");
         assert_eq!(ed(&app).menu, Some(EditorMenu::Fraction));
-        let _ = app.update(Message::MTextFractionPart(
+        let _ = app.update(Message::MText(MTextMsg::FractionPart(
             FractionPart::Denominator,
             "2".into(),
-        ));
-        let _ = app.update(Message::MTextFractionKind(kind));
-        let _ = app.update(Message::MTextFractionInsert);
+        )));
+        let _ = app.update(Message::MText(MTextMsg::FractionKind(kind)));
+        let _ = app.update(Message::MText(MTextMsg::FractionInsert));
         assert_eq!(raw(&app), format!("a{{\\H0.7x;{code}}}b"));
         assert!(ed(&app).menu.is_none());
         assert_eq!(
@@ -169,16 +170,16 @@ fn fractions_are_created_in_all_three_forms_and_empty_parts_are_refused() {
     }
     // Whitespace alone is no numerator either.
     let mut app = app("");
-    let _ = app.update(Message::MTextFractionOpen);
-    let _ = app.update(Message::MTextFractionPart(
+    let _ = app.update(Message::MText(MTextMsg::FractionOpen));
+    let _ = app.update(Message::MText(MTextMsg::FractionPart(
         FractionPart::Numerator,
         " ".into(),
-    ));
-    let _ = app.update(Message::MTextFractionPart(
+    )));
+    let _ = app.update(Message::MText(MTextMsg::FractionPart(
         FractionPart::Denominator,
         "4".into(),
-    ));
-    let _ = app.update(Message::MTextFractionInsert);
+    )));
+    let _ = app.update(Message::MText(MTextMsg::FractionInsert));
     assert_eq!(raw(&app), "");
 }
 
@@ -186,7 +187,7 @@ fn fractions_are_created_in_all_three_forms_and_empty_parts_are_refused() {
 fn a_selected_fraction_is_loaded_and_replaced_whole() {
     let mut app = app(r"x\S1/2;y");
     select(&mut app, 1, 4);
-    let _ = app.update(Message::MTextFractionOpen);
+    let _ = app.update(Message::MText(MTextMsg::FractionOpen));
     let draft = ed(&app).fraction.clone().unwrap();
     assert_eq!(
         (
@@ -196,16 +197,16 @@ fn a_selected_fraction_is_loaded_and_replaced_whole() {
         ),
         ("1", "2", StackingType::Horizontal)
     );
-    let _ = app.update(Message::MTextFractionPart(
+    let _ = app.update(Message::MText(MTextMsg::FractionPart(
         FractionPart::Numerator,
         "3".into(),
-    ));
-    let _ = app.update(Message::MTextFractionPart(
+    )));
+    let _ = app.update(Message::MText(MTextMsg::FractionPart(
         FractionPart::Denominator,
         "16".into(),
-    ));
-    let _ = app.update(Message::MTextFractionKind(StackingType::Diagonal));
-    let _ = app.update(Message::MTextFractionInsert);
+    )));
+    let _ = app.update(Message::MText(MTextMsg::FractionKind(StackingType::Diagonal)));
+    let _ = app.update(Message::MText(MTextMsg::FractionInsert));
     assert_eq!(raw(&app), r"x\S3#16;y");
     assert_eq!(ed(&app).sel, Some((1, 5)));
     app.mtext_undo();
@@ -221,8 +222,8 @@ fn a_plain_a_slash_b_selection_prefills_and_nothing_else_is_guessed() {
         (draft.numerator.as_str(), draft.denominator.as_str()),
         ("3", "4")
     );
-    let _ = app.update(Message::MTextFractionOpen);
-    let _ = app.update(Message::MTextFractionInsert);
+    let _ = app.update(Message::MText(MTextMsg::FractionOpen));
+    let _ = app.update(Message::MText(MTextMsg::FractionInsert));
     assert_eq!(raw(&app), r"{\H0.7x;\S3/4;} in");
     for (raw, b) in [("1/2/3", 5), ("abc", 3)] {
         let mut other = self::app(raw);
@@ -238,10 +239,10 @@ fn a_plain_a_slash_b_selection_prefills_and_nothing_else_is_guessed() {
 #[test]
 fn the_fraction_row_toggles_its_popup_and_escape_steps_back() {
     let mut app = app("ab");
-    let _ = app.update(Message::MTextMenu(Some(EditorMenu::More)));
-    let _ = app.update(Message::MTextFractionOpen);
+    let _ = app.update(Message::MText(MTextMsg::Menu(Some(EditorMenu::More))));
+    let _ = app.update(Message::MText(MTextMsg::FractionOpen));
     assert_eq!(ed(&app).menu, Some(EditorMenu::Fraction));
-    let _ = app.update(Message::MTextFractionOpen);
+    let _ = app.update(Message::MText(MTextMsg::FractionOpen));
     assert_eq!(ed(&app).menu, Some(EditorMenu::More));
     assert!(ed(&app).fraction.is_none());
 }
@@ -253,7 +254,7 @@ fn an_index_preview_has_one_box_per_caret_slot_and_the_drawn_forms() {
     for (script, source, slots) in [(Script::Super, r"x{\H0.7x;\S2^;}", 2), (Script::Sub, r"x{\H0.7x;\S^2;}", 3)] {
         let mut app = app("x2");
         select(&mut app, 1, 2);
-        let _ = app.update(Message::MTextScript(script == Script::Super));
+        let _ = app.update(Message::MText(MTextMsg::Script(script == Script::Super)));
         assert_eq!(raw(&app), source);
         let cells = doc_to_cells(&ed(&app).doc).len();
         assert_eq!(cells, slots);
@@ -274,7 +275,7 @@ fn stack_splits_the_selection_at_its_first_separator_as_before() {
     ] {
         let mut app = app(&format!("x{text}"));
         select(&mut app, 1, 1 + text.chars().count());
-        let _ = app.update(Message::MTextStack);
+        let _ = app.update(Message::MText(MTextMsg::Stack));
         assert_eq!(raw(&app), format!("x{raw_after}"), "{text}");
         app.mtext_undo();
         assert_eq!(raw(&app), format!("x{text}"));
@@ -283,7 +284,7 @@ fn stack_splits_the_selection_at_its_first_separator_as_before() {
     for text in ["ab", "1/", "^"] {
         let mut app = app(text);
         select(&mut app, 0, text.chars().count());
-        let _ = app.update(Message::MTextStack);
+        let _ = app.update(Message::MText(MTextMsg::Stack));
         assert_eq!(raw(&app), text);
         assert!(ed(&app).undo.is_empty());
     }
@@ -294,7 +295,7 @@ fn a_selected_superscript_takes_a_height() {
     let mut app = app("m\\S2^;");
     let len = raw_len(&app);
     select(&mut app, 0, len);
-    let _ = app.update(Message::MTextHeight("5".into()));
+    let _ = app.update(Message::MText(MTextMsg::Height("5".into())));
     assert_eq!(raw(&app), "{\\H5;m\\S2^;}");
     assert_eq!(stacks(&app).len(), 1);
 }

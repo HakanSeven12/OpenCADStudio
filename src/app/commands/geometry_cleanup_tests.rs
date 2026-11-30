@@ -7,6 +7,7 @@ use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 use ocs_geom::geom2d::cleanup::AngleErrorKind::{self, Absolute, Relative};
 use ocs_geom::geom2d::cleanup::EndErrorKind;
+use crate::ui::messages::ViewportMsg;
 
 fn app() -> (OpenCADStudio, usize) {
     let mut app = OpenCADStudio::new_for_test();
@@ -2897,7 +2898,7 @@ fn a_running_scan_starts_once_and_is_not_made_again_by_each_message() {
     assert!(job.started, "its thread starts after the message");
     let id = job.id;
     for _ in 0..3 {
-        let _ = app.update(Message::ViewportMove(iced::Point::new(300.0, 200.0)));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(300.0, 200.0))));
     }
     assert_eq!(
         app.geometry_cleanup.job.as_ref().map(|job| job.id),

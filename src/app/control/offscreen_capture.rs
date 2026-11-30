@@ -11,6 +11,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
+use crate::ui::messages::ControlMsg;
 
 const MM_PER_PX: f64 = 25.4 / 96.0;
 const HIGHLIGHT_COLOR: [f32; 4] = [0.0, 0.72, 1.0, 1.0];
@@ -1022,7 +1023,7 @@ impl OpenCADStudio {
                 }
                 Ok(payload)
             },
-            Message::ControlOffscreenCaptureDone,
+            |v0| Message::Control(ControlMsg::OffscreenCaptureDone(v0)),
         );
 
         Ok(task)

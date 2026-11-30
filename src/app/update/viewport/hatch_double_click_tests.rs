@@ -4,6 +4,7 @@ mod hatch_double_click_tests {
 use crate::app::{Message, OpenCADStudio};
 use document::entities::{BoundaryEdge, BoundaryPath, Hatch, PolylineEdge};
 use document::types::Vector2;
+use crate::ui::messages::ViewportMsg;
 
 /// A solid hatch over (0,0)–(10,10), and the window point at its centre.
 fn app_with_hatch() -> (OpenCADStudio, document::Handle, iced::Point, iced::Point) {
@@ -50,9 +51,9 @@ fn app_with_hatch() -> (OpenCADStudio, document::Handle, iced::Point, iced::Poin
 }
 
 fn click(app: &mut OpenCADStudio, cursor: iced::Point) {
-    let _ = app.update(Message::ViewportMove(cursor));
-    let _ = app.update(Message::ViewportLeftPressAt(cursor));
-    let _ = app.update(Message::ViewportLeftRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::Move(cursor)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(cursor)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
 }
 
 /// Double-clicking inside a hatch's fill selects it and starts HATCHEDIT

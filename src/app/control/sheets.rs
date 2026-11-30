@@ -2,6 +2,7 @@
 //! system variables, the document lifecycle and saved selection sets.
 
 use super::*;
+use crate::ui::messages::LayoutMsg;
 
 fn validated_layout_name(raw: &str) -> Result<String, Value> {
     let name = raw.trim();
@@ -416,7 +417,7 @@ impl OpenCADStudio {
                 "The Model layout cannot be deleted",
             ));
         }
-        let task = self.update(Message::LayoutDelete(name.clone()));
+        let task = self.update(Message::Layout(LayoutMsg::Delete(name.clone())));
         let current = self.tabs[i].scene.session.current_layout.clone();
         let layouts = self.tabs[i].scene.layout_names();
         self.set_control_result(json!({

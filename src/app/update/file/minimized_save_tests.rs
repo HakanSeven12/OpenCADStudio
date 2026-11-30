@@ -4,6 +4,7 @@ use crate::app::{Message, OpenCADStudio, SaveContinuation, SavePurpose};
 use iced::futures::StreamExt;
 use iced_runtime::window::Action as WindowAction;
 use iced_runtime::Action;
+use crate::ui::messages::SaveMsg;
 
 /// A save driven with the window minimized (the MCP bridge saving while
 /// the window sits in the taskbar) skipped the thumbnail check and read
@@ -67,7 +68,7 @@ fn a_minimized_window_saves_without_reading_the_screen_back() {
         .iter()
         .any(|message| matches!(message, Message::ThumbnailCaptureFinished)));
     let saved = outputs.into_iter().find_map(|message| match message {
-        Message::SaveFinished(outcome) => Some(outcome),
+        Message::Save(SaveMsg::Finished(outcome)) => Some(outcome),
         _ => None,
     });
     let saved = saved.expect("the save still runs");

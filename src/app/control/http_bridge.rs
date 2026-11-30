@@ -397,6 +397,7 @@ fn compact(response: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::ViewportMsg;
     use super::*;
     use crate::app::OpenCADStudio;
     use iced::futures::StreamExt;
@@ -576,7 +577,7 @@ mod tests {
                 assert_eq!(reply["status"], "accepted", "{reply}");
                 envelope.reply.send(reply);
                 app.tabs[app.active_tab].last_cursor_world = glam::DVec3::new(1.5, 2.5, 0.0);
-                let _ = app.update(crate::app::Message::ViewportLeftPress);
+                let _ = app.update(crate::app::Message::Viewport(ViewportMsg::LeftPress));
             } else if envelope.request["op"] == "get_selection" {
                 envelope.reply.send(reply);
                 let (status, body) = read_response(&mut sel_conn);
@@ -657,7 +658,7 @@ mod tests {
         assert_eq!(reply["status"], "accepted", "{reply}");
         envelope.reply.send(reply);
         app.tabs[app.active_tab].last_cursor_world = glam::DVec3::new(2.0, 3.0, 0.0);
-        let _ = app.update(crate::app::Message::ViewportLeftPress);
+        let _ = app.update(crate::app::Message::Viewport(ViewportMsg::LeftPress));
         let mut polls = 0usize;
         let (_, body) = loop {
             let envelope = iced::futures::executor::block_on(receiver.next()).unwrap();

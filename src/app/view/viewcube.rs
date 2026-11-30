@@ -2,6 +2,8 @@ use super::super::Message;
 use crate::scene::{VIEWCUBE_PX, VIEWCUBE_REGION_PX};
 use iced::widget::{button, container, mouse_area, stack, Space};
 use iced::{Background, Border, Element, Theme};
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::ViewCubeMsg;
 
 // ── Render-mode picker ──────────────────────────────────────────────────────
 
@@ -80,14 +82,14 @@ pub(super) fn viewcube_nav_controls<'a>(
             .height(iced::Length::Fixed(r)),
     )
     .on_move(move |point| Message::CursorMoved(point, viewport))
-    .on_press(Message::ViewportClick(viewport));
+    .on_press(Message::Viewport(ViewportMsg::Click(viewport)));
 
     let controls = stack![
         cube_hit,
         vc_place(
             3.0,
             3.0,
-            vc_btn(icons::themed_home(13.0), BTN, Message::ViewCubeHome)
+            vc_btn(icons::themed_home(13.0), BTN, Message::ViewCube(ViewCubeMsg::Home))
         ),
         vc_place(
             rax,
@@ -95,7 +97,7 @@ pub(super) fn viewcube_nav_controls<'a>(
             vc_btn(
                 icons::themed_undo(12.0, true),
                 BTN,
-                Message::ViewCubeRoll(false)
+                Message::ViewCube(ViewCubeMsg::Roll(false))
             )
         ),
         vc_place(
@@ -104,7 +106,7 @@ pub(super) fn viewcube_nav_controls<'a>(
             vc_btn(
                 icons::themed_redo(12.0, true),
                 BTN,
-                Message::ViewCubeRoll(true)
+                Message::ViewCube(ViewCubeMsg::Roll(true))
             )
         ),
         vc_place(
@@ -113,7 +115,7 @@ pub(super) fn viewcube_nav_controls<'a>(
             vc_btn(
                 icons::themed_arrow_down(8.0),
                 TRI,
-                Message::ViewCubeNudge(NudgeDir::Up)
+                Message::ViewCube(ViewCubeMsg::Nudge(NudgeDir::Up))
             )
         ),
         vc_place(
@@ -122,7 +124,7 @@ pub(super) fn viewcube_nav_controls<'a>(
             vc_btn(
                 icons::themed_arrow_up(8.0),
                 TRI,
-                Message::ViewCubeNudge(NudgeDir::Down)
+                Message::ViewCube(ViewCubeMsg::Nudge(NudgeDir::Down))
             )
         ),
         vc_place(
@@ -131,7 +133,7 @@ pub(super) fn viewcube_nav_controls<'a>(
             vc_btn(
                 icons::themed_arrow_right(8.0),
                 TRI,
-                Message::ViewCubeNudge(NudgeDir::Left)
+                Message::ViewCube(ViewCubeMsg::Nudge(NudgeDir::Left))
             )
         ),
         vc_place(
@@ -140,7 +142,7 @@ pub(super) fn viewcube_nav_controls<'a>(
             vc_btn(
                 icons::themed_arrow_left(8.0),
                 TRI,
-                Message::ViewCubeNudge(NudgeDir::Right)
+                Message::ViewCube(ViewCubeMsg::Nudge(NudgeDir::Right))
             )
         ),
     ];

@@ -1,5 +1,6 @@
 use super::*;
 use super::super::util::*;
+use crate::ui::messages::PluginMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn sync_solid_models_for_save(&mut self, i: usize) {
@@ -900,7 +901,7 @@ impl OpenCADStudio {
                     .await
                     .unwrap_or_else(|| Err("registry fetch thread died".into()))
             },
-            Message::PluginRegistryFetched,
+            |v0| Message::Plugin(PluginMsg::RegistryFetched(v0)),
         )
     }
 
@@ -916,16 +917,16 @@ impl OpenCADStudio {
                     .await
                     .unwrap_or_else(|| Err("release fetch thread died".into()))
             },
-            move |res| Message::PluginReleasesFetched(label, res),
+            move |res| Message::Plugin(PluginMsg::ReleasesFetched(label, res)),
         )
     }
 
     #[cfg(target_arch = "wasm32")]
     pub(in crate::app) fn fetch_releases_task(&mut self, repo: String) -> Task<Message> {
-        Task::done(Message::PluginReleasesFetched(
+        Task::done(Message::Plugin(PluginMsg::ReleasesFetched(
             repo,
             Err("External plugins are available in the desktop app.".to_string()),
-        ))
+        )))
     }
 
     /// Background task: fetch a repository README from its default branch.
@@ -938,16 +939,16 @@ impl OpenCADStudio {
                     .await
                     .unwrap_or_else(|| Err("README fetch thread died".into()))
             },
-            move |result| Message::PluginReadmeFetched(label, result),
+            move |result| Message::Plugin(PluginMsg::ReadmeFetched(label, result)),
         )
     }
 
     #[cfg(target_arch = "wasm32")]
     pub(in crate::app) fn fetch_plugin_readme_task(&self, repo: String) -> Task<Message> {
-        Task::done(Message::PluginReadmeFetched(
+        Task::done(Message::Plugin(PluginMsg::ReadmeFetched(
             repo,
             Err("Plugin details are available in the desktop app.".to_string()),
-        ))
+        )))
     }
 
     /// Background task: download and install the `tag` release of `owner/repo`.
@@ -977,16 +978,16 @@ impl OpenCADStudio {
                 .await
                 .unwrap_or_else(|| Err("install thread died".into()))
             },
-            move |result| Message::PluginInstalled(label, result),
+            move |result| Message::Plugin(PluginMsg::Installed(label, result)),
         )
     }
 
     #[cfg(target_arch = "wasm32")]
     pub(in crate::app) fn install_task(&self, repo: String, _tag: String) -> Task<Message> {
-        Task::done(Message::PluginInstalled(
+        Task::done(Message::Plugin(PluginMsg::Installed(
             repo,
             Err("External plugins are available in the desktop app.".to_string()),
-        ))
+        )))
     }
 
     /// Gather the full persisted config (all sections) from live app state.

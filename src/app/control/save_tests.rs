@@ -3,6 +3,8 @@ use crate::app::{ModalKind, SaveContinuation, SavePurpose};
 use crate::io::edit_lock::FileFingerprint;
 use serde_json::json;
 use std::path::{Path, PathBuf};
+use crate::ui::messages::SaveMsg;
+use crate::ui::messages::ControlMsg;
 
 struct Scratch(PathBuf);
 
@@ -565,10 +567,10 @@ fn control_save_file_alias_refuses_retargeting_before_worker_or_completion() {
                 let iced_runtime::Action::Output(message) = action else {
                     panic!("expected a control output");
                 };
-                let crate::app::Message::ControlStep(_, step) = &message else {
+                let crate::app::Message::Control(ControlMsg::Step(_, step)) = &message else {
                     panic!("expected the tracked control step");
                 };
-                let crate::app::Message::SaveFinished(outcome) = step.as_ref() else {
+                let crate::app::Message::Save(SaveMsg::Finished(outcome)) = step.as_ref() else {
                     panic!("expected the native save completion inside ControlStep");
                 };
                 assert!(outcome.result.is_ok(), "{:?}", outcome.result);

@@ -21,19 +21,34 @@ use crate::ui::command_line::CommandLineMsg;
 use crate::ui::command_line::CommandHistoryMsg;
 use crate::app::update::qselect::QSelectMsg;
 use crate::app::control::ReplySend;
+use crate::ui::messages::MTextMsg;
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::PaneMsg;
+use crate::ui::messages::SpaceMouseMsg;
+use crate::ui::messages::LayoutMsg;
+use crate::ui::messages::DocTabMsg;
+use crate::ui::messages::SelectionMsg;
+use crate::ui::messages::SaveMsg;
+use crate::ui::messages::RecoveryMsg;
+use crate::ui::window::hyperlink_dialog::HyperlinkMsg;
+use crate::ui::messages::PointStyleMsg;
+use crate::ui::messages::ViewCubeMsg;
+use crate::ui::messages::ControlMsg;
+use crate::ui::messages::GripMsg;
+use crate::ui::messages::PluginMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
         match msg {
-            Message::SpaceMouseWake => self.on_spacemouse_wake(),
+            Message::SpaceMouse(SpaceMouseMsg::Wake) => self.on_spacemouse_wake(),
             Message::TrackpadPinch(magnification) => self.on_pinch_zoom(magnification),
             Message::Touch(event) => self.on_touch(event),
-            Message::SpaceMouseFrame(time) => {
+            Message::SpaceMouse(SpaceMouseMsg::Frame(time)) => {
                 self.spacemouse
                     .frame(time.saturating_duration_since(self.start).as_secs_f64() * 1000.);
                 Task::none()
             }
-            Message::SpaceMouseFocus(id, focused) => {
+            Message::SpaceMouse(SpaceMouseMsg::Focus(id, focused)) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 let float = {
                     if focused {
@@ -66,36 +81,36 @@ impl OpenCADStudio {
                 }
                 float
             }
-            Message::SpaceMouseEnabled(enabled) => {
+            Message::SpaceMouse(SpaceMouseMsg::Enabled(enabled)) => {
                 self.spacemouse_preferences.enabled = enabled;
                 Task::none()
             }
-            Message::SpaceMouseMode(mode) => {
+            Message::SpaceMouse(SpaceMouseMsg::Mode(mode)) => {
                 self.spacemouse_preferences.mode = mode;
                 Task::none()
             }
-            Message::SpaceMousePanSpeed(speed) => {
+            Message::SpaceMouse(SpaceMouseMsg::PanSpeed(speed)) => {
                 self.spacemouse_preferences.pan_speed = speed.clamp(10, 300);
                 Task::none()
             }
-            Message::SpaceMousePanReversed(reversed) => {
+            Message::SpaceMouse(SpaceMouseMsg::PanReversed(reversed)) => {
                 self.spacemouse_preferences.pan_reversed = reversed;
                 Task::none()
             }
-            Message::SpaceMousePause => {
+            Message::SpaceMouse(SpaceMouseMsg::Pause) => {
                 self.spacemouse_paused = !self.spacemouse_paused;
                 Task::none()
             }
-            Message::SpaceMousePreferences => {
+            Message::SpaceMouse(SpaceMouseMsg::Preferences) => {
                 self.open_spacemouse_preferences();
                 Task::none()
             }
-            Message::SpaceMouseDriverSettings => self.open_spacemouse_driver_settings(),
-            Message::SpaceMouseDetails => {
+            Message::SpaceMouse(SpaceMouseMsg::DriverSettings) => self.open_spacemouse_driver_settings(),
+            Message::SpaceMouse(SpaceMouseMsg::Details) => {
                 self.spacemouse_details = !self.spacemouse_details;
                 Task::none()
             }
-            Message::ControlRequest(envelope) => {
+            Message::Control(ControlMsg::Request(envelope)) => {
                 // Mirror the automation trail into the message list so the
                 // person at the screen can review what clients asked and
                 // where it failed — the JSON reply alone reaches only the
@@ -131,7 +146,7 @@ impl OpenCADStudio {
             #[cfg(target_arch = "wasm32")]
             Message::PollWebControl => {
                 let control = if let Some(request) = super::super::control::web_request() {
-                    self.update(Message::ControlRequest(request))
+                    self.update(Message::Control(ControlMsg::Request(request)))
                 } else {
                     Task::none()
                 };
@@ -224,33 +239,33 @@ impl OpenCADStudio {
             }
             #[cfg(not(target_arch = "wasm32"))]
             Message::PollWebControl => Task::none(),
-            Message::ControlStep(id, message) => self.control_step(id, *message),
-            Message::ControlTaskDone(id) => {
+            Message::Control(ControlMsg::Step(id, message)) => self.control_step(id, *message),
+            Message::Control(ControlMsg::TaskDone(id)) => {
                 self.control_task_done(&id);
                 Task::none()
             }
-            Message::ControlScreenshot(path, screenshot) => {
+            Message::Control(ControlMsg::Screenshot(path, screenshot)) => {
                 self.control_screenshot(path, screenshot);
                 Task::none()
             }
-            Message::ControlOffscreenCaptureDone(result) => {
+            Message::Control(ControlMsg::OffscreenCaptureDone(result)) => {
                 self.control_offscreen_capture_done(result);
                 Task::none()
             }
-            Message::ControlCaptureFrame { redrew } => self.on_control_capture_frame(redrew),
+            Message::Control(ControlMsg::CaptureFrame { redrew }) => self.on_control_capture_frame(redrew),
             Message::Graph(message) => self.on_graph(message),
             Message::GraphFileRead(read) => self.finish_graph_file_read(*read),
             Message::GraphLoadRead(tab_id, generation, read) => {
                 self.finish_control_graph_load(tab_id, generation, read)
             }
 
-            Message::ControlToggle => {
+            Message::Control(ControlMsg::Toggle) => {
                 self.control.enabled = !self.control.enabled;
                 self.control.start_enabled = self.control.enabled;
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            Message::ControlCopySetup => {
+            Message::Control(ControlMsg::CopySetup) => {
                 let (config, add_line) = mcp_client_setup();
                 self.command_line
                     .push_info(crate::t!("MCP client setup copied to the clipboard").as_ref());
@@ -989,7 +1004,7 @@ impl OpenCADStudio {
                         opening.recovery_error = Some(e.message);
                         opening.recovery_read_stats = e.read_stats;
                         if controlled {
-                            return self.update(Message::RecoveryAttempt);
+                            return self.update(Message::Recovery(RecoveryMsg::Attempt));
                         }
                         self.active_modal = Some(super::super::ModalKind::RecoveryPrompt);
                         return Task::none();
@@ -1659,10 +1674,10 @@ impl OpenCADStudio {
             Message::PictureImportFinished(tab_id, generation, path, format, prompt, read) => self
                 .finish_picture_import(tab_id, generation, path.as_deref(), format, prompt, read),
 
-            Message::SaveFile => self.on_save_file(),
+            Message::Save(SaveMsg::File) => self.on_save_file(),
             Message::ExtractionOutdated(choice) => self.on_extraction_outdated(choice),
 
-            Message::SaveAs => {
+            Message::Save(SaveMsg::As) => {
                 if self.read_only {
                     self.command_line.push_error(
                         crate::t!("Read-only session (--read-only): saving is disabled.").as_ref(),
@@ -1674,7 +1689,7 @@ impl OpenCADStudio {
                 self.open_save_dialog_window(i)
             }
 
-            Message::SaveDialogFormatChanged(fmt) => {
+            Message::Save(SaveMsg::DialogFormatChanged(fmt)) => {
                 let (ext, _) = crate::io::parse_save_format(&fmt);
                 let stem = std::path::Path::new(&self.save_dialog_filename)
                     .file_stem()
@@ -1685,20 +1700,20 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SaveDialogFilenameChanged(name) => {
+            Message::Save(SaveMsg::DialogFilenameChanged(name)) => {
                 self.save_dialog_filename = name;
                 Task::none()
             }
 
-            Message::SaveDialogConfirm => self.on_save_dialog_confirm(),
+            Message::Save(SaveMsg::DialogConfirm) => self.on_save_dialog_confirm(),
 
-            Message::SaveDialogCancel => self.close_save_dialog_window(),
+            Message::Save(SaveMsg::DialogCancel) => self.close_save_dialog_window(),
 
             #[cfg(not(target_arch = "wasm32"))]
-            Message::SaveDialogPathPicked(picked) => self.on_save_dialog_path_picked(picked),
+            Message::Save(SaveMsg::DialogPathPicked(picked)) => self.on_save_dialog_path_picked(picked),
 
             #[cfg(target_arch = "wasm32")]
-            Message::SaveDialogPathPicked(_) => Task::none(),
+            Message::Save(SaveMsg::DialogPathPicked(_)) => Task::none(),
 
             Message::ClearScene => {
                 let i = self.active_tab;
@@ -1898,7 +1913,7 @@ impl OpenCADStudio {
                 self.points_menu.update(msg);
                 Task::none()
             }
-            Message::PluginFileDialogResult { command, path } => {
+            Message::Plugin(PluginMsg::FileDialogResult { command, path }) => {
                 if let Some(path) = path {
                     // Dispatch "<command> <path>" with original case intact —
                     // the command line would upper-case the whole string and
@@ -2192,7 +2207,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::DocTabHover(index) => {
+            Message::DocTab(DocTabMsg::Hover(index)) => {
                 let index = index.filter(|&idx| idx < self.tabs.len());
                 if index == self.hovered_doc_tab {
                     return Task::none();
@@ -2212,14 +2227,14 @@ impl OpenCADStudio {
                             crate::ui::style::kit_metrics::TAB_HOVER_MS,
                         );
                         Task::perform(rest(delay), move |_| {
-                            Message::DocTabLayoutsSettled(idx, gen)
+                            Message::DocTab(DocTabMsg::LayoutsSettled(idx, gen))
                         })
                     }
                     _ => Task::none(),
                 }
             }
 
-            Message::DocTabLayoutsSettled(idx, gen) => {
+            Message::DocTab(DocTabMsg::LayoutsSettled(idx, gen)) => {
                 if gen == self.doc_tab_hover_gen
                     && self.hovered_doc_tab == Some(idx)
                     && !self.doc_tab_menu
@@ -2229,12 +2244,12 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::DocTabLayoutsClose => {
+            Message::DocTab(DocTabMsg::LayoutsClose) => {
                 self.doc_tab_layouts = None;
                 Task::none()
             }
 
-            Message::DocTabLayout(idx, layout) => {
+            Message::DocTab(DocTabMsg::Layout(idx, layout)) => {
                 self.doc_tab_layouts = None;
                 if idx >= self.tabs.len() {
                     return Task::none();
@@ -2252,7 +2267,7 @@ impl OpenCADStudio {
                 let layout = if self.tabs[self.active_tab].scene.session.current_layout == layout {
                     Task::none()
                 } else {
-                    self.update(Message::LayoutSwitch(layout))
+                    self.update(Message::Layout(LayoutMsg::Switch(layout)))
                 };
                 Task::batch([switch, layout])
             }
@@ -2264,7 +2279,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::DocTabMenu(open, pick) => {
+            Message::DocTab(DocTabMsg::Menu(open, pick)) => {
                 self.doc_tab_menu = open;
                 self.doc_tab_layouts = None;
                 match pick {
@@ -2302,7 +2317,7 @@ impl OpenCADStudio {
             // channel flowing without ever blocking the app loop on plugin
             // latency.
             #[cfg(not(target_arch = "wasm32"))]
-            Message::PluginGripPump => self.pump_plugin_grips(),
+            Message::Plugin(PluginMsg::GripPump) => self.pump_plugin_grips(),
 
             Message::TabClose(tab_id) => {
                 if self
@@ -2325,7 +2340,7 @@ impl OpenCADStudio {
                 }
             }
 
-            Message::DocTabSaveAll => self.dispatch_command("SAVEALL"),
+            Message::DocTab(DocTabMsg::SaveAll) => self.dispatch_command("SAVEALL"),
             Message::RetryWindowView(window_id) => {
                 self.failed_views
                     .lock()
@@ -2337,7 +2352,7 @@ impl OpenCADStudio {
             // Both close-* variants resolve ids against the live tab list at
             // handling time (like `TabClose` above), so a batch that closed
             // tabs earlier cannot leave them stale.
-            Message::DocTabCloseAll => {
+            Message::DocTab(DocTabMsg::CloseAll) => {
                 let ids = self
                     .tabs
                     .iter()
@@ -2347,7 +2362,7 @@ impl OpenCADStudio {
                 self.begin_tab_close_queue(ids)
             }
 
-            Message::DocTabCloseOthers(idx) => {
+            Message::DocTab(DocTabMsg::CloseOthers(idx)) => {
                 let Some(keep_id) = self.tabs.get(idx).filter(|tab| !tab.is_start).map(|t| t.id)
                 else {
                     return Task::none();
@@ -2362,7 +2377,7 @@ impl OpenCADStudio {
                 Task::batch([switch, self.begin_tab_close_queue(ids)])
             }
 
-            Message::DocTabCopyFullPath(idx) => {
+            Message::DocTab(DocTabMsg::CopyFullPath(idx)) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     let Some(path) = self.tabs.get(idx).and_then(|tab| tab.current_path.clone())
@@ -2396,7 +2411,7 @@ impl OpenCADStudio {
                 }
             }
 
-            Message::DocTabOpenFileLocation(idx) => {
+            Message::DocTab(DocTabMsg::OpenFileLocation(idx)) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     let Some(path) = self.tabs.get(idx).and_then(|tab| tab.current_path.clone())
@@ -3506,14 +3521,14 @@ impl OpenCADStudio {
             Message::CursorMoved(p, viewport) => self.on_cursor_moved(p, viewport),
 
             // A multi-finger gesture owns the pointer while it runs.
-            Message::ViewportMove(_)
-            | Message::ViewportLeftPressAt(_)
-            | Message::ViewportLeftPress
-            | Message::ViewportLeftRelease
-            | Message::PaneMove(..)
-            | Message::PanePress(_)
-            | Message::PanePressAt(..)
-            | Message::PaneRelease(_)
+            Message::Viewport(ViewportMsg::Move(_))
+            | Message::Viewport(ViewportMsg::LeftPressAt(_))
+            | Message::Viewport(ViewportMsg::LeftPress)
+            | Message::Viewport(ViewportMsg::LeftRelease)
+            | Message::Pane(PaneMsg::Move(..))
+            | Message::Pane(PaneMsg::Press(_))
+            | Message::Pane(PaneMsg::PressAt(..))
+            | Message::Pane(PaneMsg::Release(_))
                 if self.touch.active() =>
             {
                 Task::none()
@@ -3521,10 +3536,10 @@ impl OpenCADStudio {
 
             // The navigation style may take a left or right press (and its
             // release) for a view drag; otherwise it runs its normal path.
-            message @ (Message::ViewportLeftPressAt(_)
-            | Message::ViewportLeftPress
-            | Message::PanePress(_)
-            | Message::PanePressAt(..))
+            message @ (Message::Viewport(ViewportMsg::LeftPressAt(_))
+            | Message::Viewport(ViewportMsg::LeftPress)
+            | Message::Pane(PaneMsg::Press(_))
+            | Message::Pane(PaneMsg::PressAt(..)))
                 if !self.nav_replay =>
             {
                 match self.nav_press(true, &message) {
@@ -3532,7 +3547,7 @@ impl OpenCADStudio {
                     None => self.update_navigation_passthrough(message),
                 }
             }
-            message @ (Message::ViewportLeftRelease | Message::PaneRelease(_))
+            message @ (Message::Viewport(ViewportMsg::LeftRelease) | Message::Pane(PaneMsg::Release(_)))
                 if !self.nav_replay =>
             {
                 match self.nav_release(true) {
@@ -3540,26 +3555,26 @@ impl OpenCADStudio {
                     None => self.update_navigation_passthrough(message),
                 }
             }
-            Message::ViewportRightPress if !self.nav_replay => {
-                match self.nav_press(false, &Message::ViewportRightPress) {
+            Message::Viewport(ViewportMsg::RightPress) if !self.nav_replay => {
+                match self.nav_press(false, &Message::Viewport(ViewportMsg::RightPress)) {
                     Some(task) => task,
-                    None => self.update_navigation_passthrough(Message::ViewportRightPress),
+                    None => self.update_navigation_passthrough(Message::Viewport(ViewportMsg::RightPress)),
                 }
             }
-            Message::ViewportRightRelease if !self.nav_replay => match self.nav_release(false) {
+            Message::Viewport(ViewportMsg::RightRelease) if !self.nav_replay => match self.nav_release(false) {
                 Some(task) => task,
-                None => self.update_navigation_passthrough(Message::ViewportRightRelease),
+                None => self.update_navigation_passthrough(Message::Viewport(ViewportMsg::RightRelease)),
             },
 
-            Message::ViewportMove(p) => self.on_pointer_move_coalesced(p),
+            Message::Viewport(ViewportMsg::Move(p)) => self.on_pointer_move_coalesced(p),
 
-            Message::ViewportExit => self.on_viewport_exit(),
+            Message::Viewport(ViewportMsg::Exit) => self.on_viewport_exit(),
 
             // ── Per-pane Model viewport ───────────────────────────────────
-            Message::PaneResized(ev) => self.on_pane_resized(ev),
-            Message::PaneClicked(pane) => self.on_pane_clicked(pane),
-            Message::PaneDragged(ev) => self.on_pane_dragged(ev),
-            Message::PaneMove(idx, local) => {
+            Message::Pane(PaneMsg::Resized(ev)) => self.on_pane_resized(ev),
+            Message::Pane(PaneMsg::Clicked(pane)) => self.on_pane_clicked(pane),
+            Message::Pane(PaneMsg::Dragged(ev)) => self.on_pane_dragged(ev),
+            Message::Pane(PaneMsg::Move(idx, local)) => {
                 if self.color_picker.is_some() {
                     return Task::none();
                 }
@@ -3575,7 +3590,7 @@ impl OpenCADStudio {
                 self.focus_model_pane(idx);
                 self.on_pointer_move_coalesced(p)
             }
-            Message::ViewportHighlightToggle => {
+            Message::Viewport(ViewportMsg::HighlightToggle) => {
                 let on = !self.model_space.viewport_hover_highlight;
                 self.model_space.viewport_hover_highlight = on;
                 self.command_line
@@ -3583,7 +3598,7 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            Message::ViewportHighlightOpacity(op) => {
+            Message::Viewport(ViewportMsg::HighlightOpacity(op)) => {
                 let op = op.min(100);
                 if op != self.model_space.viewport_hover_opacity {
                     self.model_space.viewport_hover_opacity = op;
@@ -3593,22 +3608,22 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ViewportOutlineSwitchHover(on) => {
+            Message::Viewport(ViewportMsg::OutlineSwitchHover(on)) => {
                 self.outline_switch_hover = on;
                 Task::none()
             }
-            Message::PaneMoveStart => {
+            Message::Pane(PaneMsg::MoveStart) => {
                 let i = self.active_tab;
                 self.pane_move_from = Some(self.tabs[i].scene.view_state.active_model_tile.get());
                 Task::none()
             }
-            Message::PanePressAt(idx, local) => {
+            Message::Pane(PaneMsg::PressAt(idx, local)) => {
                 self.pane_move_from = None;
                 self.focus_model_pane(idx);
                 let position = self.pane_canvas_point(idx, local);
-                self.update(Message::ViewportLeftPressAt(position))
+                self.update(Message::Viewport(ViewportMsg::LeftPressAt(position)))
             }
-            Message::PanePress(idx) => {
+            Message::Pane(PaneMsg::Press(idx)) => {
                 // A click-away into the drawing area re-syncs the active-row
                 // highlight against real focus before the pick runs.
                 // The press takes the focus from a Properties field: what was typed
@@ -3620,7 +3635,7 @@ impl OpenCADStudio {
                 self.focus_model_pane(idx);
                 Task::batch(vec![sweep, self.on_viewport_left_press()])
             }
-            Message::PaneRelease(idx) => {
+            Message::Pane(PaneMsg::Release(idx)) => {
                 // Finishing a pane-move drag: swap the source pane with the one
                 // released over, instead of the normal release handling.
                 if let Some(from) = self.pane_move_from.take() {
@@ -3632,28 +3647,28 @@ impl OpenCADStudio {
                 self.focus_model_pane(idx);
                 self.on_viewport_left_release()
             }
-            Message::PaneRightPress(idx) => {
+            Message::Pane(PaneMsg::RightPress(idx)) => {
                 self.focus_model_pane(idx);
-                self.update(Message::ViewportRightPress)
+                self.update(Message::Viewport(ViewportMsg::RightPress))
             }
-            Message::PaneRightRelease(idx) => {
+            Message::Pane(PaneMsg::RightRelease(idx)) => {
                 self.focus_model_pane(idx);
-                self.update(Message::ViewportRightRelease)
+                self.update(Message::Viewport(ViewportMsg::RightRelease))
             }
-            Message::PaneMiddlePress(idx) => {
+            Message::Pane(PaneMsg::MiddlePress(idx)) => {
                 self.focus_model_pane(idx);
-                self.update(Message::ViewportMiddlePress)
+                self.update(Message::Viewport(ViewportMsg::MiddlePress))
             }
-            Message::PaneMiddleRelease(idx) => {
+            Message::Pane(PaneMsg::MiddleRelease(idx)) => {
                 self.focus_model_pane(idx);
-                self.update(Message::ViewportMiddleRelease)
+                self.update(Message::Viewport(ViewportMsg::MiddleRelease))
             }
-            Message::PaneScroll(idx, d) => {
+            Message::Pane(PaneMsg::Scroll(idx, d)) => {
                 self.focus_model_pane(idx);
-                self.update(Message::ViewportScroll(d))
+                self.update(Message::Viewport(ViewportMsg::Scroll(d)))
             }
 
-            Message::ViewportLeftPressAt(position) => {
+            Message::Viewport(ViewportMsg::LeftPressAt(position)) => {
                 // Use the pointer location captured by the actual button
                 // event. The last hover can lag behind fast cursor motion,
                 // particularly while expensive OSNAP/OTRACK previews run.
@@ -3707,7 +3722,7 @@ impl OpenCADStudio {
                 Task::batch(vec![moved, sweep, self.on_viewport_left_press()])
             }
 
-            Message::ViewportLeftPress => {
+            Message::Viewport(ViewportMsg::LeftPress) => {
                 self.graphic_attributes.open_menu = None;
                 // The press takes the focus from a Properties field: what was typed
                 // there is applied before the pick can change the selection.
@@ -3716,8 +3731,8 @@ impl OpenCADStudio {
                 Task::batch(vec![sweep, self.on_viewport_left_press()])
             }
 
-            Message::ViewportLeftRelease => self.on_viewport_left_release(),
-            Message::ViewportLeftReleaseCaptured => {
+            Message::Viewport(ViewportMsg::LeftRelease) => self.on_viewport_left_release(),
+            Message::Viewport(ViewportMsg::LeftReleaseCaptured) => {
                 // The press that closed a popup reached the viewport, its
                 // release did not: without this the held press turns every
                 // later move into a lasso that no click can end.
@@ -3731,7 +3746,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ViewportRightPress => {
+            Message::Viewport(ViewportMsg::RightPress) => {
                 self.graphic_attributes.open_menu = None;
                 let i = self.active_tab;
                 self.tabs[i].measurement.dismiss_result();
@@ -3758,7 +3773,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ViewportRightRelease => {
+            Message::Viewport(ViewportMsg::RightRelease) => {
                 let i = self.active_tab;
                 let mut sel = self.tabs[i].scene.selection.borrow_mut();
                 let Some(click_pos) = sel.input.last_move_pos else {
@@ -3857,7 +3872,7 @@ impl OpenCADStudio {
                 self.unfocus_widgets()
             }
 
-            Message::ViewportMiddlePress => {
+            Message::Viewport(ViewportMsg::MiddlePress) => {
                 self.graphic_attributes.open_menu = None;
                 let i = self.active_tab;
                 self.nav_resync_held();
@@ -3867,7 +3882,7 @@ impl OpenCADStudio {
                 self.on_viewport_middle_press()
             }
 
-            Message::ViewportMiddleRelease => {
+            Message::Viewport(ViewportMsg::MiddleRelease) => {
                 self.nav_held.middle = false;
                 self.nav_zoom_latched = false;
                 let i = self.active_tab;
@@ -3909,9 +3924,9 @@ impl OpenCADStudio {
                 self.refresh_pointer_after_navigation(i)
             }
 
-            Message::ViewportScroll(delta) => self.on_viewport_scroll(delta),
+            Message::Viewport(ViewportMsg::Scroll(delta)) => self.on_viewport_scroll(delta),
 
-            Message::ViewportClick(viewport) => self.on_viewport_click(viewport),
+            Message::Viewport(ViewportMsg::Click(viewport)) => self.on_viewport_click(viewport),
 
             // The ribbon knows the window's width from the start, not only
             // after the first resize.
@@ -3958,10 +3973,10 @@ impl OpenCADStudio {
                 }
             }
 
-            Message::ViewCubeSnap(region) => self.on_view_cube_snap(region),
-            Message::ViewCubeSnapWorld(region) => self.on_view_cube_snap_world(region),
+            Message::ViewCube(ViewCubeMsg::Snap(region)) => self.on_view_cube_snap(region),
+            Message::ViewCube(ViewCubeMsg::SnapWorld(region)) => self.on_view_cube_snap_world(region),
 
-            Message::ViewCubeHome => {
+            Message::ViewCube(ViewCubeMsg::Home) => {
                 let i = self.active_tab;
                 self.clear_navigation_hover(i);
                 self.tabs[i].scene.remember_current_view();
@@ -3979,7 +3994,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ViewCubeRoll(cw) => {
+            Message::ViewCube(ViewCubeMsg::Roll(cw)) => {
                 let i = self.active_tab;
                 self.clear_navigation_hover(i);
                 self.tabs[i].scene.remember_current_view();
@@ -3999,7 +4014,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ViewCubeNudge(dir) => {
+            Message::ViewCube(ViewCubeMsg::Nudge(dir)) => {
                 use crate::scene::NudgeDir;
                 let (horizontal, positive) = match dir {
                     NudgeDir::Up => (false, false),
@@ -4046,22 +4061,22 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PluginFrameDrawn => {
+            Message::Plugin(PluginMsg::FrameDrawn) => {
                 self.on_plugin_frame_drawn();
                 Task::none()
             }
-            Message::PluginFrameResume => self.resume_plugin_frame(),
-            Message::PluginRunWake => self.on_plugin_run_wake(),
-            Message::PluginRunCancel => {
+            Message::Plugin(PluginMsg::FrameResume) => self.resume_plugin_frame(),
+            Message::Plugin(PluginMsg::RunWake) => self.on_plugin_run_wake(),
+            Message::Plugin(PluginMsg::RunCancel) => {
                 self.cancel_plugin_run();
                 Task::none()
             }
-            Message::LayoutSettled => {
+            Message::Layout(LayoutMsg::Settled) => {
                 // Restore the scene after the notice redraw.
                 self.layout_settling = false;
                 Task::none()
             }
-            Message::GripDwellTick => {
+            Message::Grip(GripMsg::DwellTick) => {
                 let i = self.active_tab;
                 // Reuse the move-time logic — `p` is the last cursor
                 // position the viewport saw, which is also what the
@@ -4206,7 +4221,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::GripMenuPick(idx) => self.on_grip_menu_pick(idx),
+            Message::Grip(GripMsg::MenuPick(idx)) => self.on_grip_menu_pick(idx),
 
             // ── Snap / mode toggles ───────────────────────────────────────
             Message::ToggleSnapEnabled => {
@@ -4525,86 +4540,6 @@ impl OpenCADStudio {
             Message::ScaleManager(msg) => self.update_scale_manager(msg),
             Message::AnnoObject(msg) => self.update_anno_object(msg),
             Message::Prop(msg) => self.update_prop(msg),
-            Message::HyperlinkUrlChanged(value) => {
-                self.hyperlink_editor_url = value;
-                self.hyperlink_editor_dirty = true;
-                Task::none()
-            }
-            Message::HyperlinkDescriptionChanged(value) => {
-                self.hyperlink_editor_description = value;
-                self.hyperlink_editor_dirty = true;
-                Task::none()
-            }
-            Message::HyperlinkApply => {
-                if !self.hyperlink_editor_dirty {
-                    self.close_active_modal();
-                    return Task::none();
-                }
-                let url = self.hyperlink_editor_url.trim().to_owned();
-                if self.hyperlink_editor_mixed
-                    && url.is_empty()
-                    && !self.hyperlink_options.view_target
-                {
-                    self.command_line.push_info(
-                        crate::t!("Enter a URL, or use Remove to clear all hyperlinks.").as_ref(),
-                    );
-                    return Task::none();
-                }
-                let description = self.hyperlink_editor_description.trim().to_owned();
-                if self.hyperlink_editor_block.is_some() {
-                    return self.apply_block_property_hyperlink(&url, &description);
-                }
-                if let Some(block_def) = self.block_definition.as_mut() {
-                    block_def.hyperlink_url = url;
-                    block_def.hyperlink_desc = description;
-                    self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
-                    return Task::none();
-                }
-                let link = self.hyperlink_from_dialog();
-                let i = self.active_tab;
-                let handles = self.hyperlink_editor_handles.clone();
-                self.apply_property_op(i, "HYPERLINK", &handles, |app, handle| {
-                    let document = &mut app.tabs[i].scene.session.document;
-                    if link.is_empty() {
-                        crate::scene::hyperlink::set(document, handle, None);
-                    } else {
-                        crate::scene::hyperlink::set(document, handle, Some(&link));
-                    }
-                });
-                self.close_active_modal();
-                Task::none()
-            }
-            Message::HyperlinkRemove => {
-                if self.hyperlink_editor_block.is_some() {
-                    return self.apply_block_property_hyperlink("", "");
-                }
-                if let Some(block_def) = self.block_definition.as_mut() {
-                    block_def.hyperlink_url.clear();
-                    block_def.hyperlink_desc.clear();
-                    self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
-                    return Task::none();
-                }
-                let i = self.active_tab;
-                let handles = self.hyperlink_editor_handles.clone();
-                self.apply_property_op(i, "HYPERLINK", &handles, |app, handle| {
-                    crate::scene::view::dispatch::set_entity_xdata(
-                        &mut app.tabs[i].scene.session.document,
-                        handle,
-                        "PE_URL",
-                        None,
-                    );
-                });
-                self.close_active_modal();
-                Task::none()
-            }
-            Message::HyperlinkCancel => {
-                if self.block_definition.is_some() {
-                    self.active_modal = Some(crate::app::ModalKind::BlockDefinition);
-                    return Task::none();
-                }
-                self.close_active_modal();
-                Task::none()
-            }
             Message::ScaleRenameStart(name) => {
                 // Double-click or Edit...: the card edits this scale.
                 self.scale_edit_adding = false;
@@ -4851,11 +4786,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::SelectionFilterSelectAll => {
+            Message::Selection(SelectionMsg::FilterSelectAll) => {
                 self.tabs[self.active_tab].scene.session.selection_set.selection_filter.clear();
                 Task::none()
             }
-            Message::SelectionFilterClearAll => {
+            Message::Selection(SelectionMsg::FilterClearAll) => {
                 let i = self.active_tab;
                 let types = self.tabs[i].scene.entity_type_names_in_layout();
                 let f = &mut self.tabs[i].scene.session.selection_set.selection_filter;
@@ -5624,49 +5559,49 @@ impl OpenCADStudio {
                         self.refresh_active_cmd_preview(i);
                     }
                     let p = self.tabs[i].last_cursor_screen;
-                    return Task::done(Message::ViewportMove(p));
+                    return Task::done(Message::Viewport(ViewportMsg::Move(p)));
                 }
                 Task::none()
             }
 
             // ── In-place MText editor ───────────────────────────────────
             Message::TableEditorClick(point) => self.table_editor_click(point),
-            Message::MTextEdit(action) => {
+            Message::MText(MTextMsg::Edit(action)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.content.perform(action);
                 }
                 self.rebuild_mtext_preview();
                 Task::none()
             }
-            Message::MTextFmt(kind) => {
+            Message::MText(MTextMsg::Fmt(kind)) => {
                 self.mtext_apply_fmt(kind);
                 Task::none()
             }
-            Message::MTextHeight(s) => {
+            Message::MText(MTextMsg::Height(s)) => {
                 self.mtext_apply_span_number("height", s);
                 Task::none()
             }
-            Message::MTextColorChanged(color) => {
+            Message::MText(MTextMsg::ColorChanged(color)) => {
                 self.mtext_apply_color(color);
                 Task::none()
             }
-            Message::MTextColorPickerToggle => {
+            Message::MText(MTextMsg::ColorPickerToggle) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.menu = None;
                     ed.color_picker_open = !ed.color_picker_open;
                 }
                 Task::none()
             }
-            Message::MTextStyle(s) => {
+            Message::MText(MTextMsg::Style(s)) => {
                 self.mtext_pick_style(s);
                 Task::none()
             }
-            Message::MTextImport(path) => self.mtext_import(&path),
-            Message::MTextImportRead(opened, read) => {
+            Message::MText(MTextMsg::Import(path)) => self.mtext_import(&path),
+            Message::MText(MTextMsg::ImportRead(opened, read)) => {
                 self.finish_mtext_import(opened, read);
                 Task::none()
             }
-            Message::MTextFontPicker(event) => {
+            Message::MText(MTextMsg::FontPicker(event)) => {
                 let is_toggle = matches!(event, crate::ui::font_picker::FontPickerEvent::Toggle);
                 let doc = &self.tabs[self.active_tab].scene.session.document;
                 let picked = self
@@ -5692,18 +5627,18 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::MTextResetToStyle(field) => {
+            Message::MText(MTextMsg::ResetToStyle(field)) => {
                 self.mtext_reset_to_style(field);
                 Task::none()
             }
-            Message::MTextNewStyleOpen => self.mtext_new_style_open(),
-            Message::MTextNewStyleName(name) => {
+            Message::MText(MTextMsg::NewStyleOpen) => self.mtext_new_style_open(),
+            Message::MText(MTextMsg::NewStyleName(name)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.new_style_name = name;
                 }
                 Task::none()
             }
-            Message::MTextNewStyleCreate => {
+            Message::MText(MTextMsg::NewStyleCreate) => {
                 let name = self
                     .mtext_editor
                     .as_ref()
@@ -5713,11 +5648,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::MTextUpdateStyleFromSelection => {
+            Message::MText(MTextMsg::UpdateStyleFromSelection) => {
                 self.mtext_style_from_selection(None);
                 Task::none()
             }
-            Message::MTextStyleManager => {
+            Message::MText(MTextMsg::StyleManager) => {
                 let style = self.mtext_editor.as_ref().map(|ed| ed.style.clone());
                 let task = self.on_text_style_dialog_open();
                 let i = self.active_tab;
@@ -5729,106 +5664,106 @@ impl OpenCADStudio {
                 }
                 task
             }
-            Message::MTextOblique(s) => {
+            Message::MText(MTextMsg::Oblique(s)) => {
                 self.mtext_apply_span_number("oblique", s);
                 Task::none()
             }
-            Message::MTextWidth(s) => {
+            Message::MText(MTextMsg::Width(s)) => {
                 self.mtext_apply_span_number("width", s);
                 Task::none()
             }
-            Message::MTextCharSpace(s) => {
+            Message::MText(MTextMsg::CharSpace(s)) => {
                 self.mtext_apply_span_number("tracking", s);
                 Task::none()
             }
-            Message::MTextUndo => {
+            Message::MText(MTextMsg::Undo) => {
                 self.mtext_undo();
                 Task::none()
             }
-            Message::MTextRedo => {
+            Message::MText(MTextMsg::Redo) => {
                 self.mtext_redo();
                 Task::none()
             }
-            Message::MTextInsertField => {
+            Message::MText(MTextMsg::InsertField) => {
                 self.mtext_insert_field_open();
                 Task::none()
             }
-            Message::MTextStack => {
+            Message::MText(MTextMsg::Stack) => {
                 self.mtext_stack_selection();
                 Task::none()
             }
-            Message::MTextScript(superscript) => {
+            Message::MText(MTextMsg::Script(superscript)) => {
                 self.mtext_script_selection(superscript);
                 Task::none()
             }
-            Message::MTextClearFormatting => {
+            Message::MText(MTextMsg::ClearFormatting) => {
                 self.mtext_clear_formatting();
                 Task::none()
             }
-            Message::MTextInsert(value) => {
+            Message::MText(MTextMsg::Insert(value)) => {
                 self.mtext_type(&value);
                 Task::none()
             }
-            Message::MTextMenu(menu) => {
+            Message::MText(MTextMsg::Menu(menu)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.menu = if ed.menu == menu { None } else { menu };
                     ed.color_picker_open = false;
                 }
                 Task::none()
             }
-            Message::MTextList(kind) => {
+            Message::MText(MTextMsg::List(kind)) => {
                 self.mtext_list(kind);
                 Task::none()
             }
-            Message::MTextTab => {
+            Message::MText(MTextMsg::Tab) => {
                 self.mtext_type("\t");
                 Task::none()
             }
-            Message::MTextLineSpacingInput(value) => {
+            Message::MText(MTextMsg::LineSpacingInput(value)) => {
                 self.mtext_line_spacing_input(value);
                 Task::none()
             }
-            Message::MTextLineSpacingMode(exact) => {
+            Message::MText(MTextMsg::LineSpacingMode(exact)) => {
                 self.mtext_line_spacing_mode(exact);
                 Task::none()
             }
-            Message::MTextMaskToggle => {
+            Message::MText(MTextMsg::MaskToggle) => {
                 self.mtext_mask_toggle();
                 Task::none()
             }
-            Message::MTextMaskColor(color) => {
+            Message::MText(MTextMsg::MaskColor(color)) => {
                 self.mtext_mask_color(color);
                 Task::none()
             }
-            Message::MTextMaskScale(value) => {
+            Message::MText(MTextMsg::MaskScale(value)) => {
                 self.mtext_mask_scale(value);
                 Task::none()
             }
-            Message::MTextDirection(direction) => {
+            Message::MText(MTextMsg::Direction(direction)) => {
                 self.mtext_direction(direction);
                 Task::none()
             }
-            Message::MTextFractionOpen => {
+            Message::MText(MTextMsg::FractionOpen) => {
                 self.mtext_fraction_open();
                 Task::none()
             }
-            Message::MTextFractionPart(part, value) => {
+            Message::MText(MTextMsg::FractionPart(part, value)) => {
                 self.mtext_fraction_part(part, value);
                 Task::none()
             }
-            Message::MTextFractionKind(kind) => {
+            Message::MText(MTextMsg::FractionKind(kind)) => {
                 self.mtext_fraction_kind(kind);
                 Task::none()
             }
-            Message::MTextFractionInsert => {
+            Message::MText(MTextMsg::FractionInsert) => {
                 self.mtext_fraction_insert();
                 Task::none()
             }
-            Message::MTextRectWidthField(value) => {
+            Message::MText(MTextMsg::RectWidthField(value)) => {
                 self.mtext_rect_width_field(value);
                 Task::none()
             }
-            Message::MTextHeightDrag(height) => {
+            Message::MText(MTextMsg::HeightDrag(height)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     if let Some(height) = height.filter(|h| h.is_finite() && *h > 0.0) {
                         if !ed.height_dragging {
@@ -5843,50 +5778,50 @@ impl OpenCADStudio {
                 self.rebuild_mtext_preview();
                 Task::none()
             }
-            Message::MTextBoxDrag(width) => {
+            Message::MText(MTextMsg::BoxDrag(width)) => {
                 self.mtext_box_drag(width);
                 Task::none()
             }
-            Message::MTextContextOpen(at, offset) => {
+            Message::MText(MTextMsg::ContextOpen(at, offset)) => {
                 self.mtext_context_open(at, offset);
                 Task::none()
             }
-            Message::MTextContextGroup(group) => {
+            Message::MText(MTextMsg::ContextGroup(group)) => {
                 if let Some(menu) = self.mtext_editor.as_mut().and_then(|ed| ed.context_menu.as_mut()) {
                     menu.open = if menu.open == group { None } else { group };
                 }
                 Task::none()
             }
-            Message::MTextContextClose => {
+            Message::MText(MTextMsg::ContextClose) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.context_menu = None;
                     ed.smart_tag_open = false;
                 }
                 Task::none()
             }
-            Message::MTextContextRun(command) => self.mtext_context_run(&command),
-            Message::MTextSmartTag(open) => {
+            Message::MText(MTextMsg::ContextRun(command)) => self.mtext_context_run(&command),
+            Message::MText(MTextMsg::SmartTag(open)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.smart_tag_open = open;
                     ed.context_menu = None;
                 }
                 Task::none()
             }
-            Message::MTextPasteAs(mode, text) => {
+            Message::MText(MTextMsg::PasteAs(mode, text)) => {
                 self.mtext_paste_as(&mode, text);
                 Task::none()
             }
-            Message::MTextMenuPick(message) => {
+            Message::MText(MTextMsg::MenuPick(message)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.menu = None;
                 }
                 self.update(*message)
             }
-            Message::MTextRotation(value) => {
+            Message::MText(MTextMsg::Rotation(value)) => {
                 self.mtext_rotation(value);
                 Task::none()
             }
-            Message::MTextAnnotative(value) => {
+            Message::MText(MTextMsg::Annotative(value)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.record_undo();
                     ed.annotative = value;
@@ -5894,7 +5829,7 @@ impl OpenCADStudio {
                 self.rebuild_mtext_preview();
                 Task::none()
             }
-            Message::MTextColumnMode(mode) => {
+            Message::MText(MTextMsg::ColumnMode(mode)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     match mode.as_str() {
                         "Static" => {
@@ -5915,70 +5850,70 @@ impl OpenCADStudio {
                 self.rebuild_mtext_preview();
                 Task::none()
             }
-            Message::MTextColumnCount(value) => {
+            Message::MText(MTextMsg::ColumnCount(value)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.column_count = value;
                 }
                 self.rebuild_mtext_preview();
                 Task::none()
             }
-            Message::MTextColumnWidth(value) => {
+            Message::MText(MTextMsg::ColumnWidth(value)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.column_width = value;
                 }
                 self.rebuild_mtext_preview();
                 Task::none()
             }
-            Message::MTextColumnGutter(value) => {
+            Message::MText(MTextMsg::ColumnGutter(value)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.column_gutter = value;
                 }
                 self.rebuild_mtext_preview();
                 Task::none()
             }
-            Message::MTextColumnHeight(value) => {
+            Message::MText(MTextMsg::ColumnHeight(value)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.rect_height = value;
                 }
                 self.rebuild_mtext_preview();
                 Task::none()
             }
-            Message::MTextColumnFlowReversed(value) => {
+            Message::MText(MTextMsg::ColumnFlowReversed(value)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.column_flow_reversed = value;
                 }
                 self.rebuild_mtext_preview();
                 Task::none()
             }
-            Message::MTextParagraphNumber(field, value) => {
+            Message::MText(MTextMsg::ParagraphNumber(field, value)) => {
                 self.mtext_apply_paragraph_number(field, value);
                 Task::none()
             }
-            Message::MTextFindText(value) => {
+            Message::MText(MTextMsg::FindText(value)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.find_text = value;
                 }
                 Task::none()
             }
-            Message::MTextReplaceText(value) => {
+            Message::MText(MTextMsg::ReplaceText(value)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.replace_text = value;
                 }
                 Task::none()
             }
-            Message::MTextFindNext => {
+            Message::MText(MTextMsg::FindNext) => {
                 self.mtext_find_next();
                 Task::none()
             }
-            Message::MTextReplaceNext => {
+            Message::MText(MTextMsg::ReplaceNext) => {
                 self.mtext_replace_next();
                 Task::none()
             }
-            Message::MTextReplaceAll => {
+            Message::MText(MTextMsg::ReplaceAll) => {
                 self.mtext_replace_all();
                 Task::none()
             }
-            Message::MTextJustify(ap) => {
+            Message::MText(MTextMsg::Justify(ap)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.record_undo();
                     ed.attachment = ap;
@@ -5986,11 +5921,11 @@ impl OpenCADStudio {
                 self.rebuild_mtext_preview();
                 Task::none()
             }
-            Message::MTextAlign(a) => {
+            Message::MText(MTextMsg::Align(a)) => {
                 self.mtext_apply_align(a);
                 Task::none()
             }
-            Message::MTextLineSpacing(f) => {
+            Message::MText(MTextMsg::LineSpacing(f)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.record_undo();
                     ed.line_spacing = f;
@@ -5999,7 +5934,7 @@ impl OpenCADStudio {
                 self.rebuild_mtext_preview();
                 Task::none()
             }
-            Message::MTextShowPreview(on) => {
+            Message::MText(MTextMsg::ShowPreview(on)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.show_preview = on;
                 }
@@ -6014,7 +5949,7 @@ impl OpenCADStudio {
                     ))
                 }
             }
-            Message::MTextSelStart(off) => {
+            Message::MText(MTextMsg::SelStart(off)) => {
                 // A hit past the last glyph (an empty text's phantom line)
                 // is the end of the text.
                 let off = off.min(self.mtext_vis_count());
@@ -6048,7 +5983,7 @@ impl OpenCADStudio {
                 }
                 self.unfocus_widgets()
             }
-            Message::MTextSelTo(off) => {
+            Message::MText(MTextMsg::SelTo(off)) => {
                 let off = off.min(self.mtext_vis_count());
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.typing_format = Default::default();
@@ -6059,12 +5994,12 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::MTextFieldSubmit => self.unfocus_widgets(),
-            Message::MTextSelEnd => {
+            Message::MText(MTextMsg::FieldSubmit) => self.unfocus_widgets(),
+            Message::MText(MTextMsg::SelEnd) => {
                 self.mtext_match_apply();
                 Task::none()
             }
-            Message::MTextCaretMove(d) => {
+            Message::MText(MTextMsg::CaretMove(d)) => {
                 if self.tabs[self.active_tab]
                     .properties
                     .hatch_pattern_picker_open
@@ -6075,13 +6010,13 @@ impl OpenCADStudio {
                 self.mtext_caret_move(d, false);
                 Task::none()
             }
-            Message::MTextCaretBlink => {
+            Message::MText(MTextMsg::CaretBlink) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.caret_blink_on = !ed.caret_blink_on;
                 }
                 Task::none()
             }
-            Message::MTextOk => {
+            Message::MText(MTextMsg::Ok) => {
                 let committed = self.mtext_commit();
                 // A draft that could not be saved stays open with its message.
                 if self.mtext_editor.is_some() {
@@ -6089,11 +6024,11 @@ impl OpenCADStudio {
                 }
                 self.post_editor_closed(committed)
             }
-            Message::MTextApply => {
+            Message::MText(MTextMsg::Apply) => {
                 self.mtext_apply();
                 Task::none()
             }
-            Message::MTextCancel => {
+            Message::MText(MTextMsg::Cancel) => {
                 self.mtext_cancel();
                 self.post_editor_closed(false)
             }
@@ -6286,7 +6221,7 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 self.dispatch_command(&settings.apply_command())
             }
-            Message::MTextPasteClip(text) => {
+            Message::MText(MTextMsg::PasteClip(text)) => {
                 if let Some(text) = text.filter(|t| !t.is_empty()) {
                     // CR/LF arrive as line breaks; MText keeps "\n", drop "\r".
                     let text = text.replace('\r', "");
@@ -6368,7 +6303,7 @@ impl OpenCADStudio {
 
             // ── Properties panel messages ─────────────────────────────────
 
-            Message::LayoutSwitch(name) => {
+            Message::Layout(LayoutMsg::Switch(name)) => {
                 self.layout_list_open = false;
                 self.on_layout_switch(name)
             }
@@ -6378,7 +6313,7 @@ impl OpenCADStudio {
                 self.on_block_edit_switch(name)
             }
 
-            Message::LayoutReorder { from, to, after } => {
+            Message::Layout(LayoutMsg::Reorder { from, to, after }) => {
                 let i = self.active_tab;
                 if self.tabs[i].is_start {
                     return Task::none();
@@ -6409,21 +6344,21 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayoutCreate => self.on_layout_create(),
+            Message::Layout(LayoutMsg::Create) => self.on_layout_create(),
 
-            Message::LayoutCopy(name) => self.on_layout_copy(name),
+            Message::Layout(LayoutMsg::Copy(name)) => self.on_layout_copy(name),
 
-            Message::LayoutPageSetup(name) => {
+            Message::Layout(LayoutMsg::PageSetup(name)) => {
                 let switch_task = self.on_layout_switch(name);
                 Task::batch([switch_task, self.on_plot_dialog_open()])
             }
 
-            Message::LayoutPlot(name) => {
+            Message::Layout(LayoutMsg::Plot(name)) => {
                 let switch_task = self.on_layout_switch(name);
                 Task::batch([switch_task, Task::done(Message::Command("PLOT".into()))])
             }
 
-            Message::LayoutDelete(name) => {
+            Message::Layout(LayoutMsg::Delete(name)) => {
                 let i = self.active_tab;
                 let deleting_current = self.tabs[i].scene.session.current_layout == name;
                 let cancel_task = if deleting_current {
@@ -6446,7 +6381,7 @@ impl OpenCADStudio {
                 Task::batch([cancel_task, switch_task])
             }
 
-            Message::LayoutRenameStart(name) => {
+            Message::Layout(LayoutMsg::RenameStart(name)) => {
                 if name != "Model" {
                     self.layout_rename_state = Some((name.clone(), name));
                     // Focus the inline field so the user types into it
@@ -6458,7 +6393,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayoutRenameEdit(val) => {
+            Message::Layout(LayoutMsg::RenameEdit(val)) => {
                 if let Some((orig, _)) = &self.layout_rename_state {
                     let orig = orig.clone();
                     self.layout_rename_state = Some((orig, val));
@@ -6466,9 +6401,9 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayoutRenameCommit => self.on_layout_rename_commit(),
+            Message::Layout(LayoutMsg::RenameCommit) => self.on_layout_rename_commit(),
 
-            Message::LayoutRenameCancel => {
+            Message::Layout(LayoutMsg::RenameCancel) => {
                 self.layout_rename_state = None;
                 Task::none()
             }
@@ -6956,56 +6891,56 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SelectionAreaToggled(enabled) => {
+            Message::Selection(SelectionMsg::AreaToggled(enabled)) => {
                 self.model_space.selection_area = enabled;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::SelectionOpacityChanged(opacity) => {
+            Message::Selection(SelectionMsg::OpacityChanged(opacity)) => {
                 self.model_space.selection_opacity = opacity.clamp(0, 100);
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::SelectionWindowColorChanged(color) => {
+            Message::Selection(SelectionMsg::WindowColorChanged(color)) => {
                 self.model_space.selection_window_color = color;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::SelectionCrossingColorChanged(color) => {
+            Message::Selection(SelectionMsg::CrossingColorChanged(color)) => {
                 self.model_space.selection_crossing_color = color;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::SelectionHighlightColorChanged(color) => {
+            Message::Selection(SelectionMsg::HighlightColorChanged(color)) => {
                 self.model_space.selection_highlight_color = color;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::SelectionHighlightOpacityChanged(opacity) => {
+            Message::Selection(SelectionMsg::HighlightOpacityChanged(opacity)) => {
                 self.model_space.selection_highlight_opacity = opacity.clamp(10, 100);
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::SelectionHighlightWidenChanged(widen) => {
+            Message::Selection(SelectionMsg::HighlightWidenChanged(widen)) => {
                 self.model_space.selection_highlight_widen = widen.min(6);
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::GripSizeChanged(size) => {
+            Message::Grip(GripMsg::SizeChanged(size)) => {
                 self.model_space.grip_size = size.clamp(1, 25);
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
@@ -7024,21 +6959,21 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::GripColorChanged(color) => {
+            Message::Grip(GripMsg::ColorChanged(color)) => {
                 self.model_space.grip_color = color;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::GripHotChanged(color) => {
+            Message::Grip(GripMsg::HotChanged(color)) => {
                 self.model_space.grip_hot = color;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::GripHoverChanged(color) => {
+            Message::Grip(GripMsg::HoverChanged(color)) => {
                 self.model_space.grip_hover = color;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
@@ -7059,13 +6994,13 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::GripObjectLimitChanged(limit) => {
+            Message::Grip(GripMsg::ObjectLimitChanged(limit)) => {
                 self.grip_object_limit = limit.clamp(0, 32767);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::SelectionEffectToggled(enabled) => {
+            Message::Selection(SelectionMsg::EffectToggled(enabled)) => {
                 self.model_space.selection_effect = enabled;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
@@ -7074,14 +7009,14 @@ impl OpenCADStudio {
 
             // SELECTIONPREVIEW is a bitmask and the two checkboxes own one bit
             // each: 1 = rollover while idle, 2 = rollover during a command.
-            Message::SelectionPreviewIdleToggled(enabled) => {
+            Message::Selection(SelectionMsg::PreviewIdleToggled(enabled)) => {
                 self.model_space.selection_preview =
                     set_preview_bit(self.model_space.selection_preview, 1, enabled);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::SelectionPreviewCommandToggled(enabled) => {
+            Message::Selection(SelectionMsg::PreviewCommandToggled(enabled)) => {
                 self.model_space.selection_preview =
                     set_preview_bit(self.model_space.selection_preview, 2, enabled);
                 self.persist_settings_if_changed();
@@ -7096,7 +7031,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SaveTimeChanged(minutes) => {
+            Message::Save(SaveMsg::TimeChanged(minutes)) => {
                 self.savetime_min = minutes.max(0);
                 self.persist_settings_if_changed();
                 Task::none()
@@ -7368,7 +7303,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SelectionCyclingChanged(on) => {
+            Message::Selection(SelectionMsg::CyclingChanged(on)) => {
                 self.toggle_selection_cycling(on);
                 self.persist_settings_if_changed();
                 Task::none()
@@ -7695,7 +7630,7 @@ impl OpenCADStudio {
                     self.pc_section = None;
                 }
                 if self.active_modal == Some(super::super::ModalKind::RecoveryPrompt) {
-                    return self.update(Message::RecoveryDecline);
+                    return self.update(Message::Recovery(RecoveryMsg::Decline));
                 }
                 // The title-bar X, Escape, and MCP `close_modal` action mean
                 // the same thing as Skip for this prompt. Record that choice
@@ -7755,11 +7690,11 @@ impl OpenCADStudio {
                     Task::none()
                 }
             }
-            Message::RecoveryClose => {
+            Message::Recovery(RecoveryMsg::Close) => {
                 self.close_active_modal();
                 self.drain_pending_open()
             }
-            Message::RecoveryAttempt => {
+            Message::Recovery(RecoveryMsg::Attempt) => {
                 let open_id = self.next_open_id();
                 let Some(opening) = self.opening.as_mut() else {
                     self.close_active_modal();
@@ -7848,7 +7783,7 @@ impl OpenCADStudio {
                     )
                 }
             }
-            Message::RecoveryDecline => {
+            Message::Recovery(RecoveryMsg::Decline) => {
                 let declined = self.opening.take();
                 self.close_active_modal();
                 if let Some(opening) = declined {
@@ -7857,7 +7792,7 @@ impl OpenCADStudio {
                 }
                 self.drain_pending_open()
             }
-            Message::RecoverySaveAs => {
+            Message::Recovery(RecoveryMsg::SaveAs) => {
                 if !self.pending_opens.is_empty() {
                     self.close_active_modal();
                     return self.drain_pending_open();
@@ -7878,7 +7813,7 @@ impl OpenCADStudio {
                 self.active_tab = i;
                 self.open_save_dialog_window(i)
             }
-            Message::RecoveryShowLog => {
+            Message::Recovery(RecoveryMsg::ShowLog) => {
                 let Some(report) = self.recovery_report.as_ref() else {
                     return Task::none();
                 };
@@ -8089,14 +8024,14 @@ impl OpenCADStudio {
             | Message::OsWindowResized(..)
             | Message::OsWindowMoved(..)
             | Message::OsWindowScale(..) => Task::none(),
-            Message::MTextToolbarGrab => {
+            Message::MText(MTextMsg::ToolbarGrab) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.toolbar_dragging = true;
                     ed.toolbar_drag_last = None;
                 }
                 Task::none()
             }
-            Message::MTextToolbarMove(p) => {
+            Message::MText(MTextMsg::ToolbarMove(p)) => {
                 if let Some(ed) = self.mtext_editor.as_mut().filter(|ed| ed.toolbar_dragging) {
                     if let Some(last) = ed.toolbar_drag_last {
                         ed.toolbar_offset += p - last;
@@ -8105,7 +8040,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::MTextToolbarRelease => {
+            Message::MText(MTextMsg::ToolbarRelease) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.toolbar_dragging = false;
                     ed.toolbar_drag_last = None;
@@ -8204,7 +8139,7 @@ impl OpenCADStudio {
             }
 
             // ── Plugin Manager window ─────────────────────────────────────
-            Message::PluginManagerOpen => {
+            Message::Plugin(PluginMsg::ManagerOpen) => {
                 #[cfg(target_arch = "wasm32")]
                 {
                     self.active_modal = Some(super::super::ModalKind::PluginManager);
@@ -8262,7 +8197,7 @@ impl OpenCADStudio {
                     Task::batch(tasks)
                 }
             }
-            Message::PluginManagerClose => {
+            Message::Plugin(PluginMsg::ManagerClose) => {
                 self.close_active_modal();
                 Task::none()
             }
@@ -8276,15 +8211,15 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            Message::PluginRepoInput(s) => {
+            Message::Plugin(PluginMsg::RepoInput(s)) => {
                 self.plugin_repo_input = s;
                 Task::none()
             }
-            Message::PluginSearchInput(s) => {
+            Message::Plugin(PluginMsg::SearchInput(s)) => {
                 self.plugin_search_input = s;
                 Task::none()
             }
-            Message::PluginRepoAdd => {
+            Message::Plugin(PluginMsg::RepoAdd) => {
                 let Some(repo) =
                     crate::plugin::external::normalize_repository(&self.plugin_repo_input)
                 else {
@@ -8333,7 +8268,7 @@ impl OpenCADStudio {
                     self.fetch_plugin_readme_task(repo),
                 ])
             }
-            Message::PluginRepoRemove(repo) => {
+            Message::Plugin(PluginMsg::RepoRemove(repo)) => {
                 self.plugin_repos.retain(|r| r != &repo);
                 self.repo_release_tags.remove(&repo);
                 self.repo_selected_tag.remove(&repo);
@@ -8346,7 +8281,7 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            Message::PluginRegistryFetched(Ok(entries)) => {
+            Message::Plugin(PluginMsg::RegistryFetched(Ok(entries))) => {
                 self.plugin_registry_loading = false;
                 self.plugin_registry_error = None;
                 self.plugin_registry_error_details_open = false;
@@ -8387,13 +8322,13 @@ impl OpenCADStudio {
                     Task::none()
                 }
             }
-            Message::PluginRegistryFetched(Err(e)) => {
+            Message::Plugin(PluginMsg::RegistryFetched(Err(e))) => {
                 self.plugin_registry_loading = false;
                 self.plugin_registry_error = Some(e);
                 self.plugin_registry_error_details_open = false;
                 Task::none()
             }
-            Message::PluginRegistryRetry => {
+            Message::Plugin(PluginMsg::RegistryRetry) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     self.plugin_registry_loading = true;
@@ -8404,14 +8339,14 @@ impl OpenCADStudio {
                 #[cfg(target_arch = "wasm32")]
                 Task::none()
             }
-            Message::PluginRegistryErrorDetailsToggle => {
+            Message::Plugin(PluginMsg::RegistryErrorDetailsToggle) => {
                 if self.plugin_registry_error.is_some() {
                     self.plugin_registry_error_details_open =
                         !self.plugin_registry_error_details_open;
                 }
                 Task::none()
             }
-            Message::PluginRegistryCopyDiagnostics => {
+            Message::Plugin(PluginMsg::RegistryCopyDiagnostics) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(error) = &self.plugin_registry_error {
                     return iced::clipboard::write(format!(
@@ -8464,7 +8399,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginReleasesFetched(repo, Ok(releases)) => {
+            Message::Plugin(PluginMsg::ReleasesFetched(repo, Ok(releases))) => {
                 self.plugin_releases_loading.remove(&repo);
                 if let Some(first) = releases.first() {
                     self.repo_selected_tag
@@ -8483,16 +8418,16 @@ impl OpenCADStudio {
                 self.repo_release_tags.insert(repo, releases);
                 Task::none()
             }
-            Message::PluginReleasesFetched(repo, Err(e)) => {
+            Message::Plugin(PluginMsg::ReleasesFetched(repo, Err(e))) => {
                 self.plugin_releases_loading.remove(&repo);
                 self.marketplace_status = format!("{repo}: {e}");
                 Task::none()
             }
-            Message::PluginReleaseSelect(repo, tag) => {
+            Message::Plugin(PluginMsg::ReleaseSelect(repo, tag)) => {
                 self.repo_selected_tag.insert(repo, tag);
                 Task::none()
             }
-            Message::PluginReadmeSelect(repo) => {
+            Message::Plugin(PluginMsg::ReadmeSelect(repo)) => {
                 self.selected_plugin_repo = Some(repo.clone());
                 if self.plugin_readme_loading.contains(&repo) {
                     return Task::none();
@@ -8505,7 +8440,7 @@ impl OpenCADStudio {
                 self.plugin_readme_loading.insert(repo.clone());
                 self.fetch_plugin_readme_task(repo)
             }
-            Message::PluginReadmeFetched(repo, result) => {
+            Message::Plugin(PluginMsg::ReadmeFetched(repo, result)) => {
                 self.plugin_readme_loading.remove(&repo);
                 self.plugin_readmes.insert(
                     repo,
@@ -8513,7 +8448,7 @@ impl OpenCADStudio {
                 );
                 Task::none()
             }
-            Message::PluginInstall(repo) => {
+            Message::Plugin(PluginMsg::Install(repo)) => {
                 let Some(tag) = self.repo_selected_tag.get(&repo).cloned() else {
                     return Task::none();
                 };
@@ -8524,7 +8459,7 @@ impl OpenCADStudio {
                 self.marketplace_status = crate::tf!("Installing {repo} {tag}…").into_owned();
                 self.install_task(repo, tag)
             }
-            Message::PluginUpdate(repo, tag) => {
+            Message::Plugin(PluginMsg::Update(repo, tag)) => {
                 if !self.plugin_installing.insert(repo.clone()) {
                     return Task::none();
                 }
@@ -8532,7 +8467,7 @@ impl OpenCADStudio {
                 self.marketplace_status = crate::tf!("Updating {repo} to {tag}…").into_owned();
                 self.install_task(repo, tag)
             }
-            Message::PluginInstalled(repo, Ok(id)) => {
+            Message::Plugin(PluginMsg::Installed(repo, Ok(id))) => {
                 self.plugin_installing.remove(&repo);
                 self.marketplace_status =
                     crate::tf!("Installed '{id}'. Restart to load it.").into_owned();
@@ -8549,18 +8484,18 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginInstalled(repo, Err(e)) => {
+            Message::Plugin(PluginMsg::Installed(repo, Err(e))) => {
                 self.plugin_installing.remove(&repo);
                 self.plugin_installed_now.remove(&repo);
                 self.marketplace_status = crate::tf!("Install failed: {e}").into_owned();
                 Task::none()
             }
-            Message::PluginRestart => {
+            Message::Plugin(PluginMsg::Restart) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 super::super::RESTART_AFTER_EXIT.store(true, std::sync::atomic::Ordering::Relaxed);
                 self.request_quit_with_block_edits()
             }
-            Message::PluginUninstall(id) => {
+            Message::Plugin(PluginMsg::Uninstall(id)) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     // Stop the plugin runner first so Windows releases the DLL
@@ -8591,10 +8526,10 @@ impl OpenCADStudio {
                 let _ = id;
                 Task::none()
             }
-            Message::PluginApprove {
+            Message::Plugin(PluginMsg::Approve {
                 id,
                 expected_sha256,
-            } => {
+            }) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     self.external_plugins = crate::plugin::external::discover();
@@ -8637,7 +8572,7 @@ impl OpenCADStudio {
                 let _ = (id, expected_sha256);
                 Task::none()
             }
-            Message::PluginLockfileReset => {
+            Message::Plugin(PluginMsg::LockfileReset) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     match crate::plugin::external::reset_lockfile() {
@@ -8667,29 +8602,29 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginConsentDismiss => {
+            Message::Plugin(PluginMsg::ConsentDismiss) => {
                 if self.focus_dialog(super::super::ModalKind::PluginConsent) {
                     self.close_active_modal();
                 }
                 Task::none()
             }
-            Message::PointStyleSetMode(mode) => {
+            Message::PointStyle(PointStyleMsg::SetMode(mode)) => {
                 self.set_point_mode_bits(!0, mode);
                 Task::none()
             }
-            Message::PointStyleSizeRelative(relative) => {
+            Message::PointStyle(PointStyleMsg::SizeRelative(relative)) => {
                 self.point_size_relative = relative;
                 Task::none()
             }
-            Message::PointStyleSizeInput(s) => {
+            Message::PointStyle(PointStyleMsg::SizeInput(s)) => {
                 self.point_size_buf = s;
                 Task::none()
             }
-            Message::PointStyleApplySize => {
+            Message::PointStyle(PointStyleMsg::ApplySize) => {
                 self.validate_point_size_input();
                 Task::none()
             }
-            Message::PointStyleOk => {
+            Message::PointStyle(PointStyleMsg::Ok) => {
                 if self.commit_point_style_dialog() {
                     self.close_active_modal();
                 }
@@ -9003,7 +8938,7 @@ impl OpenCADStudio {
             }
 
             #[cfg(not(target_arch = "wasm32"))]
-            Message::SaveFinished(outcome) => {
+            Message::Save(SaveMsg::Finished(outcome)) => {
                 let task = self.on_save_finished(outcome);
                 if self.terminating && self.active_save_jobs.is_empty() {
                     return self.leave_keeping_recovery();
@@ -9105,13 +9040,13 @@ impl OpenCADStudio {
             ),
 
             #[cfg(not(target_arch = "wasm32"))]
-            Message::SaveFileInUseRetry => self.on_save_file_in_use_retry(),
+            Message::Save(SaveMsg::FileInUseRetry) => self.on_save_file_in_use_retry(),
 
             #[cfg(not(target_arch = "wasm32"))]
-            Message::SaveFileInUseSaveAs => self.on_save_file_in_use_save_as(),
+            Message::Save(SaveMsg::FileInUseSaveAs) => self.on_save_file_in_use_save_as(),
 
             #[cfg(not(target_arch = "wasm32"))]
-            Message::SaveFileInUseCancel => {
+            Message::Save(SaveMsg::FileInUseCancel) => {
                 self.close_active_modal();
                 Task::none()
             }

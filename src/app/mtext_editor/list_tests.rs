@@ -2,6 +2,7 @@
 //! messages.
 use super::*;
 use crate::app::{Message, OpenCADStudio};
+use crate::ui::messages::MTextMsg;
 
 /// The bullet the menu writes: the Symbol font's `·` and the tab.
 const BULLET: &str = "{\\fSymbol|b0|i0|c2|p18;\u{b7}\t}";
@@ -40,7 +41,7 @@ fn bullets_on_selected_paragraphs_and_none_restores_the_source_exactly() {
     let source = r"one\Ptwo\Pthree";
     let mut app = app(source);
     select(&mut app, 1, 6); // "one" .. "two"
-    let _ = app.update(Message::MTextList(Some(ListKind::Bullet)));
+    let _ = app.update(Message::MText(MTextMsg::List(Some(ListKind::Bullet))));
     // The hanging indent is written once where the list starts; the
     // paragraph after the list sets it back.
     assert_eq!(
@@ -51,7 +52,7 @@ fn bullets_on_selected_paragraphs_and_none_restores_the_source_exactly() {
     assert_eq!(texts(&app), ["·\tone", "·\ttwo", "three"]);
     // None removes marker and settings: the original source, byte for byte.
     select(&mut app, 0, 8);
-    let _ = app.update(Message::MTextList(None));
+    let _ = app.update(Message::MText(MTextMsg::List(None)));
     assert_eq!(raw(&app), source);
     assert_eq!(ed(&app).list_kind(), None);
     app.mtext_undo();
@@ -64,11 +65,11 @@ fn bullets_on_selected_paragraphs_and_none_restores_the_source_exactly() {
 fn numbering_a_selected_range_starts_at_one() {
     let mut app = app(r"intro\Pa\Pb\Pend");
     select(&mut app, 6, 9); // "a" .. "b"
-    let _ = app.update(Message::MTextList(Some(ListKind::Number)));
+    let _ = app.update(Message::MText(MTextMsg::List(Some(ListKind::Number))));
     assert_eq!(texts(&app), ["intro", "1.\ta", "2.\tb", "end"]);
     assert_eq!(ed(&app).list_kind(), Some(ListKind::Number));
     // Bullets over numbers changes the markers only.
-    let _ = app.update(Message::MTextList(Some(ListKind::Bullet)));
+    let _ = app.update(Message::MText(MTextMsg::List(Some(ListKind::Bullet))));
     assert_eq!(texts(&app), ["intro", "·\ta", "·\tb", "end"]);
 }
 
@@ -76,7 +77,7 @@ fn numbering_a_selected_range_starts_at_one() {
 fn enter_continues_the_list_and_renumbers_the_items_after_it() {
     let mut app = app(r"a\Pb\Pc");
     select(&mut app, 0, 5);
-    let _ = app.update(Message::MTextList(Some(ListKind::Number)));
+    let _ = app.update(Message::MText(MTextMsg::List(Some(ListKind::Number))));
     assert_eq!(texts(&app), ["1.\ta", "2.\tb", "3.\tc"]);
     // Caret after "a": Enter opens item 2, the rest follow on.
     select(&mut app, 4, 4);
@@ -99,7 +100,7 @@ fn enter_continues_the_list_and_renumbers_the_items_after_it() {
 fn enter_on_an_empty_item_leaves_the_list() {
     let mut app = app(r"a\Pb");
     select(&mut app, 0, 3);
-    let _ = app.update(Message::MTextList(Some(ListKind::Bullet)));
+    let _ = app.update(Message::MText(MTextMsg::List(Some(ListKind::Bullet))));
     let end = doc_to_cells(&ed(&app).doc).len();
     select(&mut app, end, end);
     app.mtext_type("\n");
@@ -135,21 +136,21 @@ fn an_imported_list_is_continued_and_turned_off_whole() {
     assert_eq!(texts(&app), ["1.\ta", "2.\t"]);
     // Off takes the marker and the hanging indent away.
     let mut app = self::app(source);
-    let _ = app.update(Message::MTextList(None));
+    let _ = app.update(Message::MText(MTextMsg::List(None)));
     assert_eq!(raw(&app), "a");
     // A typed list's first lines stay one text height in, as the
     // reference's menu Off leaves them.
     let mut app = self::app("\\pxi-3,l4,t4;1.\tAlpha\\P2.\tBeta");
     let end = ed(&app).visible_character_count();
     select(&mut app, 0, end);
-    let _ = app.update(Message::MTextList(None));
+    let _ = app.update(Message::MText(MTextMsg::List(None)));
     assert_eq!(raw(&app), "\\pxi1;Alpha\\PBeta");
 }
 
 #[test]
 fn a_list_item_body_starts_at_the_hanging_indent() {
     let mut app = app("ab");
-    let _ = app.update(Message::MTextList(Some(ListKind::Bullet)));
+    let _ = app.update(Message::MText(MTextMsg::List(Some(ListKind::Bullet))));
     // Marker at the margin, text at 3 text heights (2.5 × 3).
     let boxes = &ed(&app).glyph_boxes;
     let body = boxes.iter().find(|b| b.vis == 2).unwrap();
@@ -163,7 +164,7 @@ fn a_tab_goes_in_at_the_caret_and_keeps_the_paragraph_tab_stops() {
     let source = r"\pxt20;ab";
     let mut app = app(source);
     select(&mut app, 1, 1);
-    let _ = app.update(Message::MTextTab);
+    let _ = app.update(Message::MText(MTextMsg::Tab));
     assert_eq!(raw(&app), "\\pxt20;a\tb");
     assert_eq!(ed(&app).caret, 2);
     // One caret slot per character, the tab included.
@@ -176,13 +177,13 @@ fn a_tab_goes_in_at_the_caret_and_keeps_the_paragraph_tab_stops() {
 fn line_spacing_mode_and_a_typed_factor_are_saved_with_the_text() {
     use document::entities::LineSpacingStyle as S;
     let mut app = app(r"a\Pb");
-    let _ = app.update(Message::MTextLineSpacingMode(true));
-    let _ = app.update(Message::MTextLineSpacingInput("1,75".into()));
+    let _ = app.update(Message::MText(MTextMsg::LineSpacingMode(true)));
+    let _ = app.update(Message::MText(MTextMsg::LineSpacingInput("1,75".into())));
     let mt = ed(&app).build_mtext();
     assert_eq!(mt.line_spacing_style, S::Exactly);
     assert_eq!(mt.line_spacing_factor, 1.75);
     // Outside 0.25..=4 the factor is kept as typed and changes nothing.
-    let _ = app.update(Message::MTextLineSpacingInput("9".into()));
+    let _ = app.update(Message::MText(MTextMsg::LineSpacingInput("9".into())));
     assert_eq!(ed(&app).build_mtext().line_spacing_factor, 1.75);
     assert_eq!(ed(&app).line_spacing_draft.as_deref(), Some("9"));
     // One step each, the mode included.

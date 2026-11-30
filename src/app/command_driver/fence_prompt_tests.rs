@@ -5,6 +5,7 @@ use super::super::*;
 use document::entities::Line;
 use document::types::Vector3;
 use document::Handle;
+use crate::ui::messages::ViewportMsg;
 
 fn drawing() -> (OpenCADStudio, Handle, Handle, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -84,14 +85,14 @@ fn erase_fence_takes_what_the_line_cuts() {
 /// A left click at a world point, as the mouse gives it.
 fn click(app: &mut OpenCADStudio, x: f64, y: f64) {
     let s = screen(app, x, y);
-    let _ = app.update(Message::ViewportLeftPressAt(s));
-    let _ = app.update(Message::ViewportLeftRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(s)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
 }
 
 /// The cursor moved over a world point.
 fn hover(app: &mut OpenCADStudio, x: f64, y: f64) {
     let s = screen(app, x, y);
-    let _ = app.update(Message::ViewportMove(s));
+    let _ = app.update(Message::Viewport(ViewportMsg::Move(s)));
 }
 
 fn screen(app: &OpenCADStudio, x: f64, y: f64) -> iced::Point {

@@ -1,5 +1,6 @@
 use super::*;
 use super::super::util::*;
+use crate::ui::messages::ViewportMsg;
 
 impl OpenCADStudio {
     /// The colour a drawing command's new object will be drawn in, for its
@@ -256,9 +257,9 @@ impl OpenCADStudio {
         let i = self.active_tab;
         if let Some((_, _, press)) = self.nav_pending.take_if(|(l, _, _)| *l == left) {
             let release = if left {
-                Message::ViewportLeftRelease
+                Message::Viewport(ViewportMsg::LeftRelease)
             } else {
-                Message::ViewportRightRelease
+                Message::Viewport(ViewportMsg::RightRelease)
             };
             self.nav_replay = true;
             let tasks = [self.update(press), self.update(release)];

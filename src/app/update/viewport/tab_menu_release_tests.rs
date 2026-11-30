@@ -4,6 +4,7 @@
 
 use super::*;
 use std::time::Duration;
+use crate::ui::messages::ViewportMsg;
 
 /// What the window event listener sends for `event` with `status`.
 fn listener(event: iced::mouse::Event, status: iced::event::Status) -> Option<Message> {
@@ -42,7 +43,7 @@ fn a_click_that_closes_the_tab_menu_does_not_leave_a_lasso_running() {
     if let Some(message) = listener(Mouse::ButtonPressed(Button::Left), Status::Ignored) {
         let _ = app.update(message);
     }
-    let _ = app.update(Message::ViewportLeftPressAt(at));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
     if let Some(message) = listener(Mouse::ButtonReleased(Button::Left), Status::Captured) {
         let _ = app.update(message);
     }
@@ -57,7 +58,7 @@ fn a_click_that_closes_the_tab_menu_does_not_leave_a_lasso_running() {
     }
     for step in 1..=6 {
         let d = 30.0 * step as f32;
-        let _ = app.update(Message::ViewportMove(Point::new(at.x + d, at.y + d / 2.0)));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(at.x + d, at.y + d / 2.0))));
     }
 
     let sel = app.tabs[i].scene.selection.borrow();

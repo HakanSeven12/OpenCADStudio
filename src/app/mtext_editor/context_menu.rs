@@ -5,6 +5,7 @@ use super::*;
 use crate::app::{Message, OpenCADStudio};
 use iced::Task;
 pub use crate::ui::messages::ContextGroup;
+use crate::ui::messages::MTextMsg;
 
 /// A tag under text the editor just changed by itself: the stack AutoStack
 /// made, or the marker of the list item a typed marker made. The index is
@@ -219,7 +220,7 @@ impl OpenCADStudio {
                 }
             }
             "REDO" => {
-                let _ = self.update(Message::MTextUndo);
+                let _ = self.update(Message::MText(MTextMsg::Undo));
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.list_tag_removed = false;
                     ed.smart_tag = Some(SmartTag::List(at));

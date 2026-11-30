@@ -183,7 +183,7 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
         use iced::mouse::{Button, Event as Mouse};
         use iced::widget::canvas::Action;
         if let Some(local) = touch_cursor_move(event, bounds) {
-            return Some(Action::publish(Message::ViewportMove(local)));
+            return Some(Action::publish(Message::Viewport(ViewportMsg::Move(local))));
         }
         let iced::Event::Mouse(event) = event else {
             return None;
@@ -192,7 +192,7 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
         match event {
             Mouse::ButtonPressed(Button::Left) => cursor.position_in(bounds).map(|position| {
                 state.left_drag = true;
-                Action::publish(Message::ViewportLeftPressAt(position)).and_capture()
+                Action::publish(Message::Viewport(ViewportMsg::LeftPressAt(position))).and_capture()
             }),
             Mouse::ButtonPressed(Button::Middle) => {
                 state.middle_drag = cursor.is_over(bounds);
@@ -205,18 +205,18 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
             Mouse::CursorMoved { position }
                 if cursor.is_over(bounds) || state.middle_drag || state.left_drag || self.0 =>
             {
-                Some(Action::publish(Message::ViewportMove(iced::Point::new(
+                Some(Action::publish(Message::Viewport(ViewportMsg::Move(iced::Point::new(
                     position.x - bounds.x,
                     position.y - bounds.y,
-                ))))
+                )))))
             }
             Mouse::ButtonReleased(Button::Middle) if state.middle_drag => {
                 state.middle_drag = false;
-                (!cursor.is_over(bounds)).then(|| Action::publish(Message::ViewportMiddleRelease))
+                (!cursor.is_over(bounds)).then(|| Action::publish(Message::Viewport(ViewportMsg::MiddleRelease)))
             }
             Mouse::ButtonReleased(Button::Left) if state.left_drag => {
                 state.left_drag = false;
-                (!cursor.is_over(bounds)).then(|| Action::publish(Message::ViewportLeftRelease))
+                (!cursor.is_over(bounds)).then(|| Action::publish(Message::Viewport(ViewportMsg::LeftRelease)))
             }
             _ => None,
         }
@@ -251,7 +251,7 @@ impl iced::widget::canvas::Program<Message> for PaneDragSurface {
         use iced::mouse::{Button, Event as Mouse};
         use iced::widget::canvas::Action;
         if let Some(local) = touch_cursor_move(event, bounds) {
-            return Some(Action::publish(Message::PaneMove(self.0, local)));
+            return Some(Action::publish(Message::Pane(PaneMsg::Move(self.0, local))));
         }
         let iced::Event::Mouse(event) = event else {
             return None;
@@ -260,7 +260,7 @@ impl iced::widget::canvas::Program<Message> for PaneDragSurface {
         match event {
             Mouse::ButtonPressed(Button::Left) => cursor.position_in(bounds).map(|position| {
                 state.left_drag = true;
-                Action::publish(Message::PanePressAt(self.0, position)).and_capture()
+                Action::publish(Message::Pane(PaneMsg::PressAt(self.0, position))).and_capture()
             }),
             Mouse::ButtonPressed(Button::Middle) => {
                 state.middle_drag = cursor.is_over(bounds);
@@ -270,16 +270,16 @@ impl iced::widget::canvas::Program<Message> for PaneDragSurface {
                 if cursor.is_over(bounds) || state.middle_drag || state.left_drag =>
             {
                 let local = iced::Point::new(position.x - bounds.x, position.y - bounds.y);
-                Some(Action::publish(Message::PaneMove(self.0, local)))
+                Some(Action::publish(Message::Pane(PaneMsg::Move(self.0, local))))
             }
             Mouse::ButtonReleased(Button::Middle) if state.middle_drag => {
                 state.middle_drag = false;
                 (!cursor.is_over(bounds))
-                    .then(|| Action::publish(Message::PaneMiddleRelease(self.0)))
+                    .then(|| Action::publish(Message::Pane(PaneMsg::MiddleRelease(self.0))))
             }
             Mouse::ButtonReleased(Button::Left) if state.left_drag => {
                 state.left_drag = false;
-                (!cursor.is_over(bounds)).then(|| Action::publish(Message::PaneRelease(self.0)))
+                (!cursor.is_over(bounds)).then(|| Action::publish(Message::Pane(PaneMsg::Release(self.0))))
             }
             _ => None,
         }
@@ -316,6 +316,17 @@ use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::command_line::CommandHistoryMsg;
+use crate::ui::messages::MTextMsg;
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::PaneMsg;
+use crate::ui::messages::SpaceMouseMsg;
+use crate::ui::messages::LayoutMsg;
+use crate::ui::messages::DocTabMsg;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ui::messages::SaveMsg;
+use crate::ui::messages::ControlMsg;
+use crate::ui::messages::GripMsg;
+use crate::ui::messages::PluginMsg;
 
 // Re-export the text-input element ids so sibling modules can address them at
 // the `view::` path as before the split.
@@ -520,7 +531,7 @@ pub(crate) fn window_event_with_context(
             if status == Status::Captured && is_main =>
         {
             crate::ui::ribbon::keytip_pointer_pressed();
-            Some(Message::ViewportLeftReleaseCaptured)
+            Some(Message::Viewport(ViewportMsg::LeftReleaseCaptured))
         }
         iced::Event::Mouse(
             iced::mouse::Event::ButtonPressed(_)
@@ -912,8 +923,8 @@ thread_local! {
 #[cfg(not(target_arch = "wasm32"))]
 fn failed_window_view(window_id: window::Id) -> Element<'static, Message> {
     let actions = row![
-        button(text(t!("Save As"))).on_press(Message::SaveAs),
-        button(text(t!("Save All"))).on_press(Message::DocTabSaveAll),
+        button(text(t!("Save As"))).on_press(Message::Save(SaveMsg::As)),
+        button(text(t!("Save All"))).on_press(Message::DocTab(DocTabMsg::SaveAll)),
         button(text(t!("Try again"))).on_press(Message::RetryWindowView(window_id)),
     ]
     .spacing(8);
@@ -1200,7 +1211,7 @@ impl OpenCADStudio {
                     .height(Fill)
                     .min_size(scene.model_pane_min_px())
                     .spacing(crate::scene::TILE_DIVIDER_PX)
-                    .on_resize(crate::scene::TILE_RESIZE_LEEWAY_PX, Message::PaneResized)
+                    .on_resize(crate::scene::TILE_RESIZE_LEEWAY_PX, |v0| Message::Pane(PaneMsg::Resized(v0)))
                     .into(),
                 )
             };
@@ -2366,14 +2377,14 @@ bg={bg_ms:.1}ms n={view_count}"
         // event-time position. MouseArea::on_press has no coordinate, so
         // queued cursor moves could otherwise make quick clicks use a stale
         // snap position. Touch presses still use this fallback.
-        .on_press(Message::ViewportLeftPress)
-        .on_release(Message::ViewportLeftRelease)
-        .on_right_press(Message::ViewportRightPress)
-        .on_right_release(Message::ViewportRightRelease)
-        .on_middle_press(Message::ViewportMiddlePress)
-        .on_middle_release(Message::ViewportMiddleRelease)
-        .on_scroll(Message::ViewportScroll)
-        .on_exit(Message::ViewportExit);
+        .on_press(Message::Viewport(ViewportMsg::LeftPress))
+        .on_release(Message::Viewport(ViewportMsg::LeftRelease))
+        .on_right_press(Message::Viewport(ViewportMsg::RightPress))
+        .on_right_release(Message::Viewport(ViewportMsg::RightRelease))
+        .on_middle_press(Message::Viewport(ViewportMsg::MiddlePress))
+        .on_middle_release(Message::Viewport(ViewportMsg::MiddleRelease))
+        .on_scroll(|v0| Message::Viewport(ViewportMsg::Scroll(v0)))
+        .on_exit(Message::Viewport(ViewportMsg::Exit));
 
         let desk_bg = self.model_space.resolve_desk_bg();
         let desk_color = Color {
@@ -3047,7 +3058,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     for (idx, label) in labels.into_iter().enumerate() {
                         let is_sel = idx == popup.selected;
                         let btn = button(text(label).size(12))
-                            .on_press(Message::GripMenuPick(idx))
+                            .on_press(Message::Grip(GripMsg::MenuPick(idx)))
                             .padding([3, 10])
                             .width(Fill)
                             .style(move |theme: &Theme, status| {
@@ -4449,12 +4460,12 @@ impl OpenCADStudio {
         // already open.
         // Resume scene construction after the notice redraw.
         let layout_settle = if self.layout_settling {
-            crate::app::tool_windows::main_window_frames().map(|_| Message::LayoutSettled)
+            crate::app::tool_windows::main_window_frames().map(|_| Message::Layout(LayoutMsg::Settled))
         } else {
             Subscription::none()
         };
         let grip_dwell = if self.grip_hover.is_some() && self.grip_popup.is_none() {
-            crate::app::tool_windows::main_window_frames().map(|_| Message::GripDwellTick)
+            crate::app::tool_windows::main_window_frames().map(|_| Message::Grip(GripMsg::DwellTick))
         } else {
             Subscription::none()
         };
@@ -4482,14 +4493,14 @@ impl OpenCADStudio {
         // window that draws none must not hold it.
         let plugin_frame = if self.plugin_frame.is_some() {
             Subscription::batch([
-                crate::app::tool_windows::main_window_frames().map(|_| Message::PluginFrameDrawn),
+                crate::app::tool_windows::main_window_frames().map(|_| Message::Plugin(PluginMsg::FrameDrawn)),
                 every(crate::app::plugin_frame::FRAME_TIMEOUT)
-                    .map(|_| Message::PluginFrameDrawn),
+                    .map(|_| Message::Plugin(PluginMsg::FrameDrawn)),
             ])
         } else if self.plugin_running() {
             // A command beside the window wakes it whenever its plugin sends
             // something; the interval checks its deadline when it is silent.
-            every(crate::app::plugin_run::CHECK_EVERY).map(|_| Message::PluginRunWake)
+            every(crate::app::plugin_run::CHECK_EVERY).map(|_| Message::Plugin(PluginMsg::RunWake))
         } else {
             Subscription::none()
         };
@@ -4554,9 +4565,9 @@ impl OpenCADStudio {
         let capture_frame = if self.control.capture_frame_pending {
             Subscription::batch([
                 crate::app::tool_windows::main_window_frames()
-                    .map(|_| Message::ControlCaptureFrame { redrew: true }),
+                    .map(|_| Message::Control(ControlMsg::CaptureFrame { redrew: true })),
                 every(std::time::Duration::from_millis(50))
-                    .map(|_| Message::ControlCaptureFrame { redrew: false }),
+                    .map(|_| Message::Control(ControlMsg::CaptureFrame { redrew: false })),
             ])
         } else {
             Subscription::none()
@@ -4601,7 +4612,7 @@ impl OpenCADStudio {
         // Blink the MText preview caret while the editor is open.
         let caret_blink = if self.mtext_editor.is_some() {
             every(std::time::Duration::from_millis(530))
-                .map(|_| Message::MTextCaretBlink)
+                .map(|_| Message::MText(MTextMsg::CaretBlink))
         } else {
             Subscription::none()
         };
@@ -4702,9 +4713,9 @@ impl OpenCADStudio {
         };
         #[cfg(not(target_arch = "wasm32"))]
         let control = iced::Subscription::batch([
-            super::control::subscribe().map(Message::ControlRequest),
+            super::control::subscribe().map(|v0| Message::Control(ControlMsg::Request(v0))),
             // Loopback REST channel when launched with files + --http.
-            super::control::http_bridge::subscribe().map(Message::ControlRequest),
+            super::control::http_bridge::subscribe().map(|v0| Message::Control(ControlMsg::Request(v0))),
         ]);
         #[cfg(target_arch = "wasm32")]
         let control = every(std::time::Duration::from_millis(50))
@@ -4718,21 +4729,21 @@ impl OpenCADStudio {
         let point_cloud_reads = Subscription::none();
         iced::Subscription::batch([
             if self.spacemouse.moving() && self.spacemouse_focused && !self.spacemouse_paused {
-                crate::app::tool_windows::main_window_frames().map(Message::SpaceMouseFrame)
+                crate::app::tool_windows::main_window_frames().map(|v0| Message::SpaceMouse(SpaceMouseMsg::Frame(v0)))
             } else {
                 Subscription::none()
             },
             self.spacemouse
                 .subscription()
-                .map(|_| Message::SpaceMouseWake),
+                .map(|_| Message::SpaceMouse(SpaceMouseMsg::Wake)),
             crate::input::trackpad::subscription().map(Message::TrackpadPinch),
             event::listen_with(|event, _, id| match event {
                 iced::Event::Touch(touch) => Some(Message::Touch(touch)),
                 iced::Event::Window(window::Event::Focused) => {
-                    Some(Message::SpaceMouseFocus(id, true))
+                    Some(Message::SpaceMouse(SpaceMouseMsg::Focus(id, true)))
                 }
                 iced::Event::Window(window::Event::Unfocused) => {
-                    Some(Message::SpaceMouseFocus(id, false))
+                    Some(Message::SpaceMouse(SpaceMouseMsg::Focus(id, false)))
                 }
                 _ => None,
             }),
@@ -4804,11 +4815,11 @@ fn doc_tab_context_menu(
 ) -> Element<'static, Message> {
     use crate::ui::kit::menu::Item;
     let mut items = vec![
-        Item::new(t!("Save All"), Message::DocTabSaveAll),
-        Item::new(t!("Close All"), Message::DocTabCloseAll),
+        Item::new(t!("Save All"), Message::DocTab(DocTabMsg::SaveAll)),
+        Item::new(t!("Close All"), Message::DocTab(DocTabMsg::CloseAll)),
         Item::new(
             t!("Close All Other Drawings"),
-            Message::DocTabCloseOthers(tab_idx),
+            Message::DocTab(DocTabMsg::CloseOthers(tab_idx)),
         )
         .enabled(has_other_drawings),
     ];
@@ -4817,14 +4828,14 @@ fn doc_tab_context_menu(
         items.push(
             Item::new(
                 t!("Copy Full File Path"),
-                Message::DocTabCopyFullPath(tab_idx),
+                Message::DocTab(DocTabMsg::CopyFullPath(tab_idx)),
             )
             .enabled(has_current_path),
         );
         items.push(
             Item::new(
                 t!("Open File Location"),
-                Message::DocTabOpenFileLocation(tab_idx),
+                Message::DocTab(DocTabMsg::OpenFileLocation(tab_idx)),
             )
             .enabled(has_current_path),
         );
@@ -4866,7 +4877,7 @@ fn doc_tab_menu_items(
     let mut items = Vec::new();
     if let Some(start) = tabs.iter().position(|tab| tab.is_start) {
         items.push(
-            Item::new(t!("Start"), Message::DocTabMenu(false, Some(start)))
+            Item::new(t!("Start"), Message::DocTab(DocTabMsg::Menu(false, Some(start))))
                 .mark(Mark::Check(start == active_tab)),
         );
     }
@@ -4882,7 +4893,7 @@ fn doc_tab_menu_items(
         items.push(
             Item::new(
                 tab.tab_display_name(),
-                Message::DocTabMenu(false, Some(idx)),
+                Message::DocTab(DocTabMsg::Menu(false, Some(idx))),
             )
             .mark(Mark::Check(idx == active_tab))
             .dirty(tab.dirty),
@@ -4891,8 +4902,8 @@ fn doc_tab_menu_items(
     items.push(Item::Separator);
     items.push(Item::new(t!("New"), Message::TabNew));
     items.push(Item::new(t!("Open"), Message::OpenFile));
-    items.push(Item::new(t!("Save All"), Message::DocTabSaveAll));
-    items.push(Item::new(t!("Close All"), Message::DocTabCloseAll));
+    items.push(Item::new(t!("Save All"), Message::DocTab(DocTabMsg::SaveAll)));
+    items.push(Item::new(t!("Close All"), Message::DocTab(DocTabMsg::CloseAll)));
     items.push(Item::Separator);
     items.push(
         Item::new(
@@ -4928,7 +4939,7 @@ impl OpenCADStudio {
             let close = crate::ui::kit::press_first(
                 Space::new().width(Fill).height(Fill),
                 iced::mouse::Button::Left,
-                Message::DocTabMenu(false, None),
+                Message::DocTab(DocTabMsg::Menu(false, None)),
             );
             Some(stack![close, menu].into())
         });
@@ -4955,7 +4966,7 @@ impl OpenCADStudio {
             let close = crate::ui::kit::press_first(
                 Space::new().width(Fill).height(Fill),
                 iced::mouse::Button::Left,
-                Message::DocTabLayoutsClose,
+                Message::DocTab(DocTabMsg::LayoutsClose),
             );
             Some(stack![close, menu].into())
         });
@@ -4982,7 +4993,7 @@ fn doc_tab_layout_items(
             } else {
                 name.clone()
             };
-            Item::new(label, Message::DocTabLayout(idx, name.clone()))
+            Item::new(label, Message::DocTab(DocTabMsg::Layout(idx, name.clone())))
                 .mark(Mark::Check(active && *name == tab.scene.session.current_layout))
         })
         .collect()
@@ -5139,8 +5150,8 @@ pub(super) fn doc_tab_bar<'a>(
         .into();
         items.push(
             mouse_area(tab_element)
-                .on_enter(Message::DocTabHover(Some(idx)))
-                .on_exit(Message::DocTabHover(None))
+                .on_enter(Message::DocTab(DocTabMsg::Hover(Some(idx))))
+                .on_exit(Message::DocTab(DocTabMsg::Hover(None)))
                 .into(),
         );
     }
@@ -5168,7 +5179,7 @@ pub(super) fn doc_tab_bar<'a>(
         ))
         .center(Fill),
     )
-    .on_press(Message::DocTabMenu(!menu_open, None))
+    .on_press(Message::DocTab(DocTabMsg::Menu(!menu_open, None)))
     .width(iced::Length::Fixed(km::TAB_BUTTON_W))
     .height(iced::Length::Fixed(km::TAB_H))
     .padding(0)
@@ -5271,14 +5282,14 @@ fn pane_mouse_area<'a>(idx: usize) -> Element<'a, Message> {
             .width(Fill)
             .height(Fill),
     ))
-    .on_press(Message::PanePress(idx))
-    .on_release(Message::PaneRelease(idx))
-    .on_right_press(Message::PaneRightPress(idx))
-    .on_right_release(Message::PaneRightRelease(idx))
-    .on_middle_press(Message::PaneMiddlePress(idx))
-    .on_middle_release(Message::PaneMiddleRelease(idx))
-    .on_scroll(move |d| Message::PaneScroll(idx, d))
-    .on_exit(Message::ViewportExit)
+    .on_press(Message::Pane(PaneMsg::Press(idx)))
+    .on_release(Message::Pane(PaneMsg::Release(idx)))
+    .on_right_press(Message::Pane(PaneMsg::RightPress(idx)))
+    .on_right_release(Message::Pane(PaneMsg::RightRelease(idx)))
+    .on_middle_press(Message::Pane(PaneMsg::MiddlePress(idx)))
+    .on_middle_release(Message::Pane(PaneMsg::MiddleRelease(idx)))
+    .on_scroll(move |d| Message::Pane(PaneMsg::Scroll(idx, d)))
+    .on_exit(Message::Viewport(ViewportMsg::Exit))
     .into()
 }
 
@@ -5473,7 +5484,7 @@ fn start_page_content<'a>(
         outline_btn(crate::tr!("action", "options"), Message::Options(OptionsMsg::Open)).into(),
     ];
     secondary_items
-        .push(outline_btn(crate::tr!("action", "plugins"), Message::PluginManagerOpen).into());
+        .push(outline_btn(crate::tr!("action", "plugins"), Message::Plugin(PluginMsg::ManagerOpen)).into());
     // The web build is already in the browser, so only the desktop offers a
     // link to the web version.
     #[cfg(not(target_arch = "wasm32"))]
@@ -6728,24 +6739,24 @@ mod tests {
                 .update(&mut viewport, &event, bounds, final_cursor)
                 .unwrap()
                 .into_inner();
-            assert!(matches!(motion, Some(Message::ViewportMove(p)) if p == expected));
+            assert!(matches!(motion, Some(Message::Viewport(ViewportMsg::Move(p))) if p == expected));
             let (motion, _, _) = PaneDragSurface(2)
                 .update(&mut pane, &event, bounds, final_cursor)
                 .unwrap()
                 .into_inner();
-            assert!(matches!(motion, Some(Message::PaneMove(2, p)) if p == expected));
+            assert!(matches!(motion, Some(Message::Pane(PaneMsg::Move(2, p))) if p == expected));
             let press = iced::Event::Mouse(Mouse::ButtonPressed(Button::Left));
             let (pick, _, status) = ViewportPickSurface(false)
                 .update(&mut viewport, &press, bounds, final_cursor)
                 .unwrap()
                 .into_inner();
-            assert!(matches!(pick, Some(Message::ViewportLeftPressAt(p)) if p == expected));
+            assert!(matches!(pick, Some(Message::Viewport(ViewportMsg::LeftPressAt(p))) if p == expected));
             assert_eq!(status, iced::event::Status::Captured);
             let (pick, _, status) = PaneDragSurface(2)
                 .update(&mut pane, &press, bounds, final_cursor)
                 .unwrap()
                 .into_inner();
-            assert!(matches!(pick, Some(Message::PanePressAt(2, p)) if p == expected));
+            assert!(matches!(pick, Some(Message::Pane(PaneMsg::PressAt(2, p))) if p == expected));
             assert_eq!(status, iced::event::Status::Captured);
         }
         // Menus above the viewport must still suppress underlying picks.

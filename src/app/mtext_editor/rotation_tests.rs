@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::{Message, OpenCADStudio};
+use crate::ui::messages::MTextMsg;
 
 fn app(normal: Vector3) -> (OpenCADStudio, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -41,7 +42,7 @@ fn an_untouched_rotation_is_kept_exactly() {
 fn a_typed_rotation_is_applied_and_saved_without_touching_the_text() {
     let (mut app, h) = app(Vector3::new(0., 0., 1.));
     let original = mt_of(&app, h).clone();
-    let _ = app.update(Message::MTextRotation("90,0".into()));
+    let _ = app.update(Message::MText(MTextMsg::Rotation("90,0".into())));
     app.mtext_apply();
     assert_eq!(mt_of(&app, h).rotation, std::f64::consts::FRAC_PI_2);
     assert_eq!(mt_of(&app, h).value, original.value);
@@ -58,13 +59,13 @@ fn invalid_rotation_and_unverified_text_planes_never_change_the_entity() {
     let (mut app, h) = app(Vector3::new(0., 0.6, 0.8));
     let original = mt_of(&app, h).clone();
     let before = app.mtext_editor.as_ref().unwrap().rotation.clone();
-    let _ = app.update(Message::MTextRotation("90".into()));
+    let _ = app.update(Message::MText(MTextMsg::Rotation("90".into())));
     assert_eq!(app.mtext_editor.as_ref().unwrap().rotation, before);
     app.mtext_apply();
     assert_eq!(mt_of(&app, h).rotation, original.rotation);
     for invalid in ["-", "NaN", "inf", "1,2.3"] {
         let (mut app, h) = self::app(Vector3::new(0., 0., 1.));
-        let _ = app.update(Message::MTextRotation(invalid.into()));
+        let _ = app.update(Message::MText(MTextMsg::Rotation(invalid.into())));
         assert_eq!(app.mtext_editor.as_ref().unwrap().rotation, invalid);
         // Saving is refused and the draft stays open to be corrected.
         assert!(!app.mtext_commit());
@@ -77,7 +78,7 @@ fn invalid_rotation_and_unverified_text_planes_never_change_the_entity() {
 fn rotation_dwg_dxf_2018_and_2013_roundtrip_matches_codec_control() {
     let (mut app, h) = app(Vector3::new(0., 0., 1.));
     let mut control = app.tabs[1].scene.session.document.clone();
-    let _ = app.update(Message::MTextRotation("90".into()));
+    let _ = app.update(Message::MText(MTextMsg::Rotation("90".into())));
     assert!(app.mtext_commit());
     let Some(EntityType::MText(t)) = control.get_entity_mut(h) else {
         panic!()
@@ -108,7 +109,7 @@ fn rotation_dwg_dxf_2018_and_2013_roundtrip_matches_codec_control() {
 #[test]
 fn drawing_layout_uses_the_saved_angle_while_editor_preview_stays_upright() {
     let (mut app, h) = app(Vector3::new(0., 0., 1.));
-    let _ = app.update(Message::MTextRotation("90".into()));
+    let _ = app.update(Message::MText(MTextMsg::Rotation("90".into())));
     let preview = app.mtext_editor.as_ref().unwrap().preview_wires.clone();
     app.mtext_apply();
     let layout =
@@ -144,7 +145,7 @@ fn new_text_on_an_unverified_working_plane_takes_no_rotation() {
     app.open_mtext_editor(DVec3::ZERO, None, "new", 2.5, None);
     let ed = app.mtext_editor.as_mut().unwrap();
     ed.rotation_plane_supported = false;
-    let _ = app.update(Message::MTextRotation("90".into()));
+    let _ = app.update(Message::MText(MTextMsg::Rotation("90".into())));
     let ed = app.mtext_editor.as_ref().unwrap();
     assert_eq!(ed.rotation, "0");
     assert!(!ed.rotation_dirty);

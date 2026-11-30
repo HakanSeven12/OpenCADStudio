@@ -5,6 +5,7 @@ use iced_test::core::{renderer::Headless, shell, window};
 use iced_test::futures::subscription;
 use iced_test::runtime::user_interface::{Cache, UserInterface};
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::messages::ViewportMsg;
 
 fn apply_focus_task(
     app: &OpenCADStudio,
@@ -367,8 +368,8 @@ fn a_polygon_picked_from_a_clicked_box_copies_via_iced_keyboard() {
     for (x, y, typed) in steps {
         let at = screen(&app, x, y);
         let mut messages = vec![
-            Message::ViewportLeftPressAt(at),
-            Message::ViewportLeftRelease,
+            Message::Viewport(ViewportMsg::LeftPressAt(at)),
+            Message::Viewport(ViewportMsg::LeftRelease),
         ];
         if let Some(text) = typed {
             messages.push(Message::CommandInput(text.to_string()));

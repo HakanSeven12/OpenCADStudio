@@ -1,8 +1,10 @@
 //! App-level LAYWALK tests: the override, its lifecycle, and the actions the
 //! pallet can take on the drawing.
 
+
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::LayoutMsg;
     use crate::app::{Message, OpenCADStudio};
     use crate::ui::dock::PanelId;
     use crate::ui::window::layer_walk::{LayerWalkMenuItem, LayerWalkMsg};
@@ -948,7 +950,7 @@ mod tests {
         let model = app.tabs[i].scene.interaction_space_key_pub();
         assert_eq!(session(&app).space, Some(model));
         // Walking into a layout re-targets the override and drops model's.
-        let _ = app.update(Message::LayoutSwitch("Layout1".into()));
+        let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
         assert_eq!(
             session(&app).space,
             Some(app.tabs[i].scene.interaction_space_key_pub())
@@ -968,7 +970,7 @@ mod tests {
         let mut app = three_layer_drawing();
         let i = app.active_tab;
         let model = app.tabs[i].scene.interaction_space_key_pub();
-        let _ = app.update(Message::LayoutSwitch("Layout1".into()));
+        let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
         let mut vp = document::entities::Viewport::default();
         vp.width = 200.;
         vp.height = 100.;

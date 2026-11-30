@@ -10,6 +10,7 @@ use iced::{Background, Element, Fill, Theme};
 
 use crate::ui::message::Message;
 use crate::ui::statusbar::status_menu::Entry;
+use crate::ui::messages::SelectionMsg;
 
 /// - `types`: entity-type names present in the current layout.
 /// - `excluded`: types currently filtered out (unchecked).
@@ -22,12 +23,12 @@ pub fn menu_entries(types: &[String], excluded: &HashSet<String>) -> Vec<Entry<'
     let header = row![
         header_btn(
             "Select All",
-            Message::SelectionFilterSelectAll,
+            Message::Selection(SelectionMsg::FilterSelectAll),
             has_types && !all_included,
         ),
         header_btn(
             "Clear All",
-            Message::SelectionFilterClearAll,
+            Message::Selection(SelectionMsg::FilterClearAll),
             has_types && !all_excluded,
         ),
     ]

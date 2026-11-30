@@ -12,6 +12,7 @@ use crate::ui::style::form::{dialog_button, field_style_with_radius, form_radio}
 use iced::widget::{button, canvas, column, container, row, text, text_input, Space};
 use iced::{mouse, Background, Border, Element, Length, Point, Rectangle, Size, Theme};
 use std::borrow::Cow;
+use crate::ui::messages::PointStyleMsg;
 
 const CELL_PX: f32 = 44.0;
 
@@ -92,7 +93,7 @@ fn cell<'a>(value: i16, selected: bool) -> Element<'a, Message> {
         .height(Length::Fixed(CELL_PX));
     button(glyph)
         .padding(0)
-        .on_press(Message::PointStyleSetMode(value))
+        .on_press(Message::PointStyle(PointStyleMsg::SetMode(value)))
         .style(move |theme: &Theme, status| {
             let palette = theme.palette();
             let pair = if selected {
@@ -139,8 +140,8 @@ pub fn view_window<'a>(
         text(t!("Point Size:")).size(13),
         Space::new().width(10),
         text_input("0", size_buf)
-            .on_input(Message::PointStyleSizeInput)
-            .on_submit(Message::PointStyleApplySize)
+            .on_input(|v0| Message::PointStyle(PointStyleMsg::SizeInput(v0)))
+            .on_submit(Message::PointStyle(PointStyleMsg::ApplySize))
             .style(|theme, status| field_style_with_radius(theme, status, 4.0))
             .size(13)
             .width(110),
@@ -160,20 +161,20 @@ pub fn view_window<'a>(
             t!("Set Size Relative to Screen"),
             true,
             Some(relative),
-            Message::PointStyleSizeRelative,
+            |v0| Message::PointStyle(PointStyleMsg::SizeRelative(v0)),
         ),
         form_radio(
             t!("Set Size in Absolute Units"),
             false,
             Some(relative),
-            Message::PointStyleSizeRelative,
+            |v0| Message::PointStyle(PointStyleMsg::SizeRelative(v0)),
         ),
     ]
     .spacing(6);
 
     let actions = row![
         Space::new().width(width),
-        dialog_button(t!("OK"), Message::PointStyleOk, true),
+        dialog_button(t!("OK"), Message::PointStyle(PointStyleMsg::Ok), true),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
     ]
     .spacing(8)

@@ -2,6 +2,7 @@
 
 use super::*;
 use glam::DVec3;
+use crate::ui::messages::MTextMsg;
 
 /// An app with the MTEXT editor open on an empty new text.
 fn editing() -> OpenCADStudio {
@@ -32,11 +33,11 @@ fn text_file(stem: &str, text: &str) -> String {
 fn the_import_reads_its_file_on_a_worker() {
     let mut app = editing();
     let path = text_file("worker", "Hello");
-    let task = app.update(Message::MTextImport(path));
+    let task = app.update(Message::MText(MTextMsg::Import(path)));
     assert_eq!(raw(&app), "", "nothing goes in during the read");
     let message = OpenCADStudio::first_task_message(task);
     assert!(
-        matches!(&message, Message::MTextImportRead(_, Ok(source)) if source == "Hello"),
+        matches!(&message, Message::MText(MTextMsg::ImportRead(_, Ok(source))) if source == "Hello"),
         "{message:?}"
     );
     let _ = app.update(message);
@@ -49,7 +50,7 @@ fn the_import_reads_its_file_on_a_worker() {
 fn a_read_for_a_closed_editor_is_dropped() {
     let mut app = editing();
     let path = text_file("closed", "Hello");
-    let task = app.update(Message::MTextImport(path));
+    let task = app.update(Message::MText(MTextMsg::Import(path)));
     app.mtext_editor = None;
     app.open_mtext_editor(DVec3::ZERO, None, "", 2.5, None);
     let _ = app.update(OpenCADStudio::first_task_message(task));
@@ -61,7 +62,7 @@ fn a_read_for_a_closed_editor_is_dropped() {
 fn a_file_that_cannot_be_read_is_reported() {
     let mut app = editing();
     let errors = app.command_line.error_revision;
-    let task = app.update(Message::MTextImport("/no/such/folder/notes.txt".into()));
+    let task = app.update(Message::MText(MTextMsg::Import("/no/such/folder/notes.txt".into())));
     let _ = app.update(OpenCADStudio::first_task_message(task));
     assert_eq!(raw(&app), "");
     assert!(

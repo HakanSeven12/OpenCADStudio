@@ -15,6 +15,7 @@ use std::ops::Range;
 use crate::ui::style::common::accessible_accent_threshold;
 use crate::ui::style::{kit_metrics as km, text as ui_text};
 pub use crate::command::prompt::{value_prompt, value_prompt_bare, value_prompt_or_none};
+use crate::ui::messages::ControlMsg;
 
 /// Maximum entries kept for the context menu's "Recent Input" list.
 pub const RECENT_INPUT_CAP: usize = 10;
@@ -1423,7 +1424,7 @@ impl CommandLine {
         .width(Length::Fill);
         let (mcp_tooltip, mcp_color) = mcp_status(control_enabled, control_busy, pick_pending);
         let mcp_btn = button(text("MCP").size(ui_text::UI))
-            .on_press(Message::ControlToggle)
+            .on_press(Message::Control(ControlMsg::Toggle))
             .style(move |theme: &Theme, status| {
                 let mcp_color = mcp_color(theme);
                 let mut style = button::subtle(theme, status);
@@ -1440,7 +1441,7 @@ impl CommandLine {
             crate::ui::icons::COPY,
             km::BAR_ICON,
         ))
-        .on_press(Message::ControlCopySetup)
+        .on_press(Message::Control(ControlMsg::CopySetup))
         .style(crate::ui::kit::flat_button_style(false))
         .padding([km::LINE * 2.0, km::TOOL_GAP]);
         let mcp_copy_btn = crate::ui::kit::tooltip(

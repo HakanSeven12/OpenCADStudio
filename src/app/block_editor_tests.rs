@@ -5,6 +5,7 @@ use document::types::Vector3;
 use document::{EntityType, Handle};
 use crate::ui::properties::PropMsg;
 use crate::ui::window::named_parameters::NamedParametersMsg;
+use crate::ui::messages::ViewportMsg;
 
 mod construction_visibility;
 mod dxf_reference_integrity;
@@ -403,8 +404,8 @@ fn block_actions_mouse_selection_waits_for_enter_for_move_and_scale() {
             let previous = (app.ctrl_down, app.shift_down);
             app.ctrl_down = modifiers.contains("ctrl");
             app.shift_down = modifiers.contains("shift");
-            let _ = app.update(Message::ViewportLeftPressAt(cursor));
-            let _ = app.update(Message::ViewportLeftRelease);
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(cursor)));
+            let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
             (app.ctrl_down, app.shift_down) = previous;
         };
         click(&mut app, [2., 0., 0.], "");
@@ -2787,8 +2788,8 @@ fn block_runtime_native_roles_drag_cancel_undo_redo_and_preserve_relocated_grips
                     )
                     .unwrap();
                 let point = iced::Point::new(at.x + tile.x, at.y + tile.y);
-                let _ = app.update(Message::ViewportLeftPressAt(point));
-                let _ = app.update(Message::ViewportLeftRelease);
+                let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(point)));
+                let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
             };
             let select = |app: &mut OpenCADStudio| {
                 app.tabs[i].scene.select_entity(insert, true);

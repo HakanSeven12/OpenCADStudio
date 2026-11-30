@@ -9,6 +9,7 @@ use crate::ui::window::mtext_dialogs::{
 };
 use document::entities::mtext_format::{MTextLineSpacing, MTextParagraphAlignment, TabStop};
 use iced::Task;
+use crate::ui::messages::MTextMsg;
 
 fn number(value: f64) -> String {
     raw_span::number(value)
@@ -343,12 +344,12 @@ impl OpenCADStudio {
                     ColumnKind::DynamicManual => "Dynamic manual",
                     ColumnKind::None => "No columns",
                 };
-                let _ = self.update(Message::MTextColumnMode(mode.to_string()));
+                let _ = self.update(Message::MText(MTextMsg::ColumnMode(mode.to_string())));
                 if d.kind != ColumnKind::None {
-                    let _ = self.update(Message::MTextColumnCount(d.number));
-                    let _ = self.update(Message::MTextColumnHeight(d.height));
-                    let _ = self.update(Message::MTextColumnWidth(d.width));
-                    let _ = self.update(Message::MTextColumnGutter(d.gutter));
+                    let _ = self.update(Message::MText(MTextMsg::ColumnCount(d.number)));
+                    let _ = self.update(Message::MText(MTextMsg::ColumnHeight(d.height)));
+                    let _ = self.update(Message::MText(MTextMsg::ColumnWidth(d.width)));
+                    let _ = self.update(Message::MText(MTextMsg::ColumnGutter(d.gutter)));
                 }
             }
             MTextDialog::Mask(d) => {

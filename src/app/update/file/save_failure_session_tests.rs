@@ -7,6 +7,7 @@ use crate::app::{
 };
 use iced::futures::StreamExt;
 use std::path::{Path, PathBuf};
+use crate::ui::messages::SaveMsg;
 
 struct Scratch(PathBuf);
 
@@ -52,7 +53,7 @@ fn app_with_saved_drawing(scratch: &Scratch) -> (OpenCADStudio, PathBuf) {
 fn finished(task: iced::Task<Message>) -> SaveOutcome {
     let mut stream = iced_runtime::task::into_stream(task).expect("the save runs a task");
     while let Some(action) = iced::futures::executor::block_on(stream.next()) {
-        if let iced_runtime::Action::Output(Message::SaveFinished(outcome)) = action {
+        if let iced_runtime::Action::Output(Message::Save(SaveMsg::Finished(outcome))) = action {
             return outcome;
         }
     }
@@ -306,7 +307,7 @@ fn a_drawing_in_use_at_close_stays_open_until_its_save_succeeds() {
 
     // Cancel: the drawing stays open and edited, and its file does not
     // change.
-    let _ = app.update(Message::SaveFileInUseCancel);
+    let _ = app.update(Message::Save(SaveMsg::FileInUseCancel));
     assert_eq!(app.active_modal, None);
     assert!(has_tab(&app, id));
     assert!(app.tabs[i].dirty);
@@ -320,7 +321,7 @@ fn a_drawing_in_use_at_close_stays_open_until_its_save_succeeds() {
     assert!(has_tab(&app, id));
     drop(other_editor);
     let saved = when_the_lock_is_free(|| {
-        let retry = app.update(Message::SaveFileInUseRetry);
+        let retry = app.update(Message::Save(SaveMsg::FileInUseRetry));
         (app.active_modal != Some(ModalKind::FileInUse)).then(|| finished(retry))
     });
     assert!(saved.result.is_ok(), "{:?}", saved.result);

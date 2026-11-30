@@ -6,6 +6,7 @@ use document::entities::Line;
 use document::types::Vector3;
 use document::Handle;
 use std::time::Duration;
+use crate::ui::messages::ViewportMsg;
 
 fn drawing() -> (OpenCADStudio, Handle, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -54,7 +55,7 @@ fn screen(app: &OpenCADStudio, x: f64, y: f64) -> Point {
 /// release where the cursor ended.
 fn press_move_release(app: &mut OpenCADStudio, at: Point, offset: (f32, f32), held_ms: u64) {
     let _ = app.on_viewport_move(at);
-    let _ = app.update(Message::ViewportLeftPressAt(at));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
     {
         let i = app.active_tab;
         let mut sel = app.tabs[i].scene.selection.borrow_mut();
@@ -64,7 +65,7 @@ fn press_move_release(app: &mut OpenCADStudio, at: Point, offset: (f32, f32), he
             .map(|time| time - Duration::from_millis(held_ms));
     }
     let _ = app.on_viewport_move(Point::new(at.x + offset.0, at.y + offset.1));
-    let _ = app.update(Message::ViewportLeftRelease);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
 }
 
 fn armed_window(app: &OpenCADStudio) -> bool {
@@ -138,7 +139,7 @@ fn press_and_drag_only_keeps_its_short_start() {
     app.pick_drag_mode = 1;
     let from = screen(&app, 2.0, 2.0);
     let _ = app.on_viewport_move(from);
-    let _ = app.update(Message::ViewportLeftPressAt(from));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(from)));
     let _ = app.on_viewport_move(Point::new(from.x + 6.0, from.y));
     let i = app.active_tab;
     assert!(app.tabs[i].scene.selection.borrow().input.left_dragging);

@@ -1,6 +1,7 @@
 use super::*;
 use super::super::util::*;
 use crate::ui::window::wblock::WblockMsg;
+use crate::ui::messages::SaveMsg;
 
 impl OpenCADStudio {
     /// Write `source` to `path` (WBLOCK and -WBLOCK): an existing block, the
@@ -1364,7 +1365,7 @@ impl OpenCADStudio {
                             result: Err(error),
                         }
                     },
-                    Message::SaveFinished,
+                    |v0| Message::Save(SaveMsg::Finished(v0)),
                 );
             }
         };
@@ -1457,7 +1458,7 @@ impl OpenCADStudio {
                         result,
                     }
                 },
-                Message::SaveFinished,
+                |v0| Message::Save(SaveMsg::Finished(v0)),
             )
         };
         match capture_window {
@@ -1941,7 +1942,7 @@ impl OpenCADStudio {
         if let Some(task) = self.evaluate_extraction_tables(
             i,
             crate::app::commands::extraction_eval::EVENT_SAVE,
-            Some(Message::SaveFile),
+            Some(Message::Save(SaveMsg::File)),
         ) {
             return task;
         }
@@ -2150,7 +2151,7 @@ impl OpenCADStudio {
                     crate::config::remember_dialog_dir(&path);
                     Some(path)
                 })
-                .map(Message::SaveDialogPathPicked);
+                .map(|v0| Message::Save(SaveMsg::DialogPathPicked(v0)));
                 return Task::batch([close, pick]);
             }
             let pick = Task::perform(
@@ -2164,7 +2165,7 @@ impl OpenCADStudio {
                     }
                     dlg.save_file().await.map(|h| crate::sys::handle_path(&h))
                 },
-                Message::SaveDialogPathPicked,
+                |v0| Message::Save(SaveMsg::DialogPathPicked(v0)),
             );
             Task::batch([close, pick])
         }

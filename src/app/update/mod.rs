@@ -12,6 +12,10 @@ use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::command_line::CommandHistoryMsg;
+use crate::ui::messages::MTextMsg;
+use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::PaneMsg;
+use crate::ui::messages::SaveMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -38,7 +42,7 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::CommandLine(CommandLineMsg::SpaceResolved)
             | Message::DynTabNext
             | Message::DynTabPrev
-            | Message::MTextCaretMove(_)
+            | Message::MText(MTextMsg::CaretMove(_))
             | Message::DeleteSelected
             | Message::ToggleSnapEnabled
             | Message::ToggleSnap3dEnabled
@@ -49,8 +53,8 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::Shortcut(ShortcutMsg::Pressed(_))
             | Message::TabNew
             | Message::OpenFile
-            | Message::SaveFile
-            | Message::SaveAs
+            | Message::Save(SaveMsg::File)
+            | Message::Save(SaveMsg::As)
             | Message::Undo
             | Message::Redo
             | Message::FindReplaceOpen
@@ -59,12 +63,12 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
 
 fn perf_message_label(msg: &Message) -> &'static str {
     match msg {
-        Message::ViewportLeftPressAt(_)
-        | Message::ViewportLeftPress
-        | Message::PanePress(_)
-        | Message::PanePressAt(..) => "pointer-down",
-        Message::ViewportLeftRelease | Message::PaneRelease(_) => "pointer-up",
-        Message::ViewportMove(_) | Message::PaneMove(_, _) => "pointer-move",
+        Message::Viewport(ViewportMsg::LeftPressAt(_))
+        | Message::Viewport(ViewportMsg::LeftPress)
+        | Message::Pane(PaneMsg::Press(_))
+        | Message::Pane(PaneMsg::PressAt(..)) => "pointer-down",
+        Message::Viewport(ViewportMsg::LeftRelease) | Message::Pane(PaneMsg::Release(_)) => "pointer-up",
+        Message::Viewport(ViewportMsg::Move(_)) | Message::Pane(PaneMsg::Move(_, _)) => "pointer-move",
         Message::CommandFinalize => "command-finalize",
         Message::CommandEscape => "command-escape",
         Message::Undo | Message::UndoMany(_) => "undo",
@@ -683,16 +687,16 @@ impl OpenCADStudio {
         // not for every mouse packet in a dense scene.
         let pointer_motion = matches!(
             &msg,
-            Message::ViewportMove(_) | Message::PaneMove(_, _) | Message::CursorMoved(..)
+            Message::Viewport(ViewportMsg::Move(_)) | Message::Pane(PaneMsg::Move(_, _)) | Message::CursorMoved(..)
         );
         // A click in the drawing or typing a command hands the keys back
         // from the Layer manager's table.
         if matches!(
             &msg,
-            Message::ViewportLeftPressAt(_)
-                | Message::ViewportLeftPress
-                | Message::PanePress(_)
-                | Message::PanePressAt(..)
+            Message::Viewport(ViewportMsg::LeftPressAt(_))
+                | Message::Viewport(ViewportMsg::LeftPress)
+                | Message::Pane(PaneMsg::Press(_))
+                | Message::Pane(PaneMsg::PressAt(..))
                 | Message::CommandInput(_)
                 | Message::CommandAppendChar(_)
         ) {

@@ -1,0 +1,78 @@
+[workspace]
+resolver = "2"
+members = [
+    ".",
+    "crates/lisp-core",
+    "crates/lisp-cad",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "GPL-3.0-only"
+authors = ["OpenCAD Studio Developers"]
+
+[workspace.dependencies]
+thiserror = "2.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.dev.package.lisp-core]
+opt-level = 1
+
+[package]
+name = "opencad-lisp-and-ide"
+version = "0.5.0"
+edition = "2021"
+description = "OpenCAD LISP command, script runner, and OCIDE editor plugin for OpenCAD Studio"
+license = "GPL-3.0-only"
+
+[lib]
+name = "opencad_lisp"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "opencad_lisp_ide"
+path = "src/bin/opencad_lisp_ide.rs"
+required-features = ["ide-gui"]
+
+[features]
+default = []
+ide-gui = ["dep:iced", "dep:iced_aw", "dep:fontdb", "dep:rfd"]
+
+[dependencies]
+ocs_plugin_api = { path = "../../crates/ocs_plugin_api", features = ["host"] }
+libc = "0.2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }
+fluent = "0.17"
+rust-embed = "8"
+lisp-core = { path = "crates/lisp-core" }
+lisp-cad = { path = "crates/lisp-cad" }
+iced = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39", features = ["svg", "advanced", "canvas", "smol", "markdown", "highlighter"], optional = true }
+iced_aw = { git = "https://github.com/HakanSeven12/iced_aw.git", rev = "cf24e6498265ed6a5f91a8c5b0c92734c0c4c925", features = ["menu", "context_menu", "color_picker", "drop_down"], optional = true }
+fontdb = { version = "0.23", optional = true }
+rfd = { version = "0.18", optional = true }
+
+[dev-dependencies]
+interprocess = "2.4"
+fluent-syntax = "0.12"
+
+[patch.crates-io]
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+
+[patch."https://github.com/iced-rs/iced.git"]
+iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }
+iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "7e0b63026af00a35f9e79d7f87d52645ad9f3a5b" }

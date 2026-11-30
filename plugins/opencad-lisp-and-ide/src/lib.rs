@@ -1,0 +1,710 @@
+﻿pub mod paths;
+pub mod i18n;
+pub mod experimental_notice;
+pub mod context;
+pub mod interactive;
+pub mod dispatcher;
+pub mod ribbon;
+pub mod ide;
+pub mod rust_lisp;
+pub mod appload;
+
+use ocs_plugin_api::export_plugin;
+use ocs_plugin_api::host::{BuiltinPlugin, HostApi, HostNotification};
+use ocs_plugin_api::manifest::{ApiVersion, PluginManifest};
+use ocs_plugin_api::ribbon::CadModule;
+
+pub static MANIFEST: PluginManifest = PluginManifest {
+    id: "opencad.lisp_and_ide",
+    name: "OpenCAD LISP & IDE",
+    version: env!("CARGO_PKG_VERSION"),
+    description: "Run OpenCAD LISP routines, commands, and OCIDE inside OpenCAD Studio",
+    api_version: ApiVersion::CURRENT,
+    ribbon_order: 150,
+    xdata_apps: &[],
+    command_prefixes: &["OCIDE", "LSP", "LISP", "LSPRUN", "LSPLIST", "LSPRELOAD", "LSPDIR", "LSPERR", "LISPERR", "APPLOAD", "LSPFLUSH"],
+};
+
+pub struct OpenCadLispPlugin;
+
+impl BuiltinPlugin for OpenCadLispPlugin {
+    fn manifest(&self) -> &'static PluginManifest {
+        &MANIFEST
+    }
+
+    fn ribbon(&self) -> Box<dyn CadModule> {
+        i18n::init_from_host_or_system();
+        Box::new(ribbon::OpenCadLispRibbonModule)
+    }
+
+    fn dispatch(&self, host: &mut dyn HostApi, cmd: &str) -> bool {
+        if let Some(sender) = host.plugin_request_sender() {
+            context::set_global_sender(Some(std::sync::Arc::from(sender)));
+        }
+        let handles = interactive::get_cached_selection();
+        interactive::update_selection(handles);
+        dispatcher::dispatch_command(host, cmd)
+    }
+
+    fn on_notification(&mut self, _command_id: Option<u64>, notification: HostNotification) {
+        match notification {
+            HostNotification::SelectionChanged { handles } => {
+                let u64s: Vec<u64> = handles.into_iter().map(|h| h.value()).collect();
+                interactive::update_selection(u64s.clone());
+                ide::server::ide_selection_changed(u64s);
+            }
+            HostNotification::SelectionChangedV4 { tab_id, handles } => {
+                context::set_active_tab_id(tab_id);
+                let u64s: Vec<u64> = handles.into_iter().map(|h| h.value()).collect();
+                interactive::update_selection(u64s.clone());
+                ide::server::ide_selection_changed(u64s);
+            }
+            HostNotification::DocumentOpened { tab_id } => {
+                rust_lisp::clean_tab_state(tab_id);
+                context::set_active_tab_id(tab_id);
+                let _ = rust_lisp::auto_load_lisp_scripts_headless();
+            }
+            HostNotification::DocumentTabClosed { tab_id } => {
+                rust_lisp::clean_tab_state(tab_id);
+            }
+            HostNotification::DocumentChangedV4 { tab_id, .. }
+            | HostNotification::CommandStateChanged { tab_id, .. }
+            | HostNotification::DrawingChanged { tab_id, .. }
+            | HostNotification::DocumentChangedRegions { tab_id, .. }
+            | HostNotification::DocumentChangedDelta { tab_id, .. } => {
+                context::set_active_tab_id(tab_id);
+            }
+            HostNotification::PanelAction { panel_id, control_id, action, value } => {
+                rust_lisp::handle_panel_action(&panel_id, &control_id, &action, value.as_ref());
+            }
+            _ => {}
+        }
+    }
+
+    fn on_load(&mut self, host: &mut dyn HostApi) {
+        i18n::init_from_host_or_system();
+        let _guard = context::HostGuard::new(host);
+        if let Some(sender) = host.plugin_request_sender() {
+            context::set_global_sender(Some(std::sync::Arc::from(sender)));
+        }
+        ide::server::start_ide_server();
+        if let Ok(dir) = rust_lisp::ensure_scripts_dir() {
+            let scripts = rust_lisp::list_lisp_scripts();
+            let loaded = rust_lisp::auto_load_lisp_scripts(host);
+            let dir_str = dir.display().to_string();
+            host.push_info(&i18n::tr_args(
+                "cmd-loaded",
+                &[
+                    ("scripts", scripts.len().into()),
+                    ("dir", dir_str.as_str().into()),
+                    ("commands", loaded.into()),
+                ],
+            ));
+        }
+    }
+}
+
+export_plugin!(OpenCadLispPlugin);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ocs_plugin_api::host::{CadDocumentReader, CommandStep, Document as CadDocument, DocumentReader, EntityType, Handle, InteractiveCommand};
+    use std::any::Any;
+
+    struct MockSender {
+        commands: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        errors: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl ocs_plugin_api::host::PluginRequestSender for MockSender {
+        fn request(
+            &self,
+            req: ocs_plugin_api::ipc::protocol::PluginRequest,
+        ) -> Result<ocs_plugin_api::ipc::protocol::PluginResponse, ocs_plugin_api::host::PluginRequestError> {
+            match req {
+                ocs_plugin_api::ipc::protocol::PluginRequest::ExecuteCommand(cmd) => {
+                    self.commands.lock().unwrap().push(cmd);
+                    Ok(ocs_plugin_api::ipc::protocol::PluginResponse::Bool(true))
+                }
+                ocs_plugin_api::ipc::protocol::PluginRequest::PushError(err) => {
+                    self.errors.lock().unwrap().push(err);
+                    Ok(ocs_plugin_api::ipc::protocol::PluginResponse::Ok)
+                }
+                _ => Ok(ocs_plugin_api::ipc::protocol::PluginResponse::Ok),
+            }
+        }
+    }
+
+    struct MockHost {
+        doc: CadDocument,
+        pub infos: Vec<String>,
+        pub outputs: Vec<String>,
+        pub errors: Vec<String>,
+        pub undos: Vec<String>,
+        pub undo_events: Vec<String>,
+        pub commands: Vec<String>,
+        pub shared_commands: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        pub shared_errors: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        #[allow(dead_code)]
+        pub aliases: Vec<(String, String)>,
+        pub interactive_cmd: Option<Box<dyn InteractiveCommand>>,
+        pub dirty: bool,
+        pub bumped: bool,
+        pub sysvars: std::collections::HashMap<String, ocs_plugin_api::host::HostSettingValue>,
+        pub selection: Vec<Handle>,
+        pub registered_panels: Vec<ocs_plugin_api::dialog::PanelDef>,
+        pub toggled_panels: Vec<(String, Option<bool>)>,
+    }
+
+    impl MockHost {
+        fn new() -> Self {
+            let shared_commands = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let shared_errors = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let mut sysvars = std::collections::HashMap::new();
+            sysvars.insert("CLAYER".to_string(), ocs_plugin_api::host::HostSettingValue::Text("0".to_string()));
+            Self {
+                doc: CadDocument::new(),
+                infos: Vec::new(),
+                outputs: Vec::new(),
+                errors: Vec::new(),
+                undos: Vec::new(),
+                undo_events: Vec::new(),
+                commands: Vec::new(),
+                shared_commands,
+                shared_errors,
+                aliases: Vec::new(),
+                interactive_cmd: None,
+                dirty: false,
+                bumped: false,
+                sysvars,
+                selection: Vec::new(),
+                registered_panels: Vec::new(),
+                toggled_panels: Vec::new(),
+            }
+        }
+    }
+
+    impl HostApi for MockHost {
+        fn tab_index(&self) -> usize { 0 }
+        fn document(&self) -> &CadDocument { &self.doc }
+        fn document_mut(&mut self) -> &mut CadDocument { &mut self.doc }
+        fn add_entity(&mut self, mut entity: EntityType) -> Handle {
+            if entity.common().handle.is_null() {
+                entity.as_entity_mut().set_handle(self.doc.allocate_handle());
+            }
+            self.undo_events.push("add_entity".to_string());
+            self.doc.add_entity(entity).expect("entity added")
+        }
+        fn bump_geometry(&mut self) { self.bumped = true; }
+        fn read_record(&self, _handle: Handle, _app_name: &str) -> Option<&ocs_plugin_api::host::codec::xdata::ExtendedDataRecord> { None }
+        fn write_record(&mut self, _handle: Handle, _record: ocs_plugin_api::host::codec::xdata::ExtendedDataRecord) -> bool { true }
+        fn remove_record(&mut self, _handle: Handle, _app_name: &str) -> bool { true }
+        fn push_undo(&mut self, label: &str) {
+            self.undos.push(label.to_string());
+            self.undo_events.push(format!("push:{label}"));
+        }
+        fn begin_undo_group(&mut self, label: &str) {
+            self.undos.push(label.to_string());
+            self.undo_events.push(format!("begin:{label}"));
+        }
+        fn end_undo_group(&mut self) {
+            self.undo_events.push("end".to_string());
+        }
+        fn set_dirty(&mut self) { self.dirty = true; }
+        fn push_info(&mut self, msg: &str) { self.infos.push(msg.to_string()); }
+        fn push_output(&mut self, msg: &str) { self.outputs.push(msg.to_string()); }
+        fn push_error(&mut self, msg: &str) { self.errors.push(msg.to_string()); }
+        fn start_interactive(&mut self, command: Box<dyn InteractiveCommand>) {
+            self.interactive_cmd = Some(command);
+        }
+        fn plugin_state_any(&self, _plugin_id: &str) -> Option<&(dyn Any + Send + Sync)> { None }
+        fn plugin_state_any_mut(&mut self, _plugin_id: &str) -> Option<&mut (dyn Any + Send + Sync)> { None }
+        fn ensure_plugin_state_any(&mut self, _plugin_id: &'static str, _init: &mut dyn FnMut() -> Box<dyn Any + Send + Sync>) -> Option<&mut (dyn Any + Send + Sync)> {
+            None
+        }
+        fn document_reader(&self) -> Box<dyn DocumentReader + '_> {
+            Box::new(CadDocumentReader(&self.doc))
+        }
+        fn add_layer(&mut self, config: ocs_plugin_api::host::LayerConfig) -> Option<Handle> {
+            let trimmed = config.name.trim();
+            if trimmed.is_empty() || self.doc.layers.contains(trimmed) {
+                return None;
+            }
+            let mut layer = ocs_plugin_api::host::codec::tables::Layer::new(trimmed);
+            let handle = self.doc.allocate_handle();
+            layer.handle = handle;
+            if let Some(c) = config.color { layer.color = c; }
+            if let Some(lt) = config.linetype { layer.line_type = lt; }
+            if let Some(lw) = config.lineweight { layer.line_weight = lw; }
+            if let Some(off) = config.off { layer.flags.off = off; }
+            if let Some(frz) = config.frozen { if frz { layer.freeze(); } else { layer.thaw(); } }
+            if let Some(lck) = config.locked { layer.flags.locked = lck; }
+            if let Some(plt) = config.plottable { layer.is_plottable = plt; }
+            if let Some(tr) = config.transparency { layer.transparency = tr; }
+            let _ = self.doc.layers.add(layer);
+            Some(handle)
+        }
+        fn modify_layer(&mut self, config: ocs_plugin_api::host::LayerConfig) -> bool {
+            let trimmed = config.name.trim();
+            if trimmed.is_empty() { return false; }
+            let Some(layer) = self.doc.layers.get_mut(trimmed) else { return false; };
+            if let Some(c) = config.color { layer.color = c; }
+            if let Some(lt) = config.linetype { layer.line_type = lt; }
+            if let Some(lw) = config.lineweight { layer.line_weight = lw; }
+            if let Some(off) = config.off { layer.flags.off = off; }
+            if let Some(frz) = config.frozen { if frz { layer.freeze(); } else { layer.thaw(); } }
+            if let Some(lck) = config.locked { layer.flags.locked = lck; }
+            if let Some(plt) = config.plottable { layer.is_plottable = plt; }
+            if let Some(tr) = config.transparency { layer.transparency = tr; }
+            true
+        }
+        fn plugin_request_sender(&self) -> Option<Box<dyn ocs_plugin_api::host::PluginRequestSender>> {
+            Some(Box::new(MockSender {
+                commands: std::sync::Arc::clone(&self.shared_commands),
+                errors: std::sync::Arc::clone(&self.shared_errors),
+            }))
+        }
+        fn execute_command(&mut self, cmd: &str) -> bool {
+            self.commands.push(cmd.to_string());
+            self.shared_commands.lock().unwrap().push(cmd.to_string());
+            true
+        }
+        fn system_variable(&self, name: &str) -> Option<ocs_plugin_api::host::HostSettingValue> {
+            self.sysvars.get(&name.to_ascii_uppercase()).cloned()
+        }
+        fn set_system_variable(&mut self, name: &str, value: ocs_plugin_api::host::HostSettingValue) -> Result<ocs_plugin_api::host::HostSettingValue, String> {
+            self.sysvars.insert(name.to_ascii_uppercase(), value.clone());
+            Ok(value)
+        }
+        fn selection(&self) -> Vec<Handle> {
+            self.selection.clone()
+        }
+        fn set_selection(&mut self, handles: &[Handle]) -> Result<(), String> {
+            self.selection = handles.to_vec();
+            Ok(())
+        }
+        fn solid_operation(&mut self, _operation: ocs_plugin_api::host::SolidOperation) -> Result<Handle, String> {
+            Ok(self.doc.allocate_handle())
+        }
+        fn table_operation(&mut self, operation: ocs_plugin_api::host::TableOperation) -> Result<Handle, String> {
+            match operation {
+                ocs_plugin_api::host::TableOperation::LayerCreate { config } => {
+                    self.add_layer(config).ok_or_else(|| "Failed to create layer".to_string())
+                }
+                ocs_plugin_api::host::TableOperation::LayerModify { config } => {
+                    if self.modify_layer(config) {
+                        Ok(Handle::new(1))
+                    } else {
+                        Err("Failed to modify layer".to_string())
+                    }
+                }
+                ocs_plugin_api::host::TableOperation::LayerRename { from, to } => {
+                    if let Some(mut layer) = self.doc.layers.remove(&from) {
+                        layer.name = to.clone();
+                        let _ = self.doc.layers.add(layer);
+                        Ok(Handle::new(1))
+                    } else {
+                        Err("Layer not found".to_string())
+                    }
+                }
+                ocs_plugin_api::host::TableOperation::LayerDelete { name, .. } => {
+                    if self.doc.layers.remove(&name).is_some() {
+                        Ok(Handle::new(1))
+                    } else {
+                        Err("Layer not found".to_string())
+                    }
+                }
+                ocs_plugin_api::host::TableOperation::LayoutSetCurrent { name } => {
+                    self.sysvars.insert("CTAB".to_string(), ocs_plugin_api::host::HostSettingValue::Text(name));
+                    Ok(Handle::new(1))
+                }
+                _ => Ok(self.doc.allocate_handle()),
+            }
+        }
+        fn register_panel(&mut self, panel: ocs_plugin_api::dialog::PanelDef) -> bool {
+            self.registered_panels.push(panel);
+            true
+        }
+        fn toggle_panel(&mut self, panel_id: &str, show: Option<bool>) -> bool {
+            self.toggled_panels.push((panel_id.to_string(), show));
+            true
+        }
+    }
+
+    #[test]
+    fn test_opencad_lisp_direct_evaluation_and_reflection() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+
+        // 1. Direct S-expression in command line
+        let ok_eval = plugin.dispatch(&mut host, "(+ 10 20 30)");
+        assert!(ok_eval);
+
+        // 2. Define a CAD command via OpenCAD LISP: (defun c:lisp_box () ...)
+        let lisp_def = r#"
+        (defun c:lisp_box ()
+          (cad:add-line '(0 0 0) '(100 0 0) "LISP_LAYER")
+          (cad:add-line '(100 0 0) '(100 50 0) "LISP_LAYER")
+          (princ "\nLISP_BOX_CREATED")
+        )
+        "#;
+        let ok_def = plugin.dispatch(&mut host, &format!("LSPRUN {lisp_def}"));
+        assert!(ok_def);
+
+        assert!(crate::rust_lisp::has_lisp_command("LISP_BOX"), "c:lisp_box should register LISP_BOX");
+
+        // 3. Execute the registered command directly by name
+        let ok_run = plugin.dispatch(&mut host, "LISP_BOX");
+        assert!(ok_run);
+        assert!(host.doc.entities().count() >= 2);
+        assert!(host.doc.layers.contains("LISP_LAYER"));
+
+        // 4. Test calling CAD reflected function directly via S-expression
+        let ok_line = plugin.dispatch(&mut host, "(add-line '(10 10 0) '(20 20 0))");
+        assert!(ok_line);
+        assert!(host.doc.entities().count() >= 3);
+    }
+
+    #[test]
+    fn test_target_interactive_step() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+
+        let sample_code = std::fs::read_to_string("scripts/sample_demo.lsp").unwrap();
+        let ok_load = plugin.dispatch(&mut host, &format!("LSPRUN {sample_code}"));
+        assert!(ok_load);
+
+        let ok_target = plugin.dispatch(&mut host, "TARGET");
+        assert!(ok_target);
+        assert!(host.interactive_cmd.is_some());
+
+        let mut cmd = host.interactive_cmd.take().unwrap();
+        assert!(cmd.prompt().contains("center point"));
+
+        // User feeds center point (50, 50, 0)
+        let step1 = cmd.on_point([50.0, 50.0, 0.0]);
+        assert!(matches!(step1, CommandStep::NeedPoint), "Expected NeedPoint, got {:?}", step1);
+        assert!(cmd.prompt().contains("radius"));
+
+        // User feeds second point (75, 50, 0) -> radius 25.0
+        let step2 = cmd.on_point([75.0, 50.0, 0.0]);
+        match &step2 {
+            CommandStep::CommitManyAndEnd(ents) => {
+                assert_eq!(ents.len(), 3, "Expected 1 circle and 2 lines created via entmake, got {}", ents.len());
+            }
+            other => {
+                panic!("Expected CommitManyAndEnd with 3 entities, got {:?}", other);
+            }
+        }
+    }
+
+    #[test]
+    fn test_opencad_lisp_radical_stream_load_and_dispatch() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+
+        let code = std::fs::read_to_string("scripts/test_radical_stream.lsp").unwrap();
+        let ok_load = plugin.dispatch(&mut host, &format!("LSPRUN {code}"));
+        assert!(ok_load, "Loading test_radical_stream.lsp must succeed");
+
+        assert!(crate::rust_lisp::has_lisp_command("AUTOLINE"), "AUTOLINE must be registered");
+        assert!(crate::rust_lisp::has_lisp_command("PAUSELINE"), "PAUSELINE must be registered");
+        assert!(crate::rust_lisp::has_lisp_command("RADICAL_SPIRAL"), "RADICAL_SPIRAL must be registered");
+        assert!(crate::rust_lisp::has_lisp_command("RADICAL_STRESS_GRID"), "RADICAL_STRESS_GRID must be registered");
+
+        // Test running AUTOLINE through dispatch
+        let ok_run = plugin.dispatch(&mut host, "AUTOLINE");
+        assert!(ok_run, "Dispatching AUTOLINE must succeed");
+
+        // Verify command stream was captured
+        let shared = host.shared_commands.lock().unwrap();
+        assert!(shared.iter().any(|c| c.contains("LINE")), "Expected streamed LINE command in: {:?}", *shared);
+    }
+
+    #[test]
+    fn test_opencad_lisp_setvar_dynmode_and_ctab_host_dispatch() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+
+        // 1. Set DYNMODE to 0 via OpenCAD LISP and verify SETVAR DYNMODE 0 is executed on the host
+        let ok_dyn = plugin.dispatch(&mut host, "(setvar \"DYNMODE\" 0)");
+        assert!(ok_dyn);
+        assert!(
+            host.commands.iter().any(|c| c.trim() == "SETVAR DYNMODE 0"),
+            "Expected 'SETVAR DYNMODE 0' in host.commands, got: {:?}",
+            host.commands
+        );
+
+        // Verify getvar reads live DYNMODE value
+        host.outputs.clear();
+        let ok_get_dyn = plugin.dispatch(&mut host, "(getvar \"DYNMODE\")");
+        assert!(ok_get_dyn);
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("0"));
+
+        // 2. Set OSMODE to 35 via OpenCAD LISP and verify both HeaderVariables and SETVAR OSMODE 35 are updated
+        let ok_osmode = plugin.dispatch(&mut host, "(setvar \"OSMODE\" 35)");
+        assert!(ok_osmode);
+        assert_eq!(host.doc.header.object_snap_mode, 35);
+        assert!(
+            host.commands.iter().any(|c| c.trim() == "SETVAR OSMODE 35"),
+            "Expected 'SETVAR OSMODE 35' in host.commands, got: {:?}",
+            host.commands
+        );
+
+        // 3. Set CTAB to Layout1 via OpenCAD LISP and verify TableOperation::LayoutSetCurrent updated host CTAB
+        host.outputs.clear();
+        let ok_ctab = plugin.dispatch(&mut host, "(setvar \"CTAB\" \"Layout1\")");
+        assert!(ok_ctab);
+        let ok_get_ctab = plugin.dispatch(&mut host, "(getvar \"CTAB\")");
+        assert!(ok_get_ctab);
+        assert_eq!(host.outputs.last().map(|s| s.as_str()), Some("\"Layout1\""));
+    }
+
+    #[test]
+    fn test_opencad_lisp_error_prints_function_and_lsperr() {
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+
+        let ok_def = plugin.dispatch(
+            &mut host,
+            r#"(progn
+                (defun calc-offset (base delta / total)
+                  (setq total (+ base delta))
+                  (* total 2))
+                (defun c:badoffset ()
+                  (calc-offset 10 "not-a-number")))"#,
+        );
+        assert!(ok_def);
+
+        host.errors.clear();
+        host.outputs.clear();
+        let ok_run = plugin.dispatch(&mut host, "BADOFFSET");
+        assert!(ok_run);
+
+        // 1. OCS command line should ONLY receive the concise function error, with no multi-line output clutter
+        assert_eq!(
+            host.errors,
+            vec!["OpenCAD LISP Error in CALC-OFFSET: Type error in +: expected number, got \"not-a-number\" [(+ BASE DELTA)]".to_string()],
+            "Expected concise function error on OCS command line, got: {:?}",
+            host.errors
+        );
+        assert!(
+            host.outputs.is_empty(),
+            "OCS command line outputs should not be cluttered with multi-line stack trace, got: {:?}",
+            host.outputs
+        );
+
+        // 2. Full diagnostic (sent to OCIDE console when open and stored in LAST_LISP_ERROR) must contain all details
+        let full_ide_err = crate::rust_lisp::get_last_lisp_error().expect("full error should be stored");
+        assert!(full_ide_err.contains("Type error in +: expected number, got \"not-a-number\""));
+        assert!(full_ide_err.contains("; in expression: (+ BASE DELTA)"));
+        assert!(full_ide_err.contains("; in function:") && full_ide_err.contains("(CALC-OFFSET 10 \"not-a-number\")"));
+        assert!(full_ide_err.contains("; definition:") && full_ide_err.contains("(DEFUN CALC-OFFSET (BASE DELTA / TOTAL) (SETQ TOTAL (+ BASE DELTA)) (* TOTAL 2))"));
+        assert!(full_ide_err.contains("; called from:") && full_ide_err.contains("(C:BADOFFSET)"));
+
+        // 3. Verify LSPERR reprints the full error diagnostic when explicitly requested
+        host.errors.clear();
+        host.outputs.clear();
+        let ok_lsperr = plugin.dispatch(&mut host, "LSPERR");
+        assert!(ok_lsperr);
+        assert!(
+            host.errors
+                .iter()
+                .any(|e| e.contains("Last OpenCAD LISP Error: Type error in +")),
+            "Expected LSPERR headline, got: {:?}",
+            host.errors
+        );
+        assert!(
+            host.outputs
+                .iter()
+                .any(|o| o.contains("(DEFUN CALC-OFFSET")),
+            "Expected LSPERR to output function definition, got: {:?}",
+            host.outputs
+        );
+    }
+
+    #[test]
+    fn test_api_v28_manifest_and_document_changed_delta_tracks_tab() {
+        let manifest = include_str!("../plugin.toml");
+        let expected_line = format!("api_version = {}", ocs_plugin_api::API_VERSION);
+        assert!(
+            manifest.lines().any(|line| line.trim() == expected_line),
+            "plugin.toml must declare `{expected_line}` to match ocs_plugin_api::API_VERSION"
+        );
+        assert!(ocs_plugin_api::API_VERSION >= 28);
+
+        let mut plugin = OpenCadLispPlugin;
+        let prev_tab = crate::context::get_active_tab_id();
+        plugin.on_notification(
+            None,
+            HostNotification::DocumentChangedDelta {
+                tab_id: 987654,
+                version: 1,
+                added: Vec::new(),
+                modified: Vec::new(),
+                deleted: Vec::new(),
+                records: Vec::new(),
+                snapshot: None,
+                full_refresh_required: false,
+            },
+        );
+        assert_eq!(crate::context::get_active_tab_id(), 987654);
+        crate::context::set_active_tab_id(prev_tab);
+    }
+
+    #[test]
+    fn test_vla_undo_mark_groups_entities_and_handles_nesting() {
+        let mut host = MockHost::new();
+
+        // 1. Basic vla-StartUndoMark / vla-EndUndoMark wrapping two entmake calls
+        let ok = crate::rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))) \
+               (vla-StartUndoMark doc) \
+               (entmake '((0 . \"LINE\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))) \
+               (entmake '((0 . \"CIRCLE\") (10 5.0 5.0 0.0) (40 . 2.0))) \
+               (vla-EndUndoMark doc))",
+            &mut host,
+        );
+        assert!(ok, "Expected vla-StartUndoMark/EndUndoMark eval to succeed; errors: {:?}", host.errors);
+        assert_eq!(
+            host.undo_events,
+            vec!["begin:OpenCAD LISP", "add_entity", "add_entity", "end"]
+        );
+
+        // 2. vlax-invoke StartUndoMark / EndUndoMark
+        host.undo_events.clear();
+        let ok = crate::rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))) \
+               (vlax-invoke doc 'StartUndoMark) \
+               (entmake '((0 . \"LINE\") (10 0.0 1.0 0.0) (11 5.0 1.0 0.0))) \
+               (vlax-invoke doc 'EndUndoMark))",
+            &mut host,
+        );
+        assert!(ok, "Expected vlax-invoke StartUndoMark/EndUndoMark eval to succeed; errors: {:?}", host.errors);
+        assert_eq!(
+            host.undo_events,
+            vec!["begin:OpenCAD LISP", "add_entity", "end"]
+        );
+
+        // 3. Nested StartUndoMark / EndUndoMark keeps one outer group open until outermost EndUndoMark
+        host.undo_events.clear();
+        let ok = crate::rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))) \
+               (vla-StartUndoMark doc) \
+               (entmake '((0 . \"LINE\") (10 0.0 2.0 0.0) (11 5.0 2.0 0.0))) \
+               (vla-StartUndoMark doc) \
+               (entmake '((0 . \"LINE\") (10 0.0 3.0 0.0) (11 5.0 3.0 0.0))) \
+               (vla-EndUndoMark doc) \
+               (entmake '((0 . \"LINE\") (10 0.0 4.0 0.0) (11 5.0 4.0 0.0))) \
+               (vla-EndUndoMark doc) \
+               (vla-EndUndoMark doc))",
+            &mut host,
+        );
+        assert!(ok, "Expected nested undo mark eval to succeed; errors: {:?}", host.errors);
+        assert_eq!(
+            host.undo_events,
+            vec!["begin:OpenCAD LISP", "add_entity", "add_entity", "add_entity", "end"]
+        );
+    }
+
+    #[test]
+    fn test_vla_undo_mark_closes_on_error_and_exit() {
+        let mut host = MockHost::new();
+
+        // 1. Runtime error inside an open undo mark must still close the host undo group
+        let ok = crate::rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))) \
+               (vla-StartUndoMark doc) \
+               (entmake '((0 . \"LINE\") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))) \
+               (/ 1 0))",
+            &mut host,
+        );
+        assert!(!ok, "Expected division by zero to fail");
+        assert_eq!(
+            host.undo_events,
+            vec!["begin:OpenCAD LISP", "add_entity", "end"]
+        );
+
+        // 2. Early (exit) inside an open undo mark must also close the host undo group
+        host.undo_events.clear();
+        let _ = crate::rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))) \
+               (vla-StartUndoMark doc) \
+               (entmake '((0 . \"LINE\") (10 0.0 0.0 0.0) (11 2.0 0.0 0.0))) \
+               (exit))",
+            &mut host,
+        );
+        assert_eq!(
+            host.undo_events,
+            vec!["begin:OpenCAD LISP", "add_entity", "end"]
+        );
+
+        // 3. Subsequent normal undo mark still works cleanly after cleanup
+        host.undo_events.clear();
+        let ok = crate::rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))) \
+               (vla-StartUndoMark doc) \
+               (vla-EndUndoMark doc))",
+            &mut host,
+        );
+        assert!(ok);
+        assert_eq!(host.undo_events, vec!["begin:OpenCAD LISP", "end"]);
+    }
+
+    #[test]
+    fn test_debug_host_forwards_undo_groups_synchronously() {
+        struct RecordingUndoSender {
+            events: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        }
+
+        impl ocs_plugin_api::host::PluginRequestSender for RecordingUndoSender {
+            fn request(
+                &self,
+                req: ocs_plugin_api::ipc::protocol::PluginRequest,
+            ) -> Result<
+                ocs_plugin_api::ipc::protocol::PluginResponse,
+                ocs_plugin_api::host::PluginRequestError,
+            > {
+                match req {
+                    ocs_plugin_api::ipc::protocol::PluginRequest::BeginUndoGroup { label } => {
+                        self.events.lock().unwrap().push(format!("begin:{label}"));
+                    }
+                    ocs_plugin_api::ipc::protocol::PluginRequest::PushUndo { label } => {
+                        self.events.lock().unwrap().push(format!("push:{label}"));
+                    }
+                    ocs_plugin_api::ipc::protocol::PluginRequest::EndUndoGroup => {
+                        self.events.lock().unwrap().push("end".to_string());
+                    }
+                    _ => {}
+                }
+                Ok(ocs_plugin_api::ipc::protocol::PluginResponse::Ok)
+            }
+        }
+
+        let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sender: std::sync::Arc<dyn ocs_plugin_api::host::PluginRequestSender> =
+            std::sync::Arc::new(RecordingUndoSender {
+                events: std::sync::Arc::clone(&events),
+            });
+        let mut host = crate::context::DebugHost::new(Some(sender));
+        host.begin_undo_group("OpenCAD LISP");
+        host.push_undo("Single Step");
+        host.end_undo_group();
+
+        // Synchronous ordering must already be present immediately with zero sleep
+        let recorded = events.lock().unwrap().clone();
+        assert_eq!(
+            recorded,
+            vec!["begin:OpenCAD LISP", "push:Single Step", "end"]
+        );
+    }
+}
+
+

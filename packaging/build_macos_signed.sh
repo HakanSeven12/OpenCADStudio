@@ -91,6 +91,10 @@ cp "$DIST/AppIcon.icns" "$DIST/DWG.icns" "$DIST/DXF.icns" "$APP/Contents/Resourc
 cp -R "$EXT" "$APP/Contents/PlugIns/"
 bash plugins/opencad-python/tools/stage-bundled.sh \
     "$APP/Contents/Resources/plugins/opencad.python" --target "$TARGET"
+if [ -d plugins/opencad-lisp-and-ide ]; then
+    bash plugins/opencad-lisp-and-ide/tools/stage-bundled.sh \
+        "$APP/Contents/Resources/plugins/opencad.lisp_and_ide" --target "$TARGET"
+fi
 sed "s/__VERSION__/$VERSION/g" packaging/Info.plist > "$APP/Contents/Info.plist"
 
 echo "==> codesign"
@@ -101,6 +105,12 @@ if [ "$DEVELOPER_ID" = "-" ]; then
         "$APP/Contents/MacOS/OpenCADStudio-App"
     codesign --force --sign - --timestamp=none \
         "$APP/Contents/Resources/plugins/opencad.python/libopencad_python.dylib"
+    if [ -d "$APP/Contents/Resources/plugins/opencad.lisp_and_ide" ]; then
+        codesign --force --sign - --timestamp=none \
+            "$APP/Contents/Resources/plugins/opencad.lisp_and_ide/opencad.lisp_and_ide.dylib"
+        codesign --force --sign - --timestamp=none \
+            "$APP/Contents/Resources/plugins/opencad.lisp_and_ide/opencad_lisp_ide"
+    fi
     codesign --force --sign - --timestamp=none \
         --entitlements crates/dwg-thumbnailer/macos/entitlements.plist \
         "$APP/Contents/PlugIns/DWGThumbnail.appex"
@@ -114,6 +124,14 @@ else
     codesign --force --timestamp --options runtime \
         -s "$DEVELOPER_ID" \
         "$APP/Contents/Resources/plugins/opencad.python/libopencad_python.dylib"
+    if [ -d "$APP/Contents/Resources/plugins/opencad.lisp_and_ide" ]; then
+        codesign --force --timestamp --options runtime \
+            -s "$DEVELOPER_ID" \
+            "$APP/Contents/Resources/plugins/opencad.lisp_and_ide/opencad.lisp_and_ide.dylib"
+        codesign --force --timestamp --options runtime \
+            -s "$DEVELOPER_ID" \
+            "$APP/Contents/Resources/plugins/opencad.lisp_and_ide/opencad_lisp_ide"
+    fi
     codesign --force --timestamp --options runtime \
         --entitlements crates/dwg-thumbnailer/macos/entitlements.plist \
         -s "$DEVELOPER_ID" "$APP/Contents/PlugIns/DWGThumbnail.appex"

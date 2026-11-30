@@ -1,0 +1,95 @@
+name: LISP host check
+
+# Checks the bundled OpenCAD LISP & IDE plugin on Linux and Windows,
+# where the plugin is loaded from `plugins/opencad.lisp_and_ide` next to the executable.
+# The host IPC test talks to a real plugin process over IPC and is skipped unless
+# OCS_TEST_LISP_PLUGIN and OCS_PLUGIN_RUNNER_EXE are set.
+
+on:
+  pull_request:
+    paths:
+      - 'crates/ocs_plugin_api/**'
+      - 'plugins/opencad-lisp-and-ide/**'
+      - 'src/plugin/**'
+      - 'src/app/plugin_host/**'
+      - 'packaging/windows/main.wxs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/lisp-host-check.yml'
+  push:
+    tags: ['pr-check-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-22.04
+            library: opencad.lisp_and_ide.so
+            exe: OpenCADStudio
+          - name: windows
+            os: windows-latest
+            library: opencad.lisp_and_ide.dll
+            exe: OpenCADStudio.exe
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: lisp-host-check
+          workspaces: |
+            .
+            plugins/opencad-lisp-and-ide
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libxkbcommon-dev libwayland-dev libfontconfig1-dev libfreetype6-dev
+
+      - name: Plugin workspace tests (lisp-core, lisp-cad, plugin)
+        working-directory: plugins/opencad-lisp-and-ide
+        run: cargo test --locked --workspace -- --test-threads=1
+
+      - name: Plugin & OCIDE GUI tests
+        working-directory: plugins/opencad-lisp-and-ide
+        run: cargo test --locked --features ide-gui -- --test-threads=1
+
+      - name: Stage the bundled plugin
+        run: bash plugins/opencad-lisp-and-ide/tools/stage-bundled.sh "$PWD/work/plugins/opencad.lisp_and_ide" --debug
+
+      - name: Build the application (the plugin runner)
+        run: cargo build --locked --bin OpenCADStudio
+
+      - name: Host tests over real IPC
+        env:
+          OCS_BUNDLED_PLUGINS_DIR: ${{ github.workspace }}/work/plugins
+          OCS_TEST_LISP_PLUGIN: ${{ github.workspace }}/work/plugins/opencad.lisp_and_ide/${{ matrix.library }}
+          OCS_PLUGIN_RUNNER_EXE: ${{ github.workspace }}/target/debug/${{ matrix.exe }}
+        run: |
+          test -f "$OCS_TEST_LISP_PLUGIN" || { echo "staged plugin missing: $OCS_TEST_LISP_PLUGIN"; exit 1; }
+          test -f "$OCS_PLUGIN_RUNNER_EXE" || { echo "runner missing: $OCS_PLUGIN_RUNNER_EXE"; exit 1; }
+          cargo test --locked --lib -- --test-threads=1 bundled_lisp_plugin

@@ -56,7 +56,7 @@ impl Scene {
         let block_epoch = self.block_epoch;
         let next_handle = self.document.next_handle();
         let objects_len = self.document.objects.len();
-        let cache_valid = self.dynamic_preview_cache.as_ref().is_some_and(|c| {
+        let cache_valid = self.caches.dynamic_preview_cache.as_ref().is_some_and(|c| {
             c.insert == handle
                 && c.definition == definition
                 && c.geometry_epoch == geometry_epoch
@@ -70,7 +70,7 @@ impl Scene {
                 handle,
                 definition,
             );
-            self.dynamic_preview_cache = Some(DynamicPreviewCache {
+            self.caches.dynamic_preview_cache = Some(DynamicPreviewCache {
                 insert: handle,
                 definition,
                 geometry_epoch,
@@ -81,14 +81,14 @@ impl Scene {
                 last_eval: None,
             });
         }
-        if let Some(cache) = self.dynamic_preview_cache.as_ref() {
+        if let Some(cache) = self.caches.dynamic_preview_cache.as_ref() {
             if let Some((cached_param, cached_val, wires, hatches)) = &cache.last_eval {
                 if *cached_param == parameter && *cached_val == local {
                     return Some((wires.clone(), hatches.clone()));
                 }
             }
         }
-        let scoped = &self.dynamic_preview_cache.as_ref()?.scoped;
+        let scoped = &self.caches.dynamic_preview_cache.as_ref()?.scoped;
         let started = crate::perf::enabled().then(iced::time::Instant::now);
         let staged = crate::scene::block_actions::instance::evaluate_value(
             scoped,
@@ -106,7 +106,7 @@ impl Scene {
                 started.elapsed().as_secs_f64() * 1000.0 - evaluate_ms,
             );
         }
-        if let Some(cache) = self.dynamic_preview_cache.as_mut() {
+        if let Some(cache) = self.caches.dynamic_preview_cache.as_mut() {
             cache.last_eval = Some((parameter, local, wires.clone(), hatches.clone()));
         }
         Some((wires, hatches))

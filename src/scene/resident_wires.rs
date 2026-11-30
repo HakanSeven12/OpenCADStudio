@@ -175,7 +175,7 @@ impl Scene {
             // Block definitions tessellated earlier in this pass hold the
             // stale quads too, and their cache is keyed by block epoch (which
             // has not moved), so drop them or the rebuild would reuse them.
-            self.block_defn_cache.borrow_mut().clear();
+            self.caches.block_defn_cache.borrow_mut().clear();
             // The pass just built backs the memo meanwhile, so only its text
             // (dropped as stale) is tessellated again, not the drawing.
             let previous = Arc::new(std::mem::take(&mut wires));
@@ -324,7 +324,7 @@ impl Scene {
             if let Some(evicted) = sets.remove(&key) {
                 bytes = bytes.saturating_sub(evicted.estimated_bytes);
                 let source = Arc::as_ptr(&evicted.wires) as usize;
-                self.interaction_index_cache.borrow_mut().retain(|(_, ptr, _, _)| *ptr != source);
+                self.caches.interaction_index_cache.borrow_mut().retain(|(_, ptr, _, _)| *ptr != source);
                 reaper::reap(evicted);
             }
         }
@@ -736,7 +736,7 @@ impl Scene {
             };
             if deltas.iter().any(is_new) {
                 let changed: HashSet<Handle> = deltas.iter().map(|&(handle, _)| handle).collect();
-                let cache = self.sort_cache.borrow();
+                let cache = self.caches.sort_cache.borrow();
                 let sort_map = cache.as_ref().and_then(|(_, index)| index.get(&block));
                 let effective = |handle: Handle| {
                     sort_map
@@ -946,7 +946,7 @@ impl Scene {
         // hidden Modified entities retain a zero-length placeholder so grip
         // commit restores them at their original position.
         let append_start = {
-            let cache = self.sort_cache.borrow();
+            let cache = self.caches.sort_cache.borrow();
             let sort_map = cache.as_ref().and_then(|(_, index)| index.get(&block));
             let effective = |handle: Handle| {
                 sort_map

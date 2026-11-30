@@ -140,7 +140,7 @@ mod tests {
 
     fn cache_has(app: &OpenCADStudio, handle: document::Handle) -> bool {
         let scene = &app.tabs[app.active_tab].scene;
-        crate::entities::object_data::geo_objects(&scene.object_data_cache).contains(&handle)
+        crate::entities::object_data::geo_objects(&scene.caches.object_data_cache).contains(&handle)
     }
 
     #[test]

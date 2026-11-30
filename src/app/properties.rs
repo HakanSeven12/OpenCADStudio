@@ -402,7 +402,7 @@ impl OpenCADStudio {
         if !compact_solid {
             let mut object_sections = crate::entities::object_data::sections(
                 &self.tabs[i].scene.document,
-                &self.tabs[i].scene.object_data_cache,
+                &self.tabs[i].scene.caches.object_data_cache,
                 handle,
                 entity,
             );
@@ -2417,8 +2417,8 @@ impl OpenCADStudio {
         // building the panel, and syncing the ribbon.
         let t_all = crate::perf::enabled().then(iced::time::Instant::now);
         let i = self.active_tab;
-        if !crate::entities::object_data::cache_is_prepared(&self.tabs[i].scene.object_data_cache) {
-            self.tabs[i].scene.object_data_cache =
+        if !crate::entities::object_data::cache_is_prepared(&self.tabs[i].scene.caches.object_data_cache) {
+            self.tabs[i].scene.caches.object_data_cache =
                 crate::entities::object_data::build_cache(&self.tabs[i].scene.document);
         }
         // Note: the color-picker dropdown is intentionally NOT carried over — a

@@ -754,25 +754,25 @@ impl Scene {
         // The sheet bounds derive from the paper size, scale and units just
         // written; drop the layout's cached copy so the next draw or plot
         // reads the new sheet instead of the one from before this change.
-        self.paper_viewport_cache.borrow_mut().remove(name);
+        self.caches.paper_viewport_cache.borrow_mut().remove(name);
         // The white sheet is cached per layout too, and only a geometry bump
         // would drop it; a page setup that does not bump (a plugin's) would
         // keep drawing the old sheet.
-        self.paper_sheet_render_cache.borrow_mut().remove(name);
+        self.caches.paper_sheet_render_cache.borrow_mut().remove(name);
         self.display_plot_style_cache
             .borrow_mut()
             .retain(|(layout_name, _), _| layout_name != name);
-        self.styled_wire_cache.borrow_mut().clear();
-        self.styled_hatch_cache.borrow_mut().clear();
-        self.styled_wire_fill_cache.borrow_mut().clear();
+        self.caches.styled_wire_cache.borrow_mut().clear();
+        self.caches.styled_hatch_cache.borrow_mut().clear();
+        self.caches.styled_wire_fill_cache.borrow_mut().clear();
         true
     }
 
     pub fn invalidate_display_plot_style(&self) {
         self.display_plot_style_cache.borrow_mut().clear();
-        self.styled_wire_cache.borrow_mut().clear();
-        self.styled_hatch_cache.borrow_mut().clear();
-        self.styled_wire_fill_cache.borrow_mut().clear();
+        self.caches.styled_wire_cache.borrow_mut().clear();
+        self.caches.styled_hatch_cache.borrow_mut().clear();
+        self.caches.styled_wire_fill_cache.borrow_mut().clear();
     }
 
     /// DWGUNITS: carry the layouts laid out in the drawing's old unit
@@ -841,8 +841,8 @@ impl Scene {
             header.paper_space_insertion_base = header.paper_space_insertion_base * factor;
         }
         for name in &names {
-            self.paper_viewport_cache.borrow_mut().remove(name);
-            self.paper_sheet_render_cache.borrow_mut().remove(name);
+            self.caches.paper_viewport_cache.borrow_mut().remove(name);
+            self.caches.paper_sheet_render_cache.borrow_mut().remove(name);
         }
         self.document
             .entities()
@@ -908,7 +908,7 @@ impl Scene {
             return None;
         }
 
-        if let Some(cache) = self.paper_viewport_cache.borrow().get(&self.current_layout) {
+        if let Some(cache) = self.caches.paper_viewport_cache.borrow().get(&self.current_layout) {
             if cache.epoch == self.geometry_epoch && cache.layout == self.current_layout {
                 return cache.paper_limits;
             }

@@ -2847,7 +2847,7 @@ impl Scene {
     fn geolocation(&self) -> Option<&document::objects::GeoData> {
         use document::objects::ObjectType;
 
-        crate::entities::object_data::geo_objects(&self.object_data_cache)
+        crate::entities::object_data::geo_objects(&self.caches.object_data_cache)
             .iter()
             .find_map(|handle| match self.document.objects.get(handle) {
                 Some(ObjectType::GeoData(value))
@@ -3017,7 +3017,7 @@ impl Scene {
         }
 
         let mut lights = Vec::new();
-        for &handle in crate::entities::object_data::light_entities(&self.object_data_cache) {
+        for &handle in crate::entities::object_data::light_entities(&self.caches.object_data_cache) {
             if let Some(EntityType::Light(light)) = self.document.get_entity(handle) {
                 let common = &light.common;
                 if self.layer_frozen_in(&common.layer, Some(frozen))
@@ -3032,7 +3032,7 @@ impl Scene {
         }
 
         let geo = self.geolocation();
-        for handle in crate::entities::object_data::sun_objects(&self.object_data_cache) {
+        for handle in crate::entities::object_data::sun_objects(&self.caches.object_data_cache) {
             let Some(ObjectType::ClassObject(value)) = self.document.objects.get(handle) else {
                 continue;
             };
@@ -3081,11 +3081,11 @@ impl Scene {
         viewport: &ViewportInstance,
     ) {
         let key = (target_block, Self::frozen_layers_sig(frozen));
-        if !self.lighting_cache.borrow().contains_key(&key) {
+        if !self.caches.lighting_cache.borrow().contains_key(&key) {
             let lights = self.build_lighting_cache(target_block, frozen);
-            self.lighting_cache.borrow_mut().insert(key, lights);
+            self.caches.lighting_cache.borrow_mut().insert(key, lights);
         }
-        let cache = self.lighting_cache.borrow();
+        let cache = self.caches.lighting_cache.borrow();
         let lights = cache.get(&key).map(Vec::as_slice).unwrap_or_default();
         let settings = self.viewport_lighting_settings(viewport);
         let visible_lights: Vec<&SceneLight> =
@@ -3544,9 +3544,9 @@ impl Scene {
         let mut result = CachedDocumentRenderEnvironment::default();
 
         let (environment, preset) =
-            if crate::entities::object_data::cache_is_prepared(&self.object_data_cache) {
+            if crate::entities::object_data::cache_is_prepared(&self.caches.object_data_cache) {
                 let env =
-                    crate::entities::object_data::render_environments(&self.object_data_cache)
+                    crate::entities::object_data::render_environments(&self.caches.object_data_cache)
                         .iter()
                         .find_map(|handle| match self.document.objects.get(handle) {
                             Some(ObjectType::ClassObject(value)) => match &value.data {
@@ -3559,7 +3559,7 @@ impl Scene {
                         })
                         .map(|(_, environment)| environment);
 
-                let pre = crate::entities::object_data::render_settings(&self.object_data_cache)
+                let pre = crate::entities::object_data::render_settings(&self.caches.object_data_cache)
                     .iter()
                     .filter_map(|handle| match self.document.objects.get(handle) {
                         Some(ObjectType::ClassObject(value)) => {
@@ -3696,16 +3696,16 @@ impl Scene {
 
     fn apply_document_render_environment(&self, background: &mut ViewportBackgroundSettings) {
         let key = (self.geometry_epoch, self.document.objects.len());
-        let needs_build = match self.document_render_env_cache.borrow().as_ref() {
+        let needs_build = match self.caches.document_render_env_cache.borrow().as_ref() {
             Some((epoch, len, _)) => *epoch != key.0 || *len != key.1,
             None => true,
         };
         if needs_build {
             let env = self.resolve_document_render_environment();
-            *self.document_render_env_cache.borrow_mut() = Some((key.0, key.1, env));
+            *self.caches.document_render_env_cache.borrow_mut() = Some((key.0, key.1, env));
         }
 
-        let cache = self.document_render_env_cache.borrow();
+        let cache = self.caches.document_render_env_cache.borrow();
         let (_, _, env) = cache.as_ref().unwrap();
 
         if let Some((color, params, distances)) = env.fog {
@@ -3984,7 +3984,7 @@ impl Scene {
             return (source, source_gen);
         };
         let key = (source_gen, style.name.to_ascii_lowercase());
-        if let Some((gen, wires)) = self.styled_wire_cache.borrow().get(&key) {
+        if let Some((gen, wires)) = self.caches.styled_wire_cache.borrow().get(&key) {
             return (Arc::clone(wires), *gen);
         }
         // A repeated block's further copies are stubs drawn in their
@@ -4014,7 +4014,7 @@ impl Scene {
         let wires = Arc::new(wires);
         let gen = crate::scene::WIRE_CONTENT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let limit = self.display_style_cache_limit();
-        let mut cache = self.styled_wire_cache.borrow_mut();
+        let mut cache = self.caches.styled_wire_cache.borrow_mut();
         if cache.len() >= limit {
             cache.clear();
         }
@@ -4038,7 +4038,7 @@ impl Scene {
             style.name.to_ascii_lowercase(),
             pattern_scale.to_bits(),
         );
-        if let Some(hatches) = self.styled_hatch_cache.borrow().get(&key) {
+        if let Some(hatches) = self.caches.styled_hatch_cache.borrow().get(&key) {
             return Arc::clone(hatches);
         }
         let mut hatches = source.as_ref().clone();
@@ -4075,7 +4075,7 @@ impl Scene {
         }
         let hatches = Arc::new(hatches);
         let limit = self.display_style_cache_limit() * 2;
-        let mut cache = self.styled_hatch_cache.borrow_mut();
+        let mut cache = self.caches.styled_hatch_cache.borrow_mut();
         cache.retain(|(epoch, _, _, _, _), _| *epoch == self.geometry_epoch);
         if cache.len() >= limit {
             cache.clear();
@@ -4102,7 +4102,7 @@ impl Scene {
             pattern_scale.to_bits(),
             self.draw_depth_generation(),
         );
-        if let Some(hatches) = self.styled_wire_fill_cache.borrow().get(&key) {
+        if let Some(hatches) = self.caches.styled_wire_fill_cache.borrow().get(&key) {
             return Some(Arc::clone(hatches));
         }
         let depths = self.draw_depth_map();
@@ -4167,7 +4167,7 @@ impl Scene {
         }
         let hatches = Arc::new(hatches);
         let limit = self.display_style_cache_limit();
-        let mut cache = self.styled_wire_fill_cache.borrow_mut();
+        let mut cache = self.caches.styled_wire_fill_cache.borrow_mut();
         if cache.len() >= limit {
             cache.clear();
         }
@@ -4901,13 +4901,13 @@ impl Scene {
 
         if selected_part {
             if let Some((selected, segments, wires)) =
-                self.annotation_selected_cache.borrow().get(&key)
+                self.caches.annotation_selected_cache.borrow().get(&key)
             {
                 if selected == &self.selected && segments == &self.sub_segments {
                     return Arc::clone(wires);
                 }
             }
-        } else if let Some(wires) = self.annotation_highlight_cache.borrow().get(&key) {
+        } else if let Some(wires) = self.caches.annotation_highlight_cache.borrow().get(&key) {
             return Arc::clone(wires);
         }
 
@@ -5093,7 +5093,7 @@ impl Scene {
 
         let wires = Arc::new(wires);
         if selected_part {
-            let mut cache = self.annotation_selected_cache.borrow_mut();
+            let mut cache = self.caches.annotation_selected_cache.borrow_mut();
             if cache.len() > 16 {
                 cache.clear();
             }
@@ -5106,7 +5106,7 @@ impl Scene {
                 ),
             );
         } else {
-            let mut cache = self.annotation_highlight_cache.borrow_mut();
+            let mut cache = self.caches.annotation_highlight_cache.borrow_mut();
             if cache.len() > 16 {
                 cache.clear();
             }
@@ -5616,7 +5616,7 @@ impl Scene {
             return None;
         }
         let base_arc = match &sheet_split {
-            Some(split) => self.paper_sheet_split_cache.borrow_mut().wires.part(
+            Some(split) => self.caches.paper_sheet_split_cache.borrow_mut().wires.part(
                 &base_arc,
                 split.key,
                 inst.sheet_over,
@@ -5645,7 +5645,7 @@ impl Scene {
         // each frame — for every source, since all ids are stable now.
         let (face3d_wires, other_arc) = {
             let cached = {
-                self.split_cache
+                self.caches.split_cache
                     .borrow()
                     .get(&base_wire_content_id)
                     .cloned()
@@ -5654,7 +5654,7 @@ impl Scene {
                 if patch.face_pass_changed {
                     None
                 } else {
-                    self.split_cache
+                    self.caches.split_cache
                         .borrow()
                         .get(base)
                         .filter(|(_, others)| others.is_none())
@@ -5701,14 +5701,14 @@ impl Scene {
                 // that: other layouts' splits held memory until it ran out
                 // (#3260).
                 let cap = self.frame_wire_set_count() + 1;
-                let mut c = self.split_cache.borrow_mut();
+                let mut c = self.caches.split_cache.borrow_mut();
                 if c.len() > cap {
                     c.clear();
                 }
                 c.insert(base_wire_content_id, (fa.clone(), oa.clone()));
                 (fa, oa)
             });
-            self.split_cache
+            self.caches.split_cache
                 .borrow_mut()
                 .entry(base_wire_content_id)
                 .or_insert_with(|| (fa.clone(), oa.clone()));
@@ -5957,7 +5957,7 @@ impl Scene {
             let mut wipeouts = wipeouts;
             if let Some(split) = &sheet_split {
                 let over = |e: &Option<Handle>| e.is_some_and(|h| split.is_over(h.value()));
-                let mut cache = self.paper_sheet_split_cache.borrow_mut();
+                let mut cache = self.caches.paper_sheet_split_cache.borrow_mut();
                 wipeouts = cache.wipeouts.part(&wipeouts, split.key, inst.sheet_over, |h| over(&h.entity));
                 images = cache.images.part(&images, split.key, inst.sheet_over, |i| over(&i.entity));
             }
@@ -5994,7 +5994,7 @@ impl Scene {
             pattern_scale,
         );
         if let Some(split) = &sheet_split {
-            hatches = self.paper_sheet_split_cache.borrow_mut().hatches.part(
+            hatches = self.caches.paper_sheet_split_cache.borrow_mut().hatches.part(
                 &hatches,
                 split.key,
                 inst.sheet_over,
@@ -6602,9 +6602,9 @@ mod layer0_inherit_tests {
 
         let mut bg = ViewportBackgroundSettings::canvas([0.1, 0.1, 0.1, 1.0]);
         scene.apply_document_render_environment(&mut bg);
-        assert!(scene.document_render_env_cache.borrow().is_some());
+        assert!(scene.caches.document_render_env_cache.borrow().is_some());
 
-        let (epoch, len, _) = scene.document_render_env_cache.borrow().clone().unwrap();
+        let (epoch, len, _) = scene.caches.document_render_env_cache.borrow().clone().unwrap();
         assert_eq!(epoch, scene.geometry_epoch);
         assert_eq!(len, scene.document.objects.len());
 
@@ -6768,9 +6768,9 @@ mod layer0_inherit_tests {
                 document::objects::ClassObjectData::RenderEnvironment(renv),
             )),
         );
-        scene.object_data_cache = crate::entities::object_data::build_cache(&scene.document);
+        scene.caches.object_data_cache = crate::entities::object_data::build_cache(&scene.document);
         assert_eq!(
-            crate::entities::object_data::render_environments(&scene.object_data_cache),
+            crate::entities::object_data::render_environments(&scene.caches.object_data_cache),
             &[handle]
         );
 
@@ -6794,7 +6794,7 @@ mod layer0_inherit_tests {
         assert_eq!(bg.fog_distances[1], 100.0);
 
         // Cache must be populated
-        assert!(scene.document_render_env_cache.borrow().is_some());
+        assert!(scene.caches.document_render_env_cache.borrow().is_some());
     }
 }
 

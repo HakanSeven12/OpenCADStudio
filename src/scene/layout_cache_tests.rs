@@ -163,7 +163,7 @@ fn model_extents_reuse_resident_geometry_in_every_layout() {
     s.document.add_layout("Review").unwrap();
     for layout in ["Model", "Review"] {
         s.set_current_layout(layout.to_string());
-        *s.model_extents_cache.borrow_mut() = None;
+        *s.caches.model_extents_cache.borrow_mut() = None;
         let scale = crate::scene::annotative::scale_handle_by_name(
             &s.document,
             &s.document.header.current_annotation_scale,

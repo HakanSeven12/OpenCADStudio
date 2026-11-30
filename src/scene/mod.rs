@@ -722,11 +722,11 @@ fn drop_stale_complex_lt(
     if memo.is_empty() {
         return;
     }
-    if scene.dependency_index_cache.borrow().is_none() {
+    if scene.caches.dependency_index_cache.borrow().is_none() {
         let index = scene.rebuild_dependency_index();
-        *scene.dependency_index_cache.borrow_mut() = Some(Arc::new(index));
+        *scene.caches.dependency_index_cache.borrow_mut() = Some(Arc::new(index));
     }
-    if let Some(index) = scene.dependency_index_cache.borrow().as_ref() {
+    if let Some(index) = scene.caches.dependency_index_cache.borrow().as_ref() {
         for handle in &index.annotation_geometry.render_handles {
             memo.remove(handle);
         }
@@ -1990,7 +1990,7 @@ pub fn prepare_open_geometry(
     let t_entity_index = perf.then(iced::time::Instant::now);
     let _ = scene.entity_index();
     let entity_index =
-        std::mem::take(&mut *scene.entity_index_cache.borrow_mut()).map(|(_, index)| index);
+        std::mem::take(&mut *scene.caches.entity_index_cache.borrow_mut()).map(|(_, index)| index);
     let entity_index_ms = crate::perf::elapsed_ms(t_entity_index);
     let t_index = perf.then(iced::time::Instant::now);
     let interaction_index = if scene.interaction_index_worthwhile(&wires) {
@@ -2022,12 +2022,12 @@ pub fn prepare_open_geometry(
     let _ = scene.interaction_handle_index();
     caches.hatches = std::mem::take(&mut scene.hatches);
     let handle_index = scene
-        .interaction_handle_index_cache
+        .caches.interaction_handle_index_cache
         .borrow_mut()
         .take()
         .map(|(_, space_key, index)| (space_key, index));
     let insert_hatches = scene
-        .insert_hatch_cache
+        .caches.insert_hatch_cache
         .borrow_mut()
         .take()
         .map(|(_, space_key, hatches)| (space_key, hatches));
@@ -2042,7 +2042,7 @@ pub fn prepare_open_geometry(
     let tess_memo_backing = std::mem::take(&mut *scene.resident_memo_backing.borrow_mut());
     let tess_guard = scene.resident_tess_guard.get();
     let tess_atlas = scene.resident_tess_atlas.get();
-    let draw_depths = scene.draw_depth_cache.borrow_mut().take();
+    let draw_depths = scene.caches.draw_depth_cache.borrow_mut().take();
     // The layout the loader already built for exactly these wires. Taken by
     // identity so it cannot be paired with a different assembly.
     let resident_layout = scene
@@ -2055,14 +2055,14 @@ pub fn prepare_open_geometry(
                 .flatten()
         });
     let block_defns: Vec<(u64, Arc<cache::block_cache::BlockCache>)> =
-        std::mem::take(&mut *scene.block_defn_cache.borrow_mut())
+        std::mem::take(&mut *scene.caches.block_defn_cache.borrow_mut())
             .into_iter()
             .map(|(key, (_epoch, cache))| (key, cache))
             .collect();
     // Layer changes are interactive. Build their reverse lookup beside the
     // other loader indexes so the first pick doesn't scan the whole DWG.
     let dependency_index = scene
-        .dependency_index_cache
+        .caches.dependency_index_cache
         .get_mut()
         .take()
         .unwrap_or_else(|| Arc::new(scene.rebuild_dependency_index()));
@@ -2584,6 +2584,9 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
+    /// The caches the renderer and the pickers derive from the drawing;
+    /// none of them is part of the drawing (`RenderCaches`).
+    pub(crate) caches: RenderCaches,
     pub camera: Rc<RefCell<Camera>>,
     /// View saved immediately before the latest navigation operation. ZOOM
     /// Previous swaps with this snapshot, allowing the user to toggle between
@@ -2605,12 +2608,6 @@ pub struct Scene {
     /// id — one slot would thrash between them every frame.
     sdf_text_cache:
         RefCell<HashMap<u64, std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>>>,
-    /// Extra scale representations for highlighted annotative entities. These
-    /// stay outside the resident wire set so rollover and selection never
-    /// invalidate normal geometry, picking, or snapping caches.
-    annotation_highlight_cache: RefCell<HashMap<u64, Arc<Vec<WireModel>>>>,
-    // The selected part is independent of box/rollover hover changes.
-    annotation_selected_cache: RefCell<HashMap<u64, AnnotationSelectedEntry>>,
     /// The step of scale the outlines of highlighted solids were last built
     /// for in each view (its viewport handle and model tile; see
     /// `outline_detail`). A view that is being zoomed keeps its step until
@@ -2651,12 +2648,6 @@ pub struct Scene {
     /// Last chain-compatible dimension created this session.
     /// Never reconstructed from loaded file handles.
     pub last_created_dimension: Option<Handle>,
-    /// File-open-prepared index for non-graphical semantic object lookups.
-    pub(crate) object_data_cache: crate::entities::object_data::ObjectDataCache,
-    /// Native AcDbLight/Sun inputs, separated by rendered block and viewport
-    /// frozen-layer signature. Invalidated only when a light entity changes;
-    /// ordinary geometry edits never rescan the drawing's lights.
-    lighting_cache: RefCell<HashMap<(Handle, u64), Vec<SceneLight>>>,
     /// The visibility state each dynamic block shows in the Block Editor,
     /// by block record.
     pub visibility_states: HashMap<Handle, usize>,
@@ -2664,7 +2655,6 @@ pub struct Scene {
     pub(crate) block_construction_hidden: rustc_hash::FxHashSet<Handle>,
     pub(crate) block_constraint_status_mode: bool,
     block_constraint_status_colors: [String; 4],
-    constraint_status_cache: RefCell<parametric_solve::status::Cache>,
     constraint_status_suppressed: std::cell::Cell<bool>,
     /// Currently selected entity handles.
     pub selected: HashSet<Handle>,
@@ -2781,9 +2771,6 @@ pub struct Scene {
     /// origin grip. Kept separate from the resident hatch set so moving one
     /// pattern never re-uploads every hatch in a large drawing.
     pub preview_hatches: Arc<Vec<HatchModel>>,
-    /// Cached scoped document and last evaluated parameter preview for the
-    /// active dynamic block grip drag.
-    dynamic_preview_cache: Option<preview::block_parameter::DynamicPreviewCache>,
     /// In-progress preview SDF glyph quads (grip drag / command preview). Rides
     /// a per-frame GPU buffer separate from the epoch-cached base text so the
     /// dragged text stays visible while it's hidden from the base set (#316).
@@ -2843,9 +2830,6 @@ pub struct Scene {
             std::sync::Arc<Vec<(Handle, std::sync::Arc<Vec<Handle>>)>>,
         )>,
     >,
-    /// Cached fingerprint of `selected`, recomputed lazily after mutations.
-    #[cfg(any(test, not(target_arch = "wasm32")))]
-    selection_fingerprint_cache: u64,
     selection_fingerprint_dirty: bool,
     /// Cached per-frame `ViewportData` interaction sets (bit-encoded
     /// `(selection_generation, hover_generation)` keys → selected handles,
@@ -2870,6 +2854,362 @@ pub struct Scene {
     /// Uses `Arc` so `build_primitive()` avoids a full Vec clone during navigation.
     /// The middle `u64` is the set's [`WIRE_CONTENT_GEN`] content id.
     wire_cache: RefCell<Option<((u64, u64), u64, Arc<Vec<WireModel>>)>>,
+    /// Latest large source requested for off-thread preparation. A matching
+    /// cache miss returns no candidates temporarily instead of scanning the
+    /// entire scene on the UI thread.
+    interaction_index_pending_key: std::cell::Cell<Option<(u64, usize)>>,
+    /// Geometry-journal replay for the overlay base, keyed on (base epoch,
+    /// geometry epoch, space key). Pointer moves consult the overlay base
+    /// several times per gesture; replay the journal once per key instead
+    /// of once per consult.
+    interaction_overlay_changes: RefCell<Option<OverlayChanges>>,
+    /// Bumped when a full draw-order rebuild can move existing depths.
+    /// Cached uploads compare it before reusing baked depth values.
+    draw_depth_generation: std::cell::Cell<u64>,
+    /// Shared empty map for 3-D wireframe, where true depth wins instead of
+    /// the entity submission order used by the optimized 2-D style.
+    no_draw_depths: Arc<HashMap<u64, [f32; 2]>>,
+    /// For each `hatch_cache` entry, the top-level reference that draws each
+    /// model (`Handle::NULL` for a fill drawn directly), index for index. Held
+    /// with the list it describes, so an edit of one reference can replace
+    /// just its fills instead of rebuilding every model.
+    hatch_hosts:
+        RefCell<HashMap<(Handle, String), (std::sync::Weak<Vec<HatchModel>>, Arc<Vec<Handle>>)>>,
+    display_plot_style_cache:
+        RefCell<HashMap<(String, String), Option<Arc<crate::catalog::plot_style::PlotStyleTable>>>>,
+    /// Active layout name — "Model" or a paper space layout name.
+    pub current_layout: String,
+    /// When `Some`, the active space is a BEDIT block editor (issue #261):
+    /// rendering, picking and new-entity ownership are scoped to this block
+    /// record's handle instead of the layout's, so only the block's own
+    /// (block-local) entities are drawn and edited. `current_layout` stays
+    /// "Model" so the rest of the Model-vs-paper code keeps model behaviour.
+    pub block_edit_block: Option<Handle>,
+    /// UCS→world rotation for the ViewCube, kept in sync with the tab's active
+    /// UCS by `DocumentTab::sync_ucs_to_scene`. Identity = WCS. Applied only in
+    /// model space so the cube's faces follow the user's coordinate system.
+    pub viewcube_ucs: glam::Mat4,
+    /// GPU render data for hatch fills, keyed by the DXF entity Handle.
+    pub hatches: HashMap<Handle, HatchModel>,
+    /// GPU render data for solid meshes (the kernel Shell/Solid tessellation).
+    /// Top-level (layout-owned) solids only, stored in the offset-relative
+    /// render frame and drawn flat.
+    pub meshes: HashMap<Handle, MeshLodSet>,
+    /// Directory of the opened drawing, used to resolve relative AcDbMaterial
+    /// bitmap maps. `None` for unsaved drawings and browser uploads.
+    pub material_base_dir: Option<std::path::PathBuf>,
+    /// Meshes of block-definition solids, kept in *block-local* coordinates
+    /// (no world_offset). They are not drawn directly; each INSERT of the
+    /// owning block emits a transformed instance so a block placed at an
+    /// INSERT scale renders at the right size. (#123)
+    pub block_meshes: HashMap<Handle, MeshLodSet>,
+    /// Kernel B-reps used by solid operations and exact-geometry saves.
+    pub solid_models: HashMap<Handle, ocs_solid::model::Brep>,
+    /// GPU render data for raster images (RasterImage entities), keyed by handle.
+    pub images: HashMap<Handle, ImageModel>,
+    /// The viewport that is currently "entered" (MSPACE mode).
+    /// `None` = paper space editing (PSPACE).  Only meaningful when
+    /// `current_layout != "Model"`.
+    pub active_viewport: Option<Handle>,
+    /// Custom model-space background fill color for Wipeout entities.
+    /// Set from the active tab's `bg_color`; defaults to dark grey.
+    pub bg_color: [f32; 4],
+    /// Custom paper-space background fill color for Wipeout entities.
+    pub paper_bg_color: [f32; 4],
+    /// The desk around a layout's sheet (Options › Display).
+    pub desk_bg_color: [f32; 4],
+    /// Dense model-space cluster half-span used for viewport recovery.
+    pub local_extent_max: f32,
+    /// Dense model-space cluster median used for viewport recovery.
+    pub local_center: [f64; 2],
+    /// Current annotation scale (CANNOSCALE equivalent).
+    /// Multiplier applied to Text/MText/Dimension sizes during tessellation.
+    /// 1.0 = no scaling. 50.0 = "1:50" drawing scale.
+    pub annotation_scale: f32,
+    /// Dimension variables typed at the command line (DIMSCALE, DIMDEC, …):
+    /// overrides of the named current dimension style that new dimensions
+    /// take. Dropped once another style is current.
+    pub dim_overrides: Option<(String, Vec<(i16, document::xdata::XDataValue)>)>,
+    /// Cached per-epoch: does annotation scale actually change wire geometry?
+    /// PSLTSCALE is handled by a per-viewport GPU uniform, so only real
+    /// annotative entities require a scale-specific resident set.
+    annotation_affects_wires: std::cell::Cell<Option<(u64, bool)>>,
+    /// Bump on any Layout object insert/remove/rename/reorder.
+    layout_epoch: u64,
+    /// Layouts created in this session and not opened yet: the first time
+    /// one opens it gets the LAYOUTCREATEVIEWPORT viewport.
+    pub(crate) unopened_layouts: std::collections::HashSet<String>,
+    /// The plot style table a layout's page setup takes when it is
+    /// initialized on first opening.
+    pub(crate) new_layout_plot_style: String,
+    /// Bump on any annotation-scale list mutation.
+    scale_epoch: u64,
+    /// Bump on any named-UCS table mutation (UCS SAVE / DELETE / RENAME,
+    /// record-API patch, file-open, undo Full-swap).
+    ucs_epoch: u64,
+    /// Tables added or changed since the drawing was opened or last saved:
+    /// their stored cell geometry is marked out of date (flag 7) in the
+    /// next save.
+    tables_modified: HashSet<Handle>,
+    /// Centre-line source → carrier lines. Built on first use and dropped
+    /// whenever an entity or an association may have changed, so an ordinary
+    /// edit neither walks every line nor parses its xdata.
+    associative_centerline_source_cache:
+        RefCell<Option<crate::scene::centerline::CenterLineSourceIndex>>,
+    /// Messages for the command line about centre objects an edit just
+    /// detached from their sources; the app prints and clears them.
+    pub(crate) center_notices: Vec<String>,
+    /// Conservative association hint: unknown until scanned, then updated from
+    /// changed entities. Retaining `true` after deletion only costs an extra scan.
+    has_associative_centers: std::cell::Cell<Option<bool>>,
+    /// Conservative hint for whether any DIMASSOC dimension association exists.
+    /// Unknown until scanned; creating one sets it, and a coarse structural
+    /// change re-opens the question. Lets most drawings skip the per-edit
+    /// `document.objects` scan in `refresh_associative_dimensions`.
+    has_dimension_associations: std::cell::Cell<Option<bool>>,
+    /// Conservative hint for whether any Underlay entities exist in the document.
+    pub(crate) has_underlays: std::cell::Cell<Option<bool>>,
+    /// Conservative hint for whether any OLE2FRAME entities exist in the document.
+    pub(crate) has_ole_frames: std::cell::Cell<Option<bool>>,
+    /// Conservative hint for whether any Face3D entities exist in the document.
+    pub(crate) has_face3d: std::cell::Cell<Option<bool>>,
+    /// Conservative hint for whether any section object exists in the
+    /// document. The live-section lookup runs on every resident patch.
+    has_section_objects: std::cell::Cell<Option<bool>>,
+    /// Conservative hint for whether any table exists in the document. The
+    /// table-cell pick runs on every click.
+    has_tables: std::cell::Cell<Option<bool>>,
+    /// Memoized background image resolution to avoid repeated filesystem probes on each render frame.
+    background_image_cache:
+        RefCell<HashMap<String, Option<crate::scene::model::image_model::DecodedImage>>>,
+    /// Runtime parametric constraint sets decoded from standard graph scopes.
+    pub(crate) parametric_constraints: Vec<parametric_constraints::ParametricConstraintSet>,
+    /// Handles a constraint addition's solve moved that the command did not
+    /// name. The result driver clears the list at the outermost result and
+    /// drains it once that result is applied; a command that adds constraints
+    /// without a result drains it itself.
+    pub(crate) constraint_network_moves: Vec<Handle>,
+    /// Scratch list a solve fills with the entities it moved, whether or not
+    /// anyone asked for a report. Only a constraint addition copies it into
+    /// `constraint_network_moves`; every other solve drops it.
+    solve_moved: Vec<Handle>,
+    /// CONSTRAINTNAMEFORMAT: what a dynamic dimension's text shows —
+    /// 0 the parameter name, 1 the value, 2 `name=value`.
+    pub constraint_name_format: u8,
+    /// DYNCONSTRAINTDISPLAY: whether dynamic dimensions draw at all.
+    pub dynamic_constraint_display: bool,
+    /// Dynamic dimensions DCHIDE or DYNCONSTRAINTDISPLAY 0 keep off screen.
+    hidden_dynamic_dimensions: HashSet<Handle>,
+    /// The camera generation the dynamic dimensions were last scaled for.
+    dynamic_dimension_camera_gen: Option<u64>,
+    /// The view scale the rasters of the underlays of model space are made
+    /// for: the model view's, or with a sheet in view that of its viewports
+    /// (`sheet_model_view`).
+    underlay_scale: raster_scale::RasterScale,
+    /// The view scale of the current layout, which its OLE pictures and the
+    /// underlays on its sheet are made for.
+    ole_scale: raster_scale::RasterScale,
+    /// The rasters a zoom step asks a worker to draw (`raster_reseed`).
+    pending_reseed: Option<raster_reseed::ReseedJob>,
+    /// Rasters `apply_reseed` just took: the bump it makes does not draw them
+    /// again.
+    fresh_images: HashSet<Handle>,
+    /// Session-only visibility overrides for constraint glyphs.
+    hidden_parametric_constraints: HashSet<(
+        parametric_constraints::ParametricScope,
+        parametric_constraints::ConstraintId,
+    )>,
+    /// Constraint glyphs explicitly shown through the constraint-bar commands.
+    shown_parametric_constraints: HashSet<(
+        parametric_constraints::ParametricScope,
+        parametric_constraints::ConstraintId,
+    )>,
+    /// Bumped on every parametric-constraint-set mutation (add / remove /
+    /// metadata edit / visibility override / whole-set restore). The
+    /// constraint-glyph memoization keys on this so a stale cache can never
+    /// outlive the edit that invalidated it — a missed bump is a
+    /// correctness bug (stale glyphs), not just a perf miss.
+    constraints_epoch: u64,
+    /// Document-wide named-parameter and expression table decoded from
+    /// standard associative variables.
+    pub(crate) named_parameters: named_parameters::ParameterTable,
+    /// Content hash of the constraint model as of the last
+    /// `sync_native_parametric_graph`, letting geometry-only edits skip the
+    /// graph rebuild. `None` until the first sync records one.
+    native_graph_fingerprint: Option<u64>,
+    /// Last viewport aspect ratio captured by the render pipeline. Used by
+    /// `view_world_aabb` to compute the world-space view rect on demand.
+    last_render_aspect: std::cell::Cell<f32>,
+    /// World units that map to one screen pixel at the current camera +
+    /// viewport size, captured each render. Drives the LOD pixel-size cull
+    /// in expand_insert / tessellate_entity. 0 means "not yet set" — culling
+    /// falls back to None.
+    last_world_per_pixel: std::cell::Cell<f32>,
+    /// Width over height of the view last drawn.
+    last_view_aspect: std::cell::Cell<f32>,
+    /// ViewCube hover region (0..25, face/edge/corner index), driven by the
+    /// `CursorMoved` message that the cube hit-area overlay publishes. Lives
+    /// here so the unified render path can read it for the active viewport
+    /// without depending on the shader widget's internal `Program::State`
+    /// (which can miss events under overlapping overlays).
+    pub viewcube_hover: std::cell::Cell<Option<usize>>,
+    /// The cube's opacity this frame: 1 while the cursor is over the
+    /// navigation corner, else NAVVCUBEOPACITY.
+    pub viewcube_opacity: std::cell::Cell<f32>,
+    /// Pending REDRAW force set, keyed by viewport `instance_id`. Populated by
+    /// `request_refresh` and drained per-id by `refresh_consume` from whichever
+    /// builder owns that instance. Never touches geometry_epoch/block_epoch.
+    pending_refresh: std::cell::RefCell<rustc_hash::FxHashSet<u64>>,
+    /// Wall time (ms) of the most recent wire re-tessellation
+    /// on a wire-cache miss in `model_tile_wires_arc` / `paper_sheet_wires_arc`.
+    /// Stays at the last value while the cache is hit (idle pan/zoom on a warm
+    /// cache reads ~0). Surfaced by the frame-budget HUD (Phase 5.3).
+    pub(crate) last_tess_ms: std::cell::Cell<f32>,
+    /// Wire count produced by that most recent re-tessellation.
+    pub(crate) last_tess_wires: std::cell::Cell<usize>,
+    /// Content id ([`WIRE_CONTENT_GEN`]) of the Model wire set returned by the
+    /// most recent `model_tile_wires_arc` call — stamped when the static set is
+    /// (re)built, otherwise the held value. `build_primitive` reads it right
+    /// after the call to gate GPU wire re-upload. 0 = none yet.
+    pub(crate) last_model_wire_gen: std::cell::Cell<u64>,
+    /// Minimum protected resident-wire count during transient off-screen layout
+    /// switches so capturing another layout cannot evict live viewports.
+    pub(super) transient_prune_floor: std::cell::Cell<usize>,
+    /// SDF glyph-atlas generation this scene's caches were built against.
+    /// When the atlas grows or re-bakes, every cached glyph quad (resident
+    /// sets, block caches, projected viewport copies) addresses the wrong
+    /// tile; `update` compares against the live generation and rebuilds.
+    pub(crate) last_atlas_generation: std::cell::Cell<u64>,
+    /// Interaction-LOD state: `camera_generation` seen on the previous frame and
+    /// the wall time it last changed. Used to detect "the view is actively being
+    /// panned / zoomed / orbited" so the expensive per-pixel hatch pass can be
+    /// suppressed while moving and rendered once on settle (held by the
+    /// scene-render cache). See [`Scene::navigating_lod`].
+    nav_last_gen: std::cell::Cell<u64>,
+    nav_changed_at: std::cell::Cell<Option<iced::time::Instant>>,
+    /// Latest pan / zoom / rotate event waiting for the renderer. Present only
+    /// while PERF tracing is enabled; consumed by the active shader primitive.
+    nav_perf_pending: std::cell::Cell<Option<NavPerfSample>>,
+    /// Unified static-hold wire cache — ONE infrastructure for EVERY space
+    /// (Model tiles, BEDIT block editor, the paper sheet block, and paper
+    /// content viewports): the FULL, un-culled, LOD-free tessellation per
+    /// `(block, ambient bg, anno scale, vp-frozen set)` key, held resident and
+    /// reused for every camera. Each entry carries a stable
+    /// [`WIRE_CONTENT_GEN`] id so the GPU upload gate and `render_signature`
+    /// can tell "same content" from "changed" — no per-frame re-upload and no
+    /// camera-keyed re-tessellation anywhere. Rebuilt per key when
+    /// `geometry_epoch` changes; stale entries evicted on insert.
+    #[allow(clippy::type_complexity)]
+    resident_wire_sets: RefCell<HashMap<u64, ResidentWireSet>>,
+    /// Cached `selected ∪ hover` handle set for the GPU xray overlay, keyed by
+    /// `selection_generation`. Rebuilt only when the selection changes so
+    /// `build_primitive` doesn't clone the set every frame.
+    /// Per-entity tessellation memo for the culled Model render path (Phase
+    /// 2.2). Maps a top-level handle to its already-tessellated wires so a
+    /// single-entity edit re-tessellates only the changed entity and reuses the
+    /// rest, instead of re-running the whole model. Keyed implicitly by
+    /// `tess_memo_guard` (tol / view / anno / offset / bg); a guard mismatch
+    /// (zoom, layout, …) clears it. `bump_geometry` clears it (structural
+    /// change); `mark_entity_dirty` drops one handle (incremental edit).
+    tess_memo: RefCell<HashMap<Handle, MemoRun>>,
+    /// Hash of the tessellation parameters `tess_memo` was built under. When
+    /// the current call's parameters differ, the memo is stale and cleared.
+    tess_memo_guard: std::cell::Cell<u64>,
+    /// Camera-independent model tessellation, separate from the culled memo.
+    resident_tess_memo: RefCell<HashMap<Handle, MemoRun>>,
+    /// The resident set `resident_tess_memo`'s `InSet` runs read from.
+    resident_memo_backing: RefCell<MemoBacking>,
+    /// Set while `resident_wires_for` assembles a set that will become the
+    /// memo's backing; new runs then go straight into it (`Pending`).
+    building_resident_set: std::cell::Cell<bool>,
+    /// The factor on complex linetypes in the viewport whose resident set is
+    /// being read or built. `None` outside one, or where nothing depends on it.
+    viewport_complex_lt: std::cell::Cell<Option<f32>>,
+    /// The factor each viewport's complex linetypes are baked at. It stays put
+    /// while the view moves, so a wheel tick doesn't rebuild the resident set.
+    viewport_complex_lt_baked: RefCell<HashMap<Handle, f32>>,
+    /// Annotation, background and viewport signature.
+    resident_tess_guard: std::cell::Cell<u64>,
+    /// The SDF atlas generation the resident memo's text was built under.
+    resident_tess_atlas: std::cell::Cell<u64>,
+    /// The same for `tess_memo`.
+    tess_memo_atlas: std::cell::Cell<u64>,
+    /// The complex-linetype factor ([`Scene::viewport_complex_lt_guard`]) the
+    /// resident memo's complex-linetype runs were built under.
+    resident_tess_complex_lt: std::cell::Cell<u64>,
+    /// The same for `tess_memo`.
+    tess_memo_complex_lt: std::cell::Cell<u64>,
+    /// Per-mutation delta journal: which handles changed on each `geometry_epoch`
+    /// bump. Bounded ring ([`GEOMETRY_JOURNAL_CAP`]); a derived cache replays the
+    /// entries past its last-synced epoch and patches per-handle instead of
+    /// re-walking the whole document. See [`Scene::replay_since`].
+    geometry_deltas: RefCell<std::collections::VecDeque<GeometryDelta>>,
+    /// Before-category hints staged by erase/history immediately before the
+    /// entity disappears, then consumed by the matching geometry delta.
+    pending_removed_categories: RefCell<HashMap<Handle, u16>>,
+    /// Highest epoch whose delta has been evicted from the ring. A consumer
+    /// synced older than this can't be caught up incrementally → full rebuild.
+    geometry_journal_floor: std::cell::Cell<u64>,
+    /// Count of resident-set rebuilds served by the incremental patch rather than
+    /// a full re-tessellation. Diagnostics + a hook for the oracle test to prove
+    /// the fast path is actually exercised (not silently always falling back).
+    resident_patch_hits: std::cell::Cell<u64>,
+    /// Count of resident sets that were assembled whole, because no patch
+    /// could bring the kept set up to date. With `resident_patch_hits` it
+    /// tells a test how a step updated the display.
+    resident_full_builds: std::cell::Cell<u64>,
+    /// Count of entities the incremental patch has tessellated, whether it
+    /// then went in or declined: what a declined patch cost before the full
+    /// build did the work again.
+    resident_patch_tessellated: std::cell::Cell<u64>,
+    /// Handoff for the GPU wire arena (`OCS_WIRE_GPU_PATCH`): when the MODEL
+    /// resident set was brought up to date by an incremental patch, this records
+    /// `(prev_gen, new_gen, changed handles)` so the render layer can patch just
+    /// those entities' instance slabs instead of re-uploading every wire. The
+    /// render layer matches `new_gen` against the viewport's content id and
+    /// `prev_gen` against what the GPU currently holds; a mismatch just rebuilds.
+    ///
+    /// Keyed by the viewport whose resident set it belongs to. It used to be a
+    /// single slot, and on a paper layout with two content viewports that was
+    /// the whole reason dragging was slow: each viewport's full rebuild
+    /// cleared the other's pending handoff, so neither ever had one, every
+    /// `arena-base` test failed, and every dragged pointer move paid a full
+    /// ~90 ms `arena-build` per viewport instead of an in-place patch. The
+    /// sets are independent and already carry their own generations, so they
+    /// get their own entries.
+    model_wire_gpu_patch: RefCell<HashMap<Option<Handle>, (u64, u64, Arc<WireGpuPatch>, bool)>>,
+    /// Active delta-undo recording, or `None` when no entity-only command is
+    /// capturing. Populated by the five mutation primitives via
+    /// [`Scene::record_undo_before`]; consumed by the app (`take_undo_recording`)
+    /// to build a cheap history delta instead of a full document clone. See
+    /// [`UndoRecording`].
+    undo_recording: Option<UndoRecording>,
+}
+
+/// What the renderer and the pickers derive from the drawing and keep
+/// between frames: tessellated wires, hatches, images and meshes per space,
+/// the paper-space renders, the interaction indexes and the name lists.
+/// None of it is saved; every entry is keyed by the epochs it was built for.
+pub(crate) struct RenderCaches {
+    /// Extra scale representations for highlighted annotative entities. These
+    /// stay outside the resident wire set so rollover and selection never
+    /// invalidate normal geometry, picking, or snapping caches.
+    annotation_highlight_cache: RefCell<HashMap<u64, Arc<Vec<WireModel>>>>,
+    // The selected part is independent of box/rollover hover changes.
+    annotation_selected_cache: RefCell<HashMap<u64, AnnotationSelectedEntry>>,
+    /// File-open-prepared index for non-graphical semantic object lookups.
+    pub(crate) object_data_cache: crate::entities::object_data::ObjectDataCache,
+    /// Native AcDbLight/Sun inputs, separated by rendered block and viewport
+    /// frozen-layer signature. Invalidated only when a light entity changes;
+    /// ordinary geometry edits never rescan the drawing's lights.
+    lighting_cache: RefCell<HashMap<(Handle, u64), Vec<SceneLight>>>,
+    constraint_status_cache: RefCell<parametric_solve::status::Cache>,
+    /// Cached scoped document and last evaluated parameter preview for the
+    /// active dynamic block grip drag.
+    dynamic_preview_cache: Option<preview::block_parameter::DynamicPreviewCache>,
+    /// Cached fingerprint of `selected`, recomputed lazily after mutations.
+    #[cfg(any(test, not(target_arch = "wasm32")))]
+    selection_fingerprint_cache: u64,
     /// Shared wire + segment broad phase for snapping, hover, click/cycling and
     /// area selection. The source pointer is part of the key because a camera
     /// cull can replace the wire Arc without changing `geometry_epoch`.
@@ -2881,10 +3221,6 @@ pub struct Scene {
             Arc<crate::scene::pick::interaction_index::InteractionIndex>,
         )>,
     >,
-    /// Latest large source requested for off-thread preparation. A matching
-    /// cache miss returns no candidates temporarily instead of scanning the
-    /// entire scene on the UI thread.
-    interaction_index_pending_key: std::cell::Cell<Option<(u64, usize)>>,
     /// Large resident interaction index kept as an immutable base across small
     /// entity edits. Geometry-journal handles form a tombstone/delta overlay;
     /// the exact index is rebuilt only after the overlay grows too large.
@@ -2907,11 +3243,6 @@ pub struct Scene {
             Arc<crate::scene::pick::interaction_index::InteractionIndex>,
         )>,
     >,
-    /// Geometry-journal replay for the overlay base, keyed on (base epoch,
-    /// geometry epoch, space key). Pointer moves consult the overlay base
-    /// several times per gesture; replay the journal once per key instead
-    /// of once per consult.
-    interaction_overlay_changes: RefCell<Option<OverlayChanges>>,
     /// Auxiliary broad phase for hatch-only objects.
     interaction_handle_index_cache: RefCell<
         Option<(
@@ -2932,12 +3263,6 @@ pub struct Scene {
     draw_depth_cache: RefCell<Option<DrawDepthCache>>,
     /// [`Scene::block_solid_snaps`] for one geometry epoch.
     block_solid_snaps_cache: RefCell<Option<(u64, Arc<BlockSolidSnaps>)>>,
-    /// Bumped when a full draw-order rebuild can move existing depths.
-    /// Cached uploads compare it before reusing baked depth values.
-    draw_depth_generation: std::cell::Cell<u64>,
-    /// Shared empty map for 3-D wireframe, where true depth wins instead of
-    /// the entity submission order used by the optimized 2-D style.
-    no_draw_depths: Arc<HashMap<u64, [f32; 2]>>,
     /// Cached hatch fill models, keyed by target block and geometry_epoch. View culling
     /// is handled at draw time via `hatch_skip_flags` in the pipeline,
     /// not at build time — that lets the GPU buffer stay stable across
@@ -2946,12 +3271,6 @@ pub struct Scene {
     /// tint is drawn through the small live overlay so selecting one hatch
     /// does not rebuild and re-upload every resident hatch.
     hatch_cache: RefCell<HashMap<(Handle, String), (u64, u64, Arc<Vec<HatchModel>>)>>,
-    /// For each `hatch_cache` entry, the top-level reference that draws each
-    /// model (`Handle::NULL` for a fill drawn directly), index for index. Held
-    /// with the list it describes, so an edit of one reference can replace
-    /// just its fills instead of rebuilding every model.
-    hatch_hosts:
-        RefCell<HashMap<(Handle, String), (std::sync::Weak<Vec<HatchModel>>, Arc<Vec<Handle>>)>>,
     /// Small selected-hatch tint overlay, keyed independently from the
     /// resident hatch set. The rendered preview cache retains the source Arcs
     /// so pointer identity is ABA-safe when command/grip previews change.
@@ -3042,8 +3361,6 @@ pub struct Scene {
     paper_sheet_render_cache: RefCell<HashMap<String, PaperSheetRenderCache>>,
     /// The sheet's models split at the first content viewport's draw order.
     paper_sheet_split_cache: RefCell<paper::SheetSplitCache>,
-    display_plot_style_cache:
-        RefCell<HashMap<(String, String), Option<Arc<crate::catalog::plot_style::PlotStyleTable>>>>,
     styled_wire_cache: RefCell<HashMap<(u64, String), (u64, Arc<Vec<WireModel>>)>>,
     styled_hatch_cache: RefCell<HashMap<(u64, usize, usize, String, u32), Arc<Vec<HatchModel>>>>,
     styled_wire_fill_cache: RefCell<HashMap<(u64, String, u32, u64), Arc<Vec<HatchModel>>>>,
@@ -3051,63 +3368,6 @@ pub struct Scene {
     /// Stores projected + clipped wires in paper-space coordinates.
     /// Maps vp_handle → (geometry_epoch, Vec<WireModel>).
     paper_projected_cache: RefCell<HashMap<Handle, (u64, Vec<WireModel>)>>,
-    /// Active layout name — "Model" or a paper space layout name.
-    pub current_layout: String,
-    /// When `Some`, the active space is a BEDIT block editor (issue #261):
-    /// rendering, picking and new-entity ownership are scoped to this block
-    /// record's handle instead of the layout's, so only the block's own
-    /// (block-local) entities are drawn and edited. `current_layout` stays
-    /// "Model" so the rest of the Model-vs-paper code keeps model behaviour.
-    pub block_edit_block: Option<Handle>,
-    /// UCS→world rotation for the ViewCube, kept in sync with the tab's active
-    /// UCS by `DocumentTab::sync_ucs_to_scene`. Identity = WCS. Applied only in
-    /// model space so the cube's faces follow the user's coordinate system.
-    pub viewcube_ucs: glam::Mat4,
-    /// GPU render data for hatch fills, keyed by the DXF entity Handle.
-    pub hatches: HashMap<Handle, HatchModel>,
-    /// GPU render data for solid meshes (the kernel Shell/Solid tessellation).
-    /// Top-level (layout-owned) solids only, stored in the offset-relative
-    /// render frame and drawn flat.
-    pub meshes: HashMap<Handle, MeshLodSet>,
-    /// Directory of the opened drawing, used to resolve relative AcDbMaterial
-    /// bitmap maps. `None` for unsaved drawings and browser uploads.
-    pub material_base_dir: Option<std::path::PathBuf>,
-    /// Meshes of block-definition solids, kept in *block-local* coordinates
-    /// (no world_offset). They are not drawn directly; each INSERT of the
-    /// owning block emits a transformed instance so a block placed at an
-    /// INSERT scale renders at the right size. (#123)
-    pub block_meshes: HashMap<Handle, MeshLodSet>,
-    /// Kernel B-reps used by solid operations and exact-geometry saves.
-    pub solid_models: HashMap<Handle, ocs_solid::model::Brep>,
-    /// GPU render data for raster images (RasterImage entities), keyed by handle.
-    pub images: HashMap<Handle, ImageModel>,
-    /// The viewport that is currently "entered" (MSPACE mode).
-    /// `None` = paper space editing (PSPACE).  Only meaningful when
-    /// `current_layout != "Model"`.
-    pub active_viewport: Option<Handle>,
-    /// Custom model-space background fill color for Wipeout entities.
-    /// Set from the active tab's `bg_color`; defaults to dark grey.
-    pub bg_color: [f32; 4],
-    /// Custom paper-space background fill color for Wipeout entities.
-    pub paper_bg_color: [f32; 4],
-    /// The desk around a layout's sheet (Options › Display).
-    pub desk_bg_color: [f32; 4],
-    /// Dense model-space cluster half-span used for viewport recovery.
-    pub local_extent_max: f32,
-    /// Dense model-space cluster median used for viewport recovery.
-    pub local_center: [f64; 2],
-    /// Current annotation scale (CANNOSCALE equivalent).
-    /// Multiplier applied to Text/MText/Dimension sizes during tessellation.
-    /// 1.0 = no scaling. 50.0 = "1:50" drawing scale.
-    pub annotation_scale: f32,
-    /// Dimension variables typed at the command line (DIMSCALE, DIMDEC, …):
-    /// overrides of the named current dimension style that new dimensions
-    /// take. Dropped once another style is current.
-    pub dim_overrides: Option<(String, Vec<(i16, document::xdata::XDataValue)>)>,
-    /// Cached per-epoch: does annotation scale actually change wire geometry?
-    /// PSLTSCALE is handled by a per-viewport GPU uniform, so only real
-    /// annotative entities require a scale-specific resident set.
-    annotation_affects_wires: std::cell::Cell<Option<(u64, bool)>>,
     /// Cached model-space bounding box, keyed by geometry_epoch.
     /// Avoids re-tessellating all entities on every ZOOM E / auto-fit call.
     model_extents_cache: RefCell<Option<(u64, Option<(glam::Vec3, glam::Vec3)>)>>,
@@ -3137,17 +3397,7 @@ pub struct Scene {
             std::sync::Arc<Vec<String>>,
         )>,
     >,
-    /// Bump on any Layout object insert/remove/rename/reorder.
-    layout_epoch: u64,
-    /// Layouts created in this session and not opened yet: the first time
-    /// one opens it gets the LAYOUTCREATEVIEWPORT viewport.
-    pub(crate) unopened_layouts: std::collections::HashSet<String>,
-    /// The plot style table a layout's page setup takes when it is
-    /// initialized on first opening.
-    pub(crate) new_layout_plot_style: String,
     layout_names_cache: RefCell<Option<(u64, std::sync::Arc<Vec<String>>)>>,
-    /// Bump on any annotation-scale list mutation.
-    scale_epoch: u64,
     scale_picker_cache: RefCell<
         Option<(
             u64,
@@ -3157,53 +3407,18 @@ pub struct Scene {
             std::sync::Arc<Vec<(String, f32, f64)>>,
         )>,
     >,
-    /// Bump on any named-UCS table mutation (UCS SAVE / DELETE / RENAME,
-    /// record-API patch, file-open, undo Full-swap).
-    ucs_epoch: u64,
     ucs_names_cache: RefCell<Option<(u64, std::sync::Arc<[String]>)>>,
     /// Reverse dependencies from layer/style/block definitions to the top-level
     /// entities whose resident wire runs actually change. Kept independent from
     /// `geometry_epoch`: a layer colour toggle can reuse the index, invalidate
     /// only its dependants, and avoid a whole-document scan on every toggle.
     dependency_index_cache: RefCell<Option<Arc<SceneDependencyIndex>>>,
-    /// Tables added or changed since the drawing was opened or last saved:
-    /// their stored cell geometry is marked out of date (flag 7) in the
-    /// next save.
-    tables_modified: HashSet<Handle>,
     /// Boundary source → associative hatch handles. Source edits reuse this
     /// index instead of scanning the document during every drag step.
     associative_hatch_source_cache: RefCell<Option<HashMap<Handle, Vec<Handle>>>>,
-    /// Centre-line source → carrier lines. Built on first use and dropped
-    /// whenever an entity or an association may have changed, so an ordinary
-    /// edit neither walks every line nor parses its xdata.
-    associative_centerline_source_cache:
-        RefCell<Option<crate::scene::centerline::CenterLineSourceIndex>>,
     /// Centre-mark source → carrier lines. See
     /// [`Self::associative_centerline_source_cache`].
     associative_centermark_source_cache: RefCell<Option<HashMap<Handle, Vec<Handle>>>>,
-    /// Messages for the command line about centre objects an edit just
-    /// detached from their sources; the app prints and clears them.
-    pub(crate) center_notices: Vec<String>,
-    /// Conservative association hint: unknown until scanned, then updated from
-    /// changed entities. Retaining `true` after deletion only costs an extra scan.
-    has_associative_centers: std::cell::Cell<Option<bool>>,
-    /// Conservative hint for whether any DIMASSOC dimension association exists.
-    /// Unknown until scanned; creating one sets it, and a coarse structural
-    /// change re-opens the question. Lets most drawings skip the per-edit
-    /// `document.objects` scan in `refresh_associative_dimensions`.
-    has_dimension_associations: std::cell::Cell<Option<bool>>,
-    /// Conservative hint for whether any Underlay entities exist in the document.
-    pub(crate) has_underlays: std::cell::Cell<Option<bool>>,
-    /// Conservative hint for whether any OLE2FRAME entities exist in the document.
-    pub(crate) has_ole_frames: std::cell::Cell<Option<bool>>,
-    /// Conservative hint for whether any Face3D entities exist in the document.
-    pub(crate) has_face3d: std::cell::Cell<Option<bool>>,
-    /// Conservative hint for whether any section object exists in the
-    /// document. The live-section lookup runs on every resident patch.
-    has_section_objects: std::cell::Cell<Option<bool>>,
-    /// Conservative hint for whether any table exists in the document. The
-    /// table-cell pick runs on every click.
-    has_tables: std::cell::Cell<Option<bool>>,
     /// Whether the current space holds objects the drawing saves as invisible,
     /// keyed by `(geometry_epoch, space block)`. Read every frame by the
     /// isolation menus, so the entity scan runs once per edit, not per frame.
@@ -3216,57 +3431,6 @@ pub struct Scene {
             crate::scene::view::render::CachedDocumentRenderEnvironment,
         )>,
     >,
-    /// Memoized background image resolution to avoid repeated filesystem probes on each render frame.
-    background_image_cache:
-        RefCell<HashMap<String, Option<crate::scene::model::image_model::DecodedImage>>>,
-    /// Runtime parametric constraint sets decoded from standard graph scopes.
-    pub(crate) parametric_constraints: Vec<parametric_constraints::ParametricConstraintSet>,
-    /// Handles a constraint addition's solve moved that the command did not
-    /// name. The result driver clears the list at the outermost result and
-    /// drains it once that result is applied; a command that adds constraints
-    /// without a result drains it itself.
-    pub(crate) constraint_network_moves: Vec<Handle>,
-    /// Scratch list a solve fills with the entities it moved, whether or not
-    /// anyone asked for a report. Only a constraint addition copies it into
-    /// `constraint_network_moves`; every other solve drops it.
-    solve_moved: Vec<Handle>,
-    /// CONSTRAINTNAMEFORMAT: what a dynamic dimension's text shows —
-    /// 0 the parameter name, 1 the value, 2 `name=value`.
-    pub constraint_name_format: u8,
-    /// DYNCONSTRAINTDISPLAY: whether dynamic dimensions draw at all.
-    pub dynamic_constraint_display: bool,
-    /// Dynamic dimensions DCHIDE or DYNCONSTRAINTDISPLAY 0 keep off screen.
-    hidden_dynamic_dimensions: HashSet<Handle>,
-    /// The camera generation the dynamic dimensions were last scaled for.
-    dynamic_dimension_camera_gen: Option<u64>,
-    /// The view scale the rasters of the underlays of model space are made
-    /// for: the model view's, or with a sheet in view that of its viewports
-    /// (`sheet_model_view`).
-    underlay_scale: raster_scale::RasterScale,
-    /// The view scale of the current layout, which its OLE pictures and the
-    /// underlays on its sheet are made for.
-    ole_scale: raster_scale::RasterScale,
-    /// The rasters a zoom step asks a worker to draw (`raster_reseed`).
-    pending_reseed: Option<raster_reseed::ReseedJob>,
-    /// Rasters `apply_reseed` just took: the bump it makes does not draw them
-    /// again.
-    fresh_images: HashSet<Handle>,
-    /// Session-only visibility overrides for constraint glyphs.
-    hidden_parametric_constraints: HashSet<(
-        parametric_constraints::ParametricScope,
-        parametric_constraints::ConstraintId,
-    )>,
-    /// Constraint glyphs explicitly shown through the constraint-bar commands.
-    shown_parametric_constraints: HashSet<(
-        parametric_constraints::ParametricScope,
-        parametric_constraints::ConstraintId,
-    )>,
-    /// Bumped on every parametric-constraint-set mutation (add / remove /
-    /// metadata edit / visibility override / whole-set restore). The
-    /// constraint-glyph memoization keys on this so a stale cache can never
-    /// outlive the edit that invalidated it — a missed bump is a
-    /// correctness bug (stale glyphs), not just a perf miss.
-    constraints_epoch: u64,
     /// Memoised constraint-glyph placements for the latest [`GlyphKey`](parametric_constraints::GlyphKey)
     /// (Task 3; overlay/hit consumers adopt it in Task 4). Single-slot memo:
     /// within one frame view + hit-test + dwell + click share the key (hits),
@@ -3280,13 +3444,6 @@ pub struct Scene {
             Arc<[parametric_constraints::GlyphEntry]>,
         )>,
     >,
-    /// Document-wide named-parameter and expression table decoded from
-    /// standard associative variables.
-    pub(crate) named_parameters: named_parameters::ParameterTable,
-    /// Content hash of the constraint model as of the last
-    /// `sync_native_parametric_graph`, letting geometry-only edits skip the
-    /// graph rebuild. `None` until the first sync records one.
-    native_graph_fingerprint: Option<u64>,
     /// Tessellated block definitions in block-local coords, keyed by render
     /// background and block epoch. Model and Paper adapt black/white colours
     /// differently; retaining both variants prevents a full block rebuild on
@@ -3297,70 +3454,6 @@ pub struct Scene {
     /// `geometry_epoch` change. See `EntityIndex` for what each side
     /// holds and why both are needed.
     entity_index_cache: RefCell<Option<(u64, EntityIndex)>>,
-    /// Last viewport aspect ratio captured by the render pipeline. Used by
-    /// `view_world_aabb` to compute the world-space view rect on demand.
-    last_render_aspect: std::cell::Cell<f32>,
-    /// World units that map to one screen pixel at the current camera +
-    /// viewport size, captured each render. Drives the LOD pixel-size cull
-    /// in expand_insert / tessellate_entity. 0 means "not yet set" — culling
-    /// falls back to None.
-    last_world_per_pixel: std::cell::Cell<f32>,
-    /// Width over height of the view last drawn.
-    last_view_aspect: std::cell::Cell<f32>,
-    /// ViewCube hover region (0..25, face/edge/corner index), driven by the
-    /// `CursorMoved` message that the cube hit-area overlay publishes. Lives
-    /// here so the unified render path can read it for the active viewport
-    /// without depending on the shader widget's internal `Program::State`
-    /// (which can miss events under overlapping overlays).
-    pub viewcube_hover: std::cell::Cell<Option<usize>>,
-    /// The cube's opacity this frame: 1 while the cursor is over the
-    /// navigation corner, else NAVVCUBEOPACITY.
-    pub viewcube_opacity: std::cell::Cell<f32>,
-    /// Pending REDRAW force set, keyed by viewport `instance_id`. Populated by
-    /// `request_refresh` and drained per-id by `refresh_consume` from whichever
-    /// builder owns that instance. Never touches geometry_epoch/block_epoch.
-    pending_refresh: std::cell::RefCell<rustc_hash::FxHashSet<u64>>,
-    /// Wall time (ms) of the most recent wire re-tessellation
-    /// on a wire-cache miss in `model_tile_wires_arc` / `paper_sheet_wires_arc`.
-    /// Stays at the last value while the cache is hit (idle pan/zoom on a warm
-    /// cache reads ~0). Surfaced by the frame-budget HUD (Phase 5.3).
-    pub(crate) last_tess_ms: std::cell::Cell<f32>,
-    /// Wire count produced by that most recent re-tessellation.
-    pub(crate) last_tess_wires: std::cell::Cell<usize>,
-    /// Content id ([`WIRE_CONTENT_GEN`]) of the Model wire set returned by the
-    /// most recent `model_tile_wires_arc` call — stamped when the static set is
-    /// (re)built, otherwise the held value. `build_primitive` reads it right
-    /// after the call to gate GPU wire re-upload. 0 = none yet.
-    pub(crate) last_model_wire_gen: std::cell::Cell<u64>,
-    /// Minimum protected resident-wire count during transient off-screen layout
-    /// switches so capturing another layout cannot evict live viewports.
-    pub(super) transient_prune_floor: std::cell::Cell<usize>,
-    /// SDF glyph-atlas generation this scene's caches were built against.
-    /// When the atlas grows or re-bakes, every cached glyph quad (resident
-    /// sets, block caches, projected viewport copies) addresses the wrong
-    /// tile; `update` compares against the live generation and rebuilds.
-    pub(crate) last_atlas_generation: std::cell::Cell<u64>,
-    /// Interaction-LOD state: `camera_generation` seen on the previous frame and
-    /// the wall time it last changed. Used to detect "the view is actively being
-    /// panned / zoomed / orbited" so the expensive per-pixel hatch pass can be
-    /// suppressed while moving and rendered once on settle (held by the
-    /// scene-render cache). See [`Scene::navigating_lod`].
-    nav_last_gen: std::cell::Cell<u64>,
-    nav_changed_at: std::cell::Cell<Option<iced::time::Instant>>,
-    /// Latest pan / zoom / rotate event waiting for the renderer. Present only
-    /// while PERF tracing is enabled; consumed by the active shader primitive.
-    nav_perf_pending: std::cell::Cell<Option<NavPerfSample>>,
-    /// Unified static-hold wire cache — ONE infrastructure for EVERY space
-    /// (Model tiles, BEDIT block editor, the paper sheet block, and paper
-    /// content viewports): the FULL, un-culled, LOD-free tessellation per
-    /// `(block, ambient bg, anno scale, vp-frozen set)` key, held resident and
-    /// reused for every camera. Each entry carries a stable
-    /// [`WIRE_CONTENT_GEN`] id so the GPU upload gate and `render_signature`
-    /// can tell "same content" from "changed" — no per-frame re-upload and no
-    /// camera-keyed re-tessellation anywhere. Rebuilt per key when
-    /// `geometry_epoch` changes; stale entries evicted on insert.
-    #[allow(clippy::type_complexity)]
-    resident_wire_sets: RefCell<HashMap<u64, ResidentWireSet>>,
     /// Memoized `(face3d, other)` split of a resident wire set, keyed by its
     /// [`WIRE_CONTENT_GEN`] id. `split_face3d_wires` is an O(N) per-wire
     /// handle lookup + clone that otherwise re-runs every frame. A map, not a
@@ -3373,20 +3466,6 @@ pub struct Scene {
     /// this cache would silently force a full rebuild on every edit (#358).
     #[allow(clippy::type_complexity)]
     split_cache: RefCell<HashMap<u64, (Arc<Vec<WireModel>>, Option<Arc<Vec<WireModel>>>)>>,
-    /// Cached `selected ∪ hover` handle set for the GPU xray overlay, keyed by
-    /// `selection_generation`. Rebuilt only when the selection changes so
-    /// `build_primitive` doesn't clone the set every frame.
-    /// Per-entity tessellation memo for the culled Model render path (Phase
-    /// 2.2). Maps a top-level handle to its already-tessellated wires so a
-    /// single-entity edit re-tessellates only the changed entity and reuses the
-    /// rest, instead of re-running the whole model. Keyed implicitly by
-    /// `tess_memo_guard` (tol / view / anno / offset / bg); a guard mismatch
-    /// (zoom, layout, …) clears it. `bump_geometry` clears it (structural
-    /// change); `mark_entity_dirty` drops one handle (incremental edit).
-    tess_memo: RefCell<HashMap<Handle, MemoRun>>,
-    /// Hash of the tessellation parameters `tess_memo` was built under. When
-    /// the current call's parameters differ, the memo is stale and cleared.
-    tess_memo_guard: std::cell::Cell<u64>,
     /// One unrestricted block-stub expansion, kept so repeated whole-set
     /// snap/pick queries over the same wires do not redo it. Keyed by the
     /// source wire set's identity and `geometry_epoch`.
@@ -3415,76 +3494,76 @@ pub struct Scene {
     viewport_frozen_member_cache: RefCell<
         HashMap<(usize, u64), (std::sync::Weak<Vec<WireModel>>, Option<Arc<Vec<WireModel>>>)>,
     >,
-    /// Camera-independent model tessellation, separate from the culled memo.
-    resident_tess_memo: RefCell<HashMap<Handle, MemoRun>>,
-    /// The resident set `resident_tess_memo`'s `InSet` runs read from.
-    resident_memo_backing: RefCell<MemoBacking>,
-    /// Set while `resident_wires_for` assembles a set that will become the
-    /// memo's backing; new runs then go straight into it (`Pending`).
-    building_resident_set: std::cell::Cell<bool>,
-    /// The factor on complex linetypes in the viewport whose resident set is
-    /// being read or built. `None` outside one, or where nothing depends on it.
-    viewport_complex_lt: std::cell::Cell<Option<f32>>,
-    /// The factor each viewport's complex linetypes are baked at. It stays put
-    /// while the view moves, so a wheel tick doesn't rebuild the resident set.
-    viewport_complex_lt_baked: RefCell<HashMap<Handle, f32>>,
-    /// Annotation, background and viewport signature.
-    resident_tess_guard: std::cell::Cell<u64>,
-    /// The SDF atlas generation the resident memo's text was built under.
-    resident_tess_atlas: std::cell::Cell<u64>,
-    /// The same for `tess_memo`.
-    tess_memo_atlas: std::cell::Cell<u64>,
-    /// The complex-linetype factor ([`Scene::viewport_complex_lt_guard`]) the
-    /// resident memo's complex-linetype runs were built under.
-    resident_tess_complex_lt: std::cell::Cell<u64>,
-    /// The same for `tess_memo`.
-    tess_memo_complex_lt: std::cell::Cell<u64>,
-    /// Per-mutation delta journal: which handles changed on each `geometry_epoch`
-    /// bump. Bounded ring ([`GEOMETRY_JOURNAL_CAP`]); a derived cache replays the
-    /// entries past its last-synced epoch and patches per-handle instead of
-    /// re-walking the whole document. See [`Scene::replay_since`].
-    geometry_deltas: RefCell<std::collections::VecDeque<GeometryDelta>>,
-    /// Before-category hints staged by erase/history immediately before the
-    /// entity disappears, then consumed by the matching geometry delta.
-    pending_removed_categories: RefCell<HashMap<Handle, u16>>,
-    /// Highest epoch whose delta has been evicted from the ring. A consumer
-    /// synced older than this can't be caught up incrementally → full rebuild.
-    geometry_journal_floor: std::cell::Cell<u64>,
-    /// Count of resident-set rebuilds served by the incremental patch rather than
-    /// a full re-tessellation. Diagnostics + a hook for the oracle test to prove
-    /// the fast path is actually exercised (not silently always falling back).
-    resident_patch_hits: std::cell::Cell<u64>,
-    /// Count of resident sets that were assembled whole, because no patch
-    /// could bring the kept set up to date. With `resident_patch_hits` it
-    /// tells a test how a step updated the display.
-    resident_full_builds: std::cell::Cell<u64>,
-    /// Count of entities the incremental patch has tessellated, whether it
-    /// then went in or declined: what a declined patch cost before the full
-    /// build did the work again.
-    resident_patch_tessellated: std::cell::Cell<u64>,
-    /// Handoff for the GPU wire arena (`OCS_WIRE_GPU_PATCH`): when the MODEL
-    /// resident set was brought up to date by an incremental patch, this records
-    /// `(prev_gen, new_gen, changed handles)` so the render layer can patch just
-    /// those entities' instance slabs instead of re-uploading every wire. The
-    /// render layer matches `new_gen` against the viewport's content id and
-    /// `prev_gen` against what the GPU currently holds; a mismatch just rebuilds.
-    ///
-    /// Keyed by the viewport whose resident set it belongs to. It used to be a
-    /// single slot, and on a paper layout with two content viewports that was
-    /// the whole reason dragging was slow: each viewport's full rebuild
-    /// cleared the other's pending handoff, so neither ever had one, every
-    /// `arena-base` test failed, and every dragged pointer move paid a full
-    /// ~90 ms `arena-build` per viewport instead of an in-place patch. The
-    /// sets are independent and already carry their own generations, so they
-    /// get their own entries.
-    model_wire_gpu_patch: RefCell<HashMap<Option<Handle>, (u64, u64, Arc<WireGpuPatch>, bool)>>,
-    /// Active delta-undo recording, or `None` when no entity-only command is
-    /// capturing. Populated by the five mutation primitives via
-    /// [`Scene::record_undo_before`]; consumed by the app (`take_undo_recording`)
-    /// to build a cheap history delta instead of a full document clone. See
-    /// [`UndoRecording`].
-    undo_recording: Option<UndoRecording>,
 }
+
+impl RenderCaches {
+    fn new() -> Self {
+        Self {
+            annotation_highlight_cache: RefCell::new(HashMap::default()),
+            annotation_selected_cache: RefCell::new(HashMap::default()),
+            object_data_cache: crate::entities::object_data::ObjectDataCache::default(),
+            lighting_cache: RefCell::new(HashMap::default()),
+            dynamic_preview_cache: None,
+            #[cfg(any(test, not(target_arch = "wasm32")))]
+            selection_fingerprint_cache: 0,
+            interaction_index_cache: RefCell::new(Vec::new()),
+            interaction_base_index_cache: RefCell::new(None),
+            interaction_overlay_index_cache: RefCell::new(None),
+            interaction_handle_index_cache: RefCell::new(None),
+            sort_cache: RefCell::new(None),
+            draw_depth_cache: RefCell::new(None),
+            block_solid_snaps_cache: RefCell::new(None),
+            hatch_cache: RefCell::new(HashMap::default()),
+            selected_hatch_overlay_cache: RefCell::new(None),
+            combined_preview_hatch_cache: RefCell::new(None),
+            wipeout_cache: RefCell::new(HashMap::default()),
+            image_cache: RefCell::new(HashMap::default()),
+            mesh_cache: RefCell::new(HashMap::default()),
+            interaction_mesh_cache: RefCell::new(None),
+            mesh_pick_lookup_cache: RefCell::new(None),
+            mesh_pick_boxes_cache: RefCell::new(None),
+            frozen_hatch_cache: RefCell::new(HashMap::default()),
+            frozen_wipeout_cache: RefCell::new(HashMap::default()),
+            frozen_image_cache: RefCell::new(HashMap::default()),
+            point_cloud_cache: RefCell::new(HashMap::default()),
+            frozen_mesh_cache: RefCell::new(HashMap::default()),
+            viewport_style_override_cache: RefCell::new(None),
+            view_rep_reference_cache: RefCell::new(None),
+            insert_hatch_cache: RefCell::new(None),
+            paper_sheet_cache: RefCell::new(HashMap::default()),
+            paper_viewport_cache: RefCell::new(HashMap::default()),
+            paper_sheet_render_cache: RefCell::new(HashMap::default()),
+            paper_sheet_split_cache: RefCell::new(paper::SheetSplitCache::default()),
+            styled_wire_cache: RefCell::new(HashMap::default()),
+            styled_hatch_cache: RefCell::new(HashMap::default()),
+            styled_wire_fill_cache: RefCell::new(HashMap::default()),
+            paper_projected_cache: RefCell::new(HashMap::default()),
+            constraint_status_cache: Default::default(),
+            model_extents_cache: RefCell::new(None),
+            model_space_block_cache: std::cell::Cell::new(None),
+            entity_block_map_cache: RefCell::new(None),
+            block_members_cache: RefCell::new(None),
+            leaders_by_annotation_cache: RefCell::new(None),
+            unindexable_cache: RefCell::new(None),
+            layout_type_names_cache: RefCell::new(None),
+            layout_names_cache: RefCell::new(None),
+            scale_picker_cache: RefCell::new(None),
+            ucs_names_cache: RefCell::new(None),
+            dependency_index_cache: RefCell::new(None),
+            associative_hatch_source_cache: RefCell::new(None),
+            associative_centermark_source_cache: RefCell::new(None),
+            glyph_cache: RefCell::new(None),
+            persisted_hidden_cache: std::cell::Cell::new(None),
+            document_render_env_cache: RefCell::new(None),
+            block_defn_cache: RefCell::new(HashMap::default()),
+            entity_index_cache: RefCell::new(None),
+            split_cache: RefCell::new(HashMap::default()),
+            stub_expansion_cache: RefCell::new(None),
+            viewport_frozen_member_cache: RefCell::new(HashMap::default()),
+        }
+    }
+}
+
 
 fn section_frame(
     data: &document::entities::SectionObjectData,
@@ -3588,6 +3667,7 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            caches: RenderCaches::new(),
             camera: Rc::new(RefCell::new(Camera::default())),
             previous_view: None,
             model_tiles: RefCell::new(vec![ModelTile {
@@ -3604,9 +3684,7 @@ impl Scene {
             }]),
             active_model_tile: std::cell::Cell::new(0),
             sdf_text_cache: RefCell::new(HashMap::default()),
-            annotation_highlight_cache: RefCell::new(HashMap::default()),
             outline_steps: RefCell::new(HashMap::default()),
-            annotation_selected_cache: RefCell::new(HashMap::default()),
             last_sdf_text: RefCell::new(HashMap::default()),
             // One pane mapped to tile 0 — matches the single default tile above.
             model_panes: iced::widget::pane_grid::State::new(0).0,
@@ -3614,8 +3692,6 @@ impl Scene {
             selection: std::sync::Arc::new(std::cell::RefCell::new(SelectionState::default())),
             document: Document::new(),
             last_created_dimension: None,
-            object_data_cache: crate::entities::object_data::ObjectDataCache::default(),
-            lighting_cache: RefCell::new(HashMap::default()),
             visibility_states: HashMap::default(),
             selected: HashSet::default(),
             previous_selected: Vec::new(),
@@ -3658,7 +3734,6 @@ impl Scene {
             preview_wires: vec![],
             solid_history_preview_wires: HashMap::default(),
             preview_hatches: Arc::new(Vec::new()),
-            dynamic_preview_cache: None,
             preview_text: vec![],
             interim_wire: None,
             layer_table_dirty: false,
@@ -3673,56 +3748,21 @@ impl Scene {
             hover_generation: 0,
             groups_epoch: 0,
             groups_snapshot: RefCell::new(None),
-            #[cfg(any(test, not(target_arch = "wasm32")))]
-            selection_fingerprint_cache: 0,
             selection_fingerprint_dirty: false,
             viewport_interaction_sets: RefCell::new(None),
             wire_cache: RefCell::new(None),
-            interaction_index_cache: RefCell::new(Vec::new()),
             interaction_index_pending_key: std::cell::Cell::new(None),
-            interaction_base_index_cache: RefCell::new(None),
-            interaction_overlay_index_cache: RefCell::new(None),
             interaction_overlay_changes: RefCell::new(None),
-            interaction_handle_index_cache: RefCell::new(None),
-            sort_cache: RefCell::new(None),
-            draw_depth_cache: RefCell::new(None),
-            block_solid_snaps_cache: RefCell::new(None),
             draw_depth_generation: std::cell::Cell::new(0),
             no_draw_depths: Arc::new(HashMap::default()),
-            hatch_cache: RefCell::new(HashMap::default()),
             hatch_hosts: RefCell::new(HashMap::default()),
-            selected_hatch_overlay_cache: RefCell::new(None),
-            combined_preview_hatch_cache: RefCell::new(None),
-            wipeout_cache: RefCell::new(HashMap::default()),
-            image_cache: RefCell::new(HashMap::default()),
-            mesh_cache: RefCell::new(HashMap::default()),
-            interaction_mesh_cache: RefCell::new(None),
-            mesh_pick_lookup_cache: RefCell::new(None),
-            mesh_pick_boxes_cache: RefCell::new(None),
-            frozen_hatch_cache: RefCell::new(HashMap::default()),
-            frozen_wipeout_cache: RefCell::new(HashMap::default()),
-            frozen_image_cache: RefCell::new(HashMap::default()),
-            point_cloud_cache: RefCell::new(HashMap::default()),
-            frozen_mesh_cache: RefCell::new(HashMap::default()),
-            viewport_style_override_cache: RefCell::new(None),
-            view_rep_reference_cache: RefCell::new(None),
-            insert_hatch_cache: RefCell::new(None),
-            paper_sheet_cache: RefCell::new(HashMap::default()),
-            paper_viewport_cache: RefCell::new(HashMap::default()),
-            paper_sheet_render_cache: RefCell::new(HashMap::default()),
-            paper_sheet_split_cache: RefCell::new(paper::SheetSplitCache::default()),
             display_plot_style_cache: RefCell::new(HashMap::default()),
-            styled_wire_cache: RefCell::new(HashMap::default()),
-            styled_hatch_cache: RefCell::new(HashMap::default()),
-            styled_wire_fill_cache: RefCell::new(HashMap::default()),
-            paper_projected_cache: RefCell::new(HashMap::default()),
             current_layout: "Model".to_string(),
             block_edit_block: None,
             block_visibility_reveal: false,
             block_construction_hidden: Default::default(),
             block_constraint_status_mode: false,
             block_constraint_status_colors: ["8".into(), "2".into(), "3".into(), "1".into()],
-            constraint_status_cache: Default::default(),
             constraint_status_suppressed: std::cell::Cell::new(false),
             viewcube_ucs: glam::Mat4::IDENTITY,
             hatches: HashMap::default(),
@@ -3740,26 +3780,13 @@ impl Scene {
             annotation_scale: 1.0,
             dim_overrides: None,
             annotation_affects_wires: std::cell::Cell::new(None),
-            model_extents_cache: RefCell::new(None),
-            model_space_block_cache: std::cell::Cell::new(None),
-            entity_block_map_cache: RefCell::new(None),
-            block_members_cache: RefCell::new(None),
-            leaders_by_annotation_cache: RefCell::new(None),
-            unindexable_cache: RefCell::new(None),
-            layout_type_names_cache: RefCell::new(None),
             layout_epoch: 0,
             unopened_layouts: Default::default(),
             new_layout_plot_style: String::new(),
-            layout_names_cache: RefCell::new(None),
             scale_epoch: 0,
-            scale_picker_cache: RefCell::new(None),
             ucs_epoch: 0,
-            ucs_names_cache: RefCell::new(None),
-            dependency_index_cache: RefCell::new(None),
             tables_modified: HashSet::default(),
-            associative_hatch_source_cache: RefCell::new(None),
             associative_centerline_source_cache: RefCell::new(None),
-            associative_centermark_source_cache: RefCell::new(None),
             center_notices: Vec::new(),
             parametric_constraints: Vec::new(),
             constraint_network_moves: Vec::new(),
@@ -3775,7 +3802,6 @@ impl Scene {
             hidden_parametric_constraints: HashSet::default(),
             shown_parametric_constraints: HashSet::default(),
             constraints_epoch: 0,
-            glyph_cache: RefCell::new(None),
             named_parameters: named_parameters::ParameterTable::new(),
             native_graph_fingerprint: None,
             has_associative_centers: std::cell::Cell::new(None),
@@ -3785,11 +3811,7 @@ impl Scene {
             has_face3d: std::cell::Cell::new(None),
             has_section_objects: std::cell::Cell::new(None),
             has_tables: std::cell::Cell::new(None),
-            persisted_hidden_cache: std::cell::Cell::new(None),
-            document_render_env_cache: RefCell::new(None),
             background_image_cache: RefCell::new(HashMap::default()),
-            block_defn_cache: RefCell::new(HashMap::default()),
-            entity_index_cache: RefCell::new(None),
             last_render_aspect: std::cell::Cell::new(16.0 / 9.0),
             last_world_per_pixel: std::cell::Cell::new(0.0),
             last_view_aspect: std::cell::Cell::new(0.0),
@@ -3806,11 +3828,8 @@ impl Scene {
             nav_changed_at: std::cell::Cell::new(None),
             nav_perf_pending: std::cell::Cell::new(None),
             resident_wire_sets: RefCell::new(HashMap::default()),
-            split_cache: RefCell::new(HashMap::default()),
             tess_memo: RefCell::new(HashMap::default()),
             tess_memo_guard: std::cell::Cell::new(0),
-            stub_expansion_cache: RefCell::new(None),
-            viewport_frozen_member_cache: RefCell::new(HashMap::default()),
             resident_tess_memo: RefCell::new(HashMap::default()),
             resident_memo_backing: RefCell::new(MemoBacking::default()),
             building_resident_set: std::cell::Cell::new(false),
@@ -4009,7 +4028,7 @@ impl Scene {
     }
 
     pub(crate) fn refresh_object_data_cache(&mut self) {
-        self.object_data_cache = crate::entities::object_data::build_cache(&self.document);
+        self.caches.object_data_cache = crate::entities::object_data::build_cache(&self.document);
     }
 
     pub(super) fn world_per_pixel(&self) -> Option<f32> {
@@ -4067,7 +4086,7 @@ impl Scene {
         // before the drawing had a complex one kept no path for its children.
         key = key.rotate_left(13) ^ crate::catalog::linetypes::defines_complex_lt(&self.document) as u64;
         let stale = {
-            let cache = self.block_defn_cache.borrow();
+            let cache = self.caches.block_defn_cache.borrow();
             match cache.get(&key) {
                 Some((epoch, arc)) if *epoch == self.block_epoch => return Arc::clone(arc),
                 Some((epoch, arc)) => Some((*epoch, Arc::clone(arc))),
@@ -4104,7 +4123,7 @@ impl Scene {
                     );
                 }
                 let arc = Arc::new(built);
-                let mut cache = self.block_defn_cache.borrow_mut();
+                let mut cache = self.caches.block_defn_cache.borrow_mut();
                 self.bound_block_defn_cache(&mut cache);
                 cache.insert(key, (self.block_epoch, Arc::clone(&arc)));
                 return arc;
@@ -4129,7 +4148,7 @@ impl Scene {
             built.disable_prototypes();
         }
         let arc = Arc::new(built);
-        let mut cache = self.block_defn_cache.borrow_mut();
+        let mut cache = self.caches.block_defn_cache.borrow_mut();
         cache.retain(|_, (epoch, _)| *epoch == self.block_epoch);
         self.bound_block_defn_cache(&mut cache);
         cache.insert(key, (self.block_epoch, Arc::clone(&arc)));
@@ -4141,7 +4160,7 @@ impl Scene {
     /// block solids, and every viewport's block cache asked again (#2861), so
     /// the map is kept until the geometry changes.
     fn block_solid_snaps(&self) -> Arc<BlockSolidSnaps> {
-        if let Some((epoch, snaps)) = self.block_solid_snaps_cache.borrow().as_ref() {
+        if let Some((epoch, snaps)) = self.caches.block_solid_snaps_cache.borrow().as_ref() {
             if *epoch == self.geometry_epoch {
                 return Arc::clone(snaps);
             }
@@ -4153,7 +4172,7 @@ impl Scene {
                 .filter(|(_, points)| !points.is_empty())
                 .collect(),
         );
-        *self.block_solid_snaps_cache.borrow_mut() =
+        *self.caches.block_solid_snaps_cache.borrow_mut() =
             Some((self.geometry_epoch, Arc::clone(&snaps)));
         snaps
     }
@@ -4182,7 +4201,7 @@ impl Scene {
         if !self.hidden_dynamic_dimensions.is_empty() {
             return;
         }
-        *self.dependency_index_cache.borrow_mut() = prepared.dependency_index;
+        *self.caches.dependency_index_cache.borrow_mut() = prepared.dependency_index;
         let block = self.model_space_block_handle();
         let scale = crate::scene::annotative::scale_handle_by_name(
             &self.document,
@@ -4223,14 +4242,14 @@ impl Scene {
         // Reuse the loader's draw-order map with this scene's epoch.
         if let Some(mut depths) = prepared.draw_depths {
             depths.epoch = self.geometry_epoch;
-            *self.draw_depth_cache.borrow_mut() = Some(depths);
+            *self.caches.draw_depth_cache.borrow_mut() = Some(depths);
         }
         // Same for the block definitions, stamped with this scene's block
         // epoch: the document has not been touched between the loader
         // finishing and this call, so they describe it exactly.
         if !prepared.block_defns.is_empty() {
             let epoch = self.block_epoch;
-            let mut cache = self.block_defn_cache.borrow_mut();
+            let mut cache = self.caches.block_defn_cache.borrow_mut();
             for (key, defns) in prepared.block_defns {
                 cache.insert(key, (epoch, defns));
             }
@@ -4239,14 +4258,14 @@ impl Scene {
             self.cache_interaction_index(self.geometry_epoch, prepared.wires, index);
         }
         if let Some(index) = prepared.entity_index {
-            *self.entity_index_cache.borrow_mut() = Some((self.geometry_epoch, index));
+            *self.caches.entity_index_cache.borrow_mut() = Some((self.geometry_epoch, index));
         }
         if let Some((space_key, index)) = prepared.handle_index {
-            *self.interaction_handle_index_cache.borrow_mut() =
+            *self.caches.interaction_handle_index_cache.borrow_mut() =
                 Some((self.geometry_epoch, space_key, index));
         }
         if let Some((space_key, hatches)) = prepared.insert_hatches {
-            *self.insert_hatch_cache.borrow_mut() = Some((self.geometry_epoch, space_key, hatches));
+            *self.caches.insert_hatch_cache.borrow_mut() = Some((self.geometry_epoch, space_key, hatches));
         }
     }
 
@@ -4578,7 +4597,7 @@ impl Scene {
         }
         let old = std::mem::replace(&mut self.count_display, display);
         let (Some(old), Some(new)) = (old, self.count_display.as_ref()) else {
-            self.hatch_cache.borrow_mut().clear();
+            self.caches.hatch_cache.borrow_mut().clear();
             self.recolor_meshes();
             self.bump_geometry_no_blocks();
             return;
@@ -4709,10 +4728,10 @@ impl Scene {
             self.sync_active_space_to_document();
             self.recolor_meshes();
             *self.wire_cache.borrow_mut() = None;
-            *self.interaction_mesh_cache.borrow_mut() = None;
-            *self.mesh_pick_lookup_cache.borrow_mut() = None;
-            *self.mesh_pick_boxes_cache.borrow_mut() = None;
-            *self.insert_hatch_cache.borrow_mut() = None;
+            *self.caches.interaction_mesh_cache.borrow_mut() = None;
+            *self.caches.mesh_pick_lookup_cache.borrow_mut() = None;
+            *self.caches.mesh_pick_boxes_cache.borrow_mut() = None;
+            *self.caches.insert_hatch_cache.borrow_mut() = None;
         }
     }
 
@@ -4754,9 +4773,9 @@ impl Scene {
         self.display_plot_style_cache
             .borrow_mut()
             .retain(|(layout, _), _| layout != &self.current_layout);
-        self.styled_wire_cache.borrow_mut().clear();
-        self.styled_hatch_cache.borrow_mut().clear();
-        self.styled_wire_fill_cache.borrow_mut().clear();
+        self.caches.styled_wire_cache.borrow_mut().clear();
+        self.caches.styled_hatch_cache.borrow_mut().clear();
+        self.caches.styled_wire_fill_cache.borrow_mut().clear();
         self.load_layout_header_fields();
     }
 
@@ -4885,7 +4904,7 @@ impl Scene {
             // Visibility is a scene concern. Normal edit bookkeeping can
             // regenerate table pictures, prune fields and solve associations.
             let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
-            if let Some(cache) = self.dynamic_preview_cache.as_mut() {
+            if let Some(cache) = self.caches.dynamic_preview_cache.as_mut() {
                 // Hiding the source for its overlay leaves the solve input intact.
                 if cache.geometry_epoch == self.geometry_epoch {
                     cache.geometry_epoch = epoch;
@@ -5269,7 +5288,7 @@ impl Scene {
         } else {
             self.interaction_block_handle()
         };
-        if let Some((epoch, cached_space, any)) = self.persisted_hidden_cache.get() {
+        if let Some((epoch, cached_space, any)) = self.caches.persisted_hidden_cache.get() {
             if cached_space == space {
                 if epoch == self.geometry_epoch {
                     return any;
@@ -5293,7 +5312,7 @@ impl Scene {
                         })
                     };
                     if unchanged {
-                        self.persisted_hidden_cache
+                        self.caches.persisted_hidden_cache
                             .set(Some((self.geometry_epoch, space, any)));
                         return any;
                     }
@@ -5301,7 +5320,7 @@ impl Scene {
             }
         }
         let any = !self.persisted_hidden_objects().is_empty();
-        self.persisted_hidden_cache
+        self.caches.persisted_hidden_cache
             .set(Some((self.geometry_epoch, space, any)));
         any
     }
@@ -5719,13 +5738,13 @@ impl Scene {
     }
 
     pub fn cached_layout_names(&self) -> std::sync::Arc<Vec<String>> {
-        if let Some((epoch, names)) = self.layout_names_cache.borrow().as_ref() {
+        if let Some((epoch, names)) = self.caches.layout_names_cache.borrow().as_ref() {
             if *epoch == self.layout_epoch {
                 return std::sync::Arc::clone(names);
             }
         }
         let names = std::sync::Arc::new(self.layout_names());
-        *self.layout_names_cache.borrow_mut() =
+        *self.caches.layout_names_cache.borrow_mut() =
             Some((self.layout_epoch, std::sync::Arc::clone(&names)));
         names
     }
@@ -5785,7 +5804,7 @@ impl Scene {
         let imperial = self.prefers_imperial_scales();
         let current = self.document.header.current_annotation_scale.clone();
         if let Some((epoch, cached_factor, cached_imperial, cached_current, list)) =
-            self.scale_picker_cache.borrow().as_ref()
+            self.caches.scale_picker_cache.borrow().as_ref()
         {
             if *epoch == self.scale_epoch
                 && *cached_factor == factor
@@ -5796,7 +5815,7 @@ impl Scene {
             }
         }
         let list = std::sync::Arc::new(self.scale_picker_list());
-        *self.scale_picker_cache.borrow_mut() = Some((
+        *self.caches.scale_picker_cache.borrow_mut() = Some((
             self.scale_epoch,
             factor,
             imperial,
@@ -5814,7 +5833,7 @@ impl Scene {
     /// (#34, mirrors `cached_layout_names`). Same empty-name filter the view
     /// blocks used when building the list inline every frame.
     pub fn cached_ucs_names(&self) -> std::sync::Arc<[String]> {
-        if let Some((epoch, names)) = self.ucs_names_cache.borrow().as_ref() {
+        if let Some((epoch, names)) = self.caches.ucs_names_cache.borrow().as_ref() {
             if *epoch == self.ucs_epoch {
                 return std::sync::Arc::clone(names);
             }
@@ -5827,7 +5846,7 @@ impl Scene {
             .filter(|n| !n.is_empty())
             .collect::<Vec<_>>()
             .into();
-        *self.ucs_names_cache.borrow_mut() = Some((self.ucs_epoch, std::sync::Arc::clone(&names)));
+        *self.caches.ucs_names_cache.borrow_mut() = Some((self.ucs_epoch, std::sync::Arc::clone(&names)));
         names
     }
 
@@ -5889,7 +5908,7 @@ impl Scene {
     /// pan/zoom never re-tessellates the sheet.
     fn paper_sheet_wires_arc(&self) -> Arc<Vec<WireModel>> {
         {
-            let cache = self.paper_sheet_cache.borrow();
+            let cache = self.caches.paper_sheet_cache.borrow();
             if let Some((epoch, gen, arc)) = cache.get(&self.current_layout) {
                 if *epoch == self.geometry_epoch {
                     self.last_model_wire_gen.set(*gen);
@@ -5915,7 +5934,7 @@ impl Scene {
         let arc = Arc::new(wires);
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
         self.last_model_wire_gen.set(gen);
-        let mut cache = self.paper_sheet_cache.borrow_mut();
+        let mut cache = self.caches.paper_sheet_cache.borrow_mut();
         cache.retain(|_, (epoch, _, _)| *epoch == self.geometry_epoch);
         cache.insert(
             self.current_layout.clone(),
@@ -6060,7 +6079,7 @@ impl Scene {
 
     /// Invalidate only the draw-order depth cache without dropping geometry tessellation.
     pub fn invalidate_draw_depth(&self) {
-        *self.draw_depth_cache.borrow_mut() = None;
+        *self.caches.draw_depth_cache.borrow_mut() = None;
     }
 
     /// Per-entity stable draw-order depth, keyed by entity handle value.
@@ -6075,7 +6094,7 @@ impl Scene {
     #[doc(hidden)]
     pub fn draw_depth_map(&self) -> Arc<HashMap<u64, [f32; 2]>> {
         {
-            let cache = self.draw_depth_cache.borrow();
+            let cache = self.caches.draw_depth_cache.borrow();
             if let Some(cache) = cache.as_ref() {
                 if cache.epoch == self.geometry_epoch {
                     return Arc::clone(&cache.depths);
@@ -6088,7 +6107,7 @@ impl Scene {
         // Replay Add/Remove into the retained sparse order directory. Removed
         // entries stay in `blocks`/`owners` as tombstones, so Undo/Redo restores
         // their exact prior label without shifting a sibling.
-        let stale_cache = self.draw_depth_cache.borrow_mut().take();
+        let stale_cache = self.caches.draw_depth_cache.borrow_mut().take();
         if let Some(mut cache) = stale_cache {
             if let Some(deltas) = self.replay_since(cache.epoch) {
                 if deltas
@@ -6097,7 +6116,7 @@ impl Scene {
                 {
                     cache.epoch = self.geometry_epoch;
                     let arc = Arc::clone(&cache.depths);
-                    *self.draw_depth_cache.borrow_mut() = Some(cache);
+                    *self.caches.draw_depth_cache.borrow_mut() = Some(cache);
                     return arc;
                 }
 
@@ -6184,7 +6203,7 @@ impl Scene {
                 if incremental_ok {
                     cache.epoch = self.geometry_epoch;
                     let arc = Arc::clone(&cache.depths);
-                    *self.draw_depth_cache.borrow_mut() = Some(cache);
+                    *self.caches.draw_depth_cache.borrow_mut() = Some(cache);
                     if perf {
                         crate::perf_record!(
                             "[perf] draw-depth-patch {:>7.1}ms entries={} changes={}",
@@ -6270,7 +6289,7 @@ impl Scene {
             blocks.insert(block, entries);
         }
         let arc = Arc::new(depth_map);
-        *self.draw_depth_cache.borrow_mut() = Some(DrawDepthCache {
+        *self.caches.draw_depth_cache.borrow_mut() = Some(DrawDepthCache {
             epoch: self.geometry_epoch,
             depths: Arc::clone(&arc),
             blocks,
@@ -6328,7 +6347,7 @@ impl Scene {
     ) -> Option<Arc<Vec<HatchModel>>> {
         let started = crate::perf::enabled().then(iced::time::Instant::now);
         let (epoch, cached) = {
-            let cache = self.hatch_cache.borrow();
+            let cache = self.caches.hatch_cache.borrow();
             let (epoch, cached_sel, arc) = cache.get(key)?;
             if *cached_sel != sel_sig {
                 return None;
@@ -6463,7 +6482,7 @@ impl Scene {
             models.push(model);
         }
         let arc = Arc::new(models);
-        self.hatch_cache.borrow_mut().insert(
+        self.caches.hatch_cache.borrow_mut().insert(
             key.clone(),
             (self.geometry_epoch, sel_sig, Arc::clone(&arc)),
         );
@@ -6511,7 +6530,7 @@ impl Scene {
         );
         {
             let reuse = {
-                let cache = self.hatch_cache.borrow();
+                let cache = self.caches.hatch_cache.borrow();
                 match cache.get(&key) {
                     // Selection tint is baked in, so the selected set must also
                     // match; category = a changed direct fill or an INSERT
@@ -6539,7 +6558,7 @@ impl Scene {
                 }
             };
             if let Some(arc) = reuse {
-                if let Some((e, _, _)) = self.hatch_cache.borrow_mut().get_mut(&key) {
+                if let Some((e, _, _)) = self.caches.hatch_cache.borrow_mut().get_mut(&key) {
                     *e = self.geometry_epoch;
                 }
                 return arc;
@@ -6579,7 +6598,7 @@ impl Scene {
                 self.selected.len(),
             );
         }
-        self.hatch_cache
+        self.caches.hatch_cache
             .borrow_mut()
             .insert(key, (self.geometry_epoch, sel_sig, Arc::clone(&arc)));
         arc
@@ -6628,7 +6647,7 @@ impl Scene {
     fn wipeout_cache_current(&self, cached_epoch: u64, cached_empty: bool) -> bool {
         let any_wipeout = std::cell::OnceCell::<bool>::new();
         let mut block_wipeouts = std::collections::HashMap::new();
-        let dependencies = self.dependency_index_cache.borrow();
+        let dependencies = self.caches.dependency_index_cache.borrow();
         let mask_hosts = dependencies
             .as_ref()
             .filter(|_| cached_empty && self.block_edit_block.is_none())
@@ -6682,7 +6701,7 @@ impl Scene {
         let key = (target_block, self.current_layout.clone());
         {
             let reuse = {
-                let cache = self.wipeout_cache.borrow();
+                let cache = self.caches.wipeout_cache.borrow();
                 match cache.get(&key) {
                     Some((cached_epoch, arc))
                         if self.wipeout_cache_current(*cached_epoch, arc.is_empty()) =>
@@ -6693,7 +6712,7 @@ impl Scene {
                 }
             };
             if let Some(arc) = reuse {
-                if let Some((e, _)) = self.wipeout_cache.borrow_mut().get_mut(&key) {
+                if let Some((e, _)) = self.caches.wipeout_cache.borrow_mut().get_mut(&key) {
                     *e = self.geometry_epoch;
                 }
                 return arc;
@@ -6719,7 +6738,7 @@ impl Scene {
                 arc.len(),
             );
         }
-        self.wipeout_cache
+        self.caches.wipeout_cache
             .borrow_mut()
             .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
         arc
@@ -6729,7 +6748,7 @@ impl Scene {
         let target_block = self.content_render_block_handle();
         {
             let reuse = {
-                let cache = self.image_cache.borrow();
+                let cache = self.caches.image_cache.borrow();
                 match cache.get(&target_block) {
                     Some((cached_epoch, arc))
                         if self.category_cache_valid(
@@ -6746,7 +6765,7 @@ impl Scene {
             if let Some(arc) = reuse {
                 // No image changed since — keep it warm, just advance the sync
                 // epoch so the next replay window stays short.
-                if let Some((e, _)) = self.image_cache.borrow_mut().get_mut(&target_block) {
+                if let Some((e, _)) = self.caches.image_cache.borrow_mut().get_mut(&target_block) {
                     *e = self.geometry_epoch;
                 }
                 return arc;
@@ -6764,7 +6783,7 @@ impl Scene {
             self.annotation_all_visible(),
             None,
         ));
-        self.image_cache
+        self.caches.image_cache
             .borrow_mut()
             .insert(target_block, (self.geometry_epoch, Arc::clone(&arc)));
         arc
@@ -6789,8 +6808,8 @@ impl Scene {
         }
         let perf = crate::perf::enabled();
         let started = perf.then(iced::time::Instant::now);
-        let a = self.patch_image_cache_entries(&self.image_cache, prev_epoch, handles);
-        let b = self.patch_image_cache_entries(&self.frozen_image_cache, prev_epoch, handles);
+        let a = self.patch_image_cache_entries(&self.caches.image_cache, prev_epoch, handles);
+        let b = self.patch_image_cache_entries(&self.caches.frozen_image_cache, prev_epoch, handles);
         let c = self.patch_paper_sheet_images(prev_epoch, handles);
         let counts = (a.0 + b.0 + c.0, a.1 + b.1 + c.1, a.2 + b.2 + c.2);
         if perf {
@@ -6847,7 +6866,7 @@ impl Scene {
         let mut seen = 0usize;
         let mut patched = 0usize;
         let mut stale = 0usize;
-        self.paper_sheet_render_cache
+        self.caches.paper_sheet_render_cache
             .borrow_mut()
             .retain(|_, sheet| {
                 seen += 1;
@@ -7186,7 +7205,7 @@ impl Scene {
         }
         let started = crate::perf::enabled().then(iced::time::Instant::now);
         let (epoch, cached) = {
-            let cache = self.mesh_cache.borrow();
+            let cache = self.caches.mesh_cache.borrow();
             let (epoch, arc) = cache.get(key)?;
             (*epoch, Arc::clone(arc))
         };
@@ -7244,7 +7263,7 @@ impl Scene {
             .collect();
         models.extend(fresh);
         let arc = Arc::new(models);
-        self.mesh_cache
+        self.caches.mesh_cache
             .borrow_mut()
             .insert(key.clone(), (self.geometry_epoch, Arc::clone(&arc)));
         if let Some(started) = started {
@@ -7275,7 +7294,7 @@ impl Scene {
         {
             let reuse = {
                 let mesh_memo = RefCell::new(std::collections::HashMap::new());
-                let cache = self.mesh_cache.borrow();
+                let cache = self.caches.mesh_cache.borrow();
                 match cache.get(&key) {
                     // Top-level solids seed self.meshes; the instanced_block part
                     // is driven by INSERTs, so an INSERT edit (e.g. a move) must
@@ -7322,7 +7341,7 @@ impl Scene {
                 }
             };
             if let Some(arc) = reuse {
-                if let Some((e, _)) = self.mesh_cache.borrow_mut().get_mut(&key) {
+                if let Some((e, _)) = self.caches.mesh_cache.borrow_mut().get_mut(&key) {
                     *e = self.geometry_epoch;
                 }
                 return arc;
@@ -7353,7 +7372,7 @@ impl Scene {
             );
         }
         let arc = Arc::new(models);
-        self.mesh_cache
+        self.caches.mesh_cache
             .borrow_mut()
             .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
         arc
@@ -7584,7 +7603,7 @@ impl Scene {
                 return self.meshes_arc();
             }
             let key = self.interaction_space_key();
-            if let Some((epoch, cached_key, meshes)) = self.interaction_mesh_cache.borrow().as_ref()
+            if let Some((epoch, cached_key, meshes)) = self.caches.interaction_mesh_cache.borrow().as_ref()
             {
                 if *epoch == self.geometry_epoch && *cached_key == key {
                     return Arc::clone(meshes);
@@ -7593,12 +7612,12 @@ impl Scene {
             let frozen: HashSet<Handle> = frozen.iter().copied().collect();
             let viewport = self.active_viewport.unwrap_or(Handle::NULL);
             let meshes = self.meshes_for_viewport(viewport, &frozen);
-            *self.interaction_mesh_cache.borrow_mut() =
+            *self.caches.interaction_mesh_cache.borrow_mut() =
                 Some((self.geometry_epoch, key, Arc::clone(&meshes)));
             return meshes;
         }
         let key = self.interaction_space_key();
-        if let Some((epoch, cached_key, meshes)) = self.interaction_mesh_cache.borrow().as_ref() {
+        if let Some((epoch, cached_key, meshes)) = self.caches.interaction_mesh_cache.borrow().as_ref() {
             if *epoch == self.geometry_epoch && *cached_key == key {
                 return Arc::clone(meshes);
             }
@@ -7610,7 +7629,7 @@ impl Scene {
             self.annotation_all_visible(),
             self.active_viewport,
         ));
-        *self.interaction_mesh_cache.borrow_mut() =
+        *self.caches.interaction_mesh_cache.borrow_mut() =
             Some((self.geometry_epoch, key, Arc::clone(&meshes)));
         meshes
     }
@@ -7618,7 +7637,7 @@ impl Scene {
     fn mesh_pick_lookup(&self, meshes: &Arc<Vec<MeshLodSet>>) -> Arc<HashMap<Handle, Vec<u32>>> {
         let source = Arc::as_ptr(meshes) as usize;
         {
-            let cache = self.mesh_pick_lookup_cache.borrow();
+            let cache = self.caches.mesh_pick_lookup_cache.borrow();
             if let Some((ptr, weak, lookup)) = cache.as_ref() {
                 if *ptr == source
                     && weak
@@ -7637,7 +7656,7 @@ impl Scene {
             lookup.entry(handle).or_default().push(index as u32);
         }
         let lookup = Arc::new(lookup);
-        *self.mesh_pick_lookup_cache.borrow_mut() =
+        *self.caches.mesh_pick_lookup_cache.borrow_mut() =
             Some((source, Arc::downgrade(meshes), Arc::clone(&lookup)));
         lookup
     }
@@ -7653,7 +7672,7 @@ impl Scene {
     ) -> Arc<rustc_hash::FxHashMap<usize, [glam::DVec3; 2]>> {
         let source = Arc::as_ptr(meshes) as usize;
         {
-            let cache = self.mesh_pick_boxes_cache.borrow();
+            let cache = self.caches.mesh_pick_boxes_cache.borrow();
             if let Some((ptr, weak, boxes)) = cache.as_ref() {
                 if *ptr == source
                     && weak
@@ -7678,7 +7697,7 @@ impl Scene {
             }
         }
         let boxes = Arc::new(boxes);
-        *self.mesh_pick_boxes_cache.borrow_mut() =
+        *self.caches.mesh_pick_boxes_cache.borrow_mut() =
             Some((source, Arc::downgrade(meshes), Arc::clone(&boxes)));
         boxes
     }
@@ -8102,7 +8121,7 @@ impl Scene {
     fn view_rep_references(&self) -> Arc<Vec<(Handle, Handle)>> {
         let model = self.model_space_block_handle();
         if let Some((epoch, cached_model, references)) =
-            self.view_rep_reference_cache.borrow().as_ref()
+            self.caches.view_rep_reference_cache.borrow().as_ref()
         {
             if *epoch == self.geometry_epoch && *cached_model == model {
                 return Arc::clone(references);
@@ -8119,7 +8138,7 @@ impl Scene {
             })
             .collect();
         let references = Arc::new(references);
-        *self.view_rep_reference_cache.borrow_mut() =
+        *self.caches.view_rep_reference_cache.borrow_mut() =
             Some((self.geometry_epoch, model, Arc::clone(&references)));
         references
     }
@@ -8161,7 +8180,7 @@ impl Scene {
             return 0;
         };
         let stale = self
-            .viewport_style_override_cache
+            .caches.viewport_style_override_cache
             .borrow()
             .as_ref()
             .map(|(epoch, _)| *epoch != self.geometry_epoch)
@@ -8185,10 +8204,10 @@ impl Scene {
                     );
                 }
             }
-            *self.viewport_style_override_cache.borrow_mut() =
+            *self.caches.viewport_style_override_cache.borrow_mut() =
                 Some((self.geometry_epoch, overridden));
         }
-        self.viewport_style_override_cache
+        self.caches.viewport_style_override_cache
             .borrow()
             .as_ref()
             .is_some_and(|(_, overridden)| overridden.contains(&viewport))
@@ -8224,7 +8243,7 @@ impl Scene {
         } else {
             0
         };
-        if let Some((e, s, arc)) = self.frozen_hatch_cache.borrow().get(&key) {
+        if let Some((e, s, arc)) = self.caches.frozen_hatch_cache.borrow().get(&key) {
             if *e == self.geometry_epoch && *s == sel {
                 return Arc::clone(arc);
             }
@@ -8237,7 +8256,7 @@ impl Scene {
             Some(viewport),
             tint_selected,
         ));
-        self.frozen_hatch_cache
+        self.caches.frozen_hatch_cache
             .borrow_mut()
             .insert(key, (self.geometry_epoch, sel, Arc::clone(&arc)));
         arc
@@ -8262,7 +8281,7 @@ impl Scene {
         let sig = Self::frozen_layers_sig(frozen) ^ context_sig ^ Self::layer_walk_sig(layer_walk);
         let key = (target_block, self.current_layout.clone(), sig);
         {
-            let reuse = match self.frozen_wipeout_cache.borrow().get(&key) {
+            let reuse = match self.caches.frozen_wipeout_cache.borrow().get(&key) {
                 Some((cached_epoch, arc))
                     if self.wipeout_cache_current(*cached_epoch, arc.is_empty()) =>
                 {
@@ -8275,7 +8294,7 @@ impl Scene {
                 // at its original epoch it would eventually fall below
                 // `geometry_journal_floor`, where no delta can be replayed and
                 // every later edit rebuilds it again.
-                if let Some((e, _)) = self.frozen_wipeout_cache.borrow_mut().get_mut(&key) {
+                if let Some((e, _)) = self.caches.frozen_wipeout_cache.borrow_mut().get_mut(&key) {
                     *e = self.geometry_epoch;
                 }
                 return arc;
@@ -8288,7 +8307,7 @@ impl Scene {
             all_visible,
             (!viewport.is_null()).then_some(viewport),
         ));
-        self.frozen_wipeout_cache
+        self.caches.frozen_wipeout_cache
             .borrow_mut()
             .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
         arc
@@ -8320,7 +8339,7 @@ impl Scene {
             target_block,
             Self::frozen_layers_sig(frozen) ^ Self::layer_walk_sig(layer_walk),
         );
-        if let Some((epoch, arc)) = self.point_cloud_cache.borrow().get(&key) {
+        if let Some((epoch, arc)) = self.caches.point_cloud_cache.borrow().get(&key) {
             if *epoch == self.geometry_epoch {
                 return Arc::clone(arc);
             }
@@ -8385,7 +8404,7 @@ impl Scene {
         } else {
             empty()
         };
-        self.point_cloud_cache
+        self.caches.point_cloud_cache
             .borrow_mut()
             .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
         arc
@@ -8471,7 +8490,7 @@ impl Scene {
             self.render_space_layer_walk(target_block, (!viewport.is_null()).then_some(viewport));
         let sig = Self::frozen_layers_sig(frozen) ^ context_sig ^ Self::layer_walk_sig(layer_walk);
         let key = (target_block, sig);
-        if let Some((e, arc)) = self.frozen_image_cache.borrow().get(&key) {
+        if let Some((e, arc)) = self.caches.frozen_image_cache.borrow().get(&key) {
             if *e == self.geometry_epoch {
                 return Arc::clone(arc);
             }
@@ -8483,7 +8502,7 @@ impl Scene {
             all_visible,
             Some(viewport),
         ));
-        self.frozen_image_cache
+        self.caches.frozen_image_cache
             .borrow_mut()
             .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
         arc
@@ -8508,7 +8527,7 @@ impl Scene {
             self.render_space_layer_walk(target_block, (!viewport.is_null()).then_some(viewport));
         let sig = Self::frozen_layers_sig(frozen) ^ context_sig ^ Self::layer_walk_sig(layer_walk);
         let key = (target_block, self.current_layout.clone(), sig);
-        if let Some((e, arc)) = self.frozen_mesh_cache.borrow().get(&key) {
+        if let Some((e, arc)) = self.caches.frozen_mesh_cache.borrow().get(&key) {
             if *e == self.geometry_epoch {
                 return Arc::clone(arc);
             }
@@ -8520,7 +8539,7 @@ impl Scene {
             all_visible,
             Some(viewport),
         ));
-        self.frozen_mesh_cache
+        self.caches.frozen_mesh_cache
             .borrow_mut()
             .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
         arc
@@ -9069,7 +9088,7 @@ impl Scene {
         let interaction_block = self.interaction_block_handle();
         let space_key = self.interaction_space_key();
         {
-            let c = self.insert_hatch_cache.borrow();
+            let c = self.caches.insert_hatch_cache.borrow();
             if let Some((epoch, cached_space, ref arc)) = *c {
                 if cached_space == space_key
                     && self.category_cache_valid(epoch, CACHE_CATEGORY_INSERT_HATCH, |handle| {
@@ -9087,7 +9106,7 @@ impl Scene {
                     let arc = Arc::clone(arc);
                     drop(c);
                     if let Some((cached_epoch, _, _)) =
-                        self.insert_hatch_cache.borrow_mut().as_mut()
+                        self.caches.insert_hatch_cache.borrow_mut().as_mut()
                     {
                         *cached_epoch = self.geometry_epoch;
                     }
@@ -9099,7 +9118,7 @@ impl Scene {
         // structural delta in between): rebuild the entries of those
         // entities alone. A paste of many INSERTs otherwise paid a walk of
         // every block reference in the drawing on the first click after it.
-        let stale = self.insert_hatch_cache.borrow_mut().take();
+        let stale = self.caches.insert_hatch_cache.borrow_mut().take();
         if let Some((epoch, cached_space, mut map)) = stale {
             if cached_space == space_key {
                 if let Some(changes) = self.replay_since(epoch) {
@@ -9115,7 +9134,7 @@ impl Scene {
                         entries.remove(handle);
                     }
                     entries.extend(fresh);
-                    *self.insert_hatch_cache.borrow_mut() =
+                    *self.caches.insert_hatch_cache.borrow_mut() =
                         Some((self.geometry_epoch, space_key, Arc::clone(&map)));
                     return map;
                 }
@@ -9123,7 +9142,7 @@ impl Scene {
         }
         let arc =
             Arc::new(self.collect_insert_hatches(interaction_block, self.document.entities()));
-        *self.insert_hatch_cache.borrow_mut() =
+        *self.caches.insert_hatch_cache.borrow_mut() =
             Some((self.geometry_epoch, space_key, Arc::clone(&arc)));
         arc
     }
@@ -9316,7 +9335,7 @@ impl Scene {
         // attributed: `geometry` moves on any entity edit, `block` only when a
         // definition changes, and the expansion depends on the latter.
         let mut miss = "no-entry";
-        if let Some((weak, epoch, block_epoch, wires)) = self.stub_expansion_cache.borrow().as_ref()
+        if let Some((weak, epoch, block_epoch, wires)) = self.caches.stub_expansion_cache.borrow().as_ref()
         {
             let same_source = weak
                 .upgrade()
@@ -9346,7 +9365,7 @@ impl Scene {
         let expanded = candidates.materialize_stubs();
         if let Some(wires) = expanded.snapshot_arc() {
             let budget = if Self::low_memory_viewing() { 16 } else { 64 } << 20;
-            let mut cache = self.stub_expansion_cache.borrow_mut();
+            let mut cache = self.caches.stub_expansion_cache.borrow_mut();
             if wires.len() * std::mem::size_of::<WireModel>() > budget
                 || Self::resident_wire_bytes(&wires) > budget
             {
@@ -9400,7 +9419,7 @@ impl Scene {
         if !self.view_needs_projected_interaction() {
             return;
         }
-        let cache = self.interaction_index_cache.borrow();
+        let cache = self.caches.interaction_index_cache.borrow();
         if let Some((_, _, _, index)) = cache.iter().rev().find(|(epoch, _, source, _)| {
             *epoch == self.geometry_epoch && source.strong_count() > 0
         }) {
@@ -9413,7 +9432,7 @@ impl Scene {
         wires: &Arc<Vec<WireModel>>,
     ) -> Option<Arc<crate::scene::pick::interaction_index::InteractionIndex>> {
         let source = Arc::as_ptr(wires) as usize;
-        let mut cache = self.interaction_index_cache.borrow_mut();
+        let mut cache = self.caches.interaction_index_cache.borrow_mut();
         cache
             .retain(|(epoch, _, weak, _)| *epoch == self.geometry_epoch && weak.strong_count() > 0);
         if let Some(position) = cache.iter().position(|(_, ptr, weak, _)| {
@@ -9426,7 +9445,7 @@ impl Scene {
             let index = Arc::clone(&entry.3);
             cache.push(entry);
             if self.current_layout == "Model" {
-                *self.interaction_base_index_cache.borrow_mut() = Some((
+                *self.caches.interaction_base_index_cache.borrow_mut() = Some((
                     self.geometry_epoch,
                     self.interaction_space_key(),
                     Arc::clone(&index),
@@ -9445,7 +9464,7 @@ impl Scene {
     ) {
         const MAX_CACHED_SOURCES: usize = 4;
         let source = Arc::as_ptr(&wires) as usize;
-        let mut cache = self.interaction_index_cache.borrow_mut();
+        let mut cache = self.caches.interaction_index_cache.borrow_mut();
         cache.retain(|(cached_epoch, ptr, weak, _)| {
             *cached_epoch == self.geometry_epoch
                 && weak.strong_count() > 0
@@ -9456,7 +9475,7 @@ impl Scene {
             cache.remove(0);
         }
         if epoch == self.geometry_epoch && self.current_layout == "Model" {
-            *self.interaction_base_index_cache.borrow_mut() =
+            *self.caches.interaction_base_index_cache.borrow_mut() =
                 Some((epoch, self.interaction_space_key(), index));
         }
     }
@@ -9528,7 +9547,7 @@ impl Scene {
     fn interaction_overlay_base(&self) -> Option<OverlayBase> {
         let space_key = self.interaction_space_key();
         let (epoch, index) = {
-            let cache = self.interaction_base_index_cache.borrow();
+            let cache = self.caches.interaction_base_index_cache.borrow();
             let (epoch, cached_space, index) = cache.as_ref()?;
             if *epoch == self.geometry_epoch || *cached_space != space_key {
                 return None;
@@ -9563,7 +9582,7 @@ impl Scene {
         epoch: u64,
         index: &Arc<crate::scene::pick::interaction_index::InteractionIndex>,
     ) -> Option<Arc<Vec<WireModel>>> {
-        self.interaction_index_cache.borrow().iter().find_map(
+        self.caches.interaction_index_cache.borrow().iter().find_map(
             |(cached_epoch, _, wires, cached_index)| {
                 (*cached_epoch == epoch && Arc::ptr_eq(cached_index, index))
                     .then(|| wires.upgrade())
@@ -9582,7 +9601,7 @@ impl Scene {
     ) {
         let space_key = self.interaction_space_key();
         {
-            let cache = self.interaction_overlay_index_cache.borrow();
+            let cache = self.caches.interaction_overlay_index_cache.borrow();
             if let Some((epoch, cached_base, cached_space, wires, index)) = cache.as_ref() {
                 if *epoch == self.geometry_epoch
                     && *cached_base == base_epoch
@@ -9620,7 +9639,7 @@ impl Scene {
         let wires = Arc::new(self.wire_models_for(&changed_live));
         let index =
             Arc::new(crate::scene::pick::interaction_index::InteractionIndex::build(&wires));
-        *self.interaction_overlay_index_cache.borrow_mut() = Some((
+        *self.caches.interaction_overlay_index_cache.borrow_mut() = Some((
             self.geometry_epoch,
             base_epoch,
             space_key,
@@ -10145,7 +10164,7 @@ impl Scene {
         let space_key = self.interaction_space_key();
         {
             let reuse = {
-                let cache = self.interaction_handle_index_cache.borrow();
+                let cache = self.caches.interaction_handle_index_cache.borrow();
                 match cache.as_ref() {
                     Some((epoch, cached_space, index))
                         if *cached_space == space_key
@@ -10170,7 +10189,7 @@ impl Scene {
             };
             if let Some(index) = reuse {
                 if let Some((epoch, _, _)) =
-                    self.interaction_handle_index_cache.borrow_mut().as_mut()
+                    self.caches.interaction_handle_index_cache.borrow_mut().as_mut()
                 {
                     *epoch = self.geometry_epoch;
                 }
@@ -10207,7 +10226,7 @@ impl Scene {
                 crate::perf::elapsed_ms(rebuild_started),
             );
         }
-        *self.interaction_handle_index_cache.borrow_mut() =
+        *self.caches.interaction_handle_index_cache.borrow_mut() =
             Some((self.geometry_epoch, space_key, Arc::clone(&index)));
         index
     }
@@ -11511,7 +11530,7 @@ impl Scene {
         // after which every wires_for_block call is an O(1) HashMap lookup.
         {
             let needs_rebuild = self
-                .sort_cache
+                .caches.sort_cache
                 .borrow()
                 .as_ref()
                 .map(|(e, _)| *e != self.geometry_epoch)
@@ -11530,7 +11549,7 @@ impl Scene {
                         }
                     }
                 }
-                *self.sort_cache.borrow_mut() = Some((self.geometry_epoch, idx));
+                *self.caches.sort_cache.borrow_mut() = Some((self.geometry_epoch, idx));
             }
         }
 
@@ -12139,7 +12158,7 @@ impl Scene {
         let t_sort = perf.then(iced::time::Instant::now);
         let mut sorted = false;
         {
-            let cache = self.sort_cache.borrow();
+            let cache = self.caches.sort_cache.borrow();
             if let Some((_, ref idx)) = *cache {
                 if let Some(sort_map) = idx.get(&block_handle) {
                     sorted = true;
@@ -12207,13 +12226,13 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     /// Unindexable entity handles in document order, cached per geometry epoch.
     fn unindexable_handles(&self) -> std::cell::Ref<'_, (u64, Vec<Handle>)> {
         {
-            let cache = self.unindexable_cache.borrow();
+            let cache = self.caches.unindexable_cache.borrow();
             if cache
                 .as_ref()
                 .is_some_and(|(epoch, _)| *epoch == self.geometry_epoch)
             {
                 drop(cache);
-                return std::cell::Ref::map(self.unindexable_cache.borrow(), |c| {
+                return std::cell::Ref::map(self.caches.unindexable_cache.borrow(), |c| {
                     c.as_ref().unwrap()
                 });
             }
@@ -12224,8 +12243,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             .filter(|entity| is_unindexable_entity(entity))
             .map(|entity| entity.common().handle)
             .collect();
-        *self.unindexable_cache.borrow_mut() = Some((self.geometry_epoch, handles));
-        std::cell::Ref::map(self.unindexable_cache.borrow(), |c| c.as_ref().unwrap())
+        *self.caches.unindexable_cache.borrow_mut() = Some((self.geometry_epoch, handles));
+        std::cell::Ref::map(self.caches.unindexable_cache.borrow(), |c| c.as_ref().unwrap())
     }
 
     /// Resolve block membership once per geometry epoch. A single addition is
@@ -12233,11 +12252,11 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     fn block_members(&self) -> std::cell::Ref<'_, BlockMembers> {
         let mut cached_epoch = None;
         {
-            let cache = self.block_members_cache.borrow();
+            let cache = self.caches.block_members_cache.borrow();
             if let Some((epoch, _)) = cache.as_ref() {
                 if *epoch == self.geometry_epoch {
                     drop(cache);
-                    return std::cell::Ref::map(self.block_members_cache.borrow(), |c| {
+                    return std::cell::Ref::map(self.caches.block_members_cache.borrow(), |c| {
                         c.as_ref().unwrap()
                     });
                 }
@@ -12261,14 +12280,14 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                         self.entity_block_map().get(&handle).copied()
                     }
                 });
-                let mut cache = self.block_members_cache.borrow_mut();
+                let mut cache = self.caches.block_members_cache.borrow_mut();
                 if let Some((epoch, members)) = cache.as_mut() {
                     if let Some(owner) = owner {
                         members.entry(owner).or_default().push(handle);
                     }
                     *epoch = self.geometry_epoch;
                     drop(cache);
-                    return std::cell::Ref::map(self.block_members_cache.borrow(), |c| {
+                    return std::cell::Ref::map(self.caches.block_members_cache.borrow(), |c| {
                         c.as_ref().unwrap()
                     });
                 }
@@ -12287,8 +12306,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 }
             }
         }
-        *self.block_members_cache.borrow_mut() = Some((self.geometry_epoch, members));
-        std::cell::Ref::map(self.block_members_cache.borrow(), |c| c.as_ref().unwrap())
+        *self.caches.block_members_cache.borrow_mut() = Some((self.geometry_epoch, members));
+        std::cell::Ref::map(self.caches.block_members_cache.borrow(), |c| c.as_ref().unwrap())
     }
 
     /// Whether the entity is direct content of this block.
@@ -12345,11 +12364,11 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     /// covering every entity explicitly listed in a block_record's entity_handles.
     fn entity_block_map(&self) -> std::cell::Ref<'_, HashMap<Handle, Handle>> {
         {
-            let cache = self.entity_block_map_cache.borrow();
+            let cache = self.caches.entity_block_map_cache.borrow();
             if let Some((epoch, _)) = *cache {
                 if epoch == self.geometry_epoch {
                     drop(cache);
-                    return std::cell::Ref::map(self.entity_block_map_cache.borrow(), |c| {
+                    return std::cell::Ref::map(self.caches.entity_block_map_cache.borrow(), |c| {
                         &c.as_ref().unwrap().1
                     });
                 }
@@ -12361,8 +12380,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 map.insert(eh, br.handle);
             }
         }
-        *self.entity_block_map_cache.borrow_mut() = Some((self.geometry_epoch, map));
-        std::cell::Ref::map(self.entity_block_map_cache.borrow(), |c| {
+        *self.caches.entity_block_map_cache.borrow_mut() = Some((self.geometry_epoch, map));
+        std::cell::Ref::map(self.caches.entity_block_map_cache.borrow(), |c| {
             &c.as_ref().unwrap().1
         })
     }
@@ -12473,7 +12492,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     }
 
     fn refresh_dependency_index_for_changes(&self, changes: &[(Handle, ChangeKind)]) {
-        let mut cache = self.dependency_index_cache.borrow_mut();
+        let mut cache = self.caches.dependency_index_cache.borrow_mut();
         let Some(index) = cache.as_ref() else {
             return;
         };
@@ -12916,11 +12935,11 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     }
 
     fn dependency_targets(&self, kind: DependencyKind, names: &[String]) -> DependencyTargets {
-        if self.dependency_index_cache.borrow().is_none() {
-            *self.dependency_index_cache.borrow_mut() =
+        if self.caches.dependency_index_cache.borrow().is_none() {
+            *self.caches.dependency_index_cache.borrow_mut() =
                 Some(Arc::new(self.rebuild_dependency_index()));
         }
-        let cache = self.dependency_index_cache.borrow();
+        let cache = self.caches.dependency_index_cache.borrow();
         let index = cache.as_ref().unwrap();
         let map = match kind {
             DependencyKind::Layer => &index.layers,
@@ -13111,12 +13130,12 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     }
 
     pub fn invalidate_object_style_dependencies(&mut self, handles: &[Handle]) {
-        if self.dependency_index_cache.borrow().is_none() {
-            *self.dependency_index_cache.borrow_mut() =
+        if self.caches.dependency_index_cache.borrow().is_none() {
+            *self.caches.dependency_index_cache.borrow_mut() =
                 Some(Arc::new(self.rebuild_dependency_index()));
         }
         let mut combined = DependencyTargets::default();
-        if let Some(index) = self.dependency_index_cache.borrow().as_ref() {
+        if let Some(index) = self.caches.dependency_index_cache.borrow().as_ref() {
             for handle in handles {
                 let Some(target) = index.object_styles.get(handle) else {
                     continue;
@@ -13137,12 +13156,12 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         &mut self,
         select: impl FnOnce(&SceneDependencyIndex) -> &DependencyTargets,
     ) {
-        if self.dependency_index_cache.borrow().is_none() {
-            *self.dependency_index_cache.borrow_mut() =
+        if self.caches.dependency_index_cache.borrow().is_none() {
+            *self.caches.dependency_index_cache.borrow_mut() =
                 Some(Arc::new(self.rebuild_dependency_index()));
         }
         let targets = self
-            .dependency_index_cache
+            .caches.dependency_index_cache
             .borrow()
             .as_deref()
             .map(select)
@@ -13164,7 +13183,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     }
 
     pub(crate) fn invalidate_dependency_index(&self) {
-        self.dependency_index_cache.borrow_mut().take();
+        self.caches.dependency_index_cache.borrow_mut().take();
         // Objects (and so DIMASSOC associations) may have appeared or gone;
         // the direction that matters is undo/redo and plugin edits that
         // bypass `store_dimension_association_full`.
@@ -13173,7 +13192,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // entity images) and plugin edits can add, drop or re-point a centre
         // association without naming a line as modified.
         self.associative_centerline_source_cache.borrow_mut().take();
-        self.associative_centermark_source_cache.borrow_mut().take();
+        self.caches.associative_centermark_source_cache.borrow_mut().take();
     }
 
     /// Spatial index + always-emit list for top-level entities. Lazily
@@ -13189,11 +13208,11 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     /// transforms handled elsewhere).
     pub(super) fn entity_index(&self) -> std::cell::Ref<'_, EntityIndex> {
         {
-            let cache = self.entity_index_cache.borrow();
+            let cache = self.caches.entity_index_cache.borrow();
             if let Some((epoch, _)) = *cache {
                 if epoch == self.geometry_epoch {
                     drop(cache);
-                    return std::cell::Ref::map(self.entity_index_cache.borrow(), |c| {
+                    return std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
                         &c.as_ref().unwrap().1
                     });
                 }
@@ -13210,7 +13229,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             SetBounded(Handle, [f64; 4]),
             SetUnbounded(Handle),
         }
-        let cached_epoch = self.entity_index_cache.borrow().as_ref().map(|c| c.0);
+        let cached_epoch = self.caches.entity_index_cache.borrow().as_ref().map(|c| c.0);
         if let Some(ce) = cached_epoch {
             if let Some(deltas) = self.replay_since(ce) {
                 let mut ops: Vec<IdxOp> = Vec::with_capacity(deltas.len());
@@ -13229,7 +13248,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                         }
                     }
                 }
-                let mut cache = self.entity_index_cache.borrow_mut();
+                let mut cache = self.caches.entity_index_cache.borrow_mut();
                 if let Some((epoch, idx)) = cache.as_mut() {
                     // replay_since coalesces to one entry per handle, so each
                     // touched handle appears in exactly one op: sweep the
@@ -13258,7 +13277,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     idx.unbounded_handles.extend(unbounded_pushes);
                     *epoch = self.geometry_epoch;
                     drop(cache);
-                    return std::cell::Ref::map(self.entity_index_cache.borrow(), |c| {
+                    return std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
                         &c.as_ref().unwrap().1
                     });
                 }
@@ -13315,14 +13334,14 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             );
         }
 
-        *self.entity_index_cache.borrow_mut() = Some((
+        *self.caches.entity_index_cache.borrow_mut() = Some((
             self.geometry_epoch,
             EntityIndex {
                 tree,
                 unbounded_handles: unbounded,
             },
         ));
-        std::cell::Ref::map(self.entity_index_cache.borrow(), |c| &c.as_ref().unwrap().1)
+        std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| &c.as_ref().unwrap().1)
     }
 
     /// Resolve the active layout and annotation context for tessellation.
@@ -13418,13 +13437,13 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             self.layout_epoch,
             self.document.objects.len(),
         );
-        if let Some((geometry, layout, objects, handle)) = self.model_space_block_cache.get() {
+        if let Some((geometry, layout, objects, handle)) = self.caches.model_space_block_cache.get() {
             if (geometry, layout, objects) == key {
                 return handle;
             }
         }
         let handle = self.resolve_model_space_block_handle();
-        self.model_space_block_cache
+        self.caches.model_space_block_cache
             .set(Some((key.0, key.1, key.2, handle)));
         handle
     }
@@ -13456,7 +13475,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     /// Result is epoch-cached so repeated ZOOM E / auto-fit calls are O(1).
     pub fn model_space_extents(&self) -> Option<(glam::Vec3, glam::Vec3)> {
         {
-            let cache = self.model_extents_cache.borrow();
+            let cache = self.caches.model_extents_cache.borrow();
             if let Some((epoch, ext)) = *cache {
                 if epoch == self.geometry_epoch {
                     return ext;
@@ -13464,7 +13483,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             }
         }
         let result = self.compute_model_space_extents();
-        *self.model_extents_cache.borrow_mut() = Some((self.geometry_epoch, result));
+        *self.caches.model_extents_cache.borrow_mut() = Some((self.geometry_epoch, result));
         result
     }
 

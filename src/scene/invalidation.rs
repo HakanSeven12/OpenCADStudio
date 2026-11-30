@@ -397,7 +397,7 @@ impl Scene {
                     .as_deref()
                     .is_some_and(|entity| matches!(entity, EntityType::Light(_)))
         }) {
-            self.lighting_cache.borrow_mut().clear();
+            self.caches.lighting_cache.borrow_mut().clear();
         }
         let mut changes: Vec<(Handle, ChangeKind)> = Vec::with_capacity(entities.len());
         for (h, before, after) in entities {
@@ -646,8 +646,8 @@ impl Scene {
         if hosts.is_empty() {
             return;
         }
-        if self.dependency_index_cache.borrow().is_none() {
-            *self.dependency_index_cache.borrow_mut() =
+        if self.caches.dependency_index_cache.borrow().is_none() {
+            *self.caches.dependency_index_cache.borrow_mut() =
                 Some(Arc::new(self.rebuild_dependency_index()));
         }
         // One pass over the drawing for all hosts: which block definition
@@ -724,7 +724,7 @@ impl Scene {
             };
             // A host inside a block definition is drawn by every reference
             // to that block, and a table by its own block of cell texts.
-            if let Some(index) = self.dependency_index_cache.borrow().as_ref() {
+            if let Some(index) = self.caches.dependency_index_cache.borrow().as_ref() {
                 if let Some(users) = index.block_roots.get(name) {
                     targets.render_handles.extend(users.iter().copied());
                 }
@@ -824,7 +824,7 @@ impl Scene {
         // edit starts there: carrying the older base along made every
         // later switch miss it and rebuild all the definitions.
         let rebuilt_at_from = self
-            .block_defn_cache
+            .caches.block_defn_cache
             .borrow()
             .values()
             .any(|(epoch, _)| *epoch == from);
@@ -1081,7 +1081,7 @@ impl Scene {
                     .get_entity(*handle)
                     .is_some_and(|entity| matches!(entity, EntityType::Hatch(_)))
         }) {
-            self.associative_hatch_source_cache.borrow_mut().take();
+            self.caches.associative_hatch_source_cache.borrow_mut().take();
         }
         // A pasted, duplicated or restored carrier arrives with its
         // association xdata already attached, and an erased one takes its
@@ -1093,7 +1093,7 @@ impl Scene {
             .any(|(_, kind)| matches!(kind, ChangeKind::Added | ChangeKind::Removed))
         {
             self.associative_centerline_source_cache.borrow_mut().take();
-            self.associative_centermark_source_cache.borrow_mut().take();
+            self.caches.associative_centermark_source_cache.borrow_mut().take();
         }
         let bump_started = crate::perf::enabled().then(iced::time::Instant::now);
         let bump_mark = |stage: &str| {
@@ -1323,7 +1323,7 @@ impl Scene {
             self.refresh_dependency_index_for_changes(&changes);
         }
         bump_mark("dependency-index");
-        let cached_light_changed = self.lighting_cache.borrow().values().any(|lights| {
+        let cached_light_changed = self.caches.lighting_cache.borrow().values().any(|lights| {
             changes
                 .iter()
                 .any(|(handle, _)| lights.iter().any(|light| light.handle == *handle))
@@ -1340,12 +1340,12 @@ impl Scene {
                     .get_entity(handle)
                     .is_some_and(|entity| matches!(entity, EntityType::Light(_)));
                 crate::entities::object_data::update_light_entity(
-                    &mut self.object_data_cache,
+                    &mut self.caches.object_data_cache,
                     handle,
                     exists,
                 );
             }
-            self.lighting_cache.borrow_mut().clear();
+            self.caches.lighting_cache.borrow_mut().clear();
         }
         if let Some(true) = self.has_face3d.get() {
             if changes
@@ -1610,11 +1610,11 @@ impl Scene {
             return Vec::new();
         }
         let mut out = Vec::new();
-        if self.dependency_index_cache.borrow().is_none() {
-            *self.dependency_index_cache.borrow_mut() =
+        if self.caches.dependency_index_cache.borrow().is_none() {
+            *self.caches.dependency_index_cache.borrow_mut() =
                 Some(Arc::new(self.rebuild_dependency_index()));
         }
-        if let Some(index) = self.dependency_index_cache.borrow().as_ref() {
+        if let Some(index) = self.caches.dependency_index_cache.borrow().as_ref() {
             for norm in &touched_norm {
                 if let Some(roots) = index.block_roots.get(norm) {
                     out.extend(roots.iter().copied());
@@ -1717,8 +1717,8 @@ impl Scene {
         self.invalidate_projection_bounds();
         // A full structural change may move lights between blocks or alter
         // layer visibility without naming the affected handles.
-        self.lighting_cache.borrow_mut().clear();
-        *self.document_render_env_cache.borrow_mut() = None;
+        self.caches.lighting_cache.borrow_mut().clear();
+        *self.caches.document_render_env_cache.borrow_mut() = None;
         self.background_image_cache.borrow_mut().clear();
         self.has_underlays.set(None);
         self.has_ole_frames.set(None);
@@ -1849,7 +1849,7 @@ impl Scene {
     /// (`block_edit_block`) without invalidating cached block definitions or
     /// poisoning other spaces' resident wire sets with a full journal delta.
     pub fn bump_active_space(&mut self) {
-        *self.entity_index_cache.borrow_mut() = None;
+        *self.caches.entity_index_cache.borrow_mut() = None;
         self.bump_geometry_no_blocks_with(false);
     }
 
@@ -1857,8 +1857,8 @@ impl Scene {
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         self.geometry_epoch = epoch;
         self.invalidate_projection_bounds();
-        self.lighting_cache.borrow_mut().clear();
-        *self.document_render_env_cache.borrow_mut() = None;
+        self.caches.lighting_cache.borrow_mut().clear();
+        *self.caches.document_render_env_cache.borrow_mut() = None;
         self.background_image_cache.borrow_mut().clear();
         self.has_underlays.set(None);
         self.has_ole_frames.set(None);
@@ -1871,7 +1871,7 @@ impl Scene {
 
     /// Invalidate the cached document render environment (fog parameters and image).
     pub fn invalidate_render_environment_cache(&self) {
-        *self.document_render_env_cache.borrow_mut() = None;
+        *self.caches.document_render_env_cache.borrow_mut() = None;
         self.background_image_cache.borrow_mut().clear();
     }
 

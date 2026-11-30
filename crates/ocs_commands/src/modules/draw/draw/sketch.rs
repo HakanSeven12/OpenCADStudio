@@ -459,14 +459,6 @@ impl CadCommand for SketchCommand {
         self.stage == InputStage::Drawing
     }
 
-    fn sketch_settings(&self) -> Option<(i16, f64, f64)> {
-        Some((
-            self.sketch_type.header_value(),
-            self.increment,
-            self.tolerance,
-        ))
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let input = text.trim();
         if input.is_empty() {
@@ -581,6 +573,20 @@ impl CadCommand for SketchCommand {
             }
         }
         self.preview(Some(point))
+    }
+
+    fn command_settings(&self) -> Option<&dyn crate::command::CommandSettings> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommandSettings for SketchCommand {
+    fn sketch_settings(&self) -> Option<(i16, f64, f64)> {
+        Some((
+            self.sketch_type.header_value(),
+            self.increment,
+            self.tolerance,
+        ))
     }
 }
 

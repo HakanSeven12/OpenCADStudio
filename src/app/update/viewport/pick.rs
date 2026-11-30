@@ -612,7 +612,7 @@ impl OpenCADStudio {
             let path = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.selection_path().is_some());
+                .is_some_and(|command| command.selection_options().and_then(|c| c.selection_path()).is_some());
             if !path {
                 self.tabs[i].scene.set_box_hover_highlights(&[]);
             }
@@ -1099,7 +1099,7 @@ impl OpenCADStudio {
         if !self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.selection_rejects_locked_layers())
+            .is_some_and(|c| c.selection_options().is_some_and(|c| c.selection_rejects_locked_layers()))
         {
             return;
         }

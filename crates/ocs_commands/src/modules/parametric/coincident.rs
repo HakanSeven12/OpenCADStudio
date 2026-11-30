@@ -262,10 +262,6 @@ impl CadCommand for CoincidentConstraintCommand {
         matches!(&self.step, Step::AutoConstrain { .. })
     }
 
-    fn selection_forces_add(&self) -> bool {
-        true
-    }
-
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         if let Step::AutoConstrain { handles: selected } = &mut self.step {
             *selected = handles;
@@ -290,6 +286,20 @@ impl CadCommand for CoincidentConstraintCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for CoincidentConstraintCommand {
+    fn selection_forces_add(&self) -> bool {
+        true
     }
 }
 

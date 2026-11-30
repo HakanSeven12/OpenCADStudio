@@ -86,25 +86,12 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
         })
         .unwrap_or(false)
     }
-    fn accepts_drag_selection(&self) -> bool {
-        crate::plugin::guard("InteractiveCommand::accepts_drag_selection", || {
-            self.inner.accepts_drag_selection()
-        })
-        .unwrap_or(false)
-    }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> crate::command::CmdResult {
         crate::plugin::guard("InteractiveCommand::on_selection_complete", || {
             self.inner.on_selection_complete(handles)
         })
         .map(plugin_step_to_result)
         .unwrap_or(crate::command::CmdResult::Cancel)
-    }
-    fn selection_rejects_locked_layers(&self) -> bool {
-        crate::plugin::guard(
-            "InteractiveCommand::selection_rejects_locked_layers",
-            || self.inner.selection_rejects_locked_layers(),
-        )
-        .unwrap_or(false)
     }
     fn entity_pick_highlights_hover(&self) -> bool {
         self.needs_entity_pick() || self.is_selection_gathering()
@@ -158,6 +145,41 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
 
     fn plugin_command_mut(&mut self) -> Option<&mut dyn crate::command::PluginCommand> {
         Some(self)
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
+        Some(self)
+    }
+}
+
+impl crate::command::DragSelection for PluginInteractiveAdapter {
+    fn accepts_drag_selection(&self) -> bool {
+        crate::plugin::guard("InteractiveCommand::accepts_drag_selection", || {
+            self.inner.accepts_drag_selection()
+        })
+        .unwrap_or(false)
+    }
+}
+
+impl crate::command::SelectionOptions for PluginInteractiveAdapter {
+    fn selection_rejects_locked_layers(&self) -> bool {
+        crate::plugin::guard(
+            "InteractiveCommand::selection_rejects_locked_layers",
+            || self.inner.selection_rejects_locked_layers(),
+        )
+        .unwrap_or(false)
     }
 }
 
@@ -378,9 +400,6 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
     fn is_selection_gathering(&self) -> bool {
         self.is_selection_gathering.unwrap_or(false)
     }
-    fn accepts_drag_selection(&self) -> bool {
-        self.accepts_drag_selection.unwrap_or(false)
-    }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> crate::command::CmdResult {
         use ocs_plugin_api::ipc::protocol::InteractiveEvent;
         let result = self
@@ -407,9 +426,6 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
     }
     fn entity_pick_highlights_hover(&self) -> bool {
         self.needs_entity_pick.unwrap_or(false) || self.is_selection_gathering.unwrap_or(false)
-    }
-    fn selection_rejects_locked_layers(&self) -> bool {
-        self.selection_rejects_locked_layers.unwrap_or(false)
     }
     fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
         self.process
@@ -488,6 +504,34 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
 
     fn plugin_command_mut(&mut self) -> Option<&mut dyn crate::command::PluginCommand> {
         Some(self)
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
+        Some(self)
+    }
+}
+
+impl crate::command::DragSelection for PluginProcessInteractiveAdapter {
+    fn accepts_drag_selection(&self) -> bool {
+        self.accepts_drag_selection.unwrap_or(false)
+    }
+}
+
+impl crate::command::SelectionOptions for PluginProcessInteractiveAdapter {
+    fn selection_rejects_locked_layers(&self) -> bool {
+        self.selection_rejects_locked_layers.unwrap_or(false)
     }
 }
 

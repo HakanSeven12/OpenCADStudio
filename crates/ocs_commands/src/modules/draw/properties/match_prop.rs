@@ -137,10 +137,35 @@ impl CadCommand for MatchPropCommand {
             .then_some(CmdResult::OpenMatchPropSettings(self.src))
     }
 
+    fn on_enter(&mut self) -> CmdResult {
+        if !self.phase1_done() && !self.last.is_null() {
+            self.src = self.last;
+            return Self::source_taken();
+        }
+        CmdResult::Cancel
+    }
+
+    fn on_point(&mut self, _pt: DVec3) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+
+    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
+        vec![]
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for MatchPropCommand {
     fn selection_hover_preview_enabled(&self) -> bool {
         self.phase1_done()
     }
-
     fn selection_hover_preview(
         &self,
         scene: &Scene,
@@ -171,22 +196,6 @@ impl CadCommand for MatchPropCommand {
             }
         }
         Some(preview)
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        if !self.phase1_done() && !self.last.is_null() {
-            self.src = self.last;
-            return Self::source_taken();
-        }
-        CmdResult::Cancel
-    }
-
-    fn on_point(&mut self, _pt: DVec3) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-
-    fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
-        vec![]
     }
 }
 
@@ -230,8 +239,8 @@ mod tests {
     fn source_phase_has_no_property_preview() {
         let (scene, left, right) = two_hatches();
         let cmd = MatchPropCommand::new(Handle::NULL);
-        assert!(!cmd.selection_hover_preview_enabled());
-        assert!(cmd.selection_hover_preview(&scene, Some(right)).is_none());
+        assert!(!cmd.selection_options().is_some_and(|c| c.selection_hover_preview_enabled()));
+        assert!(cmd.selection_options().and_then(|c| c.selection_hover_preview(&scene, Some(right))).is_none());
         // Hover during the source pick only highlights the hovered object.
         assert!(cmd.entity_pick_acquire_previews(&scene, right).len() > 0);
         let _ = left;
@@ -242,7 +251,7 @@ mod tests {
         let (scene, left, right) = two_hatches();
         let cmd = MatchPropCommand::new(left);
         let preview = cmd
-            .selection_hover_preview(&scene, Some(right))
+            .selection_options().and_then(|c| c.selection_hover_preview(&scene, Some(right)))
             .expect("destination phase previews");
         assert_eq!(preview.hatches.len(), 1, "only the destination is overlaid");
         assert_eq!(preview.hatches[0].entity, Some(right));
@@ -254,9 +263,9 @@ mod tests {
     fn destination_phase_without_hover_or_over_source_overlays_nothing() {
         let (scene, left, _) = two_hatches();
         let cmd = MatchPropCommand::new(left);
-        let none = cmd.selection_hover_preview(&scene, None).unwrap();
+        let none = cmd.selection_options().and_then(|c| c.selection_hover_preview(&scene, None)).unwrap();
         assert!(none.hatches.is_empty() && none.hidden.is_empty());
-        let on_source = cmd.selection_hover_preview(&scene, Some(left)).unwrap();
+        let on_source = cmd.selection_options().and_then(|c| c.selection_hover_preview(&scene, Some(left))).unwrap();
         assert!(on_source.hatches.is_empty() && on_source.hidden.is_empty());
     }
 }

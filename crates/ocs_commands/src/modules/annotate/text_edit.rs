@@ -1203,10 +1203,6 @@ impl CadCommand for TextAlignCommand {
         self.step == AlignStep::Select
     }
 
-    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
-        Some(is_text)
-    }
-
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         if self.step == AlignStep::Select {
             self.handles = handles;
@@ -1321,6 +1317,20 @@ impl CadCommand for TextAlignCommand {
             }
             _ => CmdResult::NeedPoint,
         }
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for TextAlignCommand {
+    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
+        Some(is_text)
     }
 }
 

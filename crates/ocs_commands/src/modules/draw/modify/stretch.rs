@@ -653,27 +653,6 @@ impl CadCommand for StretchCommand {
         self.shift_down = shift;
     }
 
-    fn window_corner_pick(&self) -> bool {
-        // The two crossing-window corners are free points; Ortho/Polar must not
-        // pin the opposite corner to an axis or the window becomes a line (#291).
-        matches!(self.step, Step::WindowCorner1 | Step::WindowCorner2(_, _))
-    }
-
-    fn selects_by_window(&self) -> bool {
-        // Crossing windows select what stretches; dynamic input has nothing
-        // to enter there (#657).
-        self.window_corner_pick()
-    }
-
-    fn window_first_corner(&self) -> Option<DVec3> {
-        // Expose the first corner so the host draws a filled crossing marquee to
-        // the cursor, matching a normal box selection instead of a bare outline.
-        match &self.step {
-            Step::WindowCorner2(c1, _) => Some(*c1),
-            _ => None,
-        }
-    }
-
     fn preview_entities(
         &mut self,
         document: &document::Document,
@@ -766,6 +745,35 @@ impl CadCommand for StretchCommand {
 
     fn stretch_edit_mut(&mut self) -> Option<&mut dyn crate::command::StretchEdit> {
         Some(self)
+    }
+
+    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
+        Some(self)
+    }
+}
+
+impl crate::command::DragSelection for StretchCommand {
+    fn window_corner_pick(&self) -> bool {
+        // The two crossing-window corners are free points; Ortho/Polar must not
+        // pin the opposite corner to an axis or the window becomes a line (#291).
+        matches!(self.step, Step::WindowCorner1 | Step::WindowCorner2(_, _))
+    }
+    fn selects_by_window(&self) -> bool {
+        // Crossing windows select what stretches; dynamic input has nothing
+        // to enter there (#657).
+        self.window_corner_pick()
+    }
+    fn window_first_corner(&self) -> Option<DVec3> {
+        // Expose the first corner so the host draws a filled crossing marquee to
+        // the cursor, matching a normal box selection instead of a bare outline.
+        match &self.step {
+            Step::WindowCorner2(c1, _) => Some(*c1),
+            _ => None,
+        }
     }
 }
 

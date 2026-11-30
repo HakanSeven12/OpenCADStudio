@@ -512,7 +512,7 @@ impl OpenCADStudio {
             let tab = &mut self.tabs[i];
             if let Some(command) = tab.active_cmd.as_mut() {
                 command.set_point_pick_context(context);
-                command.refresh_point_pick_scene(&tab.scene);
+                command.insert_placement_mut().map(|c| c.refresh_point_pick_scene(&tab.scene));
             }
         }
     }
@@ -541,7 +541,7 @@ impl OpenCADStudio {
         if !self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.selection_keeps_associative_dimensions())
+            .is_some_and(|command| command.selection_options().is_some_and(|c| c.selection_keeps_associative_dimensions()))
         {
             return StepInput::SelectionComplete(handles);
         }
@@ -588,7 +588,7 @@ impl OpenCADStudio {
         if !self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.selection_keeps_block_references())
+            .is_some_and(|command| command.selection_options().is_some_and(|c| c.selection_keeps_block_references()))
         {
             return StepInput::SelectionComplete(handles);
         }
@@ -623,14 +623,14 @@ impl OpenCADStudio {
         let Some(keep) = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.selection_entity_filter())
+            .and_then(|command| command.selection_options().and_then(|c| c.selection_entity_filter()))
         else {
             return StepInput::SelectionComplete(handles);
         };
         let reports = self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.selection_entity_filter_reports());
+            .is_some_and(|command| command.selection_options().is_some_and(|c| c.selection_entity_filter_reports()));
         let (kept, dropped): (Vec<Handle>, Vec<Handle>) = handles
             .into_iter()
             .partition(|h| self.tabs[i].scene.session.document.get_entity(*h).is_some_and(keep));
@@ -664,7 +664,7 @@ impl OpenCADStudio {
         if !self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.selection_drops_locked_point_clouds())
+            .is_some_and(|command| command.selection_options().is_some_and(|c| c.selection_drops_locked_point_clouds()))
         {
             return StepInput::SelectionComplete(handles);
         }
@@ -706,7 +706,7 @@ impl OpenCADStudio {
         if !self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.selection_rejects_locked_layers())
+            .is_some_and(|command| command.selection_options().is_some_and(|c| c.selection_rejects_locked_layers()))
         {
             return StepInput::SelectionComplete(handles);
         }
@@ -966,9 +966,9 @@ impl OpenCADStudio {
             let tab = &mut self.tabs[i];
             if let Some(command) = tab.active_cmd.as_mut() {
                 let document = &tab.scene.session.document;
-                command.inject_clipped(&|h| {
+                command.selection_options_mut().map(|c| c.inject_clipped(&|h| {
                     crate::scene::pick::xclip::filter_handle(document, h).is_some()
-                });
+                }));
             }
         }
         // Selection keywords (P / PREVIOUS, L / LAST) consume the token
@@ -1082,7 +1082,7 @@ impl OpenCADStudio {
             let exclude_locked = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.selection_entities_exclude_locked());
+                .is_some_and(|command| command.selection_options().is_some_and(|c| c.selection_entities_exclude_locked()));
             let entities = {
                 let scene = &self.tabs[i].scene;
                 handles
@@ -2245,7 +2245,7 @@ impl OpenCADStudio {
                 command.is_selection_gathering(),
                 command.needs_entity_pick() && command.typed_point_picks_entity(),
                 &**command as *const dyn crate::command::CadCommand as *const () as usize,
-                command.selection_entity_filter(),
+                command.selection_options().and_then(|c| c.selection_entity_filter()),
             )
         })?;
         if let Some((pending, first)) = self.typed_window_corner.take() {

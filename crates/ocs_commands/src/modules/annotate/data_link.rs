@@ -354,15 +354,6 @@ impl CadCommand for DataLinkUpdateCommand {
         matches!(self.step, UpdateStep::Select { .. })
     }
 
-    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
-        matches!(self.step, UpdateStep::Select { .. })
-            .then_some(is_linked_table as fn(&EntityType) -> bool)
-    }
-
-    fn selection_entity_filter_reports(&self) -> bool {
-        true
-    }
-
     fn on_selection_complete(&mut self, handles: Vec<document::Handle>) -> CmdResult {
         self.selected = handles;
         CmdResult::NeedPoint
@@ -435,5 +426,23 @@ impl CadCommand for DataLinkUpdateCommand {
             }
             UpdateStep::LinkName => CmdResult::ReportMeasurement(self.link_list()),
         }
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for DataLinkUpdateCommand {
+    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
+        matches!(self.step, UpdateStep::Select { .. })
+            .then_some(is_linked_table as fn(&EntityType) -> bool)
+    }
+    fn selection_entity_filter_reports(&self) -> bool {
+        true
     }
 }

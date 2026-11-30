@@ -602,12 +602,6 @@ impl CadCommand for DimCommand {
             .and_then(|(_, command)| command.on_mouse_move(pt))
     }
 
-    fn on_editor_text(&mut self, value: String) {
-        if let Some((_, command)) = self.inner.as_mut() {
-            command.on_editor_text(value);
-        }
-    }
-
     fn on_editor_closed(&mut self, committed: bool) -> CmdResult {
         match self.inner.as_mut() {
             Some((_, command)) => {
@@ -624,10 +618,6 @@ impl CadCommand for DimCommand {
         Some(self.wrap(result))
     }
 
-    fn text_field(&self) -> Option<(String, Vec<Handle>)> {
-        self.inner()?.text_field()
-    }
-
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
     }
@@ -638,6 +628,25 @@ impl CadCommand for DimCommand {
 
     fn dimension_input_mut(&mut self) -> Option<&mut dyn crate::command::DimensionInput> {
         Some(self)
+    }
+
+    fn text_editing(&self) -> Option<&dyn crate::command::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn crate::command::TextEditing> {
+        Some(self)
+    }
+}
+
+impl crate::command::TextEditing for DimCommand {
+    fn on_editor_text(&mut self, value: String) {
+        if let Some((_, command)) = self.inner.as_mut() {
+            command.text_editing_mut().map(|c| c.on_editor_text(value));
+        }
+    }
+    fn text_field(&self) -> Option<(String, Vec<Handle>)> {
+        self.inner()?.text_editing().and_then(|c| c.text_field())
     }
 }
 

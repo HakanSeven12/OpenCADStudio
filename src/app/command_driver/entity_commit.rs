@@ -235,7 +235,7 @@ impl OpenCADStudio {
         let text_field = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|cmd| cmd.text_field());
+            .and_then(|cmd| cmd.text_editing().and_then(|c| c.text_field()));
         let label = self.history_label_from_active_cmd(i, "ENTITY");
         // A block reference whose attribute definitions carry fields gets
         // them copied onto its attributes (field objects: snapshot step).

@@ -57,7 +57,7 @@ impl OpenCADStudio {
             let picking = tab
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.reveals_hidden_block_objects());
+                .is_some_and(|command| command.selection_options().is_some_and(|c| c.reveals_hidden_block_objects()));
             tab.scene
                 .set_block_visibility_reveal(editing && (self.block_visibility_mode || picking));
         }

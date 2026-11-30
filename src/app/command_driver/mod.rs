@@ -171,7 +171,7 @@ impl OpenCADStudio {
         let settings = self.tabs[self.active_tab]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.sketch_settings());
+            .and_then(|command| command.command_settings().and_then(|c| c.sketch_settings()));
         if let Some((sketch_type, increment, tolerance)) = settings {
             let tab = &mut self.tabs[self.active_tab];
             let changed = tab.scene.session.document.header.sketch_type != sketch_type
@@ -230,7 +230,7 @@ impl OpenCADStudio {
         let mline_settings = self.tabs[self.active_tab]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.mline_settings());
+            .and_then(|command| command.command_settings().and_then(|c| c.mline_settings()));
         if let Some((scale, justification, style_name, style_handle)) = mline_settings {
             let tab = &mut self.tabs[self.active_tab];
             let header = &mut tab.scene.session.document.header;
@@ -289,7 +289,7 @@ impl OpenCADStudio {
         if self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.selection_path())
+            .and_then(|command| command.selection_options().and_then(|c| c.selection_path()))
             .is_none()
             && self.tabs[i]
                 .scene
@@ -2012,7 +2012,7 @@ impl OpenCADStudio {
         let Some(path) = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.selection_path())
+            .and_then(|command| command.selection_options().and_then(|c| c.selection_path()))
         else {
             return;
         };

@@ -116,10 +116,6 @@ impl CadCommand for DimSpaceCommand {
         matches!(self.step, Step::PickOthers { .. })
     }
 
-    fn selection_entities_exclude_locked(&self) -> bool {
-        true
-    }
-
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         let Step::PickOthers { base, others } = &mut self.step else {
             return;
@@ -240,6 +236,20 @@ impl CadCommand for DimSpaceCommand {
             return self.on_text_input("AUTO").unwrap_or(CmdResult::Cancel);
         }
         CmdResult::Cancel
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for DimSpaceCommand {
+    fn selection_entities_exclude_locked(&self) -> bool {
+        true
     }
 }
 inventory::submit!(crate::command::CommandRegistration {

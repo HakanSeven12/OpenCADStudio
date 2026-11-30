@@ -2315,7 +2315,7 @@ mod stretch_preselection_tests {
             app.tabs[i]
                 .active_cmd
                 .as_ref()
-                .and_then(|cmd| cmd.window_first_corner()),
+                .and_then(|cmd| cmd.drag_selection().and_then(|c| c.window_first_corner())),
             Some(first),
             "STRETCH waits for the second corner"
         );

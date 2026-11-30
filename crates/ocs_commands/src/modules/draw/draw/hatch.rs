@@ -1752,10 +1752,6 @@ impl CadCommand for HatchCommand {
             && self.step == HatchStep::Main
     }
 
-    fn selection_forces_add(&self) -> bool {
-        self.is_selection_gathering()
-    }
-
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         if !self.is_selection_gathering() {
             return CmdResult::Cancel;
@@ -1998,6 +1994,20 @@ impl CadCommand for HatchCommand {
 
     fn hatch_panel_mut(&mut self) -> Option<&mut dyn crate::command::HatchPanel> {
         Some(self)
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for HatchCommand {
+    fn selection_forces_add(&self) -> bool {
+        self.is_selection_gathering()
     }
 }
 
@@ -2458,10 +2468,6 @@ impl CadCommand for BoundaryCommand {
         matches!(self.mode, BoundaryMode::SelectObjects)
     }
 
-    fn selection_forces_add(&self) -> bool {
-        matches!(self.mode, BoundaryMode::SelectObjects)
-    }
-
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         if matches!(self.mode, BoundaryMode::SelectObjects) {
             self.set_boundary_set(handles);
@@ -2531,6 +2537,20 @@ impl CadCommand for BoundaryCommand {
 
     fn hatch_panel_mut(&mut self) -> Option<&mut dyn crate::command::HatchPanel> {
         Some(self)
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for BoundaryCommand {
+    fn selection_forces_add(&self) -> bool {
+        matches!(self.mode, BoundaryMode::SelectObjects)
     }
 }
 

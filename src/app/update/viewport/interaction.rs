@@ -429,7 +429,7 @@ impl OpenCADStudio {
         if tab
             .active_cmd
             .as_ref()
-            .is_some_and(|cmd| cmd.selection_rejects_locked_layers())
+            .is_some_and(|cmd| cmd.selection_options().is_some_and(|c| c.selection_rejects_locked_layers()))
             && tab.scene.is_layer_locked(handle)
         {
             self.command_line.push_info("1 was on a locked layer.");
@@ -439,7 +439,7 @@ impl OpenCADStudio {
             || tab
                 .active_cmd
                 .as_ref()
-                .is_some_and(|cmd| cmd.selection_forces_add());
+                .is_some_and(|cmd| cmd.selection_options().is_some_and(|c| c.selection_forces_add()));
         let selected = tab.scene.session.selection_set.selected.contains(&handle);
         let remove = remove || (shift && (add || selected));
         let replace = !add && !shift && !remove;
@@ -613,7 +613,7 @@ impl OpenCADStudio {
         let idle = active_cmd.is_none();
         let over_object = idle && self.pick_auto & 2 != 0;
         let implied_window = self.pick_auto & 1 != 0;
-        let command_drag = active_cmd.is_some_and(|cmd| cmd.accepts_drag_selection());
+        let command_drag = active_cmd.is_some_and(|cmd| cmd.drag_selection().is_some_and(|c| c.accepts_drag_selection()));
         let enabled = if idle {
             self.pick_first
         } else {

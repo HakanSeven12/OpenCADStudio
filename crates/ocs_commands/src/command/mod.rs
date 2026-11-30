@@ -3341,8 +3341,10 @@ pub trait CadCommand: Send {
     /// Refreshed for each point input so zoom and viewport changes are reflected.
     fn set_point_pick_context(&mut self, _context: Option<PointPickContext>) {}
 
-    /// Refresh geometry used by scene-aware point placement before input/preview.
-    fn refresh_point_pick_scene(&mut self, _scene: &Scene) {}
+    /// Placing a block: the scene the placement measures against and the insertion anchor Ctrl cycles.
+    fn insert_placement_mut(&mut self) -> Option<&mut dyn InsertPlacement> {
+        None
+    }
 
     /// Called when the user presses Enter (finalize / next option).
     fn on_enter(&mut self) -> CmdResult;
@@ -3402,22 +3404,9 @@ pub trait CadCommand: Send {
         false
     }
 
-    /// A constraint point the host resolved for a `CheckConstraintPoint`
-    /// pick, with its world position.
-    fn accept_constraint_point(
-        &mut self,
-        _reference: crate::scene::parametric_constraints::ParametricRef,
-        _point: DVec3,
-    ) -> CmdResult {
-        CmdResult::NeedPoint
-    }
-
-    /// The second line's ends after a `MakeParallel` solve.
-    fn accept_parallel_line(
-        &mut self,
-        _ends: [(crate::scene::parametric_constraints::ParametricRef, DVec3); 2],
-    ) -> CmdResult {
-        CmdResult::NeedPoint
+    /// Dimensional constraints: a point or a parallel line picked for the constraint.
+    fn constraint_pick_mut(&mut self) -> Option<&mut dyn ConstraintPick> {
+        None
     }
 
     /// Include filled hatch / DXF SOLID regions in the entity hit-test.
@@ -3464,16 +3453,15 @@ pub trait CadCommand: Send {
         CmdResult::Cancel
     }
 
-    /// Resume the command with collected rich text.
-    fn on_editor_text(&mut self, _value: String) {}
-
-    /// A field (code and referenced objects) to attach to the entity this
-    /// command commits.
-    fn text_field(&self) -> Option<(String, Vec<Handle>)> {
+    /// Text collected in the editor: the rich text, its display height and a field to attach.
+    fn text_editing(&self) -> Option<&dyn TextEditing> {
         None
     }
 
-    fn on_editor_display_height(&mut self, _height: f64) {}
+    /// [`Self::text_editing`], for the steps that change the command.
+    fn text_editing_mut(&mut self) -> Option<&mut dyn TextEditing> {
+        None
+    }
 
     /// Return modal dialog definition if this command requires a GUI dialog.
     fn modal_dialog(&self) -> Option<ocs_plugin_api::dialog::DialogDef> {
@@ -3555,51 +3543,14 @@ pub trait CadCommand: Send {
     /// Called after a PEDIT operation changed its target.
     fn on_pedit_applied(&mut self) {}
 
-    /// Consume a lasso or drag-box gesture while the command is active.
-    /// `fence` is the gesture boundary in drawing coordinates; `window` is
-    /// present for rectangular gestures and `crossing` tells a right-to-left
-    /// box from a left-to-right window. Returning `Some` prevents the normal
-    /// selection system from selecting the crossed entities.
-    fn on_drag_selection(
-        &mut self,
-        _fence: &[[f64; 2]],
-        _window: Option<([f64; 2], [f64; 2])>,
-        _crossing: bool,
-    ) -> Option<CmdResult> {
+    /// Selection boxes and windows a command draws itself: drag boxes, empty clicks and point-picked windows (TRIM, EXTEND, STRETCH).
+    fn drag_selection(&self) -> Option<&dyn DragSelection> {
         None
     }
 
-    /// Opt in only for commands with useful, potentially expensive preview
-    /// geometry. Normal selection and other modify commands stay untouched.
-    fn drag_selection_preview_enabled(&self) -> bool {
-        false
-    }
-
-    /// Live preview for a drag box or lasso, before the mouse release commits
-    /// its selection. The host supplies only spatially nearby handles so an
-    /// interactive preview need not scan every entity in a large DWG.
-    /// Returning None retains the command's ordinary hover preview.
-    fn on_drag_selection_preview(
-        &mut self,
-        _fence: &[[f64; 2]],
-        _window: Option<([f64; 2], [f64; 2])>,
-        _crossing: bool,
-        _candidate_handles: &[Handle],
-    ) -> Option<Vec<WireModel>> {
+    /// [`Self::drag_selection`], for the steps that change the command.
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn DragSelection> {
         None
-    }
-
-    /// An object pick that landed on nothing, at `pt`. `Some` takes the click
-    /// (TRIM and EXTEND start a fence there); `None` leaves it to the drag
-    /// selection box or the missed-pick message.
-    fn on_empty_pick(&mut self, _pt: DVec3) -> Option<CmdResult> {
-        None
-    }
-
-    /// Whether an empty click may start a two-corner selection box for this
-    /// command instead of being reported as a missed entity pick.
-    fn accepts_drag_selection(&self) -> bool {
-        false
     }
 
     /// Called on every mouse-move when `needs_entity_pick()` is true.
@@ -3745,13 +3696,8 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Current drawing-persisted SKETCH settings.
-    fn sketch_settings(&self) -> Option<(i16, f64, f64)> {
-        None
-    }
-
-    /// Current drawing-persisted multiline creation settings.
-    fn mline_settings(&self) -> Option<(f64, i16, String, Option<Handle>)> {
+    /// The settings panel SKETCH and MLINE show while they run.
+    fn command_settings(&self) -> Option<&dyn CommandSettings> {
         None
     }
 
@@ -3774,14 +3720,14 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Returns `true` when the command is in a selection-gathering phase.
-    /// While true, viewport clicks are routed through the normal selection
-    /// system (single / box / polygon) instead of the command's point-pick path.
-    /// After each completed selection action the host calls `on_selection_complete`.
-    /// A selection command may reveal state-hidden BEDIT members for picking.
-    /// This is a display request only; the document visibility flags stay intact.
-    fn reveals_hidden_block_objects(&self) -> bool {
-        false
+    /// How a selection step gathers objects: filters, what it keeps or drops, hover previews and the pick path.
+    fn selection_options(&self) -> Option<&dyn SelectionOptions> {
+        None
+    }
+
+    /// [`Self::selection_options`], for the steps that change the command.
+    fn selection_options_mut(&mut self) -> Option<&mut dyn SelectionOptions> {
+        None
     }
 
     /// Testing a block parameter in the Block Editor: the parameter dragged and its preview.
@@ -3789,38 +3735,7 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Advance the insertion anchor on a rising Ctrl key edge.
-    fn cycle_insertion_point(&mut self) -> bool {
-        false
-    }
-
     fn is_selection_gathering(&self) -> bool {
-        false
-    }
-
-    /// A Fence / WPolygon / CPolygon being picked: its placed vertices, so
-    /// what the path would catch with the cursor as its next vertex can be
-    /// highlighted before Enter applies it.
-    fn selection_path(&self) -> Option<SelectionPath> {
-        None
-    }
-
-    /// Enable a lightweight hover pick while gathering entities. Commands can
-    /// return geometry restyled with their pending operation without changing
-    /// the document.
-    fn selection_hover_preview_enabled(&self) -> bool {
-        false
-    }
-
-    fn selection_hover_preview(
-        &self,
-        _scene: &Scene,
-        _hovered: Option<Handle>,
-    ) -> Option<SelectionHoverPreview> {
-        None
-    }
-
-    fn selection_forces_add(&self) -> bool {
         false
     }
 
@@ -3834,56 +3749,11 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// The command takes associative dimensions only. The host drops every
-    /// other object from a completed selection, says how many it dropped, and
-    /// hands the command what is left.
-    fn selection_keeps_associative_dimensions(&self) -> bool {
-        false
-    }
-
-    /// The kinds of object the command takes (ADJUST): the host drops the
-    /// rest of each completed selection without a word.
-    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
-        None
-    }
-
-    /// Whether the host says how many objects the entity filter dropped
-    /// (`N were filtered out.`) instead of dropping them silently.
-    fn selection_entity_filter_reports(&self) -> bool {
-        false
-    }
-
-    /// The command takes block references only (XCLIP): the host drops the
-    /// rest and says how many were ineligible.
-    fn selection_keeps_block_references(&self) -> bool {
-        false
-    }
-
-    /// The command moves, turns or resizes what it gathers: the host drops
-    /// locked point clouds from each completed selection and says so.
-    fn selection_drops_locked_point_clouds(&self) -> bool {
-        false
-    }
-
-    /// Before each input the host says which block references carry a clip
-    /// boundary.
-    fn inject_clipped(&mut self, _clipped: &dyn Fn(Handle) -> bool) {}
-
     /// Called after a selection action completes while `is_selection_gathering` is true.
     /// `handles` is the full set of currently selected entities.
     /// Return `Relaunch` to fire the pending command, or `NeedPoint` to keep gathering.
     fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
         CmdResult::Cancel
-    }
-
-    /// Exclude locked-layer entities from injected selection geometry.
-    fn selection_entities_exclude_locked(&self) -> bool {
-        false
-    }
-
-    /// Exclude locked-layer entities from interactive selection (e.g. ssget ":L").
-    fn selection_rejects_locked_layers(&self) -> bool {
-        false
     }
 
     fn inject_selection_entities(&mut self, _entities: Vec<SelectionEntity>) {}
@@ -3900,16 +3770,6 @@ pub trait CadCommand: Send {
     /// [`Self::hatch_panel`], for the steps that change the command.
     fn hatch_panel_mut(&mut self) -> Option<&mut dyn HatchPanel> {
         None
-    }
-
-    /// Returns `true` when the current step picks a corner of a selection
-    /// *window* by point (e.g. STRETCH's crossing window). Such a pick must be a
-    /// free point: applying the Ortho/Polar lock would pin the opposite corner to
-    /// an axis through the first corner, collapsing the rectangle to a line and
-    /// making the window unusable. The host skips the ortho/polar constraint for
-    /// these steps. Default `false`. (#291)
-    fn window_corner_pick(&self) -> bool {
-        false
     }
 
     /// The step takes the bare cursor position: an internal point picked
@@ -3931,21 +3791,6 @@ pub trait CadCommand: Send {
     /// freehand REVCLOUD take every one. Default `false`.
     fn samples_motion(&self) -> bool {
         false
-    }
-
-    /// The step draws a window that selects objects rather than placing
-    /// geometry: no coordinate boxes at the cursor. Default `false`.
-    fn selects_by_window(&self) -> bool {
-        false
-    }
-
-    /// The already-picked first corner of the selection window (world space)
-    /// while `window_corner_pick()` is true and the opposite corner is being
-    /// dragged. The host projects it and draws a filled selection marquee to the
-    /// cursor, so a point-picked window (STRETCH) reads like a normal box
-    /// selection. `None` before the first corner is set. (#291)
-    fn window_first_corner(&self) -> Option<glam::DVec3> {
-        None
     }
 
     /// Returns `true` when the command wants object picks via Tangent snap.
@@ -4086,6 +3931,206 @@ pub trait CadCommand: Send {
         None
     }
 
+}
+
+/// The settings panel SKETCH and MLINE show while they run.
+/// A command without it answers `None` from [`CadCommand::command_settings`].
+pub trait CommandSettings {
+    /// Current drawing-persisted SKETCH settings.
+    fn sketch_settings(&self) -> Option<(i16, f64, f64)> {
+        None
+    }
+    /// Current drawing-persisted multiline creation settings.
+    fn mline_settings(&self) -> Option<(f64, i16, String, Option<Handle>)> {
+        None
+    }
+}
+
+/// Dimensional constraints: a point or a parallel line picked for the constraint.
+/// A command without it answers `None` from [`CadCommand::constraint_pick`].
+pub trait ConstraintPick {
+    /// A constraint point the host resolved for a `CheckConstraintPoint`
+    /// pick, with its world position.
+    fn accept_constraint_point(
+        &mut self,
+        _reference: crate::scene::parametric_constraints::ParametricRef,
+        _point: DVec3,
+    ) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+    /// The second line's ends after a `MakeParallel` solve.
+    fn accept_parallel_line(
+        &mut self,
+        _ends: [(crate::scene::parametric_constraints::ParametricRef, DVec3); 2],
+    ) -> CmdResult {
+        CmdResult::NeedPoint
+    }
+}
+
+/// Placing a block: the scene the placement measures against and the insertion anchor Ctrl cycles.
+/// A command without it answers `None` from [`CadCommand::insert_placement`].
+pub trait InsertPlacement {
+    /// Refresh geometry used by scene-aware point placement before input/preview.
+    fn refresh_point_pick_scene(&mut self, _scene: &Scene) {}
+    /// Advance the insertion anchor on a rising Ctrl key edge.
+    fn cycle_insertion_point(&mut self) -> bool {
+        false
+    }
+}
+
+/// Text collected in the editor: the rich text, its display height and a field to attach.
+/// A command without it answers `None` from [`CadCommand::text_editing`].
+pub trait TextEditing {
+    /// Resume the command with collected rich text.
+    fn on_editor_text(&mut self, _value: String) {}
+    /// A field (code and referenced objects) to attach to the entity this
+    /// command commits.
+    fn text_field(&self) -> Option<(String, Vec<Handle>)> {
+        None
+    }
+    fn on_editor_display_height(&mut self, _height: f64) {}
+}
+
+/// Selection boxes and windows a command draws itself: drag boxes, empty clicks and point-picked windows (TRIM, EXTEND, STRETCH).
+/// A command without it answers `None` from [`CadCommand::drag_selection`].
+pub trait DragSelection {
+    /// Consume a lasso or drag-box gesture while the command is active.
+    /// `fence` is the gesture boundary in drawing coordinates; `window` is
+    /// present for rectangular gestures and `crossing` tells a right-to-left
+    /// box from a left-to-right window. Returning `Some` prevents the normal
+    /// selection system from selecting the crossed entities.
+    fn on_drag_selection(
+        &mut self,
+        _fence: &[[f64; 2]],
+        _window: Option<([f64; 2], [f64; 2])>,
+        _crossing: bool,
+    ) -> Option<CmdResult> {
+        None
+    }
+    /// Opt in only for commands with useful, potentially expensive preview
+    /// geometry. Normal selection and other modify commands stay untouched.
+    fn drag_selection_preview_enabled(&self) -> bool {
+        false
+    }
+    /// Live preview for a drag box or lasso, before the mouse release commits
+    /// its selection. The host supplies only spatially nearby handles so an
+    /// interactive preview need not scan every entity in a large DWG.
+    /// Returning None retains the command's ordinary hover preview.
+    fn on_drag_selection_preview(
+        &mut self,
+        _fence: &[[f64; 2]],
+        _window: Option<([f64; 2], [f64; 2])>,
+        _crossing: bool,
+        _candidate_handles: &[Handle],
+    ) -> Option<Vec<WireModel>> {
+        None
+    }
+    /// An object pick that landed on nothing, at `pt`. `Some` takes the click
+    /// (TRIM and EXTEND start a fence there); `None` leaves it to the drag
+    /// selection box or the missed-pick message.
+    fn on_empty_pick(&mut self, _pt: DVec3) -> Option<CmdResult> {
+        None
+    }
+    /// Whether an empty click may start a two-corner selection box for this
+    /// command instead of being reported as a missed entity pick.
+    fn accepts_drag_selection(&self) -> bool {
+        false
+    }
+    /// Returns `true` when the current step picks a corner of a selection
+    /// *window* by point (e.g. STRETCH's crossing window). Such a pick must be a
+    /// free point: applying the Ortho/Polar lock would pin the opposite corner to
+    /// an axis through the first corner, collapsing the rectangle to a line and
+    /// making the window unusable. The host skips the ortho/polar constraint for
+    /// these steps. Default `false`. (#291)
+    fn window_corner_pick(&self) -> bool {
+        false
+    }
+    /// The step draws a window that selects objects rather than placing
+    /// geometry: no coordinate boxes at the cursor. Default `false`.
+    fn selects_by_window(&self) -> bool {
+        false
+    }
+    /// The already-picked first corner of the selection window (world space)
+    /// while `window_corner_pick()` is true and the opposite corner is being
+    /// dragged. The host projects it and draws a filled selection marquee to the
+    /// cursor, so a point-picked window (STRETCH) reads like a normal box
+    /// selection. `None` before the first corner is set. (#291)
+    fn window_first_corner(&self) -> Option<glam::DVec3> {
+        None
+    }
+}
+
+/// How a selection step gathers objects: filters, what it keeps or drops, hover previews and the pick path.
+/// A command without it answers `None` from [`CadCommand::selection_options`].
+pub trait SelectionOptions {
+    /// Returns `true` when the command is in a selection-gathering phase.
+    /// While true, viewport clicks are routed through the normal selection
+    /// system (single / box / polygon) instead of the command's point-pick path.
+    /// After each completed selection action the host calls `on_selection_complete`.
+    /// A selection command may reveal state-hidden BEDIT members for picking.
+    /// This is a display request only; the document visibility flags stay intact.
+    fn reveals_hidden_block_objects(&self) -> bool {
+        false
+    }
+    /// A Fence / WPolygon / CPolygon being picked: its placed vertices, so
+    /// what the path would catch with the cursor as its next vertex can be
+    /// highlighted before Enter applies it.
+    fn selection_path(&self) -> Option<SelectionPath> {
+        None
+    }
+    /// Enable a lightweight hover pick while gathering entities. Commands can
+    /// return geometry restyled with their pending operation without changing
+    /// the document.
+    fn selection_hover_preview_enabled(&self) -> bool {
+        false
+    }
+    fn selection_hover_preview(
+        &self,
+        _scene: &Scene,
+        _hovered: Option<Handle>,
+    ) -> Option<SelectionHoverPreview> {
+        None
+    }
+    fn selection_forces_add(&self) -> bool {
+        false
+    }
+    /// The command takes associative dimensions only. The host drops every
+    /// other object from a completed selection, says how many it dropped, and
+    /// hands the command what is left.
+    fn selection_keeps_associative_dimensions(&self) -> bool {
+        false
+    }
+    /// The kinds of object the command takes (ADJUST): the host drops the
+    /// rest of each completed selection without a word.
+    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
+        None
+    }
+    /// Whether the host says how many objects the entity filter dropped
+    /// (`N were filtered out.`) instead of dropping them silently.
+    fn selection_entity_filter_reports(&self) -> bool {
+        false
+    }
+    /// The command takes block references only (XCLIP): the host drops the
+    /// rest and says how many were ineligible.
+    fn selection_keeps_block_references(&self) -> bool {
+        false
+    }
+    /// The command moves, turns or resizes what it gathers: the host drops
+    /// locked point clouds from each completed selection and says so.
+    fn selection_drops_locked_point_clouds(&self) -> bool {
+        false
+    }
+    /// Before each input the host says which block references carry a clip
+    /// boundary.
+    fn inject_clipped(&mut self, _clipped: &dyn Fn(Handle) -> bool) {}
+    /// Exclude locked-layer entities from injected selection geometry.
+    fn selection_entities_exclude_locked(&self) -> bool {
+        false
+    }
+    /// Exclude locked-layer entities from interactive selection (e.g. ssget ":L").
+    fn selection_rejects_locked_layers(&self) -> bool {
+        false
+    }
 }
 
 /// A file read the host runs for the command (PDFIMPORT, DGNIMPORT) and hands back when it ends.

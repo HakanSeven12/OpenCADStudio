@@ -327,10 +327,6 @@ impl CadCommand for SliceCommand {
         matches!(self.step, Step::Targets)
     }
 
-    fn selection_forces_add(&self) -> bool {
-        true
-    }
-
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.selected = entities
             .into_iter()
@@ -454,6 +450,20 @@ impl CadCommand for SliceCommand {
             wires.extend(plane_grid(plane, self.preview_center, self.preview_radius));
         }
         wires
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for SliceCommand {
+    fn selection_forces_add(&self) -> bool {
+        true
     }
 }
 

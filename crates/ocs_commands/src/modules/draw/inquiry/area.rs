@@ -341,10 +341,6 @@ impl CadCommand for AreaCommand {
         self.objects_gathering
     }
 
-    fn selection_forces_add(&self) -> bool {
-        self.objects_gathering
-    }
-
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.selected_entities = entities;
         self.selection_preview = self.selection_measurement().map(|(value, _)| value);
@@ -452,6 +448,20 @@ impl CadCommand for AreaCommand {
 
     fn live_readout(&self) -> Option<&dyn crate::command::MeasurementReadout> {
         Some(self)
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for AreaCommand {
+    fn selection_forces_add(&self) -> bool {
+        self.objects_gathering
     }
 }
 

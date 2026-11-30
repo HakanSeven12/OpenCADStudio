@@ -455,17 +455,6 @@ impl CadCommand for SurfaceCommand {
         self.asking.is_none() && matches!(self.step(), Some(Step::Objects { .. }))
     }
 
-    fn selection_forces_add(&self) -> bool {
-        self.is_selection_gathering()
-    }
-
-    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
-        match self.step() {
-            Some(Step::Objects { filter, .. }) => Some(filter.keeps()),
-            _ => None,
-        }
-    }
-
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         if let Some(Step::Objects { filter, slot, .. }) = self.step() {
             let keeps = filter.keeps();
@@ -526,5 +515,25 @@ impl CadCommand for SurfaceCommand {
             return Some(CmdResult::NeedPoint);
         }
         None
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for SurfaceCommand {
+    fn selection_forces_add(&self) -> bool {
+        self.is_selection_gathering()
+    }
+    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
+        match self.step() {
+            Some(Step::Objects { filter, .. }) => Some(filter.keeps()),
+            _ => None,
+        }
     }
 }

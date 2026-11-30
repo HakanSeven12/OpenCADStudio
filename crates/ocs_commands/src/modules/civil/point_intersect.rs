@@ -595,17 +595,6 @@ impl CadCommand for IntersectionPointCommand {
         self.needs_entity_pick()
     }
 
-    /// An alignment prompt takes only alignments; an object prompt only
-    /// curves (a typed point finds the nearest of those).
-    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
-        match (&self.step, self.current()) {
-            (Step::Object, Leg::Alignment) => Some(|e| alignment_curve(e).is_some()),
-            // An alignment is found too, then refused (measured).
-            (Step::Object, _) => Some(|e| alignment_curve(e).is_some() || entity_curve_xy(e).is_some() || is_site_line(e)),
-            _ => None,
-        }
-    }
-
     fn inject_picked_entity(&mut self, entity: EntityType) {
         self.picked = Some(entity);
         self.site_line = None;
@@ -858,6 +847,27 @@ impl CadCommand for IntersectionPointCommand {
                 CmdResult::ReportMessage(t("*Cancel*"))
             }
             _ => CmdResult::Cancel,
+        }
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for IntersectionPointCommand {
+    /// An alignment prompt takes only alignments; an object prompt only
+    /// curves (a typed point finds the nearest of those).
+    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
+        match (&self.step, self.current()) {
+            (Step::Object, Leg::Alignment) => Some(|e| alignment_curve(e).is_some()),
+            // An alignment is found too, then refused (measured).
+            (Step::Object, _) => Some(|e| alignment_curve(e).is_some() || entity_curve_xy(e).is_some() || is_site_line(e)),
+            _ => None,
         }
     }
 }

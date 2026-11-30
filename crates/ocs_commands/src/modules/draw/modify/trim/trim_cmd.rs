@@ -579,41 +579,6 @@ impl CadCommand for TrimCommand {
         }
     }
 
-    fn on_drag_selection(
-        &mut self,
-        fence: &[[f64; 2]],
-        window: Option<([f64; 2], [f64; 2])>,
-        crossing: bool,
-    ) -> Option<CmdResult> {
-        if fence.len() < 2 {
-            return None;
-        }
-        let window = window.map(|(min, max)| CrossingWindow { min, max });
-        if matches!(self.mode, TrimMode::SelectEdges) {
-            let handles = drag_selected_handles(
-                &self.all_entities,
-                &self.entity_index,
-                fence,
-                window,
-                crossing,
-            );
-            update_trim_edge_set(&mut self.edge_set, handles, self.shift);
-            return Some(CmdResult::NeedPoint);
-        }
-        if !matches!(self.mode, TrimMode::Pick) {
-            return None;
-        }
-        Some(self.fence_run(fence, window))
-    }
-
-    fn on_empty_pick(&mut self, pt: DVec3) -> Option<CmdResult> {
-        quick_fence_start(&mut self.mode, self.quick, pt)
-    }
-
-    fn accepts_drag_selection(&self) -> bool {
-        matches!(self.mode, TrimMode::Pick | TrimMode::SelectEdges)
-    }
-
     fn persistent_preview_wires(&self) -> Vec<WireModel> {
         if !matches!(self.mode, TrimMode::SelectEdges) {
             return Vec::new();
@@ -1161,6 +1126,49 @@ impl CadCommand for TrimCommand {
                 CmdResult::NeedPoint
             }
         }
+    }
+
+    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
+        Some(self)
+    }
+}
+
+impl crate::command::DragSelection for TrimCommand {
+    fn on_drag_selection(
+        &mut self,
+        fence: &[[f64; 2]],
+        window: Option<([f64; 2], [f64; 2])>,
+        crossing: bool,
+    ) -> Option<CmdResult> {
+        if fence.len() < 2 {
+            return None;
+        }
+        let window = window.map(|(min, max)| CrossingWindow { min, max });
+        if matches!(self.mode, TrimMode::SelectEdges) {
+            let handles = drag_selected_handles(
+                &self.all_entities,
+                &self.entity_index,
+                fence,
+                window,
+                crossing,
+            );
+            update_trim_edge_set(&mut self.edge_set, handles, self.shift);
+            return Some(CmdResult::NeedPoint);
+        }
+        if !matches!(self.mode, TrimMode::Pick) {
+            return None;
+        }
+        Some(self.fence_run(fence, window))
+    }
+    fn on_empty_pick(&mut self, pt: DVec3) -> Option<CmdResult> {
+        quick_fence_start(&mut self.mode, self.quick, pt)
+    }
+    fn accepts_drag_selection(&self) -> bool {
+        matches!(self.mode, TrimMode::Pick | TrimMode::SelectEdges)
     }
 }
 

@@ -213,9 +213,6 @@ pub fn set_remove_mode(on: bool) {
 }
 
 impl CadCommand for SelectObjectsCommand {
-    fn reveals_hidden_block_objects(&self) -> bool {
-        self.pending_cmd == "_BVSHOW"
-    }
 
     fn name(&self) -> &'static str {
         "SELECT"
@@ -271,34 +268,8 @@ impl CadCommand for SelectObjectsCommand {
         self.pick.is_some()
     }
 
-    fn selection_path(&self) -> Option<crate::command::SelectionPath> {
-        self.pick
-            .as_ref()
-            .map(|pick| crate::command::SelectionPath {
-                points: pick.points.clone(),
-                closed: pick.closed,
-                crossing: self.pick_crossing,
-                implied: self.pending_cmd == IMPLIED_PATH_DONE,
-            })
-    }
-
     fn entity_pick_highlights_hover(&self) -> bool {
         self.pick.is_none()
-    }
-
-    fn selection_keeps_associative_dimensions(&self) -> bool {
-        self.associative_dimensions_only
-    }
-
-    fn selection_entity_filter(&self) -> Option<fn(&document::EntityType) -> bool> {
-        self.keep
-    }
-
-    fn selection_drops_locked_point_clouds(&self) -> bool {
-        matches!(
-            self.pending_cmd.as_str(),
-            "MOVE" | "3DMOVE" | "ROTATE" | "3DROTATE" | "SCALE" | "MIRROR" | "MIRROR3D" | "STRETCH"
-        )
     }
 
     // Clickable selection keywords (#426, #596). Window and Crossing fix the
@@ -475,6 +446,42 @@ impl CadCommand for SelectObjectsCommand {
     }
     fn on_hover_entity(&mut self, _handle: Handle, _pt: DVec3) -> Vec<WireModel> {
         vec![]
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for SelectObjectsCommand {
+    fn reveals_hidden_block_objects(&self) -> bool {
+        self.pending_cmd == "_BVSHOW"
+    }
+    fn selection_path(&self) -> Option<crate::command::SelectionPath> {
+        self.pick
+            .as_ref()
+            .map(|pick| crate::command::SelectionPath {
+                points: pick.points.clone(),
+                closed: pick.closed,
+                crossing: self.pick_crossing,
+                implied: self.pending_cmd == IMPLIED_PATH_DONE,
+            })
+    }
+    fn selection_keeps_associative_dimensions(&self) -> bool {
+        self.associative_dimensions_only
+    }
+    fn selection_entity_filter(&self) -> Option<fn(&document::EntityType) -> bool> {
+        self.keep
+    }
+    fn selection_drops_locked_point_clouds(&self) -> bool {
+        matches!(
+            self.pending_cmd.as_str(),
+            "MOVE" | "3DMOVE" | "ROTATE" | "3DROTATE" | "SCALE" | "MIRROR" | "MIRROR3D" | "STRETCH"
+        )
     }
 }
 

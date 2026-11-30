@@ -850,17 +850,6 @@ impl CadCommand for MviewCommand {
             || (self.step == Step::Polygon && !self.polygon.is_empty())
     }
 
-    fn window_corner_pick(&self) -> bool {
-        matches!(
-            self.step,
-            Step::RectangleSecond | Step::DefineNewSecond | Step::TileSecond
-        )
-    }
-
-    fn window_first_corner(&self) -> Option<DVec3> {
-        self.window_corner_pick().then_some(self.first).flatten()
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let keyword = text.trim();
         let upper = keyword.to_ascii_uppercase();
@@ -1007,6 +996,26 @@ impl CadCommand for MviewCommand {
             }
             _ => None,
         }
+    }
+
+    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
+        Some(self)
+    }
+}
+
+impl crate::command::DragSelection for MviewCommand {
+    fn window_corner_pick(&self) -> bool {
+        matches!(
+            self.step,
+            Step::RectangleSecond | Step::DefineNewSecond | Step::TileSecond
+        )
+    }
+    fn window_first_corner(&self) -> Option<DVec3> {
+        self.window_corner_pick().then_some(self.first).flatten()
     }
 }
 

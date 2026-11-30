@@ -658,18 +658,28 @@ impl CadCommand for TextCommand {
         }
     }
 
-    fn on_editor_display_height(&mut self, height: f64) {
-        if height.is_finite() && height > 1.0e-9 {
-            self.last_display_height = Some(height);
-        }
-    }
-
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
 
     fn on_mouse_move(&mut self, _point: DVec3) -> Option<WireModel> {
         None
+    }
+
+    fn text_editing(&self) -> Option<&dyn crate::command::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn crate::command::TextEditing> {
+        Some(self)
+    }
+}
+
+impl crate::command::TextEditing for TextCommand {
+    fn on_editor_display_height(&mut self, height: f64) {
+        if height.is_finite() && height > 1.0e-9 {
+            self.last_display_height = Some(height);
+        }
     }
 }
 

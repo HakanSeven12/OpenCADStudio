@@ -540,6 +540,17 @@ mod bedit_characterization_tests {
             fn on_enter(&mut self) -> CmdResult {
                 CmdResult::Done
             }
+
+            fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+                Some(self)
+            }
+
+            fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::SelectionOptions for MockCmd {
             fn selection_rejects_locked_layers(&self) -> bool {
                 self.rejects
             }

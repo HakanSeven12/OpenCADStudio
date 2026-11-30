@@ -474,35 +474,6 @@ impl CadCommand for InsertBlockCommand {
     fn set_point_pick_context(&mut self, context: Option<crate::command::PointPickContext>) {
         self.pick_context = context;
     }
-    fn refresh_point_pick_scene(&mut self, scene: &crate::scene::Scene) {
-        if self.mode == Mode::Classic {
-            self.preview = scene.block_preview_wires(&self.name);
-        }
-        if self.mode != Mode::Paste {
-            let document = &scene.session.document;
-            let units = document
-                .block_records
-                .get(&self.name)
-                .map_or(0, |record| record.units);
-            self.unit_factor = insert_unit_scale(
-                document.header.insertion_units,
-                units,
-            )
-            .unwrap_or(1.0);
-        }
-        self.alignment = alignment::InsertionAlignment::from_scene(scene, &self.name, self.plane);
-    }
-    fn cycle_insertion_point(&mut self) -> bool {
-        if !matches!(self.step, Step::Point)
-            || self.mode == Mode::Paste
-            || self.cycle_points.len() < 2
-        {
-            return false;
-        }
-        self.cycle_index = (self.cycle_index + 1) % self.cycle_points.len();
-        self.base = self.cycle_points[self.cycle_index];
-        true
-    }
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
     }
@@ -1018,6 +989,42 @@ impl CadCommand for InsertBlockCommand {
     fn attribute_request_mut(&mut self) -> Option<&mut dyn crate::command::AttributeRequest> {
         Some(self)
     }
+
+    fn insert_placement_mut(&mut self) -> Option<&mut dyn crate::command::InsertPlacement> {
+        Some(self)
+    }
+}
+
+impl crate::command::InsertPlacement for InsertBlockCommand {
+    fn refresh_point_pick_scene(&mut self, scene: &crate::scene::Scene) {
+        if self.mode == Mode::Classic {
+            self.preview = scene.block_preview_wires(&self.name);
+        }
+        if self.mode != Mode::Paste {
+            let document = &scene.session.document;
+            let units = document
+                .block_records
+                .get(&self.name)
+                .map_or(0, |record| record.units);
+            self.unit_factor = insert_unit_scale(
+                document.header.insertion_units,
+                units,
+            )
+            .unwrap_or(1.0);
+        }
+        self.alignment = alignment::InsertionAlignment::from_scene(scene, &self.name, self.plane);
+    }
+    fn cycle_insertion_point(&mut self) -> bool {
+        if !matches!(self.step, Step::Point)
+            || self.mode == Mode::Paste
+            || self.cycle_points.len() < 2
+        {
+            return false;
+        }
+        self.cycle_index = (self.cycle_index + 1) % self.cycle_points.len();
+        self.base = self.cycle_points[self.cycle_index];
+        true
+    }
 }
 
 impl crate::command::AttributeRequest for InsertBlockCommand {
@@ -1388,7 +1395,7 @@ mod cycling_tests {
         cmd.set_insertion_points(native_base, vec![anchor, anchor]);
         let point = DVec3::new(100.0, 200.0, 0.0);
         let original = cmd.on_preview_wires(point);
-        assert!(cmd.cycle_insertion_point());
+        assert!(cmd.insert_placement_mut().is_some_and(|c| c.cycle_insertion_point()));
         assert_eq!(cmd.cycle_points.len(), 2);
         let preview = cmd.on_preview_wires(point);
         assert_ne!(preview[0].points, original[0].points);
@@ -1404,7 +1411,7 @@ mod cycling_tests {
         let actual = crate::scene::render_graph::insert_transform_with_base(&insert, native_base)
             .apply(anchor);
         assert!((actual.x - point.x).abs() < 1e-10 && (actual.y - point.y).abs() < 1e-10);
-        assert!(!cmd.cycle_insertion_point());
+        assert!(!cmd.insert_placement_mut().is_some_and(|c| c.cycle_insertion_point()));
     }
 
     #[test]
@@ -1424,17 +1431,17 @@ mod cycling_tests {
             catalog,
             String::new(),
         );
-        assert!(!cmd.cycle_insertion_point());
+        assert!(!cmd.insert_placement_mut().is_some_and(|c| c.cycle_insertion_point()));
         cmd.on_text_input("CYCLE");
-        assert!(cmd.cycle_insertion_point());
+        assert!(cmd.insert_placement_mut().is_some_and(|c| c.cycle_insertion_point()));
         assert_eq!(cmd.base, DVec3::new(10.0, 0.0, 0.0));
-        assert!(cmd.cycle_insertion_point());
+        assert!(cmd.insert_placement_mut().is_some_and(|c| c.cycle_insertion_point()));
         assert_eq!(cmd.base, DVec3::new(0.0, 10.0, 0.0));
-        assert!(cmd.cycle_insertion_point());
+        assert!(cmd.insert_placement_mut().is_some_and(|c| c.cycle_insertion_point()));
         assert_eq!(cmd.base, DVec3::ZERO);
         let mut paste = InsertBlockCommand::new_for_block("PASTE".into(), vec![], DVec3::ZERO);
         paste.set_insertion_points(Vector3::ZERO, vec![Vector3::UNIT_X]);
-        assert!(!paste.cycle_insertion_point());
+        assert!(!paste.insert_placement_mut().is_some_and(|c| c.cycle_insertion_point()));
     }
 }
 

@@ -217,7 +217,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .map(|c| {
-                c.needs_entity_pick() || c.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()) || c.selects_by_window()
+                c.needs_entity_pick() || c.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()) || c.drag_selection().is_some_and(|c| c.selects_by_window())
             })
             .unwrap_or(false);
         let has_base = self.last_point.is_some();
@@ -945,13 +945,13 @@ impl OpenCADStudio {
         let selection_hover_preview = tab
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.selection_hover_preview_enabled());
+            .is_some_and(|command| command.selection_options().is_some_and(|c| c.selection_hover_preview_enabled()));
         if selection_hover_preview {
             if tab.scene.previews.preview_wires.is_empty() {
                 if let Some(preview) = tab
                     .active_cmd
                     .as_ref()
-                    .and_then(|command| command.selection_hover_preview(&tab.scene, None))
+                    .and_then(|command| command.selection_options().and_then(|c| c.selection_hover_preview(&tab.scene, None)))
                 {
                     tab.scene.set_command_preview_hidden(&preview.hidden);
                     tab.scene.set_command_preview_hatches(preview.hatches);

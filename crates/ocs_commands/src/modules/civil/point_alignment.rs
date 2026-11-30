@@ -744,13 +744,6 @@ impl CadCommand for AlignmentPointCommand {
         self.needs_entity_pick()
     }
 
-    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
-        match self.step {
-            Step::Alignment => Some(|e| crate::modules::civil::point_intersect::alignment_curve(e).is_some()),
-            _ => None,
-        }
-    }
-
     fn wants_point_pick_context(&self) -> bool {
         matches!(self.step, Step::Profile)
     }
@@ -1078,6 +1071,23 @@ impl CadCommand for AlignmentPointCommand {
                 CmdResult::ReportMessage(t("*Cancel*"))
             }
             _ => CmdResult::Cancel,
+        }
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for AlignmentPointCommand {
+    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
+        match self.step {
+            Step::Alignment => Some(|e| crate::modules::civil::point_intersect::alignment_curve(e).is_some()),
+            _ => None,
         }
     }
 }

@@ -296,123 +296,6 @@ impl CadCommand for ExtendCommand {
         }
     }
 
-    fn drag_selection_preview_enabled(&self) -> bool {
-        matches!(self.mode, TrimMode::Pick) && !self.shift
-    }
-
-    fn on_drag_selection_preview(
-        &mut self,
-        fence: &[[f64; 2]],
-        window: Option<([f64; 2], [f64; 2])>,
-        crossing: bool,
-        candidate_handles: &[Handle],
-    ) -> Option<Vec<WireModel>> {
-        if !matches!(self.mode, TrimMode::Pick) || self.shift || fence.len() < 2 {
-            return None;
-        }
-        // A 20 Hz geometric update keeps the live box responsive without
-        // intersecting every visible edge on each raw mouse move.
-        if self
-            .box_preview_at
-            .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(50))
-        {
-            return Some(self.box_preview_wires.clone());
-        }
-        let window = window.map(|(min, max)| CrossingWindow { min, max });
-        // The scene's interaction index has already narrowed this list to
-        // the box. A bounded preview is important with survey-size DWGs;
-        // the final commit has no such limit and processes all targets.
-        let entities: Vec<EntityType> = candidate_handles
-            .iter()
-            .take(1_000)
-            .filter_map(|&handle| self.entity_index.get(&self.all_entities, handle).cloned())
-            .collect();
-        let replacements = extend_box_pass(
-            &entities,
-            &self.entity_index,
-            &self.geos,
-            &self.edge_set,
-            fence,
-            window,
-            crossing,
-        );
-        let mut preview = Vec::new();
-        for (handle, extended) in replacements {
-            let Some(original) = self.entity_index.get(&self.all_entities, handle) else {
-                continue;
-            };
-            for entity in extended {
-                preview.extend(extend_hover_wires(
-                    original,
-                    &entity,
-                    &self.all_entities,
-                    handle,
-                    self.implied_edges,
-                ));
-            }
-        }
-        self.box_preview_wires = preview;
-        self.box_preview_at = Some(iced::time::Instant::now());
-        Some(self.box_preview_wires.clone())
-    }
-
-    fn on_drag_selection(
-        &mut self,
-        fence: &[[f64; 2]],
-        window: Option<([f64; 2], [f64; 2])>,
-        crossing: bool,
-    ) -> Option<CmdResult> {
-        // Never reuse throttled preview geometry for the final edit.
-        self.box_preview_wires.clear();
-        self.box_preview_at = None;
-        if fence.len() < 2 {
-            return None;
-        }
-        let window = window.map(|(min, max)| CrossingWindow { min, max });
-        match self.mode {
-            TrimMode::SelectEdges => {
-                let handles = drag_selected_handles(
-                    &self.all_entities,
-                    &self.entity_index,
-                    fence,
-                    window,
-                    crossing,
-                );
-                update_trim_edge_set(&mut self.edge_set, handles, self.shift);
-                Some(CmdResult::NeedPoint)
-            }
-            TrimMode::Pick => {
-                // Shift retains EXTEND's usual inverse TRIM gesture.
-                if self.shift {
-                    return Some(self.fence_run(fence, window));
-                }
-                let replacements = extend_box_pass(
-                    &self.all_entities,
-                    &self.entity_index,
-                    &self.geos,
-                    &self.edge_set,
-                    fence,
-                    window,
-                    crossing,
-                );
-                if replacements.is_empty() {
-                    return Some(CmdResult::NeedPoint);
-                }
-                self.pending = replacements.clone();
-                Some(CmdResult::ReplaceManyContinue(replacements))
-            }
-            _ => None,
-        }
-    }
-
-    fn on_empty_pick(&mut self, pt: DVec3) -> Option<CmdResult> {
-        quick_fence_start(&mut self.mode, self.quick, pt)
-    }
-
-    fn accepts_drag_selection(&self) -> bool {
-        matches!(self.mode, TrimMode::Pick | TrimMode::SelectEdges)
-    }
-
     fn persistent_preview_wires(&self) -> Vec<WireModel> {
         if !matches!(self.mode, TrimMode::SelectEdges) {
             return Vec::new();
@@ -696,6 +579,129 @@ impl CadCommand for ExtendCommand {
                 CmdResult::NeedPoint
             }
         }
+    }
+
+    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
+        Some(self)
+    }
+}
+
+impl crate::command::DragSelection for ExtendCommand {
+    fn drag_selection_preview_enabled(&self) -> bool {
+        matches!(self.mode, TrimMode::Pick) && !self.shift
+    }
+    fn on_drag_selection_preview(
+        &mut self,
+        fence: &[[f64; 2]],
+        window: Option<([f64; 2], [f64; 2])>,
+        crossing: bool,
+        candidate_handles: &[Handle],
+    ) -> Option<Vec<WireModel>> {
+        if !matches!(self.mode, TrimMode::Pick) || self.shift || fence.len() < 2 {
+            return None;
+        }
+        // A 20 Hz geometric update keeps the live box responsive without
+        // intersecting every visible edge on each raw mouse move.
+        if self
+            .box_preview_at
+            .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(50))
+        {
+            return Some(self.box_preview_wires.clone());
+        }
+        let window = window.map(|(min, max)| CrossingWindow { min, max });
+        // The scene's interaction index has already narrowed this list to
+        // the box. A bounded preview is important with survey-size DWGs;
+        // the final commit has no such limit and processes all targets.
+        let entities: Vec<EntityType> = candidate_handles
+            .iter()
+            .take(1_000)
+            .filter_map(|&handle| self.entity_index.get(&self.all_entities, handle).cloned())
+            .collect();
+        let replacements = extend_box_pass(
+            &entities,
+            &self.entity_index,
+            &self.geos,
+            &self.edge_set,
+            fence,
+            window,
+            crossing,
+        );
+        let mut preview = Vec::new();
+        for (handle, extended) in replacements {
+            let Some(original) = self.entity_index.get(&self.all_entities, handle) else {
+                continue;
+            };
+            for entity in extended {
+                preview.extend(extend_hover_wires(
+                    original,
+                    &entity,
+                    &self.all_entities,
+                    handle,
+                    self.implied_edges,
+                ));
+            }
+        }
+        self.box_preview_wires = preview;
+        self.box_preview_at = Some(iced::time::Instant::now());
+        Some(self.box_preview_wires.clone())
+    }
+    fn on_drag_selection(
+        &mut self,
+        fence: &[[f64; 2]],
+        window: Option<([f64; 2], [f64; 2])>,
+        crossing: bool,
+    ) -> Option<CmdResult> {
+        // Never reuse throttled preview geometry for the final edit.
+        self.box_preview_wires.clear();
+        self.box_preview_at = None;
+        if fence.len() < 2 {
+            return None;
+        }
+        let window = window.map(|(min, max)| CrossingWindow { min, max });
+        match self.mode {
+            TrimMode::SelectEdges => {
+                let handles = drag_selected_handles(
+                    &self.all_entities,
+                    &self.entity_index,
+                    fence,
+                    window,
+                    crossing,
+                );
+                update_trim_edge_set(&mut self.edge_set, handles, self.shift);
+                Some(CmdResult::NeedPoint)
+            }
+            TrimMode::Pick => {
+                // Shift retains EXTEND's usual inverse TRIM gesture.
+                if self.shift {
+                    return Some(self.fence_run(fence, window));
+                }
+                let replacements = extend_box_pass(
+                    &self.all_entities,
+                    &self.entity_index,
+                    &self.geos,
+                    &self.edge_set,
+                    fence,
+                    window,
+                    crossing,
+                );
+                if replacements.is_empty() {
+                    return Some(CmdResult::NeedPoint);
+                }
+                self.pending = replacements.clone();
+                Some(CmdResult::ReplaceManyContinue(replacements))
+            }
+            _ => None,
+        }
+    }
+    fn on_empty_pick(&mut self, pt: DVec3) -> Option<CmdResult> {
+        quick_fence_start(&mut self.mode, self.quick, pt)
+    }
+    fn accepts_drag_selection(&self) -> bool {
+        matches!(self.mode, TrimMode::Pick | TrimMode::SelectEdges)
     }
 }
 

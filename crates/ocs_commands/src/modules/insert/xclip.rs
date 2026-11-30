@@ -314,17 +314,9 @@ impl CadCommand for XclipCommand {
         self.step == Step::Select
     }
 
-    fn selection_keeps_block_references(&self) -> bool {
-        self.step == Step::Select
-    }
-
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         self.inserts = handles;
         CmdResult::NeedPoint
-    }
-
-    fn inject_clipped(&mut self, clipped: &dyn Fn(Handle) -> bool) {
-        self.clipped = self.inserts.iter().any(|h| clipped(*h));
     }
 
     fn point_step_accepts_keywords(&self) -> bool {
@@ -440,6 +432,23 @@ impl CadCommand for XclipCommand {
             false,
         ))
     }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for XclipCommand {
+    fn selection_keeps_block_references(&self) -> bool {
+        self.step == Step::Select
+    }
+    fn inject_clipped(&mut self, clipped: &dyn Fn(Handle) -> bool) {
+        self.clipped = self.inserts.iter().any(|h| clipped(*h));
+    }
 }
 
 /// CLIP: one object, then that object's clip command.
@@ -522,11 +531,6 @@ impl CadCommand for ClipCommand {
             .as_mut()
             .map_or(CmdResult::NeedPoint, |c| c.on_point(pt))
     }
-    fn inject_clipped(&mut self, clipped: &dyn Fn(Handle) -> bool) {
-        if let Some(c) = self.inner.as_mut() {
-            c.inject_clipped(clipped);
-        }
-    }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         self.inner.as_mut().and_then(|c| c.on_text_input(text))
     }
@@ -538,6 +542,22 @@ impl CadCommand for ClipCommand {
     }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
         self.inner.as_mut().and_then(|c| c.on_mouse_move(pt))
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for ClipCommand {
+    fn inject_clipped(&mut self, clipped: &dyn Fn(Handle) -> bool) {
+        if let Some(c) = self.inner.as_mut() {
+            c.selection_options_mut().map(|c| c.inject_clipped(clipped));
+        }
     }
 }
 

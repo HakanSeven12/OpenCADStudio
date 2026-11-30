@@ -1,3 +1,4 @@
+use crate::command::DragSelection;
 use super::*;
 use std::f64::consts::PI;
 
@@ -554,12 +555,12 @@ fn extend_live_box_preview_shows_all_targets_without_modifying_them() {
     ];
     let window = Some(([-1.0, 3.0], [3.0, 6.0]));
     let preview = cmd
-        .on_drag_selection_preview(
+        .drag_selection_mut().and_then(|c| c.on_drag_selection_preview(
             &fence,
             window,
             true,
             &[Handle::new(1), Handle::new(2), Handle::new(100)],
-        )
+        ))
         .expect("EXTEND must preview crossing boxes");
     // Same cyan complete-object overlay and dashed added tail as a single
     // hover, once for every valid target (not for the cutting boundary).
@@ -578,7 +579,7 @@ fn extend_live_box_preview_shows_all_targets_without_modifying_them() {
     assert_eq!(cmd.all_entities.len(), 3);
     // Mouse-up still computes actual edits even if a cached preview exists.
     assert!(matches!(
-        cmd.on_drag_selection(&fence, window, true),
+        cmd.drag_selection_mut().and_then(|c| c.on_drag_selection(&fence, window, true)),
         Some(CmdResult::ReplaceManyContinue(replacements)) if replacements.len() == 2
     ));
 }
@@ -606,7 +607,7 @@ fn extend_crossing_box_reaches_one_common_horizontal_boundary() {
         [-0.5, 1.5],
     ];
     let CmdResult::ReplaceManyContinue(replacements) = cmd
-        .on_drag_selection(&fence, Some(([-0.5, 1.5], [4.5, 6.0])), true)
+        .drag_selection_mut().and_then(|c| c.on_drag_selection(&fence, Some(([-0.5, 1.5], [4.5, 6.0])), true))
         .expect("EXTEND accepts crossing-box selection")
     else {
         panic!("the crossing box must extend all selected lines");
@@ -645,7 +646,7 @@ fn extend_box_does_not_modify_targets_without_reachable_boundary() {
         [-1.0, 3.0],
     ];
     assert!(matches!(
-        cmd.on_drag_selection(&fence, Some(([-1.0, 3.0], [3.0, 5.0])), true),
+        cmd.drag_selection_mut().and_then(|c| c.on_drag_selection(&fence, Some(([-1.0, 3.0], [3.0, 5.0])), true)),
         Some(CmdResult::NeedPoint)
     ));
 }
@@ -666,7 +667,7 @@ fn extend_box_window_left_to_right_requires_full_containment() {
         [-0.5, 3.0],
     ];
     assert!(matches!(
-        cmd.on_drag_selection(&fence, Some(([-0.5, 3.0], [0.5, 5.0])), false),
+        cmd.drag_selection_mut().and_then(|c| c.on_drag_selection(&fence, Some(([-0.5, 3.0], [0.5, 5.0])), false)),
         Some(CmdResult::NeedPoint)
     ));
 }

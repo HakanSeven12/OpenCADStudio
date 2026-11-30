@@ -761,7 +761,7 @@ impl OpenCADStudio {
         let path = self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.selection_path().is_some());
+            .is_some_and(|command| command.selection_options().and_then(|c| c.selection_path()).is_some());
         if !path {
             self.tabs[i].scene.set_box_hover_highlights(&[]);
         }
@@ -962,13 +962,13 @@ impl OpenCADStudio {
             || self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.selection_forces_add());
+                .is_some_and(|command| command.selection_options().is_some_and(|c| c.selection_forces_add()));
         // A committed window corner must stay free of the Ortho/Polar
         // lock too, so the picked rectangle isn't flattened (#291).
         let is_window_corner = self.tabs[i]
             .active_cmd
             .as_ref()
-            .map(|c| c.window_corner_pick())
+            .map(|c| c.drag_selection().is_some_and(|c| c.window_corner_pick()))
             .unwrap_or(false);
         // An internal-point pick commits the bare cursor position (#2009).
         let raw_pick = self.tabs[i]
@@ -1699,13 +1699,13 @@ impl OpenCADStudio {
                 } else if let Some(result) = self.tabs[i]
                     .active_cmd
                     .as_mut()
-                    .and_then(|command| command.on_empty_pick(pick_wcs))
+                    .and_then(|command| command.drag_selection_mut().and_then(|c| c.on_empty_pick(pick_wcs)))
                 {
                     Some(result)
                 } else if self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|command| command.accepts_drag_selection())
+                    .is_some_and(|command| command.drag_selection().is_some_and(|c| c.accepts_drag_selection()))
                 {
                     let anchor_world = self.cursor_model_point(i, &edit_cam, p, bounds);
                     let mut selection = self.tabs[i].scene.selection.borrow_mut();
@@ -1979,7 +1979,7 @@ impl OpenCADStudio {
                     }
                     let result = self.tabs[i].active_cmd.as_mut().and_then(|command| {
                         command.set_shift(self.shift_down);
-                        command.on_drag_selection(
+                        command.drag_selection_mut().and_then(|c| c.on_drag_selection(
                             &fence,
                             window,
                             if poly_drag {
@@ -1987,7 +1987,7 @@ impl OpenCADStudio {
                             } else {
                                 box_crossing
                             },
-                        )
+                        ))
                     });
                     if let Some(result) = result {
                         let mut selection = self.tabs[i].scene.selection.borrow_mut();
@@ -2402,11 +2402,11 @@ was_selected={}",
                     );
                     let command_result = self.tabs[i].active_cmd.as_mut().and_then(|command| {
                         command.set_shift(self.shift_down);
-                        command.on_drag_selection(
+                        command.drag_selection_mut().and_then(|c| c.on_drag_selection(
                             &command_fence,
                             Some((command_min, command_max)),
                             box_crossing,
-                        )
+                        ))
                     });
                     if let Some(result) = command_result {
                         let mut selection = self.tabs[i].scene.selection.borrow_mut();

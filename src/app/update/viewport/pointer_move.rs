@@ -44,7 +44,7 @@ impl OpenCADStudio {
         if self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.selection_path().is_some())
+            .is_some_and(|command| command.selection_options().and_then(|c| c.selection_path()).is_some())
         {
             let world = self.cursor_world_at(i, p);
             self.refresh_path_selection_preview(i, world);
@@ -1527,7 +1527,7 @@ impl OpenCADStudio {
                     && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
                     && !command.needs_tangent_pick()
                     && !command.is_selection_gathering()
-                    && !command.window_corner_pick()
+                    && !command.drag_selection().is_some_and(|c| c.window_corner_pick())
                     && !command.wants_raw_point()
                     && command.cursor_axis().is_none()
             })
@@ -1884,7 +1884,7 @@ impl OpenCADStudio {
             let is_window_corner = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .map(|c| c.window_corner_pick())
+                .map(|c| c.drag_selection().is_some_and(|c| c.window_corner_pick()))
                 .unwrap_or(false);
             // An internal-point pick (HATCH/BOUNDARY) takes the bare cursor:
             // no object snap, tracking or Ortho/Polar (#2009).
@@ -2267,7 +2267,7 @@ impl OpenCADStudio {
             let window_first = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .and_then(|c| c.window_first_corner());
+                .and_then(|c| c.drag_selection().and_then(|c| c.window_first_corner()));
             self.tabs[i]
                 .scene
                 .selection
@@ -2487,7 +2487,7 @@ impl OpenCADStudio {
                 && self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|command| command.selection_hover_preview_enabled())
+                    .is_some_and(|command| command.selection_options().is_some_and(|c| c.selection_hover_preview_enabled()))
             {
                 let candidate_handles = self.tabs[i]
                     .scene
@@ -2554,7 +2554,7 @@ impl OpenCADStudio {
                     })
                 };
                 let preview = self.tabs[i].active_cmd.as_ref().and_then(|command| {
-                    command.selection_hover_preview(&self.tabs[i].scene, hovered)
+                    command.selection_options().and_then(|c| c.selection_hover_preview(&self.tabs[i].scene, hovered))
                 });
                 if let Some(preview) = preview {
                     self.tabs[i].scene.set_command_preview_hidden(&preview.hidden);
@@ -2615,7 +2615,7 @@ impl OpenCADStudio {
             if self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.drag_selection_preview_enabled())
+                .is_some_and(|command| command.drag_selection().is_some_and(|c| c.drag_selection_preview_enabled()))
                 && (box_anchor.is_some() || poly_active)
             {
                 let (screen_fence, window, crossing) = if poly_active {
@@ -2681,7 +2681,7 @@ impl OpenCADStudio {
                     nearby.sort_unstable_by_key(|handle| handle.value());
                     if let Some(mut box_preview) =
                         self.tabs[i].active_cmd.as_mut().and_then(|command| {
-                            command.on_drag_selection_preview(&fence, window, crossing, &nearby)
+                            command.drag_selection_mut().and_then(|c| c.on_drag_selection_preview(&fence, window, crossing, &nearby))
                         })
                     {
                         if wo_f != glam::DVec3::ZERO {

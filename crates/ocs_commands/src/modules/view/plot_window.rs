@@ -53,11 +53,6 @@ impl CadCommand for PlotWindowCommand {
         CmdResult::Cancel
     }
 
-    fn window_corner_pick(&self) -> bool {
-        // Free rectangle corners — exempt from Ortho/Polar (#363/#291 class).
-        true
-    }
-
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
         let p1 = self.p1?;
         // The other two corners lie along the view's axes from these two.
@@ -112,6 +107,21 @@ impl CadCommand for PlotWindowCommand {
             }),
             ..Default::default()
         })
+    }
+
+    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
+        Some(self)
+    }
+}
+
+impl crate::command::DragSelection for PlotWindowCommand {
+    fn window_corner_pick(&self) -> bool {
+        // Free rectangle corners — exempt from Ortho/Polar (#363/#291 class).
+        true
     }
 }
 

@@ -5572,7 +5572,7 @@ impl OpenCADStudio {
                         && self.tabs[i]
                             .active_cmd
                             .as_mut()
-                            .is_some_and(|command| command.cycle_insertion_point())
+                            .is_some_and(|command| command.insert_placement_mut().is_some_and(|c| c.cycle_insertion_point()))
                     {
                         if let Some(command) = self.tabs[i].active_cmd.as_ref() {
                             self.command_line.push_info(&command.prompt());

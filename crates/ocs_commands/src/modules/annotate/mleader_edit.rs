@@ -454,14 +454,6 @@ impl CadCommand for MLeaderAlignCommand {
         self.step == AlignStep::Gathering
     }
 
-    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
-        Some(|entity| matches!(entity, EntityType::MultiLeader(_)))
-    }
-
-    fn selection_entity_filter_reports(&self) -> bool {
-        true
-    }
-
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         // Each pick adds to the set; Enter ends the selection.
         self.handles = handles;
@@ -597,6 +589,23 @@ impl CadCommand for MLeaderAlignCommand {
             }
             _ => None,
         }
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for MLeaderAlignCommand {
+    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
+        Some(|entity| matches!(entity, EntityType::MultiLeader(_)))
+    }
+    fn selection_entity_filter_reports(&self) -> bool {
+        true
     }
 }
 
@@ -736,17 +745,6 @@ impl CadCommand for MLeaderCollectCommand {
         self.step == CollectStep::Gathering
     }
 
-    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
-        Some(|entity| {
-            matches!(entity, EntityType::MultiLeader(ml)
-                if ml.content_type == document::entities::LeaderContentType::Block)
-        })
-    }
-
-    fn selection_entity_filter_reports(&self) -> bool {
-        true
-    }
-
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         // Each pick adds to the set; Enter ends the selection.
         self.handles = handles;
@@ -854,6 +852,26 @@ impl CadCommand for MLeaderCollectCommand {
 
     fn on_mouse_move(&mut self, _pt: DVec3) -> Option<WireModel> {
         None
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for MLeaderCollectCommand {
+    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
+        Some(|entity| {
+            matches!(entity, EntityType::MultiLeader(ml)
+                if ml.content_type == document::entities::LeaderContentType::Block)
+        })
+    }
+    fn selection_entity_filter_reports(&self) -> bool {
+        true
     }
 }
 

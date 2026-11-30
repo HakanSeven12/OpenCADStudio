@@ -361,7 +361,7 @@ impl OpenCADStudio {
         let window_first = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|cmd| cmd.window_first_corner());
+            .and_then(|cmd| cmd.drag_selection().and_then(|c| c.window_first_corner()));
         if let Some(first) = window_first {
             let mut sel = self.tabs[i].scene.selection.borrow_mut();
             let cursor = sel.input.last_move_pos;
@@ -867,7 +867,7 @@ impl OpenCADStudio {
         if self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.selection_rejects_locked_layers())
+            .is_some_and(|c| c.selection_options().is_some_and(|c| c.selection_rejects_locked_layers()))
         {
             if let Some(h) = hovered {
                 if self.tabs[i].scene.is_layer_locked(h) {

@@ -174,13 +174,6 @@ impl CadCommand for ZoomWindowCommand {
         CmdResult::Cancel
     }
 
-    fn window_corner_pick(&self) -> bool {
-        // Both zoom-window corners are free points; Ortho/Polar must not pin
-        // the opposite corner to an axis or the window collapses to a line
-        // (#363, same class as #291).
-        true
-    }
-
     fn wants_raw_point(&self) -> bool {
         // A display command: the window corners are where the cursor is, not
         // the nearest object snap, which would pull the window onto geometry.
@@ -234,5 +227,22 @@ impl CadCommand for ZoomWindowCommand {
             }),
             ..Default::default()
         })
+    }
+
+    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
+        Some(self)
+    }
+}
+
+impl crate::command::DragSelection for ZoomWindowCommand {
+    fn window_corner_pick(&self) -> bool {
+        // Both zoom-window corners are free points; Ortho/Polar must not pin
+        // the opposite corner to an axis or the window collapses to a line
+        // (#363, same class as #291).
+        true
     }
 }

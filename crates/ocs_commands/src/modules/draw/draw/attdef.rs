@@ -1076,6 +1076,16 @@ impl CadCommand for AttdefPlaceCommand {
         Some(cross_preview(pt, self.plane))
     }
 
+    fn text_editing(&self) -> Option<&dyn crate::command::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn crate::command::TextEditing> {
+        Some(self)
+    }
+}
+
+impl crate::command::TextEditing for AttdefPlaceCommand {
     fn text_field(&self) -> Option<(String, Vec<document::Handle>)> {
         self.spec.field.clone()
     }
@@ -1279,12 +1289,22 @@ impl CadCommand for AttdefValueCommand {
         CmdResult::NeedPoint
     }
 
-    fn on_editor_text(&mut self, value: String) {
-        session().editor_value = Some(value);
-    }
-
     fn on_editor_closed(&mut self, _committed: bool) -> CmdResult {
         CmdResult::Dispatch("_ATTDEF_VALUE".into())
+    }
+
+    fn text_editing(&self) -> Option<&dyn crate::command::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn crate::command::TextEditing> {
+        Some(self)
+    }
+}
+
+impl crate::command::TextEditing for AttdefValueCommand {
+    fn on_editor_text(&mut self, value: String) {
+        session().editor_value = Some(value);
     }
 }
 

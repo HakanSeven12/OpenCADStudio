@@ -248,7 +248,7 @@ fn a_vertex_click_keeps_the_path_highlights() {
         app.tabs[app.active_tab]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.selection_path().is_some()),
+            .is_some_and(|command| command.selection_options().and_then(|c| c.selection_path()).is_some()),
         "the path goes on after the click"
     );
 }

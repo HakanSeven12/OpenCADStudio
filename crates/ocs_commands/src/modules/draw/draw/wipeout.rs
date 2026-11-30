@@ -359,16 +359,6 @@ impl CadCommand for WipeoutCommand {
         }
     }
 
-    fn window_corner_pick(&self) -> bool {
-        self.mode == WipeoutMode::Rectangular
-    }
-
-    fn window_first_corner(&self) -> Option<DVec3> {
-        (self.mode == WipeoutMode::Rectangular)
-            .then_some(self.first)
-            .flatten()
-    }
-
     fn on_mouse_move(&mut self, point: DVec3) -> Option<WireModel> {
         match self.mode {
             WipeoutMode::Draw => {
@@ -413,6 +403,25 @@ impl CadCommand for WipeoutCommand {
             }
             WipeoutMode::Polyline | WipeoutMode::Frames | WipeoutMode::ErasePolyline => None,
         }
+    }
+
+    fn drag_selection(&self) -> Option<&dyn crate::command::DragSelection> {
+        Some(self)
+    }
+
+    fn drag_selection_mut(&mut self) -> Option<&mut dyn crate::command::DragSelection> {
+        Some(self)
+    }
+}
+
+impl crate::command::DragSelection for WipeoutCommand {
+    fn window_corner_pick(&self) -> bool {
+        self.mode == WipeoutMode::Rectangular
+    }
+    fn window_first_corner(&self) -> Option<DVec3> {
+        (self.mode == WipeoutMode::Rectangular)
+            .then_some(self.first)
+            .flatten()
     }
 }
 

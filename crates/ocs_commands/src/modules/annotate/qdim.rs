@@ -498,9 +498,6 @@ impl CadCommand for QdimCommand {
     fn is_selection_gathering(&self) -> bool {
         self.step == Step::Gathering
     }
-    fn selection_forces_add(&self) -> bool {
-        self.step == Step::Gathering
-    }
     fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
         CmdResult::NeedPoint
     }
@@ -644,6 +641,20 @@ impl CadCommand for QdimCommand {
 
     fn dimension_input_mut(&mut self) -> Option<&mut dyn crate::command::DimensionInput> {
         Some(self)
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for QdimCommand {
+    fn selection_forces_add(&self) -> bool {
+        self.step == Step::Gathering
     }
 }
 

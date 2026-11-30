@@ -465,9 +465,6 @@ impl CadCommand for ExtrudeCommand {
     fn is_selection_gathering(&self) -> bool {
         self.step == ExtrudeStep::Pick
     }
-    fn selection_forces_add(&self) -> bool {
-        self.step == ExtrudeStep::Pick
-    }
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.ucs_z = plane.z;
     }
@@ -508,6 +505,20 @@ impl CadCommand for ExtrudeCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for ExtrudeCommand {
+    fn selection_forces_add(&self) -> bool {
+        self.step == ExtrudeStep::Pick
     }
 }
 
@@ -663,10 +674,6 @@ impl CadCommand for ThickenCommand {
         self.step == ThickenStep::Pick
     }
 
-    fn selection_forces_add(&self) -> bool {
-        self.step == ThickenStep::Pick
-    }
-
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         if self.step != ThickenStep::Pick {
             return;
@@ -691,6 +698,20 @@ impl CadCommand for ThickenCommand {
         } else {
             None
         }
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for ThickenCommand {
+    fn selection_forces_add(&self) -> bool {
+        self.step == ThickenStep::Pick
     }
 }
 
@@ -1667,9 +1688,6 @@ impl CadCommand for RevolveCommand {
     fn is_selection_gathering(&self) -> bool {
         self.step == RevolveStep::Pick
     }
-    fn selection_forces_add(&self) -> bool {
-        self.step == RevolveStep::Pick
-    }
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         if self.step != RevolveStep::Pick {
             return;
@@ -1717,6 +1735,20 @@ impl CadCommand for RevolveCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for RevolveCommand {
+    fn selection_forces_add(&self) -> bool {
+        self.step == RevolveStep::Pick
     }
 }
 
@@ -2229,10 +2261,6 @@ impl CadCommand for SweepCommand {
         self.step == SweepStep::PickProfiles
     }
 
-    fn selection_forces_add(&self) -> bool {
-        self.step == SweepStep::PickProfiles
-    }
-
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         if self.step == SweepStep::PickProfiles {
             self.set_profiles(
@@ -2307,6 +2335,20 @@ impl CadCommand for SweepCommand {
             })
             .collect();
         self.preview_cache.clone()
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for SweepCommand {
+    fn selection_forces_add(&self) -> bool {
+        self.step == SweepStep::PickProfiles
     }
 }
 

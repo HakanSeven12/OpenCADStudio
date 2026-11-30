@@ -170,14 +170,24 @@ impl crate::command::CadCommand for AttrEditorValueCommand {
         crate::command::CmdResult::NeedPoint
     }
 
+    fn on_editor_closed(&mut self, _committed: bool) -> crate::command::CmdResult {
+        crate::command::CmdResult::Dispatch(self.back.into())
+    }
+
+    fn text_editing(&self) -> Option<&dyn crate::command::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn crate::command::TextEditing> {
+        Some(self)
+    }
+}
+
+impl crate::command::TextEditing for AttrEditorValueCommand {
     fn on_editor_text(&mut self, value: String) {
         if let Ok(mut text) = EDITOR_TEXT.lock() {
             *text = Some(value);
         }
-    }
-
-    fn on_editor_closed(&mut self, _committed: bool) -> crate::command::CmdResult {
-        crate::command::CmdResult::Dispatch(self.back.into())
     }
 }
 

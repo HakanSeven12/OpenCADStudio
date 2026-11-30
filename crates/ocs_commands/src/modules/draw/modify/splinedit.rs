@@ -514,9 +514,6 @@ impl CadCommand for SplineditCommand {
     fn is_selection_gathering(&self) -> bool {
         matches!(self.step, Step::Join)
     }
-    fn selection_entities_exclude_locked(&self) -> bool {
-        matches!(self.step, Step::Join)
-    }
     fn inject_selection_entities(&mut self, entities: Vec<crate::command::SelectionEntity>) {
         if matches!(self.step, Step::Join) {
             self.join_candidates = entities;
@@ -1009,6 +1006,20 @@ impl CadCommand for SplineditCommand {
     }
     fn on_preview_wires(&mut self, _pt: DVec3) -> Vec<WireModel> {
         vec![]
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for SplineditCommand {
+    fn selection_entities_exclude_locked(&self) -> bool {
+        matches!(self.step, Step::Join)
     }
 }
 /// Apply a spline operation (CLOSE/OPEN/REVERSE) to a spline entity.

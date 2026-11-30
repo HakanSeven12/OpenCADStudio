@@ -1010,113 +1010,6 @@ impl CadCommand for DimConstraintCommand {
         }
     }
 
-    fn accept_parallel_line(&mut self, ends: [(ParametricRef, DVec3); 2]) -> CmdResult {
-        let Step::TwoLinesParallel {
-            first,
-            second,
-            pick,
-        } = self.step
-        else {
-            return CmdResult::NeedPoint;
-        };
-        let Some(dir) = (ends[1].1 - ends[0].1).try_normalize() else {
-            return Self::report(Self::NO_POINT);
-        };
-        let second = LineTarget {
-            line: second.line,
-            dir,
-            ends,
-        };
-        // The first line's end nearest the second pick, then the second
-        // line's end nearest that end.
-        let (first_ref, first_point) = first.nearest_end(pick);
-        let (second_ref, second_point) = second.nearest_end(first_point);
-        self.step = Step::Location {
-            first: first_ref,
-            second: second_ref,
-            first_point,
-            second_point,
-            direction: Some(first),
-        };
-        CmdResult::NeedPoint
-    }
-
-    fn accept_constraint_point(&mut self, reference: ParametricRef, point: DVec3) -> CmdResult {
-        match self.step {
-            Step::First => {
-                self.step = Step::Second {
-                    first: reference,
-                    first_point: point,
-                };
-                CmdResult::NeedPoint
-            }
-            Step::Second { first, first_point } => {
-                if first == reference {
-                    return Self::report(Self::SAME_POINT);
-                }
-                self.step = Step::Location {
-                    first,
-                    second: reference,
-                    first_point,
-                    second_point: point,
-                    direction: None,
-                };
-                CmdResult::NeedPoint
-            }
-            Step::PointLinePoint => {
-                self.step = Step::PointLineLine {
-                    point: reference,
-                    point_pos: point,
-                };
-                CmdResult::NeedPoint
-            }
-            Step::LinePoint { line } => {
-                if line.line.entity == reference.entity {
-                    return Self::report(Self::SAME_POINT);
-                }
-                let (first, first_point) = line.nearest_end(point);
-                self.step = Step::Location {
-                    first,
-                    second: reference,
-                    first_point,
-                    second_point: point,
-                    direction: Some(line),
-                };
-                CmdResult::NeedPoint
-            }
-            Step::AngularVertex => {
-                self.step = Step::AngularPoint1 {
-                    vertex: (reference, point),
-                };
-                CmdResult::NeedPoint
-            }
-            Step::AngularPoint1 { vertex } => {
-                if reference == vertex.0 {
-                    return Self::report(Self::SAME_POINT);
-                }
-                self.step = Step::AngularPoint2 {
-                    vertex,
-                    first: (reference, point),
-                };
-                CmdResult::NeedPoint
-            }
-            Step::AngularPoint2 { vertex, first } => {
-                if reference == vertex.0 || reference == first.0 {
-                    return Self::report(Self::SAME_POINT);
-                }
-                self.step = Step::AngularLocation {
-                    data: AngularData::Points {
-                        vertex,
-                        first,
-                        second: (reference, point),
-                    },
-                };
-                CmdResult::NeedPoint
-            }
-            _ => CmdResult::NeedPoint,
-        }
-    }
-
     fn on_point(&mut self, point: DVec3) -> CmdResult {
         match self.step {
             Step::First | Step::Second { .. } | Step::PointLinePoint | Step::LinePoint { .. } => {
@@ -1242,6 +1135,118 @@ impl CadCommand for DimConstraintCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn constraint_pick_mut(&mut self) -> Option<&mut dyn crate::command::ConstraintPick> {
+        Some(self)
+    }
+}
+
+impl crate::command::ConstraintPick for DimConstraintCommand {
+    fn accept_parallel_line(&mut self, ends: [(ParametricRef, DVec3); 2]) -> CmdResult {
+        let Step::TwoLinesParallel {
+            first,
+            second,
+            pick,
+        } = self.step
+        else {
+            return CmdResult::NeedPoint;
+        };
+        let Some(dir) = (ends[1].1 - ends[0].1).try_normalize() else {
+            return Self::report(Self::NO_POINT);
+        };
+        let second = LineTarget {
+            line: second.line,
+            dir,
+            ends,
+        };
+        // The first line's end nearest the second pick, then the second
+        // line's end nearest that end.
+        let (first_ref, first_point) = first.nearest_end(pick);
+        let (second_ref, second_point) = second.nearest_end(first_point);
+        self.step = Step::Location {
+            first: first_ref,
+            second: second_ref,
+            first_point,
+            second_point,
+            direction: Some(first),
+        };
+        CmdResult::NeedPoint
+    }
+    fn accept_constraint_point(&mut self, reference: ParametricRef, point: DVec3) -> CmdResult {
+        match self.step {
+            Step::First => {
+                self.step = Step::Second {
+                    first: reference,
+                    first_point: point,
+                };
+                CmdResult::NeedPoint
+            }
+            Step::Second { first, first_point } => {
+                if first == reference {
+                    return Self::report(Self::SAME_POINT);
+                }
+                self.step = Step::Location {
+                    first,
+                    second: reference,
+                    first_point,
+                    second_point: point,
+                    direction: None,
+                };
+                CmdResult::NeedPoint
+            }
+            Step::PointLinePoint => {
+                self.step = Step::PointLineLine {
+                    point: reference,
+                    point_pos: point,
+                };
+                CmdResult::NeedPoint
+            }
+            Step::LinePoint { line } => {
+                if line.line.entity == reference.entity {
+                    return Self::report(Self::SAME_POINT);
+                }
+                let (first, first_point) = line.nearest_end(point);
+                self.step = Step::Location {
+                    first,
+                    second: reference,
+                    first_point,
+                    second_point: point,
+                    direction: Some(line),
+                };
+                CmdResult::NeedPoint
+            }
+            Step::AngularVertex => {
+                self.step = Step::AngularPoint1 {
+                    vertex: (reference, point),
+                };
+                CmdResult::NeedPoint
+            }
+            Step::AngularPoint1 { vertex } => {
+                if reference == vertex.0 {
+                    return Self::report(Self::SAME_POINT);
+                }
+                self.step = Step::AngularPoint2 {
+                    vertex,
+                    first: (reference, point),
+                };
+                CmdResult::NeedPoint
+            }
+            Step::AngularPoint2 { vertex, first } => {
+                if reference == vertex.0 || reference == first.0 {
+                    return Self::report(Self::SAME_POINT);
+                }
+                self.step = Step::AngularLocation {
+                    data: AngularData::Points {
+                        vertex,
+                        first,
+                        second: (reference, point),
+                    },
+                };
+                CmdResult::NeedPoint
+            }
+            _ => CmdResult::NeedPoint,
+        }
     }
 }
 
@@ -1505,8 +1510,8 @@ mod tests {
         let mut command = DimConstraintCommand::new(DimConstraintAxis::Linear, "d1".into());
         let first = ParametricRef::point(Handle::new(7), 0);
         let second = ParametricRef::point(Handle::new(7), 1);
-        command.accept_constraint_point(first, DVec3::ZERO);
-        command.accept_constraint_point(second, DVec3::new(100.0, 50.0, 0.0));
+        command.constraint_pick_mut().map_or(crate::command::CmdResult::NeedPoint, |c| c.accept_constraint_point(first, DVec3::ZERO));
+        command.constraint_pick_mut().map_or(crate::command::CmdResult::NeedPoint, |c| c.accept_constraint_point(second, DVec3::new(100.0, 50.0, 0.0)));
         let CmdResult::ReportMeasurement(text) = command.on_point(DVec3::new(140.0, 25.0, 0.0))
         else {
             panic!("the location must report the dimension text");

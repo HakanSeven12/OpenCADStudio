@@ -168,6 +168,16 @@ impl CadCommand for FieldPlaceCommand {
         }
     }
 
+    fn text_editing(&self) -> Option<&dyn crate::command::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn crate::command::TextEditing> {
+        Some(self)
+    }
+}
+
+impl crate::command::TextEditing for FieldPlaceCommand {
     fn text_field(&self) -> Option<TextField> {
         Some(self.field.clone())
     }

@@ -1,3 +1,4 @@
+use crate::command::InsertPlacement;
 use super::*;
 use crate::scene::{block_grips, block_orientation_parameter as orientation, Scene};
 use document::entities::Line;
@@ -71,7 +72,7 @@ fn fixture(
     if relocated {
         assert!(cmd.cycle_insertion_point());
     }
-    cmd.refresh_point_pick_scene(&scene);
+    cmd.insert_placement_mut().map(|c| c.refresh_point_pick_scene(&scene));
     (scene, cmd, anchor)
 }
 
@@ -145,6 +146,6 @@ fn block_alignment_insertion_respects_active_anchor_paste_and_fresh_geometry() {
         .common()
         .handle;
     scene.session.document.remove_entity(target);
-    cmd.refresh_point_pick_scene(&scene);
+    cmd.insert_placement_mut().map(|c| c.refresh_point_pick_scene(&scene));
     assert_eq!(cmd.aligned_pose(point, [1.; 3], 0.), (point, 0.));
 }

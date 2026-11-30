@@ -290,15 +290,6 @@ impl CadCommand for MlineCommand {
         matches!(self.step, Step::Start | Step::Next)
     }
 
-    fn mline_settings(&self) -> Option<(f64, i16, String, Option<Handle>)> {
-        Some((
-            self.scale,
-            self.justification as i16,
-            self.style_name.clone(),
-            self.style_handle,
-        ))
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let token = text.trim();
         let upper = token.to_uppercase();
@@ -411,6 +402,21 @@ impl CadCommand for MlineCommand {
         (!self.points.is_empty())
             .then(|| self.preview(point))
             .flatten()
+    }
+
+    fn command_settings(&self) -> Option<&dyn crate::command::CommandSettings> {
+        Some(self)
+    }
+}
+
+impl crate::command::CommandSettings for MlineCommand {
+    fn mline_settings(&self) -> Option<(f64, i16, String, Option<Handle>)> {
+        Some((
+            self.scale,
+            self.justification as i16,
+            self.style_name.clone(),
+            self.style_handle,
+        ))
     }
 }
 

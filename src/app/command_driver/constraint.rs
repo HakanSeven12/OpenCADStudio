@@ -417,7 +417,7 @@ impl OpenCADStudio {
         let result = self.tabs[i]
             .active_cmd
             .as_mut()
-            .map(|command| command.accept_constraint_point(reference, point));
+            .map(|command| command.constraint_pick_mut().map_or(crate::command::CmdResult::NeedPoint, |c| c.accept_constraint_point(reference, point)));
         match result {
             Some(result) => self.apply_cmd_result(result),
             None => Task::none(),
@@ -1157,7 +1157,7 @@ impl OpenCADStudio {
         let result = self.tabs[i]
             .active_cmd
             .as_mut()
-            .map(|command| command.accept_parallel_line(ends));
+            .map(|command| command.constraint_pick_mut().map_or(crate::command::CmdResult::NeedPoint, |c| c.accept_parallel_line(ends)));
         match result {
             Some(result) => self.apply_cmd_result(result),
             None => Task::none(),

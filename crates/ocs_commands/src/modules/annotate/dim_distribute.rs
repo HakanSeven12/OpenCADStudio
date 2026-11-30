@@ -145,14 +145,6 @@ impl CadCommand for DimDistributeCommand {
         matches!(self.step, Step::Gather) && !self.offset_pending
     }
 
-    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
-        Some(spaced)
-    }
-
-    fn selection_entities_exclude_locked(&self) -> bool {
-        true
-    }
-
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.dimensions = entities
             .into_iter()
@@ -215,5 +207,22 @@ impl CadCommand for DimDistributeCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for DimDistributeCommand {
+    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
+        Some(spaced)
+    }
+    fn selection_entities_exclude_locked(&self) -> bool {
+        true
     }
 }

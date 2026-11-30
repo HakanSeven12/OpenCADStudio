@@ -449,14 +449,6 @@ impl CadCommand for ObjectPointCommand {
         matches!(self.step, Step::Object) && self.kind == Kind::Automatic
     }
 
-    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
-        if self.kind == Kind::Automatic {
-            Some(|e| matches!(e, EntityType::Line(_) | EntityType::Arc(_)))
-        } else {
-            None
-        }
-    }
-
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.picked_set = entities.into_iter().map(|e| (e.handle, e.entity)).collect();
     }
@@ -664,6 +656,24 @@ impl CadCommand for ObjectPointCommand {
             _ => Step::Object,
         };
         CmdResult::ReportMessage(t("*Cancel*"))
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for ObjectPointCommand {
+    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
+        if self.kind == Kind::Automatic {
+            Some(|e| matches!(e, EntityType::Line(_) | EntityType::Arc(_)))
+        } else {
+            None
+        }
     }
 }
 

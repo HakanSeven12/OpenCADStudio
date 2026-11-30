@@ -149,14 +149,6 @@ impl CadCommand for DimBreakCommand {
         matches!(self.step, Step::PickDimensions(_))
     }
 
-    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
-        Some(is_dimension)
-    }
-
-    fn selection_entities_exclude_locked(&self) -> bool {
-        true
-    }
-
     fn inject_selection_entities(&mut self, entities: Vec<crate::command::SelectionEntity>) {
         if let Step::PickDimensions(handles) = &mut self.step {
             *handles = entities
@@ -268,6 +260,23 @@ impl CadCommand for DimBreakCommand {
             },
             _ => CmdResult::Cancel,
         }
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for DimBreakCommand {
+    fn selection_entity_filter(&self) -> Option<fn(&EntityType) -> bool> {
+        Some(is_dimension)
+    }
+    fn selection_entities_exclude_locked(&self) -> bool {
+        true
     }
 }
 

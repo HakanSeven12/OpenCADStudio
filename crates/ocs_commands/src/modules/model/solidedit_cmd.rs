@@ -597,10 +597,6 @@ impl CadCommand for ExtractEdgesCommand {
         true
     }
 
-    fn selection_forces_add(&self) -> bool {
-        true
-    }
-
     fn inject_selection_entities(&mut self, entities: Vec<SelectionEntity>) {
         self.handles = entities
             .into_iter()
@@ -610,6 +606,20 @@ impl CadCommand for ExtractEdgesCommand {
 
     fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
         self.on_enter()
+    }
+
+    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+
+    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionOptions for ExtractEdgesCommand {
+    fn selection_forces_add(&self) -> bool {
+        true
     }
 }
 

@@ -448,15 +448,6 @@ impl CadCommand for ArcLengthDimensionCommand {
         }
     }
 
-    fn on_editor_text(&mut self, value: String) {
-        let value = value.trim();
-        self.text_override = if value.is_empty() || value == "<>" {
-            None
-        } else {
-            Some(value.to_string())
-        };
-    }
-
     fn on_editor_closed(&mut self, _committed: bool) -> CmdResult {
         CmdResult::NeedPoint
     }
@@ -529,6 +520,25 @@ impl CadCommand for ArcLengthDimensionCommand {
 
     fn dimension_input_mut(&mut self) -> Option<&mut dyn crate::command::DimensionInput> {
         Some(self)
+    }
+
+    fn text_editing(&self) -> Option<&dyn crate::command::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn crate::command::TextEditing> {
+        Some(self)
+    }
+}
+
+impl crate::command::TextEditing for ArcLengthDimensionCommand {
+    fn on_editor_text(&mut self, value: String) {
+        let value = value.trim();
+        self.text_override = if value.is_empty() || value == "<>" {
+            None
+        } else {
+            Some(value.to_string())
+        };
     }
 }
 

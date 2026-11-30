@@ -150,6 +150,51 @@
               Value='Software\Open CAD Studio\Capabilities' />
           </Component>
 
+          <?ifdef LispPluginDir ?>
+          <Directory Id='BundledPluginsDir' Name='plugins'>
+            <Directory Id='LispPluginInstallDir' Name='opencad.lisp_and_ide'>
+              <Component Id='LispPluginCore' Guid='7b9f4e21-8c3d-4a62-b5f0-1d4e9a2c8b73' Win64='yes'>
+                <File
+                  Id='LispPluginManifest'
+                  Name='plugin.toml'
+                  DiskId='1'
+                  Source='$(var.LispPluginDir)\plugin.toml'
+                  KeyPath='yes' />
+                <File
+                  Id='LispPluginDll'
+                  Name='opencad.lisp_and_ide.dll'
+                  DiskId='1'
+                  Source='$(var.LispPluginDir)\opencad.lisp_and_ide.dll' />
+                <File
+                  Id='LispIdeExe'
+                  Name='opencad_lisp_ide.exe'
+                  DiskId='1'
+                  Source='$(var.LispPluginDir)\opencad_lisp_ide.exe' />
+              </Component>
+              <Directory Id='LispTutorialsInstallDir' Name='tutorials'>
+                <Component Id='LispPluginTutorials' Guid='c4e82a19-5f1b-4d70-9a3e-6b2c8f4d1e95' Win64='yes'>
+                  <File
+                    Id='LispTutorialIndex'
+                    Name='index.html'
+                    DiskId='1'
+                    Source='$(var.LispPluginDir)\tutorials\index.html'
+                    KeyPath='yes' />
+                  <File
+                    Id='LispTutorialDialog'
+                    Name='dialog_tutorial.html'
+                    DiskId='1'
+                    Source='$(var.LispPluginDir)\tutorials\dialog_tutorial.html' />
+                  <File
+                    Id='LispTutorialPanel'
+                    Name='panel_tutorial.html'
+                    DiskId='1'
+                    Source='$(var.LispPluginDir)\tutorials\panel_tutorial.html' />
+                </Component>
+              </Directory>
+            </Directory>
+          </Directory>
+          <?endif ?>
+
         </Directory>
       </Directory>
 
@@ -197,6 +242,10 @@
       <ComponentRef Id='MainExecutable' />
       <ComponentRef Id='DefaultPrograms' />
       <ComponentRef Id='ProgramMenuDirComp' />
+      <?ifdef LispPluginDir ?>
+      <ComponentRef Id='LispPluginCore' />
+      <ComponentRef Id='LispPluginTutorials' />
+      <?endif ?>
       <Feature
         Id='DesktopShortcut'
         Title='!(loc.DesktopShortcut)'

@@ -111,6 +111,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
             libxkbcommon-dev libwayland-dev libfontconfig1-dev libfreetype6-dev \
             librsvg2-bin fuse libfuse2 zsync
@@ -125,6 +126,10 @@ jobs:
           mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
           mkdir -p AppDir/usr/share/metainfo
           cp target/release/OpenCADStudio AppDir/usr/bin/OpenCADStudio
+          if [ -d plugins/opencad-lisp-and-ide ]; then
+            bash plugins/opencad-lisp-and-ide/tools/stage-bundled.sh \
+              "AppDir/usr/bin/plugins/opencad.lisp_and_ide"
+          fi
           cp packaging/OpenCADStudio.desktop AppDir/usr/share/applications/io.github.HakanSeven12.OpenCadStudio.desktop
           cp packaging/io.github.HakanSeven12.OpenCadStudio.metainfo.xml AppDir/usr/share/metainfo/
           rsvg-convert -w 256 -h 256 assets/logo.svg \
@@ -347,6 +352,11 @@ jobs:
           mkdir -p target/release
           cp "target/$TARGET/release/OpenCADStudio.exe" target/release/
           cp "target/$TARGET/release/dwg_thumbnailer_win.dll" target/release/
+          if [ -d plugins/opencad-lisp-and-ide ]; then
+            bash plugins/opencad-lisp-and-ide/tools/stage-bundled.sh \
+              "target/release/plugins/opencad.lisp_and_ide" \
+              --target "$TARGET"
+          fi
 
       # Forks do not inherit repository secrets, so every signing step is
       # gated on its credentials being present and the pipeline falls through:
@@ -381,6 +391,36 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
+      - name: Sign bundled LISP plugin DLL (Azure Trusted Signing)
+        if: env.AZURE_SIGNING_CONFIGURED == 'true' && hashFiles('target/release/plugins/opencad.lisp_and_ide/opencad.lisp_and_ide.dll') != ''
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ secrets.AZURE_CERTIFICATE_PROFILE_NAME }}
+          files: ${{ github.workspace }}\target\release\plugins\opencad.lisp_and_ide\opencad.lisp_and_ide.dll
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Sign bundled OCIDE executable (Azure Trusted Signing)
+        if: env.AZURE_SIGNING_CONFIGURED == 'true' && hashFiles('target/release/plugins/opencad.lisp_and_ide/opencad_lisp_ide.exe') != ''
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ secrets.AZURE_CERTIFICATE_PROFILE_NAME }}
+          files: ${{ github.workspace }}\target\release\plugins\opencad.lisp_and_ide\opencad_lisp_ide.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
       - name: Import signing certificate (PFX fallback)
         if: env.AZURE_SIGNING_CONFIGURED != 'true' && env.PFX_CONFIGURED == 'true'
         shell: pwsh
@@ -401,7 +441,14 @@ jobs:
             Where-Object { $_.DirectoryName -match 'x64' } |
             Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
           if (-not $signtool) { throw "signtool.exe not found in the Windows SDK" }
-          foreach ($file in @("target\release\OpenCADStudio.exe", "target\release\dwg_thumbnailer_win.dll")) {
+          $filesToSign = @("target\release\OpenCADStudio.exe", "target\release\dwg_thumbnailer_win.dll")
+          foreach ($bundled in @(
+            "target\release\plugins\opencad.lisp_and_ide\opencad.lisp_and_ide.dll",
+            "target\release\plugins\opencad.lisp_and_ide\opencad_lisp_ide.exe"
+          )) {
+            if (Test-Path $bundled) { $filesToSign += $bundled }
+          }
+          foreach ($file in $filesToSign) {
             & $signtool sign /fd SHA256 /tr https://timestamp.digicert.com /td SHA256 `
               /f (Join-Path $env:RUNNER_TEMP "signing.pfx") /p $env:WINDOWS_PFX_PASSWORD `
               (Resolve-Path $file).Path
@@ -441,14 +488,21 @@ jobs:
           # trailing slash tells it -out is a folder, not a single file).
           $objDir   = Join-Path $PWD "packaging\windows\"
           $msiPath  = Join-Path $PWD "OpenCADStudio.msi"
-          & $candle -arch $env:WIX_ARCH `
-            "-dVersion=$version" `
-            "-dSource=$exePath" `
-            "-dThumbDll=$dllPath" `
-            "-dIcon=$iconPath" `
-            "-dLicense=$licensePath" `
-            $mainWxs $uiWxs `
-            -out $objDir
+          $candleArgs = @(
+            "-arch", $env:WIX_ARCH,
+            "-dVersion=$version",
+            "-dSource=$exePath",
+            "-dThumbDll=$dllPath",
+            "-dIcon=$iconPath",
+            "-dLicense=$licensePath"
+          )
+          $lispPluginStage = "target\release\plugins\opencad.lisp_and_ide"
+          if (Test-Path $lispPluginStage) {
+            $lispPluginPath = (Resolve-Path $lispPluginStage).Path
+            $candleArgs += "-dLispPluginDir=$lispPluginPath"
+          }
+          $candleArgs += @($mainWxs, $uiWxs, "-out", $objDir)
+          & $candle @candleArgs
           if ($LASTEXITCODE -ne 0) { throw "candle failed" }
           $mainObj = Join-Path $objDir "main.wixobj"
           $uiObj   = Join-Path $objDir "ui.wixobj"
@@ -652,6 +706,12 @@ jobs:
           bash plugins/opencad-python/tools/stage-bundled.sh \
             "$APP/Contents/Resources/plugins/opencad.python" \
             --target "$TARGET"
+          # First-party OpenCAD LISP & IDE plugin (lean cdylib + OCIDE GUI).
+          if [ -d plugins/opencad-lisp-and-ide ]; then
+            bash plugins/opencad-lisp-and-ide/tools/stage-bundled.sh \
+              "$APP/Contents/Resources/plugins/opencad.lisp_and_ide" \
+              --target "$TARGET"
+          fi
           # QuickLook thumbnail extension.
           cp -R DWGThumbnail.appex "$APP/Contents/PlugIns/"
           # Substitute version into Info.plist.
@@ -661,6 +721,10 @@ jobs:
         run: |
           codesign --force --sign - --timestamp=none OpenCADStudio.app/Contents/MacOS/OpenCADStudio-App
           codesign --force --sign - --timestamp=none OpenCADStudio.app/Contents/Resources/plugins/opencad.python/libopencad_python.dylib
+          if [ -d OpenCADStudio.app/Contents/Resources/plugins/opencad.lisp_and_ide ]; then
+            codesign --force --sign - --timestamp=none OpenCADStudio.app/Contents/Resources/plugins/opencad.lisp_and_ide/opencad.lisp_and_ide.dylib
+            codesign --force --sign - --timestamp=none OpenCADStudio.app/Contents/Resources/plugins/opencad.lisp_and_ide/opencad_lisp_ide
+          fi
           codesign --force --sign - --timestamp=none \
             --entitlements crates/dwg-thumbnailer/macos/entitlements.plist \
             OpenCADStudio.app/Contents/PlugIns/DWGThumbnail.appex

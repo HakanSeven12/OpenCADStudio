@@ -5121,6 +5121,63 @@ fn embed_picture_rejects_paths_outside_allowed_roots_and_escaping_symlinks() {
     }
 }
 
+#[test]
+fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
+    let Some(plugin_path) = std::env::var_os("OCS_TEST_LISP_PLUGIN") else {
+        return;
+    };
+    let runner_path = std::env::var_os("OCS_PLUGIN_RUNNER_EXE")
+        .expect("set OCS_PLUGIN_RUNNER_EXE to the built OpenCADStudio executable");
+    assert!(std::path::Path::new(&runner_path).is_file());
+
+    let plugin_path = std::path::Path::new(&plugin_path);
+    assert!(
+        plugin_path.is_file(),
+        "staged LISP plugin library missing: {}",
+        plugin_path.display()
+    );
+
+    if std::env::var_os("OCS_BUNDLED_PLUGINS_DIR").is_some() {
+        let discovered = crate::plugin::external::discover();
+        let entry = discovered
+            .iter()
+            .find(|p| p.id == "opencad.lisp_and_ide")
+            .expect("expected bundled opencad.lisp_and_ide to be discovered");
+        assert!(entry.lib_present, "bundled LISP plugin library should be detected");
+    }
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    let process = ocs_plugin_api::process::PluginProcess::spawn(
+        plugin_path,
+        &mut host,
+        crate::plugin::v4_support::notification_handler(),
+        None,
+    )
+    .expect("spawn bundled opencad.lisp_and_ide runner");
+
+    assert_eq!(process.manifest().id, "opencad.lisp_and_ide");
+    let handled = process
+        .dispatch(&mut host, "(+ 10 20 30)", &mut |_| {})
+        .expect("LISP expression dispatch");
+    assert!(handled, "bundled LISP plugin should handle S-expression");
+    assert!(
+        host.app
+            .command_line
+            .history
+            .iter()
+            .any(|entry| entry.text.trim() == "60"),
+        "expected '60' in command line history, got: {:?}",
+        host.app
+            .command_line
+            .history
+            .iter()
+            .map(|e| &e.text)
+            .collect::<Vec<_>>()
+    );
+}
+
 mod plugin_panels;
 
 mod language_restart;

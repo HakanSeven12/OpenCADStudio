@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenCAD LISP UI Tutorials</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #182028;
+      --border: #2a3642;
+      --text: #e6edf3;
+      --muted: #9aa7b4;
+      --accent: #4ea1ff;
+      --accent-soft: rgba(78, 161, 255, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 2.5rem 1.5rem;
+    }
+    .container { max-width: 820px; margin: 0 auto; }
+    h1 { font-size: 2rem; margin-bottom: 0.4rem; }
+    p.lead { color: var(--muted); margin-top: 0; margin-bottom: 2rem; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem; }
+    .card {
+      display: block;
+      text-decoration: none;
+      color: inherit;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.4rem;
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .card:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+    }
+    .tag {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      margin-bottom: 0.75rem;
+    }
+    .card h2 { margin: 0 0 0.5rem; font-size: 1.25rem; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .summary {
+      margin-top: 2rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem 1.4rem;
+    }
+    .summary h3 { margin-top: 0; font-size: 1.05rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: rgba(255,255,255,0.06);
+      padding: 0.12rem 0.35rem;
+      border-radius: 4px;
+      font-size: 0.88em;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>OpenCAD LISP UI Tutorials</h1>
+    <p class="lead">Build an interactive coordinate-entry tool that collects points into a table and draws connected lines or circles in a chosen color.</p>
+
+    <div class="cards">
+      <a class="card" href="panel_tutorial.html">
+        <span class="tag">Tutorial 1</span>
+        <h2>Side Panel (Dockable)</h2>
+        <p>Create a persistent dockable panel using <code>oc-panel-register</code>, button <code>action</code> expressions, <code>oc-panel-get</code>, and <code>oc-panel-update</code>.</p>
+      </a>
+
+      <a class="card" href="dialog_tutorial.html">
+        <span class="tag">Tutorial 2</span>
+        <h2>Modal Dialog (Reactive)</h2>
+        <p>Create a modal dialog using <code>oc-dialog</code>, <code>oc-dialog-show</code>, and an <code>on-dialog-action</code> callback to update the table live before drawing.</p>
+      </a>
+    </div>
+
+    <div class="summary">
+      <h3>What Both Tutorials Build</h3>
+      <table>
+        <thead>
+          <tr><th>Feature</th><th>Controls Used</th><th>Behavior</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Coordinate Input</td><td><code>oc-number</code> + <code>oc-button</code></td><td>Enter X and Y values and append them to the points table.</td></tr>
+          <tr><td>Point List</td><td><code>oc-table</code></td><td>Displays <code>(X, Y)</code> rows with add/delete support.</td></tr>
+          <tr><td>Options</td><td><code>oc-choice</code></td><td>Select a drawing color and entity type (<strong>Lines</strong> or <strong>Circles</strong>).</td></tr>
+          <tr><td>Draw Entities</td><td><code>command</code> + <code>CECOLOR</code></td><td><strong>Lines:</strong> connects P1&rarr;P2, P2&rarr;P3&hellip; <strong>Circles:</strong> places a circle at each point.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

@@ -9276,13 +9276,9 @@ impl OpenCADStudio {
             }
 
             Message::BackgroundIoFinished(result, reopen_plot) => {
-                match result {
-                    Ok(message) => self.command_line.push_info(&message),
-                    Err(error) => self.command_line.push_error(&error),
-                }
-                if reopen_plot {
-                    self.active_modal = Some(crate::app::ModalKind::Plot);
-                }
+                // Same reporting as a foreground plot, so a background preview
+                // opens its Plot Preview window too.
+                self.report_plot_result(result, reopen_plot);
                 Task::none()
             }
 

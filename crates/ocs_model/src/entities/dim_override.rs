@@ -576,6 +576,11 @@ pub fn style_value_text(style: &document::tables::DimStyle, code: i16) -> Option
     })
 }
 
+/// The dimension variables DIMOVERRIDE and SETVAR know by name.
+pub fn named_var_names() -> impl Iterator<Item = &'static str> {
+    NAMED_VARS.iter().map(|&(name, _, _)| name)
+}
+
 /// The name of the variable stored under `code`, if it is one of the
 /// variables DIMOVERRIDE knows by name.
 pub fn variable_for_code(code: i16) -> Option<(&'static str, VarKind)> {

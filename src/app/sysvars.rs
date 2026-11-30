@@ -1765,6 +1765,10 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
         names: &["UCSFOLLOW"],
         run: setvar_ucsfollow,
     },
+    CommandVar {
+        names: &["PERSPECTIVE", "GRIDMODE", "GRIDUNIT", "QPMODE", "QPLOCATION"],
+        run: setvar_view_grid,
+    },
 ];
 
 /// The variable with a handler of its own called `name`, if it is one.
@@ -2845,13 +2849,62 @@ fn setvar_donutid(
     Some(app.finish_dispatch(cmd))
 }
 
+/// Variables whose name, typed on its own, runs a command of that name
+/// rather than SETVAR (LTSCALE, CLAYER and PDMODE prompt their own way;
+/// the annotation scale, user register and UCSFOLLOW forms are read by
+/// their own handlers first).
+const OWN_COMMANDS: &[&str] = &[
+    "ANNOALLVISIBLE",
+    "ANNOAUTOSCALE",
+    "CANNOSCALE",
+    "CELTSCALE",
+    "CELTYPE",
+    "CETRANSPARENCY",
+    "CLAYER",
+    "FILLMODE",
+    "HPLAYER",
+    "LTSCALE",
+    "ORTHOMODE",
+    "PDMODE",
+    "PDSIZE",
+    "TEXTSIZE",
+    "TEXTSTYLE",
+    "UCSFOLLOW",
+    "USERI1",
+    "USERI2",
+    "USERI3",
+    "USERI4",
+    "USERI5",
+    "USERR1",
+    "USERR2",
+    "USERR3",
+    "USERR4",
+    "USERR5",
+    "USERS1",
+    "USERS2",
+    "USERS3",
+    "USERS4",
+    "USERS5",
+];
+
+/// Whether a word typed on its own (`MIRRTEXT 1`) is a variable SETVAR
+/// answers: any name in the tables but those with a command of their own.
+pub(crate) fn typed_bare(name: &str) -> bool {
+    !OWN_COMMANDS.contains(&name)
+        && (crate::entities::header_vars::find(name).is_some()
+            || find(name).is_some()
+            || command_var(name).is_some())
+}
+
 /// SETVAR's listing of the variables it reads and writes: every table's
-/// names in alphabetical order, then the read-only ones.
+/// names (the dimension variables' included) in alphabetical order, then
+/// the read-only ones.
 pub(crate) fn listing() -> String {
     let header = crate::entities::header_vars::HEADER_VARS.iter().map(|var| var.name);
     let app = APP_VARS.iter().flat_map(|var| var.names.iter().copied());
     let command = COMMAND_VARS.iter().flat_map(|var| var.names.iter().copied());
-    let mut names: Vec<&str> = header.chain(app).chain(command).collect();
+    let dimension = crate::entities::dim_override::named_var_names();
+    let mut names: Vec<&str> = header.chain(app).chain(command).chain(dimension).collect();
     names.sort_unstable();
     names.dedup();
     format!("SETVAR: {} | CLAYER CELTYPE TEXTSTYLE (read-only)", names.join(" "))
@@ -3692,4 +3745,90 @@ fn setvar_ucsfollow(
     _cmd: &str,
 ) -> Option<Task<Message>> {
     app.dispatch_ucsfollow(&bare(name, value), i)
+}
+
+/// The view and grid variables kept by the application: PERSPECTIVE,
+/// GRIDMODE, GRIDUNIT, QPMODE and QPLOCATION (#1524, #1618).
+fn setvar_view_grid(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    _cmd: &str,
+) -> Option<Task<Message>> {
+    let name = name.clone();
+    let value = value.as_deref();
+    let current = match name.as_str() {
+        "PERSPECTIVE" => {
+            let persp = app.tabs[i].scene.view_state.camera.borrow().projection
+                == crate::scene::Projection::Perspective;
+            (persp as i32).to_string()
+        }
+        "GRIDMODE" => (app.show_grid as i32).to_string(),
+        "QPMODE" => (app.quick_properties as i32).to_string(),
+        "QPLOCATION" => (app.quick_properties_float as i32).to_string(),
+        _ => format!(
+            "{},{}",
+            crate::ui::window::drafting_settings::format_snap_spacing(
+                app.grid_spacing_x
+            ),
+            crate::ui::window::drafting_settings::format_snap_spacing(
+                app.grid_spacing_y
+            ),
+        ),
+    };
+    let Some(value) = value else {
+        app.command_line
+            .push_output(&crate::tf!("Enter new value for {name} <{current}>:"));
+        app.pending_setvar = Some(name);
+        return Some(Task::none());
+    };
+    match (name.as_str(), value) {
+        ("PERSPECTIVE", "0" | "1") => {
+            return Some(Task::done(Message::SetProjection(value == "0")));
+        }
+        ("GRIDMODE", "0" | "1") => {
+            if (value == "1") != app.show_grid {
+                return Some(Task::done(Message::ToggleGrid));
+            }
+        }
+        // 2 (only objects with configured properties) shows the
+        // panel for every object, as no per-type list exists.
+        ("QPMODE", "0" | "1" | "2") => {
+            if (value != "0") != app.quick_properties {
+                return Some(Task::done(Message::ToggleQuickProperties));
+            }
+        }
+        ("QPLOCATION", "0" | "1") => {
+            if (value == "1") != app.quick_properties_float {
+                app.quick_properties_float = value == "1";
+                app.persist_settings_if_changed();
+            }
+        }
+        ("GRIDUNIT", _) => {
+            let mut parts = value
+                .split(',')
+                .map(crate::ui::window::drafting_settings::parse_snap_spacing);
+            let x = parts.next().flatten();
+            let y = match parts.next() {
+                Some(p) => p,
+                None => x,
+            };
+            let (Some(x), Some(y)) = (x, y) else {
+                app.command_line.push_rejection(
+                    crate::t!("Requires two positive values (x,y) or one for both.")
+                        .as_ref(),
+                );
+                return Some(Task::none());
+            };
+            app.grid_spacing_x = x;
+            app.grid_spacing_y = y;
+            app.sync_vport_display(i);
+            app.persist_settings_if_changed();
+        }
+        _ => app
+            .command_line
+            .push_rejection(crate::t!("Requires 0 or 1").as_ref()),
+    }
+    return Some(Task::none());
 }

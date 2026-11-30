@@ -1,10 +1,10 @@
 //! LibreOffice document conversion and its temporary working directories.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{
     process::{Command, Stdio},
-    sync::OnceLock,
     time::{Duration, Instant},
 };
 
@@ -46,7 +46,7 @@ pub(super) fn create_render_dir(prefix: &str) -> Result<TempRenderDir, String> {
     Err("could not allocate temporary render directory".to_string())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+/// LibreOffice's program, on the search path or where its installer puts it.
 pub fn soffice() -> Option<&'static Path> {
     static EXECUTABLE: OnceLock<Option<PathBuf>> = OnceLock::new();
     EXECUTABLE

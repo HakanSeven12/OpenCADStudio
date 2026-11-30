@@ -392,26 +392,11 @@ fn presentation_dib(image: &EmbeddedImage) -> Vec<u8> {
     out
 }
 
-/// LibreOffice's program, on the search path or where its installer puts it.
-fn office_program() -> Option<std::path::PathBuf> {
-    let installed = [
-        r"C:\Program Files\LibreOffice\program\soffice.exe",
-        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
-        "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-    ];
-    std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
-        .flat_map(|dir| [dir.join("soffice"), dir.join("soffice.exe")])
-        .chain(installed.into_iter().map(std::path::PathBuf::from))
-        .find(|path| path.is_file())
-}
-
 /// A PNG of the document's first page, drawn by LibreOffice. It runs with a
 /// profile of its own, so a LibreOffice the user has open does not take the
 /// job.
 fn render_first_page(path: &Path) -> Result<Vec<u8>, String> {
-    let program = office_program().ok_or_else(|| crate::tr!("ole-props", "needs-office"))?;
+    let program = super::office::soffice().ok_or_else(|| crate::tr!("ole-props", "needs-office"))?;
     let work = super::office::create_render_dir("ocs-ole-render")?;
     let profile = work.path().join("profile");
     let profile_url = format!(

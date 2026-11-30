@@ -34,6 +34,7 @@ When a command asks you to select objects, you can also type one of these:
 | `WP` | Window polygon: objects entirely inside a polygon |
 | `CP` | Crossing polygon: objects inside or crossing a polygon |
 | `G` | All objects of a named group |
+| `N` | All members of a selection set saved by name |
 | `R` / `A` | Remove mode / back to add mode |
 | `U` | Undo the last selection step |
 | `M` | Multiple picks before the objects are highlighted |
@@ -60,6 +61,10 @@ When a command asks you to select objects, you can also type one of these:
 ## Groups
 
 <img src="images/icons/group.svg" width="20" alt=""> `GROUP` (`G`) joins objects into a named group: picking one member selects them all. <img src="images/icons/ungroup.svg" width="20" alt=""> `UNGROUP` (`UG`) dissolves a group. Groups are saved in the drawing.
+
+## Selection sets saved by name
+
+`NAMEDSEL` saves the selected objects as a set under a name, in the drawing. Recall a set later to select its members again, or type `N` and the name at any "Select objects:" prompt. **Add** and **Remove** change the members of a set without saving it again. A set is not a group: its objects do not act as one object.
 
 ## Isolating and hiding
 

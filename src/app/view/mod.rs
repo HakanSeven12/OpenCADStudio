@@ -325,6 +325,55 @@ pub(in crate::app) const VIEWPORT_CAPTURE_BOUNDS_ID: &str = "viewport-capture-bo
 
 const VIEWCUBE_HIT_SIZE: f32 = VIEWCUBE_REGION_PX;
 
+/// `iced::time::every`, except on the web, where each period rides its own
+/// `setInterval`: iced's wasm `every` shares wasmtimer's one driver, which
+/// stops for good once enough of its armed timeouts were replaced, and with
+/// it the control poll that carries the embed bridge, web automation and
+/// drop-open — a few seconds after load (#1775, #3882).
+#[cfg(not(target_arch = "wasm32"))]
+fn every(period: std::time::Duration) -> Subscription<iced::time::Instant> {
+    iced::time::every(period)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn every(period: std::time::Duration) -> Subscription<()> {
+    Subscription::run_with(period, |period| {
+        use iced::futures::StreamExt;
+        use wasm_bindgen::{closure::Closure, JsCast};
+
+        struct Interval {
+            id: Option<i32>,
+            _tick: Closure<dyn FnMut()>,
+        }
+        impl Drop for Interval {
+            fn drop(&mut self) {
+                if let (Some(id), Some(window)) = (self.id, web_sys::window()) {
+                    window.clear_interval_with_handle(id);
+                }
+            }
+        }
+
+        let (sender, ticks) = iced::futures::channel::mpsc::unbounded();
+        let tick = Closure::<dyn FnMut()>::new(move || {
+            let _ = sender.unbounded_send(());
+        });
+        let millis = i32::try_from(period.as_millis()).unwrap_or(i32::MAX);
+        let id = web_sys::window().and_then(|window| {
+            window
+                .set_interval_with_callback_and_timeout_and_arguments_0(
+                    tick.as_ref().unchecked_ref(),
+                    millis,
+                )
+                .ok()
+        });
+        // The interval lives as long as the stream iced holds.
+        let interval = Interval { id, _tick: tick };
+        ticks.map(move |()| {
+            let _ = &interval;
+        })
+    })
+}
+
 /// Desktop UI-font changes while running. Linux listens for the Settings
 /// portal's `SettingChanged` (no portal: restart to apply). Windows exposes no
 /// change notification through iced, but the metrics read is a cheap system
@@ -335,7 +384,7 @@ fn ui_font_changes() -> Subscription<Message> {
     return Subscription::run(crate::sys::ui_font::change_signals)
         .map(|()| Message::UiFontSettingsChanged);
     #[cfg(target_os = "windows")]
-    return iced::time::every(std::time::Duration::from_secs(2))
+    return every(std::time::Duration::from_secs(2))
         .map(|_| Message::UiFontSettingsChanged);
     #[allow(unreachable_code)]
     Subscription::none()
@@ -4434,13 +4483,13 @@ impl OpenCADStudio {
         let plugin_frame = if self.plugin_frame.is_some() {
             Subscription::batch([
                 crate::app::tool_windows::main_window_frames().map(|_| Message::PluginFrameDrawn),
-                iced::time::every(crate::app::plugin_frame::FRAME_TIMEOUT)
+                every(crate::app::plugin_frame::FRAME_TIMEOUT)
                     .map(|_| Message::PluginFrameDrawn),
             ])
         } else if self.plugin_running() {
             // A command beside the window wakes it whenever its plugin sends
             // something; the interval checks its deadline when it is silent.
-            iced::time::every(crate::app::plugin_run::CHECK_EVERY).map(|_| Message::PluginRunWake)
+            every(crate::app::plugin_run::CHECK_EVERY).map(|_| Message::PluginRunWake)
         } else {
             Subscription::none()
         };
@@ -4468,7 +4517,7 @@ impl OpenCADStudio {
         // Underlay rasters follow the zoom once it settles; tick until then.
         let nav_settle = if self.tabs[self.active_tab].scene.underlay_resolution_stale() {
             // A still view requests no frames; a timer lets the rasters catch up.
-            iced::time::every(std::time::Duration::from_millis(50))
+            every(std::time::Duration::from_millis(50))
                 .map(|_| Message::Tick(iced::time::Instant::now()))
         } else if self.tabs[self.active_tab].scene.is_settling() {
             crate::app::tool_windows::main_window_frames().map(Message::Tick)
@@ -4493,7 +4542,7 @@ impl OpenCADStudio {
             Subscription::batch([
                 crate::app::tool_windows::main_window_frames()
                     .map(|_| Message::ThumbnailCaptureFrame),
-                iced::time::every(std::time::Duration::from_millis(300))
+                every(std::time::Duration::from_millis(300))
                     .map(|_| Message::ThumbnailCaptureFrame),
             ])
         } else {
@@ -4506,7 +4555,7 @@ impl OpenCADStudio {
             Subscription::batch([
                 crate::app::tool_windows::main_window_frames()
                     .map(|_| Message::ControlCaptureFrame { redrew: true }),
-                iced::time::every(std::time::Duration::from_millis(50))
+                every(std::time::Duration::from_millis(50))
                     .map(|_| Message::ControlCaptureFrame { redrew: false }),
             ])
         } else {
@@ -4515,7 +4564,7 @@ impl OpenCADStudio {
         // Expire the QuickCalc status message ("Copied 870").
         // Open or close a ribbon popup or slide-out after its delay.
         let ribbon_minimize = if self.ribbon.wants_tick() {
-            iced::time::every(std::time::Duration::from_millis(50)).map(|_| Message::Ribbon(RibbonMsg::Tick))
+            every(std::time::Duration::from_millis(50)).map(|_| Message::Ribbon(RibbonMsg::Tick))
         } else {
             Subscription::none()
         };
@@ -4526,16 +4575,16 @@ impl OpenCADStudio {
         {
             Subscription::none()
         } else {
-            iced::time::every(std::time::Duration::from_millis(50)).map(|_| Message::Noop)
+            every(std::time::Duration::from_millis(50)).map(|_| Message::Noop)
         };
         // Embedded documents open in their own program are looked at for a save.
         let ole_edits = if self.ole_edits.is_empty() {
             Subscription::none()
         } else {
-            iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::OleEditPoll)
+            every(std::time::Duration::from_secs(1)).map(|_| Message::OleEditPoll)
         };
         let quick_calc_flash = if self.quick_calc.flash.is_some() {
-            iced::time::every(crate::ui::window::quick_calc::QuickCalcPalette::flash_interval())
+            every(crate::ui::window::quick_calc::QuickCalcPalette::flash_interval())
                 .map(|_| {
                     Message::QuickCalc(crate::ui::window::quick_calc::QuickCalcMsg::FlashExpired)
                 })
@@ -4544,14 +4593,14 @@ impl OpenCADStudio {
         };
         // Drain the Assistant's connection while it is open or working.
         let assistant_poll = match self.assistant.poll_interval() {
-            Some(every) => iced::time::every(every).map(|_| {
+            Some(period) => every(period).map(|_| {
                 Message::Assistant(crate::ui::window::assistant::AssistantMsg::Poll)
             }),
             None => Subscription::none(),
         };
         // Blink the MText preview caret while the editor is open.
         let caret_blink = if self.mtext_editor.is_some() {
-            iced::time::every(std::time::Duration::from_millis(530))
+            every(std::time::Duration::from_millis(530))
                 .map(|_| Message::MTextCaretBlink)
         } else {
             Subscription::none()
@@ -4561,7 +4610,7 @@ impl OpenCADStudio {
         // pending. Native has system fonts, so no polling. (#141)
         #[cfg(target_arch = "wasm32")]
         let web_fonts =
-            iced::time::every(std::time::Duration::from_millis(300)).map(|_| Message::PollWebFonts);
+            every(std::time::Duration::from_millis(300)).map(|_| Message::PollWebFonts);
         #[cfg(not(target_arch = "wasm32"))]
         let web_fonts = Subscription::none();
         // Periodic autosave (SAVETIME): a `.sv$` recovery copy beside the file
@@ -4570,7 +4619,7 @@ impl OpenCADStudio {
         // `PollWebFonts` tick instead: a long `time::every` there stalls every
         // other timer for its whole period (#1775).
         let autosave = if self.savetime_min > 0 && cfg!(not(target_arch = "wasm32")) {
-            iced::time::every(std::time::Duration::from_secs(
+            every(std::time::Duration::from_secs(
                 self.savetime_min as u64 * 60,
             ))
             .map(|_| Message::AutoSave)
@@ -4593,7 +4642,7 @@ impl OpenCADStudio {
             } else {
                 std::time::Duration::from_millis(100)
             };
-            iced::time::every(interval)
+            every(interval)
                 .map(|_| Message::DrainPluginRequests)
         } else {
             Subscription::none()
@@ -4606,7 +4655,7 @@ impl OpenCADStudio {
         let sheet_set_poll = if self.sheet_set.sets.is_empty() {
             Subscription::none()
         } else {
-            iced::time::every(std::time::Duration::from_secs(1))
+            every(std::time::Duration::from_secs(1))
                 .map(|_| Message::SheetSet(crate::ui::window::sheet_set::SheetSetMsg::Poll))
         };
         #[cfg(target_arch = "wasm32")]
@@ -4658,7 +4707,7 @@ impl OpenCADStudio {
             super::control::http_bridge::subscribe().map(Message::ControlRequest),
         ]);
         #[cfg(target_arch = "wasm32")]
-        let control = iced::time::every(std::time::Duration::from_millis(50))
+        let control = every(std::time::Duration::from_millis(50))
             .map(|_| Message::PollWebControl);
         // The ends of the point cloud reads that the drawing starts (the
         // web build reads in place).

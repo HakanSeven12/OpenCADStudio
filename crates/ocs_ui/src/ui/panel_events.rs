@@ -146,7 +146,7 @@ impl PanelEventRouter {
         // Coalesce: the pending move is REPLACED by the latest (absolute
         // positions lose nothing).
         drag.latest_move = Some(pos);
-        drop(drag);
+        let _ = drag;
         let mut out = Vec::new();
         if first_move {
             out.extend(self.notify(

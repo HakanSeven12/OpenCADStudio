@@ -1086,7 +1086,7 @@ impl Scene {
         let frozen: HSet<Handle> = self.viewport_hidden_handles(vp_handle);
 
         let scale_handle = self.viewport_scale_handle(vp_handle);
-        self.viewport_complex_lt
+        self.tess.viewport_complex_lt
             .set(self.viewport_complex_lt_factor(vp_handle, false));
         let wires = self.resident_wires_for(
             self.model_space_block_handle(),
@@ -1095,7 +1095,7 @@ impl Scene {
             Some(&HSet::default()),
             Some(vp_handle),
         );
-        self.viewport_complex_lt.set(None);
+        self.tess.viewport_complex_lt.set(None);
         self.without_viewport_frozen_members(wires, &frozen)
     }
 
@@ -1208,7 +1208,7 @@ impl Scene {
             return None;
         }
         let current = self.viewport_psltscale_factor(vp_handle)?;
-        let mut baked = self.viewport_complex_lt_baked.borrow_mut();
+        let mut baked = self.tess.viewport_complex_lt_baked.borrow_mut();
         match baked.get(&vp_handle) {
             Some(&factor) if factor == current || (!settle && self.navigating_lod()) => {
                 Some(factor)
@@ -1225,7 +1225,7 @@ impl Scene {
     /// The factor on complex linetypes for a tessellation pass: the viewport's
     /// PSLTSCALE factor, else 1 for any other viewport content.
     pub(super) fn viewport_lt_for(&self, anno_scale_override: Option<f32>) -> Option<f32> {
-        self.viewport_complex_lt
+        self.tess.viewport_complex_lt
             .get()
             .or(anno_scale_override.map(|_| 1.0))
     }
@@ -1233,7 +1233,7 @@ impl Scene {
     /// Part of the resident memo's guard: what the memo holds is baked at this
     /// factor.
     pub(super) fn viewport_complex_lt_guard(&self) -> u64 {
-        self.viewport_complex_lt
+        self.tess.viewport_complex_lt
             .get()
             .map_or(0, |factor| (factor.to_bits() as u64 + 1).rotate_left(31))
     }

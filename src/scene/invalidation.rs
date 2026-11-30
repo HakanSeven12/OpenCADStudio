@@ -11,7 +11,7 @@ impl Scene {
         changes: Vec<(Handle, ChangeKind)>,
         full: bool,
     ) {
-        let pending_categories = std::mem::take(&mut *self.pending_removed_categories.borrow_mut());
+        let pending_categories = std::mem::take(&mut *self.tess.pending_removed_categories.borrow_mut());
         let removed_categories = if full {
             HashMap::default()
         } else {
@@ -25,7 +25,7 @@ impl Scene {
             }
             removed
         };
-        let mut ring = self.geometry_deltas.borrow_mut();
+        let mut ring = self.tess.geometry_deltas.borrow_mut();
         ring.push_back(GeometryDelta {
             epoch,
             changes,
@@ -35,7 +35,7 @@ impl Scene {
         });
         while ring.len() > GEOMETRY_JOURNAL_CAP {
             if let Some(ev) = ring.pop_front() {
-                self.geometry_journal_floor.set(ev.epoch);
+                self.tess.geometry_journal_floor.set(ev.epoch);
             }
         }
     }
@@ -47,10 +47,10 @@ impl Scene {
     /// same handle cancel; otherwise the last change wins.
     pub(crate) fn replay_since(&self, last_epoch: u64) -> Option<Vec<(Handle, ChangeKind)>> {
         // Anything at or below the floor was evicted — can't catch up.
-        if last_epoch < self.geometry_journal_floor.get() {
+        if last_epoch < self.tess.geometry_journal_floor.get() {
             return None;
         }
-        let ring = self.geometry_deltas.borrow();
+        let ring = self.tess.geometry_deltas.borrow();
         let mut state: HashMap<Handle, ChangeKind> = HashMap::default();
         for d in ring.iter() {
             if d.epoch <= last_epoch {
@@ -166,7 +166,7 @@ impl Scene {
         if self.entity_affects_text_cache(entity) {
             bits |= CACHE_CATEGORY_TEXT;
         }
-        self.pending_removed_categories
+        self.tess.pending_removed_categories
             .borrow_mut()
             .insert(handle, bits);
     }
@@ -207,10 +207,10 @@ impl Scene {
         if cached_epoch == self.epochs.geometry_epoch {
             return true;
         }
-        if cached_epoch < self.geometry_journal_floor.get() {
+        if cached_epoch < self.tess.geometry_journal_floor.get() {
             return false;
         }
-        let ring = self.geometry_deltas.borrow();
+        let ring = self.tess.geometry_deltas.borrow();
         for delta in ring.iter().filter(|delta| delta.epoch > cached_epoch) {
             if delta.full {
                 return false;
@@ -941,7 +941,7 @@ impl Scene {
 
     #[cfg(test)]
     pub(crate) fn has_resident_tess_memo(&self, handle: Handle) -> bool {
-        self.resident_tess_memo.borrow().contains_key(&handle)
+        self.tess.resident_tess_memo.borrow().contains_key(&handle)
     }
 
     #[cfg(test)]
@@ -1420,8 +1420,8 @@ impl Scene {
         self.epochs.geometry_epoch = epoch;
         self.invalidate_projection_bounds();
         {
-            let mut tm = self.tess_memo.borrow_mut();
-            let mut rm = self.resident_tess_memo.borrow_mut();
+            let mut tm = self.tess.tess_memo.borrow_mut();
+            let mut rm = self.tess.resident_tess_memo.borrow_mut();
             for &(h, k) in &changes {
                 // A changed or removed entity must re-tessellate; a fresh Add has
                 // no memo entry yet, so there is nothing to drop.
@@ -1733,9 +1733,9 @@ impl Scene {
         self.has_associative_centers.set(None);
         self.has_dimension_associations.set(None);
         // Structural change — drop both per-entity tessellation memos.
-        self.tess_memo.borrow_mut().clear();
-        self.resident_tess_memo.borrow_mut().clear();
-        *self.resident_memo_backing.borrow_mut() = MemoBacking::default();
+        self.tess.tess_memo.borrow_mut().clear();
+        self.tess.resident_tess_memo.borrow_mut().clear();
+        *self.tess.resident_memo_backing.borrow_mut() = MemoBacking::default();
         self.invalidate_dependency_index();
         // Can't name the changed handles → force every journal consumer to rebuild.
         self.push_geometry_delta(epoch, Vec::new(), true);
@@ -1777,7 +1777,7 @@ impl Scene {
     /// and add them to the pending force set. `All` unions over `Active` so the
     /// superset always wins (never shrinks a prior `All`). No DB / undo touch.
     pub fn request_refresh(&self, scope: ViewportRefreshScope) {
-        let mut set = self.pending_refresh.borrow_mut();
+        let mut set = self.tess.pending_refresh.borrow_mut();
         if let ViewportRefreshScope::All = scope {
             set.clear();
             // All: every current tile in Model, else sheet + every paper content vp.
@@ -1815,21 +1815,21 @@ impl Scene {
     /// True while any force is still pending (never cleared falsely).
     #[cfg(test)]
     pub fn refresh_pending_any(&self) -> bool {
-        !self.pending_refresh.borrow().is_empty()
+        !self.tess.pending_refresh.borrow().is_empty()
     }
 
     /// Builder hook: if `instance_id` has a pending force, mark it forced and
     /// remove it (one-shot per id). Returns whether to set force_rasterize.
     pub(crate) fn refresh_consume(&self, instance_id: u64) -> bool {
-        self.pending_refresh.borrow_mut().remove(&instance_id)
+        self.tess.pending_refresh.borrow_mut().remove(&instance_id)
     }
 
     /// Drop a single entity from the tessellation memo so the next render
     /// re-tessellates just that entity while reusing every other. Pair with
     /// [`bump_geometry_no_blocks`] for an incremental single-entity edit.
     pub fn mark_entity_dirty(&mut self, handle: Handle) {
-        self.tess_memo.borrow_mut().remove(&handle);
-        self.resident_tess_memo.borrow_mut().remove(&handle);
+        self.tess.tess_memo.borrow_mut().remove(&handle);
+        self.tess.resident_tess_memo.borrow_mut().remove(&handle);
     }
 
     /// Invalidate the visible-wire tessellation but KEEP the cached block

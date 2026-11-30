@@ -603,12 +603,12 @@ fn prepared_open_geometry_keeps_layout_for_the_first_edit_patch() {
         "the loader's entity index must be installed under the receiving scene epoch",
     );
 
-    let hits = scene.resident_patch_hits.get();
+    let hits = scene.tess.resident_patch_hits.get();
     scene.add_entity(line(1.0));
     let wires = scene.model_tile_wires_arc(0, &Camera::default(), 1.0, 1.0);
     drop(wires);
 
-    assert_eq!(scene.resident_patch_hits.get(), hits + 1);
+    assert_eq!(scene.tess.resident_patch_hits.get(), hits + 1);
 }
 
 #[test]
@@ -632,19 +632,19 @@ fn a_second_resident_set_still_patches_after_the_first_one_does() {
     drop(scene.resident_wires_for(block, None, None, None, None));
     drop(scene.resident_wires_for(block, None, None, Some(&unfrozen), None));
     assert_eq!(
-        scene.resident_wire_sets.borrow().len(),
+        scene.tess.resident_wire_sets.borrow().len(),
         2,
         "the two keys must hold separate sets, or this proves nothing"
     );
 
-    let hits = scene.resident_patch_hits.get();
+    let hits = scene.tess.resident_patch_hits.get();
     scene.add_entity(line(1.0));
     // The first set patches forward, and must not cost the second its base.
     drop(scene.resident_wires_for(block, None, None, None, None));
     drop(scene.resident_wires_for(block, None, None, Some(&unfrozen), None));
 
     assert_eq!(
-        scene.resident_patch_hits.get(),
+        scene.tess.resident_patch_hits.get(),
         hits + 2,
         "both sets must patch: pruning stale entries by epoch alone drops \
              the set the next viewport was about to patch, and that viewport \
@@ -734,7 +734,7 @@ fn resident_set_incremental_matches_full_rebuild() {
         names
     }
     fn from_scratch(s: &Scene) -> Vec<String> {
-        s.resident_wire_sets.borrow_mut().clear();
+        s.tess.resident_wire_sets.borrow_mut().clear();
         resident_names(s)
     }
 
@@ -744,7 +744,7 @@ fn resident_set_incremental_matches_full_rebuild() {
     let h2_image = s.document.get_entity_arc(h2).unwrap();
     let _ = resident_names(&s); // prime the resident cache
 
-    let hits0 = s.resident_patch_hits.get();
+    let hits0 = s.tess.resident_patch_hits.get();
 
     let h3 = s.add_entity(line((1.0, 1.0), (2.0, 2.0)));
     assert_eq!(resident_names(&s), from_scratch(&s), "resident after add");
@@ -761,7 +761,7 @@ fn resident_set_incremental_matches_full_rebuild() {
     );
 
     let original_h2_start = s
-        .resident_wire_sets
+        .tess.resident_wire_sets
         .borrow()
         .values()
         .find_map(|set| {
@@ -773,7 +773,7 @@ fn resident_set_incremental_matches_full_rebuild() {
     let before_erase_names = resident_names(&s);
     s.erase_entities(&[h2]);
     let patched = resident_names(&s);
-    let erase_gen = s.last_model_wire_gen.get();
+    let erase_gen = s.tess.last_model_wire_gen.get();
     assert!(
         s.model_wire_patch_for(erase_gen)
             .is_some_and(|(_, patch)| !patch.face_pass_changed),
@@ -785,7 +785,7 @@ fn resident_set_incremental_matches_full_rebuild() {
         "removing a plain line must keep the unrelated text pass warm"
     );
     assert!(
-        s.resident_wire_sets.borrow().values().any(|set| {
+        s.tess.resident_wire_sets.borrow().values().any(|set| {
             set.layout
                 .as_ref()
                 .is_some_and(|layout| layout.vacant.contains_key(&h2))
@@ -808,7 +808,7 @@ fn resident_set_incremental_matches_full_rebuild() {
     s.bump_entities(&restored);
     let restored_names = resident_names(&s);
     assert_eq!(restored_names, before_erase_names);
-    assert!(s.resident_wire_sets.borrow().values().any(|set| {
+    assert!(s.tess.resident_wire_sets.borrow().values().any(|set| {
         set.layout.as_ref().is_some_and(|layout| {
             layout.ranges.get(&h2).map(|range| range.0) == Some(original_h2_start)
                 && !layout.vacant.contains_key(&h2)
@@ -816,7 +816,7 @@ fn resident_set_incremental_matches_full_rebuild() {
     }));
 
     assert_eq!(
-        s.resident_patch_hits.get(),
+        s.tess.resident_patch_hits.get(),
         hits0 + 4,
         "every add / modify / erase / restore edit must use the incremental \
              patch, not silently fall back to a full rebuild"

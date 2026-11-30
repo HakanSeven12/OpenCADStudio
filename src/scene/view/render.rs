@@ -4722,7 +4722,7 @@ impl Scene {
         // edits.
         {
             let reuse = {
-                let last = self.last_sdf_text.borrow();
+                let last = self.tess.last_sdf_text.borrow();
                 match last.get(&source_key) {
                     Some((epoch, arc))
                         if self.text_unchanged(*epoch) && self.draw_ranks_stable(*epoch) =>
@@ -4736,7 +4736,7 @@ impl Scene {
                 self.sdf_text_cache
                     .borrow_mut()
                     .insert(wire_content_id, arc.clone());
-                self.last_sdf_text
+                self.tess.last_sdf_text
                     .borrow_mut()
                     .insert(source_key, (self.epochs.geometry_epoch, arc.clone()));
                 return arc;
@@ -4781,7 +4781,7 @@ impl Scene {
             cache.insert(wire_content_id, verts.clone());
         }
         {
-            let mut last = self.last_sdf_text.borrow_mut();
+            let mut last = self.tess.last_sdf_text.borrow_mut();
             if last.len() > 8 {
                 last.clear();
             }
@@ -4860,7 +4860,7 @@ impl Scene {
         // While the view is being zoomed the outlines stay the ones it had:
         // they are built again once it rests, not at every step it crosses.
         let outline_step = {
-            let mut steps = self.outline_steps.borrow_mut();
+            let mut steps = self.tess.outline_steps.borrow_mut();
             let view = (inst.handle, inst.tile_idx);
             match (outline_step, steps.get(&view)) {
                 (Some(_), Some(kept)) if self.navigating_lod() => *kept,
@@ -5604,10 +5604,10 @@ impl Scene {
             );
         }
         vp_mark("wires");
-        let source_gen = self.last_model_wire_gen.get();
+        let source_gen = self.tess.last_model_wire_gen.get();
         let styled_fill_source = Arc::clone(&base_arc);
         let (base_arc, styled_gen) = self.display_styled_wires(base_arc, source_gen);
-        self.last_model_wire_gen.set(styled_gen);
+        self.tess.last_model_wire_gen.set(styled_gen);
         vp_mark("styled");
         // A sheet with entities after the first content viewport in draw order
         // draws in two passes, under and over the viewports.
@@ -6057,7 +6057,7 @@ impl Scene {
         };
         let draw_depths = if inst.render_mode == document::entities::ViewportRenderMode::Wireframe3D
         {
-            Arc::clone(&self.no_draw_depths)
+            Arc::clone(&self.tess.no_draw_depths)
         } else {
             self.draw_depth_map()
         };

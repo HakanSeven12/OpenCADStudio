@@ -134,7 +134,9 @@ fn a_plugin_tab_is_titled_by_its_ribbon_module() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut app = OpenCADStudio::new_for_test();
-    let (id, _) = load(&mut app, &path);
+    // Kept whole until the end: `load` may hand back more than the id.
+    let loaded = load(&mut app, &path);
+    let id = loaded.0.clone();
     let title = crate::plugin::ribbon_modules_enabled(&app.disabled_plugins)
         .iter()
         .find(|module| module.id() == id)

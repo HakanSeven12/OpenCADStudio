@@ -2944,6 +2944,10 @@ pub struct Epochs {
     /// undo / redo (which can restore any of them). Invalidates
     /// [`Scene::groups_snapshot`] so the next rollover sees the new groups.
     pub groups_epoch: u64,
+    /// Bumped whenever a selection set saved by name is written, renamed or
+    /// deleted, and by undo / redo. The Selection Sets palette keys its rows
+    /// on it.
+    pub named_selections_epoch: u64,
     /// Bumped when a full draw-order rebuild can move existing depths.
     /// Cached uploads compare it before reusing baked depth values.
     draw_depth_generation: std::cell::Cell<u64>,
@@ -2966,6 +2970,7 @@ impl Epochs {
             render_id: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
             render_lifetime: Arc::new(()),
             groups_epoch: 0,
+            named_selections_epoch: 0,
             draw_depth_generation: std::cell::Cell::new(0),
             layout_epoch: 0,
             scale_epoch: 0,

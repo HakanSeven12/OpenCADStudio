@@ -240,6 +240,26 @@ impl OpenCADStudio {
                     self.command_line.push_output(text.as_ref());
                 }
             }
+            "_GATHER" => {
+                // The Selection Sets palette: NAMEDSEL at "Select objects:"
+                // for a Save, Add or Remove under a name given in advance.
+                use crate::modules::draw::groups::namedsel::{Gather, NamedSelCommand};
+                let gather = match arg(1).to_ascii_uppercase().as_str() {
+                    "SAVE" => Gather::Save,
+                    "ADD" => Gather::Add,
+                    "REMOVE" => Gather::Remove,
+                    _ => return Some(Task::none()),
+                };
+                let names = self.tabs[i]
+                    .scene
+                    .named_selections()
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .collect();
+                let command = NamedSelCommand::gather_for(gather, arg(2).to_string(), names);
+                self.command_line.push_info(&command.prompt());
+                self.tabs[i].active_cmd = Some(Box::new(command));
+            }
             "RENAME" => {
                 let (old, new) = (arg(1), arg(2));
                 let scene = &self.tabs[i].scene;

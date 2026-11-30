@@ -10,6 +10,15 @@ pub const NAMED_SELECTIONS_DICTIONARY: &str = "OCS_NAMED_SELECTIONS";
 /// object nor keeps it from being erased.
 const MEMBER_CODE: i32 = 330;
 
+/// Whether a pick can reach a member of a set now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Erased,
+    OtherSpace,
+    Unpickable,
+    Selectable,
+}
+
 /// What a recall of a set can select now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedSelectionRecall {
@@ -184,6 +193,7 @@ impl Scene {
         self.session.document
             .objects
             .insert(handle, ObjectType::XRecord(record));
+        self.bump_named_selections_epoch();
     }
 
     /// Add to a set the objects that are in the drawing and not members
@@ -245,6 +255,7 @@ impl Scene {
         if let Some(ObjectType::XRecord(record)) = self.session.document.objects.get_mut(&record) {
             record.name = new.to_string();
         }
+        self.bump_named_selections_epoch();
         true
     }
 
@@ -275,6 +286,7 @@ impl Scene {
             }
             self.session.document.objects.remove(&dictionary);
         }
+        self.bump_named_selections_epoch();
         true
     }
 
@@ -292,25 +304,62 @@ impl Scene {
             unpickable: 0,
         };
         for handle in members {
-            match self.session.document.get_entity(handle) {
-                None => recall.erased += 1,
-                Some(entity) => {
-                    let common = entity.common();
-                    if common.owner_handle != space && !common.owner_handle.is_null() {
-                        recall.other_space += 1;
-                    } else if self.layer_hidden(&common.layer)
-                        || self.display_entity_invisible(common)
-                        || self.entity_temporarily_hidden(handle)
-                        || (!crate::scene::pick_locked() && self.is_layer_locked(handle))
-                    {
-                        recall.unpickable += 1;
-                    } else {
-                        recall.selectable.push(handle);
-                    }
-                }
+            match self.member_reach(handle, space) {
+                Reach::Erased => recall.erased += 1,
+                Reach::OtherSpace => recall.other_space += 1,
+                Reach::Unpickable => recall.unpickable += 1,
+                Reach::Selectable => recall.selectable.push(handle),
             }
         }
         Some(recall)
+    }
+
+    /// Whether a pick can reach member `handle` in `space` now, and why not.
+    fn member_reach(&self, handle: Handle, space: Handle) -> Reach {
+        let Some(entity) = self.session.document.get_entity(handle) else {
+            return Reach::Erased;
+        };
+        let common = entity.common();
+        if common.owner_handle != space && !common.owner_handle.is_null() {
+            Reach::OtherSpace
+        } else if self.layer_hidden(&common.layer)
+            || self.display_entity_invisible(common)
+            || self.entity_temporarily_hidden(handle)
+            || (!crate::scene::pick_locked() && self.is_layer_locked(handle))
+        {
+            Reach::Unpickable
+        } else {
+            Reach::Selectable
+        }
+    }
+
+    /// Every set, sorted by name without case, with the number of its
+    /// members and of the members that a pick cannot reach now. One pass
+    /// over the members of each set, each set read from its own record.
+    pub fn named_selection_counts(&self) -> Vec<(String, usize, usize)> {
+        let Some(dictionary) = self.named_selections_dictionary() else {
+            return Vec::new();
+        };
+        let space = self.interaction_block_handle();
+        let mut counts: Vec<(String, usize, usize)> = dictionary
+            .iter()
+            .filter(|(_, record)| {
+                matches!(
+                    self.session.document.objects.get(record),
+                    Some(ObjectType::XRecord(_))
+                )
+            })
+            .map(|(name, record)| {
+                let members = self.named_selection_members(record);
+                let out_of_reach = members
+                    .iter()
+                    .filter(|&&member| self.member_reach(member, space) != Reach::Selectable)
+                    .count();
+                (name.to_string(), members.len(), out_of_reach)
+            })
+            .collect();
+        counts.sort_by_key(|(name, _, _)| name.to_lowercase());
+        counts
     }
 }
 

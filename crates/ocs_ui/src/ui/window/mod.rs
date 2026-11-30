@@ -56,6 +56,7 @@ pub mod missing_fonts;
 pub mod mtext_dialogs;
 pub mod mtext_tool_dialogs;
 pub mod named_parameters;
+pub mod named_selections;
 pub mod open_progress;
 pub mod options;
 pub mod overkill;

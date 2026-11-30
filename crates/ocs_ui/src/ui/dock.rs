@@ -182,6 +182,8 @@ pub enum PanelId {
     Count,
     /// Gaps, overshoots and undershoots (GEOMETRYCLEANUPOPEN).
     GeometryCleanup,
+    /// The selection sets saved by name (NAMEDSELOPEN).
+    NamedSelections,
     /// Visibility states of a BricsCAD parametric block (VISIBILITYSTATESPANELOPEN).
     BricscadVisibility,
     /// The open sheet sets: subsets and sheets.
@@ -204,7 +206,7 @@ pub enum PanelId {
 
 impl PanelId {
     /// Every panel, in the order the pallet menu lists them.
-    pub const ALL: [PanelId; 20] = [
+    pub const ALL: [PanelId; 21] = [
         PanelId::Properties,
         PanelId::GraphicAttributes,
         PanelId::BlockPalette,
@@ -217,6 +219,7 @@ impl PanelId {
         PanelId::PointCloudManager,
         PanelId::Count,
         PanelId::GeometryCleanup,
+        PanelId::NamedSelections,
         PanelId::BricscadVisibility,
         PanelId::SheetSetManager,
         PanelId::Files,
@@ -242,6 +245,7 @@ impl PanelId {
             PanelId::PointCloudManager => "Point Cloud Manager",
             PanelId::Count => "Count",
             PanelId::GeometryCleanup => "Geometry Cleanup",
+            PanelId::NamedSelections => "Selection Sets",
             PanelId::BricscadVisibility => "Visibility States",
             PanelId::SheetSetManager => "Sheet Set Manager",
             PanelId::Files => "Files",
@@ -271,6 +275,9 @@ impl PanelId {
             PanelId::PointCloudManager => include_bytes!("../../../../assets/icons/pc_attach.svg"),
             PanelId::Count => include_bytes!("../../../../assets/icons/data_extract.svg"),
             PanelId::GeometryCleanup => crate::ui::window::geometry_cleanup::ICON,
+            PanelId::NamedSelections => {
+                include_bytes!("../../../../assets/icons/blocks/select_objects.svg")
+            }
             PanelId::BricscadVisibility => include_bytes!("../../../../assets/icons/ui/eye.svg"),
             PanelId::SheetSetManager => include_bytes!("../../../../assets/icons/sheetset.svg"),
             PanelId::Files => crate::ui::icons::FOLDER_TREE,
@@ -298,6 +305,7 @@ impl PanelId {
             PanelId::PointCloudManager => 280.0,
             PanelId::Count => 280.0,
             PanelId::GeometryCleanup => 280.0,
+            PanelId::NamedSelections => 280.0,
             PanelId::BricscadVisibility => 280.0,
             PanelId::SheetSetManager => 280.0,
             PanelId::Files => 260.0,

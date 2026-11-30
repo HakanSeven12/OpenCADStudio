@@ -207,6 +207,7 @@ impl CadModule for DrawModule {
                         RibbonItem::Tool(ungroup::tool()),
                         RibbonItem::Tool(groups::edit_tool()),
                         RibbonItem::Tool(groups::selection_tool()),
+                        RibbonItem::Tool(groups::selection_sets_tool()),
                     ],
                 },
                 RibbonGroup {

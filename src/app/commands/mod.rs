@@ -46,6 +46,7 @@ mod ifc_plan;
 #[cfg(test)]
 mod layer_variable_tests;
 mod named_selections;
+mod named_selections_palette;
 #[cfg(test)]
 mod named_selections_tests;
 pub(in crate::app) use dgn_import::read_reference_drawings;
@@ -883,6 +884,9 @@ impl OpenCADStudio {
             return Some(t);
         }
         if let Some(t) = self.dispatch_named_selections(cmd, i) {
+            return Some(t);
+        }
+        if let Some(t) = self.dispatch_named_selections_palette(cmd) {
             return Some(t);
         }
         if let Some(t) = self.dispatch_layers(cmd, i) {

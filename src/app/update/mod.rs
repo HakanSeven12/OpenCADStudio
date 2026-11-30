@@ -1331,6 +1331,9 @@ impl OpenCADStudio {
         // The Geometry Cleanup palette scans its objects again; a large scan
         // starts off the UI thread.
         self.refresh_geometry_cleanup_if_stale();
+        // The Selection Sets palette builds its rows again when a set, a
+        // layer or an object changed.
+        self.refresh_named_selections_palette();
         let task = Task::batch([task, self.geometry_cleanup_start_job()]);
         // Let V4 plugins observe selection changes that happened while handling
         // this message (picking, window select, QSELECT, SELECTALL, grip edits,

@@ -1400,6 +1400,8 @@ pub(super) struct OpenCADStudio {
     pub(crate) count_palette: crate::ui::window::count_palette::CountPalette,
     /// The Geometry Cleanup palette (GEOMETRYCLEANUPOPEN).
     pub(crate) geometry_cleanup: crate::ui::window::geometry_cleanup::GeometryCleanupPalette,
+    /// The Selection Sets palette (NAMEDSELOPEN).
+    pub(crate) named_selections: crate::ui::window::named_selections::NamedSelectionsPalette,
     pub(crate) bricscad_visibility: crate::ui::window::bricscad_visibility::VisibilityPanel,
     /// The Files palette (FILESPALETTE).
     pub(crate) files_palette: crate::ui::window::files_palette::FilesPalette,
@@ -2880,6 +2882,7 @@ impl OpenCADStudio {
             pc_manager: Default::default(),
             count_palette: Default::default(),
             geometry_cleanup: Default::default(),
+            named_selections: Default::default(),
             bricscad_visibility: Default::default(),
             files_palette: Default::default(),
             quick_calc: Default::default(),

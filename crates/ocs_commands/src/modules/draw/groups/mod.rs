@@ -25,3 +25,19 @@ pub fn selection_tool() -> ToolDef {
         event: ModuleEvent::Command("TOGGLEGROUPS".to_string()),
     }
 }
+
+/// NAMEDSELOPEN: the Selection Sets palette.
+pub fn selection_sets_tool() -> ToolDef {
+    ToolDef {
+        id: "NAMEDSELOPEN",
+        label: "Selection Sets",
+        icon: IconKind::Svg(include_bytes!(
+            "../../../../../../assets/icons/blocks/select_objects.svg"
+        )),
+        event: ModuleEvent::Command("NAMEDSELOPEN".to_string()),
+    }
+}
+
+inventory::submit!(crate::command::CommandRegistration {
+    names: &["NAMEDSELOPEN", "NAMEDSELCLOSE"]
+});

@@ -11,7 +11,7 @@ publish = false
 performance-audit = []
 # Set by the application's dev-dependency on this crate: the helpers its
 # tests share with the scene's own tests become part of the build.
-test-hooks = ["ocs_model/test-hooks", "ocs_io/test-hooks"]
+test-hooks = ["ocs_model/test-hooks", "ocs_io/test-hooks", "ocs_session/test-hooks"]
 
 [lints]
 workspace = true
@@ -55,6 +55,7 @@ i18n-embed-fl = "0.10"
 ocs_base = { path = "../ocs_base", features = ["test-isolation"] }
 ocs_model = { path = "../ocs_model", features = ["test-hooks"] }
 ocs_io = { path = "../ocs_io", features = ["test-hooks"] }
+ocs_session = { path = "../ocs_session", features = ["test-hooks"] }
 naga = { version = "29", features = ["wgsl-in"] }
 tempfile = "3.27"
 

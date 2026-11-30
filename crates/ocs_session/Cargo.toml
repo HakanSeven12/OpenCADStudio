@@ -6,10 +6,18 @@ license = "GPL-3.0-or-later"
 description = "Open CAD Studio's drawing session: the document being edited and the layout and viewport the user works in, without the renderer, the commands or the UI."
 publish = false
 
+[features]
+# Set by the scene's and the application's tests: the helpers they share
+# with the session's own tests become part of the build.
+test-hooks = []
+
 [lints]
 workspace = true
 
 [dependencies]
 ocs_model = { path = "../ocs_model" }
 rustc-hash = "2"
+glam = { version = "0.34", features = ["bytemuck"] }
+ocs_geom = { path = "../ocs_geom" }
+ocs_constraints = { path = "../ocs_constraints" }
 document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "8f6f3c746c73477e59e4b27aadf9999e374c6418", features = ["serde", "mline-pilot"] }

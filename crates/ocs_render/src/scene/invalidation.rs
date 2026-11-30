@@ -271,19 +271,19 @@ impl Scene {
     /// transform / copy) and that touch no layers / objects / block records —
     /// may use this; anything else must fall back to a full history snapshot.
     pub fn begin_undo_recording(&mut self) {
-        self.undo_recording = Some(UndoRecording::default());
+        self.session.undo_recording = Some(UndoRecording::default());
     }
 
     /// Whether a delta-undo recording is currently open.
     pub fn is_recording_undo(&self) -> bool {
-        self.undo_recording.is_some()
+        self.session.undo_recording.is_some()
     }
 
     /// Whether the open recording (if any) can be undone as an entity delta:
     /// it recorded a change, and the command touched no state that such a
     /// delta cannot restore.
     pub fn open_undo_recording_is_a_plain_delta(&self) -> bool {
-        self.undo_recording
+        self.session.undo_recording
             .as_ref()
             .is_some_and(|recording| !recording.is_empty() && !recording.is_poisoned())
     }
@@ -291,7 +291,7 @@ impl Scene {
     /// Finish and return the open recording (if any) for the app to build a
     /// history delta from.
     pub fn take_undo_recording(&mut self) -> Option<UndoRecording> {
-        self.undo_recording.take()
+        self.session.undo_recording.take()
     }
 
     /// Record the pre-mutation image of `handle` (first touch wins). `before`
@@ -300,7 +300,7 @@ impl Scene {
     /// entirely on the common (no-recording) path.
     #[doc(hidden)]
     pub fn record_undo_before(&mut self, handle: Handle, before: Option<Arc<EntityType>>) {
-        if let Some(rec) = self.undo_recording.as_mut() {
+        if let Some(rec) = self.session.undo_recording.as_mut() {
             if !rec.before.contains_key(&handle) {
                 rec.order.push(handle);
                 rec.before.insert(handle, before);
@@ -312,7 +312,7 @@ impl Scene {
     /// Group erase and RasterImage add on targeted history rather than forcing
     /// a clone of all document structure.
     pub fn record_undo_object_before(&mut self, handle: Handle, before: Option<ObjectType>) {
-        if let Some(rec) = self.undo_recording.as_mut() {
+        if let Some(rec) = self.session.undo_recording.as_mut() {
             if !rec.object_before.contains_key(&handle) {
                 rec.object_order.push(handle);
                 rec.object_before.insert(handle, before);
@@ -332,7 +332,7 @@ impl Scene {
         scope: parametric_constraints::ParametricScope,
         before: parametric_constraints::ParametricConstraintSet,
     ) {
-        if let Some(rec) = self.undo_recording.as_mut() {
+        if let Some(rec) = self.session.undo_recording.as_mut() {
             if !rec.parametric_constraints_before.contains_key(&scope) {
                 rec.parametric_constraints_order.push(scope);
                 rec.parametric_constraints_before.insert(scope, before);
@@ -344,7 +344,7 @@ impl Scene {
     /// the current undo transaction.
     pub fn record_undo_named_parameters_before(&mut self) {
         let before = self.parametrics.named_parameters.clone();
-        if let Some(recording) = self.undo_recording.as_mut() {
+        if let Some(recording) = self.session.undo_recording.as_mut() {
             recording.named_parameters_before.get_or_insert(before);
         }
     }
@@ -355,7 +355,7 @@ impl Scene {
     /// the parametric-constraint directory above — for undo to restore the
     /// designation together with the entity it belongs to. First touch wins.
     pub fn record_undo_reference_designation_before(&mut self, handle: Handle) {
-        if let Some(recording) = self.undo_recording.as_mut() {
+        if let Some(recording) = self.session.undo_recording.as_mut() {
             if !recording
                 .reference_designations_before
                 .iter()
@@ -373,7 +373,7 @@ impl Scene {
     /// group edit, a `*D` block record) that a pure-entity delta cannot
     /// restore. The app's per-command predicate keeps this from firing.
     pub fn poison_undo_recording(&mut self) {
-        if let Some(rec) = self.undo_recording.as_mut() {
+        if let Some(rec) = self.session.undo_recording.as_mut() {
             rec.poisoned = true;
         }
     }
@@ -599,7 +599,7 @@ impl Scene {
         let Some(EntityType::Table(table)) = self.session.document.get_entity(handle) else {
             return false;
         };
-        match self.undo_recording.as_ref() {
+        match self.session.undo_recording.as_ref() {
             Some(recording) => match recording.before.get(&handle) {
                 Some(Some(before)) => match before.as_ref() {
                     EntityType::Table(before) => {

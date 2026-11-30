@@ -4002,7 +4002,7 @@ impl Scene {
                 };
                 for &index in scopes {
                     let scope = self.parametrics.parametric_constraints[index].scope;
-                    let missing_before = self.undo_recording.as_ref().is_some_and(|recording| {
+                    let missing_before = self.session.undo_recording.as_ref().is_some_and(|recording| {
                         !recording.parametric_constraints_before.contains_key(&scope)
                     });
                     if missing_before {
@@ -4075,7 +4075,7 @@ impl Scene {
                 let scope = self.parametrics.parametric_constraints[index].scope;
                 // First-touch wins: an image recorded earlier in this
                 // transaction still holds the entry this drop removes.
-                let missing_before = self.undo_recording.as_ref().is_some_and(|recording| {
+                let missing_before = self.session.undo_recording.as_ref().is_some_and(|recording| {
                     !recording.parametric_constraints_before.contains_key(&scope)
                 });
                 if missing_before {
@@ -4095,7 +4095,7 @@ impl Scene {
         // persistent Fixed pins to, and (under CONSTRAINTSOLVEMODE) what
         // sizes are retained from.
         let mut originals: HashMap<Handle, std::sync::Arc<EntityType>> = self
-            .undo_recording
+            .session.undo_recording
             .as_ref()
             .into_iter()
             .flat_map(|recording| recording.before.iter())

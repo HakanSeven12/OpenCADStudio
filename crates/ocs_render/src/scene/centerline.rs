@@ -501,7 +501,7 @@ impl Scene {
     /// open edit found associated is now detached (as MOVE, a grip or a
     /// property edit leave it).
     pub fn note_center_disassociations(&mut self, changes: &[(Handle, ChangeKind)]) {
-        let Some(recording) = self.undo_recording.as_ref() else {
+        let Some(recording) = self.session.undo_recording.as_ref() else {
             return;
         };
         let mut notices = Vec::new();

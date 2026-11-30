@@ -5034,6 +5034,9 @@ dependencies = [
 name = "ocs_session"
 version = "0.1.0"
 dependencies = [
+ "glam 0.34.3",
+ "ocs_constraints",
+ "ocs_geom",
  "ocs_model",
  "opencaddocument",
  "rustc-hash 2.1.3",

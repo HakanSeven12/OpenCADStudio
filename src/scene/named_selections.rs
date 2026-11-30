@@ -1,7 +1,7 @@
 // Selection sets saved by name in the drawing (NAMEDSEL).
 
 use super::*;
-use document::objects::{Dictionary, XRecord, XRecordValue};
+use document::objects::{Dictionary, XRecord, XRecordEntry, XRecordValue};
 
 /// The dictionary under the root dictionary that holds the sets: one XRecord
 /// for each set, keyed by its name, with a handle entry for each member.
@@ -136,12 +136,12 @@ impl Scene {
     /// name (without case) is replaced and keeps its saved name. Returns
     /// whether a set was replaced.
     pub fn save_named_selection(&mut self, name: &str, handles: &[Handle]) -> bool {
-        let mut members: Vec<Handle> = Vec::with_capacity(handles.len());
-        for &handle in handles {
-            if self.document.get_entity(handle).is_some() && !members.contains(&handle) {
-                members.push(handle);
-            }
-        }
+        let mut seen = HashSet::with_capacity_and_hasher(handles.len(), Default::default());
+        let members: Vec<Handle> = handles
+            .iter()
+            .copied()
+            .filter(|&handle| self.document.get_entity(handle).is_some() && seen.insert(handle))
+            .collect();
         let dictionary = self.ensure_named_selections_dictionary();
         let existing = self.named_selection_entry(name);
         let replaced = existing.is_some();
@@ -155,17 +155,75 @@ impl Scene {
             }
             (name.to_string(), handle)
         });
+        self.write_named_selection_record(dictionary, handle, name, members);
+        replaced
+    }
+
+    /// Write the record of a set with its members, recorded for undo.
+    fn write_named_selection_record(
+        &mut self,
+        dictionary: Handle,
+        handle: Handle,
+        name: String,
+        members: Vec<Handle>,
+    ) {
         self.record_named_selection_object(handle);
         let mut record = XRecord::named(name);
         record.handle = handle;
         record.owner = dictionary;
-        for member in members {
-            record.add_handle(MEMBER_CODE, member);
-        }
+        // `XRecord::add_handle` rebuilds the reference list after each
+        // handle, which is quadratic in the members: push all, then
+        // rebuild it once.
+        record.entries.extend(
+            members
+                .into_iter()
+                .map(|member| XRecordEntry::handle(MEMBER_CODE, member)),
+        );
+        record.entries_complete = true;
+        record.synchronize_object_references();
         self.document
             .objects
             .insert(handle, ObjectType::XRecord(record));
-        replaced
+    }
+
+    /// Add to a set the objects that are in the drawing and not members
+    /// yet, once each, after the old members. Returns `None` when no set
+    /// has that name (without case), else how many members were added; the
+    /// set is written only when that is more than 0.
+    pub fn add_to_named_selection(&mut self, name: &str, handles: &[Handle]) -> Option<usize> {
+        let (name, record) = self.named_selection_entry(name)?;
+        let mut members = self.named_selection_members(record);
+        let old = members.len();
+        let mut seen: HashSet<Handle> = members.iter().copied().collect();
+        members.extend(
+            handles.iter().copied().filter(|&handle| {
+                self.document.get_entity(handle).is_some() && seen.insert(handle)
+            }),
+        );
+        let added = members.len() - old;
+        if added > 0 {
+            let dictionary = self.named_selections_dictionary_handle()?;
+            self.write_named_selection_record(dictionary, record, name, members);
+        }
+        Some(added)
+    }
+
+    /// Remove objects from a set; the other members keep their order, and a
+    /// set with no members stays. Returns `None` when no set has that name
+    /// (without case), else how many members were removed; the set is
+    /// written only when that is more than 0.
+    pub fn remove_from_named_selection(&mut self, name: &str, handles: &[Handle]) -> Option<usize> {
+        let (name, record) = self.named_selection_entry(name)?;
+        let mut members = self.named_selection_members(record);
+        let old = members.len();
+        let gone: HashSet<Handle> = handles.iter().copied().collect();
+        members.retain(|member| !gone.contains(member));
+        let removed = old - members.len();
+        if removed > 0 {
+            let dictionary = self.named_selections_dictionary_handle()?;
+            self.write_named_selection_record(dictionary, record, name, members);
+        }
+        Some(removed)
     }
 
     /// Rename a set. The caller checks that `new` names no other set.

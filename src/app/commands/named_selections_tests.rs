@@ -754,3 +754,20 @@ fn an_emptied_set_survives_a_dwg_save() {
         Some(("Frame".to_string(), Vec::new()))
     );
 }
+
+#[test]
+fn undo_and_redo_move_the_sets_epoch() {
+    let mut app = new_app();
+    let lines = add_lines(&mut app, 1);
+    let _ = app.dispatch_command(&format!("NAMEDSEL SAVE A {}", hex(&lines)));
+    let i = app.active_tab;
+    let before = app.tabs[i].scene.epochs.named_selections_epoch;
+    let _ = app.update(Message::Undo);
+    let undone = app.tabs[i].scene.epochs.named_selections_epoch;
+    assert_ne!(undone, before, "undo");
+    let _ = app.update(Message::Redo);
+    assert_ne!(
+        app.tabs[i].scene.epochs.named_selections_epoch, undone,
+        "redo"
+    );
+}

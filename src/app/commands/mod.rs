@@ -48,6 +48,8 @@ mod layer_variable_tests;
 mod named_selections;
 mod named_selections_palette;
 #[cfg(test)]
+mod named_selections_palette_tests;
+#[cfg(test)]
 mod named_selections_tests;
 pub(in crate::app) use dgn_import::read_reference_drawings;
 pub(in crate::app) use geometry_cleanup::SCAN_TASK as GEOMETRY_CLEANUP_SCAN_TASK;

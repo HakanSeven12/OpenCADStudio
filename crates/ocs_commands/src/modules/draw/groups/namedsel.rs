@@ -373,6 +373,27 @@ mod tests {
     }
 
     #[test]
+    fn gather_for_dispatches_with_the_given_name() {
+        for (gather, sub) in [
+            (Gather::Save, "SAVE"),
+            (Gather::Add, "ADD"),
+            (Gather::Remove, "REMOVE"),
+        ] {
+            let mut command = NamedSelCommand::gather_for(gather, "FRAME".to_string(), Vec::new());
+            assert!(command.is_selection_gathering(), "{sub}");
+            assert!(matches!(
+                command.on_selection_complete(Vec::new()),
+                CmdResult::Cancel
+            ));
+            let mut command = NamedSelCommand::gather_for(gather, "FRAME".to_string(), Vec::new());
+            match command.on_selection_complete(vec![Handle::new(0x2A)]) {
+                CmdResult::Dispatch(text) => assert_eq!(text, format!("NAMEDSEL {sub} FRAME 2A")),
+                _ => panic!("{sub}: expected a dispatch"),
+            }
+        }
+    }
+
+    #[test]
     fn a_name_with_a_space_is_refused() {
         let mut save = command(&[0x2A]);
         let _ = save.on_text_input("S");

@@ -622,4 +622,65 @@ mod tests {
         );
         assert!(record.entries_complete);
     }
+
+    #[test]
+    fn each_change_of_a_set_moves_the_sets_epoch() {
+        let (mut scene, handles) = lines(2);
+        let mut last = scene.epochs.named_selections_epoch;
+        let mut moved = |scene: &Scene, what: &str| {
+            assert_ne!(scene.epochs.named_selections_epoch, last, "{what}");
+            last = scene.epochs.named_selections_epoch;
+        };
+        scene.save_named_selection("A", &handles[..1]);
+        moved(&scene, "save");
+        let _ = scene.add_to_named_selection("A", &handles[1..]);
+        moved(&scene, "add");
+        let _ = scene.remove_from_named_selection("A", &handles[1..]);
+        moved(&scene, "remove");
+        scene.rename_named_selection("A", "B");
+        moved(&scene, "rename");
+        scene.delete_named_selection("B");
+        moved(&scene, "delete");
+
+        scene.save_named_selection("C", &handles);
+        let epoch = scene.epochs.named_selections_epoch;
+        let _ = scene.add_to_named_selection("C", &handles);
+        let _ = scene.remove_from_named_selection("C", &[]);
+        assert_eq!(
+            scene.epochs.named_selections_epoch, epoch,
+            "a change of nothing"
+        );
+    }
+
+    #[test]
+    fn the_counts_of_two_sets_whose_names_differ_only_in_case_are_their_own() {
+        // A file written elsewhere can hold "A" and "a"; NAMEDSEL never makes both.
+        let (mut scene, handles) = lines(3);
+        scene.save_named_selection("A", &handles[..2]);
+        let (_, record) = scene.named_selection_entry("A").unwrap();
+        let Some(ObjectType::XRecord(mut copy)) =
+            scene.session.document.objects.get(&record).cloned()
+        else {
+            panic!("a record");
+        };
+        let handle = scene.session.document.allocate_handle();
+        copy.handle = handle;
+        copy.name = "a".to_string();
+        copy.entries.clear();
+        copy.add_handle(MEMBER_CODE, handles[2]);
+        let dictionary = copy.owner;
+        scene
+            .session
+            .document
+            .objects
+            .insert(handle, ObjectType::XRecord(copy));
+        if let Some(ObjectType::Dictionary(dictionary)) =
+            scene.session.document.objects.get_mut(&dictionary)
+        {
+            dictionary.add_entry("a", handle);
+        }
+        let counts = scene.named_selection_counts();
+        assert!(counts.contains(&("A".to_string(), 2, 0)), "{counts:?}");
+        assert!(counts.contains(&("a".to_string(), 1, 0)), "{counts:?}");
+    }
 }

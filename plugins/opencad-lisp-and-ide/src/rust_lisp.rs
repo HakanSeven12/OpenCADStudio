@@ -2315,12 +2315,12 @@ fn apply_elist_to_entity(
                     }
                     50 => {
                         if let Some(r) = dxf_to_f64(val) {
-                            arc.start_angle = r.to_radians();
+                            arc.start_angle = r;
                         }
                     }
                     51 => {
                         if let Some(r) = dxf_to_f64(val) {
-                            arc.end_angle = r.to_radians();
+                            arc.end_angle = r;
                         }
                     }
                     _ => {}
@@ -2356,7 +2356,7 @@ fn apply_elist_to_entity(
                     }
                     50 => {
                         if let Some(r) = dxf_to_f64(val) {
-                            txt.rotation = r.to_radians();
+                            txt.rotation = r;
                         }
                     }
                     _ => {}
@@ -2381,12 +2381,54 @@ fn apply_elist_to_entity(
                             mt.height = r;
                         }
                     }
+                    50 => {
+                        if let Some(r) = dxf_to_f64(val) {
+                            mt.rotation = r;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        EntityType::Insert(ins) => {
+            for (code, val) in elist {
+                match *code {
+                    2 => {
+                        if let DxfValue::Str(s) = val {
+                            ins.block_name = s.clone();
+                        }
+                    }
+                    10 => {
+                        if let DxfValue::Point(pt) = val {
+                            ins.insert_point = Vector3::new(pt[0], pt[1], pt[2]);
+                        }
+                    }
+                    41 => {
+                        if let Some(r) = dxf_to_f64(val) {
+                            ins.set_x_scale(r);
+                        }
+                    }
+                    42 => {
+                        if let Some(r) = dxf_to_f64(val) {
+                            ins.set_y_scale(r);
+                        }
+                    }
+                    43 => {
+                        if let Some(r) = dxf_to_f64(val) {
+                            ins.set_z_scale(r);
+                        }
+                    }
+                    50 => {
+                        if let Some(r) = dxf_to_f64(val) {
+                            ins.rotation = r;
+                        }
+                    }
                     _ => {}
                 }
             }
         }
         EntityType::LwPolyline(poly) => {
-            let mut new_verts = Vec::new();
+            let mut new_verts: Vec<LwVertex> = Vec::new();
             for (code, val) in elist {
                 match *code {
                     70 => {
@@ -2402,6 +2444,27 @@ fn apply_elist_to_entity(
                     10 => {
                         if let DxfValue::Point(pt) = val {
                             new_verts.push(LwVertex::new(Vector2::new(pt[0], pt[1])));
+                        }
+                    }
+                    40 => {
+                        if let Some(sw) = dxf_to_f64(val) {
+                            if let Some(last) = new_verts.last_mut() {
+                                last.start_width = sw;
+                            }
+                        }
+                    }
+                    41 => {
+                        if let Some(ew) = dxf_to_f64(val) {
+                            if let Some(last) = new_verts.last_mut() {
+                                last.end_width = ew;
+                            }
+                        }
+                    }
+                    42 => {
+                        if let Some(b) = dxf_to_f64(val) {
+                            if let Some(last) = new_verts.last_mut() {
+                                last.bulge = b;
+                            }
                         }
                     }
                     _ => {}
@@ -2947,8 +3010,30 @@ impl CadBridge for OpenCadRustBridge {
         }).map_err(|e| e.to_string())
     }
 
-    fn ent_next(&self, _handle: Option<u64>) -> Option<u64> {
-        None
+    fn ent_next(&self, handle: Option<u64>) -> Option<u64> {
+        let mut all_handles: Vec<u64> = Vec::new();
+        let _ = with_host(|h| {
+            for ent in h.document().entities() {
+                all_handles.push(ent.common().handle.value());
+            }
+        });
+        if let Some(bridge) = active_interactive() {
+            if let Ok(list) = bridge.coordinator.pending_entities.lock() {
+                for ent in list.iter() {
+                    let hv = ent.common().handle.value();
+                    if !all_handles.contains(&hv) {
+                        all_handles.push(hv);
+                    }
+                }
+            }
+        }
+        match handle {
+            None => all_handles.first().copied(),
+            Some(prev) => {
+                let pos = all_handles.iter().position(|&hv| hv == prev)?;
+                all_handles.get(pos + 1).copied()
+            }
+        }
     }
 
     fn ent_last(&self) -> Option<u64> {
@@ -3796,6 +3881,149 @@ impl CadBridge for OpenCadRustBridge {
             None
         }
     }
+
+    fn ss_set_first(&mut self, handles: &[u64]) -> Result<(), String> {
+        let host_handles: Vec<Handle> = handles.iter().copied().map(Handle::new).collect();
+        if !handles.is_empty() {
+            self.previous_selection = handles.to_vec();
+        }
+        let _ = crate::context::with_host(|h| {
+            let _ = h.set_selection(&host_handles);
+        });
+        Ok(())
+    }
+
+    fn ss_get_first(&mut self) -> Result<Option<u64>, String> {
+        let mut handles: Vec<u64> = Vec::new();
+        let _ = crate::context::with_host(|h| {
+            handles = h.selection().into_iter().map(|hdl| hdl.value()).collect();
+        });
+        if handles.is_empty() {
+            return Ok(None);
+        }
+        let ss_id = self.next_ss_handle;
+        self.next_ss_handle += 1;
+        self.selection_sets.insert(ss_id, handles);
+        Ok(Some(ss_id))
+    }
+
+    fn document_name(&self) -> String {
+        let full = self.document_full_name();
+        if full.is_empty() {
+            "Drawing1.dwg".to_string()
+        } else {
+            Path::new(&full)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Drawing1.dwg")
+                .to_string()
+        }
+    }
+
+    fn document_full_name(&self) -> String {
+        crate::context::with_host(|h| {
+            let tid = h.tab_id();
+            h.document_path(tid)
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
+    }
+
+    fn add_layer_entry(&mut self, name: &str) -> Result<(), String> {
+        let _ = crate::context::with_host(|h| {
+            if !h.document().layers.contains(name) {
+                let _ = h.add_layer(LayerConfig {
+                    name: name.to_string(),
+                    ..Default::default()
+                });
+            }
+        });
+        Ok(())
+    }
+
+    fn modify_layer_entry(
+        &mut self,
+        name: &str,
+        color: Option<i16>,
+        frozen: Option<bool>,
+        locked: Option<bool>,
+        off: Option<bool>,
+    ) -> Result<(), String> {
+        let _ = crate::context::with_host(|h| {
+            if h.document().layers.contains(name) {
+                let cfg = LayerConfig {
+                    name: name.to_string(),
+                    color: color.map(|c| {
+                        ocs_plugin_api::host::codec::types::Color::from_index(c.abs())
+                    }),
+                    off,
+                    frozen,
+                    locked,
+                    ..Default::default()
+                };
+                let _ = h.modify_layer(cfg);
+            }
+        });
+        Ok(())
+    }
+
+    fn redraw(&mut self, ename: Option<u64>, _mode: Option<i32>) -> Result<(), String> {
+        if ename.is_none() {
+            if let Some(bridge) = active_interactive() {
+                bridge.clear_gr_vectors();
+            }
+        }
+        let _ = crate::context::with_host(|h| {
+            h.bump_geometry();
+        });
+        Ok(())
+    }
+
+    fn gr_draw(&mut self, from: [f64; 3], to: [f64; 3], color: i32, _highlight: i32) -> Result<(), String> {
+        if let Some(bridge) = active_interactive() {
+            let rgba = aci_to_rgba(color);
+            bridge.push_gr_vector(ocs_plugin_api::host::PreviewWire::line(from, to, Some(rgba)));
+        }
+        Ok(())
+    }
+
+    fn gr_read(&mut self, track: bool, _all_keys: i32, _cur_type: i32) -> Result<Option<lisp_cad::GrReadEvent>, String> {
+        if let Some(bridge) = active_interactive() {
+            return Ok(bridge.gr_read(track));
+        }
+        // Only start an interactive session when a GUI host worker channel is active;
+        // in headless mode return None cleanly so scripts never block indefinitely.
+        if let Some(tx) = crate::context::get_worker_tx() {
+            let base_h = with_host(|h| h.document().next_handle()).unwrap_or(100);
+            let doc = with_host(|h| Some(h.document().clone())).unwrap_or(None);
+            let (bridge, cmd_box) = LispInteractiveBridge::new(
+                String::new(),
+                InteractionMode::Point,
+                base_h,
+                doc,
+            );
+            if tx.send(WorkerMsg::InteractiveStarted(cmd_box)).is_ok() {
+                set_active_interactive(Some(bridge.clone()));
+                return Ok(bridge.gr_read(track));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn aci_to_rgba(aci: i32) -> [f32; 4] {
+    match aci.abs() % 256 {
+        1 => [1.0, 0.0, 0.0, 1.0],
+        2 => [1.0, 1.0, 0.0, 1.0],
+        3 => [0.0, 1.0, 0.0, 1.0],
+        4 => [0.0, 1.0, 1.0, 1.0],
+        5 => [0.0, 0.0, 1.0, 1.0],
+        6 => [1.0, 0.0, 1.0, 1.0],
+        8 => [0.5, 0.5, 0.5, 1.0],
+        9 => [0.75, 0.75, 0.75, 1.0],
+        _ => [1.0, 1.0, 1.0, 1.0],
+    }
 }
 
 fn layer_to_dxf(layer: &ocs_plugin_api::host::codec::tables::Layer) -> Vec<(i16, DxfValue)> {
@@ -3924,12 +4152,13 @@ fn dxf_to_entity(
     let mut scale_x = 1.0f64;
     let mut scale_y = 1.0f64;
     let mut scale_z = 1.0f64;
-    let mut rotation_deg = 0.0f64;
+    let mut rotation_rad = 0.0f64;
     let mut poly_flags = 0i64;
     let mut elevation = 0.0f64;
     let mut lw_points: Vec<[f64; 2]> = Vec::new();
     let mut lw_bulges: Vec<f64> = Vec::new();
-    let mut cur_bulge = 0.0f64;
+    let mut lw_start_widths: Vec<f64> = Vec::new();
+    let mut lw_end_widths: Vec<f64> = Vec::new();
 
     for (code, val) in elist {
         match *code {
@@ -3964,8 +4193,9 @@ fn dxf_to_entity(
                         p10 = Some(*pt);
                     }
                     lw_points.push([pt[0], pt[1]]);
-                    lw_bulges.push(cur_bulge);
-                    cur_bulge = 0.0;
+                    lw_bulges.push(0.0);
+                    lw_start_widths.push(0.0);
+                    lw_end_widths.push(0.0);
                 }
             }
             11 => {
@@ -3991,17 +4221,25 @@ fn dxf_to_entity(
             40 => {
                 if let Some(r) = dxf_to_f64(val) {
                     radius = r;
+                    if let Some(last) = lw_start_widths.last_mut() {
+                        *last = r;
+                    }
                 }
             }
             41 => {
                 if let Some(r) = dxf_to_f64(val) {
                     scale_x = r;
+                    if let Some(last) = lw_end_widths.last_mut() {
+                        *last = r;
+                    }
                 }
             }
             42 => {
                 if let Some(r) = dxf_to_f64(val) {
                     scale_y = r;
-                    cur_bulge = r;
+                    if let Some(last) = lw_bulges.last_mut() {
+                        *last = r;
+                    }
                 }
             }
             43 => {
@@ -4012,7 +4250,7 @@ fn dxf_to_entity(
             50 => {
                 if let Some(r) = dxf_to_f64(val) {
                     start_ang = r;
-                    rotation_deg = r;
+                    rotation_rad = r;
                 }
             }
             51 => {
@@ -4071,8 +4309,8 @@ fn dxf_to_entity(
         let mut arc = CadArc::from_center_radius_angles(
             Vector3::new(center[0], center[1], center[2]),
             radius,
-            start_ang.to_radians(),
-            end_ang.to_radians(),
+            start_ang,
+            end_ang,
         );
         arc.common.layer = layer;
         if let Some(col) = ent_color {
@@ -4085,6 +4323,12 @@ fn dxf_to_entity(
         poly.elevation = elevation;
         for (i, pt) in lw_points.iter().enumerate() {
             let mut v = LwVertex::new(Vector2::new(pt[0], pt[1]));
+            if let Some(&sw) = lw_start_widths.get(i) {
+                v.start_width = sw;
+            }
+            if let Some(&ew) = lw_end_widths.get(i) {
+                v.end_width = ew;
+            }
             if let Some(&b) = lw_bulges.get(i) {
                 v.bulge = b;
             }
@@ -4099,7 +4343,7 @@ fn dxf_to_entity(
         let pt = p10.unwrap_or([0.0, 0.0, 0.0]);
         let mut text = CadText::with_value(text_val, Vector3::new(pt[0], pt[1], pt[2]))
             .with_height(if radius > 0.0 { radius } else { 2.5 })
-            .with_rotation(rotation_deg.to_radians());
+            .with_rotation(rotation_rad);
         text.common.layer = layer;
         if let Some(col) = ent_color {
             text.common.color = col;
@@ -4111,6 +4355,7 @@ fn dxf_to_entity(
         mtext.value = text_val;
         mtext.insertion_point = Vector3::new(pt[0], pt[1], pt[2]);
         mtext.height = if radius > 0.0 { radius } else { 2.5 };
+        mtext.rotation = rotation_rad;
         mtext.common.layer = layer;
         if let Some(col) = ent_color {
             mtext.common.color = col;
@@ -4138,7 +4383,7 @@ fn dxf_to_entity(
         insert.set_x_scale(scale_x);
         insert.set_y_scale(scale_y);
         insert.set_z_scale(scale_z);
-        insert.rotation = rotation_deg.to_radians();
+        insert.rotation = rotation_rad;
         insert.common.layer = layer;
         if let Some(col) = ent_color {
             insert.common.color = col;
@@ -4184,11 +4429,13 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((10, DxfValue::Point([p.location.x, p.location.y, p.location.z])));
         }
         EntityType::Arc(a) => {
+            let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("ARC".into())));
             list.push((10, DxfValue::Point([a.center.x, a.center.y, a.center.z])));
             list.push((40, DxfValue::Real(a.radius)));
-            list.push((50, DxfValue::Real(a.start_angle.to_degrees())));
-            list.push((51, DxfValue::Real(a.end_angle.to_degrees())));
+            list.push((50, DxfValue::Real(a.start_angle.rem_euclid(tau))));
+            list.push((51, DxfValue::Real(a.end_angle.rem_euclid(tau))));
+            list.push((210, DxfValue::Point([a.normal.x, a.normal.y, a.normal.z])));
         }
         EntityType::LwPolyline(p) => {
             list.insert(0, (0, DxfValue::Str("LWPOLYLINE".into())));
@@ -4197,23 +4444,27 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((90, DxfValue::Int(p.vertices.len() as i64)));
             for v in &p.vertices {
                 list.push((10, DxfValue::Point([v.location.x, v.location.y, 0.0])));
-                if v.bulge.abs() > 1e-9 {
-                    list.push((42, DxfValue::Real(v.bulge)));
-                }
+                list.push((40, DxfValue::Real(v.start_width)));
+                list.push((41, DxfValue::Real(v.end_width)));
+                list.push((42, DxfValue::Real(v.bulge)));
             }
+            list.push((210, DxfValue::Point([p.normal.x, p.normal.y, p.normal.z])));
         }
         EntityType::Text(t) => {
+            let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("TEXT".into())));
             list.push((1, DxfValue::Str(t.value.clone())));
             list.push((10, DxfValue::Point([t.insertion_point.x, t.insertion_point.y, t.insertion_point.z])));
             list.push((40, DxfValue::Real(t.height)));
-            list.push((50, DxfValue::Real(t.rotation.to_degrees())));
+            list.push((50, DxfValue::Real(t.rotation.rem_euclid(tau))));
         }
         EntityType::MText(mt) => {
+            let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("MTEXT".into())));
             list.push((1, DxfValue::Str(mt.value.clone())));
             list.push((10, DxfValue::Point([mt.insertion_point.x, mt.insertion_point.y, mt.insertion_point.z])));
             list.push((40, DxfValue::Real(mt.height)));
+            list.push((50, DxfValue::Real(mt.rotation.rem_euclid(tau))));
         }
         EntityType::Solid(s) => {
             list.insert(0, (0, DxfValue::Str("SOLID".into())));
@@ -4223,13 +4474,14 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((13, DxfValue::Point([s.fourth_corner.x, s.fourth_corner.y, s.fourth_corner.z])));
         }
         EntityType::Insert(ins) => {
+            let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("INSERT".into())));
             list.push((2, DxfValue::Str(ins.block_name.clone())));
             list.push((10, DxfValue::Point([ins.insert_point.x, ins.insert_point.y, ins.insert_point.z])));
             list.push((41, DxfValue::Real(ins.x_scale())));
             list.push((42, DxfValue::Real(ins.y_scale())));
             list.push((43, DxfValue::Real(ins.z_scale())));
-            list.push((50, DxfValue::Real(ins.rotation.to_degrees())));
+            list.push((50, DxfValue::Real(ins.rotation.rem_euclid(tau))));
         }
         EntityType::Dimension(d) => {
             list.insert(0, (0, DxfValue::Str(dimension_dxf_name(d).into())));
@@ -4250,14 +4502,14 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
                 CadDimension::Linear(dim) => {
                     list.push((13, DxfValue::Point([dim.first_point.x, dim.first_point.y, dim.first_point.z])));
                     list.push((14, DxfValue::Point([dim.second_point.x, dim.second_point.y, dim.second_point.z])));
-                    list.push((50, DxfValue::Real(dim.rotation.to_degrees())));
-                    list.push((52, DxfValue::Real(dim.ext_line_rotation.to_degrees())));
+                    list.push((50, DxfValue::Real(dim.rotation)));
+                    list.push((52, DxfValue::Real(dim.ext_line_rotation)));
                     (0, dim.definition_point)
                 }
                 CadDimension::Aligned(dim) => {
                     list.push((13, DxfValue::Point([dim.first_point.x, dim.first_point.y, dim.first_point.z])));
                     list.push((14, DxfValue::Point([dim.second_point.x, dim.second_point.y, dim.second_point.z])));
-                    list.push((52, DxfValue::Real(dim.ext_line_rotation.to_degrees())));
+                    list.push((52, DxfValue::Real(dim.ext_line_rotation)));
                     (1, dim.definition_point)
                 }
                 CadDimension::Angular2Ln(dim) => {
@@ -4308,7 +4560,7 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             };
             list.push((10, DxfValue::Point([resolved_def_pt.x, resolved_def_pt.y, resolved_def_pt.z])));
             list.push((42, DxfValue::Real(d.measurement())));
-            list.push((53, DxfValue::Real(base.text_rotation.to_degrees())));
+            list.push((53, DxfValue::Real(base.text_rotation)));
             list.push((70, DxfValue::Int(dim_type_code)));
         }
         _ => {
@@ -4351,6 +4603,20 @@ pub fn ensure_tab_initialized(host: &mut dyn HostApi) {
     let already_init = get_initialized_tabs().lock().unwrap().contains(&tab_id);
     if !already_init {
         let _ = auto_load_lisp_scripts(host);
+    }
+}
+
+/// Ensure that a drawing tab has had startup scripts auto-loaded headlessly at
+/// most once, without discarding any user definitions already loaded on `tab_id`.
+pub fn ensure_tab_initialized_headless(tab_id: u64) -> usize {
+    if tab_id == 0 {
+        return 0;
+    }
+    let newly_inserted = get_initialized_tabs().lock().unwrap().insert(tab_id);
+    if newly_inserted {
+        auto_load_lisp_scripts_headless()
+    } else {
+        0
     }
 }
 

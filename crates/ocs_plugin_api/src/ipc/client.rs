@@ -818,7 +818,10 @@ impl HostApi for PluginHostApi {
             .client
             .request(PluginRequest::ExecuteCommand(cmd.to_string()))
         {
-            Ok(PluginResponse::Bool(b)) => b,
+            Ok(PluginResponse::Bool(b)) => {
+                self.document_cache = OnceCell::new();
+                b
+            }
             Ok(other) => {
                 eprintln!("[plugin] unexpected ExecuteCommand response: {other:?}");
                 false

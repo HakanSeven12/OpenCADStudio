@@ -60,9 +60,8 @@ impl BuiltinPlugin for OpenCadLispPlugin {
                 ide::server::ide_selection_changed(u64s);
             }
             HostNotification::DocumentOpened { tab_id } => {
-                rust_lisp::clean_tab_state(tab_id);
                 context::set_active_tab_id(tab_id);
-                let _ = rust_lisp::auto_load_lisp_scripts_headless();
+                let _ = rust_lisp::ensure_tab_initialized_headless(tab_id);
             }
             HostNotification::DocumentTabClosed { tab_id } => {
                 rust_lisp::clean_tab_state(tab_id);
@@ -704,6 +703,110 @@ mod tests {
             recorded,
             vec!["begin:OpenCAD LISP", "push:Single Step", "end"]
         );
+    }
+
+    #[test]
+    fn test_issue_14_dxf_radians_and_lwpolyline_bulges_roundtrip() {
+        let mut host = MockHost::new();
+        let pi = std::f64::consts::PI;
+
+        // 1. ARC angles in radians (50 = 0, 51 = pi/2)
+        assert!(rust_lisp::eval_lisp_expr(
+            &format!(
+                "(entmake '((0 . \"ARC\") (8 . \"0\") (10 10.0 20.0 0.0) (40 . 5.0) (50 . 0.0) (51 . {})))",
+                pi / 2.0
+            ),
+            &mut host
+        ));
+        let arc_h = host.doc.entities().last().unwrap().common().handle;
+        if let Some(EntityType::Arc(a)) = host.doc.get_entity(arc_h) {
+            assert!((a.start_angle - 0.0).abs() < 1e-9);
+            assert!((a.end_angle - pi / 2.0).abs() < 1e-9);
+        } else {
+            panic!("expected Arc entity");
+        }
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(cdr (assoc 51 (entget (entlast))))",
+            &mut host
+        ));
+        let out_arc: f64 = host.outputs.last().unwrap().trim().parse().expect("numeric arc angle");
+        assert!(
+            (out_arc - pi / 2.0).abs() < 1e-4,
+            "expected radians ({:.5}), got {out_arc}",
+            pi / 2.0
+        );
+
+        // 2. TEXT and INSERT rotation in radians (50 = pi/4)
+        assert!(rust_lisp::eval_lisp_expr(
+            &format!(
+                "(entmake '((0 . \"TEXT\") (1 . \"Hi\") (10 0.0 0.0 0.0) (40 . 2.5) (50 . {})))",
+                pi / 4.0
+            ),
+            &mut host
+        ));
+        let txt_h = host.doc.entities().last().unwrap().common().handle;
+        if let Some(EntityType::Text(t)) = host.doc.get_entity(txt_h) {
+            assert!((t.rotation - pi / 4.0).abs() < 1e-9);
+        } else {
+            panic!("expected Text entity");
+        }
+
+        // 3. LWPOLYLINE bulges stay bound to their exact vertices (including closing vertex!)
+        assert!(rust_lisp::eval_lisp_expr(
+            "(entmake '((0 . \"LWPOLYLINE\") (70 . 1) (10 0.0 0.0) (42 . 0.5) (10 10.0 0.0) (42 . 0.0) (10 10.0 10.0) (42 . -0.25)))",
+            &mut host
+        ));
+        let pl_h = host.doc.entities().last().unwrap().common().handle;
+        if let Some(EntityType::LwPolyline(pl)) = host.doc.get_entity(pl_h) {
+            assert_eq!(pl.vertices.len(), 3);
+            assert!((pl.vertices[0].bulge - 0.5).abs() < 1e-9);
+            assert!((pl.vertices[1].bulge - 0.0).abs() < 1e-9);
+            assert!((pl.vertices[2].bulge - (-0.25)).abs() < 1e-9);
+        } else {
+            panic!("expected LwPolyline entity");
+        }
+
+        // Verify entget emits (42 . bulge) right after EVERY (10 ...) vertex (including 0.0)
+        // and that entget -> entmake round-trips bulges faithfully!
+        assert!(rust_lisp::eval_lisp_expr(
+            "(entmake (vl-remove-if '(lambda (p) (or (= (car p) -1) (= (car p) 5))) (entget (entlast))))",
+            &mut host
+        ));
+        let pl2_h = host.doc.entities().last().unwrap().common().handle;
+        if let Some(EntityType::LwPolyline(pl2)) = host.doc.get_entity(pl2_h) {
+            assert_eq!(pl2.vertices.len(), 3);
+            assert!((pl2.vertices[0].bulge - 0.5).abs() < 1e-9);
+            assert!((pl2.vertices[1].bulge - 0.0).abs() < 1e-9);
+            assert!((pl2.vertices[2].bulge - (-0.25)).abs() < 1e-9);
+        } else {
+            panic!("expected round-tripped LwPolyline entity");
+        }
+    }
+
+    #[test]
+    fn test_issue_18_document_opened_notification_preserves_loaded_defuns() {
+        let mut plugin = OpenCadLispPlugin;
+        let tab_id: u64 = 987_654;
+        context::set_active_tab_id(tab_id);
+
+        // Simulate headless (load ...) / (defun ...) running BEFORE queued DocumentOpened drains
+        rust_lisp::eval_lisp_str_headless("(defun issue18_fn (x) (+ x 41))").unwrap();
+        assert_eq!(
+            rust_lisp::eval_lisp_str_headless("(issue18_fn 1)").unwrap().as_deref(),
+            Some("42")
+        );
+
+        // Delayed DocumentOpened arrives for the same tab_id: MUST NOT wipe the tab Env!
+        plugin.on_notification(None, HostNotification::DocumentOpened { tab_id });
+        assert_eq!(
+            rust_lisp::eval_lisp_str_headless("(issue18_fn 1)").unwrap().as_deref(),
+            Some("42"),
+            "DocumentOpened must not wipe defuns already loaded on tab_id"
+        );
+
+        // Closing the tab cleans up the environment as expected
+        plugin.on_notification(None, HostNotification::DocumentTabClosed { tab_id });
     }
 }
 

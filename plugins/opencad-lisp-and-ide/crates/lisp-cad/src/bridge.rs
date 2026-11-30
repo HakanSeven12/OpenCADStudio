@@ -1,4 +1,12 @@
 #[derive(Clone, Debug, PartialEq)]
+pub enum GrReadEvent {
+    Key(i64),
+    PointClick([f64; 3]),
+    CursorMove([f64; 3]),
+    RightClick([f64; 3]),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum DxfValue {
     Str(String),
     Int(i64),
@@ -138,5 +146,51 @@ pub trait CadBridge: Send + Sync {
 
     fn end_undo_mark(&mut self) -> Result<(), String> {
         Ok(())
+    }
+
+    // Pickfirst selection synchronization (sssetfirst / ssgetfirst)
+    fn ss_set_first(&mut self, _handles: &[u64]) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn ss_get_first(&mut self) -> Result<Option<u64>, String> {
+        Ok(None)
+    }
+
+    // Document & symbol-table metadata/mutations for ActiveX
+    fn document_name(&self) -> String {
+        "Drawing1.dwg".to_string()
+    }
+
+    fn document_full_name(&self) -> String {
+        String::new()
+    }
+
+    fn add_layer_entry(&mut self, _name: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn modify_layer_entry(
+        &mut self,
+        _name: &str,
+        _color: Option<i16>,
+        _frozen: Option<bool>,
+        _locked: Option<bool>,
+        _off: Option<bool>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    // Transient graphics & low-level input (redraw / grdraw / grvecs / grread)
+    fn redraw(&mut self, _ename: Option<u64>, _mode: Option<i32>) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn gr_draw(&mut self, _from: [f64; 3], _to: [f64; 3], _color: i32, _highlight: i32) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn gr_read(&mut self, _track: bool, _all_keys: i32, _cur_type: i32) -> Result<Option<GrReadEvent>, String> {
+        Ok(None)
     }
 }

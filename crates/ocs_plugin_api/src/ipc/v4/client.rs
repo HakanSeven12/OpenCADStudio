@@ -1047,7 +1047,10 @@ impl HostApi for V4PluginHostApi {
 
     fn execute_command(&mut self, cmd: &str) -> bool {
         match self.request(PluginRequest::ExecuteCommand(cmd.to_string())) {
-            Ok(PluginResponse::Bool(b)) => b,
+            Ok(PluginResponse::Bool(b)) => {
+                self.document_cache = OnceCell::new();
+                b
+            }
             Ok(other) => {
                 eprintln!("[plugin] unexpected ExecuteCommand response: {other:?}");
                 false

@@ -1,18 +1,288 @@
+use std::f64::consts::TAU;
+
 use crate::bridge::DxfValue;
+
+const BULGE_EPS: f64 = 1e-9;
+const GEOM_EPS: f64 = 1e-9;
+
+#[derive(Debug, Clone)]
+pub enum PolySegment {
+    Line {
+        p1: [f64; 3],
+        p2: [f64; 3],
+        length: f64,
+    },
+    Arc {
+        p1: [f64; 3],
+        p2: [f64; 3],
+        center: [f64; 3],
+        radius: f64,
+        start_angle: f64,
+        /// Signed sweep angle in radians (`> 0` CCW, `< 0` CW).
+        sweep: f64,
+        length: f64,
+    },
+}
+
+impl PolySegment {
+    fn from_vertices(p1: [f64; 3], p2: [f64; 3], bulge: f64) -> Self {
+        let dx = p2[0] - p1[0];
+        let dy = p2[1] - p1[1];
+        let dz = p2[2] - p1[2];
+        let chord_2d = dx.hypot(dy);
+        if bulge.abs() <= BULGE_EPS || chord_2d <= GEOM_EPS {
+            let length = (dx * dx + dy * dy + dz * dz).sqrt();
+            return PolySegment::Line { p1, p2, length };
+        }
+
+        let sweep = 4.0 * bulge.atan();
+        let half_sin = (sweep * 0.5).sin().abs();
+        if half_sin <= GEOM_EPS {
+            let length = (dx * dx + dy * dy + dz * dz).sqrt();
+            return PolySegment::Line { p1, p2, length };
+        }
+
+        let radius = chord_2d / (2.0 * half_sin);
+        let cot_half = (1.0 - bulge * bulge) / (2.0 * bulge);
+        let mx = 0.5 * (p1[0] + p2[0]);
+        let my = 0.5 * (p1[1] + p2[1]);
+        let cx = mx - 0.5 * dy * cot_half;
+        let cy = my + 0.5 * dx * cot_half;
+        let cz = p1[2];
+        let start_angle = (p1[1] - cy).atan2(p1[0] - cx);
+        let length = radius * sweep.abs();
+
+        PolySegment::Arc {
+            p1,
+            p2,
+            center: [cx, cy, cz],
+            radius,
+            start_angle,
+            sweep,
+            length,
+        }
+    }
+
+    fn length(&self) -> f64 {
+        match self {
+            PolySegment::Line { length, .. } | PolySegment::Arc { length, .. } => *length,
+        }
+    }
+
+    fn point_at_u(&self, u: f64) -> [f64; 3] {
+        let u = u.clamp(0.0, 1.0);
+        match self {
+            PolySegment::Line { p1, p2, .. } => [
+                p1[0] + u * (p2[0] - p1[0]),
+                p1[1] + u * (p2[1] - p1[1]),
+                p1[2] + u * (p2[2] - p1[2]),
+            ],
+            PolySegment::Arc {
+                p1,
+                p2,
+                center,
+                radius,
+                start_angle,
+                sweep,
+                ..
+            } => {
+                if u <= 0.0 {
+                    return *p1;
+                }
+                if u >= 1.0 {
+                    return *p2;
+                }
+                let ang = start_angle + u * sweep;
+                [
+                    center[0] + radius * ang.cos(),
+                    center[1] + radius * ang.sin(),
+                    p1[2] + u * (p2[2] - p1[2]),
+                ]
+            }
+        }
+    }
+
+    fn unit_tangent_at_u(&self, u: f64) -> [f64; 3] {
+        let u = u.clamp(0.0, 1.0);
+        match self {
+            PolySegment::Line { p1, p2, length } => {
+                if *length <= GEOM_EPS {
+                    [1.0, 0.0, 0.0]
+                } else {
+                    [
+                        (p2[0] - p1[0]) / length,
+                        (p2[1] - p1[1]) / length,
+                        (p2[2] - p1[2]) / length,
+                    ]
+                }
+            }
+            PolySegment::Arc {
+                start_angle, sweep, ..
+            } => {
+                let ang = start_angle + u * sweep;
+                let sign = if *sweep >= 0.0 { 1.0 } else { -1.0 };
+                [-ang.sin() * sign, ang.cos() * sign, 0.0]
+            }
+        }
+    }
+
+    fn second_deriv_at_u(&self, u: f64) -> [f64; 3] {
+        let u = u.clamp(0.0, 1.0);
+        match self {
+            PolySegment::Line { .. } => [0.0, 0.0, 0.0],
+            PolySegment::Arc {
+                radius,
+                start_angle,
+                sweep,
+                ..
+            } => {
+                let ang = start_angle + u * sweep;
+                let s2 = sweep * sweep;
+                [-radius * s2 * ang.cos(), -radius * s2 * ang.sin(), 0.0]
+            }
+        }
+    }
+
+    /// Returns `(closest_point, u_in_0_1, dist_sq)`.
+    fn closest_point(&self, pt: [f64; 3]) -> ([f64; 3], f64, f64) {
+        match self {
+            PolySegment::Line { p1, p2, .. } => {
+                let vx = p2[0] - p1[0];
+                let vy = p2[1] - p1[1];
+                let vz = p2[2] - p1[2];
+                let len_sq = vx * vx + vy * vy + vz * vz;
+                let u = if len_sq <= 1e-18 {
+                    0.0
+                } else {
+                    (((pt[0] - p1[0]) * vx + (pt[1] - p1[1]) * vy + (pt[2] - p1[2]) * vz) / len_sq)
+                        .clamp(0.0, 1.0)
+                };
+                let proj = [p1[0] + u * vx, p1[1] + u * vy, p1[2] + u * vz];
+                (proj, u, dist_sq(pt, proj))
+            }
+            PolySegment::Arc {
+                p1,
+                p2,
+                center,
+                radius,
+                start_angle,
+                sweep,
+                ..
+            } => {
+                let dx = pt[0] - center[0];
+                let dy = pt[1] - center[1];
+                let mut best_pt = *p1;
+                let mut best_u = 0.0;
+                let mut best_d2 = dist_sq(pt, *p1);
+
+                let d2_end = dist_sq(pt, *p2);
+                if d2_end < best_d2 {
+                    best_pt = *p2;
+                    best_u = 1.0;
+                    best_d2 = d2_end;
+                }
+
+                if dx * dx + dy * dy > 1e-18 {
+                    let ang = dy.atan2(dx);
+                    let u_opt = if *sweep > 0.0 {
+                        let rel = (ang - start_angle).rem_euclid(TAU);
+                        if rel <= *sweep + 1e-9 {
+                            Some((rel / sweep).clamp(0.0, 1.0))
+                        } else {
+                            None
+                        }
+                    } else {
+                        let abs_sweep = -sweep;
+                        let rel = (start_angle - ang).rem_euclid(TAU);
+                        if rel <= abs_sweep + 1e-9 {
+                            Some((rel / abs_sweep).clamp(0.0, 1.0))
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(u) = u_opt {
+                        let cand = [
+                            center[0] + radius * ang.cos(),
+                            center[1] + radius * ang.sin(),
+                            center[2],
+                        ];
+                        let d2 = dist_sq(pt, cand);
+                        if d2 < best_d2 {
+                            best_pt = cand;
+                            best_u = u;
+                            best_d2 = d2;
+                        }
+                    }
+                }
+
+                (best_pt, best_u, best_d2)
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum CurveGeometry {
+    Empty,
+    Line {
+        start: [f64; 3],
+        end: [f64; 3],
+        length: f64,
+    },
+    Arc {
+        center: [f64; 3],
+        radius: f64,
+        start_angle: f64,
+        /// Positive CCW sweep in `(0, TAU]`.
+        sweep: f64,
+    },
+    Circle {
+        center: [f64; 3],
+        radius: f64,
+    },
+    Polyline {
+        segments: Vec<PolySegment>,
+        is_closed: bool,
+        fallback_point: Option<[f64; 3]>,
+    },
+}
 
 #[derive(Debug, Clone)]
 pub struct CurveInfo {
-    pub points: Vec<[f64; 3]>,
-    pub is_closed: bool,
     pub entity_type: String,
+    pub is_closed: bool,
+    pub geometry: CurveGeometry,
+}
+
+fn dist_sq(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    let dz = a[2] - b[2];
+    dx * dx + dy * dy + dz * dz
+}
+
+fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
+    dist_sq(a, b).sqrt()
+}
+
+fn dxf_as_f64(val: &DxfValue) -> Option<f64> {
+    match val {
+        DxfValue::Real(r) => Some(*r),
+        DxfValue::Int(n) => Some(*n as f64),
+        _ => None,
+    }
 }
 
 pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
     let mut entity_type = String::new();
-    let mut points = Vec::new();
     let mut is_closed = false;
-    let mut group_10_pt = None;
-    let mut group_11_pt = None;
+    let mut elevation = 0.0f64;
+    let mut radius = 0.0f64;
+    let mut start_angle = 0.0f64;
+    let mut end_angle = 0.0f64;
+    let mut group_10_pt: Option<[f64; 3]> = None;
+    let mut group_11_pt: Option<[f64; 3]> = None;
+    let mut vertices: Vec<([f64; 3], f64)> = Vec::new();
 
     for (code, val) in records {
         match *code {
@@ -21,9 +291,28 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
                     entity_type = s.to_ascii_uppercase();
                 }
             }
+            38 => {
+                if let Some(e) = dxf_as_f64(val) {
+                    elevation = e;
+                }
+            }
+            40 => {
+                if let Some(r) = dxf_as_f64(val) {
+                    radius = r;
+                }
+            }
+            50 => {
+                if let Some(a) = dxf_as_f64(val) {
+                    start_angle = a;
+                }
+            }
+            51 => {
+                if let Some(a) = dxf_as_f64(val) {
+                    end_angle = a;
+                }
+            }
             70 => {
                 if let DxfValue::Int(flags) = val {
-                    // For LWPOLYLINE / POLYLINE: bit 1 (mask 1) is closed
                     if (flags & 1) != 0 {
                         is_closed = true;
                     }
@@ -31,10 +320,10 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
             }
             10 => {
                 if let DxfValue::Point(pt) = val {
-                    points.push(*pt);
                     if group_10_pt.is_none() {
                         group_10_pt = Some(*pt);
                     }
+                    vertices.push((*pt, 0.0));
                 }
             }
             11 => {
@@ -42,254 +331,568 @@ pub fn extract_curve_info(records: &[(i16, DxfValue)]) -> CurveInfo {
                     group_11_pt = Some(*pt);
                 }
             }
+            42 => {
+                if let Some(b) = dxf_as_f64(val) {
+                    if let Some(last) = vertices.last_mut() {
+                        last.1 = b;
+                    }
+                }
+            }
             _ => {}
         }
     }
 
-    if entity_type == "LINE" {
-        points.clear();
-        if let Some(p10) = group_10_pt {
-            points.push(p10);
+    match entity_type.as_str() {
+        "LINE" => {
+            if let (Some(start), Some(end)) = (group_10_pt, group_11_pt) {
+                let length = dist(start, end);
+                CurveInfo {
+                    entity_type,
+                    is_closed: false,
+                    geometry: CurveGeometry::Line { start, end, length },
+                }
+            } else {
+                CurveInfo {
+                    entity_type,
+                    is_closed: false,
+                    geometry: CurveGeometry::Empty,
+                }
+            }
         }
-        if let Some(p11) = group_11_pt {
-            points.push(p11);
+        "ARC" => {
+            let center = group_10_pt.unwrap_or([0.0, 0.0, 0.0]);
+            let mut sweep = (end_angle - start_angle).rem_euclid(TAU);
+            if sweep <= 1e-12 && (end_angle - start_angle).abs() > 1e-12 {
+                sweep = TAU;
+            }
+            CurveInfo {
+                entity_type,
+                is_closed: false,
+                geometry: CurveGeometry::Arc {
+                    center,
+                    radius: radius.abs(),
+                    start_angle,
+                    sweep,
+                },
+            }
+        }
+        "CIRCLE" => {
+            let center = group_10_pt.unwrap_or([0.0, 0.0, 0.0]);
+            CurveInfo {
+                entity_type,
+                is_closed: true,
+                geometry: CurveGeometry::Circle {
+                    center,
+                    radius: radius.abs(),
+                },
+            }
+        }
+        _ => {
+            // Apply elevation for 2D LWPOLYLINE vertices if Z is zero
+            if entity_type == "LWPOLYLINE" && elevation.abs() > GEOM_EPS {
+                for (pt, _) in &mut vertices {
+                    if pt[2].abs() <= GEOM_EPS {
+                        pt[2] = elevation;
+                    }
+                }
+            }
+
+            // If not explicitly closed by flag 70, detect closure when last == first
+            if !is_closed && vertices.len() > 2 && dist(vertices[0].0, vertices[vertices.len() - 1].0) < 1e-6 {
+                is_closed = true;
+                vertices.pop();
+            }
+
+            let fallback_point = vertices.first().map(|(p, _)| *p);
+            let n = vertices.len();
+            let mut segments = Vec::new();
+            if n >= 2 {
+                let seg_count = if is_closed { n } else { n - 1 };
+                segments.reserve(seg_count);
+                for i in 0..seg_count {
+                    let (p1, bulge) = vertices[i];
+                    let (p2, _) = vertices[(i + 1) % n];
+                    segments.push(PolySegment::from_vertices(p1, p2, bulge));
+                }
+            }
+
+            CurveInfo {
+                entity_type,
+                is_closed,
+                geometry: CurveGeometry::Polyline {
+                    segments,
+                    is_closed,
+                    fallback_point,
+                },
+            }
         }
     }
+}
 
-    // If points are closed by start == end (and length > 2), treat as closed
-    if points.len() > 2 {
-        let first = points[0];
-        let last = points[points.len() - 1];
-        let dist = ((first[0] - last[0]).powi(2) + (first[1] - last[1]).powi(2) + (first[2] - last[2]).powi(2)).sqrt();
-        if dist < 1e-6 {
-            is_closed = true;
-        }
-    }
-
-    CurveInfo {
-        points,
-        is_closed,
-        entity_type,
+pub fn curve_start_param(info: &CurveInfo) -> f64 {
+    match &info.geometry {
+        CurveGeometry::Arc { start_angle, .. } => *start_angle,
+        CurveGeometry::Empty
+        | CurveGeometry::Line { .. }
+        | CurveGeometry::Circle { .. }
+        | CurveGeometry::Polyline { .. } => 0.0,
     }
 }
 
 pub fn curve_end_param(info: &CurveInfo) -> f64 {
-    if info.points.is_empty() {
-        return 0.0;
+    match &info.geometry {
+        CurveGeometry::Empty => 0.0,
+        CurveGeometry::Line { length, .. } => *length,
+        CurveGeometry::Arc {
+            start_angle, sweep, ..
+        } => start_angle + sweep,
+        CurveGeometry::Circle { .. } => TAU,
+        CurveGeometry::Polyline { segments, .. } => segments.len() as f64,
     }
-    let n = info.points.len();
-    if info.entity_type == "LINE" {
-        return 1.0;
-    }
-    if info.is_closed {
-        n as f64
-    } else {
-        (n.saturating_sub(1)) as f64
-    }
+}
+
+pub fn curve_start_point(info: &CurveInfo) -> [f64; 3] {
+    curve_point_at_param(info, curve_start_param(info))
+}
+
+pub fn curve_end_point(info: &CurveInfo) -> [f64; 3] {
+    curve_point_at_param(info, curve_end_param(info))
 }
 
 pub fn curve_point_at_param(info: &CurveInfo, param: f64) -> [f64; 3] {
-    if info.points.is_empty() {
-        return [0.0, 0.0, 0.0];
+    match &info.geometry {
+        CurveGeometry::Empty => [0.0, 0.0, 0.0],
+        CurveGeometry::Line { start, end, length } => {
+            if *length <= GEOM_EPS {
+                return *start;
+            }
+            let u = (param / length).clamp(0.0, 1.0);
+            [
+                start[0] + u * (end[0] - start[0]),
+                start[1] + u * (end[1] - start[1]),
+                start[2] + u * (end[2] - start[2]),
+            ]
+        }
+        CurveGeometry::Arc {
+            center,
+            radius,
+            start_angle,
+            sweep,
+        } => {
+            let t = param.clamp(*start_angle, start_angle + sweep);
+            [
+                center[0] + radius * t.cos(),
+                center[1] + radius * t.sin(),
+                center[2],
+            ]
+        }
+        CurveGeometry::Circle { center, radius } => {
+            let t = param.rem_euclid(TAU);
+            [
+                center[0] + radius * t.cos(),
+                center[1] + radius * t.sin(),
+                center[2],
+            ]
+        }
+        CurveGeometry::Polyline {
+            segments,
+            is_closed,
+            fallback_point,
+        } => {
+            if segments.is_empty() {
+                return fallback_point.unwrap_or([0.0, 0.0, 0.0]);
+            }
+            let max_p = segments.len() as f64;
+            let p = if *is_closed {
+                if (param - max_p).abs() <= 1e-12 {
+                    return segments[0].point_at_u(0.0);
+                }
+                param.rem_euclid(max_p)
+            } else {
+                param.clamp(0.0, max_p)
+            };
+            if !*is_closed && p >= max_p {
+                return segments[segments.len() - 1].point_at_u(1.0);
+            }
+            let idx = (p.floor() as usize).min(segments.len() - 1);
+            let u = (p - idx as f64).clamp(0.0, 1.0);
+            segments[idx].point_at_u(u)
+        }
     }
-    let n = info.points.len();
-    if n == 1 {
-        return info.points[0];
-    }
-    let max_p = curve_end_param(info);
-    if max_p <= 0.0 {
-        return info.points[0];
-    }
-
-    let p = if info.is_closed {
-        let rem = param % max_p;
-        if rem < 0.0 { rem + max_p } else { rem }
-    } else {
-        param.clamp(0.0, max_p)
-    };
-
-    let idx = p.floor() as usize;
-    let frac = p - (idx as f64);
-
-    let p1 = info.points[idx % n];
-    let p2 = info.points[(idx + 1) % n];
-
-    [
-        p1[0] + frac * (p2[0] - p1[0]),
-        p1[1] + frac * (p2[1] - p1[1]),
-        p1[2] + frac * (p2[2] - p1[2]),
-    ]
 }
 
 pub fn curve_first_deriv(info: &CurveInfo, param: f64) -> [f64; 3] {
-    if info.points.len() < 2 {
-        return [1.0, 0.0, 0.0];
+    match &info.geometry {
+        CurveGeometry::Empty => [1.0, 0.0, 0.0],
+        CurveGeometry::Line { start, end, length } => {
+            if *length <= GEOM_EPS {
+                [1.0, 0.0, 0.0]
+            } else {
+                [
+                    (end[0] - start[0]) / length,
+                    (end[1] - start[1]) / length,
+                    (end[2] - start[2]) / length,
+                ]
+            }
+        }
+        CurveGeometry::Arc {
+            radius,
+            start_angle,
+            sweep,
+            ..
+        } => {
+            let t = param.clamp(*start_angle, start_angle + sweep);
+            [-radius * t.sin(), radius * t.cos(), 0.0]
+        }
+        CurveGeometry::Circle { radius, .. } => {
+            let t = param.rem_euclid(TAU);
+            [-radius * t.sin(), radius * t.cos(), 0.0]
+        }
+        CurveGeometry::Polyline {
+            segments,
+            is_closed,
+            ..
+        } => {
+            if segments.is_empty() {
+                return [1.0, 0.0, 0.0];
+            }
+            let max_p = segments.len() as f64;
+            let p = if *is_closed {
+                param.rem_euclid(max_p)
+            } else {
+                param.clamp(0.0, max_p)
+            };
+            if !*is_closed && p >= max_p {
+                return segments[segments.len() - 1].unit_tangent_at_u(1.0);
+            }
+            let idx = (p.floor() as usize).min(segments.len() - 1);
+            let u = (p - idx as f64).clamp(0.0, 1.0);
+            segments[idx].unit_tangent_at_u(u)
+        }
     }
-    let n = info.points.len();
-    let max_p = curve_end_param(info);
-    let p = if info.is_closed {
-        let rem = param % max_p;
-        if rem < 0.0 { rem + max_p } else { rem }
-    } else {
-        param.clamp(0.0, max_p)
-    };
+}
 
-    let idx = (p.floor() as usize).min(if info.is_closed { n - 1 } else { n.saturating_sub(2) });
-    let p1 = info.points[idx % n];
-    let p2 = info.points[(idx + 1) % n];
-
-    let dx = p2[0] - p1[0];
-    let dy = p2[1] - p1[1];
-    let dz = p2[2] - p1[2];
-    let len = (dx * dx + dy * dy + dz * dz).sqrt();
-    if len < 1e-9 {
-        [1.0, 0.0, 0.0]
-    } else {
-        [dx / len, dy / len, dz / len]
+pub fn curve_second_deriv(info: &CurveInfo, param: f64) -> [f64; 3] {
+    match &info.geometry {
+        CurveGeometry::Empty | CurveGeometry::Line { .. } => [0.0, 0.0, 0.0],
+        CurveGeometry::Arc {
+            radius,
+            start_angle,
+            sweep,
+            ..
+        } => {
+            let t = param.clamp(*start_angle, start_angle + sweep);
+            [-radius * t.cos(), -radius * t.sin(), 0.0]
+        }
+        CurveGeometry::Circle { radius, .. } => {
+            let t = param.rem_euclid(TAU);
+            [-radius * t.cos(), -radius * t.sin(), 0.0]
+        }
+        CurveGeometry::Polyline {
+            segments,
+            is_closed,
+            ..
+        } => {
+            if segments.is_empty() {
+                return [0.0, 0.0, 0.0];
+            }
+            let max_p = segments.len() as f64;
+            let p = if *is_closed {
+                param.rem_euclid(max_p)
+            } else {
+                param.clamp(0.0, max_p)
+            };
+            if !*is_closed && p >= max_p {
+                return segments[segments.len() - 1].second_deriv_at_u(1.0);
+            }
+            let idx = (p.floor() as usize).min(segments.len() - 1);
+            let u = (p - idx as f64).clamp(0.0, 1.0);
+            segments[idx].second_deriv_at_u(u)
+        }
     }
 }
 
 pub fn curve_total_length(info: &CurveInfo) -> f64 {
-    if info.points.len() < 2 {
-        return 0.0;
+    match &info.geometry {
+        CurveGeometry::Empty => 0.0,
+        CurveGeometry::Line { length, .. } => *length,
+        CurveGeometry::Arc { radius, sweep, .. } => radius * sweep,
+        CurveGeometry::Circle { radius, .. } => TAU * radius,
+        CurveGeometry::Polyline { segments, .. } => segments.iter().map(PolySegment::length).sum(),
     }
-    let n = info.points.len();
-    let mut total = 0.0;
-    let num_segs = if info.is_closed { n } else { n - 1 };
-    for i in 0..num_segs {
-        let p1 = info.points[i % n];
-        let p2 = info.points[(i + 1) % n];
-        total += ((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2) + (p2[2] - p1[2]).powi(2)).sqrt();
-    }
-    total
-}
-
-pub fn curve_point_at_dist(info: &CurveInfo, dist: f64) -> [f64; 3] {
-    if info.points.is_empty() {
-        return [0.0, 0.0, 0.0];
-    }
-    let n = info.points.len();
-    if n == 1 || dist <= 0.0 {
-        return info.points[0];
-    }
-    let num_segs = if info.is_closed { n } else { n - 1 };
-    let mut accumulated = 0.0;
-
-    for i in 0..num_segs {
-        let p1 = info.points[i % n];
-        let p2 = info.points[(i + 1) % n];
-        let seg_len = ((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2) + (p2[2] - p1[2]).powi(2)).sqrt();
-        if accumulated + seg_len >= dist || i == num_segs - 1 {
-            let remain = dist - accumulated;
-            let frac = if seg_len > 1e-9 { (remain / seg_len).clamp(0.0, 1.0) } else { 0.0 };
-            return [
-                p1[0] + frac * (p2[0] - p1[0]),
-                p1[1] + frac * (p2[1] - p1[1]),
-                p1[2] + frac * (p2[2] - p1[2]),
-            ];
-        }
-        accumulated += seg_len;
-    }
-
-    info.points[info.points.len() - 1]
 }
 
 pub fn curve_dist_at_param(info: &CurveInfo, param: f64) -> f64 {
-    if info.points.len() < 2 || param <= 0.0 {
-        return 0.0;
+    match &info.geometry {
+        CurveGeometry::Empty => 0.0,
+        CurveGeometry::Line { length, .. } => param.clamp(0.0, *length),
+        CurveGeometry::Arc {
+            radius,
+            start_angle,
+            sweep,
+            ..
+        } => {
+            let rel = (param - start_angle).clamp(0.0, *sweep);
+            radius * rel
+        }
+        CurveGeometry::Circle { radius, .. } => radius * param.clamp(0.0, TAU),
+        CurveGeometry::Polyline { segments, .. } => {
+            if segments.is_empty() || param <= 0.0 {
+                return 0.0;
+            }
+            let max_p = segments.len() as f64;
+            let p = param.clamp(0.0, max_p);
+            let full_segs = (p.floor() as usize).min(segments.len());
+            let frac = p - full_segs as f64;
+            let mut acc = 0.0;
+            for seg in &segments[..full_segs] {
+                acc += seg.length();
+            }
+            if frac > 0.0 && full_segs < segments.len() {
+                acc += frac * segments[full_segs].length();
+            }
+            acc
+        }
     }
-    let n = info.points.len();
-    let max_p = curve_end_param(info);
-    let p = param.clamp(0.0, max_p);
-    let full_segs = p.floor() as usize;
-    let frac = p - (full_segs as f64);
-
-    let mut accumulated = 0.0;
-    for i in 0..full_segs {
-        let p1 = info.points[i % n];
-        let p2 = info.points[(i + 1) % n];
-        accumulated += ((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2) + (p2[2] - p1[2]).powi(2)).sqrt();
-    }
-    if frac > 0.0 && full_segs < n {
-        let p1 = info.points[full_segs % n];
-        let p2 = info.points[(full_segs + 1) % n];
-        let seg_len = ((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2) + (p2[2] - p1[2]).powi(2)).sqrt();
-        accumulated += frac * seg_len;
-    }
-    accumulated
 }
 
-pub fn curve_param_at_dist(info: &CurveInfo, dist: f64) -> f64 {
-    if info.points.len() < 2 || dist <= 0.0 {
-        return 0.0;
-    }
-    let n = info.points.len();
-    let num_segs = if info.is_closed { n } else { n - 1 };
-    let mut accumulated = 0.0;
-
-    for i in 0..num_segs {
-        let p1 = info.points[i % n];
-        let p2 = info.points[(i + 1) % n];
-        let seg_len = ((p2[0] - p1[0]).powi(2) + (p2[1] - p1[1]).powi(2) + (p2[2] - p1[2]).powi(2)).sqrt();
-        if accumulated + seg_len >= dist {
-            let remain = dist - accumulated;
-            let frac = if seg_len > 1e-9 { (remain / seg_len).clamp(0.0, 1.0) } else { 0.0 };
-            return (i as f64) + frac;
+pub fn curve_param_at_dist(info: &CurveInfo, dist_val: f64) -> f64 {
+    match &info.geometry {
+        CurveGeometry::Empty => 0.0,
+        CurveGeometry::Line { length, .. } => dist_val.clamp(0.0, *length),
+        CurveGeometry::Arc {
+            radius,
+            start_angle,
+            sweep,
+            ..
+        } => {
+            if *radius <= GEOM_EPS {
+                return *start_angle;
+            }
+            let total = radius * sweep;
+            let d = dist_val.clamp(0.0, total);
+            start_angle + d / radius
         }
-        accumulated += seg_len;
+        CurveGeometry::Circle { radius, .. } => {
+            if *radius <= GEOM_EPS {
+                return 0.0;
+            }
+            let total = TAU * radius;
+            let d = dist_val.clamp(0.0, total);
+            d / radius
+        }
+        CurveGeometry::Polyline { segments, .. } => {
+            if segments.is_empty() || dist_val <= 0.0 {
+                return 0.0;
+            }
+            let mut acc = 0.0;
+            for (i, seg) in segments.iter().enumerate() {
+                let seg_len = seg.length();
+                if acc + seg_len >= dist_val {
+                    let frac = if seg_len > GEOM_EPS {
+                        ((dist_val - acc) / seg_len).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    return i as f64 + frac;
+                }
+                acc += seg_len;
+            }
+            segments.len() as f64
+        }
     }
+}
 
-    curve_end_param(info)
+pub fn curve_point_at_dist(info: &CurveInfo, dist_val: f64) -> [f64; 3] {
+    let param = curve_param_at_dist(info, dist_val);
+    curve_point_at_param(info, param)
+}
+
+/// Returns `(closest_point, param_at_closest_point)`.
+pub fn curve_closest_point_and_param(info: &CurveInfo, pt: [f64; 3]) -> ([f64; 3], f64) {
+    match &info.geometry {
+        CurveGeometry::Empty => (pt, 0.0),
+        CurveGeometry::Line { start, end, length } => {
+            if *length <= GEOM_EPS {
+                return (*start, 0.0);
+            }
+            let vx = end[0] - start[0];
+            let vy = end[1] - start[1];
+            let vz = end[2] - start[2];
+            let len_sq = vx * vx + vy * vy + vz * vz;
+            let u = (((pt[0] - start[0]) * vx + (pt[1] - start[1]) * vy + (pt[2] - start[2]) * vz)
+                / len_sq)
+                .clamp(0.0, 1.0);
+            let proj = [
+                start[0] + u * vx,
+                start[1] + u * vy,
+                start[2] + u * vz,
+            ];
+            (proj, u * length)
+        }
+        CurveGeometry::Arc {
+            center,
+            radius,
+            start_angle,
+            sweep,
+        } => {
+            let p_start = [
+                center[0] + radius * start_angle.cos(),
+                center[1] + radius * start_angle.sin(),
+                center[2],
+            ];
+            let end_ang = start_angle + sweep;
+            let p_end = [
+                center[0] + radius * end_ang.cos(),
+                center[1] + radius * end_ang.sin(),
+                center[2],
+            ];
+
+            let mut best_pt = p_start;
+            let mut best_param = *start_angle;
+            let mut best_d2 = dist_sq(pt, p_start);
+
+            let d2_end = dist_sq(pt, p_end);
+            if d2_end < best_d2 {
+                best_pt = p_end;
+                best_param = end_ang;
+                best_d2 = d2_end;
+            }
+
+            let dx = pt[0] - center[0];
+            let dy = pt[1] - center[1];
+            if dx * dx + dy * dy > 1e-18 {
+                let ang = dy.atan2(dx);
+                let rel = (ang - start_angle).rem_euclid(TAU);
+                if rel <= *sweep + 1e-9 {
+                    let clamped_rel = rel.clamp(0.0, *sweep);
+                    let t = start_angle + clamped_rel;
+                    let cand = [
+                        center[0] + radius * t.cos(),
+                        center[1] + radius * t.sin(),
+                        center[2],
+                    ];
+                    let d2 = dist_sq(pt, cand);
+                    if d2 < best_d2 {
+                        best_pt = cand;
+                        best_param = t;
+                    }
+                }
+            }
+
+            (best_pt, best_param)
+        }
+        CurveGeometry::Circle { center, radius } => {
+            let dx = pt[0] - center[0];
+            let dy = pt[1] - center[1];
+            let t = if dx * dx + dy * dy > 1e-18 {
+                dy.atan2(dx).rem_euclid(TAU)
+            } else {
+                0.0
+            };
+            let cand = [
+                center[0] + radius * t.cos(),
+                center[1] + radius * t.sin(),
+                center[2],
+            ];
+            (cand, t)
+        }
+        CurveGeometry::Polyline {
+            segments,
+            fallback_point,
+            ..
+        } => {
+            if segments.is_empty() {
+                return (fallback_point.unwrap_or(pt), 0.0);
+            }
+            let mut best_pt = segments[0].point_at_u(0.0);
+            let mut best_param = 0.0;
+            let mut best_d2 = f64::MAX;
+            for (i, seg) in segments.iter().enumerate() {
+                let (cand, u, d2) = seg.closest_point(pt);
+                if d2 < best_d2 {
+                    best_d2 = d2;
+                    best_pt = cand;
+                    best_param = i as f64 + u;
+                }
+            }
+            (best_pt, best_param)
+        }
+    }
 }
 
 pub fn curve_closest_point_to(info: &CurveInfo, pt: [f64; 3]) -> [f64; 3] {
-    if info.points.is_empty() {
-        return pt;
+    curve_closest_point_and_param(info, pt).0
+}
+
+/// Returns `Some(param)` if `pt` lies on the curve within tolerance, else `None`.
+pub fn curve_param_at_point(info: &CurveInfo, pt: [f64; 3]) -> Option<f64> {
+    if matches!(info.geometry, CurveGeometry::Empty) {
+        return None;
     }
-    let n = info.points.len();
-    if n == 1 {
-        return info.points[0];
+    let (closest, param) = curve_closest_point_and_param(info, pt);
+    let scale = curve_total_length(info).max(1.0);
+    let tol = 1e-5 * scale.min(1000.0);
+    if dist(pt, closest) <= tol {
+        Some(param)
+    } else {
+        None
     }
-    let num_segs = if info.is_closed { n } else { n - 1 };
-    let mut best_pt = info.points[0];
-    let mut best_dist_sq = f64::MAX;
+}
 
-    for i in 0..num_segs {
-        let p1 = info.points[i % n];
-        let p2 = info.points[(i + 1) % n];
-
-        let vx = p2[0] - p1[0];
-        let vy = p2[1] - p1[1];
-        let vz = p2[2] - p1[2];
-        let len_sq = vx * vx + vy * vy + vz * vz;
-
-        let proj = if len_sq < 1e-12 {
-            p1
-        } else {
-            let u = (((pt[0] - p1[0]) * vx + (pt[1] - p1[1]) * vy + (pt[2] - p1[2]) * vz) / len_sq).clamp(0.0, 1.0);
-            [p1[0] + u * vx, p1[1] + u * vy, p1[2] + u * vz]
-        };
-
-        let dist_sq = (pt[0] - proj[0]).powi(2) + (pt[1] - proj[1]).powi(2) + (pt[2] - proj[2]).powi(2);
-        if dist_sq < best_dist_sq {
-            best_dist_sq = dist_sq;
-            best_pt = proj;
-        }
-    }
-
-    best_pt
+/// Returns `Some(dist)` if `pt` lies on the curve within tolerance, else `None`.
+pub fn curve_dist_at_point(info: &CurveInfo, pt: [f64; 3]) -> Option<f64> {
+    let param = curve_param_at_point(info, pt)?;
+    Some(curve_dist_at_param(info, param))
 }
 
 pub fn curve_area(info: &CurveInfo) -> f64 {
-    if info.points.len() < 3 {
-        return 0.0;
+    match &info.geometry {
+        CurveGeometry::Empty | CurveGeometry::Line { .. } => 0.0,
+        CurveGeometry::Circle { radius, .. } => std::f64::consts::PI * radius * radius,
+        CurveGeometry::Arc { radius, sweep, .. } => {
+            // Circular segment area enclosed by arc and its chord
+            (0.5 * radius * radius * (sweep - sweep.sin())).abs()
+        }
+        CurveGeometry::Polyline { segments, .. } => {
+            if segments.is_empty() {
+                return 0.0;
+            }
+            let mut signed_area = 0.0;
+            for seg in segments {
+                match seg {
+                    PolySegment::Line { p1, p2, .. } => {
+                        signed_area += 0.5 * (p1[0] * p2[1] - p2[0] * p1[1]);
+                    }
+                    PolySegment::Arc {
+                        p1,
+                        p2,
+                        radius,
+                        sweep,
+                        ..
+                    } => {
+                        signed_area += 0.5 * (p1[0] * p2[1] - p2[0] * p1[1]);
+                        // Positive (CCW) bulge bows right of p1->p2 (outward for CCW loop),
+                        // negative (CW) bulge bows left (inward for CCW loop).
+                        signed_area += 0.5 * radius * radius * (sweep - sweep.sin());
+                    }
+                }
+            }
+            // If open, close the chord from last endpoint back to first start point
+            if !info.is_closed {
+                let first = segments[0].point_at_u(0.0);
+                let last = segments[segments.len() - 1].point_at_u(1.0);
+                signed_area += 0.5 * (last[0] * first[1] - first[0] * last[1]);
+            }
+            signed_area.abs()
+        }
     }
-    let mut area = 0.0;
-    let n = info.points.len();
-    for i in 0..n {
-        let j = (i + 1) % n;
-        area += info.points[i][0] * info.points[j][1];
-        area -= info.points[j][0] * info.points[i][1];
-    }
-    (area.abs()) / 2.0
+}
+
+pub fn curve_is_periodic(info: &CurveInfo) -> bool {
+    matches!(info.geometry, CurveGeometry::Circle { .. })
+}
+
+pub fn curve_is_planar(info: &CurveInfo) -> bool {
+    !matches!(info.geometry, CurveGeometry::Empty)
 }

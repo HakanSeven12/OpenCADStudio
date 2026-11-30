@@ -221,6 +221,7 @@ pub fn eval_with_depth(
                     "WHILE" => return eval_while(&cdr, env, call_depth),
                     "REPEAT" => return eval_repeat(&cdr, env, call_depth),
                     "FOREACH" => return eval_foreach(&cdr, env, call_depth),
+                    "VLAX-FOR" => return eval_vlax_for(&cdr, env, call_depth),
 
                     "PROGN" => {
                         let exprs = cdr
@@ -770,6 +771,71 @@ fn try_eval_dynamic_vla(
     Ok(None)
 }
 
+fn try_apply_dynamic_vla(
+    sym_name: &str,
+    evaluated: &[Value],
+    env: &mut Rc<RefCell<Env>>,
+    call_depth: usize,
+) -> Result<Option<Value>, LispError> {
+    let upper = sym_name.to_ascii_uppercase();
+    if let Some(prop) = upper.strip_prefix("VLA-GET-").filter(|p| !p.is_empty()) {
+        if evaluated.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (vla-object)",
+                actual: evaluated.len(),
+            });
+        }
+        let sym = crate::ast::Symbol::new("VLAX-GET-PROPERTY");
+        let maybe_func = env.borrow().get(&sym);
+        if let Some(func) = maybe_func {
+            return Ok(Some(apply_with_depth(
+                &func,
+                &[evaluated[0].clone(), Value::Str(prop.to_string())],
+                env,
+                call_depth,
+            )?));
+        }
+    } else if let Some(prop) = upper.strip_prefix("VLA-PUT-").filter(|p| !p.is_empty()) {
+        if evaluated.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (vla-object new-value)",
+                actual: evaluated.len(),
+            });
+        }
+        let sym = crate::ast::Symbol::new("VLAX-PUT-PROPERTY");
+        let maybe_func = env.borrow().get(&sym);
+        if let Some(func) = maybe_func {
+            return Ok(Some(apply_with_depth(
+                &func,
+                &[
+                    evaluated[0].clone(),
+                    Value::Str(prop.to_string()),
+                    evaluated[1].clone(),
+                ],
+                env,
+                call_depth,
+            )?));
+        }
+    } else if let Some(method) = upper.strip_prefix("VLA-").filter(|m| !m.is_empty()) {
+        if evaluated.is_empty() {
+            return Err(LispError::WrongArgCount {
+                expected: "at least 1 (vla-object [args...])",
+                actual: 0,
+            });
+        }
+        let sym = crate::ast::Symbol::new("VLAX-INVOKE-METHOD");
+        let maybe_func = env.borrow().get(&sym);
+        if let Some(func) = maybe_func {
+            let mut invoke_args = Vec::with_capacity(evaluated.len() + 1);
+            invoke_args.push(evaluated[0].clone());
+            invoke_args.push(Value::Str(method.to_string()));
+            invoke_args.extend_from_slice(&evaluated[1..]);
+            return Ok(Some(apply_with_depth(&func, &invoke_args, env, call_depth)?));
+        }
+    }
+    Ok(None)
+}
+
 #[inline(never)]
 fn eval_foreach(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result<Value, LispError> {
     let args = cdr
@@ -800,6 +866,60 @@ fn eval_foreach(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> R
     let body = &args[2..];
     let mut last_val = Value::Nil;
 
+    for item in items {
+        Env::setq(env, var_sym.clone(), item);
+        for expr in body {
+            last_val = eval_with_depth(expr, env, call_depth)?;
+        }
+    }
+    Ok(last_val)
+}
+
+#[inline(never)]
+fn eval_vlax_for(cdr: &Value, env: &mut Rc<RefCell<Env>>, call_depth: usize) -> Result<Value, LispError> {
+    let args = cdr.to_vec().ok_or_else(|| {
+        record_error_primitive("VLAX-FOR");
+        LispError::Syntax("Invalid vlax-for syntax".into())
+    })?;
+    if args.len() < 2 {
+        record_error_primitive("VLAX-FOR");
+        return Err(LispError::WrongArgCount {
+            expected: "at least 2 (sym collection body...)",
+            actual: args.len(),
+        });
+    }
+    let var_sym = match &args[0] {
+        Value::Sym(s) => s.clone(),
+        other => {
+            record_error_primitive("VLAX-FOR");
+            return Err(LispError::TypeError {
+                expected: "iteration variable symbol",
+                actual: other.to_string(),
+            });
+        }
+    };
+    let collection_val = eval_with_depth(&args[1], env, call_depth)?;
+    let items: Vec<Value> = match &collection_val {
+        Value::VlaObject(_) => {
+            let helper_sym = Symbol::new("VLAX-COLLECTION-ITEMS");
+            let helper = env.borrow().get(&helper_sym).ok_or_else(|| {
+                LispError::Cad("ActiveX collection iteration is not initialized".into())
+            })?;
+            let list_val = apply_with_depth(&helper, &[collection_val], env, call_depth)?;
+            list_val.to_vec().unwrap_or_default()
+        }
+        Value::Cons(_) => collection_val.to_vec().unwrap_or_default(),
+        Value::Nil => Vec::new(),
+        other => {
+            record_error_primitive("VLAX-FOR");
+            return Err(LispError::TypeError {
+                expected: "VLA collection object",
+                actual: other.to_string(),
+            });
+        }
+    };
+    let body = &args[2..];
+    let mut last_val = Value::Nil;
     for item in items {
         Env::setq(env, var_sym.clone(), item);
         for expr in body {
@@ -1061,11 +1181,14 @@ pub fn apply_with_depth(
         }
 
         Value::Sym(sym) => {
-            let resolved = env
-                .borrow()
-                .get(sym)
-                .ok_or_else(|| LispError::UnboundSymbol(sym.to_string()))?;
-            apply_with_depth(&resolved, args, env, call_depth)
+            let maybe_resolved = env.borrow().get(sym);
+            if let Some(resolved) = maybe_resolved {
+                return apply_with_depth(&resolved, args, env, call_depth);
+            }
+            if let Some(vla_res) = try_apply_dynamic_vla(sym.as_str(), args, env, call_depth)? {
+                return Ok(vla_res);
+            }
+            Err(LispError::UnboundSymbol(sym.to_string()))
         }
 
         other => Err(LispError::Eval(format!(

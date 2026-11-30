@@ -274,11 +274,12 @@ fn test_conformance_cad_and_vlax() {
     assert_eq!(eval_str("(vlax-property-available-p vla 'Layer)", &mut env).unwrap(), Value::T);
     assert_eq!(eval_str("(vlax-variant-value (vlax-make-variant 42))", &mut env).unwrap(), Value::Int(42));
 
-    // VLAX Curves
+    // VLAX Curves (LINE is parameterized by arc length: 0.0 -> length)
     assert_eq!(eval_str("(vlax-curve-getstartpoint e1)", &mut env).unwrap(), Value::from_slice(&[Value::Real(0.0), Value::Real(0.0), Value::Real(0.0)]));
     assert_eq!(eval_str("(vlax-curve-getendpoint e1)", &mut env).unwrap(), Value::from_slice(&[Value::Real(100.0), Value::Real(0.0), Value::Real(0.0)]));
-    assert_eq!(eval_str("(vlax-curve-getdistatparam e1 0.25)", &mut env).unwrap(), Value::Real(25.0));
-    assert_eq!(eval_str("(vlax-curve-getparamatdist e1 75.0)", &mut env).unwrap(), Value::Real(0.75));
+    assert_eq!(eval_str("(vlax-curve-getendparam e1)", &mut env).unwrap(), Value::Real(100.0));
+    assert_eq!(eval_str("(vlax-curve-getdistatparam e1 25.0)", &mut env).unwrap(), Value::Real(25.0));
+    assert_eq!(eval_str("(vlax-curve-getparamatdist e1 75.0)", &mut env).unwrap(), Value::Real(75.0));
 
     // VLAX LData
     eval_str("(vlax-ldata-put \"PROJECT\" \"REV\" \"1.0.4\")", &mut env).unwrap();
@@ -419,4 +420,320 @@ fn test_conformance_eq() {
     assert_eq!(eval_str("(eq (vlax-ename->vla-object e1) (vlax-ename->vla-object e1))", &mut env).unwrap(), Value::T);
     assert_eq!(eval_str("(eq (vlax-ename->vla-object e1) (vlax-ename->vla-object e2))", &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str("(eq e1 (vlax-ename->vla-object e1))", &mut env).unwrap(), Value::Nil);
+}
+
+#[test]
+fn test_issue_15_vlax_curve_arc_circle_and_bulged_polyline() {
+    let (_mock, mut env) = setup_env();
+    let pi = std::f64::consts::PI;
+
+    let pt_near = |val: Value, expected: [f64; 3]| {
+        let coords = val.to_vec().expect("point list");
+        assert_eq!(coords.len(), 3);
+        for (i, exp) in expected.iter().enumerate() {
+            let actual = match coords[i] {
+                Value::Real(r) => r,
+                Value::Int(n) => n as f64,
+                ref other => panic!("expected numeric coord, got {other:?}"),
+            };
+            assert!(
+                (actual - exp).abs() < 1e-5,
+                "coord[{i}] mismatch: actual={actual}, expected={exp}"
+            );
+        }
+    };
+    let num_near = |val: Value, expected: f64| {
+        let actual = match val {
+            Value::Real(r) => r,
+            Value::Int(n) => n as f64,
+            other => panic!("expected number, got {other:?}"),
+        };
+        assert!(
+            (actual - expected).abs() < 1e-5,
+            "number mismatch: actual={actual}, expected={expected}"
+        );
+    };
+
+    // Quarter-circle ARC centered at (10, 20), R=5, from 0 to pi/2
+    eval_str(
+        &format!(
+            "(entmake '((0 . \"ARC\") (8 . \"0\") (10 10.0 20.0 0.0) (40 . 5.0) (50 . 0.0) (51 . {})))",
+            pi / 2.0
+        ),
+        &mut env,
+    )
+    .unwrap();
+    eval_str("(setq arc (entlast))", &mut env).unwrap();
+
+    pt_near(eval_str("(vlax-curve-getStartPoint arc)", &mut env).unwrap(), [15.0, 20.0, 0.0]);
+    pt_near(eval_str("(vlax-curve-getEndPoint arc)", &mut env).unwrap(), [10.0, 25.0, 0.0]);
+    num_near(eval_str("(vlax-curve-getStartParam arc)", &mut env).unwrap(), 0.0);
+    num_near(eval_str("(vlax-curve-getEndParam arc)", &mut env).unwrap(), pi / 2.0);
+    let mid_r = 5.0 * (pi / 4.0).cos();
+    pt_near(
+        eval_str(&format!("(vlax-curve-getPointAtParam arc {})", pi / 4.0), &mut env).unwrap(),
+        [10.0 + mid_r, 20.0 + mid_r, 0.0],
+    );
+    pt_near(eval_str("(vlax-curve-getFirstDeriv arc 0.0)", &mut env).unwrap(), [0.0, 5.0, 0.0]);
+    num_near(
+        eval_str(&format!("(vlax-curve-getDistAtParam arc {})", pi / 2.0), &mut env).unwrap(),
+        2.5 * pi,
+    );
+    num_near(
+        eval_str(&format!("(vlax-curve-getParamAtDist arc {})", 1.25 * pi), &mut env).unwrap(),
+        pi / 4.0,
+    );
+    pt_near(
+        eval_str("(vlax-curve-getClosestPointTo arc '(20.0 30.0 0.0))", &mut env).unwrap(),
+        [10.0 + mid_r, 20.0 + mid_r, 0.0],
+    );
+    pt_near(
+        eval_str("(vlax-curve-getClosestPointTo arc '(10.0 10.0 0.0))", &mut env).unwrap(),
+        [15.0, 20.0, 0.0],
+    );
+    num_near(
+        eval_str(
+            &format!("(vlax-curve-getParamAtPoint arc '({} {} 0.0))", 10.0 + mid_r, 20.0 + mid_r),
+            &mut env,
+        )
+        .unwrap(),
+        pi / 4.0,
+    );
+    num_near(
+        eval_str(
+            &format!("(vlax-curve-getDistAtPoint arc '({} {} 0.0))", 10.0 + mid_r, 20.0 + mid_r),
+            &mut env,
+        )
+        .unwrap(),
+        1.25 * pi,
+    );
+    // Off-curve point returns nil
+    assert_eq!(eval_str("(vlax-curve-getParamAtPoint arc '(10.0 20.0 0.0))", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-curve-isClosed arc)", &mut env).unwrap(), Value::Nil);
+
+    // CIRCLE centered at (0, 0), R=4
+    eval_str("(entmake '((0 . \"CIRCLE\") (8 . \"0\") (10 0.0 0.0 0.0) (40 . 4.0)))", &mut env).unwrap();
+    eval_str("(setq cir (entlast))", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-curve-isClosed cir)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vlax-curve-isPeriodic cir)", &mut env).unwrap(), Value::T);
+    num_near(eval_str("(vlax-curve-getArea cir)", &mut env).unwrap(), pi * 16.0);
+    num_near(
+        eval_str(&format!("(vlax-curve-getDistAtParam cir {})", 2.0 * pi), &mut env).unwrap(),
+        8.0 * pi,
+    );
+
+    // Bulged LWPOLYLINE: semicircle from (0,0) to (10,0) with bulge +1.0 (CCW through (5,-5))
+    eval_str(
+        "(entmake '((0 . \"LWPOLYLINE\") (8 . \"0\") (70 . 0) (10 0.0 0.0 0.0) (42 . 1.0) (10 10.0 0.0 0.0) (42 . 0.0)))",
+        &mut env,
+    )
+    .unwrap();
+    eval_str("(setq bpl (entlast))", &mut env).unwrap();
+    pt_near(eval_str("(vlax-curve-getPointAtParam bpl 0.5)", &mut env).unwrap(), [5.0, -5.0, 0.0]);
+    num_near(eval_str("(vlax-curve-getDistAtParam bpl 1.0)", &mut env).unwrap(), 5.0 * pi);
+    pt_near(eval_str("(vlax-curve-getClosestPointTo bpl '(5.0 -10.0 0.0))", &mut env).unwrap(), [5.0, -5.0, 0.0]);
+    num_near(eval_str("(vlax-curve-getParamAtPoint bpl '(5.0 -5.0 0.0))", &mut env).unwrap(), 0.5);
+    num_near(eval_str("(vlax-curve-getDistAtPoint bpl '(5.0 -5.0 0.0))", &mut env).unwrap(), 2.5 * pi);
+
+    // Closed 2-vertex circle made of two semicircular bulges (R=5, area = 25*pi)
+    eval_str(
+        "(entmake '((0 . \"LWPOLYLINE\") (8 . \"0\") (70 . 1) (10 0.0 0.0 0.0) (42 . 1.0) (10 10.0 0.0 0.0) (42 . 1.0)))",
+        &mut env,
+    )
+    .unwrap();
+    eval_str("(setq bcirc (entlast))", &mut env).unwrap();
+    num_near(eval_str("(vlax-curve-getArea bcirc)", &mut env).unwrap(), 25.0 * pi);
+}
+
+#[test]
+fn test_issue_16_and_19_missing_builtins_and_activex() {
+    let (mock, mut env) = setup_env();
+
+    // Non-numeric = and /=
+    assert_eq!(eval_str("(= '(1 2) 'a)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(= '(1 2) '(1 2))", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(= 1 1.0)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(= 1 \"1\")", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(/= '(1 2) 'a)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(/= '(1 2) '(1 2))", &mut env).unwrap(), Value::Nil);
+
+    // vl-list*
+    assert_eq!(
+        eval_str("(vl-list* 1 2 '(3 4))", &mut env).unwrap(),
+        Value::from_slice(&[Value::Int(1), Value::Int(2), Value::Int(3), Value::Int(4)])
+    );
+    assert_eq!(eval_str("(vl-list* 1 2)", &mut env).unwrap(), Value::cons(Value::Int(1), Value::Int(2)));
+    assert_eq!(eval_str("(vl-list* 'x)", &mut env).unwrap(), Value::Sym(lisp_core::Symbol::new("X")));
+
+    // menucmd DIESEL edtime & fallback
+    let yr = eval_str("(menucmd \"m=$(edtime,0,yyyy)\")", &mut env).unwrap();
+    if let Value::Str(s) = yr {
+        assert_eq!(s.len(), 4);
+        assert!(s.chars().all(|c| c.is_ascii_digit()));
+    } else {
+        panic!("expected string from menucmd");
+    }
+    assert_eq!(eval_str("(menucmd \"S=SCREEN\")", &mut env).unwrap(), Value::Str(String::new()));
+
+    // trans WCS <-> UCS and OCS Arbitrary Axis Algorithm
+    assert_eq!(
+        eval_str("(trans '(1 2 3) 0 1)", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(1.0), Value::Real(2.0), Value::Real(3.0)])
+    );
+    // Extrusion normal (0 1 0) -> Arbitrary Axis: ax = Wz x N = (0,0,1)x(0,1,0) = (-1,0,0)
+    assert_eq!(
+        eval_str("(trans '(1 0 0) '(0 1 0) 0 1)", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(-1.0), Value::Real(0.0), Value::Real(0.0)])
+    );
+
+    // ActiveX document, modelspace, layers, vlax-for, ObjectName casing, strict errors (#19)
+    eval_str("(setq app (vlax-get-acad-object))", &mut env).unwrap();
+    eval_str("(setq doc (vla-get-activedocument app))", &mut env).unwrap();
+    eval_str("(setq ms (vla-get-modelspace doc))", &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-objectname app)", &mut env).unwrap(), Value::Str("IAcadApplication".into()));
+    assert_eq!(eval_str("(vla-get-objectname doc)", &mut env).unwrap(), Value::Str("IAcadDocument".into()));
+    assert_eq!(eval_str("(vla-get-objectname ms)", &mut env).unwrap(), Value::Str("IAcadModelSpace".into()));
+
+    eval_str("(setq ln (vla-addline ms (vlax-3d-point 0 0 0) (vlax-3d-point 10 0 0)))", &mut env).unwrap();
+    eval_str("(setq txt (vla-addtext ms \"Hello\" (vlax-3d-point 2 3 0) 2.5))", &mut env).unwrap();
+    eval_str("(entmake '((0 . \"LWPOLYLINE\") (70 . 0) (10 0 0 0) (10 5 5 0)))", &mut env).unwrap();
+    eval_str("(setq pl (vlax-ename->vla-object (entlast)))", &mut env).unwrap();
+    eval_str("(entmake '((0 . \"INSERT\") (2 . \"BLK\") (10 1 2 0)))", &mut env).unwrap();
+    eval_str("(setq ins (vlax-ename->vla-object (entlast)))", &mut env).unwrap();
+
+    // Standard ObjectName casing
+    assert_eq!(eval_str("(vla-get-objectname ln)", &mut env).unwrap(), Value::Str("AcDbLine".into()));
+    assert_eq!(eval_str("(vla-get-objectname txt)", &mut env).unwrap(), Value::Str("AcDbText".into()));
+    assert_eq!(eval_str("(vla-get-objectname pl)", &mut env).unwrap(), Value::Str("AcDbPolyline".into()));
+    assert_eq!(eval_str("(vla-get-objectname ins)", &mut env).unwrap(), Value::Str("AcDbBlockReference".into()));
+
+    // TextString get/put
+    assert_eq!(eval_str("(vla-get-textstring txt)", &mut env).unwrap(), Value::Str("Hello".into()));
+    eval_str("(vla-put-textstring txt \"World\")", &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-textstring txt)", &mut env).unwrap(), Value::Str("World".into()));
+
+    // vlax-for over ModelSpace and Layers
+    assert_eq!(
+        eval_str("(setq cnt 0) (vlax-for o ms (setq cnt (1+ cnt))) cnt", &mut env).unwrap(),
+        Value::Int(4)
+    );
+    eval_str("(setq layers (vla-get-layers doc))", &mut env).unwrap();
+    eval_str("(setq wlay (vla-add layers \"WALLS\"))", &mut env).unwrap();
+    eval_str("(vla-put-color wlay 1)", &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-color (vla-item layers \"WALLS\"))", &mut env).unwrap(), Value::Int(1));
+    let layer_names = eval_str(
+        "(setq lnames nil) (vlax-for l layers (setq lnames (cons (vla-get-name l) lnames))) lnames",
+        &mut env,
+    )
+    .unwrap()
+    .to_vec()
+    .unwrap();
+    assert!(layer_names.contains(&Value::Str("WALLS".into())));
+
+    // ActiveX entity transforms & GetBoundingBox out-parameters
+    eval_str("(vla-move ln '(0 0 0) '(5 5 0))", &mut env).unwrap();
+    assert_eq!(
+        eval_str("(vla-get-startpoint ln)", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(5.0), Value::Real(5.0), Value::Real(0.0)])
+    );
+    eval_str("(vla-getboundingbox ln 'bbmin 'bbmax)", &mut env).unwrap();
+    assert_eq!(
+        eval_str("(vlax-safearray->list bbmin)", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(5.0), Value::Real(5.0), Value::Real(0.0)])
+    );
+    assert_eq!(
+        eval_str("(vlax-safearray->list bbmax)", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(15.0), Value::Real(5.0), Value::Real(0.0)])
+    );
+    eval_str("(setq ln2 (vla-copy ln))", &mut env).unwrap();
+    eval_str("(setq ln3 (vla-mirror ln '(0 0 0) '(0 10 0)))", &mut env).unwrap();
+    assert_eq!(
+        eval_str("(vla-get-startpoint ln3)", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(-5.0), Value::Real(5.0), Value::Real(0.0)])
+    );
+    eval_str("(vla-delete ln2)", &mut env).unwrap();
+
+    // Strict errors on unsupported properties/methods (NOT silent nil!)
+    assert!(eval_str("(vla-get-nonexistentprop ln)", &mut env).is_err());
+    assert!(eval_str("(vlax-put-property ln 'Length 99.0)", &mut env).is_err());
+    assert!(eval_str("(vlax-invoke-method ln 'NonExistentMethod)", &mut env).is_err());
+    assert!(eval_str("(vlax-vla-object->ename doc)", &mut env).is_err());
+
+    // Accurate reflection predicates
+    assert_eq!(eval_str("(vlax-property-available-p ln 'Layer)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vlax-property-available-p ln 'Layer T)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vlax-property-available-p ln 'Length)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vlax-property-available-p ln 'Length T)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-property-available-p ln 'DoesNotExist)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-method-applicable-p ln 'Move)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vlax-method-applicable-p ln 'DoesNotExist)", &mut env).unwrap(), Value::Nil);
+
+    // Selection set additions: sssetfirst, ssgetfirst, ssnamex
+    eval_str("(setq ss (ssget \"X\"))", &mut env).unwrap();
+    eval_str("(sssetfirst nil ss)", &mut env).unwrap();
+    assert!(!mock.lock().unwrap().pickfirst_selection.is_empty());
+    assert_eq!(
+        eval_str("(sslength (cadr (ssgetfirst)))", &mut env).unwrap(),
+        eval_str("(sslength ss)", &mut env).unwrap()
+    );
+    assert!(eval_str("(car (ssnamex ss 0))", &mut env).unwrap() == Value::Int(0));
+
+    // Transient graphics: grdraw, grvecs, redraw, grread (headless)
+    eval_str("(grdraw '(0 0) '(10 0) 1)", &mut env).unwrap();
+    eval_str("(grvecs '(3 (0 0) (5 5) (5 5) (10 0)))", &mut env).unwrap();
+    assert_eq!(mock.lock().unwrap().gr_vectors.len(), 3);
+    eval_str("(redraw)", &mut env).unwrap();
+    assert!(mock.lock().unwrap().gr_vectors.is_empty());
+    assert_eq!(eval_str("(grread)", &mut env).unwrap(), Value::Nil);
+
+    // Command handle formatting uses explicit 0x prefix (#17a)
+    eval_str("(command \"_.ERASE\" (vlax-vla-object->ename ln) \"\")", &mut env).unwrap();
+    let last_cmd = mock.lock().unwrap().executed_commands.last().cloned().unwrap();
+    assert!(
+        last_cmd.contains(" 0x"),
+        "expected 0x-prefixed hex handle token in command: {last_cmd}"
+    );
+
+    // Audit checks: (type vla-*) is SUBR, vl-catch-all-apply works with vla-*,
+    // :vlax-true/:vlax-false and vlax-safearray-fill work as expected
+    for name in [
+        "vla-mirror",
+        "vla-delete",
+        "vla-copy",
+        "vla-move",
+        "vla-get-modelspace",
+        "vla-get-textstring",
+        "vla-put-textstring",
+        "vlax-3d-point",
+        "sssetfirst",
+        "ssgetfirst",
+        "ssnamex",
+        "vl-list*",
+        "menucmd",
+        "trans",
+        "grread",
+        "grdraw",
+        "grvecs",
+        "redraw",
+        "vlax-curve-getParamAtPoint",
+        "vlax-curve-getDistAtPoint",
+    ] {
+        assert_eq!(
+            eval_str(&format!("(type {name})"), &mut env).unwrap(),
+            Value::Sym(lisp_core::Symbol::new("SUBR")),
+            "expected (type {name}) to be SUBR"
+        );
+    }
+    assert_eq!(
+        eval_str("(vl-catch-all-error-p (vl-catch-all-apply 'vla-get-nonexistent (list pl)))", &mut env).unwrap(),
+        Value::T
+    );
+    eval_str("(vla-put-closed pl :vlax-true)", &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-closed pl)", &mut env).unwrap(), Value::T);
+    eval_str("(vla-put-closed pl :vlax-false)", &mut env).unwrap();
+    assert_eq!(eval_str("(vla-get-closed pl)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(
+        eval_str("(vlax-safearray->list (vlax-safearray-fill (vlax-make-safearray vlax-vbDouble '(0 . 3)) '(0 0 10 0)))", &mut env).unwrap(),
+        Value::from_slice(&[Value::Int(0), Value::Int(0), Value::Int(10), Value::Int(0)])
+    );
 }

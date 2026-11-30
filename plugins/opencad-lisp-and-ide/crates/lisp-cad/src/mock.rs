@@ -29,6 +29,9 @@ pub struct MockCadBridge {
     pub table_cursors: HashMap<String, usize>,
     pub undo_marks: usize,
     pub init_dia_flag: bool,
+    pub pickfirst_selection: Vec<u64>,
+    pub gr_vectors: Vec<([f64; 3], [f64; 3], i32, i32)>,
+    pub redraw_count: usize,
 }
 
 impl MockCadBridge {
@@ -576,6 +579,104 @@ impl CadBridge for MockCadBridge {
 
     fn end_undo_mark(&mut self) -> Result<(), String> {
         self.undo_marks = self.undo_marks.saturating_sub(1);
+        Ok(())
+    }
+
+    fn ss_set_first(&mut self, handles: &[u64]) -> Result<(), String> {
+        self.pickfirst_selection = handles.to_vec();
+        Ok(())
+    }
+
+    fn ss_get_first(&mut self) -> Result<Option<u64>, String> {
+        if self.pickfirst_selection.is_empty() {
+            return Ok(None);
+        }
+        let id = self.next_ss_handle;
+        self.next_ss_handle += 1;
+        self.selection_sets.insert(id, self.pickfirst_selection.clone());
+        Ok(Some(id))
+    }
+
+    fn add_layer_entry(&mut self, name: &str) -> Result<(), String> {
+        let layers = self.tables.entry("LAYER".into()).or_default();
+        let exists = layers.iter().any(|rec| {
+            rec.iter().any(|(c, v)| {
+                *c == 2 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case(name))
+            })
+        });
+        if !exists {
+            layers.push(vec![
+                (0, DxfValue::Str("LAYER".into())),
+                (2, DxfValue::Str(name.to_string())),
+                (70, DxfValue::Int(0)),
+                (62, DxfValue::Int(7)),
+                (6, DxfValue::Str("CONTINUOUS".into())),
+            ]);
+        }
+        Ok(())
+    }
+
+    fn modify_layer_entry(
+        &mut self,
+        name: &str,
+        color: Option<i16>,
+        frozen: Option<bool>,
+        locked: Option<bool>,
+        off: Option<bool>,
+    ) -> Result<(), String> {
+        let layers = self.tables.entry("LAYER".into()).or_default();
+        if let Some(rec) = layers.iter_mut().find(|r| {
+            r.iter().any(|(c, v)| {
+                *c == 2 && matches!(v, DxfValue::Str(s) if s.eq_ignore_ascii_case(name))
+            })
+        }) {
+            if let Some(col) = color {
+                if let Some(slot) = rec.iter_mut().find(|(c, _)| *c == 62) {
+                    let sign = match slot.1 {
+                        DxfValue::Int(n) if n < 0 => -1,
+                        _ => 1,
+                    };
+                    slot.1 = DxfValue::Int(sign * (col.abs() as i64));
+                }
+            }
+            if let Some(is_off) = off {
+                if let Some(slot) = rec.iter_mut().find(|(c, _)| *c == 62) {
+                    let mag = match slot.1 {
+                        DxfValue::Int(n) => n.abs(),
+                        _ => 7,
+                    };
+                    slot.1 = DxfValue::Int(if is_off { -mag } else { mag });
+                }
+            }
+            if frozen.is_some() || locked.is_some() {
+                if let Some(slot) = rec.iter_mut().find(|(c, _)| *c == 70) {
+                    let mut flags = match slot.1 {
+                        DxfValue::Int(n) => n,
+                        _ => 0,
+                    };
+                    if let Some(f) = frozen {
+                        if f { flags |= 1; } else { flags &= !1; }
+                    }
+                    if let Some(l) = locked {
+                        if l { flags |= 4; } else { flags &= !4; }
+                    }
+                    slot.1 = DxfValue::Int(flags);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn redraw(&mut self, ename: Option<u64>, _mode: Option<i32>) -> Result<(), String> {
+        self.redraw_count += 1;
+        if ename.is_none() {
+            self.gr_vectors.clear();
+        }
+        Ok(())
+    }
+
+    fn gr_draw(&mut self, from: [f64; 3], to: [f64; 3], color: i32, highlight: i32) -> Result<(), String> {
+        self.gr_vectors.push((from, to, color, highlight));
         Ok(())
     }
 }

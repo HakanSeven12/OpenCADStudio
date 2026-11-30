@@ -355,6 +355,20 @@ pub fn register(env: &mut Env) {
         Ok(Value::from_slice(&result_vals))
     });
 
+    env.def_subr("VL-LIST*", |args, _| {
+        if args.is_empty() {
+            return Err(LispError::WrongArgCount {
+                expected: "at least 1",
+                actual: 0,
+            });
+        }
+        let mut acc = args.last().unwrap().clone();
+        for item in args[..args.len() - 1].iter().rev() {
+            acc = Value::cons(item.clone(), acc);
+        }
+        Ok(acc)
+    });
+
     env.def_subr("VL-LIST-EXPORT", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         Ok(args[0].clone())

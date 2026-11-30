@@ -5,6 +5,7 @@ use ocs_plugin_api::host::{CommandStep, Document as CadDocument, EntityType, Han
 #[derive(Debug, Clone)]
 pub enum InteractiveResponse {
     Point([f64; 3]),
+    CursorMove([f64; 3]),
     Text(String),
     Enter,
     EntityPick { handle: u64, pt: [f64; 3] },
@@ -165,6 +166,8 @@ pub struct InteractiveCoordinator {
     pub is_single_selection: AtomicBool,
     pub is_reject_locked: AtomicBool,
     pub is_point_only: AtomicBool,
+    pub gr_vectors: Mutex<Vec<PreviewWire>>,
+    pub gr_track_cursor: AtomicBool,
 }
 
 impl InteractiveCoordinator {
@@ -198,6 +201,20 @@ impl InteractiveCoordinator {
             is_single_selection: AtomicBool::new(false),
             is_reject_locked: AtomicBool::new(false),
             is_point_only: AtomicBool::new(false),
+            gr_vectors: Mutex::new(Vec::new()),
+            gr_track_cursor: AtomicBool::new(false),
+        }
+    }
+
+    pub fn push_gr_vector(&self, wire: PreviewWire) {
+        if let Ok(mut vecs) = self.gr_vectors.lock() {
+            vecs.push(wire);
+        }
+    }
+
+    pub fn clear_gr_vectors(&self) {
+        if let Ok(mut vecs) = self.gr_vectors.lock() {
+            vecs.clear();
         }
     }
 
@@ -242,13 +259,18 @@ impl InteractiveCoordinator {
     }
 
     pub fn generate_preview_wires(&self, pt: [f64; 3]) -> Vec<PreviewWire> {
+        if self.gr_track_cursor.swap(false, Ordering::SeqCst) {
+            if let Ok(tx) = self.tx.lock() {
+                let _ = tx.send(InteractiveResponse::CursorMove(pt));
+            }
+        }
         let spec = if let Ok(rb) = self.rubber_band.lock() {
             rb.clone()
         } else {
             return Vec::new();
         };
 
-        match spec {
+        let mut out = match spec {
             RubberBandSpec::None => Vec::new(),
             RubberBandSpec::Line { from, color } => {
                 vec![PreviewWire::line(from, pt, color)]
@@ -343,7 +365,11 @@ impl InteractiveCoordinator {
             RubberBandSpec::Custom { wires, color } => {
                 wires.into_iter().map(|points| PreviewWire::Polyline { points, color }).collect()
             }
+        };
+        if let Ok(vecs) = self.gr_vectors.lock() {
+            out.extend(vecs.iter().cloned());
         }
+        out
     }
 
     pub fn set_prompt(&self, prompt: String) {
@@ -1219,6 +1245,36 @@ impl LispInteractiveBridge {
 
     pub fn set_mode_flags(&self, reject_locked: bool, single_select: bool, point_only: bool) {
         self.coordinator.set_mode_flags(reject_locked, single_select, point_only);
+    }
+
+    pub fn push_gr_vector(&self, wire: PreviewWire) {
+        self.coordinator.push_gr_vector(wire);
+    }
+
+    pub fn clear_gr_vectors(&self) {
+        self.coordinator.clear_gr_vectors();
+    }
+
+    pub fn gr_read(&self, track: bool) -> Option<lisp_cad::GrReadEvent> {
+        self.coordinator.set_mode(InteractionMode::Point);
+        self.coordinator.gr_track_cursor.store(track, Ordering::SeqCst);
+        self.check_advance_step();
+        let debug_active = self.switch_focus_to_cad_for_input();
+        let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
+        let res = match rx.recv() {
+            Ok(InteractiveResponse::CursorMove(pt)) => Some(lisp_cad::GrReadEvent::CursorMove(pt)),
+            Ok(InteractiveResponse::Point(pt)) => Some(lisp_cad::GrReadEvent::PointClick(pt)),
+            Ok(InteractiveResponse::Enter) => Some(lisp_cad::GrReadEvent::Key(13)),
+            Ok(InteractiveResponse::Text(t)) => {
+                let code = t.chars().next().map(|c| c as i64).unwrap_or(13);
+                Some(lisp_cad::GrReadEvent::Key(code))
+            }
+            _ => None,
+        };
+        self.coordinator.gr_track_cursor.store(false, Ordering::SeqCst);
+        drop(rx);
+        self.restore_focus_to_ide_after_input(debug_active);
+        res
     }
 }
 

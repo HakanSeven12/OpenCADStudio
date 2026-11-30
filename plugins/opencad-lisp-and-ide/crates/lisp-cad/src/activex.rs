@@ -1,0 +1,1579 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::rc::Rc;
+use std::sync::{Mutex, OnceLock};
+
+use lisp_core::{Env, LispError, Symbol, Value};
+
+use crate::bridge::{CadBridge, DxfValue};
+use crate::curve;
+
+pub const VLA_SYNTHETIC_PREFIX: u64 = 0xFF00_0000_0000_0000;
+pub const VLA_TABLE_ITEM_PREFIX: u64 = 0xFE00_0000_0000_0000;
+const VLA_SYNTHETIC_MASK: u64 = 0xFE00_0000_0000_0000;
+
+pub const VLA_APP: u64 = VLA_SYNTHETIC_PREFIX | 1;
+pub const VLA_DOC: u64 = VLA_SYNTHETIC_PREFIX | 2;
+pub const VLA_MODELSPACE: u64 = VLA_SYNTHETIC_PREFIX | 3;
+pub const VLA_PAPERSPACE: u64 = VLA_SYNTHETIC_PREFIX | 4;
+pub const VLA_LAYERS: u64 = VLA_SYNTHETIC_PREFIX | 5;
+pub const VLA_BLOCKS: u64 = VLA_SYNTHETIC_PREFIX | 6;
+pub const VLA_LAYOUTS: u64 = VLA_SYNTHETIC_PREFIX | 7;
+pub const VLA_UTILITY: u64 = VLA_SYNTHETIC_PREFIX | 8;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TableItemKind {
+    Layer,
+    Block,
+    Layout,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TableItemRef {
+    pub kind: TableItemKind,
+    pub name: String,
+}
+
+#[derive(Default)]
+struct TableItemRegistry {
+    by_key: HashMap<(TableItemKind, String), u64>,
+    by_id: HashMap<u64, TableItemRef>,
+    next_seq: u64,
+}
+
+static TABLE_ITEMS: OnceLock<Mutex<TableItemRegistry>> = OnceLock::new();
+
+fn table_registry() -> &'static Mutex<TableItemRegistry> {
+    TABLE_ITEMS.get_or_init(|| Mutex::new(TableItemRegistry::default()))
+}
+
+pub fn intern_table_item(kind: TableItemKind, name: &str) -> u64 {
+    let mut reg = table_registry().lock().unwrap_or_else(|e| e.into_inner());
+    let key = (kind.clone(), name.to_ascii_uppercase());
+    if let Some(&id) = reg.by_key.get(&key) {
+        return id;
+    }
+    reg.next_seq += 1;
+    let id = VLA_TABLE_ITEM_PREFIX | reg.next_seq;
+    reg.by_key.insert(key, id);
+    reg.by_id.insert(
+        id,
+        TableItemRef {
+            kind,
+            name: name.to_string(),
+        },
+    );
+    id
+}
+
+pub fn lookup_table_item(id: u64) -> Option<TableItemRef> {
+    if (id & VLA_SYNTHETIC_PREFIX) == VLA_TABLE_ITEM_PREFIX {
+        let reg = table_registry().lock().unwrap_or_else(|e| e.into_inner());
+        reg.by_id.get(&id).cloned()
+    } else {
+        None
+    }
+}
+
+pub fn is_synthetic_vla_handle(handle: u64) -> bool {
+    (handle & VLA_SYNTHETIC_MASK) != 0
+}
+
+pub fn dxf_type_to_object_name(dxf_type: &str) -> String {
+    match dxf_type.trim().to_ascii_uppercase().as_str() {
+        "LINE" => "AcDbLine".to_string(),
+        "CIRCLE" => "AcDbCircle".to_string(),
+        "ARC" => "AcDbArc".to_string(),
+        "LWPOLYLINE" => "AcDbPolyline".to_string(),
+        "POLYLINE" => "AcDb2dPolyline".to_string(),
+        "TEXT" => "AcDbText".to_string(),
+        "MTEXT" => "AcDbMText".to_string(),
+        "INSERT" => "AcDbBlockReference".to_string(),
+        "POINT" => "AcDbPoint".to_string(),
+        "SOLID" => "AcDbSolid".to_string(),
+        "TRACE" => "AcDbTrace".to_string(),
+        "DIMENSION" | "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => "AcDbDimension".to_string(),
+        "ELLIPSE" => "AcDbEllipse".to_string(),
+        "SPLINE" => "AcDbSpline".to_string(),
+        "HATCH" => "AcDbHatch".to_string(),
+        "3DFACE" => "AcDbFace".to_string(),
+        "LEADER" => "AcDbLeader".to_string(),
+        "RAY" => "AcDbRay".to_string(),
+        "XLINE" => "AcDbXline".to_string(),
+        "" => "AcDbEntity".to_string(),
+        other => {
+            let mut chars = other.chars();
+            match chars.next() {
+                Some(first) => format!(
+                    "AcDb{}{}",
+                    first.to_ascii_uppercase(),
+                    chars.as_str().to_ascii_lowercase()
+                ),
+                None => "AcDbEntity".to_string(),
+            }
+        }
+    }
+}
+
+fn pt_to_lisp(pt: [f64; 3]) -> Value {
+    Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])])
+}
+
+fn val_to_f64(val: &Value) -> Result<f64, LispError> {
+    match val {
+        Value::Real(r) => Ok(*r),
+        Value::Int(n) => Ok(*n as f64),
+        other => Err(LispError::TypeError {
+            expected: "number",
+            actual: other.to_string(),
+        }),
+    }
+}
+
+fn val_to_point(val: &Value) -> Result<[f64; 3], LispError> {
+    let items = val.to_vec().ok_or_else(|| LispError::TypeError {
+        expected: "3D point list",
+        actual: val.to_string(),
+    })?;
+    if items.len() < 2 {
+        return Err(LispError::TypeError {
+            expected: "2D or 3D point list",
+            actual: val.to_string(),
+        });
+    }
+    let x = val_to_f64(&items[0])?;
+    let y = val_to_f64(&items[1])?;
+    let z = if items.len() >= 3 {
+        val_to_f64(&items[2])?
+    } else {
+        0.0
+    };
+    Ok([x, y, z])
+}
+
+fn val_to_bool(val: &Value) -> bool {
+    match val {
+        Value::Nil => false,
+        Value::Int(0) => false,
+        Value::Sym(s) if s.as_str() == ":VLAX-FALSE" => false,
+        _ => true,
+    }
+}
+
+fn dxf_str<'a>(records: &'a [(i16, DxfValue)], code: i16) -> Option<&'a str> {
+    records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| {
+        if let DxfValue::Str(s) = v {
+            Some(s.as_str())
+        } else {
+            None
+        }
+    })
+}
+
+fn dxf_f64(records: &[(i16, DxfValue)], code: i16) -> Option<f64> {
+    records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+        DxfValue::Real(r) => Some(*r),
+        DxfValue::Int(n) => Some(*n as f64),
+        _ => None,
+    })
+}
+
+fn dxf_i64(records: &[(i16, DxfValue)], code: i16) -> Option<i64> {
+    records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+        DxfValue::Int(n) => Some(*n),
+        DxfValue::Real(r) => Some(*r as i64),
+        _ => None,
+    })
+}
+
+fn dxf_pt(records: &[(i16, DxfValue)], code: i16) -> Option<[f64; 3]> {
+    records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| {
+        if let DxfValue::Point(pt) = v {
+            Some(*pt)
+        } else {
+            None
+        }
+    })
+}
+
+fn set_dxf_code(records: &mut Vec<(i16, DxfValue)>, code: i16, val: DxfValue) {
+    if let Some(pos) = records.iter().position(|(c, _)| *c == code) {
+        records[pos] = (code, val);
+    } else {
+        records.push((code, val));
+    }
+}
+
+fn collect_entity_handles(br: &dyn CadBridge) -> Vec<u64> {
+    let mut handles = Vec::new();
+    let mut curr = br.ent_next(None);
+    while let Some(h) = curr {
+        handles.push(h);
+        curr = br.ent_next(Some(h));
+    }
+    handles
+}
+
+fn collect_table_names(br: &mut dyn CadBridge, table: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut first = true;
+    while let Some(rec) = br.tbl_next(table, first) {
+        first = false;
+        if let Some(name) = dxf_str(&rec, 2) {
+            names.push(name.to_string());
+        }
+    }
+    if names.is_empty() && table.eq_ignore_ascii_case("LAYER") {
+        names.push("0".to_string());
+    }
+    names
+}
+
+pub fn vlax_collection_items(br: &mut dyn CadBridge, handle: u64) -> Result<Vec<Value>, LispError> {
+    match handle {
+        VLA_MODELSPACE | VLA_PAPERSPACE => Ok(collect_entity_handles(br)
+            .into_iter()
+            .map(Value::VlaObject)
+            .collect()),
+        VLA_LAYERS => Ok(collect_table_names(br, "LAYER")
+            .into_iter()
+            .map(|n| Value::VlaObject(intern_table_item(TableItemKind::Layer, &n)))
+            .collect()),
+        VLA_BLOCKS => Ok(collect_table_names(br, "BLOCK")
+            .into_iter()
+            .map(|n| Value::VlaObject(intern_table_item(TableItemKind::Block, &n)))
+            .collect()),
+        VLA_LAYOUTS => Ok(vec![Value::VlaObject(intern_table_item(
+            TableItemKind::Layout,
+            "Model",
+        ))]),
+        _ => Err(LispError::Cad(format!(
+            "ActiveX object {} is not an iterable collection",
+            object_label(br, handle)
+        ))),
+    }
+}
+
+fn object_label(br: &dyn CadBridge, handle: u64) -> String {
+    match handle {
+        VLA_APP => "IAcadApplication".to_string(),
+        VLA_DOC => "IAcadDocument".to_string(),
+        VLA_MODELSPACE => "IAcadModelSpace".to_string(),
+        VLA_PAPERSPACE => "IAcadPaperSpace".to_string(),
+        VLA_LAYERS => "IAcadLayers".to_string(),
+        VLA_BLOCKS => "IAcadBlocks".to_string(),
+        VLA_LAYOUTS => "IAcadLayouts".to_string(),
+        VLA_UTILITY => "IAcadUtility".to_string(),
+        _ => {
+            if let Some(item) = lookup_table_item(handle) {
+                match item.kind {
+                    TableItemKind::Layer => "IAcadLayer".to_string(),
+                    TableItemKind::Block => "IAcadBlock".to_string(),
+                    TableItemKind::Layout => "IAcadLayout".to_string(),
+                }
+            } else if let Ok(recs) = br.ent_get(handle, None) {
+                dxf_type_to_object_name(dxf_str(&recs, 0).unwrap_or(""))
+            } else {
+                format!("VlaObject({})", handle)
+            }
+        }
+    }
+}
+
+pub fn vlax_get_property(
+    br: &mut dyn CadBridge,
+    handle: u64,
+    prop_upper: &str,
+) -> Result<Value, LispError> {
+    match handle {
+        VLA_APP => match prop_upper {
+            "ACTIVEDOCUMENT" | "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+            "OBJECTNAME" => Ok(Value::Str("IAcadApplication".into())),
+            "NAME" => Ok(Value::Str("OpenCAD Studio".into())),
+            "VERSION" => Ok(Value::Str("1.0".into())),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not supported on IAcadApplication",
+                prop_upper
+            ))),
+        },
+        VLA_DOC => match prop_upper {
+            "MODELSPACE" => Ok(Value::VlaObject(VLA_MODELSPACE)),
+            "PAPERSPACE" => Ok(Value::VlaObject(VLA_PAPERSPACE)),
+            "LAYERS" => Ok(Value::VlaObject(VLA_LAYERS)),
+            "BLOCKS" => Ok(Value::VlaObject(VLA_BLOCKS)),
+            "LAYOUTS" => Ok(Value::VlaObject(VLA_LAYOUTS)),
+            "UTILITY" => Ok(Value::VlaObject(VLA_UTILITY)),
+            "APPLICATION" => Ok(Value::VlaObject(VLA_APP)),
+            "OBJECTNAME" => Ok(Value::Str("IAcadDocument".into())),
+            "NAME" => Ok(Value::Str(br.document_name())),
+            "FULLNAME" => Ok(Value::Str(br.document_full_name())),
+            "ACTIVELAYER" => {
+                let clayer = match br.get_var("CLAYER") {
+                    Ok(DxfValue::Str(s)) if !s.is_empty() => s,
+                    _ => "0".to_string(),
+                };
+                Ok(Value::VlaObject(intern_table_item(TableItemKind::Layer, &clayer)))
+            }
+            _ => Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not supported on IAcadDocument",
+                prop_upper
+            ))),
+        },
+        VLA_MODELSPACE | VLA_PAPERSPACE => match prop_upper {
+            "COUNT" => Ok(Value::Int(collect_entity_handles(br).len() as i64)),
+            "NAME" => Ok(Value::Str(if handle == VLA_MODELSPACE {
+                "*Model_Space".into()
+            } else {
+                "*Paper_Space".into()
+            })),
+            "OBJECTNAME" => Ok(Value::Str(if handle == VLA_MODELSPACE {
+                "IAcadModelSpace".into()
+            } else {
+                "IAcadPaperSpace".into()
+            })),
+            "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not supported on {}",
+                prop_upper,
+                object_label(br, handle)
+            ))),
+        },
+        VLA_LAYERS => match prop_upper {
+            "COUNT" => Ok(Value::Int(collect_table_names(br, "LAYER").len() as i64)),
+            "OBJECTNAME" => Ok(Value::Str("IAcadLayers".into())),
+            "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not supported on IAcadLayers",
+                prop_upper
+            ))),
+        },
+        VLA_BLOCKS => match prop_upper {
+            "COUNT" => Ok(Value::Int(collect_table_names(br, "BLOCK").len() as i64)),
+            "OBJECTNAME" => Ok(Value::Str("IAcadBlocks".into())),
+            "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not supported on IAcadBlocks",
+                prop_upper
+            ))),
+        },
+        VLA_LAYOUTS => match prop_upper {
+            "COUNT" => Ok(Value::Int(1)),
+            "OBJECTNAME" => Ok(Value::Str("IAcadLayouts".into())),
+            "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not supported on IAcadLayouts",
+                prop_upper
+            ))),
+        },
+        VLA_UTILITY => match prop_upper {
+            "OBJECTNAME" => Ok(Value::Str("IAcadUtility".into())),
+            "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not supported on IAcadUtility",
+                prop_upper
+            ))),
+        },
+        _ => {
+            if let Some(item) = lookup_table_item(handle) {
+                return get_table_item_property(br, &item, prop_upper);
+            }
+            get_entity_property(br, handle, prop_upper)
+        }
+    }
+}
+
+fn get_table_item_property(
+    br: &dyn CadBridge,
+    item: &TableItemRef,
+    prop_upper: &str,
+) -> Result<Value, LispError> {
+    match item.kind {
+        TableItemKind::Layer => {
+            let rec = br.tbl_search("LAYER", &item.name).unwrap_or_default();
+            match prop_upper {
+                "NAME" => Ok(Value::Str(
+                    dxf_str(&rec, 2).unwrap_or(&item.name).to_string(),
+                )),
+                "OBJECTNAME" => Ok(Value::Str("IAcadLayer".into())),
+                "COLOR" => {
+                    let c = dxf_i64(&rec, 62).unwrap_or(7).abs();
+                    Ok(Value::Int(c))
+                }
+                "LAYERON" => {
+                    let c = dxf_i64(&rec, 62).unwrap_or(7);
+                    Ok(if c >= 0 { Value::T } else { Value::Nil })
+                }
+                "FREEZE" => {
+                    let flags = dxf_i64(&rec, 70).unwrap_or(0);
+                    Ok(if (flags & 1) != 0 { Value::T } else { Value::Nil })
+                }
+                "LOCK" => {
+                    let flags = dxf_i64(&rec, 70).unwrap_or(0);
+                    Ok(if (flags & 4) != 0 { Value::T } else { Value::Nil })
+                }
+                "LINETYPE" => Ok(Value::Str(
+                    dxf_str(&rec, 6).unwrap_or("Continuous").to_string(),
+                )),
+                "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+                _ => Err(LispError::Cad(format!(
+                    "ActiveX property '{}' is not supported on IAcadLayer",
+                    prop_upper
+                ))),
+            }
+        }
+        TableItemKind::Block => match prop_upper {
+            "NAME" => Ok(Value::Str(item.name.clone())),
+            "OBJECTNAME" => Ok(Value::Str("IAcadBlock".into())),
+            "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not supported on IAcadBlock",
+                prop_upper
+            ))),
+        },
+        TableItemKind::Layout => match prop_upper {
+            "NAME" => Ok(Value::Str(item.name.clone())),
+            "OBJECTNAME" => Ok(Value::Str("IAcadLayout".into())),
+            "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+            _ => Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not supported on IAcadLayout",
+                prop_upper
+            ))),
+        },
+    }
+}
+
+fn get_entity_property(
+    br: &dyn CadBridge,
+    handle: u64,
+    prop_upper: &str,
+) -> Result<Value, LispError> {
+    let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
+    let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
+    let obj_name = dxf_type_to_object_name(&etype);
+
+    match prop_upper {
+        "OBJECTNAME" | "ENTITYNAME" => Ok(Value::Str(obj_name)),
+        "HANDLE" => Ok(Value::Str(format!("{:X}", handle))),
+        "DOCUMENT" => Ok(Value::VlaObject(VLA_DOC)),
+        "APPLICATION" => Ok(Value::VlaObject(VLA_APP)),
+        "LAYER" => Ok(Value::Str(dxf_str(&records, 8).unwrap_or("0").to_string())),
+        "COLOR" => Ok(Value::Int(dxf_i64(&records, 62).unwrap_or(256))),
+        "LINETYPE" => Ok(Value::Str(
+            dxf_str(&records, 6).unwrap_or("ByLayer").to_string(),
+        )),
+        "TEXTSTRING" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "DIMENSION" | "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION") => {
+            Ok(Value::Str(dxf_str(&records, 1).unwrap_or("").to_string()))
+        }
+        "HEIGHT" if matches!(etype.as_str(), "TEXT" | "MTEXT") => {
+            Ok(Value::Real(dxf_f64(&records, 40).unwrap_or(2.5)))
+        }
+        "ROTATION" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT") => {
+            Ok(Value::Real(dxf_f64(&records, 50).unwrap_or(0.0)))
+        }
+        "INSERTIONPOINT" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT") => {
+            Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
+        }
+        "STARTPOINT" if matches!(etype.as_str(), "LINE" | "ARC" | "LWPOLYLINE" | "POLYLINE") => {
+            let info = curve::extract_curve_info(&records);
+            Ok(pt_to_lisp(curve::curve_start_point(&info)))
+        }
+        "ENDPOINT" if matches!(etype.as_str(), "LINE" | "ARC" | "LWPOLYLINE" | "POLYLINE") => {
+            let info = curve::extract_curve_info(&records);
+            Ok(pt_to_lisp(curve::curve_end_point(&info)))
+        }
+        "CENTER" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
+            Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0])))
+        }
+        "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
+            Ok(Value::Real(dxf_f64(&records, 40).unwrap_or(0.0)))
+        }
+        "DIAMETER" if etype == "CIRCLE" => {
+            Ok(Value::Real(dxf_f64(&records, 40).unwrap_or(0.0) * 2.0))
+        }
+        "CIRCUMFERENCE" if etype == "CIRCLE" => {
+            Ok(Value::Real(dxf_f64(&records, 40).unwrap_or(0.0) * TAU))
+        }
+        "STARTANGLE" if etype == "ARC" => Ok(Value::Real(dxf_f64(&records, 50).unwrap_or(0.0))),
+        "ENDANGLE" if etype == "ARC" => Ok(Value::Real(dxf_f64(&records, 51).unwrap_or(0.0))),
+        "TOTALANGLE" if etype == "ARC" => {
+            let sa = dxf_f64(&records, 50).unwrap_or(0.0);
+            let ea = dxf_f64(&records, 51).unwrap_or(0.0);
+            let mut sw = (ea - sa).rem_euclid(TAU);
+            if sw <= 1e-12 && (ea - sa).abs() > 1e-12 {
+                sw = TAU;
+            }
+            Ok(Value::Real(sw))
+        }
+        "ARCLENGTH" if etype == "ARC" => {
+            let info = curve::extract_curve_info(&records);
+            Ok(Value::Real(curve::curve_total_length(&info)))
+        }
+        "LENGTH" if matches!(etype.as_str(), "LINE" | "ARC" | "CIRCLE" | "LWPOLYLINE" | "POLYLINE") => {
+            let info = curve::extract_curve_info(&records);
+            Ok(Value::Real(curve::curve_total_length(&info)))
+        }
+        "AREA" if matches!(etype.as_str(), "CIRCLE" | "ARC" | "LWPOLYLINE" | "POLYLINE") => {
+            let info = curve::extract_curve_info(&records);
+            Ok(Value::Real(curve::curve_area(&info)))
+        }
+        "CLOSED" if matches!(etype.as_str(), "LWPOLYLINE" | "POLYLINE" | "CIRCLE") => {
+            let info = curve::extract_curve_info(&records);
+            Ok(if info.is_closed { Value::T } else { Value::Nil })
+        }
+        "ELEVATION" if etype == "LWPOLYLINE" => {
+            Ok(Value::Real(dxf_f64(&records, 38).unwrap_or(0.0)))
+        }
+        "COORDINATES" if matches!(etype.as_str(), "LWPOLYLINE" | "POLYLINE" | "POINT" | "LINE") => {
+            match etype.as_str() {
+                "POINT" => Ok(pt_to_lisp(dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0]))),
+                "LINE" => {
+                    let p1 = dxf_pt(&records, 10).unwrap_or([0.0, 0.0, 0.0]);
+                    let p2 = dxf_pt(&records, 11).unwrap_or([0.0, 0.0, 0.0]);
+                    Ok(Value::from_slice(&[
+                        Value::Real(p1[0]),
+                        Value::Real(p1[1]),
+                        Value::Real(p1[2]),
+                        Value::Real(p2[0]),
+                        Value::Real(p2[1]),
+                        Value::Real(p2[2]),
+                    ]))
+                }
+                _ => {
+                    let mut flat = Vec::new();
+                    for (c, v) in &records {
+                        if *c == 10 {
+                            if let DxfValue::Point(pt) = v {
+                                flat.push(Value::Real(pt[0]));
+                                flat.push(Value::Real(pt[1]));
+                            }
+                        }
+                    }
+                    Ok(Value::from_slice(&flat))
+                }
+            }
+        }
+        "NAME" if etype == "INSERT" => Ok(Value::Str(dxf_str(&records, 2).unwrap_or("").to_string())),
+        "XSCALEFACTOR" if etype == "INSERT" => Ok(Value::Real(dxf_f64(&records, 41).unwrap_or(1.0))),
+        "YSCALEFACTOR" if etype == "INSERT" => Ok(Value::Real(dxf_f64(&records, 42).unwrap_or(1.0))),
+        "ZSCALEFACTOR" if etype == "INSERT" => Ok(Value::Real(dxf_f64(&records, 43).unwrap_or(1.0))),
+        _ => Err(LispError::Cad(format!(
+            "ActiveX property '{}' is not supported on {}",
+            prop_upper, obj_name
+        ))),
+    }
+}
+
+pub fn vlax_put_property(
+    br: &mut dyn CadBridge,
+    handle: u64,
+    prop_upper: &str,
+    val: &Value,
+) -> Result<Value, LispError> {
+    if handle == VLA_DOC {
+        if prop_upper == "ACTIVELAYER" {
+            let layer_name = match val {
+                Value::Str(s) => s.clone(),
+                Value::VlaObject(id) => lookup_table_item(*id)
+                    .filter(|it| it.kind == TableItemKind::Layer)
+                    .map(|it| it.name)
+                    .ok_or_else(|| LispError::Cad("Expected layer object or layer name".into()))?,
+                other => other.to_string(),
+            };
+            br.set_var("CLAYER", DxfValue::Str(layer_name))
+                .map_err(LispError::Cad)?;
+            return Ok(Value::Nil);
+        }
+        return Err(LispError::Cad(format!(
+            "ActiveX property '{}' is not writable on IAcadDocument",
+            prop_upper
+        )));
+    }
+
+    if let Some(item) = lookup_table_item(handle) {
+        if item.kind == TableItemKind::Layer {
+            match prop_upper {
+                "COLOR" => {
+                    let c = val_to_f64(val)? as i16;
+                    br.modify_layer_entry(&item.name, Some(c), None, None, None)
+                        .map_err(LispError::Cad)?;
+                    return Ok(Value::Nil);
+                }
+                "FREEZE" => {
+                    br.modify_layer_entry(&item.name, None, Some(val_to_bool(val)), None, None)
+                        .map_err(LispError::Cad)?;
+                    return Ok(Value::Nil);
+                }
+                "LOCK" => {
+                    br.modify_layer_entry(&item.name, None, None, Some(val_to_bool(val)), None)
+                        .map_err(LispError::Cad)?;
+                    return Ok(Value::Nil);
+                }
+                "LAYERON" => {
+                    br.modify_layer_entry(&item.name, None, None, None, Some(!val_to_bool(val)))
+                        .map_err(LispError::Cad)?;
+                    return Ok(Value::Nil);
+                }
+                _ => {
+                    return Err(LispError::Cad(format!(
+                        "ActiveX property '{}' is not writable on IAcadLayer",
+                        prop_upper
+                    )));
+                }
+            }
+        }
+        return Err(LispError::Cad(format!(
+            "ActiveX property '{}' is not writable on {}",
+            prop_upper,
+            object_label(br, handle)
+        )));
+    }
+
+    if is_synthetic_vla_handle(handle) {
+        return Err(LispError::Cad(format!(
+            "ActiveX property '{}' is not writable on {}",
+            prop_upper,
+            object_label(br, handle)
+        )));
+    }
+
+    let mut records = br.ent_get(handle, None).map_err(LispError::Cad)?;
+    let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
+    let obj_name = dxf_type_to_object_name(&etype);
+
+    match prop_upper {
+        "LAYER" => {
+            let new_layer = match val {
+                Value::Str(s) => s.clone(),
+                other => other.to_string(),
+            };
+            set_dxf_code(&mut records, 8, DxfValue::Str(new_layer));
+        }
+        "COLOR" => {
+            let new_color = val_to_f64(val)? as i64;
+            set_dxf_code(&mut records, 62, DxfValue::Int(new_color));
+        }
+        "LINETYPE" => {
+            let lt = match val {
+                Value::Str(s) => s.clone(),
+                other => other.to_string(),
+            };
+            set_dxf_code(&mut records, 6, DxfValue::Str(lt));
+        }
+        "TEXTSTRING" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "DIMENSION") => {
+            let text = match val {
+                Value::Str(s) => s.clone(),
+                other => other.to_string(),
+            };
+            set_dxf_code(&mut records, 1, DxfValue::Str(text));
+        }
+        "HEIGHT" if matches!(etype.as_str(), "TEXT" | "MTEXT") => {
+            set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)?));
+        }
+        "ROTATION" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT") => {
+            set_dxf_code(&mut records, 50, DxfValue::Real(val_to_f64(val)?));
+        }
+        "INSERTIONPOINT" if matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT") => {
+            set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }
+        "STARTPOINT" if etype == "LINE" => {
+            set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }
+        "ENDPOINT" if etype == "LINE" => {
+            set_dxf_code(&mut records, 11, DxfValue::Point(val_to_point(val)?));
+        }
+        "CENTER" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
+            set_dxf_code(&mut records, 10, DxfValue::Point(val_to_point(val)?));
+        }
+        "RADIUS" if matches!(etype.as_str(), "CIRCLE" | "ARC") => {
+            set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)?));
+        }
+        "DIAMETER" if etype == "CIRCLE" => {
+            set_dxf_code(&mut records, 40, DxfValue::Real(val_to_f64(val)? * 0.5));
+        }
+        "STARTANGLE" if etype == "ARC" => {
+            set_dxf_code(&mut records, 50, DxfValue::Real(val_to_f64(val)?));
+        }
+        "ENDANGLE" if etype == "ARC" => {
+            set_dxf_code(&mut records, 51, DxfValue::Real(val_to_f64(val)?));
+        }
+        "CLOSED" if etype == "LWPOLYLINE" => {
+            let flags = dxf_i64(&records, 70).unwrap_or(0);
+            let new_flags = if val_to_bool(val) { flags | 1 } else { flags & !1 };
+            set_dxf_code(&mut records, 70, DxfValue::Int(new_flags));
+        }
+        "ELEVATION" if etype == "LWPOLYLINE" => {
+            set_dxf_code(&mut records, 38, DxfValue::Real(val_to_f64(val)?));
+        }
+        "XSCALEFACTOR" if etype == "INSERT" => {
+            set_dxf_code(&mut records, 41, DxfValue::Real(val_to_f64(val)?));
+        }
+        "YSCALEFACTOR" if etype == "INSERT" => {
+            set_dxf_code(&mut records, 42, DxfValue::Real(val_to_f64(val)?));
+        }
+        "ZSCALEFACTOR" if etype == "INSERT" => {
+            set_dxf_code(&mut records, 43, DxfValue::Real(val_to_f64(val)?));
+        }
+        _ => {
+            return Err(LispError::Cad(format!(
+                "ActiveX property '{}' is not writable on {}",
+                prop_upper, obj_name
+            )));
+        }
+    }
+
+    br.ent_mod(&records).map_err(LispError::Cad)?;
+    Ok(Value::Nil)
+}
+
+pub fn vlax_invoke_method(
+    br: &mut dyn CadBridge,
+    handle: u64,
+    method_upper: &str,
+    extra: &[Value],
+    env_rc: &mut Rc<RefCell<Env>>,
+) -> Result<Value, LispError> {
+    match handle {
+        VLA_DOC => match method_upper {
+            "STARTUNDOMARK" => {
+                br.start_undo_mark().map_err(LispError::Cad)?;
+                Ok(Value::Nil)
+            }
+            "ENDUNDOMARK" => {
+                br.end_undo_mark().map_err(LispError::Cad)?;
+                Ok(Value::Nil)
+            }
+            "REGEN" => {
+                br.redraw(None, None).map_err(LispError::Cad)?;
+                Ok(Value::Nil)
+            }
+            _ => Err(LispError::Cad(format!(
+                "ActiveX method '{}' is not supported on IAcadDocument",
+                method_upper
+            ))),
+        },
+        VLA_MODELSPACE | VLA_PAPERSPACE => invoke_space_method(br, handle, method_upper, extra),
+        VLA_LAYERS => match method_upper {
+            "ITEM" => {
+                if extra.len() != 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "1 (index or name)",
+                        actual: extra.len(),
+                    });
+                }
+                let names = collect_table_names(br, "LAYER");
+                match &extra[0] {
+                    Value::Int(i) => {
+                        let name = names.get(*i as usize).ok_or_else(|| {
+                            LispError::Cad(format!("Layer index {} out of range", i))
+                        })?;
+                        Ok(Value::VlaObject(intern_table_item(TableItemKind::Layer, name)))
+                    }
+                    Value::Str(s) => {
+                        let found = names
+                            .iter()
+                            .find(|n| n.eq_ignore_ascii_case(s))
+                            .ok_or_else(|| LispError::Cad(format!("Layer '{}' not found", s)))?;
+                        Ok(Value::VlaObject(intern_table_item(TableItemKind::Layer, found)))
+                    }
+                    other => Err(LispError::TypeError {
+                        expected: "integer index or layer name string",
+                        actual: other.to_string(),
+                    }),
+                }
+            }
+            "ADD" => {
+                if extra.len() != 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "1 (layer name)",
+                        actual: extra.len(),
+                    });
+                }
+                let name = match &extra[0] {
+                    Value::Str(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                br.add_layer_entry(&name).map_err(LispError::Cad)?;
+                Ok(Value::VlaObject(intern_table_item(TableItemKind::Layer, &name)))
+            }
+            _ => Err(LispError::Cad(format!(
+                "ActiveX method '{}' is not supported on IAcadLayers",
+                method_upper
+            ))),
+        },
+        VLA_BLOCKS => match method_upper {
+            "ITEM" => {
+                if extra.len() != 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "1 (index or name)",
+                        actual: extra.len(),
+                    });
+                }
+                let names = collect_table_names(br, "BLOCK");
+                match &extra[0] {
+                    Value::Int(i) => {
+                        let name = names.get(*i as usize).ok_or_else(|| {
+                            LispError::Cad(format!("Block index {} out of range", i))
+                        })?;
+                        Ok(Value::VlaObject(intern_table_item(TableItemKind::Block, name)))
+                    }
+                    Value::Str(s) => {
+                        let found = names
+                            .iter()
+                            .find(|n| n.eq_ignore_ascii_case(s))
+                            .ok_or_else(|| LispError::Cad(format!("Block '{}' not found", s)))?;
+                        Ok(Value::VlaObject(intern_table_item(TableItemKind::Block, found)))
+                    }
+                    other => Err(LispError::TypeError {
+                        expected: "integer index or block name string",
+                        actual: other.to_string(),
+                    }),
+                }
+            }
+            _ => Err(LispError::Cad(format!(
+                "ActiveX method '{}' is not supported on IAcadBlocks",
+                method_upper
+            ))),
+        },
+        VLA_LAYOUTS => match method_upper {
+            "ITEM" => {
+                if extra.len() != 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "1 (index or name)",
+                        actual: extra.len(),
+                    });
+                }
+                Ok(Value::VlaObject(intern_table_item(
+                    TableItemKind::Layout,
+                    "Model",
+                )))
+            }
+            _ => Err(LispError::Cad(format!(
+                "ActiveX method '{}' is not supported on IAcadLayouts",
+                method_upper
+            ))),
+        },
+        _ => {
+            if is_synthetic_vla_handle(handle) {
+                return Err(LispError::Cad(format!(
+                    "ActiveX method '{}' is not supported on {}",
+                    method_upper,
+                    object_label(br, handle)
+                )));
+            }
+            invoke_entity_method(br, handle, method_upper, extra, env_rc)
+        }
+    }
+}
+
+fn invoke_space_method(
+    br: &mut dyn CadBridge,
+    space_handle: u64,
+    method_upper: &str,
+    extra: &[Value],
+) -> Result<Value, LispError> {
+    match method_upper {
+        "ITEM" => {
+            if extra.len() != 1 {
+                return Err(LispError::WrongArgCount {
+                    expected: "1 (index)",
+                    actual: extra.len(),
+                });
+            }
+            let idx = val_to_f64(&extra[0])? as usize;
+            let handles = collect_entity_handles(br);
+            let h = handles
+                .get(idx)
+                .copied()
+                .ok_or_else(|| LispError::Cad(format!("Collection index {} out of range", idx)))?;
+            Ok(Value::VlaObject(h))
+        }
+        "ADDLINE" => {
+            if extra.len() != 2 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 (start-pt end-pt)",
+                    actual: extra.len(),
+                });
+            }
+            let p1 = val_to_point(&extra[0])?;
+            let p2 = val_to_point(&extra[1])?;
+            let h = br
+                .ent_make(&[
+                    (0, DxfValue::Str("LINE".into())),
+                    (10, DxfValue::Point(p1)),
+                    (11, DxfValue::Point(p2)),
+                ])
+                .map_err(LispError::Cad)?;
+            Ok(Value::VlaObject(h))
+        }
+        "ADDCIRCLE" => {
+            if extra.len() != 2 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 (center radius)",
+                    actual: extra.len(),
+                });
+            }
+            let c = val_to_point(&extra[0])?;
+            let r = val_to_f64(&extra[1])?;
+            let h = br
+                .ent_make(&[
+                    (0, DxfValue::Str("CIRCLE".into())),
+                    (10, DxfValue::Point(c)),
+                    (40, DxfValue::Real(r)),
+                ])
+                .map_err(LispError::Cad)?;
+            Ok(Value::VlaObject(h))
+        }
+        "ADDARC" => {
+            if extra.len() != 4 {
+                return Err(LispError::WrongArgCount {
+                    expected: "4 (center radius start-angle end-angle)",
+                    actual: extra.len(),
+                });
+            }
+            let c = val_to_point(&extra[0])?;
+            let r = val_to_f64(&extra[1])?;
+            let sa = val_to_f64(&extra[2])?;
+            let ea = val_to_f64(&extra[3])?;
+            let h = br
+                .ent_make(&[
+                    (0, DxfValue::Str("ARC".into())),
+                    (10, DxfValue::Point(c)),
+                    (40, DxfValue::Real(r)),
+                    (50, DxfValue::Real(sa)),
+                    (51, DxfValue::Real(ea)),
+                ])
+                .map_err(LispError::Cad)?;
+            Ok(Value::VlaObject(h))
+        }
+        "ADDTEXT" => {
+            if extra.len() != 3 {
+                return Err(LispError::WrongArgCount {
+                    expected: "3 (text-string insertion-point height)",
+                    actual: extra.len(),
+                });
+            }
+            let txt = match &extra[0] {
+                Value::Str(s) => s.clone(),
+                other => other.to_string(),
+            };
+            let pt = val_to_point(&extra[1])?;
+            let height = val_to_f64(&extra[2])?;
+            let h = br
+                .ent_make(&[
+                    (0, DxfValue::Str("TEXT".into())),
+                    (1, DxfValue::Str(txt)),
+                    (10, DxfValue::Point(pt)),
+                    (40, DxfValue::Real(height)),
+                ])
+                .map_err(LispError::Cad)?;
+            Ok(Value::VlaObject(h))
+        }
+        "ADDMTEXT" => {
+            if extra.len() != 3 {
+                return Err(LispError::WrongArgCount {
+                    expected: "3 (insertion-point width text-string)",
+                    actual: extra.len(),
+                });
+            }
+            let pt = val_to_point(&extra[0])?;
+            let _width = val_to_f64(&extra[1])?;
+            let txt = match &extra[2] {
+                Value::Str(s) => s.clone(),
+                other => other.to_string(),
+            };
+            let h = br
+                .ent_make(&[
+                    (0, DxfValue::Str("MTEXT".into())),
+                    (1, DxfValue::Str(txt)),
+                    (10, DxfValue::Point(pt)),
+                    (40, DxfValue::Real(2.5)),
+                ])
+                .map_err(LispError::Cad)?;
+            Ok(Value::VlaObject(h))
+        }
+        "ADDPOINT" => {
+            if extra.len() != 1 {
+                return Err(LispError::WrongArgCount {
+                    expected: "1 (point)",
+                    actual: extra.len(),
+                });
+            }
+            let pt = val_to_point(&extra[0])?;
+            let h = br
+                .ent_make(&[
+                    (0, DxfValue::Str("POINT".into())),
+                    (10, DxfValue::Point(pt)),
+                ])
+                .map_err(LispError::Cad)?;
+            Ok(Value::VlaObject(h))
+        }
+        "ADDLIGHTWEIGHTPOLYLINE" => {
+            if extra.len() != 1 {
+                return Err(LispError::WrongArgCount {
+                    expected: "1 (2D-vertex-list)",
+                    actual: extra.len(),
+                });
+            }
+            let nums = extra[0].to_vec().ok_or_else(|| LispError::TypeError {
+                expected: "coordinate list",
+                actual: extra[0].to_string(),
+            })?;
+            if nums.len() < 4 || nums.len() % 2 != 0 {
+                return Err(LispError::Cad(
+                    "AddLightWeightPolyline requires an even list of at least 4 coordinates (x0 y0 x1 y1 ...)".into(),
+                ));
+            }
+            let mut elist = vec![
+                (0, DxfValue::Str("LWPOLYLINE".into())),
+                (70, DxfValue::Int(0)),
+            ];
+            for chunk in nums.chunks(2) {
+                let x = val_to_f64(&chunk[0])?;
+                let y = val_to_f64(&chunk[1])?;
+                elist.push((10, DxfValue::Point([x, y, 0.0])));
+            }
+            let h = br.ent_make(&elist).map_err(LispError::Cad)?;
+            Ok(Value::VlaObject(h))
+        }
+        "INSERTBLOCK" => {
+            if extra.len() < 2 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 to 6 (pt name [sx sy sz rot])",
+                    actual: extra.len(),
+                });
+            }
+            let pt = val_to_point(&extra[0])?;
+            let name = match &extra[1] {
+                Value::Str(s) => s.clone(),
+                other => other.to_string(),
+            };
+            let sx = extra.get(2).map(val_to_f64).transpose()?.unwrap_or(1.0);
+            let sy = extra.get(3).map(val_to_f64).transpose()?.unwrap_or(1.0);
+            let sz = extra.get(4).map(val_to_f64).transpose()?.unwrap_or(1.0);
+            let rot = extra.get(5).map(val_to_f64).transpose()?.unwrap_or(0.0);
+            let h = br
+                .ent_make(&[
+                    (0, DxfValue::Str("INSERT".into())),
+                    (2, DxfValue::Str(name)),
+                    (10, DxfValue::Point(pt)),
+                    (41, DxfValue::Real(sx)),
+                    (42, DxfValue::Real(sy)),
+                    (43, DxfValue::Real(sz)),
+                    (50, DxfValue::Real(rot)),
+                ])
+                .map_err(LispError::Cad)?;
+            Ok(Value::VlaObject(h))
+        }
+        _ => Err(LispError::Cad(format!(
+            "ActiveX method '{}' is not supported on {}",
+            method_upper,
+            object_label(br, space_handle)
+        ))),
+    }
+}
+
+fn invoke_entity_method(
+    br: &mut dyn CadBridge,
+    handle: u64,
+    method_upper: &str,
+    extra: &[Value],
+    env_rc: &mut Rc<RefCell<Env>>,
+) -> Result<Value, LispError> {
+    let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
+    let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
+    let obj_name = dxf_type_to_object_name(&etype);
+
+    match method_upper {
+        "DELETE" | "ERASE" => {
+            br.ent_del(handle).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
+        "UPDATE" | "HIGHLIGHT" => {
+            let _ = br.redraw(Some(handle), None);
+            Ok(Value::Nil)
+        }
+        "COPY" => {
+            let cloned: Vec<(i16, DxfValue)> = records
+                .into_iter()
+                .filter(|(c, _)| *c != 5 && *c != -1)
+                .collect();
+            let new_h = br.ent_make(&cloned).map_err(LispError::Cad)?;
+            Ok(Value::VlaObject(new_h))
+        }
+        "MOVE" => {
+            if extra.len() != 2 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 (from-pt to-pt)",
+                    actual: extra.len(),
+                });
+            }
+            let p1 = val_to_point(&extra[0])?;
+            let p2 = val_to_point(&extra[1])?;
+            let dx = p2[0] - p1[0];
+            let dy = p2[1] - p1[1];
+            let dz = p2[2] - p1[2];
+            let mut moved = records;
+            for (code, val) in &mut moved {
+                if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
+                    if let DxfValue::Point(pt) = val {
+                        pt[0] += dx;
+                        pt[1] += dy;
+                        pt[2] += dz;
+                    }
+                } else if *code == 38 && etype == "LWPOLYLINE" {
+                    if let DxfValue::Real(elev) = val {
+                        *elev += dz;
+                    }
+                }
+            }
+            br.ent_mod(&moved).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
+        "ROTATE" => {
+            if extra.len() != 2 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 (base-pt angle-rad)",
+                    actual: extra.len(),
+                });
+            }
+            let base = val_to_point(&extra[0])?;
+            let ang = val_to_f64(&extra[1])?;
+            let (s, c) = ang.sin_cos();
+            let mut rotated = records;
+            for (code, val) in &mut rotated {
+                if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
+                    if let DxfValue::Point(pt) = val {
+                        let rx = pt[0] - base[0];
+                        let ry = pt[1] - base[1];
+                        pt[0] = base[0] + rx * c - ry * s;
+                        pt[1] = base[1] + rx * s + ry * c;
+                    }
+                } else if matches!(*code, 50 | 51) {
+                    if let DxfValue::Real(a) = val {
+                        *a = (*a + ang).rem_euclid(TAU);
+                    }
+                }
+            }
+            br.ent_mod(&rotated).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
+        "SCALEENTITY" => {
+            if extra.len() != 2 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 (base-pt scale-factor)",
+                    actual: extra.len(),
+                });
+            }
+            let base = val_to_point(&extra[0])?;
+            let sf = val_to_f64(&extra[1])?;
+            let mut scaled = records;
+            for (code, val) in &mut scaled {
+                if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
+                    if let DxfValue::Point(pt) = val {
+                        pt[0] = base[0] + (pt[0] - base[0]) * sf;
+                        pt[1] = base[1] + (pt[1] - base[1]) * sf;
+                        pt[2] = base[2] + (pt[2] - base[2]) * sf;
+                    }
+                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT") {
+                    if let DxfValue::Real(r) = val {
+                        *r *= sf.abs();
+                    }
+                } else if matches!(*code, 41 | 42 | 43) && etype == "INSERT" {
+                    if let DxfValue::Real(r) = val {
+                        *r *= sf;
+                    }
+                }
+            }
+            br.ent_mod(&scaled).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
+        "MIRROR" => {
+            if extra.len() != 2 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 (pt1 pt2)",
+                    actual: extra.len(),
+                });
+            }
+            let p1 = val_to_point(&extra[0])?;
+            let p2 = val_to_point(&extra[1])?;
+            let dx = p2[0] - p1[0];
+            let dy = p2[1] - p1[1];
+            let len_sq = dx * dx + dy * dy;
+            if len_sq <= 1e-18 {
+                return Err(LispError::Cad("Mirror axis points must be distinct".into()));
+            }
+            let axis_ang = dy.atan2(dx);
+            let reflect_pt = |pt: [f64; 3]| -> [f64; 3] {
+                let vx = pt[0] - p1[0];
+                let vy = pt[1] - p1[1];
+                let t = (vx * dx + vy * dy) / len_sq;
+                let px = p1[0] + t * dx;
+                let py = p1[1] + t * dy;
+                [2.0 * px - pt[0], 2.0 * py - pt[1], pt[2]]
+            };
+
+            let mut mirrored: Vec<(i16, DxfValue)> = records
+                .into_iter()
+                .filter(|(c, _)| *c != 5 && *c != -1)
+                .collect();
+            let mut old_sa = None;
+            let mut old_ea = None;
+            for (code, val) in &mut mirrored {
+                if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
+                    if let DxfValue::Point(pt) = val {
+                        *pt = reflect_pt(*pt);
+                    }
+                } else if *code == 42 && etype == "LWPOLYLINE" {
+                    if let DxfValue::Real(b) = val {
+                        *b = -*b;
+                    }
+                } else if *code == 50 {
+                    if let DxfValue::Real(a) = val {
+                        if etype == "ARC" {
+                            old_sa = Some(*a);
+                        } else {
+                            *a = (2.0 * axis_ang - *a).rem_euclid(TAU);
+                        }
+                    }
+                } else if *code == 51 && etype == "ARC" {
+                    if let DxfValue::Real(a) = val {
+                        old_ea = Some(*a);
+                    }
+                }
+            }
+            if etype == "ARC" {
+                if let (Some(sa), Some(ea)) = (old_sa, old_ea) {
+                    let new_sa = (2.0 * axis_ang - ea).rem_euclid(TAU);
+                    let new_ea = (2.0 * axis_ang - sa).rem_euclid(TAU);
+                    set_dxf_code(&mut mirrored, 50, DxfValue::Real(new_sa));
+                    set_dxf_code(&mut mirrored, 51, DxfValue::Real(new_ea));
+                }
+            }
+            let new_h = br.ent_make(&mirrored).map_err(LispError::Cad)?;
+            Ok(Value::VlaObject(new_h))
+        }
+        "GETBOUNDINGBOX" => {
+            let (min_pt, max_pt) = compute_entity_bbox(&records);
+            let min_val = pt_to_lisp(min_pt);
+            let max_val = pt_to_lisp(max_pt);
+            match extra.len() {
+                0 => Ok(Value::from_slice(&[min_val, max_val])),
+                2 => {
+                    let min_sym = match &extra[0] {
+                        Value::Sym(s) => s.clone(),
+                        Value::Str(s) => Symbol::new(s),
+                        other => {
+                            return Err(LispError::TypeError {
+                                expected: "output variable symbol for minPoint",
+                                actual: other.to_string(),
+                            })
+                        }
+                    };
+                    let max_sym = match &extra[1] {
+                        Value::Sym(s) => s.clone(),
+                        Value::Str(s) => Symbol::new(s),
+                        other => {
+                            return Err(LispError::TypeError {
+                                expected: "output variable symbol for maxPoint",
+                                actual: other.to_string(),
+                            })
+                        }
+                    };
+                    Env::setq(env_rc, min_sym, min_val);
+                    Env::setq(env_rc, max_sym, max_val);
+                    Ok(Value::Nil)
+                }
+                n => Err(LispError::WrongArgCount {
+                    expected: "0 or 2 ('minpt 'maxpt)",
+                    actual: n,
+                }),
+            }
+        }
+        _ => Err(LispError::Cad(format!(
+            "ActiveX method '{}' is not supported on {}",
+            method_upper, obj_name
+        ))),
+    }
+}
+
+fn expand_bbox(min: &mut [f64; 3], max: &mut [f64; 3], pt: [f64; 3]) {
+    for k in 0..3 {
+        if pt[k] < min[k] {
+            min[k] = pt[k];
+        }
+        if pt[k] > max[k] {
+            max[k] = pt[k];
+        }
+    }
+}
+
+fn expand_arc_bbox(
+    min: &mut [f64; 3],
+    max: &mut [f64; 3],
+    center: [f64; 3],
+    radius: f64,
+    start_angle: f64,
+    sweep: f64,
+) {
+    let end_angle = start_angle + sweep;
+    expand_bbox(
+        min,
+        max,
+        [
+            center[0] + radius * start_angle.cos(),
+            center[1] + radius * start_angle.sin(),
+            center[2],
+        ],
+    );
+    expand_bbox(
+        min,
+        max,
+        [
+            center[0] + radius * end_angle.cos(),
+            center[1] + radius * end_angle.sin(),
+            center[2],
+        ],
+    );
+    for cardinal in [0.0, FRAC_PI_2, PI, 3.0 * FRAC_PI_2] {
+        let on_arc = if sweep >= 0.0 {
+            (cardinal - start_angle).rem_euclid(TAU) <= sweep + 1e-9
+        } else {
+            (start_angle - cardinal).rem_euclid(TAU) <= -sweep + 1e-9
+        };
+        if on_arc {
+            expand_bbox(
+                min,
+                max,
+                [
+                    center[0] + radius * cardinal.cos(),
+                    center[1] + radius * cardinal.sin(),
+                    center[2],
+                ],
+            );
+        }
+    }
+}
+
+pub fn compute_entity_bbox(records: &[(i16, DxfValue)]) -> ([f64; 3], [f64; 3]) {
+    let etype = dxf_str(records, 0).unwrap_or("").to_ascii_uppercase();
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+
+    match etype.as_str() {
+        "CIRCLE" => {
+            let c = dxf_pt(records, 10).unwrap_or([0.0, 0.0, 0.0]);
+            let r = dxf_f64(records, 40).unwrap_or(0.0).abs();
+            expand_bbox(&mut min, &mut max, [c[0] - r, c[1] - r, c[2]]);
+            expand_bbox(&mut min, &mut max, [c[0] + r, c[1] + r, c[2]]);
+        }
+        "ARC" => {
+            let info = curve::extract_curve_info(records);
+            if let curve::CurveGeometry::Arc {
+                center,
+                radius,
+                start_angle,
+                sweep,
+            } = info.geometry
+            {
+                expand_arc_bbox(&mut min, &mut max, center, radius, start_angle, sweep);
+            }
+        }
+        "LWPOLYLINE" | "POLYLINE" => {
+            let info = curve::extract_curve_info(records);
+            if let curve::CurveGeometry::Polyline {
+                segments,
+                fallback_point,
+                ..
+            } = info.geometry
+            {
+                if segments.is_empty() {
+                    if let Some(p) = fallback_point {
+                        expand_bbox(&mut min, &mut max, p);
+                    }
+                } else {
+                    for seg in segments {
+                        match seg {
+                            curve::PolySegment::Line { p1, p2, .. } => {
+                                expand_bbox(&mut min, &mut max, p1);
+                                expand_bbox(&mut min, &mut max, p2);
+                            }
+                            curve::PolySegment::Arc {
+                                center,
+                                radius,
+                                start_angle,
+                                sweep,
+                                ..
+                            } => {
+                                expand_arc_bbox(
+                                    &mut min,
+                                    &mut max,
+                                    center,
+                                    radius,
+                                    start_angle,
+                                    sweep,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _ => {
+            for (c, v) in records {
+                if matches!(*c, 10 | 11 | 12 | 13 | 14 | 15) {
+                    if let DxfValue::Point(pt) = v {
+                        expand_bbox(&mut min, &mut max, *pt);
+                    }
+                }
+            }
+        }
+    }
+
+    if !min[0].is_finite() {
+        ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+    } else {
+        (min, max)
+    }
+}
+
+pub fn vlax_property_available_p(
+    br: &dyn CadBridge,
+    handle: u64,
+    prop_upper: &str,
+    check_writable: bool,
+) -> bool {
+    match handle {
+        VLA_APP => {
+            !check_writable && matches!(prop_upper, "ACTIVEDOCUMENT" | "DOCUMENT" | "OBJECTNAME" | "NAME" | "VERSION")
+        }
+        VLA_DOC => {
+            if check_writable {
+                prop_upper == "ACTIVELAYER"
+            } else {
+                matches!(
+                    prop_upper,
+                    "MODELSPACE"
+                        | "PAPERSPACE"
+                        | "LAYERS"
+                        | "BLOCKS"
+                        | "LAYOUTS"
+                        | "UTILITY"
+                        | "APPLICATION"
+                        | "OBJECTNAME"
+                        | "NAME"
+                        | "FULLNAME"
+                        | "ACTIVELAYER"
+                )
+            }
+        }
+        VLA_MODELSPACE | VLA_PAPERSPACE => {
+            !check_writable && matches!(prop_upper, "COUNT" | "NAME" | "OBJECTNAME" | "DOCUMENT")
+        }
+        VLA_LAYERS | VLA_BLOCKS | VLA_LAYOUTS => {
+            !check_writable && matches!(prop_upper, "COUNT" | "OBJECTNAME" | "DOCUMENT")
+        }
+        VLA_UTILITY => !check_writable && matches!(prop_upper, "OBJECTNAME" | "DOCUMENT"),
+        _ => {
+            if let Some(item) = lookup_table_item(handle) {
+                return match item.kind {
+                    TableItemKind::Layer => {
+                        if check_writable {
+                            matches!(prop_upper, "COLOR" | "FREEZE" | "LOCK" | "LAYERON")
+                        } else {
+                            matches!(
+                                prop_upper,
+                                "NAME" | "OBJECTNAME" | "COLOR" | "LAYERON" | "FREEZE" | "LOCK" | "LINETYPE" | "DOCUMENT"
+                            )
+                        }
+                    }
+                    TableItemKind::Block | TableItemKind::Layout => {
+                        !check_writable && matches!(prop_upper, "NAME" | "OBJECTNAME" | "DOCUMENT")
+                    }
+                };
+            }
+            let Ok(records) = br.ent_get(handle, None) else {
+                return false;
+            };
+            let etype = dxf_str(&records, 0).unwrap_or("").to_ascii_uppercase();
+            let common_ro = matches!(
+                prop_upper,
+                "OBJECTNAME" | "ENTITYNAME" | "HANDLE" | "DOCUMENT" | "APPLICATION"
+            );
+            let common_rw = matches!(prop_upper, "LAYER" | "COLOR" | "LINETYPE");
+            let type_rw = match etype.as_str() {
+                "LINE" => matches!(prop_upper, "STARTPOINT" | "ENDPOINT"),
+                "CIRCLE" => matches!(prop_upper, "CENTER" | "RADIUS" | "DIAMETER"),
+                "ARC" => matches!(prop_upper, "CENTER" | "RADIUS" | "STARTANGLE" | "ENDANGLE"),
+                "LWPOLYLINE" => matches!(prop_upper, "CLOSED" | "ELEVATION"),
+                "TEXT" | "MTEXT" => matches!(prop_upper, "TEXTSTRING" | "HEIGHT" | "ROTATION" | "INSERTIONPOINT"),
+                "INSERT" => matches!(
+                    prop_upper,
+                    "INSERTIONPOINT" | "ROTATION" | "XSCALEFACTOR" | "YSCALEFACTOR" | "ZSCALEFACTOR"
+                ),
+                "DIMENSION" => prop_upper == "TEXTSTRING",
+                _ => false,
+            };
+            let type_ro = match etype.as_str() {
+                "LINE" => matches!(prop_upper, "LENGTH" | "COORDINATES"),
+                "CIRCLE" => matches!(prop_upper, "CIRCUMFERENCE" | "LENGTH" | "AREA" | "CLOSED"),
+                "ARC" => matches!(prop_upper, "STARTPOINT" | "ENDPOINT" | "TOTALANGLE" | "ARCLENGTH" | "LENGTH" | "AREA"),
+                "LWPOLYLINE" | "POLYLINE" => matches!(
+                    prop_upper,
+                    "STARTPOINT" | "ENDPOINT" | "LENGTH" | "AREA" | "COORDINATES"
+                ),
+                "POINT" => prop_upper == "COORDINATES",
+                "INSERT" => prop_upper == "NAME",
+                "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => prop_upper == "TEXTSTRING",
+                _ => false,
+            };
+            if check_writable {
+                common_rw || type_rw
+            } else {
+                common_ro || common_rw || type_rw || type_ro
+            }
+        }
+    }
+}
+
+pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &str) -> bool {
+    match handle {
+        VLA_APP | VLA_UTILITY => false,
+        VLA_DOC => matches!(method_upper, "STARTUNDOMARK" | "ENDUNDOMARK" | "REGEN"),
+        VLA_MODELSPACE | VLA_PAPERSPACE => matches!(
+            method_upper,
+            "ITEM"
+                | "ADDLINE"
+                | "ADDCIRCLE"
+                | "ADDARC"
+                | "ADDTEXT"
+                | "ADDMTEXT"
+                | "ADDPOINT"
+                | "ADDLIGHTWEIGHTPOLYLINE"
+                | "INSERTBLOCK"
+        ),
+        VLA_LAYERS => matches!(method_upper, "ITEM" | "ADD"),
+        VLA_BLOCKS | VLA_LAYOUTS => method_upper == "ITEM",
+        _ => {
+            if is_synthetic_vla_handle(handle) {
+                return false;
+            }
+            if br.ent_get(handle, None).is_err() {
+                return false;
+            }
+            matches!(
+                method_upper,
+                "DELETE"
+                    | "ERASE"
+                    | "COPY"
+                    | "MOVE"
+                    | "ROTATE"
+                    | "SCALEENTITY"
+                    | "MIRROR"
+                    | "GETBOUNDINGBOX"
+                    | "UPDATE"
+                    | "HIGHLIGHT"
+            )
+        }
+    }
+}

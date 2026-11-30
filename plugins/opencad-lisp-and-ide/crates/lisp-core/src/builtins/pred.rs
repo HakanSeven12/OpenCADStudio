@@ -4,59 +4,31 @@ use crate::error::LispError;
 
 pub fn register(env: &mut Env) {
     env.def_subr("=", |args, _| {
-        if args.len() < 2 { return Err(LispError::WrongArgCount { expected: "at least 2", actual: args.len() }); }
-        match &args[0] {
-            Value::Str(first_str) => {
-                for arg in &args[1..] {
-                    match arg {
-                        Value::Str(s) if s == first_str => {}
-                        _ => return Ok(Value::Nil),
-                    }
-                }
-                Ok(Value::T)
-            }
-            Value::Sym(sym) => {
-                for arg in &args[1..] {
-                    match arg {
-                        Value::Sym(s) if s == sym => {}
-                        _ => return Ok(Value::Nil),
-                    }
-                }
-                Ok(Value::T)
-            }
-            Value::Nil => {
-                for arg in &args[1..] {
-                    if !arg.is_nil() { return Ok(Value::Nil); }
-                }
-                Ok(Value::T)
-            }
-            _ => {
-                let first = to_num(&args[0])?;
-                for arg in &args[1..] {
-                    if (to_num(arg)? - first).abs() > 1e-12 {
-                        return Ok(Value::Nil);
-                    }
-                }
-                Ok(Value::T)
+        if args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "at least 1", actual: 0 });
+        }
+        let first = &args[0];
+        for arg in &args[1..] {
+            if !values_eq_op(first, arg) {
+                return Ok(Value::Nil);
             }
         }
+        Ok(Value::T)
     });
 
     env.def_subr("/=", |args, _| {
-        if args.len() != 2 { return Err(LispError::WrongArgCount { expected: "2", actual: args.len() }); }
-        match (&args[0], &args[1]) {
-            (Value::Str(a), Value::Str(b)) => if a != b { Ok(Value::T) } else { Ok(Value::Nil) },
-            (Value::Sym(a), Value::Sym(b)) => if a != b { Ok(Value::T) } else { Ok(Value::Nil) },
-            (Value::Nil, Value::Nil) => Ok(Value::Nil),
-            (Value::Nil, _) | (_, Value::Nil) => Ok(Value::T),
-            (Value::Str(_), _) | (_, Value::Str(_)) => Ok(Value::T),
-            (Value::Sym(_), _) | (_, Value::Sym(_)) => Ok(Value::T),
-            _ => {
-                let a = to_num(&args[0])?;
-                let b = to_num(&args[1])?;
-                if (a - b).abs() > 1e-12 { Ok(Value::T) } else { Ok(Value::Nil) }
+        if args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "at least 1", actual: 0 });
+        }
+        if args.len() == 1 {
+            return Ok(Value::T);
+        }
+        for pair in args.windows(2) {
+            if values_eq_op(&pair[0], &pair[1]) {
+                return Ok(Value::Nil);
             }
         }
+        Ok(Value::T)
     });
 
     env.def_subr("<", |args, _| {
@@ -286,6 +258,38 @@ fn equal_with_fuzz(a: &Value, b: &Value, fuzz: f64) -> bool {
             equal_with_fuzz(&x_c.car, &y_c.car, fuzz) && equal_with_fuzz(&x_c.cdr, &y_c.cdr, fuzz)
         }
         (other_a, other_b) => other_a == other_b,
+    }
+}
+
+/// Value equality for standard CAD LISP `=` and `/=`: compares numbers with
+/// `Int`/`Real` coercion and compares all other types structurally/by identity,
+/// returning `false` (never raising a type error) when types differ.
+fn values_eq_op(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Nil, Value::Nil) => true,
+        (Value::T, Value::T) => true,
+        (Value::Int(x), Value::Int(y)) => x == y,
+        (Value::Real(x), Value::Real(y)) => (x - y).abs() <= 1e-12,
+        (Value::Int(x), Value::Real(y)) => ((*x as f64) - y).abs() <= 1e-12,
+        (Value::Real(x), Value::Int(y)) => (x - (*y as f64)).abs() <= 1e-12,
+        (Value::Str(x), Value::Str(y)) => x == y,
+        (Value::Sym(x), Value::Sym(y)) => x == y,
+        (Value::Ename(x), Value::Ename(y)) => x == y,
+        (Value::PickSet(x), Value::PickSet(y)) => x == y,
+        (Value::VlaObject(x), Value::VlaObject(y)) => x == y,
+        (Value::File(x), Value::File(y)) => x == y,
+        (Value::CatchError(x), Value::CatchError(y)) => x == y,
+        (Value::Subr { name: x, .. }, Value::Subr { name: y, .. }) => x == y,
+        (Value::USubr(x), Value::USubr(y)) => std::sync::Arc::ptr_eq(x, y),
+        (Value::Cons(x), Value::Cons(y)) => {
+            if std::rc::Rc::ptr_eq(x, y) {
+                return true;
+            }
+            let x_c = x.borrow();
+            let y_c = y.borrow();
+            values_eq_op(&x_c.car, &y_c.car) && values_eq_op(&x_c.cdr, &y_c.cdr)
+        }
+        _ => false,
     }
 }
 

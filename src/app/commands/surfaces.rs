@@ -13,6 +13,7 @@ use crate::ui::window::surface_dialogs::{
     object_layer, template_name, CorridorSurfacesWindow, CreateSurfaceWindow, CropSurfaceWindow, CropTarget, GradingGroupWindow, LayerList, Modifier, NameStep,
     ObjectLayerStep, Purpose, SurfaceDialogMsg as M, SurfaceKind, NEXT_COUNTER,
 };
+use crate::ui::messages::TabMsg;
 
 /// The windows the menu opens.
 #[derive(Debug, Default)]
@@ -717,7 +718,7 @@ impl OpenCADStudio {
                 self.surface_dialogs.crop_pending = Some((definitions, w.name.clone(), w.description.clone(), w.template.trim().to_string()));
                 self.surface_dialogs.crop = None;
                 self.close_active_modal();
-                return Task::done(Message::TabNew).chain(Task::done(Message::SurfaceDialog(M::CropIntoNew)));
+                return Task::done(Message::Tab(TabMsg::New)).chain(Task::done(Message::SurfaceDialog(M::CropIntoNew)));
             }
         }
         self.surface_dialogs.crop = None;

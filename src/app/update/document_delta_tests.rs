@@ -53,6 +53,7 @@ use document::EntityType;
 use ocs_plugin_api::host::DocumentDeltaSnapshot;
 
 use crate::app::{Message, OpenCADStudio};
+use crate::ui::messages::TabMsg;
 
 fn app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -406,7 +407,7 @@ fn document_delta_plugin_entity_kinds_match_the_journal_replay_exactly() {
 fn document_delta_interleaved_tab_edits_stay_scoped_to_their_tab() {
     let mut app = app();
     let i = tab(&app);
-    let _ = app.update(Message::TabNew);
+    let _ = app.update(Message::Tab(TabMsg::New));
     let other = tab(&app);
     assert_ne!(
         app.tabs[i].id, app.tabs[other].id,
@@ -426,9 +427,9 @@ fn document_delta_interleaved_tab_edits_stay_scoped_to_their_tab() {
     // TabNew made the fresh tab active. Switch back to tab A: the switch
     // settles A's exact-empty boundary; then A's edit publishes its own +1;
     // the same round-trip for tab B.
-    let _ = app.update(Message::TabSwitch(i));
+    let _ = app.update(Message::Tab(TabMsg::Switch(i)));
     app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
-    let _ = app.update(Message::TabSwitch(other));
+    let _ = app.update(Message::Tab(TabMsg::Switch(other)));
     app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 2,0"}"#);
 
     let log = dispatch_log();

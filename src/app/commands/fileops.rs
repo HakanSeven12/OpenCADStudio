@@ -2,6 +2,7 @@ use super::*;
 use crate::ui::messages::SaveMsg;
 #[cfg(target_arch = "wasm32")]
 use crate::ui::messages::WebMsg;
+use crate::ui::messages::TabMsg;
 
 impl OpenCADStudio {
     /// The drawing templates (.dwt) in the default template's folder.
@@ -41,7 +42,7 @@ impl OpenCADStudio {
         match cmd {
             // QNEW starts from the default template (Options > Files); NEW
             // asks which template to start from (#1635).
-            "QNEW" => return Some(Task::done(Message::TabNew)),
+            "QNEW" => return Some(Task::done(Message::Tab(TabMsg::New))),
             "NEW" => {
                 self.start_templates = None;
                 let template_dir = self.template_dir();
@@ -322,12 +323,12 @@ impl OpenCADStudio {
             // inside the prompt's own command step, which still indexes the tab.
             "CLOSE NO" => {
                 self.tabs[i].dirty = false;
-                return Some(Task::done(Message::TabClose(self.tabs[i].id)));
+                return Some(Task::done(Message::Tab(TabMsg::Close(self.tabs[i].id))));
             }
             "CLOSE YES" => return Some(self.save_then(i, false)),
             "CLOSE" => {
                 return Some(match self.tabs.get(self.active_tab) {
-                    Some(tab) => Task::done(Message::TabClose(tab.id)),
+                    Some(tab) => Task::done(Message::Tab(TabMsg::Close(tab.id))),
                     None => Task::none(),
                 });
             }
@@ -633,7 +634,7 @@ impl OpenCADStudio {
                 if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
                     tab.dirty = false;
                 }
-                let task = self.update(Message::TabClose(id));
+                let task = self.update(Message::Tab(TabMsg::Close(id)));
                 let _ = self.drive_headless_task(task);
             }
         }
@@ -779,7 +780,7 @@ impl OpenCADStudio {
                 return Task::none();
             }
             if let Some(idx) = self.tab_showing(&path) {
-                return Task::done(Message::TabSwitch(idx));
+                return Task::done(Message::Tab(TabMsg::Switch(idx)));
             }
             if self.opening.is_some() {
                 self.pending_opens.push_back(path);
@@ -893,7 +894,7 @@ impl OpenCADStudio {
                 return if quit {
                     self.exit_from_command_line()
                 } else {
-                    Task::done(Message::TabClose(self.tabs[i].id))
+                    Task::done(Message::Tab(TabMsg::Close(self.tabs[i].id)))
                 };
             }
             self.prepare_native_save(i);
@@ -915,7 +916,7 @@ impl OpenCADStudio {
         if quit {
             self.request_quit_with_block_edits()
         } else {
-            Task::done(Message::TabClose(self.tabs[i].id))
+            Task::done(Message::Tab(TabMsg::Close(self.tabs[i].id)))
         }
     }
 }

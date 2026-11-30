@@ -4,6 +4,7 @@ use iced::{
     Element, Fill,
     widget::{Space, button, checkbox, column, container, row, scrollable, text},
 };
+use crate::ui::messages::BlockCycleMsg;
 
 pub struct Row {
     pub handle: Handle,
@@ -67,7 +68,7 @@ pub fn view_window(state: &State) -> Element<'_, Message> {
     for (index, grip) in state.rows.iter().enumerate() {
         let cells = row![
             checkbox(grip.enabled)
-                .on_toggle(move |enabled| Message::BlockCycleEnable(index, enabled))
+                .on_toggle(move |enabled| Message::BlockCycle(BlockCycleMsg::Enable(index, enabled)))
                 .width(70),
             text(&grip.name).width(180),
             text(&grip.parameter_type).width(145),
@@ -77,7 +78,7 @@ pub fn view_window(state: &State) -> Element<'_, Message> {
         .align_y(iced::Center);
         rows = rows.push(
             button(cells)
-                .on_press(Message::BlockCycleSelect(index))
+                .on_press(Message::BlockCycle(BlockCycleMsg::Select(index)))
                 .padding(6)
                 .style(if state.selected == Some(index) {
                     button::primary
@@ -91,12 +92,12 @@ pub fn view_window(state: &State) -> Element<'_, Message> {
     let mut cycling = button(text(crate::t!("Cycling"))).width(Fill);
     if let Some(index) = state.selected.filter(|index| *index < state.rows.len()) {
         if index > 0 {
-            up = up.on_press(Message::BlockCycleMove(index, true));
+            up = up.on_press(Message::BlockCycle(BlockCycleMsg::Move(index, true)));
         }
         if index + 1 < state.rows.len() {
-            down = down.on_press(Message::BlockCycleMove(index, false));
+            down = down.on_press(Message::BlockCycle(BlockCycleMsg::Move(index, false)));
         }
-        cycling = cycling.on_press(Message::BlockCycleEnable(index, !state.rows[index].enabled));
+        cycling = cycling.on_press(Message::BlockCycle(BlockCycleMsg::Enable(index, !state.rows[index].enabled)));
     }
     let list = scrollable(rows)
         .direction(scrollable::Direction::Both {
@@ -121,7 +122,7 @@ pub fn view_window(state: &State) -> Element<'_, Message> {
         row![
             Space::new().width(Fill),
             button(text(crate::t!("Cancel"))).on_press(Message::CloseModal),
-            button(text(crate::t!("Apply"))).on_press(Message::BlockCycleApply),
+            button(text(crate::t!("Apply"))).on_press(Message::BlockCycle(BlockCycleMsg::Apply)),
         ]
         .spacing(8),
     );

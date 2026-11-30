@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::messages::BlockActionBarMsg;
 
 /// The `Lookup Set` row has to reach the table editor on its own: the command
 /// it used to run is the one the action-bar preference refuses.
@@ -88,7 +89,7 @@ fn action_bar_lookup_rows_open_the_table_of_the_row_clicked() {
     assert_eq!(handles.len(), 2, "the fixture places two lookup parameters");
     for clicked in handles {
         let _ = app.update(Message::CloseModal);
-        let _ = app.update(Message::BlockActionBarEdit(clicked));
+        let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Edit(clicked)));
         let state = app
             .block_lookup
             .as_ref()

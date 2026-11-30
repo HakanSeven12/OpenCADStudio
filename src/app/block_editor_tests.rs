@@ -6,6 +6,7 @@ use document::{EntityType, Handle};
 use crate::ui::properties::PropMsg;
 use crate::ui::window::named_parameters::NamedParametersMsg;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::BlockActionBarMsg;
 
 mod construction_visibility;
 mod dxf_reference_integrity;
@@ -1955,8 +1956,8 @@ fn block_polygon_stretch_command_cancel_close_replace_and_local_history() {
     );
     let created = app.tabs[i].scene.session.document.objects[&action].clone();
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
-    let _ = app.update(Message::BlockActionBarSelect(action));
-    let _ = app.update(Message::BlockActionBarEdit(action));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(action)));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Edit(action)));
     feed(&mut app, "Frame");
     feed(&mut app, "CPolygon");
     for value in ["0,-1", "2,-1", "0,2"] {
@@ -2055,8 +2056,8 @@ fn polar_stretch_authoring_collects_rotation_selection_and_edits_it_with_local_u
     assert_eq!(polar.distance_multiplier, 2.);
     assert_eq!(polar.angle_offset, std::f64::consts::FRAC_PI_2);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
-    let _ = app.update(Message::BlockActionBarSelect(action));
-    let _ = app.update(Message::BlockActionBarEdit(action));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(action)));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Edit(action)));
     feed(&mut app, "RotateOnly");
     let _ = app.feed_command(crate::command::StepInput::Enter);
     assert!(app.tabs[i].active_cmd.is_none());
@@ -2097,7 +2098,7 @@ fn block_action_base_properties_edit_native_pivot_with_local_undo() {
         glam::DVec3::ZERO,
     )
     .unwrap();
-    let _ = app.update(Message::BlockActionBarSelect(action));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(action)));
     let initial = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_action_base_dependent")));
@@ -2175,7 +2176,7 @@ fn block_action_base_offset_properties_refresh_references_and_keep_history() {
             DVec3::new(8., 9., 0.),
         )
         .unwrap();
-        let _ = app.update(Message::BlockActionBarSelect(action));
+        let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(action)));
         let initial = app.tabs[i].scene.session.document.clone();
         let depth = app.tabs[i].history.undo_stack.len();
         assert!(app.tabs[i]
@@ -2222,7 +2223,7 @@ fn block_action_base_offset_properties_refresh_references_and_keep_history() {
             app.tabs[i].scene.session.document.objects[&action],
             changed.objects[&action]
         );
-        let _ = app.update(Message::BlockActionBarSelect(action));
+        let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(action)));
         let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_action_base_dependent")));
         let base = actions::options::base(&app.tabs[i].scene.session.document, action).unwrap();
         assert_eq!(base.base_point, offset);
@@ -2248,7 +2249,7 @@ fn block_action_base_offset_properties_refresh_references_and_keep_history() {
                 .unwrap();
         app.apply_action_document(i, staged);
         begin(&mut app, reference);
-        let _ = app.update(Message::BlockActionBarSelect(action));
+        let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(action)));
         // Editing the offset also rebuilds the previously evaluated reference.
         let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field: "authoring_action_base_offset_x",

@@ -8,6 +8,7 @@ use document::{EntityType, Handle};
 use ocs_geom::geom2d::cleanup::AngleErrorKind::{self, Absolute, Relative};
 use ocs_geom::geom2d::cleanup::EndErrorKind;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::TabMsg;
 
 fn app() -> (OpenCADStudio, usize) {
     let mut app = OpenCADStudio::new_for_test();
@@ -1864,7 +1865,7 @@ fn a_kept_error_is_kept_only_in_its_own_drawing() {
     let index = index_of(&app, ErrorType::Overshoot);
     cleanup_msg(&mut app, GeometryCleanupMsg::Keep(index));
     // A second drawing with the same objects, so with the same handles.
-    let _ = app.update(Message::TabNew);
+    let _ = app.update(Message::Tab(TabMsg::New));
     let second = app.active_tab;
     assert_ne!(first, second);
     app.tabs[second].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);

@@ -22,6 +22,8 @@ use iced::{Background, Element, Fill, Length, Theme};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
+use crate::ui::messages::ImageMsg;
+use crate::ui::messages::PdfMsg;
 
 /// `true` on web builds, where the filesystem and native file pickers do not
 /// exist. Mutating affordances stay compiled but render disabled; the
@@ -754,17 +756,17 @@ impl XrefManagerPanel {
                 vec![
                     menu_item(
                         crate::t!("Attach Image").into_owned(),
-                        Some(Message::ImagePick),
+                        Some(Message::Image(ImageMsg::Pick)),
                         None,
                     ),
                     menu_item(
                         crate::t!("Embed Image (in drawing)").into_owned(),
-                        Some(Message::ImageEmbedPick),
+                        Some(Message::Image(ImageMsg::EmbedPick)),
                         None,
                     ),
                     menu_item(
                         crate::t!("Attach PDF").into_owned(),
-                        Some(Message::PdfAttachPick),
+                        Some(Message::Pdf(PdfMsg::AttachPick)),
                         None,
                     ),
                 ],

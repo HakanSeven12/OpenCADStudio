@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::BlockActionBarMsg;
 
 #[test]
 fn block_action_overrides_properties_are_atomic_and_locally_undoable() {
@@ -20,7 +21,7 @@ fn block_action_overrides_properties_are_atomic_and_locally_undoable() {
         glam::DVec3::ZERO,
     )
     .unwrap();
-    let _ = app.update(Message::BlockActionBarSelect(action));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(action)));
     let fields = app.tabs[i]
         .properties
         .sections
@@ -165,12 +166,12 @@ fn the_chain_row_records_the_action_whose_effect_runs_next() {
             .map(|p| p.field)
             .collect::<Vec<_>>()
     };
-    let _ = app.update(Message::BlockActionBarSelect(parameter));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(parameter)));
     assert!(
         !fields(&app).contains(&"authoring_action_chain"),
         "a parameter has no chain to name"
     );
-    let _ = app.update(Message::BlockActionBarSelect(scale_action));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(scale_action)));
     assert!(fields(&app).contains(&"authoring_action_chain"));
     assert_eq!(
         chain::labels(&app.tabs[i].scene.session.document, definition, scale_action),
@@ -288,7 +289,7 @@ fn the_chain_row_records_the_action_whose_effect_runs_next() {
         panic!()
     };
     scale.action.action.action_ids = vec![driver];
-    let _ = app.update(Message::BlockActionBarSelect(scale_action));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(scale_action)));
     let branch_depth = app.tabs[i].history.undo_stack.len();
     let _ = type_name(&mut app, &list);
     assert_eq!(app.tabs[i].history.undo_stack.len(), branch_depth + 1);

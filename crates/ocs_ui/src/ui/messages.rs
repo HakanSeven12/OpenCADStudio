@@ -1607,3 +1607,157 @@ pub enum WebMsg {
         result: Result<Vec<u8>, String>,
     },
 }
+
+/// Dragging, resizing and measuring the modal windows: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ModalMsg {
+    /// Title-bar pressed: begin dragging the active modal.
+    Grab,
+    /// Cursor moved while dragging the modal title bar.
+    DragMove(iced::Point),
+    /// Title-bar released: stop dragging.
+    DragRelease,
+    /// Grab the resizable modal's corner grip (a drag resizes it).
+    ResizeGrab,
+    /// The shared modal body finished layout at this size.
+    ContentResized(iced::Size),
+}
+
+/// Renaming a style in a style manager: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum StyleRenameMsg {
+    /// The widget focused after a click while a style rename is open.
+    Focus(Option<iced::advanced::widget::Id>),
+    // Shared inline-rename messages for every style manager. `StyleKind`
+    // routes the commit to the right backing store.
+    Start(StyleKind, String),
+    Edit(String),
+    Commit(StyleKind),
+    Cancel,
+}
+
+/// The prompt for a drawing changed outside the application: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ExternalChangeMsg {
+    /// Reload the externally changed drawing and discard local edits.
+    #[cfg(not(target_arch = "wasm32"))]
+    Reload,
+    /// Keep local edits but choose a different destination.
+    #[cfg(not(target_arch = "wasm32"))]
+    SaveAs,
+    /// Replace the externally changed disk copy with the local drawing.
+    #[cfg(not(target_arch = "wasm32"))]
+    Overwrite,
+    /// Cancel the conflicted save and any pending close/quit continuation.
+    #[cfg(not(target_arch = "wasm32"))]
+    Cancel,
+}
+
+/// The geometric tolerance dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ToleranceDialogMsg {
+    /// One structured feature-control-frame field changed.
+    Field(crate::ui::window::geometric_tolerance::Field),
+    /// One structured feature-control-frame option changed.
+    Toggle(crate::ui::window::geometric_tolerance::Toggle),
+    /// Apply edits without closing the structured editor.
+    Apply,
+    /// Commit edits or continue to insertion-point placement.
+    Ok,
+}
+
+/// The block editor's cycling order list: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum BlockCycleMsg {
+    Select(usize),
+    Enable(usize, bool),
+    Move(usize, bool),
+    Apply,
+}
+
+/// The block editor's action bars: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum BlockActionBarMsg {
+    Select(document::Handle),
+    Edit(document::Handle),
+    Move(document::Handle, iced::Vector),
+    Hide(document::Handle),
+}
+
+/// The update check and its notice: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum UpdateMsg {
+    /// GitHub releases API returned a result. `Some(version)` means a
+    /// newer release exists; we open the update-notice window.
+    CheckResult(Option<crate::io::update_check::UpdateInfo>),
+    /// CHECKFORUPDATES' answer: shown at once, and reported when there is
+    /// nothing newer.
+    CheckManual(Option<crate::io::update_check::UpdateInfo>),
+    /// User dismissed the update-notice window.
+    NoticeClose,
+    /// User clicked the "Open release page" button — opens the GitHub
+    /// release URL in the OS default browser and closes the notice.
+    NoticeOpenRelease,
+}
+
+/// The recent drawings list on the Start page: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum RecentMsg {
+    /// Drop a path from the recent-documents list.
+    Remove(std::path::PathBuf),
+    /// Pin a recent document to the top of the list, or unpin it.
+    TogglePin(std::path::PathBuf),
+    /// Live edit of the recent-limit input box (not applied until Enter).
+    LimitInput(String),
+    /// Recent-file DWG preview thumbnails decoded on a background thread.
+    ThumbsLoaded(Vec<(std::path::PathBuf, Option<iced::widget::image::Handle>)>),
+}
+
+/// The drawing tabs: new, switch, reorder and close: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum TabMsg {
+    // ── Document tabs ──────────────────────────────────────────────────────
+    /// Create a new empty document tab.
+    New,
+    /// Switch to the given tab index.
+    Switch(usize),
+    /// Move a drawing tab before/after another drawing tab.
+    Reorder {
+        from: usize,
+        to: usize,
+        after: bool,
+    },
+    /// Close the tab with this document id. Carries the stable id, not a
+    /// vector index: iced dispatches every message built from one view
+    /// snapshot before rebuilding it, so an index captured alongside other
+    /// messages can already be stale (and point at a different tab) by the
+    /// time it is handled.
+    Close(u64),
+}
+
+/// Picking a raster image to attach or embed: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ImageMsg {
+    // ── Raster Image ──────────────────────────────────────────────────────
+    /// Open file-picker dialog for IMAGE command (async).
+    Pick,
+    /// Result of the image file picker + pixel dimension decode.
+    PickResult(Result<(std::path::PathBuf, u32, u32), String>),
+    /// Open file-picker dialog for IMAGEEMBED command (async).
+    EmbedPick,
+    /// Result of the embedded-image picker: bytes prepared for an OLE2FRAME.
+    EmbedPickResult(Result<crate::io::ole_embed::EmbeddedImage, String>),
+}
+
+/// Picking a PDF to attach or import: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PdfMsg {
+    // ── PDF Underlay ──────────────────────────────────────────────────────
+    /// Open file-picker dialog for PDFATTACH command (async).
+    AttachPick,
+    /// PDFIMPORT File: pick the PDF to import.
+    ImportPick,
+    ImportPickResult(Result<(std::path::PathBuf, std::sync::Arc<Vec<u8>>), String>),
+    /// Result of the PDFATTACH file picker.
+    AttachPickResult(Result<(std::path::PathBuf, std::sync::Arc<Vec<u8>>), String>),
+}

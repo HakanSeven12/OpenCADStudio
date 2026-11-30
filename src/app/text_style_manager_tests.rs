@@ -9,6 +9,7 @@ use document::entities::{AttributeDefinition, AttributeEntity, EntityType, Inser
 use document::tables::{BlockRecord, TextStyle};
 use document::types::{Handle, Vector3};
 use crate::ui::style::textstyle::TextStyleMsg;
+use crate::ui::messages::StyleRenameMsg;
 
 fn exact_style(name: &str) -> TextStyle {
     let mut style = TextStyle::new(name);
@@ -65,9 +66,9 @@ fn open_on(app: &mut OpenCADStudio, name: &str) {
 }
 
 fn rename(app: &mut OpenCADStudio, old: &str, new: &str) {
-    let _ = app.update(Message::StyleRenameStart(StyleKind::Text, old.to_string()));
-    let _ = app.update(Message::StyleRenameEdit(new.to_string()));
-    let _ = app.update(Message::StyleRenameCommit(StyleKind::Text));
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Start(StyleKind::Text, old.to_string())));
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Edit(new.to_string())));
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Commit(StyleKind::Text)));
 }
 
 #[test]
@@ -179,10 +180,10 @@ fn rename_start_keeps_the_typed_value() {
         field: "height",
         value: "5".to_string(),
     }));
-    let _ = app.update(Message::StyleRenameStart(
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Start(
         StyleKind::Text,
         "Exact".to_string(),
-    ));
+    )));
     assert_eq!(app.textstyle_draft.height.text, "5.0000");
 }
 
@@ -390,8 +391,8 @@ fn a_copy_or_new_style_from_a_referenced_one_is_the_drawings_own() {
     assert_eq!(app.textstyle_selected, "Notes (1)");
     assert!(!app.selected_textstyle_is_read_only());
     assert!(!stored(&app, "Notes (1)").unwrap().xref_dependent);
-    let _ = app.update(Message::StyleRenameEdit("Labels".to_string()));
-    let _ = app.update(Message::StyleRenameCommit(StyleKind::Text));
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Edit("Labels".to_string())));
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Commit(StyleKind::Text)));
     let _ = app.update(Message::TextStyle(TextStyleMsg::Edit {
         field: "height",
         value: "4".to_string(),
@@ -420,10 +421,10 @@ fn a_value_that_cannot_be_applied_stays_and_the_list_operations_wait() {
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogNew));
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogCopy));
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogDelete));
-    let _ = app.update(Message::StyleRenameStart(
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Start(
         StyleKind::Text,
         "Standard".to_string(),
-    ));
+    )));
 
     assert_eq!(app.textstyle_selected, "Exact");
     assert_eq!(app.textstyle_draft.width.text, "abc");

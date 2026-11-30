@@ -13,6 +13,7 @@ use crate::app::{Message, OpenCADStudio};
 use crate::io::dsd::{Sheet, SheetList, Target};
 use iced::Task;
 use std::path::{Path, PathBuf};
+use crate::ui::messages::TabMsg;
 
 /// The script row that plots the drawing just opened and opens the next.
 pub(crate) const NEXT_STEP: &str = "PUBLISHNEXT";
@@ -183,7 +184,7 @@ impl OpenCADStudio {
                     // Plotting stamps the plot date into fields; nothing of
                     // it is saved.
                     self.tabs[idx].dirty = false;
-                    tasks.push(self.update(Message::TabClose(id)));
+                    tasks.push(self.update(Message::Tab(TabMsg::Close(id))));
                 }
                 None => self.fail_sheets(
                     &mut job,
@@ -223,7 +224,7 @@ impl OpenCADStudio {
         self.finish_sheet_publish(job);
         if let Some(idx) = self.tabs.iter().position(|tab| tab.id == return_tab) {
             if idx != self.active_tab {
-                tasks.push(self.update(Message::TabSwitch(idx)));
+                tasks.push(self.update(Message::Tab(TabMsg::Switch(idx))));
             }
         }
         Task::batch(tasks)

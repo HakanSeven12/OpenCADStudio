@@ -2977,7 +2977,7 @@ fn the_docks_run_up_to_the_ribbon_beside_the_drawing_tabs() {
     with_stack(|| {
         use crate::ui::style::kit_metrics as km;
         let mut app = dock_app();
-        let _ = app.update(Message::TabNew);
+        let _ = app.update(Message::Tab(TabMsg::New));
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1200.0, 700.0);
         let name = app.tabs[i].tab_display_name();
@@ -3281,6 +3281,7 @@ use crate::ui::properties::PropMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::OsWindowMsg;
 use crate::ui::messages::BlockEditMsg;
+use crate::ui::messages::TabMsg;
 
 /// A dock app whose main window stands at the screen's origin, with Quick
 /// Calc in a window of its own on a second screen to the right (physical

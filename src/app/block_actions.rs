@@ -3,6 +3,8 @@ use crate::command::CadCommand;
 use crate::scene::block_actions::{self as actions, Kind};
 use document::{EntityType, Handle};
 use iced::Task;
+use crate::ui::messages::BlockCycleMsg;
+use crate::ui::messages::TabMsg;
 
 mod preview;
 
@@ -1316,7 +1318,7 @@ impl BlockBenchHarness {
         let mut app = OpenCADStudio::new();
         app.apply_config(crate::app::config::AppConfig::default());
         app.last_saved_config = Some(app.current_config());
-        let _ = app.update(Message::TabNew);
+        let _ = app.update(Message::Tab(TabMsg::New));
         app
     }
 
@@ -1731,10 +1733,10 @@ impl BlockBenchHarness {
             .block_cycle_order
             .as_ref()
             .is_some_and(|s| s.rows.len() >= 2));
-        let _ = self.0.update(Message::BlockCycleEnable(0, true));
-        let _ = self.0.update(Message::BlockCycleEnable(1, true));
-        let _ = self.0.update(Message::BlockCycleMove(0, false));
-        let _ = self.0.update(Message::BlockCycleApply);
+        let _ = self.0.update(Message::BlockCycle(BlockCycleMsg::Enable(0, true)));
+        let _ = self.0.update(Message::BlockCycle(BlockCycleMsg::Enable(1, true)));
+        let _ = self.0.update(Message::BlockCycle(BlockCycleMsg::Move(0, false)));
+        let _ = self.0.update(Message::BlockCycle(BlockCycleMsg::Apply));
         self.0.close_block_edit(i, false);
         self.0.tabs[i].scene.entity_wires().len()
     }

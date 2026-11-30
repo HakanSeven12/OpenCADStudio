@@ -13,6 +13,7 @@ use crate::ui::window::tool_palettes::{
 use document::entities::{Insert, Line};
 use document::types::{Color, Vector3};
 use document::EntityType;
+use crate::ui::messages::TabMsg;
 
 fn define_block(app: &mut crate::app::OpenCADStudio, name: &str) {
     let i = app.active_tab;
@@ -289,7 +290,7 @@ fn cross_drawing_insertion_imports_block_and_dependencies() {
     assert!(added);
 
     // Open a second drawing tab (Tab 1)
-    let _ = app.update(Message::TabNew);
+    let _ = app.update(Message::Tab(TabMsg::New));
     let new_tab = app.active_tab;
     assert_ne!(new_tab, i, "must be a new tab");
     assert!(
@@ -386,7 +387,7 @@ fn dynamic_block_preservation_across_drawings() {
     assert!(tool.dynamic, "captured tool must be flagged as dynamic");
 
     // Open Tab 1 and insert tool
-    let _ = app.update(Message::TabNew);
+    let _ = app.update(Message::Tab(TabMsg::New));
     let tab1 = app.active_tab;
     assert_ne!(tab1, tab0);
 
@@ -544,7 +545,7 @@ fn selected_tool_preserves_mirrored_axis_scales_on_insertion() {
         .unwrap();
     app.tabs[i].scene.select_entity(handle, true);
     assert_eq!(app.add_selected_blocks_to_tool_palette(), 1);
-    let _ = app.update(Message::TabNew);
+    let _ = app.update(Message::Tab(TabMsg::New));
     let j = app.active_tab;
     let _ = app.insert_from_tool_palette(0, Some(glam::DVec3::new(20., 30., 0.)));
     let inserted = app.tabs[j]
@@ -592,7 +593,7 @@ fn recursive_tool_import_is_refused_before_creating_dependencies() {
         vec![EntityType::Insert(Insert::new("CONTAINER", Vector3::ZERO))],
     );
     assert!(app.add_block_to_tool_palette("OUTER_TOOL"));
-    let _ = app.update(Message::TabNew);
+    let _ = app.update(Message::Tab(TabMsg::New));
     let j = app.active_tab;
     define_block(&mut app, "CONTAINER");
     app.tabs[j].scene.block_edit.block_edit_block = Some(
@@ -616,7 +617,7 @@ fn imported_dynamic_tool_evaluates_its_remapped_action_targets() {
     let mut app = fresh();
     let name = fixture_dynamic_block(&mut app);
     assert!(app.add_block_to_tool_palette(&name));
-    let _ = app.update(Message::TabNew);
+    let _ = app.update(Message::Tab(TabMsg::New));
     let j = app.active_tab;
     let _ = app.insert_from_tool_palette(0, Some(glam::DVec3::ZERO));
     let doc = &app.tabs[j].scene.session.document;

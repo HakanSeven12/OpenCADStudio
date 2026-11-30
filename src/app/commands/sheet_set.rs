@@ -18,6 +18,7 @@ use glam::DVec3;
 use iced::Task;
 use std::path::{Path, PathBuf};
 use crate::ui::messages::LayoutMsg;
+use crate::ui::messages::TabMsg;
 
 /// The variables this family answers for.
 pub(super) const SHEET_SET_SYSVARS: &[&str] = &[
@@ -1514,7 +1515,7 @@ impl OpenCADStudio {
         let path = PathBuf::from(&reference.file_name);
         if let Some(k) = self.tab_showing(&path) {
             return Task::batch([
-                self.update(Message::TabSwitch(k)),
+                self.update(Message::Tab(TabMsg::Switch(k))),
                 Task::done(Message::Layout(LayoutMsg::Switch(reference.name))),
             ]);
         }

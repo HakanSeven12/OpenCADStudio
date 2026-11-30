@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::messages::ImageMsg;
 
 impl OpenCADStudio {
     pub(super) fn dispatch_draw(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
@@ -90,16 +91,16 @@ impl OpenCADStudio {
                     .map(|(_, rest)| rest.trim())
                     .unwrap_or("");
                 if rest.is_empty() {
-                    return Some(Task::done(Message::ImagePick));
+                    return Some(Task::done(Message::Image(ImageMsg::Pick)));
                 }
                 let path = std::path::PathBuf::from(rest.trim_matches('"'));
-                return Some(self.update(Message::ImagePickResult(
+                return Some(self.update(Message::Image(ImageMsg::PickResult(
                     crate::io::image_file_size(path),
-                )));
+                ))));
             }
 
             cmd if cmd == "IMAGEEMBED" => {
-                return Some(Task::done(Message::ImageEmbedPick));
+                return Some(Task::done(Message::Image(ImageMsg::EmbedPick)));
             }
 
             "REVCLOUD" | "REVCLOUD_RECTANGULAR" | "REVCLOUD_POLYGONAL" | "REVCLOUD_FREEHAND" => {

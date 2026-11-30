@@ -167,6 +167,8 @@ pub(crate) fn gpu_platform_hint() -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::UpdateMsg;
+    use crate::ui::messages::ModalMsg;
     use super::*;
     use crate::app::{config::AppConfig, Message};
     use iced::wgpu;
@@ -229,7 +231,7 @@ mod tests {
         assert_eq!(app.active_modal, Some(ModalKind::DonationPrompt));
         assert!(app.donation_prompt_version.is_empty());
 
-        let _ = app.update(Message::ModalContentResized(iced::Size::new(540.0, 280.0)));
+        let _ = app.update(Message::Modal(ModalMsg::ContentResized(iced::Size::new(540.0, 280.0))));
         let saved = serde_json::to_string(&app.current_config()).unwrap();
         let _ = app.update(Message::CloseModal);
         assert!(app.active_modal.is_none());
@@ -292,12 +294,12 @@ mod tests {
         app.apply_config(AppConfig::default());
         app.queue_startup_prompts();
         assert_eq!(app.active_modal, Some(ModalKind::AssocPrompt));
-        let _ = app.update(Message::UpdateCheckResult(Some(
+        let _ = app.update(Message::Update(UpdateMsg::CheckResult(Some(
             crate::io::update_check::UpdateInfo {
                 version: "next-release".to_string(),
                 body: String::new(),
             },
-        )));
+        ))));
         assert_eq!(app.active_modal, Some(ModalKind::AssocPrompt));
         let _ = app.update(Message::AssocPromptNo);
         assert_eq!(app.active_modal, Some(ModalKind::DonationPrompt));
@@ -307,11 +309,11 @@ mod tests {
         let _ = app.update(Message::CloseModal);
         assert_eq!(app.active_modal, Some(ModalKind::DonationPrompt));
         assert!(app.donation_prompt_version.is_empty());
-        let _ = app.update(Message::ModalContentResized(iced::Size::new(540.0, 280.0)));
+        let _ = app.update(Message::Modal(ModalMsg::ContentResized(iced::Size::new(540.0, 280.0))));
         assert_eq!(app.donation_prompt_version, env!("OCS_APP_VERSION"));
         let _ = app.update(Message::CloseModal);
         assert_eq!(app.active_modal, Some(ModalKind::UpdateNotice));
-        let _ = app.update(Message::UpdateNoticeClose);
+        let _ = app.update(Message::Update(UpdateMsg::NoticeClose));
         assert!(app.active_modal.is_none());
         assert!(app.pending_startup_modals.is_empty());
     }

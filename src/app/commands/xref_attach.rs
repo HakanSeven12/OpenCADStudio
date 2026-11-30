@@ -12,6 +12,7 @@ use crate::modules::insert::xattach::{
 use crate::modules::insert::xref_cmd::display_path;
 use crate::ui::window::xref_attach::{XrefAttachMsg, XrefAttachState};
 use crate::ui::window::xref_manager::XrefMsg;
+use crate::ui::messages::ImageMsg;
 
 /// ATTACH's file types, in the reference order (the picker counts from 1).
 const ATTACH_FILTERS: &[(&str, &[&str])] = &[
@@ -798,7 +799,7 @@ impl OpenCADStudio {
                         let result = image::image_dimensions(&path)
                             .map(|(w, h)| (path.clone(), w, h))
                             .map_err(|e| e.to_string());
-                        self.update(Message::ImagePickResult(result))
+                        self.update(Message::Image(ImageMsg::PickResult(result)))
                     }
                     _ => self.open_xref_attach_dialog(path),
                 }
@@ -995,6 +996,7 @@ fn read_reference(raw_path: &str, base_dir: &std::path::Path) -> crate::io::xref
 
 #[cfg(test)]
 mod xref_attach_read_tests {
+    use crate::ui::messages::TabMsg;
     use super::*;
     use glam::DVec3;
 
@@ -1181,10 +1183,10 @@ mod xref_attach_read_tests {
         std::fs::write(&ifc, crate::ifc_plan::TWO_WALLS_FIXTURE).unwrap();
         let mut app = OpenCADStudio::new_for_test();
         let target = app.active_tab;
-        let _ = app.update(Message::TabNew);
+        let _ = app.update(Message::Tab(TabMsg::New));
         let other = app.active_tab;
         assert_ne!(target, other);
-        let _ = app.update(Message::TabSwitch(target));
+        let _ = app.update(Message::Tab(TabMsg::Switch(target)));
 
         let task = app.open_xref_attach_dialog(ifc);
         app.drive_headless_task(task).unwrap();
@@ -1192,7 +1194,7 @@ mod xref_attach_read_tests {
             IfcPlanMsg::Import,
         )));
         assert!(app.import_dialogs.ifc_plan.as_ref().unwrap().pending);
-        let _ = app.update(Message::TabSwitch(other));
+        let _ = app.update(Message::Tab(TabMsg::Switch(other)));
         assert_eq!(app.active_tab, other);
         app.drive_headless_task(task).unwrap();
         assert_eq!(references(&app, target), 0);

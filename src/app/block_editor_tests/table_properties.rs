@@ -8,6 +8,7 @@ use crate::scene::{
 };
 use crate::ui::properties::PropMsg;
 use crate::ui::messages::TableMsg;
+use crate::ui::messages::TabMsg;
 
 fn table_fixture(testing: bool) -> (OpenCADStudio, usize, Handle, Handle, Handle, Handle) {
     table_fixture_with_limits(testing, false)
@@ -864,7 +865,7 @@ fn the_value_list_closes_when_its_drawing_tab_is_left() {
         app.table_popup.is_some(),
         "the list opens on the drawing that owns the reference"
     );
-    let _ = app.update(Message::TabSwitch(other));
+    let _ = app.update(Message::Tab(TabMsg::Switch(other)));
     assert!(
         app.table_popup.is_none(),
         "the list names an insert of one drawing, so leaving that drawing drops it"

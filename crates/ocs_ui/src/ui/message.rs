@@ -12,7 +12,6 @@ use crate::ui::messages::StartSection;
 use crate::ui::messages::SystemClipboardText;
 use crate::ui::messages::ArrowKey;
 use crate::ui::messages::ColorPickTarget;
-use crate::ui::messages::StyleKind;
 use iced::Point;
 use iced::Theme;
 use iced::mouse;
@@ -119,15 +118,11 @@ pub enum Message {
     /// Scroll the status-bar layout-tab strip horizontally by `delta` px
     /// (negative = left). Driven by the ‹ › arrows next to the tabs.
     ScrollLayoutTabs(f32),
-    /// Drop a path from the recent-documents list.
-    RecentRemove(PathBuf),
-    /// Pin a recent document to the top of the list, or unpin it.
-    RecentTogglePin(PathBuf),
+    /// The recent drawings list on the Start page.
+    Recent(crate::ui::messages::RecentMsg),
     /// Set how many recent documents to keep (persisted).
     SetRecentLimit(usize),
     SetRecentView(RecentView),
-    /// Live edit of the recent-limit input box (not applied until Enter).
-    RecentLimitInput(String),
     /// User clicked Cancel on the loading overlay. The parser thread keeps
     /// running but its result is discarded.
     OpenCancel,
@@ -391,28 +386,13 @@ pub enum Message {
     },
     /// Plugin panels.
     PluginPanel(crate::ui::window::plugin_panel::PluginPanelMsg),
-    // ── Document tabs ──────────────────────────────────────────────────────
-    /// Create a new empty document tab.
-    TabNew,
-    /// Switch to the given tab index.
-    TabSwitch(usize),
+    /// The drawing tabs: new, switch, reorder and close.
+    Tab(crate::ui::messages::TabMsg),
     /// The drawing tabs and their context menu.
     DocTab(crate::ui::messages::DocTabMsg),
     /// Run the drawing tabs across the window above the palettes (`true`)
     /// or between the palettes, over the drawing.
     DocTabsAboveDocks(bool),
-    /// Move a drawing tab before/after another drawing tab.
-    TabReorder {
-        from: usize,
-        to: usize,
-        after: bool,
-    },
-    /// Close the tab with this document id. Carries the stable id, not a
-    /// vector index: iced dispatches every message built from one view
-    /// snapshot before rebuilding it, so an index captured alongside other
-    /// messages can already be stale (and point at a different tab) by the
-    /// time it is handled.
-    TabClose(u64),
     /// Draw again a window whose view panicked.
     RetryWindowView(window::Id),
     // ── Unsaved-changes confirmation dialog ───────────────────────────────
@@ -457,18 +437,8 @@ pub enum Message {
     ThumbnailCaptureFrame,
     /// Restore drawing UI after the compositor screenshot is captured.
     ThumbnailCaptureFinished,
-    /// Reload the externally changed drawing and discard local edits.
-    #[cfg(not(target_arch = "wasm32"))]
-    ExternalChangeReload,
-    /// Keep local edits but choose a different destination.
-    #[cfg(not(target_arch = "wasm32"))]
-    ExternalChangeSaveAs,
-    /// Replace the externally changed disk copy with the local drawing.
-    #[cfg(not(target_arch = "wasm32"))]
-    ExternalChangeOverwrite,
-    /// Cancel the conflicted save and any pending close/quit continuation.
-    #[cfg(not(target_arch = "wasm32"))]
-    ExternalChangeCancel,
+    /// The prompt for a drawing changed outside the application.
+    ExternalChange(crate::ui::messages::ExternalChangeMsg),
     // ─────────────────────────────────────────────────────────────────────
     CommandInput(String),
     /// SVG markup pasted into the command line: the drawing's own copy or a
@@ -546,8 +516,8 @@ pub enum Message {
     Xref(crate::ui::window::xref_manager::XrefMsg),
     /// Import layers from another drawing.
     LayerImport(crate::ui::messages::LayerImportMsg),
-    /// The widget focused after a click while a style rename is open.
-    StyleRenameFocus(Option<iced::advanced::widget::Id>),
+    /// Renaming a style in a style manager.
+    StyleRename(crate::ui::messages::StyleRenameMsg),
     /// The Layer States Manager.
     LayerState(crate::ui::window::layer_state_manager::LayerStateMsg),
     /// ViewCube-local cursor movement, tagged with the floating viewport that
@@ -727,14 +697,8 @@ pub enum Message {
     BlockDef(crate::ui::window::block_definition::BlockDefMsg),
     /// The WBLOCK dialog and its write.
     Wblock(crate::ui::window::wblock::WblockMsg),
-    /// One structured feature-control-frame field changed.
-    ToleranceDialogField(crate::ui::window::geometric_tolerance::Field),
-    /// One structured feature-control-frame option changed.
-    ToleranceDialogToggle(crate::ui::window::geometric_tolerance::Toggle),
-    /// Apply edits without closing the structured editor.
-    ToleranceDialogApply,
-    /// Commit edits or continue to insertion-point placement.
-    ToleranceDialogOk,
+    /// The geometric tolerance dialog.
+    ToleranceDialog(crate::ui::messages::ToleranceDialogMsg),
     /// Toggle the Isolate pill's action menu open/closed.
     ToggleIsolatePopup,
     /// Close the Isolate action menu.
@@ -819,14 +783,10 @@ pub enum Message {
     ToggleBlockConstraintStatus,
     BlockEditorSettingsReset,
     BlockEditorSettingsApply,
-    BlockCycleSelect(usize),
-    BlockCycleEnable(usize, bool),
-    BlockCycleMove(usize, bool),
-    BlockCycleApply,
-    BlockActionBarSelect(document::Handle),
-    BlockActionBarEdit(document::Handle),
-    BlockActionBarMove(document::Handle, iced::Vector),
-    BlockActionBarHide(document::Handle),
+    /// The block editor's cycling order list.
+    BlockCycle(crate::ui::messages::BlockCycleMsg),
+    /// The block editor's action bars.
+    BlockActionBar(crate::ui::messages::BlockActionBarMsg),
     // ── About window ────────────────────────────────────────────────────
     AboutOpen,
     // ── Graphics warning ────────────────────────────────────────────────
@@ -839,12 +799,8 @@ pub enum Message {
     CloseModal,
     /// The enhanced attribute editor.
     Attr(crate::ui::window::attribute_editor::AttrMsg),
-    /// Title-bar pressed: begin dragging the active modal.
-    ModalGrab,
-    /// Cursor moved while dragging the modal title bar.
-    ModalDragMove(Point),
-    /// Title-bar released: stop dragging.
-    ModalDragRelease,
+    /// Dragging, resizing and measuring the modal windows.
+    Modal(crate::ui::messages::ModalMsg),
     AboutCopyInfo,
     /// Enable (`true`) or disable (`false`) the plugin with this id.
     SetPluginEnabled(String, bool),
@@ -854,8 +810,6 @@ pub enum Message {
     VideosFetched(Result<Vec<crate::ui::messages::VideoEntry>, String>),
     /// GitHub Discussions fetched at boot for the Start page.
     DiscussionsFetched(Result<Vec<crate::ui::messages::DiscussionEntry>, String>),
-    /// Recent-file DWG preview thumbnails decoded on a background thread.
-    RecentThumbsLoaded(Vec<(std::path::PathBuf, Option<iced::widget::image::Handle>)>),
     /// The point style dialog.
     PointStyle(crate::ui::messages::PointStyleMsg),
     // ── Quick Select / Select Similar ───────────────────────────────────
@@ -872,10 +826,6 @@ pub enum Message {
         ctrl: bool,
         alt: bool,
     },
-    /// Grab the resizable modal's corner grip (a drag resizes it).
-    ModalResizeGrab,
-    /// The shared modal body finished layout at this size.
-    ModalContentResized(iced::Size),
     // ── In-place single-line TEXT editor ────────────────────────────────
     /// Text-field input changed.
     TextInlineInput(String),
@@ -928,17 +878,11 @@ pub enum Message {
     ToolWindowRaise(ModalKind),
     /// Suppress menu-root tooltips between clicking the root and leaving it.
     StatusMenuTooltipHidden(bool),
-    /// GitHub releases API returned a result. `Some(version)` means a
-    /// newer release exists; we open the update-notice window.
-    UpdateCheckResult(Option<crate::io::update_check::UpdateInfo>),
-    /// CHECKFORUPDATES' answer: shown at once, and reported when there is
-    /// nothing newer.
-    UpdateCheckManual(Option<crate::io::update_check::UpdateInfo>),
+    /// The update check and its notice.
+    Update(crate::ui::messages::UpdateMsg),
     /// The process was asked to stop (SIGTERM).
     #[cfg(not(target_arch = "wasm32"))]
     Terminate,
-    /// User dismissed the update-notice window.
-    UpdateNoticeClose,
     DonationPromptDonate,
     /// First-launch default-association prompt: user accepted — register this
     /// app as the default handler for .dwg / .dxf.
@@ -947,9 +891,6 @@ pub enum Message {
     AssocPromptNo,
     /// Result of the platform default-association call.
     AssocResult(Result<String, String>),
-    /// User clicked the "Open release page" button — opens the GitHub
-    /// release URL in the OS default browser and closes the notice.
-    UpdateNoticeOpenRelease,
     /// Plotting, the plot style panel and the drawing exports.
     Plot(crate::ui::window::plot::PlotMsg),
     /// Completion of a PDF/preview/print job performed outside the UI thread.
@@ -991,12 +932,6 @@ pub enum Message {
     LinetypeLoaded(Option<(Option<std::path::PathBuf>, String)>),
     /// The Text Style dialog.
     TextStyle(crate::ui::style::textstyle::TextStyleMsg),
-    // Shared inline-rename messages for every style manager. `StyleKind`
-    // routes the commit to the right backing store.
-    StyleRenameStart(StyleKind, String),
-    StyleRenameEdit(String),
-    StyleRenameCommit(StyleKind),
-    StyleRenameCancel,
     /// Importing styles from another drawing.
     StyleImport(crate::ui::style::style_manager::StyleImportMsg),
     /// The text style window's cards: New, a refused name, Delete, a style
@@ -1031,15 +966,8 @@ pub enum Message {
     /// An `.acb` file was read (and, on desktop, copied into the first
     /// colour book folder).
     ColorBookLoaded(Result<crate::ui::color_select::book::ColorBook, String>),
-    // ── Raster Image ──────────────────────────────────────────────────────
-    /// Open file-picker dialog for IMAGE command (async).
-    ImagePick,
-    /// Result of the image file picker + pixel dimension decode.
-    ImagePickResult(Result<(std::path::PathBuf, u32, u32), String>),
-    /// Open file-picker dialog for IMAGEEMBED command (async).
-    ImageEmbedPick,
-    /// Result of the embedded-image picker: bytes prepared for an OLE2FRAME.
-    ImageEmbedPickResult(Result<crate::io::ole_embed::EmbeddedImage, String>),
+    /// Picking a raster image to attach or embed.
+    Image(crate::ui::messages::ImageMsg),
     /// INSERTOBJ: the picture chosen in the Insert Object window.
     InsertObjectResult(Result<crate::io::ole_embed::EmbeddedImage, String>),
     /// Look for embedded documents saved in their own program.
@@ -1052,11 +980,8 @@ pub enum Message {
     ),
     /// The missing fonts dialog.
     MissingFonts(crate::ui::window::missing_fonts::MissingFontsMsg),
-    // ── PDF Underlay ──────────────────────────────────────────────────────
-    /// Open file-picker dialog for PDFATTACH command (async).
-    PdfAttachPick,
-    /// PDFIMPORT File: pick the PDF to import.
-    PdfImportPick,
+    /// Picking a PDF to attach or import.
+    Pdf(crate::ui::messages::PdfMsg),
     #[cfg(not(target_arch = "wasm32"))]
     DocxImportPicked(u64, u64, Option<std::path::PathBuf>),
     #[cfg(not(target_arch = "wasm32"))]
@@ -1110,9 +1035,6 @@ pub enum Message {
     Assistant(crate::ui::window::assistant::AssistantMsg),
     SheetSet(crate::ui::window::sheet_set::SheetSetMsg),
     ToolPalettes(crate::ui::window::tool_palettes::ToolPalettesMsg),
-    PdfImportPickResult(Result<(std::path::PathBuf, std::sync::Arc<Vec<u8>>), String>),
-    /// Result of the PDFATTACH file picker.
-    PdfAttachPickResult(Result<(std::path::PathBuf, std::sync::Arc<Vec<u8>>), String>),
 
     // ── XREF ──────────────────────────────────────────────────────────────
     /// Open file-picker dialog for XATTACH command (async).

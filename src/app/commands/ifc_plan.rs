@@ -2,6 +2,7 @@ use super::*;
 use crate::ifc_plan;
 use crate::ui::window::ifc_plan::{IfcPlanDialog, IfcPlanMsg, IfcXrefTarget};
 use crate::ui::window::import_dialogs::ImportDialogMsg;
+use crate::ui::messages::TabMsg;
 
 fn message(event: IfcPlanMsg) -> Message {
     Message::ImportDialog(ImportDialogMsg::IfcPlan(event))
@@ -224,7 +225,7 @@ impl OpenCADStudio {
                     Ok(entities) => {
                         self.import_dialogs.previous_ifc_plan = state.previous();
                         self.close_active_modal();
-                        let task = self.update(Message::TabNew);
+                        let task = self.update(Message::Tab(TabMsg::New));
                         let i = self.active_tab;
                         self.push_undo_snapshot(i, "IFC2PLAN");
                         let scene = &mut self.tabs[i].scene;

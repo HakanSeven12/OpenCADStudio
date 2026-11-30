@@ -1339,7 +1339,7 @@ impl OpenCADStudio {
                         Err(error) => return Err(error),
                     }
                 } else {
-                    self.update(Message::TabNew)
+                    self.update(Message::Tab(TabMsg::New))
                 }
             }
             "open" if req.get("data_base64").is_some() => {
@@ -1387,7 +1387,7 @@ impl OpenCADStudio {
                     .iter()
                     .position(|t| Some(t.id) == req["document_id"].as_u64())
                     .ok_or_else(|| failure("document_closed", "Document absent"))?;
-                self.update(Message::TabSwitch(i))
+                self.update(Message::Tab(TabMsg::Switch(i)))
             }
             "run" => self.run_command_line(string(req, "cmd")?),
             "start" => self.dispatch_command(string(req, "cmd")?),
@@ -2370,6 +2370,7 @@ use crate::ui::messages::MTextMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
 use crate::ui::messages::ControlMsg;
+use crate::ui::messages::TabMsg;
 pub(crate) mod block_ops;
 pub(crate) mod spellcheck;
 pub(crate) mod text_ops;

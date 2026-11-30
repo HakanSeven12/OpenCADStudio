@@ -4,6 +4,7 @@ use super::*;
 use crate::ui::window::parameters_manager::ParametersMsg;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::StyleRenameMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_prop(&mut self, msg: PropMsg) -> Task<Message> {
@@ -588,7 +589,7 @@ impl OpenCADStudio {
                 if self.style_rename.is_some() {
                     rename_blur = Task::batch([
                         rename_blur,
-                        crate::ui::properties::focused_widget_task(Message::StyleRenameFocus),
+                        crate::ui::properties::focused_widget_task(|v0| Message::StyleRename(StyleRenameMsg::Focus(v0))),
                     ]);
                 }
                 if self.tabs[self.active_tab]

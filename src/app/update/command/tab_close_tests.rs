@@ -5,6 +5,7 @@ use super::*;
 /// `TabClose` (or a `PendingClose::Tab` stashed while the unsaved dialog is
 /// open) can carry an index the first removal already invalidated.
 use crate::app::{Message, OpenCADStudio};
+use crate::ui::messages::TabMsg;
 
 /// `[Start, Drawing A, Drawing B]` — three clean tabs.
 fn three_tabs() -> OpenCADStudio {
@@ -24,11 +25,11 @@ fn stale_tab_close_is_a_no_op() {
     let mut app = three_tabs();
     let id = app.tabs[app.tabs.len() - 1].id;
 
-    let _ = app.update(Message::TabClose(id));
+    let _ = app.update(Message::Tab(TabMsg::Close(id)));
     assert_eq!(app.tabs.len(), 2, "first close removed the tab");
 
     // Same target again, as the batched second message from one snapshot.
-    let _ = app.update(Message::TabClose(id));
+    let _ = app.update(Message::Tab(TabMsg::Close(id)));
     assert_eq!(
         app.tabs.len(),
         2,
@@ -55,7 +56,7 @@ fn closing_a_tab_drops_the_place_it_remembered() {
         "the drawing remembered a place"
     );
 
-    let _ = app.update(Message::TabClose(id));
+    let _ = app.update(Message::Tab(TabMsg::Close(id)));
 
     assert!(
         crate::modules::draw::draw::attdef::session()
@@ -83,7 +84,7 @@ fn discarding_a_dirty_tab_drops_the_place_it_remembered() {
     );
     app.tabs[2].dirty = true;
 
-    let _ = app.update(Message::TabClose(closed_id));
+    let _ = app.update(Message::Tab(TabMsg::Close(closed_id)));
     assert!(
         app.pending_close.is_some(),
         "closing a dirty drawing opens the unsaved prompt"
@@ -128,7 +129,7 @@ fn closing_a_tab_drops_the_line_it_remembered() {
         "the drawing remembered a line"
     );
 
-    let _ = app.update(Message::TabClose(id));
+    let _ = app.update(Message::Tab(TabMsg::Close(id)));
 
     assert!(
         crate::modules::annotate::text::session()
@@ -155,7 +156,7 @@ fn discarding_a_dirty_tab_drops_the_line_it_remembered() {
     );
     app.tabs[2].dirty = true;
 
-    let _ = app.update(Message::TabClose(closed_id));
+    let _ = app.update(Message::Tab(TabMsg::Close(closed_id)));
     assert!(
         app.pending_close.is_some(),
         "closing a dirty drawing opens the unsaved prompt"
@@ -189,8 +190,8 @@ fn double_close_from_one_snapshot_closes_only_the_clicked_tab() {
     let first_id = app.tabs[1].id;
     let other_id = app.tabs[2].id;
 
-    let _ = app.update(Message::TabClose(first_id));
-    let _ = app.update(Message::TabClose(first_id));
+    let _ = app.update(Message::Tab(TabMsg::Close(first_id)));
+    let _ = app.update(Message::Tab(TabMsg::Close(first_id)));
 
     assert!(
         app.tabs.iter().all(|t| t.id != first_id),
@@ -218,7 +219,7 @@ fn unsaved_dialog_discard_closes_the_tab_it_was_opened_for() {
     app.tabs[2].dirty = true;
 
     // Close dirty B: opens the dialog and stashes the pending target.
-    let _ = app.update(Message::TabClose(b_id));
+    let _ = app.update(Message::Tab(TabMsg::Close(b_id)));
     assert!(
         app.pending_close.is_some(),
         "dirty close opens the unsaved dialog"
@@ -226,7 +227,7 @@ fn unsaved_dialog_discard_closes_the_tab_it_was_opened_for() {
 
     // A second close lands while the dialog is pending (batched message /
     // automation `close` / save continuation) and shifts indices.
-    let _ = app.update(Message::TabClose(a_id));
+    let _ = app.update(Message::Tab(TabMsg::Close(a_id)));
     assert!(app.tabs.iter().all(|t| t.id != a_id));
 
     // User picks Discard.
@@ -251,7 +252,7 @@ fn closing_background_tab_preserves_active_tab_document() {
     let active_id = app.tabs[2].id;
     app.active_tab = 2;
 
-    let _ = app.update(Message::TabClose(bg_id));
+    let _ = app.update(Message::Tab(TabMsg::Close(bg_id)));
 
     assert_eq!(app.tabs[app.active_tab].id, active_id);
 }
@@ -270,7 +271,7 @@ fn discarding_dirty_active_tab_cleans_mtext_and_resolves_pinned_get_point() {
         label: "Pick point".to_string(),
     });
 
-    let _ = app.update(Message::TabClose(active_id));
+    let _ = app.update(Message::Tab(TabMsg::Close(active_id)));
     assert!(app.pending_close.is_some());
     let _ = app.update(Message::UnsavedDialogDiscard);
 

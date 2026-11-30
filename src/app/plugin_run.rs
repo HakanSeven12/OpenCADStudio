@@ -322,6 +322,7 @@ impl PluginRun {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::TabMsg;
     use super::*;
 
     fn app_running(line: &str) -> OpenCADStudio {
@@ -366,7 +367,7 @@ mod tests {
         let mut app = app_running("EX_RUN");
         let tabs = app.tabs.len();
         let id = app.tabs[app.active_tab].id;
-        let _ = app.update(Message::TabClose(id));
+        let _ = app.update(Message::Tab(TabMsg::Close(id)));
         assert_eq!(app.tabs.len(), tabs);
         assert!(app.tabs.iter().any(|t| t.id == id));
         assert!(last_error(&app).contains("EX_RUN"));

@@ -2160,6 +2160,7 @@ mod transparent_tests {
 
 #[cfg(test)]
 mod quad_tests {
+    use crate::ui::messages::TabMsg;
     use crate::ui::messages::ViewportMsg;
     use super::*;
     use glam::DVec3;
@@ -2606,12 +2607,12 @@ mod quad_tests {
             right_click(&mut app); // No Selection quad on tab 0
             assert!(quad_state(&app).is_some());
             assert!(!app.quad_panels.is_empty());
-            let _ = app.update(Message::TabNew);
+            let _ = app.update(Message::Tab(TabMsg::New));
             // TabNew is the same disruptive transition (fresh drawing):
             // the quad is dropped with the switch to it, so no dormant
             // window state can outlive the app-global teardown.
             assert!(quad_state(&app).is_none(), "TabNew drops the quad");
-            let _ = app.update(Message::TabSwitch(0));
+            let _ = app.update(Message::Tab(TabMsg::Switch(0)));
             // The canonical teardown ran on the switch; a stale pick finds
             // neither window state nor panels and runs nothing.
             let _ = app.update(Message::Quad(QuadMsg::Pick {

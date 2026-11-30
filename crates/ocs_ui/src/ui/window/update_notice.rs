@@ -4,6 +4,7 @@ use crate::ui::style::common::muted_style;
 use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Background, Border, Element, Theme};
 use std::borrow::Cow;
+use crate::ui::messages::UpdateMsg;
 
 fn primary_style(theme: &Theme) -> iced::widget::text::Style {
     iced::widget::text::Style {
@@ -177,12 +178,12 @@ pub fn view_window<'a>(
         .width(sizing.width);
 
     let later_btn = button(text(t!("Later")).size(11))
-        .on_press(Message::UpdateNoticeClose)
+        .on_press(Message::Update(UpdateMsg::NoticeClose))
         .style(button::secondary)
         .padding([6, 16]);
 
     let open_btn = button(text(t!("Open Release Page")).size(11))
-        .on_press(Message::UpdateNoticeOpenRelease)
+        .on_press(Message::Update(UpdateMsg::NoticeOpenRelease))
         .style(button::primary)
         .padding([6, 16]);
 

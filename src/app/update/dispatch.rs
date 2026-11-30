@@ -41,6 +41,18 @@ use crate::ui::messages::TableMsg;
 use crate::ui::messages::OsWindowMsg;
 use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::WebMsg;
+use crate::ui::messages::ModalMsg;
+use crate::ui::messages::StyleRenameMsg;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ui::messages::ExternalChangeMsg;
+use crate::ui::messages::ToleranceDialogMsg;
+use crate::ui::messages::BlockCycleMsg;
+use crate::ui::messages::BlockActionBarMsg;
+use crate::ui::messages::UpdateMsg;
+use crate::ui::messages::RecentMsg;
+use crate::ui::messages::TabMsg;
+use crate::ui::messages::ImageMsg;
+use crate::ui::messages::PdfMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -455,7 +467,7 @@ impl OpenCADStudio {
                 #[cfg(target_arch = "wasm32")]
                 {
                     if let Some(idx) = self.tab_showing(&path) {
-                        return self.update(Message::TabSwitch(idx));
+                        return self.update(Message::Tab(TabMsg::Switch(idx)));
                     }
                     let name = path
                         .file_name()
@@ -520,7 +532,7 @@ impl OpenCADStudio {
                     self.pending_opens.push_back(path);
                     raise
                 } else if let Some(idx) = self.tab_showing(&path) {
-                    Task::batch([raise, self.update(Message::TabSwitch(idx))])
+                    Task::batch([raise, self.update(Message::Tab(TabMsg::Switch(idx)))])
                 } else {
                     Task::batch([raise, self.update(Message::OpenRecent(path))])
                 }
@@ -686,7 +698,7 @@ impl OpenCADStudio {
                     ext.as_str(),
                     "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif"
                 ) {
-                    return self.update(Message::ImagePickResult(crate::io::image_file_size(path)));
+                    return self.update(Message::Image(ImageMsg::PickResult(crate::io::image_file_size(path))));
                 }
                 if !matches!(ext.as_str(), "dwg" | "dxf" | "bak" | "sv$")
                     && ocs_save::external_format(&ext).is_none()
@@ -702,18 +714,18 @@ impl OpenCADStudio {
                     self.pending_opens.push_back(path);
                     Task::none()
                 } else if let Some(idx) = self.tab_showing(&path) {
-                    self.update(Message::TabSwitch(idx))
+                    self.update(Message::Tab(TabMsg::Switch(idx)))
                 } else {
                     self.update(Message::OpenRecent(path))
                 }
             }
 
-            Message::RecentRemove(path) => {
+            Message::Recent(RecentMsg::Remove(path)) => {
                 self.remove_recent(&path);
                 Task::none()
             }
 
-            Message::RecentTogglePin(path) => {
+            Message::Recent(RecentMsg::TogglePin(path)) => {
                 self.toggle_recent_pin(&path);
                 Task::none()
             }
@@ -731,7 +743,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::RecentLimitInput(s) => {
+            Message::Recent(RecentMsg::LimitInput(s)) => {
                 // Keep only digits while typing; applied on Enter (SetRecentLimit).
                 self.recent_limit_input = s.chars().filter(|c| c.is_ascii_digit()).collect();
                 Task::none()
@@ -1097,11 +1109,11 @@ impl OpenCADStudio {
             #[cfg(target_arch = "wasm32")]
             Message::Web(WebMsg::AutosaveSnapshotFinished(result)) => self.on_web_autosave_finished(result),
 
-            Message::ImagePick => {
-                Task::perform(crate::io::pick_image_file(), Message::ImagePickResult)
+            Message::Image(ImageMsg::Pick) => {
+                Task::perform(crate::io::pick_image_file(), |v0| Message::Image(ImageMsg::PickResult(v0)))
             }
 
-            Message::ImagePickResult(Ok((path, pw, ph))) => {
+            Message::Image(ImageMsg::PickResult(Ok((path, pw, ph)))) => {
                 use crate::command::CadCommand;
                 use crate::modules::draw::draw::raster_image::ImageCommand;
                 let path_str = path.to_string_lossy().into_owned();
@@ -1119,7 +1131,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ImagePickResult(Err(e)) => {
+            Message::Image(ImageMsg::PickResult(Err(e))) => {
                 if e != "Cancelled" {
                     self.command_line
                         .push_error(crate::tf!("IMAGE: {e}").as_ref());
@@ -1127,12 +1139,12 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ImageEmbedPick => Task::perform(
+            Message::Image(ImageMsg::EmbedPick) => Task::perform(
                 crate::io::pick_embedded_image_file(),
-                Message::ImageEmbedPickResult,
+                |v0| Message::Image(ImageMsg::EmbedPickResult(v0)),
             ),
 
-            Message::ImageEmbedPickResult(Ok(image)) => {
+            Message::Image(ImageMsg::EmbedPickResult(Ok(image))) => {
                 use crate::command::CadCommand;
                 use crate::modules::draw::draw::raster_image::ImageCommand;
                 self.command_line.push_output(
@@ -1174,7 +1186,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ImageEmbedPickResult(Err(e)) => {
+            Message::Image(ImageMsg::EmbedPickResult(Err(e))) => {
                 if e != "Cancelled" {
                     self.command_line
                         .push_error(crate::tf!("IMAGEEMBED: {e}").as_ref());
@@ -1182,7 +1194,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::MissingFonts(msg) => self.update_missing_fonts(msg),
-            Message::PdfAttachPick => Task::perform(
+            Message::Pdf(PdfMsg::AttachPick) => Task::perform(
                 async {
                     let handle = crate::sys::file_dialog()
                         .set_title(crate::t!("Select PDF Underlay").as_ref())
@@ -1199,10 +1211,10 @@ impl OpenCADStudio {
                         None => Err("Cancelled".to_string()),
                     }
                 },
-                Message::PdfAttachPickResult,
+                |v0| Message::Pdf(PdfMsg::AttachPickResult(v0)),
             ),
 
-            Message::PdfAttachPickResult(Ok((path, bytes))) => {
+            Message::Pdf(PdfMsg::AttachPickResult(Ok((path, bytes)))) => {
                 let path_str = path.to_string_lossy().into_owned();
                 crate::scene::model::pdf_raster::register_source(&path_str, bytes);
                 // Pages, placement and path type are chosen in the Attach
@@ -1210,7 +1222,7 @@ impl OpenCADStudio {
                 self.open_pdf_attach_dialog(&path_str)
             }
 
-            Message::PdfImportPick => Task::perform(
+            Message::Pdf(PdfMsg::ImportPick) => Task::perform(
                 async {
                     // A file named by automation comes back without the picker.
                     if let Some(path) = crate::sys::take_pdf_import_pick() {
@@ -1232,14 +1244,14 @@ impl OpenCADStudio {
                         None => Err("Cancelled".to_string()),
                     }
                 },
-                Message::PdfImportPickResult,
+                |v0| Message::Pdf(PdfMsg::ImportPickResult(v0)),
             ),
-            Message::PdfImportPickResult(Ok((path, bytes))) => {
+            Message::Pdf(PdfMsg::ImportPickResult(Ok((path, bytes)))) => {
                 let path_str = path.to_string_lossy().into_owned();
                 crate::scene::model::pdf_raster::register_source(&path_str, bytes);
                 self.open_pdf_import_file(&path_str)
             }
-            Message::PdfImportPickResult(Err(_)) => Task::none(),
+            Message::Pdf(PdfMsg::ImportPickResult(Err(_))) => Task::none(),
             #[cfg(not(target_arch = "wasm32"))]
             Message::DocxImportPicked(id, generation, path) => {
                 if self.import_target(id, generation) == Some(self.active_tab) {
@@ -1257,14 +1269,14 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 match result {
-                    Ok((path, bytes)) => self.update(Message::PdfImportPickResult(Ok((path, bytes)))),
+                    Ok((path, bytes)) => self.update(Message::Pdf(PdfMsg::ImportPickResult(Ok((path, bytes))))),
                     Err(error) => {
                         self.command_line.push_error(&format!("DOCXIMPORT: {error}"));
                         Task::none()
                     }
                 }
             }
-            Message::PdfAttachPickResult(Err(e)) => {
+            Message::Pdf(PdfMsg::AttachPickResult(Err(e))) => {
                 if e != "Cancelled" {
                     self.command_line
                         .push_error(crate::tf!("PDFATTACH: {e}").as_ref());
@@ -2074,7 +2086,7 @@ impl OpenCADStudio {
             Message::PluginPanel(msg) => self.update_plugin_panel(msg),
 
             // ── Document tabs ─────────────────────────────────────────────
-            Message::TabNew => {
+            Message::Tab(TabMsg::New) => {
                 if self.mtext_editor.is_some() {
                     self.mtext_cancel();
                 }
@@ -2120,7 +2132,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::TabSwitch(idx) => {
+            Message::Tab(TabMsg::Switch(idx)) => {
                 self.doc_tab_layouts = None;
                 if idx != self.active_tab {
                     self.close_table_cell_editor();
@@ -2262,7 +2274,7 @@ impl OpenCADStudio {
                 let switch = if idx == self.active_tab {
                     Task::none()
                 } else {
-                    self.update(Message::TabSwitch(idx))
+                    self.update(Message::Tab(TabMsg::Switch(idx)))
                 };
                 // The switch can be refused (a recovery prompt is open); the
                 // layout belongs to that tab, not to the one still active.
@@ -2289,13 +2301,13 @@ impl OpenCADStudio {
                 self.doc_tab_layouts = None;
                 match pick {
                     Some(idx) if idx < self.tabs.len() && idx != self.active_tab => {
-                        self.update(Message::TabSwitch(idx))
+                        self.update(Message::Tab(TabMsg::Switch(idx)))
                     }
                     _ => Task::none(),
                 }
             }
 
-            Message::TabReorder { from, to, after } => {
+            Message::Tab(TabMsg::Reorder { from, to, after }) => {
                 // The layouts list belongs to a tab index the move shifts.
                 self.doc_tab_layouts = None;
                 let Some(insertion) = reorder_insertion_index(from, to, after, self.tabs.len())
@@ -2324,7 +2336,7 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             Message::Plugin(PluginMsg::GripPump) => self.pump_plugin_grips(),
 
-            Message::TabClose(tab_id) => {
+            Message::Tab(TabMsg::Close(tab_id)) => {
                 if self
                     .table_cell_editor
                     .as_ref()
@@ -2372,7 +2384,7 @@ impl OpenCADStudio {
                 else {
                     return Task::none();
                 };
-                let switch = self.update(Message::TabSwitch(idx));
+                let switch = self.update(Message::Tab(TabMsg::Switch(idx)));
                 let ids = self
                     .tabs
                     .iter()
@@ -5111,23 +5123,23 @@ impl OpenCADStudio {
                 }
                 self.commit_block_definition(false)
             }
-            Message::ToleranceDialogField(field) => {
+            Message::ToleranceDialog(ToleranceDialogMsg::Field(field)) => {
                 if let Some(state) = self.geometric_tolerance.as_mut() {
                     state.apply_field(field);
                 }
                 Task::none()
             }
-            Message::ToleranceDialogToggle(toggle) => {
+            Message::ToleranceDialog(ToleranceDialogMsg::Toggle(toggle)) => {
                 if let Some(state) = self.geometric_tolerance.as_mut() {
                     state.apply_toggle(toggle);
                 }
                 Task::none()
             }
-            Message::ToleranceDialogApply => {
+            Message::ToleranceDialog(ToleranceDialogMsg::Apply) => {
                 self.apply_tolerance_dialog_edit();
                 Task::none()
             }
-            Message::ToleranceDialogOk => {
+            Message::ToleranceDialog(ToleranceDialogMsg::Ok) => {
                 let editing = self
                     .geometric_tolerance
                     .as_ref()
@@ -6517,7 +6529,7 @@ impl OpenCADStudio {
 
             // ── Named Parameters (PARAMETERS) ─────────────────────────────────
             Message::NamedParameters(msg) => self.update_named_parameters(msg),
-            Message::BlockCycleSelect(index) => {
+            Message::BlockCycle(BlockCycleMsg::Select(index)) => {
                 if let Some(state) = self.block_cycle_order.as_mut() {
                     if index < state.rows.len() {
                         state.selected = Some(index);
@@ -6525,7 +6537,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::BlockCycleEnable(index, enabled) => {
+            Message::BlockCycle(BlockCycleMsg::Enable(index, enabled)) => {
                 if let Some(state) = self.block_cycle_order.as_mut() {
                     if let Some(row) = state.rows.get_mut(index) {
                         row.enabled = enabled;
@@ -6535,7 +6547,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::BlockCycleMove(index, up) => {
+            Message::BlockCycle(BlockCycleMsg::Move(index, up)) => {
                 if let Some(state) = self.block_cycle_order.as_mut() {
                     let target = if up {
                         index.checked_sub(1)
@@ -6560,14 +6572,14 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::BlockCycleApply => self.apply_block_cycle_order(),
-            Message::BlockActionBarSelect(handle) => self.handle_action_bar(handle, false),
-            Message::BlockActionBarEdit(handle) => self.handle_action_bar(handle, true),
-            Message::BlockActionBarMove(handle, offset) => {
+            Message::BlockCycle(BlockCycleMsg::Apply) => self.apply_block_cycle_order(),
+            Message::BlockActionBar(BlockActionBarMsg::Select(handle)) => self.handle_action_bar(handle, false),
+            Message::BlockActionBar(BlockActionBarMsg::Edit(handle)) => self.handle_action_bar(handle, true),
+            Message::BlockActionBar(BlockActionBarMsg::Move(handle, offset)) => {
                 self.move_action_bar(handle, offset);
                 Task::none()
             }
-            Message::BlockActionBarHide(handle) => {
+            Message::BlockActionBar(BlockActionBarMsg::Hide(handle)) => {
                 let i = self.active_tab;
                 if self.action_bar_error().is_none()
                     && self.tabs[i].active_cmd.is_none()
@@ -6775,7 +6787,7 @@ impl OpenCADStudio {
             }
             Message::NewFromTemplate(Some(path)) => {
                 self.start_templates = None;
-                let task = self.update(Message::TabNew);
+                let task = self.update(Message::Tab(TabMsg::New));
                 let idx = self.active_tab;
                 match self.apply_template(&path.to_string_lossy()) {
                     Ok(_) => {
@@ -7990,7 +8002,7 @@ impl OpenCADStudio {
             Message::ToolWindow(kind, inner) => {
                 // Working in a dialog gives it the keyboard; its own layout
                 // pass measuring it does not.
-                if !matches!(*inner, Message::ModalContentResized(_)) {
+                if !matches!(*inner, Message::Modal(ModalMsg::ContentResized(_))) {
                     self.keyboard_tool = Some(kind);
                 }
                 self.on_tool_window_msg(kind, *inner)
@@ -8052,19 +8064,19 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ModalGrab => {
+            Message::Modal(ModalMsg::Grab) => {
                 // Start a drag; the first ModalDragMove seeds the reference.
                 self.modal_dragging = true;
                 self.modal_drag_last = None;
                 Task::none()
             }
-            Message::ModalResizeGrab => {
+            Message::Modal(ModalMsg::ResizeGrab) => {
                 // Start a resize; the first ModalDragMove seeds the reference.
                 self.modal_resizing = true;
                 self.modal_drag_last = None;
                 Task::none()
             }
-            Message::ModalContentResized(size) => {
+            Message::Modal(ModalMsg::ContentResized(size)) => {
                 if !size.width.is_finite()
                     || !size.height.is_finite()
                     || size.width <= 0.0
@@ -8089,7 +8101,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ModalDragMove(p) => {
+            Message::Modal(ModalMsg::DragMove(p)) => {
                 if let Some(last) = self.modal_drag_last {
                     let (dx, dy) = (p.x - last.x, p.y - last.y);
                     if self.modal_resizing {
@@ -8131,7 +8143,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ModalDragRelease => {
+            Message::Modal(ModalMsg::DragRelease) => {
                 self.modal_dragging = false;
                 self.modal_resizing = false;
                 self.modal_drag_last = None;
@@ -8398,7 +8410,7 @@ impl OpenCADStudio {
                 self.discussions_loading = false;
                 Task::none()
             }
-            Message::RecentThumbsLoaded(thumbs) => {
+            Message::Recent(RecentMsg::ThumbsLoaded(thumbs)) => {
                 for (path, handle) in thumbs {
                     self.recent_thumbs.insert(path, handle);
                 }
@@ -9057,22 +9069,22 @@ impl OpenCADStudio {
             }
 
             #[cfg(not(target_arch = "wasm32"))]
-            Message::ExternalChangeReload => self.on_external_change_reload(),
+            Message::ExternalChange(ExternalChangeMsg::Reload) => self.on_external_change_reload(),
 
             #[cfg(not(target_arch = "wasm32"))]
-            Message::ExternalChangeSaveAs => self.on_external_change_save_as(),
+            Message::ExternalChange(ExternalChangeMsg::SaveAs) => self.on_external_change_save_as(),
 
             #[cfg(not(target_arch = "wasm32"))]
-            Message::ExternalChangeOverwrite => self.on_external_change_overwrite(),
+            Message::ExternalChange(ExternalChangeMsg::Overwrite) => self.on_external_change_overwrite(),
 
             #[cfg(not(target_arch = "wasm32"))]
-            Message::ExternalChangeCancel => {
+            Message::ExternalChange(ExternalChangeMsg::Cancel) => {
                 self.close_active_modal();
                 Task::none()
             }
 
             // ── Page Setup ────────────────────────────────────────────────
-            Message::UpdateCheckResult(latest) => {
+            Message::Update(UpdateMsg::CheckResult(latest)) => {
                 let Some(info) = latest else {
                     return Task::none();
                 };
@@ -9082,7 +9094,7 @@ impl OpenCADStudio {
                     .push_back(super::super::ModalKind::UpdateNotice);
                 Task::none()
             }
-            Message::UpdateCheckManual(latest) => {
+            Message::Update(UpdateMsg::CheckManual(latest)) => {
                 let Some(info) = latest else {
                     self.command_line.push_output(&crate::tr!(
                         "view",
@@ -9102,11 +9114,11 @@ impl OpenCADStudio {
                 self.dispatch_view("DONATE", self.active_tab)
                     .unwrap_or_else(Task::none)
             }
-            Message::UpdateNoticeClose => {
+            Message::Update(UpdateMsg::NoticeClose) => {
                 self.close_active_modal();
                 Task::none()
             }
-            Message::UpdateNoticeOpenRelease => {
+            Message::Update(UpdateMsg::NoticeOpenRelease) => {
                 let open =
                     crate::sys::open_url(crate::io::update_check::DOWNLOAD_PAGE, self.main_window);
                 self.close_active_modal();
@@ -9676,7 +9688,7 @@ impl OpenCADStudio {
                 task
             }
             // ── Shared inline rename (all style managers) ─────────────────
-            Message::StyleRenameStart(crate::app::StyleKind::Text, name)
+            Message::StyleRename(StyleRenameMsg::Start(crate::app::StyleKind::Text, name))
                 if self.active_modal == Some(super::super::ModalKind::TextStyle) =>
             {
                 if self.style_editor_blocked(crate::app::StyleKind::Text) {
@@ -9684,21 +9696,21 @@ impl OpenCADStudio {
                 }
                 self.text_style_go_on(crate::ui::style::textstyle::Pending::Rename(name))
             }
-            Message::StyleRenameStart(kind, name) => {
+            Message::StyleRename(StyleRenameMsg::Start(kind, name)) => {
                 self.style_rename_start(kind, name);
                 // Focus the freshly-shown rename field so the user can type
                 // immediately after the double click.
                 iced::widget::operation::focus(crate::ui::style::style_list::rename_input_id())
             }
-            Message::StyleRenameEdit(s) => {
+            Message::StyleRename(StyleRenameMsg::Edit(s)) => {
                 self.style_rename_buf = s;
                 Task::none()
             }
-            Message::StyleRenameCommit(kind) => {
+            Message::StyleRename(StyleRenameMsg::Commit(kind)) => {
                 self.style_rename_commit(kind);
                 Task::none()
             }
-            Message::StyleRenameFocus(focused) => {
+            Message::StyleRename(StyleRenameMsg::Focus(focused)) => {
                 let typed = self
                     .style_rename
                     .as_ref()
@@ -9710,7 +9722,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::StyleRenameCancel => {
+            Message::StyleRename(StyleRenameMsg::Cancel) => {
                 self.style_rename_cancel();
                 Task::none()
             }

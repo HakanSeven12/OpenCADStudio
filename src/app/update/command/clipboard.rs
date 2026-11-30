@@ -1,6 +1,7 @@
 use super::*;
 use super::super::util::*;
 use crate::ui::messages::MTextMsg;
+use crate::ui::messages::ImageMsg;
 
 /// Which text input, if any, holds focus when Ctrl+V arrives: a focused
 /// text input pastes natively, so the shortcut must not paste again.
@@ -219,7 +220,7 @@ impl OpenCADStudio {
         embedded: bool,
     ) -> Task<Message> {
         if embedded {
-            return self.update(Message::ImageEmbedPickResult(Ok(image)));
+            return self.update(Message::Image(ImageMsg::EmbedPickResult(Ok(image))));
         }
         // The web has no folder to save in: the read left the picture in
         // the image registry under its name.
@@ -234,9 +235,9 @@ impl OpenCADStudio {
                 save_pasted_png(&folder, stem, &image.bytes)
             })
             .map_err(|error| error.to_string());
-        self.update(Message::ImagePickResult(
+        self.update(Message::Image(ImageMsg::PickResult(
             saved.map(|path| (path, image.pixel_width, image.pixel_height)),
-        ))
+        )))
     }
 
     /// Where a pasted picture is saved: beside the drawing, or in the config

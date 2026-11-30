@@ -14,6 +14,7 @@ use crate::ui::window::import_dialogs::{
     unsupported_reason, DgnImportState, DgnReadFrom, DgnWindowRead, ImportDialogMsg,
     ImportFileState, Support, FORMATS,
 };
+use crate::ui::messages::TabMsg;
 
 /// How many files the Import File window offers as recent.
 const RECENT: usize = 5;
@@ -1034,7 +1035,7 @@ impl OpenCADStudio {
         let i = if request.current_drawing {
             i
         } else {
-            task = self.update(Message::TabNew);
+            task = self.update(Message::Tab(TabMsg::New));
             self.active_tab
         };
         self.push_undo_snapshot(i, "DGNIMPORT");

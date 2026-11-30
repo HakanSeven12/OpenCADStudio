@@ -9,6 +9,7 @@ use crate::ui::window::pdf_dialogs::{
     PdfImportFileRead, PdfImportFileState, PointCloudAttachState, RotationChoice,
     UnderlayAttachRead, UnderlayLayersState,
 };
+use crate::ui::messages::PdfMsg;
 
 /// "7.8740 × 3.9369" (inches) for a page.
 fn page_size_text(path: &str, page: &str) -> String {
@@ -963,7 +964,7 @@ impl OpenCADStudio {
                 if kind != document::entities::UnderlayType::Pdf {
                     return Task::done(Message::UnderlayAttachPick(kind));
                 }
-                return Task::done(Message::PdfAttachPick);
+                return Task::done(Message::Pdf(PdfMsg::AttachPick));
             }
             PdfDialogMsg::AttachSubUnits(sub) => {
                 if let Some(s) = self.pdf_attach.as_mut() {
@@ -1332,7 +1333,7 @@ impl OpenCADStudio {
             }
 
             // ── Import PDF ────────────────────────────────────────────────
-            PdfDialogMsg::ImportBrowse => return Task::done(Message::PdfImportPick),
+            PdfDialogMsg::ImportBrowse => return Task::done(Message::Pdf(PdfMsg::ImportPick)),
             PdfDialogMsg::ImportPage(page) => {
                 if let Some(s) = self.pdf_import_file.as_mut() {
                     s.selected = page;

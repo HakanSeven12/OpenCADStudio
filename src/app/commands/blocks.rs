@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::window::wblock::WblockMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
+use crate::ui::messages::PdfMsg;
 
 /// The symbol-kind words `XBIND` accepts.
 /// The source of the reference named `name`, resolved against `base_dir`;
@@ -958,7 +959,7 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             "DOCXIMPORT" => return Some(self.pick_docx_import()),
             "_PDFIMPORTFILE" => {
-                return Some(Task::done(Message::PdfImportPick));
+                return Some(Task::done(Message::Pdf(PdfMsg::ImportPick)));
             }
             // A file named after it skips the picker.
             cmd if cmd.starts_with("_PDFIMPORTFILE ") => {
@@ -1045,7 +1046,7 @@ impl OpenCADStudio {
                     .map(|(verb, rest)| (verb.to_ascii_uppercase(), rest.trim()))
                     .unwrap_or_else(|| (cmd.to_ascii_uppercase(), ""));
                 if verb == "PDFATTACH" && rest.is_empty() && crate::sys::file_dia() {
-                    return Some(Task::done(Message::PdfAttachPick));
+                    return Some(Task::done(Message::Pdf(PdfMsg::AttachPick)));
                 }
                 let insunits = self.tabs[i].scene.session.document.header.insertion_units;
                 let mut command =

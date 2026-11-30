@@ -5,6 +5,7 @@
 
 use super::OpenCADStudio;
 use std::path::{Path, PathBuf};
+use crate::ui::messages::RecentMsg;
 
 /// Bounds and default for how many recent files are kept.
 pub(super) const RECENT_MIN: usize = 5;
@@ -29,7 +30,7 @@ impl OpenCADStudio {
 
     /// Decode any not-yet-cached DWG preview thumbnails for the current
     /// recents on a background thread, delivering them via
-    /// [`Message::RecentThumbsLoaded`]. The synchronous version of this ran on
+    /// [`|v0| Message::Recent(RecentMsg::ThumbsLoaded(v0))`]. The synchronous version of this ran on
     /// the boot path and stalled the first frame for as long as it took to
     /// parse every recent DWG's preview — the Start page appeared seconds
     /// late. Cached per path (a `None` result is cached too); safe to call
@@ -76,7 +77,7 @@ impl OpenCADStudio {
                     }
                     thumbnails
                 },
-                crate::app::Message::RecentThumbsLoaded,
+                |v0| crate::app::Message::Recent(RecentMsg::ThumbsLoaded(v0)),
             );
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -94,7 +95,7 @@ impl OpenCADStudio {
             });
             iced::Task::perform(
                 async move { rx.await.unwrap_or_default() },
-                crate::app::Message::RecentThumbsLoaded,
+                |v0| crate::app::Message::Recent(RecentMsg::ThumbsLoaded(v0)),
             )
         }
     }

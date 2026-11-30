@@ -371,6 +371,10 @@ use crate::ui::messages::GripMsg;
 use crate::ui::messages::PluginMsg;
 use crate::ui::messages::TableMsg;
 use crate::ui::messages::BlockEditMsg;
+use crate::ui::messages::StyleRenameMsg;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ui::messages::ExternalChangeMsg;
+use crate::ui::messages::TabMsg;
 
 /// Read and decode an `embed_image` picture (run on a worker thread).
 #[cfg(not(target_arch = "wasm32"))]
@@ -2005,13 +2009,13 @@ impl OpenCADStudio {
             // the disk copy, keep the in-memory one and overwrite, save as,
             // or dismiss. Native only — the web build has no such dialog.
             #[cfg(not(target_arch = "wasm32"))]
-            "external_change_reload" => Message::ExternalChangeReload,
+            "external_change_reload" => Message::ExternalChange(ExternalChangeMsg::Reload),
             #[cfg(not(target_arch = "wasm32"))]
-            "external_change_overwrite" => Message::ExternalChangeOverwrite,
+            "external_change_overwrite" => Message::ExternalChange(ExternalChangeMsg::Overwrite),
             #[cfg(not(target_arch = "wasm32"))]
-            "external_change_save_as" => Message::ExternalChangeSaveAs,
+            "external_change_save_as" => Message::ExternalChange(ExternalChangeMsg::SaveAs),
             #[cfg(not(target_arch = "wasm32"))]
-            "external_change_cancel" => Message::ExternalChangeCancel,
+            "external_change_cancel" => Message::ExternalChange(ExternalChangeMsg::Cancel),
             // The open PDF dialog's OK button.
             // Underlay Layers: switch a layer of the shown underlay.
             "pdf_layer_toggle" => {
@@ -4233,13 +4237,13 @@ impl OpenCADStudio {
                         let (old, new) = value
                             .split_once(':')
                             .ok_or_else(|| failure("invalid_value", spec))?;
-                        let _ = self.update(Message::StyleRenameStart(
+                        let _ = self.update(Message::StyleRename(StyleRenameMsg::Start(
                             crate::app::StyleKind::Text,
                             old.to_string(),
-                        ));
+                        )));
                         if self.style_rename.is_some() {
-                            let _ = self.update(Message::StyleRenameEdit(new.to_string()));
-                            Message::StyleRenameCommit(crate::app::StyleKind::Text)
+                            let _ = self.update(Message::StyleRename(StyleRenameMsg::Edit(new.to_string())));
+                            Message::StyleRename(StyleRenameMsg::Commit(crate::app::StyleKind::Text))
                         } else {
                             Message::TextStyle(TextStyleMsg::DialogSelect(old.to_string()))
                         }
@@ -5492,7 +5496,7 @@ impl OpenCADStudio {
                 }
                 _ => return Err(failure("no_dialog", "No dialog with that button is open")),
             },
-            "close_document" => Message::TabClose(self.tabs[self.active_tab].id),
+            "close_document" => Message::Tab(TabMsg::Close(self.tabs[self.active_tab].id)),
             "toggle_properties" => Message::ToggleProperties,
             "toggle_layers" => Message::ToggleLayers,
             "toggle_grid" => Message::ToggleGrid,

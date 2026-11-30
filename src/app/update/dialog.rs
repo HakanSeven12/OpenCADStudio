@@ -22,6 +22,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::plugin_dialog::PluginDialogMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PluginMsg;
+use crate::ui::messages::TabMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn open_save_dialog_window(&mut self, tab_idx: usize) -> Task<Message> {
@@ -2341,7 +2342,7 @@ mod tests {
         }
 
         let mut app = fresh();
-        let _ = app.update(Message::TabNew);
+        let _ = app.update(Message::Tab(TabMsg::New));
         let second_tab = app.active_tab;
         let opening_tab = 0;
         assert_ne!(opening_tab, second_tab);

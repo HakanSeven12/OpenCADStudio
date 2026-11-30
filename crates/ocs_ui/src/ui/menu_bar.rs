@@ -30,6 +30,7 @@ enum Entry {
 }
 
 use Entry::{Cmd, Sep, Sub};
+use crate::ui::messages::TabMsg;
 
 /// Where the classic pull-down menus show (MENUBAR 1). Kept with the menu
 /// bar, so the views that offer the choice need nothing from the app.
@@ -754,7 +755,7 @@ fn menus<'a>(context: MenuContext<'_>, width: iced::Length) -> Element<'a, Messa
                         icon: None,
                         label: format!("{} {name}", n + 1),
                         tail: String::new(),
-                        on_press: Some(Box::new(Message::TabSwitch(*tab))),
+                        on_press: Some(Box::new(Message::Tab(TabMsg::Switch(*tab)))),
                     }
                 }));
             }

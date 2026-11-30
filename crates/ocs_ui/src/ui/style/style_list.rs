@@ -14,6 +14,7 @@ use crate::ui::messages::StyleKind;
 use crate::ui::style::style_manager::StyleRow;
 use iced::widget::{container, mouse_area, row, text, text_input};
 use iced::{Background, Element, Fill, Theme};
+use crate::ui::messages::StyleRenameMsg;
 
 const LOCK: &[u8] = include_bytes!("../../../../../assets/icons/ui/lock.svg");
 const ANNOTATIVE: &[u8] = include_bytes!("../../../../../assets/icons/ui/annotative.svg");
@@ -44,8 +45,8 @@ pub fn item<'a>(
     if rename_active == Some(name) {
         text_input("", rename_buf)
             .id(iced::widget::Id::new("style-rename-input"))
-            .on_input(Message::StyleRenameEdit)
-            .on_submit(Message::StyleRenameCommit(kind))
+            .on_input(|v0| Message::StyleRename(StyleRenameMsg::Edit(v0)))
+            .on_submit(Message::StyleRename(StyleRenameMsg::Commit(kind)))
             .size(11)
             .padding([4, 8])
             .width(Fill)
@@ -117,7 +118,7 @@ pub fn item<'a>(
             area = area.on_right_press(message);
         }
         let area: Element<'a, Message> = if can_rename {
-            area.on_double_click(Message::StyleRenameStart(kind, name.to_string()))
+            area.on_double_click(Message::StyleRename(StyleRenameMsg::Start(kind, name.to_string())))
                 .into()
         } else {
             area.into()

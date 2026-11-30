@@ -8,6 +8,8 @@ use crate::ui::messages::SaveMsg;
 use crate::ui::messages::BlockEditMsg;
 #[cfg(target_arch = "wasm32")]
 use crate::ui::messages::WebMsg;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ui::messages::ExternalChangeMsg;
 
 #[cfg(test)]
 #[path = "conversion_loss_tests.rs"]
@@ -2566,25 +2568,25 @@ fn external_change_dialog_window(
             row![
                 dialog_button(
                     t!("Reload from Disk"),
-                    Message::ExternalChangeReload,
+                    Message::ExternalChange(ExternalChangeMsg::Reload),
                     button::primary
                 ),
                 Space::new().width(8),
                 dialog_button(
                     t!("Save As"),
-                    Message::ExternalChangeSaveAs,
+                    Message::ExternalChange(ExternalChangeMsg::SaveAs),
                     button::secondary
                 ),
                 Space::new().width(8),
                 dialog_button(
                     t!("Overwrite"),
-                    Message::ExternalChangeOverwrite,
+                    Message::ExternalChange(ExternalChangeMsg::Overwrite),
                     button::danger
                 ),
                 Space::new().width(8),
                 dialog_button(
                     t!("Cancel"),
-                    Message::ExternalChangeCancel,
+                    Message::ExternalChange(ExternalChangeMsg::Cancel),
                     button::secondary
                 ),
             ],

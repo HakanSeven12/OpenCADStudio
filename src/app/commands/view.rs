@@ -5,6 +5,7 @@ use crate::ui::ribbon::RibbonMsg;
 use crate::ui::window::layout_manager::LayoutManagerMsg;
 use crate::ui::window::named_parameters::NamedParametersMsg;
 use crate::ui::messages::PluginMsg;
+use crate::ui::messages::UpdateMsg;
 
 const WIKI_URL: &str = "https://github.com/HakanSeven12/OpenCADStudio/wiki";
 
@@ -419,7 +420,7 @@ impl OpenCADStudio {
                     .push_info(&crate::tr!("view", "checking-for-updates"));
                 return Some(Task::perform(
                     crate::io::update_check::check_for_update(),
-                    Message::UpdateCheckManual,
+                    |v0| Message::Update(UpdateMsg::CheckManual(v0)),
                 ));
             }
 

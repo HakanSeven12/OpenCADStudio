@@ -8,6 +8,7 @@ use crate::ui::properties::PropMsg;
 use crate::ui::messages::DocTabMsg;
 use crate::ui::messages::SaveMsg;
 use crate::ui::messages::BlockEditMsg;
+use crate::ui::messages::TabMsg;
 
 fn fixture() -> (OpenCADStudio, usize, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -1083,7 +1084,7 @@ fn switching_tabs_closes_the_dynamic_value_list() {
     );
     open_lookup_list(&mut app, test);
     let other = (test + 1) % app.tabs.len();
-    let _ = app.update(Message::TabSwitch(other));
+    let _ = app.update(Message::Tab(TabMsg::Switch(other)));
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
 }
 

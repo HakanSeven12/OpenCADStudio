@@ -14,6 +14,7 @@ use iced::{Border, Element, Fill, Length, Theme};
 use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};
+use crate::ui::messages::ToleranceDialogMsg;
 
 const EMPTY: &str = "";
 
@@ -414,12 +415,12 @@ fn material_picker<'a>(index: usize, datum: bool, code: &str) -> Element<'a, Mes
     crate::ui::dropdown_list::pick_list(selected, options, |choice| choice.to_string())
         .on_select(move |choice| {
             if datum {
-                Message::ToleranceDialogField(Field::DatumMaterial(index, choice.code.to_string()))
+                Message::ToleranceDialog(ToleranceDialogMsg::Field(Field::DatumMaterial(index, choice.code.to_string())))
             } else {
-                Message::ToleranceDialogField(Field::ToleranceMaterial(
+                Message::ToleranceDialog(ToleranceDialogMsg::Field(Field::ToleranceMaterial(
                     index,
                     choice.code.to_string(),
-                ))
+                )))
             }
         })
         .text_size(11)
@@ -439,7 +440,7 @@ pub fn view_window<'a>(
         crate::ui::dropdown_list::pick_list(symbol_selected, symbol_options, |choice| {
             choice.to_string()
         })
-        .on_select(|choice| Message::ToleranceDialogField(Field::Symbol(choice.code.to_string())))
+        .on_select(|choice| Message::ToleranceDialog(ToleranceDialogMsg::Field(Field::Symbol(choice.code.to_string()))))
         .text_size(12)
         .padding([4, 6])
         .width(Fill)
@@ -459,15 +460,15 @@ pub fn view_window<'a>(
                             .style(muted)
                             .width(Length::Fixed(82.0)),
                         checkbox(entry.diameter)
-                            .on_toggle(move |value| Message::ToleranceDialogToggle(
+                            .on_toggle(move |value| Message::ToleranceDialog(ToleranceDialogMsg::Toggle(
                                 Toggle::Diameter(index, value)
-                            ))
+                            )))
                             .size(14),
                         text(t!("Diameter")).size(11).width(Length::Fixed(62.0)),
                         text_input(EMPTY, &entry.value)
-                            .on_input(move |value| Message::ToleranceDialogField(
+                            .on_input(move |value| Message::ToleranceDialog(ToleranceDialogMsg::Field(
                                 Field::ToleranceValue(index, value)
-                            ))
+                            )))
                             .size(12)
                             .padding([3, 6])
                             .width(Length::Fixed(125.0)),
@@ -492,9 +493,9 @@ pub fn view_window<'a>(
                             .style(muted)
                             .width(Length::Fixed(82.0)),
                         text_input(EMPTY, &entry.value)
-                            .on_input(move |value| Message::ToleranceDialogField(
+                            .on_input(move |value| Message::ToleranceDialog(ToleranceDialogMsg::Field(
                                 Field::DatumValue(index, value)
-                            ))
+                            )))
                             .size(12)
                             .padding([3, 6])
                             .width(Length::Fixed(212.0)),
@@ -515,12 +516,12 @@ pub fn view_window<'a>(
                     .style(muted)
                     .width(Length::Fixed(112.0)),
                 text_input(EMPTY, &state.projected_height)
-                    .on_input(|value| Message::ToleranceDialogField(Field::ProjectedHeight(value)))
+                    .on_input(|value| Message::ToleranceDialog(ToleranceDialogMsg::Field(Field::ProjectedHeight(value))))
                     .size(12)
                     .padding([3, 6])
                     .width(Length::Fixed(125.0)),
                 checkbox(state.projected_zone)
-                    .on_toggle(|value| Message::ToleranceDialogToggle(Toggle::ProjectedZone(value)))
+                    .on_toggle(|value| Message::ToleranceDialog(ToleranceDialogMsg::Toggle(Toggle::ProjectedZone(value))))
                     .size(14),
                 text(t!("Projected tolerance zone")).size(11),
             ]
@@ -532,7 +533,7 @@ pub fn view_window<'a>(
                     .style(muted)
                     .width(Length::Fixed(112.0)),
                 text_input(EMPTY, &state.datum_identifier)
-                    .on_input(|value| Message::ToleranceDialogField(Field::DatumIdentifier(value)))
+                    .on_input(|value| Message::ToleranceDialog(ToleranceDialogMsg::Field(Field::DatumIdentifier(value))))
                     .size(12)
                     .padding([3, 6])
                     .width(Length::Fixed(212.0)),
@@ -553,13 +554,13 @@ pub fn view_window<'a>(
     if state.editing.is_some() {
         actions = actions.push(dialog_button_styled_opt(
             t!("Apply"),
-            state.is_valid().then_some(Message::ToleranceDialogApply),
+            state.is_valid().then_some(Message::ToleranceDialog(ToleranceDialogMsg::Apply)),
             button::secondary,
         ));
     }
     actions = actions.push(dialog_button_styled_opt(
         t!("OK"),
-        state.is_valid().then_some(Message::ToleranceDialogOk),
+        state.is_valid().then_some(Message::ToleranceDialog(ToleranceDialogMsg::Ok)),
         button::primary,
     ));
 

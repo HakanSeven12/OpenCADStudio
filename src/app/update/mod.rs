@@ -19,6 +19,7 @@ use crate::ui::messages::SaveMsg;
 use crate::ui::messages::SnapMsg;
 use crate::ui::messages::OsWindowMsg;
 use crate::ui::messages::BlockEditMsg;
+use crate::ui::messages::TabMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -54,7 +55,7 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::ToggleOTrack
             | Message::ToggleDynInput
             | Message::Shortcut(ShortcutMsg::Pressed(_))
-            | Message::TabNew
+            | Message::Tab(TabMsg::New)
             | Message::OpenFile
             | Message::Save(SaveMsg::File)
             | Message::Save(SaveMsg::As)

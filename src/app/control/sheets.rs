@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::ui::messages::LayoutMsg;
+use crate::ui::messages::TabMsg;
 
 fn validated_layout_name(raw: &str) -> Result<String, Value> {
     let name = raw.trim();
@@ -198,7 +199,7 @@ impl OpenCADStudio {
         let tab_id = self.tabs[index].id;
         // The close may queue async work (autosave cleanup) — return the
         // task so the runtime drives it.
-        let close_task = self.update(Message::TabClose(tab_id));
+        let close_task = self.update(Message::Tab(TabMsg::Close(tab_id)));
         let closed_document = req["document_id"].as_u64();
         self.set_control_result(json!({
             "closed": true,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::messages::BlockActionBarMsg;
 
 #[test]
 fn block_action_bars_group_native_actions_and_preserve_drawing_history() {
@@ -35,12 +36,12 @@ fn block_action_bars_group_native_actions_and_preserve_drawing_history() {
     let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let local_depth = main_depth(&app);
-    let _ = app.update(Message::BlockActionBarSelect(handles[0]));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(handles[0])));
     assert_eq!(app.tabs[i].selected_authoring, Some(handles[0]));
-    let _ = app.update(Message::BlockActionBarMove(
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Move(
         parameter.handle,
         iced::Vector::new(80., 25.),
-    ));
+    )));
     assert_eq!(
         app.tabs[i].action_bars.offsets[&parameter.handle],
         iced::Vector::new(80., 25.)
@@ -49,7 +50,7 @@ fn block_action_bars_group_native_actions_and_preserve_drawing_history() {
     let _ = app.feed_command(crate::command::StepInput::Enter);
     assert!(app.tabs[i].action_bars.hidden.contains(&parameter.handle));
     app.tabs[i].selected_authoring = None;
-    let _ = app.update(Message::BlockActionBarSelect(handles[0]));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Select(handles[0])));
     assert!(
         app.tabs[i].selected_authoring.is_none(),
         "hidden controls cannot select"
@@ -60,14 +61,14 @@ fn block_action_bars_group_native_actions_and_preserve_drawing_history() {
         .action_bars
         .offsets
         .contains_key(&parameter.handle));
-    let _ = app.update(Message::BlockActionBarHide(parameter.handle));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Hide(parameter.handle)));
     let _ = app.dispatch_command("BACTIONBAR Reset");
     assert!(app.tabs[i].action_bars.hidden.is_empty());
     assert!(app.tabs[i].action_bars.offsets.is_empty());
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert_eq!(main_depth(&app), local_depth);
-    let _ = app.update(Message::BlockActionBarEdit(handles[0]));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Edit(handles[0])));
     assert_eq!(
         app.tabs[i].active_cmd.as_ref().unwrap().name(),
         "BACTIONSET"
@@ -84,7 +85,7 @@ fn block_action_bars_group_native_actions_and_preserve_drawing_history() {
     let _ = app.dispatch_command("BACTIONBAR Reset");
     assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "LINE");
     let _ = app.update(Message::CommandEscape);
-    let _ = app.update(Message::BlockActionBarEdit(handles[0]));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Edit(handles[0])));
     assert!(app.tabs[i].active_cmd.is_none());
     let _ = app.dispatch_command("BACTIONSET");
     assert_eq!(
@@ -216,10 +217,10 @@ fn a_dragged_action_bar_keeps_its_place_and_the_others_make_room() {
     let origin = before[1].1;
     let effective = before[1].2;
     assert_ne!(effective, iced::Vector::ZERO, "the second card was stacked");
-    let _ = app.update(Message::BlockActionBarMove(
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Move(
         parameter,
         effective + iced::Vector::new(0., 50.),
-    ));
+    )));
     let after = app.action_bar_layout(bounds);
     let moved = after
         .iter()
@@ -257,7 +258,7 @@ fn block_action_bars_open_lookup_and_orphan_association_and_ignore_stale_callbac
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let lookup =
         crate::scene::block_lookup::parameters(&app.tabs[i].scene.session.document, definition)[0].0;
-    let _ = app.update(Message::BlockActionBarEdit(lookup));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Edit(lookup)));
     assert_eq!(app.active_modal, Some(ModalKind::BlockLookup));
     assert_eq!(
         app.block_lookup.as_ref().unwrap().drafts[app.block_lookup.as_ref().unwrap().selected]
@@ -293,7 +294,7 @@ fn block_action_bars_open_lookup_and_orphan_association_and_ignore_stale_callbac
         .any(|group| group.entries.iter().any(
             |entry| entry.handle == action && matches!(entry.kind, bars::EntryKind::Orphan(_))
         )));
-    let _ = app.update(Message::BlockActionBarEdit(action));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Edit(action)));
     assert_eq!(
         app.tabs[i].active_cmd.as_ref().unwrap().name(),
         "BASSOCIATE"
@@ -301,12 +302,12 @@ fn block_action_bars_open_lookup_and_orphan_association_and_ignore_stale_callbac
     let _ = app.update(Message::CommandEscape);
     let _ = app.dispatch_command("BEDIT_DISCARD");
     let before = app.tabs[i].scene.session.document.clone();
-    let _ = app.update(Message::BlockActionBarMove(
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Move(
         parameter.handle,
         iced::Vector::new(2., 3.),
-    ));
-    let _ = app.update(Message::BlockActionBarHide(parameter.handle));
-    let _ = app.update(Message::BlockActionBarEdit(action));
+    )));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Hide(parameter.handle)));
+    let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Edit(action)));
     assert!(app.tabs[i].active_cmd.is_none());
     assert!(app.tabs[i].action_bars.offsets.is_empty());
     assert_eq!(app.tabs[i].scene.session.document, before);

@@ -7,6 +7,7 @@ use iced::{
     Color, Element, Fill, Point, Rectangle, Vector,
     widget::{Space, button, canvas, column, container, row, text, tooltip},
 };
+use crate::ui::messages::BlockActionBarMsg;
 
 #[derive(Default)]
 struct DragState {
@@ -37,10 +38,10 @@ impl canvas::Program<Message> for DragHandle {
             iced::Event::Mouse(Event::CursorMoved { position }) => {
                 state.last = Some(*position);
                 state.start.map(|start| {
-                    canvas::Action::publish(Message::BlockActionBarMove(
+                    canvas::Action::publish(Message::BlockActionBar(BlockActionBarMsg::Move(
                         self.parameter,
                         state.initial + (*position - start),
-                    ))
+                    )))
                     .and_capture()
                 })
             }
@@ -106,7 +107,7 @@ pub fn view(
 ) -> Element<'static, Message> {
     let mut close = button(text("×").size(12)).padding([0, 5]);
     if enabled {
-        close = close.on_press(Message::BlockActionBarHide(group.parameter));
+        close = close.on_press(Message::BlockActionBar(BlockActionBarMsg::Hide(group.parameter)));
     }
     let header = row![
         canvas(DragHandle {
@@ -148,7 +149,7 @@ pub fn view(
                     style
                 });
         if enabled {
-            control = control.on_press(Message::BlockActionBarSelect(entry.handle));
+            control = control.on_press(Message::BlockActionBar(BlockActionBarMsg::Select(entry.handle)));
         }
         controls = controls.push(tooltip(
             control,
@@ -170,7 +171,7 @@ pub fn view(
         };
         let mut edit = button(text(crate::t!(label)).size(12)).padding([3, 6]);
         if enabled {
-            edit = edit.on_press(Message::BlockActionBarEdit(entry.handle));
+            edit = edit.on_press(Message::BlockActionBar(BlockActionBarMsg::Edit(entry.handle)));
         }
         content = content.push(row![Space::new().width(Fill), edit]);
     }

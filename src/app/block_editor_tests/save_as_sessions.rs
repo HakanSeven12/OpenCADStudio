@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::messages::DocTabMsg;
 use crate::ui::messages::BlockEditMsg;
+use crate::ui::messages::TabMsg;
 
 #[test]
 fn save_as_forks_unsaved_edits_and_undoes_as_one_drawing_step() {
@@ -957,11 +958,11 @@ fn tab_close_prompts_for_block_edits_before_drawing_changes() {
     let id = app.tabs[app.active_tab].id;
     begin(&mut app, reference);
     circle(&mut app, 1.0);
-    let _ = app.update(Message::TabClose(id));
+    let _ = app.update(Message::Tab(TabMsg::Close(id)));
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditChanges));
     let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesCancel));
     assert!(app.tabs.iter().any(|t| t.id == id));
-    let _ = app.update(Message::TabClose(id));
+    let _ = app.update(Message::Tab(TabMsg::Close(id)));
     let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesDiscard));
     assert!(!app.tabs.iter().any(|t| t.id == id));
 }

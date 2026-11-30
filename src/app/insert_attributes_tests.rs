@@ -8,6 +8,7 @@ use crate::ui::window::insert_attr_dialog::InsertAttrMsg;
 use document::entities::AttributeDefinition;
 use document::types::Vector3;
 use document::EntityType;
+use crate::ui::messages::TabMsg;
 
 pub(super) fn askable(tag: &str, prompt: &str, default: &str) -> AttributeDefinition {
     AttributeDefinition::new(tag.to_string(), prompt.to_string(), default.to_string())
@@ -355,7 +356,7 @@ fn closing_the_tab_behind_the_form_leaves_no_form_behind() {
 
     let id = app.tabs[i].id;
     app.tabs[i].dirty = false;
-    let _ = app.update(Message::TabClose(id));
+    let _ = app.update(Message::Tab(TabMsg::Close(id)));
     assert_ne!(
         app.active_modal,
         Some(ModalKind::InsertAttributes),

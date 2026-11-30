@@ -3,6 +3,7 @@
 
 use super::panic_guard::{TestPanicAt, CAUGHT_PANIC_LIMIT, TEST_PANIC};
 use crate::app::{Message, OpenCADStudio};
+use crate::ui::messages::TabMsg;
 
 /// An app with one drawing that holds one circle, made by a command, so
 /// the undo stack has one record.
@@ -125,7 +126,7 @@ fn a_handler_with_no_panic_is_not_changed_by_the_guard() {
 fn a_panic_after_a_tab_switch_takes_nothing_back_in_the_other_drawing() {
     let mut app = app_with_a_circle();
     let circle_tab = app.tabs[app.active_tab].id;
-    let _ = app.update_root(Message::TabNew);
+    let _ = app.update_root(Message::Tab(TabMsg::New));
     assert_ne!(
         app.tabs[app.active_tab].id, circle_tab,
         "a second drawing is active"
@@ -138,7 +139,7 @@ fn a_panic_after_a_tab_switch_takes_nothing_back_in_the_other_drawing() {
         .expect("the first drawing");
 
     TEST_PANIC.with(|point| point.set(Some(TestPanicAt::AfterHandler)));
-    let _ = app.update_root(Message::TabSwitch(with_circle));
+    let _ = app.update_root(Message::Tab(TabMsg::Switch(with_circle)));
     assert_eq!(TEST_PANIC.with(|point| point.get()), None);
     assert_eq!(app.tabs[app.active_tab].id, circle_tab);
     assert_eq!(entities(&app), 1, "the circle stays");

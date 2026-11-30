@@ -332,6 +332,8 @@ use crate::ui::messages::TableMsg;
 use crate::ui::messages::OsWindowMsg;
 #[cfg(target_arch = "wasm32")]
 use crate::ui::messages::WebMsg;
+use crate::ui::messages::RecentMsg;
+use crate::ui::messages::TabMsg;
 
 // Re-export the text-input element ids so sibling modules can address them at
 // the `view::` path as before the split.
@@ -4905,7 +4907,7 @@ fn doc_tab_menu_items(
         );
     }
     items.push(Item::Separator);
-    items.push(Item::new(t!("New"), Message::TabNew));
+    items.push(Item::new(t!("New"), Message::Tab(TabMsg::New)));
     items.push(Item::new(t!("Open"), Message::OpenFile));
     items.push(Item::new(t!("Save All"), Message::DocTab(DocTabMsg::SaveAll)));
     items.push(Item::new(t!("Close All"), Message::DocTab(DocTabMsg::CloseAll)));
@@ -5061,7 +5063,7 @@ pub(super) fn doc_tab_bar<'a>(
             ))
             .center(Fill),
         )
-        .on_press(Message::TabSwitch(start))
+        .on_press(Message::Tab(TabMsg::Switch(start)))
         .width(iced::Length::Fixed(km::TAB_BUTTON_W))
         .height(iced::Length::Fixed(km::TAB_H))
         .padding(0)
@@ -5100,7 +5102,7 @@ pub(super) fn doc_tab_bar<'a>(
         );
         // The row fills the tab's height so the name sits centred in it.
         let title_btn = button(title.height(Fill))
-            .on_press(Message::TabSwitch(idx))
+            .on_press(Message::Tab(TabMsg::Switch(idx)))
             .height(Fill)
             .padding(iced::Padding::ZERO.left(km::TAB_PAD_X))
             .style(move |theme: &Theme, _status| button::Style {
@@ -5117,7 +5119,7 @@ pub(super) fn doc_tab_bar<'a>(
         // The same close button as a palette's title bar.
         let close_btn = crate::ui::dock::title_button(
             crate::ui::icons::tinted(crate::ui::icons::CLOSE, km::TITLE_ICON, close),
-            Message::TabClose(tab.id),
+            Message::Tab(TabMsg::Close(tab.id)),
         );
         let tab_container = container(
             row![
@@ -5169,7 +5171,7 @@ pub(super) fn doc_tab_bar<'a>(
         ))
         .center(Fill),
     )
-    .on_press(Message::TabNew)
+    .on_press(Message::Tab(TabMsg::New))
     .width(iced::Length::Fixed(km::TAB_BUTTON_W))
     .height(iced::Length::Fixed(km::TAB_H))
     .padding(0)
@@ -5416,7 +5418,7 @@ fn start_page_content<'a>(
     };
 
     let primary_row = WrapFlow::new(vec![
-        outline_btn(crate::tr!("start", "new-drawing"), Message::TabNew).into(),
+        outline_btn(crate::tr!("start", "new-drawing"), Message::Tab(TabMsg::New)).into(),
         // The templates beside the default one, then Browse (NEW asks for a
         // .dwt, .dwg or .dxf); straight to NEW when there is no such folder.
         {
@@ -6146,7 +6148,7 @@ fn recent_pin_button<'a>(path: &std::path::Path, pinned: bool) -> Element<'a, Me
     };
     iced::widget::tooltip(
         button(crate::ui::icons::themed_secondary(icon, 12.0))
-            .on_press(Message::RecentTogglePin(path.to_path_buf()))
+            .on_press(Message::Recent(RecentMsg::TogglePin(path.to_path_buf())))
             .padding([4, 6])
             .style(|theme: &Theme, status| button::Style {
                 background: matches!(status, button::Status::Hovered)
@@ -6427,7 +6429,7 @@ pub(super) fn recent_files_panel<'a>(
                 crate::ui::icons::CLOSE,
                 11.0,
             ))
-            .on_press(Message::RecentRemove(path_for_remove))
+            .on_press(Message::Recent(RecentMsg::Remove(path_for_remove)))
             .padding([4, 8])
             .style(|theme: &Theme, status| {
                 let palette = theme.palette();
@@ -6472,7 +6474,7 @@ pub(super) fn recent_files_panel<'a>(
     // +/- step from whatever is currently shown in the box (mid-edit included).
     let shown = limit_input.parse::<usize>().unwrap_or(limit);
     let count_box = iced::widget::text_input("", limit_input)
-        .on_input(Message::RecentLimitInput)
+        .on_input(|v0| Message::Recent(RecentMsg::LimitInput(v0)))
         .on_submit(Message::SetRecentLimit(shown))
         .size(crate::ui::style::text::UI_TITLE)
         .padding(crate::ui::style::start_metrics::CHIP_PAD)

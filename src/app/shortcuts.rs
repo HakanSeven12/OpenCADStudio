@@ -11,6 +11,7 @@ use crate::ui::messages::MTextMsg;
 use crate::ui::messages::SpaceMouseMsg;
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::ViewCubeMsg;
+use crate::ui::messages::TabMsg;
 
 /// True when the live `SPACE` binding resolves to something other than
 /// `COMMANDSPACE`. The view's key-dispatch closure must stay a non-capturing fn
@@ -665,7 +666,7 @@ impl OpenCADStudio {
                 } else {
                     count - 1
                 };
-                Message::TabSwitch((self.active_tab + step) % count)
+                Message::Tab(TabMsg::Switch((self.active_tab + step) % count))
             }
             // Ctrl+PgDn / Ctrl+PgUp (Cmd on macOS): the next / previous layout tab.
             "NEXTLAYOUT" | "PREVLAYOUT" => match self.neighbour_layout(action == "NEXTLAYOUT") {

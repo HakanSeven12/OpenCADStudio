@@ -3,6 +3,7 @@ use super::super::util::*;
 use crate::ui::window::wblock::WblockMsg;
 use crate::ui::messages::SaveMsg;
 use crate::ui::messages::WebMsg;
+use crate::ui::messages::TabMsg;
 
 impl OpenCADStudio {
     /// Write `source` to `path` (WBLOCK and -WBLOCK): an existing block, the
@@ -1035,7 +1036,7 @@ impl OpenCADStudio {
                     .pending_close
                     .take_if(|pending| matches!(pending, crate::app::PendingClose::Tab(_)))
                 {
-                    let continuation = self.update(Message::TabClose(tab_id));
+                    let continuation = self.update(Message::Tab(TabMsg::Close(tab_id)));
                     let rest = self.continue_tab_close_queue();
                     return Task::batch([continuation, rest]);
                 }
@@ -1737,7 +1738,7 @@ impl OpenCADStudio {
             crate::app::SaveContinuation::CloseTab if snapshot_is_current => {
                 self.pending_close = None;
                 tasks.push(self.close_unsaved_dialog_window());
-                tasks.push(self.update(Message::TabClose(self.tabs[i].id)));
+                tasks.push(self.update(Message::Tab(TabMsg::Close(self.tabs[i].id))));
                 tasks.push(self.continue_tab_close_queue());
             }
             crate::app::SaveContinuation::Quit if snapshot_is_current => {

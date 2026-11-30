@@ -8,6 +8,8 @@ use crate::app::{
 use iced::futures::StreamExt;
 use std::path::{Path, PathBuf};
 use crate::ui::messages::SaveMsg;
+use crate::ui::messages::ExternalChangeMsg;
+use crate::ui::messages::TabMsg;
 
 struct Scratch(PathBuf);
 
@@ -219,7 +221,7 @@ fn a_failed_save_from_the_close_prompt_keeps_the_drawing_open_and_asks_again() {
     let mut app = app_with_untitled_drawing(&scratch);
     let i = app.active_tab;
     let id = app.tabs[i].id;
-    let _ = app.update(Message::TabClose(id));
+    let _ = app.update(Message::Tab(TabMsg::Close(id)));
     assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
 
     let _ = app.update(Message::UnsavedDialogSave);
@@ -299,7 +301,7 @@ fn a_drawing_in_use_at_close_stays_open_until_its_save_succeeds() {
         when_the_lock_is_free(|| crate::io::edit_lock::EditLease::acquire(&drawing).ok());
     app.tabs[i].edit_lock_conflict = true;
 
-    let _ = app.update(Message::TabClose(id));
+    let _ = app.update(Message::Tab(TabMsg::Close(id)));
     let _ = app.update(Message::UnsavedDialogSave);
     assert_eq!(app.active_modal, Some(ModalKind::FileInUse));
     let error = app.command_line.last_error.as_deref().unwrap_or_default();
@@ -315,7 +317,7 @@ fn a_drawing_in_use_at_close_stays_open_until_its_save_succeeds() {
 
     // The next close asks again. The other editor closes the drawing, and
     // Retry saves it and closes the tab.
-    let _ = app.update(Message::TabClose(id));
+    let _ = app.update(Message::Tab(TabMsg::Close(id)));
     let _ = app.update(Message::UnsavedDialogSave);
     assert_eq!(app.active_modal, Some(ModalKind::FileInUse));
     assert!(has_tab(&app, id));
@@ -350,7 +352,7 @@ fn a_drawing_changed_outside_at_quit_is_kept_until_the_user_overwrites_it() {
     assert!(error.starts_with("Save stopped"), "{error}");
 
     // Cancel: the app stays open, and the other program's file stays.
-    let _ = app.update(Message::ExternalChangeCancel);
+    let _ = app.update(Message::ExternalChange(ExternalChangeMsg::Cancel));
     assert_eq!(app.active_modal, None);
     assert!(!app.exit_requested, "the app does not quit");
     assert!(app.tabs[i].dirty);
@@ -363,7 +365,7 @@ fn a_drawing_changed_outside_at_quit_is_kept_until_the_user_overwrites_it() {
     let _ = app.on_save_finished(failed);
     assert_eq!(app.active_modal, Some(ModalKind::ExternalChange));
     assert!(!app.exit_requested);
-    let saved = finished(app.update(Message::ExternalChangeOverwrite));
+    let saved = finished(app.update(Message::ExternalChange(ExternalChangeMsg::Overwrite)));
     assert!(saved.result.is_ok(), "{:?}", saved.result);
     let _ = app.on_save_finished(saved);
     assert!(app.exit_requested);
@@ -418,7 +420,7 @@ fn a_close_prompt_save_during_an_autosave_closes_the_drawing_after_it() {
     let (mut app, drawing) = app_with_saved_drawing(&scratch);
     let id = app.tabs[app.active_tab].id;
     let autosave = autosave_running(&mut app);
-    let _ = app.update(Message::TabClose(id));
+    let _ = app.update(Message::Tab(TabMsg::Close(id)));
     assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
 
     let _ = app.update(Message::UnsavedDialogSave);

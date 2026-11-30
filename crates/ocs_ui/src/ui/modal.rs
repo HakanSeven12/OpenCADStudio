@@ -13,6 +13,7 @@ use iced::widget::{button, column, container, mouse_area, opaque, row, sensor, s
 use iced::{
     Background, Border, Element, Event, Length, Padding, Rectangle, Renderer, Size, Theme, Vector,
 };
+use crate::ui::messages::ModalMsg;
 
 #[derive(Debug, Clone, Copy)]
 pub struct ModalOptions {
@@ -354,7 +355,7 @@ pub fn modal<'a>(
         .into();
     let title_surface: Element<'a, Message> = if options.movable {
         mouse_area(title_surface)
-            .on_press(Message::ModalGrab)
+            .on_press(Message::Modal(ModalMsg::Grab))
             .interaction(iced::mouse::Interaction::Grab)
             .into()
     } else {
@@ -385,7 +386,7 @@ pub fn modal<'a>(
     // The first stack layer dictates its intrinsic size. Its top spacer reserves
     // room for the title, while the actual title bar and resize grip overlay it
     // without influencing the modal dimensions.
-    let measured_content = sensor(content).on_resize(Message::ModalContentResized);
+    let measured_content = sensor(content).on_resize(|v0| Message::Modal(ModalMsg::ContentResized(v0)));
     let body_base = column![Space::new().height(Length::Fixed(24.0)), measured_content,].spacing(6);
     let mut body = stack![body_base, title_bar];
     if options.resizable {
@@ -396,7 +397,7 @@ pub fn modal<'a>(
             ))
             .padding([0, 2]),
         )
-        .on_press(Message::ModalResizeGrab)
+        .on_press(Message::Modal(ModalMsg::ResizeGrab))
         .interaction(iced::mouse::Interaction::ResizingDiagonallyDown);
         body = body.push(
             container(resize)
@@ -431,8 +432,8 @@ pub fn modal<'a>(
                 ..Default::default()
             }),
     )
-    .on_move(Message::ModalDragMove)
-    .on_release(Message::ModalDragRelease);
+    .on_move(|v0| Message::Modal(ModalMsg::DragMove(v0)))
+    .on_release(Message::Modal(ModalMsg::DragRelease));
 
     stack![
         base.into(),

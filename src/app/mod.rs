@@ -3765,7 +3765,7 @@ impl OpenCADStudio {
         } else {
             Task::perform(
                 crate::io::update_check::check_for_update(),
-                Message::UpdateCheckResult,
+                |v0| Message::Update(UpdateMsg::CheckResult(v0)),
             )
         };
         let focus_cmd = s.focus_cmd_input();
@@ -3799,7 +3799,7 @@ impl OpenCADStudio {
                     .map(|p| Task::done(Message::OpenExternal(p))),
             )
         } else if cfg.new || !cfg.script_lines.is_empty() {
-            Task::done(Message::TabNew)
+            Task::done(Message::Tab(TabMsg::New))
         } else {
             Task::none()
         };
@@ -4019,3 +4019,7 @@ pub use self::bootstrap::*;
 use crate::app::update::qselect::QSelectMsg;
 #[cfg(target_arch = "wasm32")]
 use crate::ui::messages::WebMsg;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ui::messages::UpdateMsg;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ui::messages::TabMsg;

@@ -24,6 +24,7 @@ use crate::modules::IconKind;
 use crate::ui::icons;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};
 use crate::ui::wrap_bar::PosReport;
+use crate::ui::messages::TabMsg;
 
 /// The layer combo in the toolbar; it opens the ribbon combo's list.
 pub const QAT_LAYER_COMBO_ID: &str = "QAT_LAYER_COMBO";
@@ -1046,7 +1047,7 @@ impl Ribbon {
                 let rows: Vec<(String, bool, Option<Message>)> = drawings
                     .iter()
                     .map(|(index, name, current)| {
-                        (name.clone(), *current, Some(Message::TabSwitch(*index)))
+                        (name.clone(), *current, Some(Message::Tab(TabMsg::Switch(*index))))
                     })
                     .collect();
                 let rows = if rows.is_empty() {

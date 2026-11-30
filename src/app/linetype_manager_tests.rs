@@ -9,6 +9,7 @@ use document::types::{Handle, Vector3};
 use document::{Document, EntityType};
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::style::mlstyle::MlMsg;
+use crate::ui::messages::StyleRenameMsg;
 
 fn fresh() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -360,10 +361,10 @@ fn typing_in_a_field_hands_the_arrows_to_it_until_a_row_is_pressed() {
 #[test]
 fn the_arrows_wait_for_a_rename() {
     let mut app = open_on_fence();
-    let _ = app.update(Message::StyleRenameStart(
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Start(
         StyleKind::Linetype,
         "FENCE".into(),
-    ));
+    )));
     key(&mut app, "ARROWDOWN");
     assert_eq!(app.linetype_selected, "FENCE");
 }
@@ -388,7 +389,7 @@ fn new_makes_a_visible_pattern_under_a_unique_name() {
     send(&mut app, M::New);
     assert_eq!(app.linetype_selected, "Linetype1");
     assert_eq!(lengths(&app, "Linetype1"), vec![10.0, -5.0]);
-    let _ = app.update(Message::StyleRenameCancel);
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Cancel));
     send(&mut app, M::New);
     assert_eq!(app.linetype_selected, "Linetype2");
 }
@@ -422,7 +423,7 @@ fn a_copy_of_continuous_gets_a_pattern_and_of_an_xref_is_the_drawings_own() {
     send(&mut app, M::Select("Continuous".into()));
     send(&mut app, M::Copy);
     assert_eq!(lengths(&app, "Continuous (1)"), vec![10.0, -5.0]);
-    let _ = app.update(Message::StyleRenameCancel);
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Cancel));
     send(&mut app, M::Select("XR|DASH".into()));
     send(&mut app, M::Copy);
     let copy = doc(&app).line_types.get("DASH (1)").expect("copied");
@@ -434,9 +435,9 @@ fn new_and_copy_are_one_undo_step_on_apply() {
     let mut app = open_on_fence();
     let depth = undo_depth(&app);
     send(&mut app, M::New);
-    let _ = app.update(Message::StyleRenameCancel);
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Cancel));
     send(&mut app, M::Copy);
-    let _ = app.update(Message::StyleRenameCancel);
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Cancel));
     assert_eq!(undo_depth(&app), depth, "staged until Apply");
     send(&mut app, M::Apply);
     app.finish_pending_history(app.active_tab);
@@ -600,12 +601,12 @@ fn closing_without_apply_drops_every_change() {
     edit_to_asymmetric(&mut app);
     send(&mut app, M::Scale("ltscale", "4".into()));
     send(&mut app, M::SetCurrent);
-    let _ = app.update(Message::StyleRenameStart(
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Start(
         StyleKind::Linetype,
         "FENCE".into(),
-    ));
-    let _ = app.update(Message::StyleRenameEdit("POSTS".into()));
-    let _ = app.update(Message::StyleRenameCommit(StyleKind::Linetype));
+    )));
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Edit("POSTS".into())));
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Commit(StyleKind::Linetype)));
     assert!(doc(&app).line_types.contains("POSTS"));
     send(&mut app, M::New);
     close(&mut app);
@@ -637,9 +638,9 @@ fn another_managers_close_leaves_a_layer_edit_alone() {
 // ── Rename ───────────────────────────────────────────────────────────────
 
 fn rename(app: &mut OpenCADStudio, old: &str, new: &str) {
-    let _ = app.update(Message::StyleRenameStart(StyleKind::Linetype, old.into()));
-    let _ = app.update(Message::StyleRenameEdit(new.into()));
-    let _ = app.update(Message::StyleRenameCommit(StyleKind::Linetype));
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Start(StyleKind::Linetype, old.into())));
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Edit(new.into())));
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Commit(StyleKind::Linetype)));
 }
 
 #[test]
@@ -846,7 +847,7 @@ fn the_count_updates_after_a_change() {
     let mut app = open_on_fence();
     add_line(&mut app, "FENCE");
     send(&mut app, M::Copy);
-    let _ = app.update(Message::StyleRenameCancel);
+    let _ = app.update(Message::StyleRename(StyleRenameMsg::Cancel));
     send(&mut app, M::Select("FENCE".into()));
     let (names, rows) = app.linetype_list();
     let index = names.iter().position(|name| name == "FENCE").unwrap();

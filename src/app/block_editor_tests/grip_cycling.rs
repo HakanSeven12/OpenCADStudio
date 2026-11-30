@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::messages::BlockCycleMsg;
 
 #[test]
 fn block_grip_cycling_dialog_is_staged_undoable_and_rejects_stale_grips() {
@@ -20,20 +21,20 @@ fn block_grip_cycling_dialog_is_staged_undoable_and_rejects_stale_grips() {
     let _ = app.dispatch_command("BCYCLEORDER");
     assert_eq!(app.active_modal, Some(ModalKind::BlockCycleOrder));
     assert_eq!(app.block_cycle_order.as_ref().unwrap().rows.len(), 2);
-    let _ = app.update(Message::BlockCycleSelect(0));
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Select(0)));
     let selected_handle = app.block_cycle_order.as_ref().unwrap().rows[0].handle;
     assert_eq!(
         app.block_cycle_order.as_ref().unwrap().rows[0].parameter_type,
         "Linear"
     );
-    let _ = app.update(Message::BlockCycleEnable(0, true));
-    let _ = app.update(Message::BlockCycleEnable(1, true));
-    let _ = app.update(Message::BlockCycleMove(0, false));
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Enable(0, true)));
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Enable(1, true)));
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Move(0, false)));
     let state = app.block_cycle_order.as_ref().unwrap();
     assert_eq!(state.selected, Some(0));
     assert_ne!(state.rows[state.selected.unwrap()].handle, selected_handle);
-    let _ = app.update(Message::BlockCycleSelect(1));
-    let _ = app.update(Message::BlockCycleMove(1, true));
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Select(1)));
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Move(1, true)));
     let state = app.block_cycle_order.as_ref().unwrap();
     assert_eq!(state.selected, Some(0));
     assert_eq!(state.rows[0].handle, selected_handle);
@@ -50,10 +51,10 @@ fn block_grip_cycling_dialog_is_staged_undoable_and_rejects_stale_grips() {
         .iter()
         .map(|row| row.handle)
         .collect::<Vec<_>>();
-    let _ = app.update(Message::BlockCycleEnable(0, true));
-    let _ = app.update(Message::BlockCycleEnable(1, true));
-    let _ = app.update(Message::BlockCycleMove(0, false));
-    let _ = app.update(Message::BlockCycleApply);
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Enable(0, true)));
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Enable(1, true)));
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Move(0, false)));
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Apply));
     assert!(app.active_modal.is_none());
     let grips = crate::scene::block_grips::grips(&app.tabs[i].scene.session.document, definition).unwrap();
     assert_eq!(
@@ -72,7 +73,7 @@ fn block_grip_cycling_dialog_is_staged_undoable_and_rejects_stale_grips() {
         crate::scene::block_grips::insertion_points(&app.tabs[i].scene.session.document, definition);
     assert_eq!(points.len(), 2);
     let _ = app.dispatch_command("BCYCLEORDER");
-    let _ = app.update(Message::BlockCycleApply);
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Apply));
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     let _ = app.dispatch_command("BCYCLEORDER");
     let Some(document::objects::ObjectType::DynamicBlock(object)) =
@@ -85,7 +86,7 @@ fn block_grip_cycling_dialog_is_staged_undoable_and_rejects_stale_grips() {
     };
     grip.grip.location.x += 1.0;
     let externally_changed = app.tabs[i].scene.session.document.clone();
-    let _ = app.update(Message::BlockCycleApply);
+    let _ = app.update(Message::BlockCycle(BlockCycleMsg::Apply));
     assert_eq!(app.tabs[i].scene.session.document, externally_changed);
     assert!(app
         .block_cycle_order

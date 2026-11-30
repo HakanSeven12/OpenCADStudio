@@ -19,6 +19,7 @@ use iced::{mouse, Background, Element, Length, Point, Rectangle, Theme};
 use std::borrow::Cow;
 use std::rc::Rc;
 use crate::ui::style::style_manager::StyleImportMsg;
+use crate::ui::messages::StyleRenameMsg;
 
 pub struct TextStyleView<'a> {
     /// The listed styles (all, or those in use) and what each row shows.
@@ -1001,10 +1002,10 @@ fn layout<'a>(
                     ),
                     (
                         std::borrow::Cow::Owned(crate::tr!("text-style", "menu-rename")),
-                        Some(Message::StyleRenameStart(
+                        Some(Message::StyleRename(StyleRenameMsg::Start(
                             crate::ui::messages::StyleKind::Text,
                             name.to_string(),
-                        )),
+                        ))),
                     ),
                     (
                         std::borrow::Cow::Owned(crate::tr!("text-style", "menu-delete")),

@@ -26,6 +26,7 @@ use crate::ui::ribbon::RibbonMsg;
 pub use crate::ui::messages::ToolScope;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
+use crate::ui::messages::ModalMsg;
 
 /// One open tool dialog.
 #[derive(Debug, Clone)]
@@ -629,7 +630,7 @@ impl OpenCADStudio {
                     resize: Message::ToolWindowResizeGrab(kind),
                     raise: Message::ToolWindowRaise(kind),
                     measured: Box::new(move |size| {
-                        Message::ToolWindow(kind, Box::new(Message::ModalContentResized(size)))
+                        Message::ToolWindow(kind, Box::new(Message::Modal(ModalMsg::ContentResized(size))))
                     }),
                 },
             ));
@@ -649,7 +650,7 @@ impl OpenCADStudio {
                 content.map(move |msg| Message::ToolWindow(kind, Box::new(msg))),
             )
             .on_resize(move |size| {
-                Message::ToolWindow(kind, Box::new(Message::ModalContentResized(size)))
+                Message::ToolWindow(kind, Box::new(Message::Modal(ModalMsg::ContentResized(size))))
             });
             layers.push(
                 // Laid out in the window's size, drawn past its corner.
@@ -1575,6 +1576,7 @@ fn open_window(
 
 #[cfg(test)]
 pub(in crate::app) mod tests {
+    use crate::ui::messages::TabMsg;
     use super::*;
     use crate::ui::messages::SpaceMouseMsg;
     use crate::ui::messages::OsWindowMsg;
@@ -1748,7 +1750,7 @@ pub(in crate::app) mod tests {
                 if native {
                     app.main_window = Some(main);
                 }
-                let _ = app.update_root(Message::TabClose(id));
+                let _ = app.update_root(Message::Tab(TabMsg::Close(id)));
                 assert!(app.tool_open(ModalKind::Unsaved));
                 let target = if native {
                     dialog_window(&mut app, ModalKind::Unsaved).id
@@ -1895,7 +1897,7 @@ pub(in crate::app) mod tests {
         app.main_window = Some(iced::window::Id::unique());
         let measured = Message::ToolWindow(
             ModalKind::About,
-            Box::new(Message::ModalContentResized(Size::new(400.0, 300.0))),
+            Box::new(Message::Modal(ModalMsg::ContentResized(Size::new(400.0, 300.0)))),
         );
         // On the desktop a dialog opens in a window of its own, once its
         // content was laid out off screen, at the size it needs.
@@ -2050,7 +2052,7 @@ pub(in crate::app) mod tests {
     fn dialog_window(app: &mut OpenCADStudio, kind: ModalKind) -> OsWindow {
         let _ = app.update_root(Message::ToolWindow(
             kind,
-            Box::new(Message::ModalContentResized(Size::new(400.0, 300.0))),
+            Box::new(Message::Modal(ModalMsg::ContentResized(Size::new(400.0, 300.0)))),
         ));
         let window = app
             .os_windows
@@ -2429,7 +2431,7 @@ pub(in crate::app) mod tests {
         let front = |app: &OpenCADStudio| app.tool_windows.last().map(|tool| tool.kind);
         let _ = app.update_root(Message::ToolWindow(
             ModalKind::About,
-            Box::new(Message::ModalContentResized(Size::new(300.0, 200.0))),
+            Box::new(Message::Modal(ModalMsg::ContentResized(Size::new(300.0, 200.0)))),
         ));
         assert_eq!(front(&app), Some(ModalKind::DraftingSettings));
         app.active_modal = Some(ModalKind::About);
@@ -2472,7 +2474,7 @@ pub(in crate::app) mod tests {
                 app.tabs.len() + 1,
             ));
         let other = app.tabs.len() - 1;
-        let _ = app.update_root(Message::TabSwitch(other));
+        let _ = app.update_root(Message::Tab(TabMsg::Switch(other)));
         assert!(!app.tool_open(ModalKind::DraftingSettings));
         // However the drawing goes (here: removed under it), its tools close.
         app.active_modal = Some(ModalKind::DraftingSettings);

@@ -9,6 +9,7 @@ use crate::ui::messages::MTextMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::SnapMsg;
 use crate::ui::messages::TableMsg;
+use crate::ui::messages::TabMsg;
 
 pub(super) fn fixture(raw: &str) -> (OpenCADStudio, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -947,7 +948,7 @@ fn a_table_copy_keeps_every_kind_of_cell_by_every_route() {
         app.tabs[i].scene.select_entity(handle, true);
         let _ = app.dispatch_command("COPYCLIP");
         app.tabs[i].scene.deselect_all();
-        let _ = app.update(Message::TabNew);
+        let _ = app.update(Message::Tab(TabMsg::New));
         let j = app.active_tab;
         assert_ne!(i, j, "a second drawing is open");
         let _ = app.dispatch_command("PASTECLIP");

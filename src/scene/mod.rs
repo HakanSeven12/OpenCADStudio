@@ -2584,6 +2584,8 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
+    /// What the view highlights beyond the selection (`Highlights`).
+    pub(crate) highlights: Highlights,
     /// How the drawing is looked at: camera, tiles and panes (`ViewState`).
     pub view_state: ViewState,
     /// What commands and tools show before they change the drawing (`Previews`).
@@ -2683,39 +2685,6 @@ pub struct Scene {
     pub refedit_keep: Option<HashSet<Handle>>,
     /// REFEDIT locks the objects outside the working set (`refedit_keep`).
     pub refedit_lock: bool,
-    /// COUNT mode colours: counted references in COUNTCOLOR, overlapping
-    /// duplicates in COUNTERRORCOLOR, everything else faded. `None` outside
-    /// count mode.
-    pub count_display: Option<CountDisplay>,
-    /// Entity drawn with the selection-highlight colour without being part
-    /// of the real selection — used to preview a row in the cycling list box.
-    pub hover_highlight: Option<Handle>,
-    /// The raw selectable-group expansion of `hover_highlight`, kept in sync
-    /// by [`Scene::set_hover_highlight`]. Storing it lets
-    /// [`Scene::hover_highlight_handles`] — called every rendered frame —
-    /// reuse the expansion instead of re-running the group scan, and lets
-    /// `set_hover_highlight` compare old vs new contribution without a second
-    /// expansion pass.
-    hover_expanded: HashSet<Handle>,
-    /// All entities related to the constraint indicator currently under the cursor.
-    constraint_hover_highlights: HashSet<Handle>,
-    /// Entities a selection box still being drawn would catch on release
-    /// (SELECTIONPREVIEW), expanded to their selectable groups.
-    box_hover_highlights: HashSet<Handle>,
-    /// Sub-entity references related to that indicator. Polyline segments are
-    /// drawn separately so hovering one constraint does not light the whole chain.
-    constraint_hover_refs: Vec<crate::scene::parametric_constraints::ParametricRef>,
-    constraint_hover_wires: Vec<WireModel>,
-    /// Dynamic UCS: the outline of the planar solid face a first point
-    /// would align the UCS to, with the solid and face it outlines.
-    ducs_face: Option<(Handle, u32)>,
-    ducs_face_wires: Vec<WireModel>,
-    /// SOLIDEDIT: the outlines of the faces picked so far, and the key of
-    /// the picks they were built from.
-    picked_face_key: u64,
-    pub(crate) picked_face_wires: Vec<WireModel>,
-    /// Control nets shown by CVSHOW, by surface.
-    cv_net_wires: HashMap<Handle, Vec<WireModel>>,
     /// Color used to draw the selection highlight overlay wires (SELECTIONEFFECTCOLOR).
     pub selection_color: [f32; 4],
     /// Whether selection visual effect (glow/highlight) is enabled (SELECTIONEFFECT).
@@ -2766,12 +2735,6 @@ pub struct Scene {
     /// pick only refreshes the GPU xray overlay (cheap) instead of bumping
     /// `geometry_epoch` and re-tessellating the whole model.
     pub selection_generation: u64,
-    /// Incremented when only the *hover / box-preview / constraint / filter*
-    /// highlight set changes, with no change to the committed selection.
-    /// The xray overlay splits its caches on the two generations: a rollover
-    /// or marquee tick rebuilds only the hover half, never the committed
-    /// selection's GPU buffers (which are sized by the whole selection).
-    pub hover_generation: u64,
     /// Bumped whenever a group object is created, edited, or removed, and by
     /// undo / redo (which can restore any of them). Invalidates
     /// [`Scene::groups_snapshot`] so the next rollover sees the new groups.
@@ -3102,6 +3065,72 @@ pub struct Scene {
     /// [`UndoRecording`].
     undo_recording: Option<UndoRecording>,
 }
+
+/// What the view highlights beyond the selection: the entity under the cursor
+/// and what it expands to, the constraint and box hover highlights, the DUCS
+/// face, the picked face, the count display and control-vertex nets.
+pub(crate) struct Highlights {
+    /// COUNT mode colours: counted references in COUNTCOLOR, overlapping
+    /// duplicates in COUNTERRORCOLOR, everything else faded. `None` outside
+    /// count mode.
+    pub count_display: Option<CountDisplay>,
+    /// Entity drawn with the selection-highlight colour without being part
+    /// of the real selection — used to preview a row in the cycling list box.
+    pub hover_highlight: Option<Handle>,
+    /// The raw selectable-group expansion of `hover_highlight`, kept in sync
+    /// by [`Scene::set_hover_highlight`]. Storing it lets
+    /// [`Scene::hover_highlight_handles`] — called every rendered frame —
+    /// reuse the expansion instead of re-running the group scan, and lets
+    /// `set_hover_highlight` compare old vs new contribution without a second
+    /// expansion pass.
+    hover_expanded: HashSet<Handle>,
+    /// All entities related to the constraint indicator currently under the cursor.
+    constraint_hover_highlights: HashSet<Handle>,
+    /// Entities a selection box still being drawn would catch on release
+    /// (SELECTIONPREVIEW), expanded to their selectable groups.
+    box_hover_highlights: HashSet<Handle>,
+    /// Sub-entity references related to that indicator. Polyline segments are
+    /// drawn separately so hovering one constraint does not light the whole chain.
+    constraint_hover_refs: Vec<crate::scene::parametric_constraints::ParametricRef>,
+    constraint_hover_wires: Vec<WireModel>,
+    /// Dynamic UCS: the outline of the planar solid face a first point
+    /// would align the UCS to, with the solid and face it outlines.
+    ducs_face: Option<(Handle, u32)>,
+    ducs_face_wires: Vec<WireModel>,
+    /// SOLIDEDIT: the outlines of the faces picked so far, and the key of
+    /// the picks they were built from.
+    picked_face_key: u64,
+    pub(crate) picked_face_wires: Vec<WireModel>,
+    /// Control nets shown by CVSHOW, by surface.
+    cv_net_wires: HashMap<Handle, Vec<WireModel>>,
+    /// Incremented when only the *hover / box-preview / constraint / filter*
+    /// highlight set changes, with no change to the committed selection.
+    /// The xray overlay splits its caches on the two generations: a rollover
+    /// or marquee tick rebuilds only the hover half, never the committed
+    /// selection's GPU buffers (which are sized by the whole selection).
+    pub hover_generation: u64,
+}
+
+impl Highlights {
+    fn new() -> Self {
+        Self {
+            count_display: None,
+            hover_highlight: None,
+            hover_expanded: HashSet::default(),
+            constraint_hover_highlights: HashSet::default(),
+            box_hover_highlights: HashSet::default(),
+            constraint_hover_refs: Vec::new(),
+            constraint_hover_wires: Vec::new(),
+            ducs_face: None,
+            ducs_face_wires: Vec::new(),
+            picked_face_key: 0,
+            picked_face_wires: Vec::new(),
+            cv_net_wires: HashMap::default(),
+            hover_generation: 0,
+        }
+    }
+}
+
 
 /// How the drawing is looked at: the camera and the previous view, the model
 /// space tiles and panes, the view cube, the last frame's aspect and scale,
@@ -3738,6 +3767,7 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            highlights: Highlights::new(),
             view_state: ViewState::new(),
             previews: Previews::new(),
             caches: RenderCaches::new(),
@@ -3763,18 +3793,6 @@ impl Scene {
             mtext_editor_hidden: None,
             refedit_keep: None,
             refedit_lock: false,
-            count_display: None,
-            hover_highlight: None,
-            hover_expanded: HashSet::default(),
-            constraint_hover_highlights: HashSet::default(),
-            box_hover_highlights: HashSet::default(),
-            constraint_hover_refs: Vec::new(),
-            constraint_hover_wires: Vec::new(),
-            ducs_face: None,
-            ducs_face_wires: Vec::new(),
-            picked_face_key: 0,
-            picked_face_wires: Vec::new(),
-            cv_net_wires: HashMap::default(),
             selection_color: crate::scene::model::wire_model::WireModel::SELECTED,
             selection_widen: 0.0,
             edge_color: None,
@@ -3792,7 +3810,6 @@ impl Scene {
             render_lifetime: Arc::new(()),
             block_visibility_edits: None,
             selection_generation: 0,
-            hover_generation: 0,
             groups_epoch: 0,
             groups_snapshot: RefCell::new(None),
             selection_fingerprint_dirty: false,
@@ -4529,17 +4546,17 @@ impl Scene {
         for j in 0..net.cols {
             wires.push(line((0..net.rows).map(|i| at(i, j)).collect(), wires.len()));
         }
-        self.cv_net_wires.insert(handle, wires);
+        self.highlights.cv_net_wires.insert(handle, wires);
     }
 
     /// Hides every control net shown (CVHIDE).
     pub fn hide_control_nets(&mut self) {
-        self.cv_net_wires.clear();
+        self.highlights.cv_net_wires.clear();
     }
 
     /// Whether the control net of `handle` is shown.
     pub fn control_net_shown(&self, handle: Handle) -> bool {
-        self.cv_net_wires.contains_key(&handle)
+        self.highlights.cv_net_wires.contains_key(&handle)
     }
 
     /// Recolour only the named cached solids after a property edit.
@@ -4626,11 +4643,11 @@ impl Scene {
     /// Entering or leaving fades or restores the whole drawing; a change
     /// inside count mode recolours only the objects whose colour changed.
     pub fn set_count_display(&mut self, display: Option<CountDisplay>) {
-        if self.count_display == display {
+        if self.highlights.count_display == display {
             return;
         }
-        let old = std::mem::replace(&mut self.count_display, display);
-        let (Some(old), Some(new)) = (old, self.count_display.as_ref()) else {
+        let old = std::mem::replace(&mut self.highlights.count_display, display);
+        let (Some(old), Some(new)) = (old, self.highlights.count_display.as_ref()) else {
             self.caches.hatch_cache.borrow_mut().clear();
             self.recolor_meshes();
             self.bump_geometry_no_blocks();
@@ -4666,7 +4683,7 @@ impl Scene {
         } else {
             color
         };
-        let Some(count) = &self.count_display else {
+        let Some(count) = &self.highlights.count_display else {
             return color;
         };
         let [r, g, b, _] = if count.errors.contains(&handle) {
@@ -4686,14 +4703,14 @@ impl Scene {
     fn apply_refedit_fade(&self, wires: &mut Vec<WireModel>, bg: [f32; 4]) {
         // Block copies kept as stubs draw in their prototype's colour; while
         // copies are recoloured one by one they are expanded instead.
-        if (self.count_display.is_some()
+        if (self.highlights.count_display.is_some()
             || self.refedit_keep.is_some()
             || self.block_visibility_reveal)
             && wires.iter().any(|wire| wire.stub.is_some())
         {
             *wires = crate::scene::model::instance_model::expand_stubs(wires).into_owned();
         }
-        if let Some(count) = &self.count_display {
+        if let Some(count) = &self.highlights.count_display {
             for w in wires.iter_mut() {
                 let (color, class) = match Self::handle_from_wire_name(&w.name) {
                     Some(h) if count.errors.contains(&h) => (count.error_color, 2u64),
@@ -4987,7 +5004,7 @@ impl Scene {
     /// highlight without joining the real selection. Only refreshes the GPU
     /// xray overlay (no re-tessellation).
     pub fn set_hover_highlight(&mut self, handle: Option<Handle>) {
-        if self.hover_highlight == handle {
+        if self.highlights.hover_highlight == handle {
             return;
         }
         // Selectable groups roll over as one unit, matching click selection.
@@ -5009,10 +5026,10 @@ impl Scene {
                 .copied()
                 .collect::<HashSet<_>>()
         };
-        let changed = contribution(&self.hover_expanded, &self.selected)
+        let changed = contribution(&self.highlights.hover_expanded, &self.selected)
             != contribution(&expanded, &self.selected);
-        self.hover_highlight = handle;
-        self.hover_expanded = expanded;
+        self.highlights.hover_highlight = handle;
+        self.highlights.hover_expanded = expanded;
         if changed {
             self.bump_hover();
         }
@@ -5022,9 +5039,9 @@ impl Scene {
     /// remains the picked member for hit-test/UI bookkeeping; rendering uses
     /// the stored group expansion (`hover_expanded`) — no per-frame scan.
     pub fn hover_highlight_handles(&self) -> HashSet<Handle> {
-        let mut handles = self.hover_expanded.clone();
-        handles.extend(self.constraint_hover_highlights.iter().copied());
-        handles.extend(self.box_hover_highlights.iter().copied());
+        let mut handles = self.highlights.hover_expanded.clone();
+        handles.extend(self.highlights.constraint_hover_highlights.iter().copied());
+        handles.extend(self.highlights.box_hover_highlights.iter().copied());
         handles.extend(self.previews.filter_preview_highlights.iter().copied());
         handles
     }
@@ -5051,7 +5068,7 @@ impl Scene {
             .wrapping_mul(2)
             .wrapping_add(u64::from(!show_interaction));
         let hover_key = self
-            .hover_generation
+            .highlights.hover_generation
             .wrapping_mul(2)
             .wrapping_add(u64::from(!show_interaction));
         {
@@ -5101,7 +5118,7 @@ impl Scene {
 
     #[cfg(test)]
     pub(crate) fn box_hover_highlights(&self) -> &HashSet<Handle> {
-        &self.box_hover_highlights
+        &self.highlights.box_hover_highlights
     }
 
     /// Roll over everything a selection box still being drawn would catch,
@@ -5135,8 +5152,8 @@ impl Scene {
             handles.clear();
             handles.extend(ordered[..limit].iter().copied());
         }
-        if handles != self.box_hover_highlights {
-            self.box_hover_highlights = handles;
+        if handles != self.highlights.box_hover_highlights {
+            self.highlights.box_hover_highlights = handles;
             // Box preview only ever changes the marquee highlight; bumping the
             // selection generation would rebuild the committed selection's GPU
             // overlay on every ~16 ms tick.
@@ -5160,7 +5177,7 @@ impl Scene {
     ) {
         let mut references = references.to_vec();
         references.dedup();
-        if references == self.constraint_hover_refs {
+        if references == self.highlights.constraint_hover_refs {
             return;
         }
 
@@ -5192,9 +5209,9 @@ impl Scene {
             wires.push(wire);
         }
 
-        self.constraint_hover_refs = references;
-        self.constraint_hover_highlights = handles;
-        self.constraint_hover_wires = wires;
+        self.highlights.constraint_hover_refs = references;
+        self.highlights.constraint_hover_highlights = handles;
+        self.highlights.constraint_hover_wires = wires;
         self.bump_hover();
     }
 
@@ -8817,7 +8834,7 @@ impl Scene {
                         self.material_base_dir.as_deref(),
                     );
                 }
-                if self.count_display.is_some() || self.visibility_revealed(context.root_handle) {
+                if self.highlights.count_display.is_some() || self.visibility_revealed(context.root_handle) {
                     let own = transformed
                         .instance_color
                         .or(set.display_color())
@@ -11118,14 +11135,14 @@ impl Scene {
     /// face a Dynamic UCS would align to; `None` clears the outline.
     /// The key of the faces [`Self::set_picked_faces`] last outlined.
     pub fn picked_faces_key(&self) -> u64 {
-        self.picked_face_key
+        self.highlights.picked_face_key
     }
 
     /// Outline the faces a solid edit has picked so far, in the selection
     /// colour, until the picks change (`key`) or the command ends (`None`).
     pub fn set_picked_faces(&mut self, key: u64, faces: Option<(Handle, &[u32])>) {
-        self.picked_face_key = key;
-        self.picked_face_wires = faces
+        self.highlights.picked_face_key = key;
+        self.highlights.picked_face_wires = faces
             .and_then(|(handle, faces)| {
                 self.restore_solid_models(&[handle]);
                 let body = self.solid_models.get(&handle)?;
@@ -11165,11 +11182,11 @@ impl Scene {
                 crate::scene::model::solid_model::nearest_planar_face(body, pick.to_array())?;
             Some((handle, face))
         });
-        if face == self.ducs_face {
+        if face == self.highlights.ducs_face {
             return;
         }
-        self.ducs_face = face;
-        self.ducs_face_wires = face
+        self.highlights.ducs_face = face;
+        self.highlights.ducs_face_wires = face
             .and_then(|(handle, face)| {
                 let body = self.solid_models.get(&handle)?;
                 Some(

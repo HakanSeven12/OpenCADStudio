@@ -454,7 +454,7 @@ impl Scene {
     /// Whether a resident set's entity runs are exactly the memo's: nothing
     /// recolours or replaces them after tessellation.
     pub(crate) fn resident_runs_match_memo(&self, block: Handle) -> bool {
-        self.count_display.is_none()
+        self.highlights.count_display.is_none()
             && self.refedit_keep.is_none()
             && !self.block_visibility_reveal
             && self.active_live_section(block).is_none()

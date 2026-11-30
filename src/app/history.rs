@@ -1664,7 +1664,7 @@ impl OpenCADStudio {
             .collect();
         scene.replace_selection(restored);
         if scene
-            .hover_highlight
+            .highlights.hover_highlight
             .is_some_and(|handle| scene.document.get_entity(handle).is_none())
         {
             scene.set_hover_highlight(None);

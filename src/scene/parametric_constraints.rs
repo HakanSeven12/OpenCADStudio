@@ -4294,9 +4294,9 @@ mod tests {
 
         scene.set_constraint_hover_highlights(&[ParametricRef::segment(handle, 1)]);
 
-        assert!(scene.constraint_hover_highlights.is_empty());
-        assert_eq!(scene.constraint_hover_wires.len(), 1);
-        let wire = &scene.constraint_hover_wires[0];
+        assert!(scene.highlights.constraint_hover_highlights.is_empty());
+        assert_eq!(scene.highlights.constraint_hover_wires.len(), 1);
+        let wire = &scene.highlights.constraint_hover_wires[0];
         let points: Vec<_> = wire
             .points
             .iter()

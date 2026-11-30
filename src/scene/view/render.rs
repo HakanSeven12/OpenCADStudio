@@ -4796,9 +4796,9 @@ impl Scene {
         selected_part: bool,
     ) -> Arc<Vec<WireModel>> {
         if self.selected.is_empty()
-            && self.hover_highlight.is_none()
-            && self.constraint_hover_highlights.is_empty()
-            && self.box_hover_highlights.is_empty()
+            && self.highlights.hover_highlight.is_none()
+            && self.highlights.constraint_hover_highlights.is_empty()
+            && self.highlights.box_hover_highlights.is_empty()
         {
             return Arc::new(Vec::new());
         }
@@ -4880,7 +4880,7 @@ impl Scene {
             // The hover part is `hovered − selected`: it changes on a rollover
             // or marquee tick (hover_generation) and on a selection change.
             mix(self.selection_generation);
-            mix(self.hover_generation);
+            mix(self.highlights.hover_generation);
         }
         mix(target_block.value());
         mix(annotation_scale_handle.map_or(0, |handle| handle.value()));
@@ -5776,10 +5776,10 @@ impl Scene {
         let mut preview_wires = if !show_live_overlay
             || (interim_wire.is_none()
                 && command_preview.is_empty()
-                && self.constraint_hover_wires.is_empty()
-                && self.ducs_face_wires.is_empty()
-                && self.picked_face_wires.is_empty()
-                && self.cv_net_wires.is_empty()
+                && self.highlights.constraint_hover_wires.is_empty()
+                && self.highlights.ducs_face_wires.is_empty()
+                && self.highlights.picked_face_wires.is_empty()
+                && self.highlights.cv_net_wires.is_empty()
                 && cloud_2d_wires.is_empty()
                 && indicator_wires.is_empty())
         {
@@ -5787,7 +5787,7 @@ impl Scene {
         } else {
             let mut v: Vec<WireModel> = Vec::with_capacity(
                 command_preview.len()
-                    + self.constraint_hover_wires.len()
+                    + self.highlights.constraint_hover_wires.len()
                     + cloud_2d_wires.len()
                     + 1,
             );
@@ -5795,10 +5795,10 @@ impl Scene {
                 v.push(iw.clone());
             }
             v.extend(command_preview.iter().cloned());
-            v.extend(self.constraint_hover_wires.iter().cloned());
-            v.extend(self.ducs_face_wires.iter().cloned());
-            v.extend(self.picked_face_wires.iter().cloned());
-            v.extend(self.cv_net_wires.values().flatten().cloned());
+            v.extend(self.highlights.constraint_hover_wires.iter().cloned());
+            v.extend(self.highlights.ducs_face_wires.iter().cloned());
+            v.extend(self.highlights.picked_face_wires.iter().cloned());
+            v.extend(self.highlights.cv_net_wires.values().flatten().cloned());
             v.extend(cloud_2d_wires);
             v.extend(indicator_wires);
             Arc::new(v)
@@ -6226,7 +6226,7 @@ impl Scene {
                 .wrapping_mul(2)
                 .wrapping_add(u64::from(!show_interaction)),
             hover_generation: self
-                .hover_generation
+                .highlights.hover_generation
                 .wrapping_mul(2)
                 .wrapping_add(u64::from(!show_interaction)),
             separate_wire_highlights: self.current_layout == "Model"

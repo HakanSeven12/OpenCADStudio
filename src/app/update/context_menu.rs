@@ -761,7 +761,7 @@ impl OpenCADStudio {
     /// else the void.
     pub(in crate::app) fn quad_target(&self) -> QuadTarget {
         let tab = &self.tabs[self.active_tab];
-        if let Some(handle) = tab.scene.hover_highlight {
+        if let Some(handle) = tab.scene.highlights.hover_highlight {
             if let Some(entity) = tab.scene.document.get_entity(handle) {
                 return QuadTarget::Hovered {
                     handle,
@@ -1182,7 +1182,7 @@ impl OpenCADStudio {
         }
         let qualifies = self.quad
             && self.quad_on_hover
-            && tab.scene.hover_highlight.is_some()
+            && tab.scene.highlights.hover_highlight.is_some()
             && (tab.scene.selected.is_empty() || !self.quad_suppress_hover_when_selection);
         if !qualifies {
             self.quad_hover_since = None;
@@ -2323,7 +2323,7 @@ mod quad_tests {
         with_stack(|| {
             let (mut app, handle) = quadded_line_app();
             app.quad_command_launch = true;
-            app.tabs[0].scene.hover_highlight = Some(handle);
+            app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             right_click(&mut app);
             // Open-and-act: no quad, no context menu, the selection became
             // just the hovered entity and the default command is running.
@@ -2343,7 +2343,7 @@ mod quad_tests {
             // QUADCOMMANDLAUNCH off (the default): hovering an entity with
             // nothing selected does not offer the No Selection quad either —
             // the legacy menu answers.
-            app.tabs[0].scene.hover_highlight = Some(handle);
+            app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             right_click(&mut app);
             assert!(quad_state(&app).is_none());
             assert!(menu_open(&app));
@@ -2393,7 +2393,7 @@ mod quad_tests {
             let (mut app, handle) = quadded_line_app();
             // The settled rollover holds an entity and the cursor rests: the
             // first step arms, a step that already rested long enough opens.
-            app.tabs[0].scene.hover_highlight = Some(handle);
+            app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             app.quad_hover_step(0, Point::new(100.0, 100.0), 0);
             assert!(app.quad_hover_since.is_some());
             assert!(quad_state(&app).is_none());
@@ -2402,7 +2402,7 @@ mod quad_tests {
             assert_eq!(quad.mode, QuadMode::Hover);
             // On the way up and right to its tile it stays open, even once
             // the cursor leaves the object.
-            app.tabs[0].scene.hover_highlight = None;
+            app.tabs[0].scene.highlights.hover_highlight = None;
             app.quad_hover_step(0, Point::new(130.0, 80.0), 0);
             assert!(quad_state(&app).is_some());
             // Any other way, past 8px from the open anchor, closes it again.
@@ -2416,7 +2416,7 @@ mod quad_tests {
     fn hover_quad_suppressed_by_selection_and_by_inactive_features() {
         with_stack(|| {
             let (mut app, handle) = quadded_line_app();
-            app.tabs[0].scene.hover_highlight = Some(handle);
+            app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             app.tabs[0].scene.select_entities(&[handle]);
             // Suppress-on-selection is the default: no hover quad.
             app.quad_hover_step(0, Point::new(5.0, 5.0), 0);
@@ -2475,7 +2475,7 @@ mod quad_tests {
             let _ = app.update(Message::QuadOption(
                 QuadOptionMsg::SuppressHoverWhenSelection(false),
             ));
-            app.tabs[0].scene.hover_highlight = Some(handle);
+            app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             app.quad_hover_step(0, Point::new(100.0, 100.0), 0);
             app.quad_hover_step(0, Point::new(100.0, 100.0), 320);
             assert!(quad_state(&app).is_some(), "the hover quad opened");
@@ -2560,7 +2560,7 @@ mod quad_tests {
             let (mut app, handle) = quadded_line_app();
             app.quad_command_launch = true;
             app.quad_mru.record_for("Line", "BREAK");
-            app.tabs[0].scene.hover_highlight = Some(handle);
+            app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             right_click(&mut app);
             assert!(
                 quad_state(&app).is_none() && !menu_open(&app),
@@ -2582,7 +2582,7 @@ mod quad_tests {
         with_stack(|| {
             let (mut app, handle) = quadded_line_app();
             app.quad_command_launch = true;
-            app.tabs[0].scene.hover_highlight = Some(handle);
+            app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             let _ = app.update(Message::ViewportRightPress);
             {
                 let mut sel = app.tabs[0].scene.selection.borrow_mut();

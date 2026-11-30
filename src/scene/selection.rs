@@ -1385,21 +1385,21 @@ impl Scene {
             // reference-only). Undo restores it through the recorded channel.
             self.reference_only.remove(h);
             selection_changed |= self.selected.remove(&h);
-            if self.hover_highlight == Some(h) {
-                self.hover_highlight = None;
-                self.hover_expanded.clear();
+            if self.highlights.hover_highlight == Some(h) {
+                self.highlights.hover_highlight = None;
+                self.highlights.hover_expanded.clear();
                 hover_changed = true;
             }
-            hover_changed |= self.constraint_hover_highlights.remove(&h);
-            hover_changed |= self.box_hover_highlights.remove(&h);
+            hover_changed |= self.highlights.constraint_hover_highlights.remove(&h);
+            hover_changed |= self.highlights.box_hover_highlights.remove(&h);
             if self
-                .constraint_hover_refs
+                .highlights.constraint_hover_refs
                 .iter()
                 .any(|reference| reference.entity == h)
             {
-                self.constraint_hover_refs.clear();
-                self.constraint_hover_wires.clear();
-                self.constraint_hover_highlights.clear();
+                self.highlights.constraint_hover_refs.clear();
+                self.highlights.constraint_hover_wires.clear();
+                self.highlights.constraint_hover_highlights.clear();
                 hover_changed = true;
             }
             self.clear_derived_caches_for(h);

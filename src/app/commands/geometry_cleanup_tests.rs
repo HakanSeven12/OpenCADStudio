@@ -2441,13 +2441,13 @@ fn a_pick_starts_review_mode_with_the_error_objects_bright() {
     let (mut app, i) = app();
     let objects = markers_drawing(&mut app);
     let [_, _, _, left, right] = objects;
-    assert!(app.tabs[i].scene.count_display.is_none());
+    assert!(app.tabs[i].scene.highlights.count_display.is_none());
     let index = index_of(&app, ErrorType::Gap);
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     assert!(app.geometry_cleanup.review && app.geometry_cleanup.review_shown);
     let display = app.tabs[i]
         .scene
-        .count_display
+        .highlights.count_display
         .as_ref()
         .expect("review display");
     let mut bright: Vec<Handle> = display.counted.iter().copied().collect();
@@ -2465,7 +2465,7 @@ fn the_review_display_follows_the_pick_after_a_repair() {
     let picked = findings(&app)[app.geometry_cleanup.picked.expect("the next error")];
     let display = app.tabs[i]
         .scene
-        .count_display
+        .highlights.count_display
         .as_ref()
         .expect("review display");
     assert!(display.counted.contains(&picked.handle));
@@ -2479,7 +2479,7 @@ fn geometryerrorreviewclose_ends_review_mode() {
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     let _ = app.dispatch_command("GEOMETRYERRORREVIEWCLOSE");
     assert!(!app.geometry_cleanup.review && !app.geometry_cleanup.review_shown);
-    assert!(app.tabs[i].scene.count_display.is_none());
+    assert!(app.tabs[i].scene.highlights.count_display.is_none());
     assert!(app.geometry_cleanup.show, "the palette stays open");
 }
 
@@ -2490,7 +2490,7 @@ fn the_review_toolbar_close_ends_review_mode() {
     let index = index_of(&app, ErrorType::Gap);
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     cleanup_msg(&mut app, GeometryCleanupMsg::CloseReview);
-    assert!(app.tabs[i].scene.count_display.is_none());
+    assert!(app.tabs[i].scene.highlights.count_display.is_none());
 }
 
 #[test]
@@ -2501,7 +2501,7 @@ fn closing_the_palette_ends_review_mode() {
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     let _ = app.dispatch_command("GEOMETRYCLEANUPCLOSE");
     assert!(!app.geometry_cleanup.review);
-    assert!(app.tabs[i].scene.count_display.is_none());
+    assert!(app.tabs[i].scene.highlights.count_display.is_none());
 }
 
 #[test]
@@ -2512,7 +2512,7 @@ fn a_new_selection_ends_review_mode() {
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     scan(&mut app, &objects);
     assert!(!app.geometry_cleanup.review);
-    assert!(app.tabs[i].scene.count_display.is_none());
+    assert!(app.tabs[i].scene.highlights.count_display.is_none());
 }
 
 #[test]
@@ -2523,7 +2523,7 @@ fn review_mode_leaves_the_display_of_count_mode_alone() {
     app.tabs[i].count = Some(Default::default());
     cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
     assert!(!app.geometry_cleanup.review_shown);
-    assert!(app.tabs[i].scene.count_display.is_none());
+    assert!(app.tabs[i].scene.highlights.count_display.is_none());
 }
 
 /// The scans of the drawing that `run` makes.

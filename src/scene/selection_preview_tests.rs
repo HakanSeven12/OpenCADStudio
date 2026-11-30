@@ -19,17 +19,17 @@ fn hover_bumps_hover_generation_only() {
     let mut scene = Scene::new();
     let h = scene.add_entity(line((0.0, 0.0), (1.0, 1.0)));
     let sel_gen = scene.selection_generation;
-    let hover_gen = scene.hover_generation;
+    let hover_gen = scene.highlights.hover_generation;
     scene.set_hover_highlight(Some(h));
     assert_eq!(
         scene.selection_generation, sel_gen,
         "a rollover must not rebuild the committed selection's overlay"
     );
-    assert_ne!(scene.hover_generation, hover_gen);
+    assert_ne!(scene.highlights.hover_generation, hover_gen);
     // Hovering the same handle again is a no-op.
-    let hover_gen = scene.hover_generation;
+    let hover_gen = scene.highlights.hover_generation;
     scene.set_hover_highlight(Some(h));
-    assert_eq!(scene.hover_generation, hover_gen);
+    assert_eq!(scene.highlights.hover_generation, hover_gen);
 }
 
 #[test]
@@ -114,11 +114,11 @@ fn erase_refreshes_hover_generation_without_selection_change() {
     let h2 = scene.add_entity(line((2.0, 2.0), (3.0, 3.0)));
     scene.set_hover_highlight(Some(h2));
     let sel_gen = scene.selection_generation;
-    let hover_gen = scene.hover_generation;
+    let hover_gen = scene.highlights.hover_generation;
     scene.erase_entities(&[h2]);
-    assert_eq!(scene.hover_highlight, None);
+    assert_eq!(scene.highlights.hover_highlight, None);
     assert_ne!(
-        scene.hover_generation, hover_gen,
+        scene.highlights.hover_generation, hover_gen,
         "erase must drop the stale hover overlay"
     );
     assert_eq!(

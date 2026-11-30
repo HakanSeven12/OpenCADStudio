@@ -924,7 +924,7 @@ fn rollover_hits(preview: u8) -> bool {
         camera_generation: app.tabs[i].scene.camera_generation,
     });
     let _ = app.on_hover_dwell_tick();
-    app.tabs[i].scene.hover_highlight.is_some()
+    app.tabs[i].scene.highlights.hover_highlight.is_some()
 }
 
 /// Bit 1 of `SELECTIONPREVIEW` is the rollover that runs with no command
@@ -1001,7 +1001,7 @@ fn the_rollover_leaves_out_locked_layers_when_picklocked_is_off() {
         });
         let _ = app.on_hover_dwell_tick();
         assert_eq!(
-            app.tabs[i].scene.hover_highlight.is_some(),
+            app.tabs[i].scene.highlights.hover_highlight.is_some(),
             lit,
             "locked={locked} PICKLOCKED={pick_locked} gathering={gathering}",
         );
@@ -1034,7 +1034,7 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
     // and arms the quad dwell — rest 501 < 700, so the quad is waiting.
     let _ = app.on_hover_dwell_tick();
     assert!(
-        app.tabs[i].scene.hover_highlight.is_some(),
+        app.tabs[i].scene.highlights.hover_highlight.is_some(),
         "the first settled pick ran and highlighted the line"
     );
     assert!(
@@ -1054,7 +1054,7 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
         Instant::now() - std::time::Duration::from_millis(HOVER_DWELL_MS as u64 + 1);
     let _ = app.on_hover_dwell_tick();
     assert!(
-        app.tabs[i].scene.hover_highlight.is_none(),
+        app.tabs[i].scene.highlights.hover_highlight.is_none(),
         "the resting poll skipped the settled pick"
     );
     assert!(
@@ -1075,7 +1075,7 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
     });
     let _ = app.on_hover_dwell_tick();
     assert!(
-        app.tabs[i].scene.hover_highlight.is_some(),
+        app.tabs[i].scene.highlights.hover_highlight.is_some(),
         "a moved cursor re-runs the settled pick"
     );
 }

@@ -1899,7 +1899,7 @@ bg={bg_ms:.1}ms n={view_count}"
             };
             let hover_locked = tab
                 .scene
-                .hover_highlight
+                .highlights.hover_highlight
                 .map(|h| tab.scene.is_layer_locked(h))
                 .unwrap_or(false);
             // Keep the hollow pickbox at rest. Use the standard LINE/RECTANG
@@ -1915,7 +1915,7 @@ bg={bg_ms:.1}ms n={view_count}"
             let constraint_cursor_badge = if is_paper {
                 None
             } else {
-                tab.scene.hover_highlight.and_then(|handle| {
+                tab.scene.highlights.hover_highlight.and_then(|handle| {
                     tab.scene
                         .parametric_constraint_set(tab.current_parametric_scope())
                         .and_then(|set| {

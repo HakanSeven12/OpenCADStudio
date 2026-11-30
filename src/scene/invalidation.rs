@@ -1889,7 +1889,7 @@ impl Scene {
     /// rollover or marquee tick never re-uploads the (potentially huge)
     /// committed selection — only the small hover half.
     pub fn bump_hover(&mut self) {
-        self.hover_generation = self.hover_generation.wrapping_add(1);
+        self.highlights.hover_generation = self.highlights.hover_generation.wrapping_add(1);
     }
 
     /// Invalidate the selectable-group snapshot. Call after any change that

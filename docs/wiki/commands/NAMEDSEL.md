@@ -32,6 +32,7 @@ The handles are hexadecimal. This form suits scripts.
 ## Notes
 - A set is not a group. A set selects its objects, but they do not act as one object, and the set does not show in the group lists.
 - Recall selects only the members that you can pick now: the members in the current space that are not hidden, and that are not on a locked layer while `PICKLOCKED` is off. The command line tells how many members it left out, and why.
+- To see and edit the hidden and locked members of a set for a time, use **Show hidden and locked** in the [`NAMEDSELOPEN`](NAMEDSELOPEN-Command) palette.
 - An erase does not change a set. When you undo the erase, the object is in its set again.
 - Save, Add, Remove, Rename and Delete are each one undo step. An Add or a Remove that changes no member takes no undo step.
 - The sets are saved in the drawing, in DWG and DXF files. A drawing with no sets gets no extra data.

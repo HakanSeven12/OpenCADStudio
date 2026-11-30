@@ -23,6 +23,15 @@ Each row shows the name of a set and the number of its members. A number in brac
 | **Hide** | Hides the members of the picked set, as [`HIDEOBJECTS`](HIDEOBJECTS-Command) does. |
 | **Isolate** | Shows only the members of the picked set, as [`ISOLATEOBJECTS`](ISOLATEOBJECTS-Command) does. [`UNISOLATEOBJECTS`](UNISOLATEOBJECTS-Command) shows all objects again. |
 
+## Show hidden and locked
+With **Show hidden and locked** on, the members of the picked set show and can be edited, also when they are hidden or locked:
+- A member that is hidden shows, with its lines and text faded. It is hidden when its layer is off, frozen or left out by [`LAYWALK`](LAYWALK-Command), when it is invisible, or when [`HIDEOBJECTS`](HIDEOBJECTS-Command) or [`ISOLATEOBJECTS`](ISOLATEOBJECTS-Command) hides it.
+- A member on a locked layer can be picked and edited. The objects that are not in the set stay hidden and locked.
+- A click on a set selects all its members in the current space, the hidden and locked members too.
+- A click on another set shows that set in place of the last one.
+
+The option changes only the screen. It does not change the drawing, a layer or the undo history, and a plot or an export shows the objects as their state says. An edit of a member is a normal edit, with its own undo step. The option ends when you clear the box, close the palette or delete the set, and it is off each time the palette opens. Members in another space do not show.
+
 ## Notes
 - Each change is a [`NAMEDSEL`](NAMEDSEL-Command) step, so it is one undo step, as at the command line.
 - The palette shows the sets of the drawing tab that is open, and follows an undo, a redo and a change of tab.

@@ -1583,7 +1583,7 @@ fn outline_from_fallback_face(
             if g.glyph_id == 0 {
                 continue; // .notdef — this font doesn't really cover it
             }
-            let face_index = fs.db_mut().face(g.font_id).map(|f| f.index).unwrap_or(0);
+            let face_index = fs.db().face(g.font_id).map(|f| f.index).unwrap_or(0);
             let font = fs.get_font(g.font_id, g.font_weight)?;
             let face = ttf_parser::Face::parse(font.data(), face_index).ok()?;
             let Some((glyph, source)) =
@@ -1719,7 +1719,7 @@ fn build_shaped(_family: &str, text: &str) -> Option<ShapedRun> {
                 ));
             }
             let face_index = font_system
-                .db_mut()
+                .db()
                 .face(glyph.font_id)
                 .map(|face| face.index)
                 .unwrap_or(0);
@@ -1813,7 +1813,7 @@ fn build_shaped(family: &str, text: &str) -> Option<ShapedRun> {
                 if g.glyph_id == 0 {
                     continue;
                 }
-                let face_index = fs.db_mut().face(g.font_id).map(|f| f.index).unwrap_or(0);
+                let face_index = fs.db().face(g.font_id).map(|f| f.index).unwrap_or(0);
                 if let Some(font) = fs.get_font(g.font_id, g.font_weight) {
                     if let Ok(face) = ttf_parser::Face::parse(font.data(), face_index) {
                         primary_metrics = Some((face.units_per_em() as f32, capital_units(&face)));
@@ -1859,7 +1859,7 @@ fn build_shaped(family: &str, text: &str) -> Option<ShapedRun> {
                     (*idx, f, *upem)
                 }
                 _ => {
-                    let face_index = fs.db_mut().face(g.font_id).map(|f| f.index).unwrap_or(0);
+                    let face_index = fs.db().face(g.font_id).map(|f| f.index).unwrap_or(0);
                     let Some(font) = fs.get_font(g.font_id, g.font_weight) else {
                         continue;
                     };

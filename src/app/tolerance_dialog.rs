@@ -17,12 +17,12 @@ impl super::OpenCADStudio {
             editing, text,
         ));
         self.active_modal = Some(super::ModalKind::GeometricTolerance);
-        self.modal_offset = iced::Vector::ZERO;
-        self.modal_resize = iced::Vector::ZERO;
-        self.modal_content_size = None;
-        self.modal_drag_last = None;
-        self.modal_dragging = false;
-        self.modal_resizing = false;
+        self.modal_frame.modal_offset = iced::Vector::ZERO;
+        self.modal_frame.modal_resize = iced::Vector::ZERO;
+        self.modal_frame.modal_content_size = None;
+        self.modal_frame.modal_drag_last = None;
+        self.modal_frame.modal_dragging = false;
+        self.modal_frame.modal_resizing = false;
     }
 
     pub(super) fn apply_tolerance_dialog_edit(&mut self) -> bool {

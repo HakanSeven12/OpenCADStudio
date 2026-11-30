@@ -122,7 +122,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
             app.tabs[i].active_cmd.is_none(),
             "the Flip grip never asks for point input"
         );
-        assert!(app.grip_popup.is_none());
+        assert!(app.grip_edit.grip_popup.is_none());
         check(&app, insert, -Vector3::UNIT_Y);
         app.tabs[i].scene.session.selection_set.selected.insert(insert);
         app.refresh_properties();

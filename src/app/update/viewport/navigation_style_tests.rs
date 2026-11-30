@@ -55,9 +55,9 @@ fn a_gesture_left_drag_orbits_and_a_left_click_stays_a_click() {
     }
     let turned = rotation(&app);
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
-    assert!(app.nav_pending.is_some());
+    assert!(app.nav_input.nav_pending.is_some());
     let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
-    assert!(app.nav_pending.is_none() && app.nav_held == NavButtons::default());
+    assert!(app.nav_input.nav_pending.is_none() && app.nav_input.nav_held == NavButtons::default());
     assert_eq!(rotation(&app), turned);
 }
 
@@ -73,6 +73,6 @@ fn a_catia_right_click_during_a_middle_drag_zooms() {
     let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(400.0, 260.0))));
     assert_ne!(app.tabs[i].scene.view_state.camera.borrow().distance, distance);
     let _ = app.update(Message::Viewport(ViewportMsg::MiddleRelease));
-    assert!(!app.nav_zoom_latched);
+    assert!(!app.nav_input.nav_zoom_latched);
     assert!(!app.tabs[i].scene.selection.borrow().input.middle_down);
 }

@@ -1015,7 +1015,7 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
     let _ = app.run_command_line("LINE 0,0 10,10");
     let _ = app.run_command_line("ZOOM EXTENTS");
     app.quad = true;
-    app.quad_hover_delay_ms = 700; // past HOVER_DWELL_MS: the poll continues
+    app.quad_menu.quad_hover_delay_ms = 700; // past HOVER_DWELL_MS: the poll continues
     app.hover_dwell = Some(HoverDwell {
         last_move_at: Instant::now() - std::time::Duration::from_millis(HOVER_DWELL_MS as u64 + 1),
         point: iced::Point::new(400.0, 300.0),
@@ -1035,7 +1035,7 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
         "the quad dwell is still counting"
     );
     assert!(
-        app.quad_dwell_pick.is_some(),
+        app.quad_menu.quad_dwell_pick.is_some(),
         "the settled pick is recorded"
     );
 
@@ -1051,13 +1051,13 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
         "the resting poll skipped the settled pick"
     );
     assert!(
-        app.quad_hover_since.is_none(),
+        app.quad_menu.quad_hover_since.is_none(),
         "the skipped tick disqualified the counting dwell with the highlight"
     );
 
     // A cursor move back onto the same point (the move count changed)
     // re-runs the pick: the line is highlighted again.
-    app.quad_hover_since = Some(std::time::Instant::now());
+    app.quad_menu.quad_hover_since = Some(std::time::Instant::now());
     app.hover_move_seq += 1;
     app.hover_dwell = Some(HoverDwell {
         last_move_at: Instant::now() - std::time::Duration::from_millis(HOVER_DWELL_MS as u64 + 1),

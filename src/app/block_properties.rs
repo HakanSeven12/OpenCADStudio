@@ -26,14 +26,14 @@ impl OpenCADStudio {
         };
         let (url, description) =
             crate::scene::block_metadata::hyperlink(&self.tabs[i].scene.session.document, &name);
-        self.hyperlink_editor_block = Some((self.tabs[i].id, definition));
-        self.hyperlink_editor_handles.clear();
-        self.hyperlink_editor_url = url;
-        self.hyperlink_editor_description = description;
-        self.hyperlink_editor_mixed = false;
-        self.hyperlink_editor_dirty = false;
-        self.hyperlink_options = crate::ui::window::hyperlink_dialog::HyperlinkOptions {
-            edit: !self.hyperlink_editor_url.is_empty(),
+        self.hyperlink_dialog.hyperlink_editor_block = Some((self.tabs[i].id, definition));
+        self.hyperlink_dialog.hyperlink_editor_handles.clear();
+        self.hyperlink_dialog.hyperlink_editor_url = url;
+        self.hyperlink_dialog.hyperlink_editor_description = description;
+        self.hyperlink_dialog.hyperlink_editor_mixed = false;
+        self.hyperlink_dialog.hyperlink_editor_dirty = false;
+        self.hyperlink_dialog.hyperlink_options = crate::ui::window::hyperlink_dialog::HyperlinkOptions {
+            edit: !self.hyperlink_dialog.hyperlink_editor_url.is_empty(),
             dwf: true,
             address_only: true,
             ..Default::default()
@@ -49,7 +49,7 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         let i = self.active_tab;
         let target = self.block_property_target(i).filter(|(_, definition, _)| {
-            self.hyperlink_editor_block == Some((self.tabs[i].id, *definition))
+            self.hyperlink_dialog.hyperlink_editor_block == Some((self.tabs[i].id, *definition))
         });
         if let Some((name, definition, _)) = target {
             let current =

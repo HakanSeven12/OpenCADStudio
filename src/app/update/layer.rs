@@ -615,14 +615,14 @@ impl OpenCADStudio {
             LayerMsg::NameColGrab => {
                 // Start a Name-column divider drag; the dock's pointer capture
                 // feeds it (see `on_dock`).
-                self.dock_drag = Some(crate::ui::dock::DockDrag::LayerColumn(None));
-                self.dock_drag_last = None;
+                self.dock_ui.dock_drag = Some(crate::ui::dock::DockDrag::LayerColumn(None));
+                self.dock_ui.dock_drag_last = None;
                 Task::none()
             }
             LayerMsg::ColGrab(col) => {
                 // Another column's divider: the same capture sizes it.
-                self.dock_drag = Some(crate::ui::dock::DockDrag::LayerColumn(Some(col)));
-                self.dock_drag_last = None;
+                self.dock_ui.dock_drag = Some(crate::ui::dock::DockDrag::LayerColumn(Some(col)));
+                self.dock_ui.dock_drag_last = None;
                 Task::none()
             }
         }

@@ -115,10 +115,10 @@ impl OpenCADStudio {
             NavAction::Orbit
         } else if tab.pan_mode {
             NavAction::Pan
-        } else if self.nav_zoom_latched {
+        } else if self.nav_input.nav_zoom_latched {
             NavAction::Zoom
         } else {
-            self.nav_style_action(self.nav_held, true)
+            self.nav_style_action(self.nav_input.nav_held, true)
                 .unwrap_or(NavAction::Pan)
         }
     }
@@ -128,17 +128,17 @@ impl OpenCADStudio {
     /// are up).
     pub(in crate::app) fn nav_pointer_moved(&mut self, i: usize, p: Point) {
         use crate::app::settings::{NavButtons, NavigationStyle};
-        if let Some((_, from, _)) = &self.nav_pending {
+        if let Some((_, from, _)) = &self.nav_input.nav_pending {
             let (dx, dy) = (p.x - from.x, p.y - from.y);
             if dx * dx + dy * dy > 16.0 {
                 let from = *from;
-                self.nav_pending = None;
+                self.nav_input.nav_pending = None;
                 self.nav_start_drag(i, from);
             }
             return;
         }
         if self.navigation_style != NavigationStyle::Touchpad
-            || self.nav_held != NavButtons::default()
+            || self.nav_input.nav_held != NavButtons::default()
         {
             return;
         }
@@ -153,7 +153,7 @@ impl OpenCADStudio {
             if let Some(previous) = previous {
                 self.nav_start_drag(i, previous);
             }
-        } else if !keyed && dragging && self.nav_drag_by_button {
+        } else if !keyed && dragging && self.nav_input.nav_drag_by_button {
             self.nav_end_drag(i);
         }
     }
@@ -171,7 +171,7 @@ impl OpenCADStudio {
         sel.input.middle_last_pos = Some(from);
         sel.input.middle_pan_from = None;
         drop(sel);
-        self.nav_drag_by_button = true;
+        self.nav_input.nav_drag_by_button = true;
     }
 
     /// Drops every pointer navigation in flight. Its release can go missing
@@ -184,12 +184,12 @@ impl OpenCADStudio {
             sel.input.middle_last_pos = None;
             sel.orbit.pivot = None;
         }
-        self.nav_held = Default::default();
-        self.nav_claimed = Default::default();
-        self.nav_pending = None;
-        self.nav_middle_press = None;
-        self.nav_drag_by_button = false;
-        self.nav_zoom_latched = false;
+        self.nav_input.nav_held = Default::default();
+        self.nav_input.nav_claimed = Default::default();
+        self.nav_input.nav_pending = None;
+        self.nav_input.nav_middle_press = None;
+        self.nav_input.nav_drag_by_button = false;
+        self.nav_input.nav_zoom_latched = false;
     }
 
     pub(in crate::app) fn nav_end_drag(&mut self, i: usize) {
@@ -198,8 +198,8 @@ impl OpenCADStudio {
         sel.input.middle_last_pos = None;
         sel.orbit.pivot = None;
         drop(sel);
-        self.nav_drag_by_button = false;
-        self.nav_zoom_latched = false;
+        self.nav_input.nav_drag_by_button = false;
+        self.nav_input.nav_zoom_latched = false;
         self.arm_hover_after_navigation(i);
     }
 
@@ -214,9 +214,9 @@ impl OpenCADStudio {
     ) -> Option<Task<Message>> {
         self.nav_resync_held();
         if left {
-            self.nav_held.left = true;
+            self.nav_input.nav_held.left = true;
         } else {
-            self.nav_held.right = true;
+            self.nav_input.nav_held.right = true;
         }
         let i = self.active_tab;
         let tab = &self.tabs[i];
@@ -227,11 +227,11 @@ impl OpenCADStudio {
             let sel = tab.scene.selection.borrow();
             (sel.input.last_move_pos?, sel.input.middle_down)
         };
-        let held = self.nav_held;
+        let held = self.nav_input.nav_held;
         if dragging {
             self.nav_style_action(held, true)?;
             if !left && held.middle {
-                self.nav_right_press = Some(pos);
+                self.nav_input.nav_right_press = Some(pos);
             }
         } else {
             self.nav_style_action(held, false)?;
@@ -240,20 +240,20 @@ impl OpenCADStudio {
                 // Both buttons together navigate at once; whatever the
                 // other one had begun gives way.
                 if left {
-                    self.nav_claimed.right = true;
+                    self.nav_input.nav_claimed.right = true;
                 } else {
-                    self.nav_claimed.left = true;
+                    self.nav_input.nav_claimed.left = true;
                 }
-                self.nav_pending = None;
+                self.nav_input.nav_pending = None;
                 self.nav_start_drag(i, pos);
             } else {
-                self.nav_pending = Some((left, pos, press.clone()));
+                self.nav_input.nav_pending = Some((left, pos, press.clone()));
             }
         }
         if left {
-            self.nav_claimed.left = true;
+            self.nav_input.nav_claimed.left = true;
         } else {
-            self.nav_claimed.right = true;
+            self.nav_input.nav_claimed.right = true;
         }
         Some(Task::none())
     }
@@ -264,28 +264,28 @@ impl OpenCADStudio {
     pub(in crate::app) fn nav_release(&mut self, left: bool) -> Option<Task<Message>> {
         use crate::app::settings::NavigationStyle;
         if left {
-            self.nav_held.left = false;
+            self.nav_input.nav_held.left = false;
         } else {
-            self.nav_held.right = false;
+            self.nav_input.nav_held.right = false;
         }
         let claimed = if left {
-            &mut self.nav_claimed.left
+            &mut self.nav_input.nav_claimed.left
         } else {
-            &mut self.nav_claimed.right
+            &mut self.nav_input.nav_claimed.right
         };
         if !std::mem::take(claimed) {
             return None;
         }
         let i = self.active_tab;
-        if let Some((_, _, press)) = self.nav_pending.take_if(|(l, _, _)| *l == left) {
+        if let Some((_, _, press)) = self.nav_input.nav_pending.take_if(|(l, _, _)| *l == left) {
             let release = if left {
                 Message::Viewport(ViewportMsg::LeftRelease)
             } else {
                 Message::Viewport(ViewportMsg::RightRelease)
             };
-            self.nav_replay = true;
+            self.nav_input.nav_replay = true;
             let tasks = [self.update(press), self.update(release)];
-            self.nav_replay = false;
+            self.nav_input.nav_replay = false;
             return Some(Task::batch(tasks));
         }
         let (at, dragging) = {
@@ -294,18 +294,18 @@ impl OpenCADStudio {
         };
         // CATIA: a right click while the middle button drags turns it into
         // a zoom.
-        if let (false, Some(from), Some(at)) = (left, self.nav_right_press.take(), at) {
+        if let (false, Some(from), Some(at)) = (left, self.nav_input.nav_right_press.take(), at) {
             let (dx, dy) = (at.x - from.x, at.y - from.y);
             if self.navigation_style == NavigationStyle::Catia
-                && self.nav_held.middle
+                && self.nav_input.nav_held.middle
                 && dx * dx + dy * dy < 9.0
             {
-                self.nav_zoom_latched = true;
+                self.nav_input.nav_zoom_latched = true;
             }
         }
         if dragging
-            && self.nav_drag_by_button
-            && self.nav_style_action(self.nav_held, true).is_none()
+            && self.nav_input.nav_drag_by_button
+            && self.nav_style_action(self.nav_input.nav_held, true).is_none()
         {
             self.nav_end_drag(i);
             return Some(self.refresh_pointer_after_navigation(i));
@@ -318,8 +318,8 @@ impl OpenCADStudio {
     /// down or navigation holds its release.
     pub(in crate::app) fn nav_resync_held(&mut self) {
         let sel = self.tabs[self.active_tab].scene.selection.borrow();
-        self.nav_held.left &= sel.input.left_down || self.nav_claimed.left;
-        self.nav_held.right &= sel.input.right_down || self.nav_claimed.right;
+        self.nav_input.nav_held.left &= sel.input.left_down || self.nav_input.nav_claimed.left;
+        self.nav_input.nav_held.right &= sel.input.right_down || self.nav_input.nav_claimed.right;
     }
 
     /// Run a press or release the navigation style passed on through its
@@ -328,9 +328,9 @@ impl OpenCADStudio {
         &mut self,
         message: Message,
     ) -> Task<Message> {
-        self.nav_replay = true;
+        self.nav_input.nav_replay = true;
         let task = self.update(message);
-        self.nav_replay = false;
+        self.nav_input.nav_replay = false;
         task
     }
 

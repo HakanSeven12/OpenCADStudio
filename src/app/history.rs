@@ -580,7 +580,7 @@ impl OpenCADStudio {
     fn joins_plugin_scope(&self, i: usize) -> bool {
         self.tabs[i].history.pending.as_ref().is_some_and(|pending| {
             pending.plugin_owned
-                && (self.plugin_request_active
+                && (self.plugins.plugin_request_active
                     || (pending.held
                         && self.tabs[i]
                             .active_cmd

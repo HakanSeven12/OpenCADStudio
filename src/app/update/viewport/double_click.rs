@@ -203,7 +203,7 @@ impl OpenCADStudio {
         self.hover_dwell = None;
         self.snap_dwell = None;
         self.constraint_glyph_tooltip = None;
-        self.grip_hover = None;
+        self.grip_edit.grip_hover = None;
         self.ucs_icon_hover = false;
     }
 

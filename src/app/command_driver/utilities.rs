@@ -147,9 +147,9 @@ impl OpenCADStudio {
         self.dyn_user_reshaped = false;
         self.dyn_coord_absolute = self.dyn_pointer_absolute;
         self.dyn_coord_wcs = false;
-        self.grip_hover = None;
-        self.grip_popup = None;
-        self.grip_pending = None;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
+        self.grip_edit.grip_pending = None;
         self.visibility_popup = None;
         self.table_popup = None;
         self.hover_dwell = None;
@@ -196,16 +196,16 @@ impl OpenCADStudio {
         );
         for handle in connected {
             if !self
-                .grip_originals
+                .grip_edit.grip_originals
                 .iter()
                 .any(|(original, _)| *original == handle)
             {
                 if let Some(entity) = self.tabs[i].scene.session.document.get_entity(handle).cloned() {
-                    self.grip_originals.push((handle, entity));
+                    self.grip_edit.grip_originals.push((handle, entity));
                 }
             }
-            if !self.grip_preview_handles.contains(&handle) {
-                self.grip_preview_handles.push(handle);
+            if !self.grip_edit.grip_preview_handles.contains(&handle) {
+                self.grip_edit.grip_preview_handles.push(handle);
                 if !self.tabs[i].scene.models.meshes.contains_key(&handle) {
                     self.tabs[i].scene.previews.preview_hidden.insert(handle);
                 }
@@ -238,7 +238,7 @@ impl OpenCADStudio {
             &touched,
             &driven_refs,
             retain_size,
-            &self.grip_originals,
+            &self.grip_edit.grip_originals,
         );
         for (handle, entity) in solved {
             if let Some(slot) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
@@ -248,10 +248,10 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn capture_grip_history_originals(&mut self, i: usize, handles: &[Handle]) {
-        if !self.grip_history_originals.is_empty() {
+        if !self.grip_edit.grip_history_originals.is_empty() {
             return;
         }
-        self.grip_history_originals = handles
+        self.grip_edit.grip_history_originals = handles
             .iter()
             .filter_map(|&handle| {
                 let mut objects = self.tabs[i].scene.solid_history_objects(handle);
@@ -273,8 +273,8 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn cancel_active_grip_edit(&mut self) -> bool {
         let i = self.active_tab;
-        self.grip_engage_press = None;
-        self.grip_ctrl_cycle = None;
+        self.grip_edit.grip_engage_press = None;
+        self.grip_edit.grip_ctrl_cycle = None;
         // API v11/v12: a custom plugin-grip drag cancels through the same
         // lifecycle exit every other interruption uses (Esc, another command
         // starting, tab switches): the owning plugin gets the cancel phase
@@ -298,9 +298,9 @@ impl OpenCADStudio {
         self.tabs[i].scene.table_edit.table_fill_fields = None;
         let had_grip = self.tabs[i].active_grip.take().is_some()
             || had_plugin_grip
-            || self.grip_add_provisional.is_some()
-            || !self.grip_preview_handles.is_empty()
-            || !self.grip_history_originals.is_empty();
+            || self.grip_edit.grip_add_provisional.is_some()
+            || !self.grip_edit.grip_preview_handles.is_empty()
+            || !self.grip_edit.grip_history_originals.is_empty();
         if !had_grip {
             return false;
         }
@@ -308,7 +308,7 @@ impl OpenCADStudio {
         self.angle_override = None;
 
         // An Add-Leader arrow being placed is still provisional.
-        if let Some((handle, grip_id)) = self.grip_add_provisional.take() {
+        if let Some((handle, grip_id)) = self.grip_edit.grip_add_provisional.take() {
             use crate::entities::traits::EntityTypeOps;
             if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
                 entity.apply_grip_menu(
@@ -321,9 +321,9 @@ impl OpenCADStudio {
                 .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
         }
 
-        let handles = std::mem::take(&mut self.grip_preview_handles);
-        let originals = std::mem::take(&mut self.grip_originals);
-        let history_originals = std::mem::take(&mut self.grip_history_originals);
+        let handles = std::mem::take(&mut self.grip_edit.grip_preview_handles);
+        let originals = std::mem::take(&mut self.grip_edit.grip_originals);
+        let history_originals = std::mem::take(&mut self.grip_edit.grip_history_originals);
         let history_handles: rustc_hash::FxHashSet<_> = history_originals
             .iter()
             .map(|(handle, _)| *handle)
@@ -387,13 +387,13 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .bump_entities_after_parametric_solve(&changes);
-        if let Some(dirty_before) = self.grip_dirty_before.take() {
+        if let Some(dirty_before) = self.grip_edit.grip_dirty_before.take() {
             self.tabs[i].dirty = dirty_before;
         }
 
-        self.grip_reference_wires.clear();
-        self.grip_text_verts.clear();
-        self.grip_text_slide = false;
+        self.grip_edit.grip_reference_wires.clear();
+        self.grip_edit.grip_text_verts.clear();
+        self.grip_edit.grip_text_slide = false;
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].snap_result = None;
         self.refresh_selected_grips();
@@ -1399,7 +1399,7 @@ impl OpenCADStudio {
         // (`LINE`), so the full line is not a plugin command and falls through to
         // the first-word + fed-tokens path below. (#162)
         // The window draws once before a plugin command starts (#3650).
-        let frame_drawn = self.plugin_frame_drawn;
+        let frame_drawn = self.plugins.plugin_frame_drawn;
         if !self.suppress_plugin_dispatch {
             if let Some(task) =
                 self.defer_plugin_line(cmd, || crate::app::plugin_frame::Resume::Line {
@@ -1435,7 +1435,7 @@ impl OpenCADStudio {
             return self.finish_active_command(&toks, finish);
         }
         // A line no plugin took goes the built-in way as it came.
-        self.plugin_frame_drawn = frame_drawn;
+        self.plugins.plugin_frame_drawn = frame_drawn;
         // Bare XREF opens the External References palette, so probing the
         // verb alone would open it (and refresh every entry) before the
         // argument form `XREF Reload A` runs.

@@ -2257,7 +2257,7 @@ mod tests {
         app.open_plugin_dialog(def);
 
         let initial_table = app
-            .plugin_dialog_state
+            .plugins.plugin_dialog_state
             .as_ref()
             .unwrap()
             .table_values
@@ -2271,7 +2271,7 @@ mod tests {
             "C:/AutoLISP/partial".to_string(),
         )));
         {
-            let state = app.plugin_dialog_state.as_ref().unwrap();
+            let state = app.plugins.plugin_dialog_state.as_ref().unwrap();
             assert_eq!(state.table_values.get("scripts_table").unwrap().len(), 0);
             assert_eq!(
                 state.file_values.get("file_input").unwrap(),
@@ -2285,7 +2285,7 @@ mod tests {
             Some(std::path::PathBuf::from("C:/AutoLISP/my_startup.lsp")),
         )));
 
-        let updated_state = app.plugin_dialog_state.as_ref().unwrap();
+        let updated_state = app.plugins.plugin_dialog_state.as_ref().unwrap();
         let updated_table = updated_state.table_values.get("scripts_table").unwrap();
         assert_eq!(updated_table.len(), 1);
         assert_eq!(updated_table[0][0], "C:/AutoLISP/my_startup.lsp");
@@ -2405,7 +2405,7 @@ mod tests {
 
         // Verify pending panel updates updated the open dialog's "submode" options
         {
-            let state = app.plugin_dialog_state.as_ref().unwrap();
+            let state = app.plugins.plugin_dialog_state.as_ref().unwrap();
             assert_eq!(state.choice_option_text("submode", 1), "Dyn Y");
             assert_eq!(state.choice_values.get("submode").copied(), Some(1));
         }
@@ -2478,7 +2478,7 @@ mod tests {
             Some("clear".to_string()),
         )));
         assert!(app
-            .plugin_dialog_state
+            .plugins.plugin_dialog_state
             .as_ref()
             .unwrap()
             .table_values
@@ -2486,7 +2486,7 @@ mod tests {
             .unwrap()
             .is_empty());
         assert_eq!(
-            app.plugin_dialog_state
+            app.plugins.plugin_dialog_state
                 .as_ref()
                 .unwrap()
                 .text_values
@@ -2501,7 +2501,7 @@ mod tests {
             Some("reset".to_string()),
         )));
         assert_eq!(
-            app.plugin_dialog_state
+            app.plugins.plugin_dialog_state
                 .as_ref()
                 .unwrap()
                 .text_values
@@ -2510,7 +2510,7 @@ mod tests {
             "initial"
         );
         assert_eq!(
-            app.plugin_dialog_state
+            app.plugins.plugin_dialog_state
                 .as_ref()
                 .unwrap()
                 .table_values
@@ -2525,7 +2525,7 @@ mod tests {
             "btn_close".to_string(),
             Some("close".to_string()),
         )));
-        assert!(app.plugin_dialog_state.is_none());
+        assert!(app.plugins.plugin_dialog_state.is_none());
     }
 
     #[test]
@@ -2691,7 +2691,7 @@ mod tests {
 
         // 1. Verify initial status text
         assert_eq!(
-            app.plugin_dialog_state
+            app.plugins.plugin_dialog_state
                 .as_ref()
                 .unwrap()
                 .text_values
@@ -2706,7 +2706,7 @@ mod tests {
             Some(std::path::PathBuf::from("C:/test/third.lsp")),
         )));
 
-        let state = app.plugin_dialog_state.as_ref().unwrap();
+        let state = app.plugins.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(state.table_values.get("tbl_files").unwrap().len(), 3);
         assert_eq!(state.file_values.get("picker").unwrap(), "");
         assert_eq!(
@@ -2719,7 +2719,7 @@ mod tests {
             "btn_inspect".to_string(),
             Some("inspect_action".to_string()),
         )));
-        let state = app.plugin_dialog_state.as_ref().unwrap();
+        let state = app.plugins.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(
             state.text_values.get("lbl_status").unwrap(),
             "Active Mode: \"Standard\" | Console Log: ON"
@@ -2730,7 +2730,7 @@ mod tests {
             "btn_clear".to_string(),
             Some("clear_action".to_string()),
         )));
-        let state = app.plugin_dialog_state.as_ref().unwrap();
+        let state = app.plugins.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(state.table_values.get("tbl_files").unwrap().len(), 0);
         assert_eq!(
             state.text_values.get("lbl_status").unwrap(),
@@ -2742,7 +2742,7 @@ mod tests {
             "btn_inspect".to_string(),
             None,
         )));
-        let state = app.plugin_dialog_state.as_ref().unwrap();
+        let state = app.plugins.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(
             state.text_values.get("lbl_status").unwrap(),
             "Active Mode: \"Standard\" | Console Log: ON"
@@ -2753,7 +2753,7 @@ mod tests {
             "btn_clear".to_string(),
             None,
         )));
-        let state = app.plugin_dialog_state.as_ref().unwrap();
+        let state = app.plugins.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(state.table_values.get("tbl_files").unwrap().len(), 0);
         assert_eq!(
             state.text_values.get("lbl_status").unwrap(),
@@ -2812,7 +2812,7 @@ mod tests {
             let _ = app.update(Message::PluginDialog(PluginDialogMsg::Date("issued".to_string(), msg)));
         };
         let open = |app: &OpenCADStudio| {
-            app.plugin_dialog_state
+            app.plugins.plugin_dialog_state
                 .as_ref()
                 .unwrap()
                 .open_calendar
@@ -2825,7 +2825,7 @@ mod tests {
         assert_eq!(open(&app), Some(("issued".to_string(), 2026, 12)));
         date(&mut app, DateMsg::Pick("03.12.2026".to_string()));
         assert_eq!(open(&app), None);
-        let state = app.plugin_dialog_state.as_ref().unwrap();
+        let state = app.plugins.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(state.text_values.get("issued").unwrap(), "03.12.2026");
         assert_eq!(
             state.collect_response_map().get("issued"),
@@ -2853,7 +2853,7 @@ mod tests {
         assert_eq!(open(&app), Some(("issued".to_string(), 2027, 2)));
         date(&mut app, DateMsg::Close);
         assert_eq!(open(&app), None);
-        assert!(app.plugin_dialog_state.is_some(), "the dialog stays open");
+        assert!(app.plugins.plugin_dialog_state.is_some(), "the dialog stays open");
 
         // Escape closes the open calendar first, the dialog only after.
         date(&mut app, DateMsg::Toggle);
@@ -2861,7 +2861,7 @@ mod tests {
         let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert_eq!(open(&app), None);
         assert!(
-            app.plugin_dialog_state.is_some(),
+            app.plugins.plugin_dialog_state.is_some(),
             "Esc closed the calendar only"
         );
 
@@ -2871,11 +2871,11 @@ mod tests {
         date(&mut app, DateMsg::Close);
         let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert!(
-            app.plugin_dialog_state.is_some(),
+            app.plugins.plugin_dialog_state.is_some(),
             "the calendar's Escape left the dialog open"
         );
         let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
-        assert!(app.plugin_dialog_state.is_none(), "the next Esc closes it");
+        assert!(app.plugins.plugin_dialog_state.is_none(), "the next Esc closes it");
     }
 
     /// A text field in a dialog reports each edit to the command as a
@@ -2964,7 +2964,7 @@ mod tests {
                 typed.to_string(),
             )));
         }
-        let state = app.plugin_dialog_state.as_ref().unwrap();
+        let state = app.plugins.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(state.text_values.get("filter").unwrap(), "alp");
         assert_eq!(state.text_values.get("count").unwrap(), "2 match");
         {
@@ -2991,7 +2991,7 @@ mod tests {
             last.current_values.get("size"),
             Some(&DialogValue::Number(2.0))
         );
-        assert!(app.plugin_dialog_state.is_some(), "the dialog stays open");
+        assert!(app.plugins.plugin_dialog_state.is_some(), "the dialog stays open");
     }
 }
 

@@ -195,7 +195,7 @@ fn print_all_options_keeps_persisted_plot_preferences_on_first_open() {
     app.plot_dialog.apply_plot_styles = true;
 
     // Fresh process: no explicit Print All override exists yet.
-    app.print_all_settings_override = false;
+    app.print_all.print_all_settings_override = false;
 
     let _ = app.on_print_all_options();
 
@@ -222,7 +222,7 @@ fn print_all_options_keeps_persisted_plot_preferences_on_first_open() {
     );
 
     assert!(
-        app.print_all_options,
+        app.print_all.print_all_options,
         "the dialog must remain in Print All Options mode"
     );
 }
@@ -256,7 +256,7 @@ fn previous_snapshot_is_saved_back_to_its_origin_layout() {
 
     // `<previous>` is the desired state that originally belonged to
     // Layout1.
-    app.print_all_options = true;
+    app.print_all.print_all_options = true;
     app.plot_prev_context = Some((i, "Layout1".into()));
     app.plot_dialog.selected_setup = crate::ui::window::plot::SETUP_PREV.into();
 

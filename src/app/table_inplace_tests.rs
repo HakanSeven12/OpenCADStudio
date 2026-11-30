@@ -1262,7 +1262,7 @@ fn a_formula_entered_on_the_command_line_is_stored_as_a_formula_field() {
 #[test]
 fn a_shift_shortcut_types_its_letter_in_the_cell_editor() {
     let (mut app, handle) = fixture("x");
-    app.shortcut_bindings
+    app.shortcut_editor.shortcut_bindings
         .insert("SHIFT+D".to_string(), "QUADTOGGLE".to_string());
     let before = app.quad;
     start(&mut app, handle);

@@ -2235,11 +2235,11 @@ mod tests {
         assert_eq!(app.model_space.selection_preview, 2);
 
         let _ = app.run_command_line("SETVAR GRIPOBJLIMIT 0");
-        assert_eq!(app.grip_object_limit, 0);
+        assert_eq!(app.grip_edit.grip_object_limit, 0);
         let _ = app.run_command_line("GRIPOBJLIMIT 32767");
-        assert_eq!(app.grip_object_limit, 32767);
+        assert_eq!(app.grip_edit.grip_object_limit, 32767);
         let _ = app.run_command_line("GRIPOBJLIMIT 32768");
-        assert_eq!(app.grip_object_limit, 32767);
+        assert_eq!(app.grip_edit.grip_object_limit, 32767);
     }
 
     #[test]
@@ -2451,18 +2451,18 @@ mod tests {
         assert!(!app.quad);
 
         let _ = app.run_command_line("SETVAR QUADWIDTH 9");
-        assert_eq!(app.quad_width, 9);
+        assert_eq!(app.quad_menu.quad_width, 9);
         let _ = app.run_command_line("SETVAR QUADWIDTH 1");
-        assert_eq!(app.quad_width, 2, "below the range clamps to the bound");
+        assert_eq!(app.quad_menu.quad_width, 2, "below the range clamps to the bound");
         let _ = app.run_command_line("SETVAR QUADWIDTH 13");
-        assert_eq!(app.quad_width, 12, "above the range clamps to the bound");
+        assert_eq!(app.quad_menu.quad_width, 12, "above the range clamps to the bound");
         let _ = app.run_command_line("SETVAR QUADWIDTH 300");
-        assert_eq!(app.quad_width, 12, "an unparsable integer is refused");
+        assert_eq!(app.quad_menu.quad_width, 12, "an unparsable integer is refused");
 
         let _ = app.run_command_line("SETVAR QUADCOMMANDLAUNCH 1");
-        assert!(app.quad_command_launch);
+        assert!(app.quad_menu.quad_command_launch);
         let _ = app.run_command_line("QUADCOMMANDLAUNCH 0");
-        assert!(!app.quad_command_launch);
+        assert!(!app.quad_menu.quad_command_launch);
     }
 }
 

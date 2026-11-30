@@ -144,14 +144,14 @@ impl OpenCADStudio {
         i: usize,
         candidate: &GripCandidate,
     ) -> Task<Message> {
-        if self.plugin_grip_deliveries.is_settling() {
+        if self.plugins.plugin_grip_deliveries.is_settling() {
             // A settle is still streaming; refuse new engagements until it
             // finalizes (the write window discipline).
             return Task::none();
         }
-        self.plugin_grip_deliveries = Default::default();
-        self.plugin_grip_live_originals = Vec::new();
-        self.plugin_grip_descriptor_drag = None;
+        self.plugins.plugin_grip_deliveries = Default::default();
+        self.plugins.plugin_grip_live_originals = Vec::new();
+        self.plugins.plugin_grip_descriptor_drag = None;
         let active = ActivePluginGrip {
             tab: i,
             plugin: candidate.plugin.clone(),
@@ -187,7 +187,7 @@ impl OpenCADStudio {
             active.moved |= point != active.last_world;
             active.last_world = point;
         }
-        self.plugin_grip_deliveries.park_move(point);
+        self.plugins.plugin_grip_deliveries.park_move(point);
         self.pump_plugin_grips()
     }
 
@@ -198,7 +198,7 @@ impl OpenCADStudio {
     /// latency.
     pub(in crate::app) fn pump_plugin_grips(&mut self) -> Task<Message> {
         let Some(active) = self.active_plugin_grip() else {
-            self.plugin_grip_deliveries = Default::default();
+            self.plugins.plugin_grip_deliveries = Default::default();
             return Task::none();
         };
         let tab = active.tab;
@@ -208,7 +208,7 @@ impl OpenCADStudio {
         //    the drag; late begin/move answers after the drag ended apply
         //    nothing.
         let mut finalize_pendings = Vec::new();
-        while let Some((phase, response)) = self.plugin_grip_deliveries.pop_landed() {
+        while let Some((phase, response)) = self.plugins.plugin_grip_deliveries.pop_landed() {
             match phase {
                 ocs_plugin_api::host::CustomGripPhase::Begin
                 | ocs_plugin_api::host::CustomGripPhase::Move => {
@@ -221,7 +221,7 @@ impl OpenCADStudio {
                     }
                 }
                 ocs_plugin_api::host::CustomGripPhase::Settle => {
-                    self.plugin_grip_deliveries.settle_landed();
+                    self.plugins.plugin_grip_deliveries.settle_landed();
                     if self.tabs[tab].active_plugin_grip.is_some() {
                         finalize_pendings.push(tab);
                     }
@@ -242,8 +242,8 @@ impl OpenCADStudio {
         if let Some((id, response)) =
             grip_points::poll_grip_event(self, tab, &plugin, MOVE_POLL_SLICE)
         {
-            if let Some(phase) = self.plugin_grip_deliveries.resolve(id) {
-                self.plugin_grip_deliveries.push_landed(phase, response);
+            if let Some(phase) = self.plugins.plugin_grip_deliveries.resolve(id) {
+                self.plugins.plugin_grip_deliveries.push_landed(phase, response);
                 // Recurse once to keep order: landed answers first.
                 return self.pump_plugin_grips();
             }
@@ -254,8 +254,8 @@ impl OpenCADStudio {
         //    processed in THIS pump pass, never left to lag behind a
         //    later phase (e.g. re-applying stale live geometry after the
         //    settle already restored it).
-        if let Some(point) = self.plugin_grip_deliveries.take_sendable_move() {
-            if self.plugin_grip_descriptor_drag.is_some() {
+        if let Some(point) = self.plugins.plugin_grip_deliveries.take_sendable_move() {
+            if self.plugins.plugin_grip_descriptor_drag.is_some() {
                 // API v14 (the descriptor-backed drag): the Begin answer
                 // handed the host a live design, so the coalesced cursor move
                 // re-derives the display set LOCALLY along the record model's
@@ -268,7 +268,7 @@ impl OpenCADStudio {
                     self.event_for_active(tab, ocs_plugin_api::host::CustomGripPhase::Move, point);
                 if let Some(event) = event {
                     self.issue_phase(tab, ocs_plugin_api::host::CustomGripPhase::Move, event);
-                    if self.plugin_grip_deliveries.has_landed() {
+                    if self.plugins.plugin_grip_deliveries.has_landed() {
                         // Process the fresh landing now (order-preserving).
                         return self.pump_plugin_grips();
                     }
@@ -283,7 +283,7 @@ impl OpenCADStudio {
         //    inside the window tears the connection down. The UI loop never
         //    waits.
         let now = std::time::Instant::now();
-        if self.plugin_grip_deliveries.settle_timed_out(now) {
+        if self.plugins.plugin_grip_deliveries.settle_timed_out(now) {
             self.strike_plugin_grip_settle(tab);
             return Task::none();
         }
@@ -306,7 +306,7 @@ impl OpenCADStudio {
         };
         let tab = active.tab;
         let final_point = active.last_world;
-        if self.plugin_grip_deliveries.is_settling() {
+        if self.plugins.plugin_grip_deliveries.is_settling() {
             // A second settle while settling: ignore (Enter after mouse-up).
             return Task::none();
         }
@@ -323,8 +323,8 @@ impl OpenCADStudio {
         );
         if let Some(event) = event {
             self.issue_phase(tab, ocs_plugin_api::host::CustomGripPhase::Settle, event);
-            self.plugin_grip_deliveries
-                .begin_settle_watch(self.plugin_grip_settle_watchdog, std::time::Instant::now());
+            self.plugins.plugin_grip_deliveries
+                .begin_settle_watch(self.plugins.plugin_grip_settle_watchdog, std::time::Instant::now());
         } else {
             // The owner vanished mid-drag: end as a cancel.
             let _ = self.cancel_plugin_grip_drag();
@@ -365,7 +365,7 @@ impl OpenCADStudio {
     /// The idle state gate for the settle path: the drag is still settling
     /// (the plugin's writes are streaming through the pump).
     pub(in crate::app) fn is_plugin_grip_settling(&self) -> bool {
-        self.plugin_grip_deliveries.is_settling()
+        self.plugins.plugin_grip_deliveries.is_settling()
     }
 
     /// Drive pump ticks until the outstanding settle finalizes (or the
@@ -434,7 +434,7 @@ impl OpenCADStudio {
         if grip_points::sink_installed(&plugin) {
             let response = grip_points::dispatch_grip_event(self, tab, &plugin, event.clone());
             if let Some(response) = response {
-                self.plugin_grip_deliveries.push_landed(phase, response);
+                self.plugins.plugin_grip_deliveries.push_landed(phase, response);
             } else {
                 crate::plugin::push_guard_error(format!(
                     "custom grip event delivery to {plugin} produced no answer"
@@ -443,7 +443,7 @@ impl OpenCADStudio {
             return;
         }
         match grip_points::send_grip_event(self, tab, &plugin, event) {
-            Some(id) => self.plugin_grip_deliveries.track(id, phase),
+            Some(id) => self.plugins.plugin_grip_deliveries.track(id, phase),
             None => {
                 // No live endpoint (death raced the drag): end the drag for
                 // terminal phases; moves just stop being delivered.
@@ -462,7 +462,7 @@ impl OpenCADStudio {
     /// phases never meet a stale frame (bounded; in-flight moves resolve
     /// their phase when they land).
     fn drain_plugin_grip_moves(&mut self, tab: usize) {
-        if !self.plugin_grip_deliveries.is_move_in_flight() {
+        if !self.plugins.plugin_grip_deliveries.is_move_in_flight() {
             return;
         }
         // In-process delivery is synchronous — nothing to wait for.
@@ -477,15 +477,15 @@ impl OpenCADStudio {
             return;
         }
         let deadline = std::time::Instant::now() + MOVE_DRAIN_BUDGET;
-        while self.plugin_grip_deliveries.is_move_in_flight() {
+        while self.plugins.plugin_grip_deliveries.is_move_in_flight() {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             if remaining.is_zero() {
                 break;
             }
             match grip_points::poll_grip_event(self, tab, &plugin, remaining.min(MOVE_POLL_SLICE)) {
                 Some((id, response)) => {
-                    if let Some(phase) = self.plugin_grip_deliveries.resolve(id) {
-                        self.plugin_grip_deliveries.push_landed(phase, response);
+                    if let Some(phase) = self.plugins.plugin_grip_deliveries.resolve(id) {
+                        self.plugins.plugin_grip_deliveries.push_landed(phase, response);
                     }
                 }
                 None => {
@@ -497,7 +497,7 @@ impl OpenCADStudio {
         }
         // Process what landed (previews keep flowing; no mutation of drag
         // state).
-        while let Some((phase, response)) = self.plugin_grip_deliveries.pop_landed() {
+        while let Some((phase, response)) = self.plugins.plugin_grip_deliveries.pop_landed() {
             if matches!(
                 phase,
                 ocs_plugin_api::host::CustomGripPhase::Begin
@@ -591,11 +591,11 @@ impl OpenCADStudio {
                 continue;
             }
             if !self
-                .plugin_grip_live_originals
+                .plugins.plugin_grip_live_originals
                 .iter()
                 .any(|(stashed, _)| stashed == handle)
             {
-                self.plugin_grip_live_originals
+                self.plugins.plugin_grip_live_originals
                     .push((*handle, current.clone()));
             }
             if let Some(entity) = self.tabs[tab].scene.session.document.get_entity_mut(*handle) {
@@ -612,7 +612,7 @@ impl OpenCADStudio {
     /// restore happens BEFORE the settle so the plugin's push_undo sees the
     /// pre-drag document).
     fn restore_plugin_grip_live_geometry(&mut self, tab: usize) {
-        let originals = std::mem::take(&mut self.plugin_grip_live_originals);
+        let originals = std::mem::take(&mut self.plugins.plugin_grip_live_originals);
         for (handle, original) in originals {
             if let Some(entity) = self.tabs[tab].scene.session.document.get_entity_mut(handle) {
                 *entity = original;
@@ -631,7 +631,7 @@ impl OpenCADStudio {
     /// toward the teardown.
     fn finalize_plugin_grip_settle(&mut self, tab: usize) {
         if let Some(active) = self.tabs[tab].active_plugin_grip.as_ref() {
-            self.plugin_grip_settle_strikes.remove(&active.plugin);
+            self.plugins.plugin_grip_settle_strikes.remove(&active.plugin);
         }
         self.finish_pending_history(tab);
         self.end_plugin_grip_drag(tab);
@@ -660,10 +660,10 @@ impl OpenCADStudio {
             .map(|active| active.plugin.clone())
             .unwrap_or_default();
         let now = std::time::Instant::now();
-        let budget = self.plugin_grip_settle_watchdog;
+        let budget = self.plugins.plugin_grip_settle_watchdog;
         let strikes = {
             let ledger = self
-                .plugin_grip_settle_strikes
+                .plugins.plugin_grip_settle_strikes
                 .entry(plugin.clone())
                 .or_default();
             ledger.retain(|at| now.saturating_duration_since(*at) < SETTLE_STRIKE_WINDOW);
@@ -678,7 +678,7 @@ impl OpenCADStudio {
                  and the drag cancelled — a live pump is starved or the plugin is wedged",
                 SETTLE_STRIKES_UNTIL_TEARDOWN
             ));
-            self.plugin_grip_settle_strikes.remove(&plugin);
+            self.plugins.plugin_grip_settle_strikes.remove(&plugin);
             self.pending_plugin_grips_rearm.insert(plugin);
         } else {
             crate::plugin::push_guard_error(format!(
@@ -697,9 +697,9 @@ impl OpenCADStudio {
     /// live stash gone, tab marked dirty.
     fn end_plugin_grip_drag(&mut self, tab: usize) {
         self.tabs[tab].active_plugin_grip = None;
-        self.plugin_grip_deliveries = Default::default();
-        self.plugin_grip_live_originals = Vec::new();
-        self.plugin_grip_descriptor_drag = None;
+        self.plugins.plugin_grip_deliveries = Default::default();
+        self.plugins.plugin_grip_live_originals = Vec::new();
+        self.plugins.plugin_grip_descriptor_drag = None;
         // The drag's snap and tracking state ends with it.
         self.snapper.from_point = None;
         self.otrack_active = None;
@@ -711,7 +711,7 @@ impl OpenCADStudio {
     fn schedule_plugin_grip_pump(&mut self) -> Task<Message> {
         let drag_alive = self.active_plugin_grip().is_some();
         let settling = self.is_plugin_grip_settling();
-        if drag_alive || settling || self.plugin_grip_deliveries.is_busy() {
+        if drag_alive || settling || self.plugins.plugin_grip_deliveries.is_busy() {
             let cadence = if settling {
                 SETTLING_CADENCE
             } else {
@@ -780,7 +780,7 @@ impl OpenCADStudio {
                 .map(|active| !visible(&active.plugin))
                 .unwrap_or(false);
             let dead_hover = self
-                .plugin_grip_hover
+                .plugins.plugin_grip_hover
                 .as_ref()
                 .is_some_and(|hover| !visible(&hover.plugin));
             (dying_drag, dead_hover)
@@ -789,7 +789,7 @@ impl OpenCADStudio {
             let _ = self.cancel_plugin_grip_drag();
         }
         if dead_hover {
-            self.plugin_grip_hover = None;
+            self.plugins.plugin_grip_hover = None;
         }
         // The visibility predicate borrows the disabled set; a copy lets the
         // re-arm take `&mut self` after the borrow-heavy reap work above.
@@ -921,7 +921,7 @@ impl OpenCADStudio {
             refuse("no stamped display set resolves for the instance's identity stamp".to_owned());
             return;
         }
-        self.plugin_grip_descriptor_drag = Some(crate::plugin::grip_points::DescriptorGripDrag {
+        self.plugins.plugin_grip_descriptor_drag = Some(crate::plugin::grip_points::DescriptorGripDrag {
             plugin,
             class_id: binding.class_id,
             design_record: binding.design_record,
@@ -941,7 +941,7 @@ impl OpenCADStudio {
     fn apply_descriptor_grip_move(&mut self, tab: usize, point: DVec3) {
         // Snapshot the state (the walk reads local copies; the mode's truth
         // re-commits only when a move's own audit passes).
-        let Some(drag) = self.plugin_grip_descriptor_drag.clone() else {
+        let Some(drag) = self.plugins.plugin_grip_descriptor_drag.clone() else {
             return;
         };
         // The grip's declared axis hard-constrains the drive point BEFORE the
@@ -1002,7 +1002,7 @@ impl OpenCADStudio {
                                     chain: reanchored,
                                     ..drag
                                 };
-                                self.plugin_grip_descriptor_drag = Some(live);
+                                self.plugins.plugin_grip_descriptor_drag = Some(live);
                                 // The live-geometry machinery: same handles,
                                 // originals stashed once, zero history steps.
                                 self.apply_plugin_grip_live_geometry(tab, &pairs);
@@ -1076,7 +1076,7 @@ impl OpenCADStudio {
     /// One headline per drag for move refusals, then silence (a wild drag
     /// across an illegal band stays quiet while the last good design shows).
     fn note_descriptor_refusal(this: &mut OpenCADStudio, note: String) {
-        if let Some(drag) = this.plugin_grip_descriptor_drag.as_mut() {
+        if let Some(drag) = this.plugins.plugin_grip_descriptor_drag.as_mut() {
             if !drag.refusal_noted {
                 drag.refusal_noted = true;
                 crate::plugin::push_guard_error(format!(

@@ -16,7 +16,7 @@ impl OpenCADStudio {
                 self.on_mleader_style_toggle(field)
             }
             MLeaderMsg::ColorMore(field) => {
-                self.mls_color_open = if self.mls_color_open == Some(field) {
+                self.mleader_style_dialog.mls_color_open = if self.mleader_style_dialog.mls_color_open == Some(field) {
                     None
                 } else {
                     Some(field)
@@ -29,7 +29,7 @@ impl OpenCADStudio {
             }
             MLeaderMsg::StyleLineWeightChanged(line_weight) => {
                 self.mls_mark_dirty();
-                self.mls_color_open = None;
+                self.mleader_style_dialog.mls_color_open = None;
                 let i = self.active_tab;
                 if let Some(s) = self.mleaderstyle_mut(i) {
                     s.line_weight = line_weight;

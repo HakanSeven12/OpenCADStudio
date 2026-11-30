@@ -152,8 +152,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             CommandLineMsg::Backspace => self.on_command_backspace(),
-            CommandLineMsg::DynTabNext if self.grip_popup.is_some() => {
-                if let Some(popup) = self.grip_popup.as_mut() {
+            CommandLineMsg::DynTabNext if self.grip_edit.grip_popup.is_some() => {
+                if let Some(popup) = self.grip_edit.grip_popup.as_mut() {
                     if !popup.items.is_empty() {
                         popup.selected = (popup.selected + 1) % popup.items.len();
                     }

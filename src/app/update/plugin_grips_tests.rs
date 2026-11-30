@@ -605,14 +605,14 @@ fn custom_grips_declare_read_and_hover() {
     let screen = screen_of(&app, [10.0, 10.0, 0.0]);
     app.update_grip_hover(i, screen);
     assert_eq!(
-        app.plugin_grip_hover,
+        app.plugins.plugin_grip_hover,
         Some(PluginGripHover {
             plugin: TEST_PLUGIN.to_string(),
             grip_id: 7,
         })
     );
     app.update_grip_hover(i, iced::Point::new(screen.x + 500.0, screen.y + 500.0));
-    assert_eq!(app.plugin_grip_hover, None);
+    assert_eq!(app.plugins.plugin_grip_hover, None);
 
     grip_points::remove_in_process_sink(TEST_PLUGIN);
     let _ = state;
@@ -2056,12 +2056,12 @@ fn live_geometry_does_not_trigger_the_constraint_solver() {
 
 /// Let the lowered settle deadline pass, then pump: the watchdog strikes.
 fn strike_outstanding_settle(app: &mut OpenCADStudio) {
-    std::thread::sleep(app.plugin_grip_settle_watchdog * 3);
+    std::thread::sleep(app.plugins.plugin_grip_settle_watchdog * 3);
     let _ = app.pump_plugin_grips();
 }
 
 fn strike_count(app: &OpenCADStudio, plugin: &str) -> usize {
-    app.plugin_grip_settle_strikes
+    app.plugins.plugin_grip_settle_strikes
         .get(plugin)
         .map(|at| at.len())
         .unwrap_or(0)
@@ -2074,7 +2074,7 @@ fn strike_count(app: &OpenCADStudio, plugin: &str) -> usize {
 #[test]
 fn first_settle_strike_cancels_the_drag_and_keeps_the_plugin_grips() {
     let mut app = app();
-    app.plugin_grip_settle_watchdog = std::time::Duration::from_millis(10);
+    app.plugins.plugin_grip_settle_watchdog = std::time::Duration::from_millis(10);
     let anchor = add(&mut app, arc([0.0, 0.0, 0.0], 5.0, 0.0, 1.0));
     let before = serialized(&app, anchor);
     let before_undo = undo_entry_count(&app);
@@ -2130,7 +2130,7 @@ fn first_settle_strike_cancels_the_drag_and_keeps_the_plugin_grips() {
 #[test]
 fn third_settle_strike_tears_the_connection_down_and_arms_the_rearm() {
     let mut app = app();
-    app.plugin_grip_settle_watchdog = std::time::Duration::from_millis(10);
+    app.plugins.plugin_grip_settle_watchdog = std::time::Duration::from_millis(10);
     let _anchor = add(&mut app, arc([0.0, 0.0, 0.0], 5.0, 0.0, 1.0));
     let state = install_sink(TEST_PLUGIN);
     declare(&mut app, TEST_PLUGIN, vec![declared(1, [2.0, 2.0, 0.0])]);
@@ -2491,7 +2491,7 @@ fn descriptor_begin_engages_and_moves_restage_in_place() {
     let _ = app.begin_plugin_grip_drag(i, &candidate);
     assert!(events.borrow().len() == 1, "only the Begin phase crossed");
     assert!(
-        app.plugin_grip_descriptor_drag.is_some(),
+        app.plugins.plugin_grip_descriptor_drag.is_some(),
         "the serviceable declaration engages the descriptor mode"
     );
 
@@ -2700,7 +2700,7 @@ fn descriptor_refusals_keep_the_streaming_path() {
     };
     let _ = app.begin_plugin_grip_drag(i, &candidate);
     assert!(
-        app.plugin_grip_descriptor_drag.is_none(),
+        app.plugins.plugin_grip_descriptor_drag.is_none(),
         "the plan drive refuses the mode"
     );
     let _ = crate::plugin::drain_errors();
@@ -2820,7 +2820,7 @@ fn descriptor_moves_refused_by_the_model_keep_the_last_good_design() {
         shape: crate::scene::model::object::GripShape::Square,
     };
     let _ = app.begin_plugin_grip_drag(i, &candidate);
-    assert!(app.plugin_grip_descriptor_drag.is_some());
+    assert!(app.plugins.plugin_grip_descriptor_drag.is_some());
     // The illegal move: a backward run (station 90 behind the crest's own
     // start at 100).
     let _ = app.move_plugin_grip_drag(i, glam::DVec3::new(90.0, 30.0, 0.0));

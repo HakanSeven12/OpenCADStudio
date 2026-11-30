@@ -353,7 +353,7 @@ fn a_name_typed_at_the_command_line_keeps_its_case() {
     for &handle in &lines {
         app.tabs[i].scene.select_entity(handle, false);
     }
-    app.shortcut_bindings
+    app.shortcut_editor.shortcut_bindings
         .insert("SHIFT+F".to_string(), "QUADTOGGLE".to_string());
     let before = app.quad;
 

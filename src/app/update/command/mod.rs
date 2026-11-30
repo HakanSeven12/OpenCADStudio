@@ -510,8 +510,8 @@ impl OpenCADStudio {
             return Task::none();
         }
         // Grip popup open → Enter commits the highlighted item.
-        if self.grip_popup.is_some() {
-            let idx = self.grip_popup.as_ref().map(|p| p.selected).unwrap_or(0);
+        if self.grip_edit.grip_popup.is_some() {
+            let idx = self.grip_edit.grip_popup.as_ref().map(|p| p.selected).unwrap_or(0);
             return Task::done(Message::Grip(GripMsg::MenuPick(idx)));
         }
         // Any typed command-line text must be submitted rather than
@@ -709,8 +709,8 @@ impl OpenCADStudio {
         }
         // Grip popup intercepts Escape — dismisses the menu
         // without doing anything else.
-        if self.grip_popup.take().is_some() {
-            self.grip_hover = None;
+        if self.grip_edit.grip_popup.take().is_some() {
+            self.grip_edit.grip_hover = None;
             return Task::none();
         }
         if self.table_popup.take().is_some() {
@@ -721,13 +721,13 @@ impl OpenCADStudio {
             return Task::none();
         }
         if self.tabs[self.active_tab].active_grip.is_some() {
-            self.grip_pending = None;
+            self.grip_edit.grip_pending = None;
             self.command_line.input.clear();
             if self.cancel_active_grip_edit() {
                 return Task::none();
             }
         }
-        if self.grip_pending.take().is_some() {
+        if self.grip_edit.grip_pending.take().is_some() {
             self.command_line.input.clear();
             return Task::none();
         }

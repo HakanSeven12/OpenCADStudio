@@ -79,8 +79,8 @@ fn used(count: usize) -> String {
 #[test]
 fn the_counts_come_from_one_walk_and_cover_every_kind() {
     let app = manager();
-    assert_eq!(app.textstyle_counts.get("notes"), Some(&4));
-    assert_eq!(app.textstyle_counts.get("spare"), None);
+    assert_eq!(app.text_style_manager.textstyle_counts.get("notes"), Some(&4));
+    assert_eq!(app.text_style_manager.textstyle_counts.get("spare"), None);
     assert_eq!(
         crate::app::text_style_users::usage_of(app.selected_textstyle_users()),
         Usage {
@@ -202,7 +202,7 @@ fn delete_is_off_for_standard_and_a_style_in_use_says_why() {
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Notes".into())));
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogDelete));
     assert!(matches!(
-        app.textstyle_card,
+        app.text_style_manager.textstyle_card,
         Some(crate::ui::style::textstyle::Card::InUse)
     ));
     assert!(app.style_exists(StyleKind::Text, "Notes"));
@@ -223,7 +223,7 @@ fn the_preview_pairs_the_big_font_found_next_to_the_drawing() {
         value: "preview-big.shx".into(),
     }));
 
-    let preview = app.textstyle_preview(&app.textstyle_draft.resolved());
+    let preview = app.textstyle_preview(&app.text_style_manager.textstyle_draft.resolved());
     let _ = std::fs::remove_dir_all(&folder);
     let (_, paired) = preview
         .font
@@ -256,7 +256,7 @@ fn the_preview_draws_the_bold_and_italic_face_the_drawing_draws() {
         let _ = app.update(Message::TextStyle(TextStyleMsg::FaceStyle(
             crate::ui::font_picker::FaceStyle::of(false, true),
         )));
-        let edited = app.textstyle_draft.resolved();
+        let edited = app.text_style_manager.textstyle_draft.resolved();
         let preview = app.textstyle_preview(&edited);
         let doc = &app.tabs[app.active_tab].scene.session.document;
         let drawn = crate::entities::text_support::resolve_text_style_record(&edited, doc);

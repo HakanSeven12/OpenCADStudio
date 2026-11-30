@@ -52,7 +52,7 @@ fn pick_extend_vertex(app: &mut OpenCADStudio, i: usize, handle: Handle, grip_id
         .iter()
         .position(|item| item.action == GripMenuAction::ExtendVertex)
         .expect("the grip offers Extend Vertex");
-    app.grip_popup = Some(crate::app::GripPopup {
+    app.grip_edit.grip_popup = Some(crate::app::GripPopup {
         handle,
         grip_id,
         anchor: iced::Point::ORIGIN,

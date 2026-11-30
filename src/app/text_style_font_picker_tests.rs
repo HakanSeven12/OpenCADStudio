@@ -115,10 +115,10 @@ fn a_pick_in_the_manager_writes_the_file_and_closes_the_list() {
     let mut app = app_with_styles(vec![style("Notes", "txt.shx", "")]);
     open_on(&mut app, "Notes");
     let _ = app.update(Message::TextStyle(TextStyleMsg::Font(FontPickerEvent::Toggle)));
-    assert!(app.textstyle_font_picker.open);
+    assert!(app.text_style_manager.textstyle_font_picker.open);
 
     let _ = app.update(pick(FontChoice::Stroke("isocp.shx".to_string())));
-    assert!(!app.textstyle_font_picker.open);
+    assert!(!app.text_style_manager.textstyle_font_picker.open);
     let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
     let doc = &app.tabs[app.active_tab].scene.session.document;
     assert_eq!(doc.text_styles.get("Notes").unwrap().font_file, "isocp.shx");
@@ -130,15 +130,15 @@ fn a_bigfont_pick_in_the_manager_writes_the_file_and_closes_the_list() {
     s.big_font_file = "chineset.shx".to_string();
     let mut app = app_with_styles(vec![s]);
     open_on(&mut app, "Notes");
-    assert!(app.textstyle_draft.big_font_on);
+    assert!(app.text_style_manager.textstyle_draft.big_font_on);
     let _ = app.update(Message::TextStyle(TextStyleMsg::BigFont(FontPickerEvent::Toggle)));
-    assert!(app.textstyle_bigfont_picker.open);
+    assert!(app.text_style_manager.textstyle_bigfont_picker.open);
 
     let _ = app.update(Message::TextStyle(TextStyleMsg::BigFont(FontPickerEvent::Pick(
         FontChoice::Stroke("china1.shx".to_string()),
     ))));
-    assert!(!app.textstyle_bigfont_picker.open);
-    assert_eq!(app.textstyle_draft.style.big_font_file, "china1.shx");
+    assert!(!app.text_style_manager.textstyle_bigfont_picker.open);
+    assert_eq!(app.text_style_manager.textstyle_draft.style.big_font_file, "china1.shx");
     let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
     let doc = &app.tabs[app.active_tab].scene.session.document;
     assert_eq!(

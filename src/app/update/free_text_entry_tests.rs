@@ -228,7 +228,7 @@ use crate::ui::messages::ClipboardMsg;
         assert_eq!(app.text_entry_mode(), TextEntryMode::FreeText);
 
         // Bind SPACE to FINALIZE (the CUI assignment from the issue).
-        app.shortcut_bindings
+        app.shortcut_editor.shortcut_bindings
             .insert("SPACE".to_string(), "FINALIZE".to_string());
 
         // Pressing SPACE runs FINALIZE, which finishes the edit instead of

@@ -1915,10 +1915,10 @@ impl OpenCADStudio {
         // Driven here to the end, a plugin command cannot wait for the
         // window to draw: nothing in it defers, and one the line that made
         // `task` already deferred goes on at once (#3650).
-        let pass = std::mem::replace(&mut self.plugin_frame_pass, true);
+        let pass = std::mem::replace(&mut self.plugins.plugin_frame_pass, true);
         self.on_plugin_frame_drawn();
         let driven = self.drive_headless_task_to_end(task);
-        self.plugin_frame_pass = pass;
+        self.plugins.plugin_frame_pass = pass;
         driven
     }
 

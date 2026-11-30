@@ -311,7 +311,7 @@ fn block_flip_grip_toggles_directly_and_reverses_the_arrow() {
     let depth = app.tabs[i].history.undo_stack.len();
     click(&mut app, flip.world);
     assert!(app.tabs[i].active_cmd.is_none());
-    assert!(app.grip_popup.is_none());
+    assert!(app.grip_edit.grip_popup.is_none());
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     let flipped_end = member_end(&app);
     assert!((flipped_end.x + 1.).abs() < 1e-8, "{:?}", flipped_end);

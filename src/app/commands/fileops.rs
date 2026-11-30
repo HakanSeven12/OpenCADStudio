@@ -278,7 +278,7 @@ impl OpenCADStudio {
             "VISUALSTYLES" => {
                 self.visual_styles_crease = Some(self.model_space.edge_smooth.to_string());
                 self.active_modal = Some(crate::app::ModalKind::VisualStyles);
-                self.modal_resize = iced::Vector::ZERO;
+                self.modal_frame.modal_resize = iced::Vector::ZERO;
                 return Some(Task::none());
             }
             "VS" | "VSCURRENT" | "SHADEMODE" => {

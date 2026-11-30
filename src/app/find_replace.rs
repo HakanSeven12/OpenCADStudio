@@ -24,8 +24,8 @@ impl OpenCADStudio {
         self.reset_find_search();
         self.find_replace.undo_pushed = false;
         self.active_modal = Some(super::ModalKind::FindReplace);
-        self.modal_offset = iced::Vector::ZERO;
-        self.modal_resize = iced::Vector::ZERO;
+        self.modal_frame.modal_offset = iced::Vector::ZERO;
+        self.modal_frame.modal_resize = iced::Vector::ZERO;
         iced::widget::operation::focus(iced::widget::Id::new(
             crate::ui::window::find_replace::FIND_INPUT_ID,
         ))

@@ -3007,7 +3007,7 @@ impl OpenCADStudio {
             measurement,
             content,
             iced::Size::new(1000.0, f32::INFINITY),
-            self.modal_resize,
+            self.modal_frame.modal_resize,
         );
         crate::ui::modal::modal(
             iced::widget::Space::new()
@@ -3021,7 +3021,7 @@ impl OpenCADStudio {
             },
             content,
             Message::FilterDialog(FilterMsg::Close),
-            self.modal_offset,
+            self.modal_frame.modal_offset,
             crate::ui::modal::ModalOptions::STANDARD,
         )
     }

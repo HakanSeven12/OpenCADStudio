@@ -26,7 +26,7 @@ impl OpenCADStudio {
                     .or(names.first())
                     .map_or_else(|| "Standard".to_string(), |name| (*name).clone());
                 self.tablestyle_parent_table = false;
-                self.ts_cards = Default::default();
+                self.table_style_dialog.ts_cards = Default::default();
                 self.load_tablestyle_bufs(i);
                 self.active_modal = Some(super::super::ModalKind::TableStyle);
                 self.style_stage_begin();
@@ -42,7 +42,7 @@ impl OpenCADStudio {
             }
             TableStyleMsg::DialogSelect(name) => {
                 self.stage_tablestyle_bufs();
-                self.ts_cards = Default::default();
+                self.table_style_dialog.ts_cards = Default::default();
                 self.tablestyle_selected = name;
                 let i = self.active_tab;
                 self.load_tablestyle_bufs(i);
@@ -58,7 +58,7 @@ impl OpenCADStudio {
             }
             TableStyleMsg::Edit { field, value } => {
                 if field == "description" {
-                    self.ts_description = value;
+                    self.table_style_dialog.ts_description = value;
                     // Written at once like the other fields: picking another
                     // cell style reloads the buffers from the style.
                     self.stage_tablestyle_bufs();
@@ -84,14 +84,14 @@ impl OpenCADStudio {
                 Task::none()
             }
             TableStyleMsg::CellSelect(name) => {
-                self.ts_cell = name;
-                self.ts_color_open = None;
+                self.table_style_dialog.ts_cell = name;
+                self.table_style_dialog.ts_color_open = None;
                 let i = self.active_tab;
                 self.load_tablestyle_bufs(i);
                 Task::none()
             }
             TableStyleMsg::CellEdit { field, value } => {
-                self.ts_color_open = None;
+                self.table_style_dialog.ts_color_open = None;
                 self.on_table_cell_style_edit(field, value)
             }
             TableStyleMsg::TemplatePick => self.on_table_style_template_pick(),

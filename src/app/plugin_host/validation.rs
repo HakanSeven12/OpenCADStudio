@@ -93,12 +93,12 @@ pub(super) fn validated_xrecord_entries(
 /// The registered panel `panel_id` names: its id, or loosely its title or
 /// command.
 pub(super) fn resolve_toggle_panel_id(app: &OpenCADStudio, panel_id: &str) -> Option<String> {
-    if app.plugin_panel_ids.contains_key(panel_id) {
+    if app.plugins.plugin_panel_ids.contains_key(panel_id) {
         return Some(panel_id.to_string());
     }
     let lower = panel_id.to_lowercase();
     let stripped = lower.replace([' ', '_', '-'], "");
-    app.plugin_panel_ids
+    app.plugins.plugin_panel_ids
         .keys()
         .find(|key| {
             key.to_lowercase() == lower

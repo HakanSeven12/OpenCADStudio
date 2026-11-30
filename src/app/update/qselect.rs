@@ -341,8 +341,8 @@ mod tests {
         let selection = app.tabs[i].scene.session.selection_set.selected.clone();
         let dirty = app.tabs[i].dirty;
         app.qselect = Some(state());
-        app.modal_offset = iced::Vector::new(10.0, 20.0);
-        app.modal_resize = iced::Vector::new(30.0, 40.0);
+        app.modal_frame.modal_offset = iced::Vector::new(10.0, 20.0);
+        app.modal_frame.modal_resize = iced::Vector::new(30.0, 40.0);
 
         let _ = app.on_qselect_pick_object();
         assert!(app.qselect.is_none());
@@ -375,8 +375,8 @@ mod tests {
         assert!(matches!(restored.scope, QSelectScope::CurrentSelection));
         assert_eq!(app.tabs[i].scene.session.selection_set.selected, selection);
         assert_eq!(app.tabs[i].dirty, dirty);
-        assert_eq!(app.modal_offset, iced::Vector::new(10.0, 20.0));
-        assert_eq!(app.modal_resize, iced::Vector::new(30.0, 40.0));
+        assert_eq!(app.modal_frame.modal_offset, iced::Vector::new(10.0, 20.0));
+        assert_eq!(app.modal_frame.modal_resize, iced::Vector::new(30.0, 40.0));
         assert!(app.tabs[i].active_cmd.is_none());
 
         app.qselect.as_mut().unwrap().mode = QSelectMode::Include;

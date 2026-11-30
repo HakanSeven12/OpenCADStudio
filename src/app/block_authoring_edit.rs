@@ -1166,8 +1166,8 @@ impl OpenCADStudio {
         };
         self.command_line.push_info(&command.prompt());
         self.tabs[i].active_cmd = Some(Box::new(command));
-        self.grip_hover = None;
-        self.grip_popup = None;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
         true
     }
     pub(super) fn handle_authoring_edit(&mut self, result: CmdResult) -> Task<Message> {

@@ -783,7 +783,7 @@ mod geo_attach_tests {
         crate::scene::model::pdf_raster::register_source(path, Arc::new(two_page_pdf()));
         let read = app.open_pdf_attach_dialog(path);
         app.drive_headless_task(read).expect("the read task");
-        let state = app.pdf_attach.as_mut().expect("attach dialog");
+        let state = app.pdf_dialogs.pdf_attach.as_mut().expect("attach dialog");
         state.path_type =
             crate::ui::window::pdf_dialogs::PathTypeChoice(crate::io::xref_model::Pathtype::None);
         state.insert_on_screen = true;
@@ -798,7 +798,7 @@ mod geo_attach_tests {
         app.drive_headless_task(ok).expect("OK's GeoPDF read");
 
         assert!(app.tabs[i].active_cmd.is_none());
-        assert!(app.pdf_attach.is_none());
+        assert!(app.pdf_dialogs.pdf_attach.is_none());
         assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
         let placed = attached(&app);
         assert_eq!(placed.len(), 1);
@@ -822,12 +822,12 @@ mod geo_attach_tests {
         crate::scene::model::pdf_raster::register_source(path, Arc::new(two_page_pdf()));
         let read = app.open_pdf_attach_dialog(path);
         app.drive_headless_task(read).expect("the read task");
-        assert!(app.pdf_attach.as_ref().unwrap().geopdf_auto);
+        assert!(app.pdf_dialogs.pdf_attach.as_ref().unwrap().geopdf_auto);
 
         let _ = app.update(crate::app::Message::PdfDialog(
             crate::ui::window::pdf_dialogs::PdfDialogMsg::AttachGeoPdfAuto(false),
         ));
-        let state = app.pdf_attach.as_mut().expect("attach dialog");
+        let state = app.pdf_dialogs.pdf_attach.as_mut().expect("attach dialog");
         assert!(!state.geopdf_auto);
         state.path_type =
             crate::ui::window::pdf_dialogs::PathTypeChoice(crate::io::xref_model::Pathtype::Full);
@@ -868,7 +868,7 @@ mod geo_attach_tests {
         ));
         app.ctrl_down = false;
         app.drive_headless_task(check).expect("the GeoPDF check");
-        let state = app.pdf_attach.as_mut().expect("attach dialog");
+        let state = app.pdf_dialogs.pdf_attach.as_mut().expect("attach dialog");
         assert_eq!(state.selected, vec![0, 1]);
         assert!(!state.geopdf_available);
         assert!(!state.geopdf_auto);
@@ -878,7 +878,7 @@ mod geo_attach_tests {
         let _ = app.update(crate::app::Message::PdfDialog(
             crate::ui::window::pdf_dialogs::PdfDialogMsg::AttachGeoPdfAuto(true),
         ));
-        assert!(!app.pdf_attach.as_ref().unwrap().geopdf_auto);
+        assert!(!app.pdf_dialogs.pdf_attach.as_ref().unwrap().geopdf_auto);
 
         let _ = app.update(crate::app::Message::PdfDialog(
             crate::ui::window::pdf_dialogs::PdfDialogMsg::AttachOk,
@@ -899,8 +899,8 @@ mod geo_attach_tests {
         crate::scene::model::pdf_raster::register_source(path, Arc::new(two_page_pdf()));
         let read = app.open_pdf_attach_dialog(path);
         app.drive_headless_task(read).expect("the read task");
-        assert!(app.pdf_attach.as_ref().unwrap().geopdf_available);
-        app.pdf_attach.as_mut().unwrap().selected = vec![1];
+        assert!(app.pdf_dialogs.pdf_attach.as_ref().unwrap().geopdf_available);
+        app.pdf_dialogs.pdf_attach.as_mut().unwrap().selected = vec![1];
         let check = app.check_pdf_attach_geopdf_with(|_, _, _, _, _| panic!("a reader bug"));
         app.drive_headless_task(check).expect("the GeoPDF check");
         assert_eq!(
@@ -909,7 +909,7 @@ mod geo_attach_tests {
         );
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::PdfAttach));
         assert!(
-            app.pdf_attach.as_ref().unwrap().geopdf_available,
+            app.pdf_dialogs.pdf_attach.as_ref().unwrap().geopdf_available,
             "no answer, no change"
         );
     }
@@ -924,7 +924,7 @@ mod geo_attach_tests {
         crate::scene::model::pdf_raster::register_source(path, Arc::new(two_page_pdf()));
         let read = app.open_pdf_attach_dialog(path);
         app.drive_headless_task(read).expect("the read task");
-        let available = |app: &OpenCADStudio| app.pdf_attach.as_ref().unwrap().geopdf_available;
+        let available = |app: &OpenCADStudio| app.pdf_dialogs.pdf_attach.as_ref().unwrap().geopdf_available;
         assert!(!available(&app), "no coordinate system");
         let answer = |path: &str, page: &str| {
             crate::app::Message::PdfDialog(PdfDialogMsg::AttachGeoChecked(
@@ -942,7 +942,7 @@ mod geo_attach_tests {
         assert!(!available(&app), "a closed window");
         app.active_modal = Some(crate::app::ModalKind::PdfAttach);
         let _ = app.update(answer(path, "1"));
-        let state = app.pdf_attach.as_ref().unwrap();
+        let state = app.pdf_dialogs.pdf_attach.as_ref().unwrap();
         assert!(state.geopdf_available, "the pages shown");
         assert!(state.geopdf_auto);
     }
@@ -959,14 +959,14 @@ mod geo_attach_tests {
         crate::scene::model::pdf_raster::register_source(empty, Arc::new(b"not a PDF".to_vec()));
         let read = app.open_pdf_attach_dialog(geo);
         app.drive_headless_task(read).expect("the read task");
-        let state = app.pdf_attach.as_mut().unwrap();
+        let state = app.pdf_dialogs.pdf_attach.as_mut().unwrap();
         assert!(state.geopdf_available);
         state.existing = vec![("empty".to_string(), empty.to_string())];
         let read = app.update(crate::app::Message::PdfDialog(PdfDialogMsg::AttachName(
             "empty".to_string(),
         )));
         app.drive_headless_task(read).expect("the name read");
-        let state = app.pdf_attach.as_ref().unwrap();
+        let state = app.pdf_dialogs.pdf_attach.as_ref().unwrap();
         assert_eq!(state.path, empty);
         assert!(!state.geopdf_available);
         assert!(!state.geopdf_auto);
@@ -1146,7 +1146,7 @@ mod geo_attach_tests {
         crate::scene::model::pdf_raster::register_source(path, Arc::new(two_page_pdf()));
         let read = app.open_pdf_attach_dialog(path);
         app.drive_headless_task(read).expect("the read task");
-        let state = app.pdf_attach.as_mut().expect("attach dialog");
+        let state = app.pdf_dialogs.pdf_attach.as_mut().expect("attach dialog");
         state.path_type =
             crate::ui::window::pdf_dialogs::PathTypeChoice(crate::io::xref_model::Pathtype::None);
         state.insert_on_screen = true;
@@ -1170,7 +1170,7 @@ mod geo_attach_tests {
             "nothing is attached during the read"
         );
         app.drive_headless_task(ok).expect("OK's GeoPDF read");
-        assert!(app.pdf_attach.is_none());
+        assert!(app.pdf_dialogs.pdf_attach.is_none());
         assert_eq!(attached(&app).len(), 1);
     }
 
@@ -1188,7 +1188,7 @@ mod geo_attach_tests {
             Some("PDFATTACH failed: a reader bug")
         );
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::PdfAttach));
-        assert!(app.pdf_attach.is_some());
+        assert!(app.pdf_dialogs.pdf_attach.is_some());
         assert!(attached(&app).is_empty());
     }
 
@@ -1202,7 +1202,7 @@ mod geo_attach_tests {
             let ok = app.update(crate::app::Message::PdfDialog(
                 crate::ui::window::pdf_dialogs::PdfDialogMsg::AttachOk,
             ));
-            let state = app.pdf_attach.as_mut().unwrap();
+            let state = app.pdf_dialogs.pdf_attach.as_mut().unwrap();
             match change {
                 0 => state.geopdf_auto = false,
                 1 => state.selected = vec![1],
@@ -1210,7 +1210,7 @@ mod geo_attach_tests {
             }
             app.drive_headless_task(ok).expect("OK's GeoPDF read");
             assert!(attached(&app).is_empty(), "change {change}");
-            assert!(app.pdf_attach.is_some(), "change {change}");
+            assert!(app.pdf_dialogs.pdf_attach.is_some(), "change {change}");
         }
     }
 

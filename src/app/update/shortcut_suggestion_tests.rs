@@ -12,11 +12,11 @@ use crate::ui::window::shortcuts::ShortcutMsg;
     #[test]
     fn picking_a_suggestion_puts_the_caret_after_the_name() {
         let mut app = OpenCADStudio::new_for_test();
-        app.shortcut_editor_rows = vec![
+        app.shortcut_editor.shortcut_editor_rows = vec![
             ("CTRL+L".to_owned(), "LIN".to_owned()),
             ("CTRL+D".to_owned(), "DI".to_owned()),
         ];
-        app.shortcut_suggest = Some((0, "LIN".to_owned()));
+        app.shortcut_editor.shortcut_suggest = Some((0, "LIN".to_owned()));
         // Row 0's box after typing "lin": caret after the third character,
         // focus lost to the list click. Row 1's box must stay untouched.
         let mut picked = iced::widget::text_input::State::<Paragraph>::new();
@@ -40,8 +40,8 @@ use crate::ui::window::shortcuts::ShortcutMsg;
             }
         }
 
-        assert_eq!(app.shortcut_editor_rows[0].1, "LINE");
-        assert_eq!(app.shortcut_suggest, None);
+        assert_eq!(app.shortcut_editor.shortcut_editor_rows[0].1, "LINE");
+        assert_eq!(app.shortcut_editor.shortcut_suggest, None);
         assert_eq!(
             picked.cursor().state(&Value::new("LINE")),
             cursor::State::Index(4),

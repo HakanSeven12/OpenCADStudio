@@ -61,8 +61,8 @@ impl OpenCADStudio {
         self.tabs[i].active_cmd = Some(Box::new(command));
         self.tabs[i].last_cursor_world = anchor;
         self.last_point = Some(anchor);
-        self.grip_hover = None;
-        self.grip_popup = None;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
         self.refresh_command_point_pick_context(i);
         self.refresh_active_cmd_preview(i);
         true

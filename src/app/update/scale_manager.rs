@@ -9,13 +9,13 @@ impl OpenCADStudio {
         match msg {
             ScaleManagerMsg::Open => {
                 let i = self.active_tab;
-                self.scale_popup_open = false;
+                self.scale_list.scale_popup_open = false;
                 // Snapshot so New / Copy / Delete / edits revert if closed
                 // without Apply.
                 self.scale_stage_begin();
-                self.scale_reset_asking = false;
-                self.scale_delete_asking = false;
-                self.scale_edit_adding = false;
+                self.scale_list.scale_reset_asking = false;
+                self.scale_list.scale_delete_asking = false;
+                self.scale_list.scale_edit_adding = false;
                 // Fallback scales are virtual (no real objects), so they can't
                 // be edited or renamed. Materialise the standard set into real
                 // staged objects so the manager behaves like a drawing with its
@@ -23,7 +23,7 @@ impl OpenCADStudio {
                 if self.tabs[i].scene.ensure_real_scale_list() {
                     self.scale_stage_materialized();
                 }
-                self.scale_rename = None;
+                self.scale_list.scale_rename = None;
                 let cur = self.tabs[i]
                     .scene
                     .session.document
@@ -38,7 +38,7 @@ impl OpenCADStudio {
                 {
                     self.load_scale_editor(&first);
                 }
-                self.scale_manager_multi = vec![self.scale_manager_selected.clone()];
+                self.scale_list.scale_manager_multi = vec![self.scale_list.scale_manager_selected.clone()];
                 self.active_modal = Some(crate::app::ModalKind::ScaleManager);
                 Task::none()
             }
@@ -48,31 +48,31 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 let order = self.tabs[i].scene.scale_names_in_list_order();
                 let at = |n: &str| order.iter().position(|o| o.eq_ignore_ascii_case(n));
-                let anchor = self.scale_manager_selected.clone();
+                let anchor = self.scale_list.scale_manager_selected.clone();
                 if self.shift_down && !anchor.is_empty() {
                     if let (Some(a), Some(b)) = (at(&anchor), at(&name)) {
                         let (a, b) = if a <= b { (a, b) } else { (b, a) };
-                        self.scale_manager_multi = order[a..=b].to_vec();
+                        self.scale_list.scale_manager_multi = order[a..=b].to_vec();
                     }
                     return Task::none();
                 }
                 if self.ctrl_down {
                     if let Some(pos) = self
-                        .scale_manager_multi
+                        .scale_list.scale_manager_multi
                         .iter()
                         .position(|s| s.eq_ignore_ascii_case(&name))
                     {
-                        self.scale_manager_multi.remove(pos);
+                        self.scale_list.scale_manager_multi.remove(pos);
                         // Edit and Move act on the selected row: the last
                         // one still picked, not the one just dropped.
-                        if let Some(last) = self.scale_manager_multi.last().cloned() {
+                        if let Some(last) = self.scale_list.scale_manager_multi.last().cloned() {
                             self.load_scale_editor(&last);
                         }
                         return Task::none();
                     }
-                    self.scale_manager_multi.push(name.clone());
+                    self.scale_list.scale_manager_multi.push(name.clone());
                 } else {
-                    self.scale_manager_multi = vec![name.clone()];
+                    self.scale_list.scale_manager_multi = vec![name.clone()];
                 }
                 self.load_scale_editor(&name);
                 Task::none()
@@ -81,42 +81,42 @@ impl OpenCADStudio {
                 if self.scale_card_units_locked() {
                     return Task::none();
                 }
-                self.scale_manager_paper_buf = s;
-                self.scale_edit_error = None;
+                self.scale_list.scale_manager_paper_buf = s;
+                self.scale_list.scale_edit_error = None;
                 Task::none()
             }
             ScaleManagerMsg::DrawingBuf(s) => {
                 if self.scale_card_units_locked() {
                     return Task::none();
                 }
-                self.scale_manager_drawing_buf = s;
-                self.scale_edit_error = None;
+                self.scale_list.scale_manager_drawing_buf = s;
+                self.scale_list.scale_edit_error = None;
                 Task::none()
             }
             ScaleManagerMsg::New => {
                 // Add opens the card with a fresh name and 1 : 1; the scale
                 // joins the list's end only when the card is applied.
                 // The name starts empty as the reference's Add Scale does.
-                self.scale_edit_adding = true;
-                self.scale_edit_error = None;
-                self.scale_rename_buf = String::new();
-                self.scale_rename = Some(String::new());
-                self.scale_manager_paper_buf = "1".into();
-                self.scale_manager_drawing_buf = "1".into();
+                self.scale_list.scale_edit_adding = true;
+                self.scale_list.scale_edit_error = None;
+                self.scale_list.scale_rename_buf = String::new();
+                self.scale_list.scale_rename = Some(String::new());
+                self.scale_list.scale_manager_paper_buf = "1".into();
+                self.scale_list.scale_manager_drawing_buf = "1".into();
                 iced::widget::operation::focus(crate::ui::style::scale_manager::rename_input_id())
             }
             ScaleManagerMsg::Edit => {
-                let name = self.scale_manager_selected.clone();
-                if name.is_empty() || self.scale_manager_multi.len() > 1 {
+                let name = self.scale_list.scale_manager_selected.clone();
+                if name.is_empty() || self.scale_list.scale_manager_multi.len() > 1 {
                     return Task::none();
                 }
                 self.update(Message::ScaleRename(ScaleRenameMsg::Start(name)))
             }
             ScaleManagerMsg::EditCancel => {
-                self.scale_rename = None;
-                self.scale_edit_error = None;
-                self.scale_edit_adding = false;
-                let selected = self.scale_manager_selected.clone();
+                self.scale_list.scale_rename = None;
+                self.scale_list.scale_edit_error = None;
+                self.scale_list.scale_edit_adding = false;
+                let selected = self.scale_list.scale_manager_selected.clone();
                 self.load_scale_editor(&selected);
                 Task::none()
             }
@@ -124,7 +124,7 @@ impl OpenCADStudio {
                 // Duplicate the selected scale under a unique name (staged).
                 self.scale_apply_current();
                 let i = self.active_tab;
-                let sel = self.scale_manager_selected.clone();
+                let sel = self.scale_list.scale_manager_selected.clone();
                 if !sel.is_empty() {
                     let (paper, drawing) = self.tabs[i]
                         .scene
@@ -139,22 +139,22 @@ impl OpenCADStudio {
                 Task::none()
             }
             ScaleManagerMsg::Move(step) => {
-                if self.scale_manager_multi.len() > 1 {
+                if self.scale_list.scale_manager_multi.len() > 1 {
                     return Task::none();
                 }
                 let i = self.active_tab;
-                let selected = self.scale_manager_selected.clone();
+                let selected = self.scale_list.scale_manager_selected.clone();
                 if self.tabs[i].scene.move_scale(&selected, step) {
                     self.scale_stage_mark();
                 }
                 Task::none()
             }
             ScaleManagerMsg::Reset => {
-                self.scale_reset_asking = true;
+                self.scale_list.scale_reset_asking = true;
                 Task::none()
             }
             ScaleManagerMsg::ResetChoice(choice) => {
-                self.scale_reset_asking = false;
+                self.scale_list.scale_reset_asking = false;
                 if choice < 3 {
                     // Reset takes effect at once, as the reference's does:
                     // the scales in use stay, the rest go, the chosen default
@@ -177,7 +177,7 @@ impl OpenCADStudio {
                         .into_iter()
                         .next();
                     if let Some(first) = first {
-                        self.scale_manager_multi = vec![first.clone()];
+                        self.scale_list.scale_manager_multi = vec![first.clone()];
                         self.load_scale_editor(&first);
                     }
                 }
@@ -201,7 +201,7 @@ impl OpenCADStudio {
                 // use is never deleted; with some in use among the picked
                 // ones the window asks before dropping the rest.
                 let i = self.active_tab;
-                let picked = self.scale_manager_multi.clone();
+                let picked = self.scale_list.scale_manager_multi.clone();
                 let used = picked
                     .iter()
                     .filter(|name| self.anno_scale_referenced(i, name))
@@ -210,16 +210,16 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 if used > 0 {
-                    self.scale_delete_asking = true;
+                    self.scale_list.scale_delete_asking = true;
                     return Task::none();
                 }
                 self.update(Message::ScaleManager(ScaleManagerMsg::DeleteChoice(true)))
             }
             ScaleManagerMsg::DeleteChoice(delete) => {
-                self.scale_delete_asking = false;
+                self.scale_list.scale_delete_asking = false;
                 if delete {
                     let i = self.active_tab;
-                    let picked = std::mem::take(&mut self.scale_manager_multi);
+                    let picked = std::mem::take(&mut self.scale_list.scale_manager_multi);
                     let unused: Vec<String> = picked
                         .into_iter()
                         .filter(|name| !self.anno_scale_referenced(i, name))
@@ -229,9 +229,9 @@ impl OpenCADStudio {
                         removed |= self.tabs[i].scene.remove_scale(name);
                     }
                     if removed {
-                        self.scale_manager_selected.clear();
-                        self.scale_manager_paper_buf.clear();
-                        self.scale_manager_drawing_buf.clear();
+                        self.scale_list.scale_manager_selected.clear();
+                        self.scale_list.scale_manager_paper_buf.clear();
+                        self.scale_list.scale_manager_drawing_buf.clear();
                         self.scale_stage_mark();
                     }
                 }
@@ -242,7 +242,7 @@ impl OpenCADStudio {
                 // pill — it isn't part of the staged list transaction, so it is
                 // never rolled back when the manager closes.
                 let i = self.active_tab;
-                let sel = self.scale_manager_selected.clone();
+                let sel = self.scale_list.scale_manager_selected.clone();
                 let previous = self.tabs[i].scene.displayed_annotation_scale_handle();
                 if let Some(scale) = self.tabs[i].scene.set_annotation_scale_named(&sel) {
                     if self.annotation_auto_scale > 0 {

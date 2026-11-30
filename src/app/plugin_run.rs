@@ -87,9 +87,9 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if !frame_drawn
-                || self.plugin_frame_pass
+                || self.plugins.plugin_frame_pass
                 || self.main_window.is_none()
-                || self.plugin_run.is_some()
+                || self.plugins.plugin_run.is_some()
                 || line.trim_start().starts_with('(')
             {
                 return None;
@@ -114,7 +114,7 @@ impl OpenCADStudio {
                 // waiting dispatch handles and reports it.
                 Ok(None) | Err(_) => return None,
             }
-            self.plugin_run = Some(PluginRun {
+            self.plugins.plugin_run = Some(PluginRun {
                 label: verb(line).to_ascii_uppercase(),
                 line: line.to_string(),
                 plugin_id: process.id().to_string(),
@@ -132,17 +132,17 @@ impl OpenCADStudio {
 
     /// Whether a plugin command runs beside the window.
     pub(crate) fn plugin_running(&self) -> bool {
-        self.plugin_run.is_some()
+        self.plugins.plugin_run.is_some()
     }
 
     /// A user command while a plugin command runs: refused, with a word on
     /// why. Requests of the running plugin itself (served in `plugin_serving`)
     /// and navigation that runs transparently pass.
     pub(super) fn plugin_run_refuses(&mut self, line: &str) -> bool {
-        let Some(run) = self.plugin_run.as_ref() else {
+        let Some(run) = self.plugins.plugin_run.as_ref() else {
             return false;
         };
-        if self.plugin_serving {
+        if self.plugins.plugin_serving {
             return false;
         }
         let word = verb(line).to_ascii_uppercase();
@@ -165,7 +165,7 @@ impl OpenCADStudio {
     /// it is not closed meanwhile (said once on the command line).
     pub(super) fn plugin_run_holds_tab(&mut self, tab_id: u64) -> bool {
         if self
-            .plugin_run
+            .plugins.plugin_run
             .as_ref()
             .is_none_or(|run| run.tab_id != tab_id)
         {
@@ -177,14 +177,14 @@ impl OpenCADStudio {
     /// The lines of a plugin script after the command that started running:
     /// they run once it ends.
     pub(super) fn plugin_run_then(&mut self, lines: VecDeque<String>, restricted: bool) {
-        if let Some(run) = self.plugin_run.as_mut() {
+        if let Some(run) = self.plugins.plugin_run.as_mut() {
             run.then = Some((lines, restricted));
         }
     }
 
     /// Ask the running plugin command to stop (cancel button, Esc).
     pub(crate) fn cancel_plugin_run(&mut self) {
-        let Some(run) = self.plugin_run.as_mut() else {
+        let Some(run) = self.plugins.plugin_run.as_mut() else {
             return;
         };
         if run.cancel_requested {
@@ -212,7 +212,7 @@ impl OpenCADStudio {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let Some(run) = self.plugin_run.as_mut() else {
+            let Some(run) = self.plugins.plugin_run.as_mut() else {
                 return Task::none();
             };
             if let Some(status) = crate::plugin::v4_support::take_command_status(&run.plugin_id) {
@@ -235,15 +235,15 @@ impl OpenCADStudio {
             let mut interactive = None;
             // Served like the requests of a waiting dispatch: commands they
             // run go to the end where they are, and are not refused.
-            let pass = std::mem::replace(&mut self.plugin_frame_pass, true);
-            let serving = std::mem::replace(&mut self.plugin_serving, true);
+            let pass = std::mem::replace(&mut self.plugins.plugin_frame_pass, true);
+            let serving = std::mem::replace(&mut self.plugins.plugin_serving, true);
             let answer = {
                 let mut host = crate::plugin::host::HostSession::new(self, tab);
                 process.poll_dispatch(&mut host, &mut |id| interactive = Some(id))
             };
-            self.plugin_frame_pass = pass;
-            self.plugin_serving = serving;
-            if let (Some(id), Some(run)) = (interactive, self.plugin_run.as_mut()) {
+            self.plugins.plugin_frame_pass = pass;
+            self.plugins.plugin_serving = serving;
+            if let (Some(id), Some(run)) = (interactive, self.plugins.plugin_run.as_mut()) {
                 run.interactive = Some(id);
             }
             match answer {
@@ -262,7 +262,7 @@ impl OpenCADStudio {
     /// waiting dispatch does after it returns, then what waited for it.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn finish_plugin_run(&mut self, tab: usize, handled: Option<bool>) -> Task<Message> {
-        let Some(run) = self.plugin_run.take() else {
+        let Some(run) = self.plugins.plugin_run.take() else {
             return Task::none();
         };
         if let (Some(command_id), Some(process)) = (run.interactive, run.process.as_ref()) {
@@ -329,7 +329,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let tab_id = app.tabs[app.active_tab].id;
-        app.plugin_run = Some(PluginRun::for_test(line, tab_id));
+        app.plugins.plugin_run = Some(PluginRun::for_test(line, tab_id));
         app
     }
 
@@ -358,7 +358,7 @@ mod tests {
         assert!(app.tabs[app.active_tab].active_cmd.is_none());
         // Navigation passes, and so do the running plugin's own requests.
         assert!(!app.plugin_run_refuses("'ZOOM E"));
-        app.plugin_serving = true;
+        app.plugins.plugin_serving = true;
         assert!(!app.plugin_run_refuses("LINE"));
     }
 
@@ -379,7 +379,7 @@ mod tests {
         assert!(app.script_busy(), "a script waits for the command");
         let _ = app.on_command_escape();
         let run = app
-            .plugin_run
+            .plugins.plugin_run
             .as_ref()
             .expect("still running until it answers");
         assert!(run.cancel_requested);

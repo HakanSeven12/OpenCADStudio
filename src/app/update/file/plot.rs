@@ -1356,8 +1356,8 @@ impl OpenCADStudio {
         self.stamp_plot_fields();
         let pages = if all_layouts {
             let i = self.active_tab;
-            let saved = std::mem::take(&mut self.print_all_layouts);
-            self.print_all_layouts = self.tabs[i]
+            let saved = std::mem::take(&mut self.print_all.print_all_layouts);
+            self.print_all.print_all_layouts = self.tabs[i]
                 .scene
                 .layout_names()
                 .into_iter()
@@ -1365,7 +1365,7 @@ impl OpenCADStudio {
                 .map(|name| (name, true))
                 .collect();
             let result = self.print_all_pages();
-            self.print_all_layouts = saved;
+            self.print_all.print_all_layouts = saved;
             let pages = result?;
             if pages.is_empty() {
                 return Err(
@@ -1396,10 +1396,10 @@ impl OpenCADStudio {
             );
         }
         self.stamp_plot_fields();
-        let saved = std::mem::take(&mut self.print_all_layouts);
-        self.print_all_layouts = names.iter().cloned().map(|name| (name, true)).collect();
+        let saved = std::mem::take(&mut self.print_all.print_all_layouts);
+        self.print_all.print_all_layouts = names.iter().cloned().map(|name| (name, true)).collect();
         let result = self.print_all_pages();
-        self.print_all_layouts = saved;
+        self.print_all.print_all_layouts = saved;
         let pages = result?;
         if pages.is_empty() {
             return Err(crate::t!("Nothing to publish: no page could be built.").into_owned());
@@ -1574,14 +1574,14 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_print_all_open(&mut self) -> Task<Message> {
-        self.print_all_layouts = self.tabs[self.active_tab]
+        self.print_all.print_all_layouts = self.tabs[self.active_tab]
             .scene
             .layout_names()
             .into_iter()
             .filter(|name| name != "Model")
             .map(|name| (name, true))
             .collect();
-        self.print_all_settings_override = false;
+        self.print_all.print_all_settings_override = false;
         self.active_modal = Some(crate::app::ModalKind::PrintAll);
         self.reset_modal_geometry();
         Task::none()
@@ -1614,11 +1614,11 @@ impl OpenCADStudio {
         self.active_plot_style = previous_style.clone();
         self.plot_window = previous_window;
 
-        self.print_all_options_prev = Some(previous);
-        self.print_all_plot_style_prev = Some(previous_style);
-        self.print_all_plot_window_prev = Some(previous_window);
+        self.print_all.print_all_options_prev = Some(previous);
+        self.print_all.print_all_plot_style_prev = Some(previous_style);
+        self.print_all.print_all_plot_window_prev = Some(previous_window);
 
-        self.print_all_options = true;
+        self.print_all.print_all_options = true;
         self.plot_dialog.paper_space = true;
         self.plot_dialog.area = "Layout".into();
 
@@ -1640,7 +1640,7 @@ impl OpenCADStudio {
         self.stamp_plot_fields();
         let available = self.tabs[self.active_tab].scene.layout_names();
         let selected: Vec<(String, Option<document::objects::PlotSettings>)> = self
-            .print_all_layouts
+            .print_all.print_all_layouts
             .iter()
             .filter(|(name, checked)| *checked && available.contains(name))
             .map(|(name, _)| (name.clone(), None))
@@ -1681,10 +1681,10 @@ impl OpenCADStudio {
         let original_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
         let original_camera_generation = self.tabs[i].scene.epochs.camera_generation;
         let override_dialog = self
-            .print_all_settings_override
+            .print_all.print_all_settings_override
             .then(|| original_dialog.clone());
         let override_style = self
-            .print_all_settings_override
+            .print_all.print_all_settings_override
             .then(|| original_style.clone());
         let result = (|| {
             let mut pages = Vec::with_capacity(sheets.len());
@@ -1763,7 +1763,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_print_all_pdf_path_some(&mut self, path: std::path::PathBuf) -> Task<Message> {
         let dialog = self.plot_dialog.clone();
-        if self.print_all_settings_override && dialog.style_missing && dialog.apply_plot_styles {
+        if self.print_all.print_all_settings_override && dialog.style_missing && dialog.apply_plot_styles {
             self.command_line.push_error(
                 crate::tf!("Plot style table '{}' is not loaded.", dialog.style_name).as_ref(),
             );
@@ -1801,7 +1801,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_print_all_print(&mut self) -> Task<Message> {
         let dialog = self.plot_dialog.clone();
-        if self.print_all_settings_override && dialog.style_missing && dialog.apply_plot_styles {
+        if self.print_all.print_all_settings_override && dialog.style_missing && dialog.apply_plot_styles {
             self.command_line.push_error(
                 crate::tf!("Plot style table '{}' is not loaded.", dialog.style_name).as_ref(),
             );
@@ -2977,7 +2977,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             M::Area(s) => {
-                if self.print_all_options && s != "Layout" {
+                if self.print_all.print_all_options && s != "Layout" {
                     return Task::none();
                 }
                 // A paper Layout page setup commonly carries physical-sheet
@@ -3162,7 +3162,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             M::PickWindow => {
-                if self.print_all_options {
+                if self.print_all.print_all_options {
                     return Task::none();
                 }
                 let i = self.active_tab;
@@ -3192,7 +3192,7 @@ impl OpenCADStudio {
                 // Print All Options edits the page setups represented by the
                 // layout rows. With "Save changes to layout" enabled, preserve
                 // the setup we are leaving before another one is loaded.
-                if self.print_all_options
+                if self.print_all.print_all_options
                     && self.plot_dialog.save_to_layout
                     && self.plot_dialog.selected_setup != name
                 {
@@ -3220,7 +3220,7 @@ impl OpenCADStudio {
 
                 self.select_page_setup(&name);
 
-                if self.print_all_options {
+                if self.print_all.print_all_options {
                     self.plot_dialog.paper_space = true;
                     self.plot_dialog.area = "Layout".into();
                 }
@@ -3235,7 +3235,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             M::NewSetup => {
-                if self.print_all_options {
+                if self.print_all.print_all_options {
                     return Task::none();
                 }
                 // Create a setup from the current editor values, then start an
@@ -3251,7 +3251,7 @@ impl OpenCADStudio {
                 iced::widget::operation::focus(crate::ui::window::plot::setup_rename_id())
             }
             M::CopySetup => {
-                if self.print_all_options {
+                if self.print_all.print_all_options {
                     return Task::none();
                 }
                 // Duplicate the selected entry — a layout OR a named setup —
@@ -3279,7 +3279,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             M::RenameStart(name) => {
-                if self.print_all_options {
+                if self.print_all.print_all_options {
                     return Task::none();
                 }
                 // Only standalone named setups can be renamed.
@@ -3295,7 +3295,7 @@ impl OpenCADStudio {
                 iced::widget::operation::focus(crate::ui::window::plot::setup_rename_id())
             }
             M::DeleteSetup => {
-                if self.print_all_options {
+                if self.print_all.print_all_options {
                     return Task::none();
                 }
                 let sel = self.plot_dialog.selected_setup.clone();
@@ -3350,7 +3350,7 @@ impl OpenCADStudio {
                 self.active_modal = Some(crate::app::ModalKind::Plot);
                 self.on_plot_dlg_commit(false)
             }
-            M::Commit if self.print_all_options => {
+            M::Commit if self.print_all.print_all_options => {
                 if self.plot_dialog.style_missing && self.plot_dialog.apply_plot_styles {
                     self.command_line.push_error(
                         crate::tf!(
@@ -3365,12 +3365,12 @@ impl OpenCADStudio {
                 self.plot_dialog.area = "Layout".into();
                 self.sync_dialog_plot_runtime();
                 self.save_config();
-                self.print_all_settings_override = true;
-                self.print_all_options = false;
-                self.print_all_options_prev = None;
-                self.print_all_plot_style_prev = None;
-                self.print_all_plot_setup_prev = None;
-                if let Some(previous) = self.print_all_plot_window_prev.take() {
+                self.print_all.print_all_settings_override = true;
+                self.print_all.print_all_options = false;
+                self.print_all.print_all_options_prev = None;
+                self.print_all.print_all_plot_style_prev = None;
+                self.print_all.print_all_plot_setup_prev = None;
+                if let Some(previous) = self.print_all.print_all_plot_window_prev.take() {
                     self.plot_window = previous;
                 }
                 self.active_modal = Some(crate::app::ModalKind::PrintAll);

@@ -141,7 +141,7 @@ impl OpenCADStudio {
             .iter()
             .map(|style| (style.name.clone(), style.handle))
             .collect();
-        let wanted = self.ts_cell.clone();
+        let wanted = self.table_style_dialog.ts_cell.clone();
         let Some(style) = self.tablestyle_mut(tab) else {
             return;
         };
@@ -167,22 +167,22 @@ impl OpenCADStudio {
             .cell_style(&wanted)
             .or_else(|| style.cell_style(document::objects::DATA_CELL_STYLE))
             .cloned();
-        self.ts_description = description;
+        self.table_style_dialog.ts_description = description;
         let Some(cell) = cell else {
             return;
         };
         let data = &cell.cell_style;
         let format = &data.content_format;
         use crate::ui::style::mleaderstyle::trim_number;
-        self.ts_cell = cell.name.clone();
-        self.ts_cell_height = trim_number(format.text_height);
-        self.ts_cell_angle = trim_number(format.rotation.to_degrees());
+        self.table_style_dialog.ts_cell = cell.name.clone();
+        self.table_style_dialog.ts_cell_height = trim_number(format.text_height);
+        self.table_style_dialog.ts_cell_angle = trim_number(format.rotation.to_degrees());
         let (horizontal, vertical) = data.margins().unwrap_or(margins);
-        self.ts_cell_hmargin = trim_number(horizontal);
-        self.ts_cell_vmargin = trim_number(vertical);
+        self.table_style_dialog.ts_cell_hmargin = trim_number(horizontal);
+        self.table_style_dialog.ts_cell_vmargin = trim_number(vertical);
         // The Borders page's line properties start over on every cell style,
         // their spacing a quarter of the data text height.
-        self.ts_border = crate::ui::style::tablestyle::BorderDraft::new(0.25 * data_height);
+        self.table_style_dialog.ts_border = crate::ui::style::tablestyle::BorderDraft::new(0.25 * data_height);
     }
 
     /// Edits the cell style the table style editor shows, then refreshes
@@ -192,7 +192,7 @@ impl OpenCADStudio {
         edit: impl FnOnce(&mut document::objects::NamedTableCellStyle),
     ) {
         let i = self.active_tab;
-        let name = self.ts_cell.clone();
+        let name = self.table_style_dialog.ts_cell.clone();
         if let Some(style) = self.tablestyle_mut(i) {
             if let Some(cell) = style.cell_style_mut(&name) {
                 edit(cell);
@@ -245,7 +245,7 @@ impl OpenCADStudio {
             .scene
             .session.document
             .text_styles
-            .get(&self.textstyle_selected)
+            .get(&self.text_style_manager.textstyle_selected)
             .is_none_or(|style| style.xref_dependent || style.name.contains('|'))
     }
 
@@ -255,20 +255,20 @@ impl OpenCADStudio {
         // One walk of the drawing gives the list's counts and the texts of
         // every style.
         let users = crate::app::text_style_users::users_by_style(doc);
-        self.textstyle_counts = users
+        self.text_style_manager.textstyle_counts = users
             .iter()
             .map(|(name, texts)| (name.clone(), texts.len()))
             .collect();
-        if let Some(s) = doc.text_styles.get(&self.textstyle_selected) {
+        if let Some(s) = doc.text_styles.get(&self.text_style_manager.textstyle_selected) {
             // The oblique angle shows the drawing's angular precision ("0").
             let places = doc.header.angular_unit_precision.clamp(0, 8) as usize;
             let orientation = crate::scene::annotative::text_style_orientation(doc, s.handle);
-            self.textstyle_draft =
+            self.text_style_manager.textstyle_draft =
                 crate::app::text_style_draft::TextStyleDraft::load_with(s, places, orientation);
         }
-        self.textstyle_font_picker.open = false;
-        self.textstyle_bigfont_picker.open = false;
-        self.textstyle_users = users;
+        self.text_style_manager.textstyle_font_picker.open = false;
+        self.text_style_manager.textstyle_bigfont_picker.open = false;
+        self.text_style_manager.textstyle_users = users;
     }
 
     /// What Apply would change now: every staged text style, with the draft
@@ -276,7 +276,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn textstyle_pending_changes(
         &self,
     ) -> Vec<crate::app::text_style_users::StyleChange> {
-        let edited = self.textstyle_draft.resolved();
+        let edited = self.text_style_manager.textstyle_draft.resolved();
         let read_only = self.selected_textstyle_is_read_only();
         crate::app::text_style_users::pending_changes(
             |handle| self.text_style_baseline(handle),
@@ -292,7 +292,7 @@ impl OpenCADStudio {
                         s
                     }
                 }),
-            &self.textstyle_users,
+            &self.text_style_manager.textstyle_users,
         )
     }
 
@@ -300,8 +300,8 @@ impl OpenCADStudio {
     pub(in crate::app) fn selected_textstyle_users(
         &self,
     ) -> &[crate::app::text_style_users::TextUser] {
-        self.textstyle_users
-            .get(&self.textstyle_selected.to_ascii_lowercase())
+        self.text_style_manager.textstyle_users
+            .get(&self.text_style_manager.textstyle_selected.to_ascii_lowercase())
             .map(Vec::as_slice)
             .unwrap_or_default()
     }
@@ -315,7 +315,7 @@ impl OpenCADStudio {
             .current_text_style_name
             .clone();
         let exists = self.tabs[i].scene.session.document.text_styles.get(&cur).is_some();
-        self.textstyle_selected = if exists {
+        self.text_style_manager.textstyle_selected = if exists {
             cur
         } else {
             self.tabs[i]
@@ -329,19 +329,19 @@ impl OpenCADStudio {
         };
         self.load_textstyle_draft(i);
         // The head marks a missing font before the list is first opened.
-        self.textstyle_font_picker.open = false;
-        self.textstyle_font_picker
+        self.text_style_manager.textstyle_font_picker.open = false;
+        self.text_style_manager.textstyle_font_picker
             .refresh(&self.tabs[i].scene.session.document, false);
-        self.textstyle_bigfont_picker.open = false;
-        self.textstyle_bigfont_picker
+        self.text_style_manager.textstyle_bigfont_picker.open = false;
+        self.text_style_manager.textstyle_bigfont_picker
             .refresh_bigfont(&self.tabs[i].scene.session.document);
         self.active_modal = Some(crate::app::ModalKind::TextStyle);
-        self.textstyle_card = None;
-        self.textstyle_context = None;
+        self.text_style_manager.textstyle_card = None;
+        self.text_style_manager.textstyle_context = None;
         self.style_stage_begin();
         // The window's session (Apply, New, Delete, Rename, Set Current) is
         // one undo step.
-        if let Some(stage) = self.style_stage.as_mut() {
+        if let Some(stage) = self.style_manager.style_stage.as_mut() {
             stage.one_step = true;
         }
         Task::none()
@@ -355,10 +355,10 @@ impl OpenCADStudio {
             return;
         }
         let i = self.active_tab;
-        let edited = self.textstyle_draft.resolved();
-        let orientation = edited.annotative && self.textstyle_draft.orientation;
+        let edited = self.text_style_manager.textstyle_draft.resolved();
+        let orientation = edited.annotative && self.text_style_manager.textstyle_draft.orientation;
         let doc = &mut self.tabs[i].scene.session.document;
-        if let Some(s) = doc.text_styles.get_mut(&self.textstyle_selected) {
+        if let Some(s) = doc.text_styles.get_mut(&self.text_style_manager.textstyle_selected) {
             if *s != edited {
                 *s = edited;
             }
@@ -374,8 +374,8 @@ impl OpenCADStudio {
                 .scene
                 .session.document
                 .text_styles
-                .get(&self.textstyle_selected)
-                .is_some_and(|stored| self.textstyle_draft.is_modified(stored))
+                .get(&self.text_style_manager.textstyle_selected)
+                .is_some_and(|stored| self.text_style_manager.textstyle_draft.is_modified(stored))
     }
 
     /// Leave the selected style for `pending`: with unwritten changes the
@@ -385,10 +385,10 @@ impl OpenCADStudio {
         pending: crate::ui::style::textstyle::Pending,
     ) -> Task<Message> {
         use crate::ui::style::textstyle::Pending;
-        self.textstyle_context = None;
+        self.text_style_manager.textstyle_context = None;
         // Delete and Rename go ahead with the change still pending.
         if self.textstyle_modified() && !matches!(pending, Pending::Delete | Pending::Rename(_)) {
-            self.textstyle_card = Some(crate::ui::style::textstyle::Card::Modified(pending));
+            self.text_style_manager.textstyle_card = Some(crate::ui::style::textstyle::Card::Modified(pending));
             return Task::none();
         }
         self.text_style_continue(pending)
@@ -402,20 +402,20 @@ impl OpenCADStudio {
         let i = self.active_tab;
         match pending {
             Pending::Select(name) => {
-                self.textstyle_selected = name;
+                self.text_style_manager.textstyle_selected = name;
                 self.load_textstyle_draft(i);
                 Task::none()
             }
             Pending::SetCurrent => {
                 if !self.selected_textstyle_is_read_only() {
                     self.tabs[i].scene.session.document.header.current_text_style_name =
-                        self.textstyle_selected.clone();
+                        self.text_style_manager.textstyle_selected.clone();
                     self.sync_ribbon_styles();
                 }
                 Task::none()
             }
             Pending::New => {
-                self.textstyle_card = Some(Card::New {
+                self.text_style_manager.textstyle_card = Some(Card::New {
                     name: self.text_style_new_name(),
                     notice: None,
                 });
@@ -427,14 +427,14 @@ impl OpenCADStudio {
             }
             Pending::Copy => self.style_copy(StyleKind::Text),
             Pending::Delete => {
-                let name = self.textstyle_selected.clone();
+                let name = self.text_style_manager.textstyle_selected.clone();
                 // Standard and the current style cannot be deleted at all.
                 if name.eq_ignore_ascii_case("Standard")
                     || name == self.tabs[i].scene.session.document.header.current_text_style_name
                 {
                     return Task::none();
                 }
-                self.textstyle_card = Some(if self.style_in_use(StyleKind::Text, &name) {
+                self.text_style_manager.textstyle_card = Some(if self.style_in_use(StyleKind::Text, &name) {
                     Card::InUse
                 } else {
                     Card::DeleteAsk(name)
@@ -474,39 +474,39 @@ impl OpenCADStudio {
         let i = self.active_tab;
         match message {
             CardMsg::NewName(value) => {
-                if let Some(Card::New { name, .. }) = self.textstyle_card.as_mut() {
+                if let Some(Card::New { name, .. }) = self.text_style_manager.textstyle_card.as_mut() {
                     *name = value;
                 }
                 Task::none()
             }
             CardMsg::NewCancel => {
-                self.textstyle_card = None;
+                self.text_style_manager.textstyle_card = None;
                 Task::none()
             }
             CardMsg::NewOk => {
-                let Some(Card::New { name, .. }) = self.textstyle_card.clone() else {
+                let Some(Card::New { name, .. }) = self.text_style_manager.textstyle_card.clone() else {
                     return Task::none();
                 };
                 let notice = crate::ui::style::textstyle::name_notice(&name, |trimmed| {
                     self.style_exists(StyleKind::Text, trimmed)
                 });
                 if let Some(notice) = notice {
-                    self.textstyle_card = Some(Card::New {
+                    self.text_style_manager.textstyle_card = Some(Card::New {
                         name,
                         notice: Some(notice),
                     });
                     return Task::none();
                 }
                 let name = name.trim().to_string();
-                let source = self.textstyle_selected.clone();
+                let source = self.text_style_manager.textstyle_selected.clone();
                 let handle = self.tabs[i].scene.session.document.allocate_handle();
                 if !self.clone_style_as(StyleKind::Text, &source, &name, handle) {
                     return Task::none();
                 }
                 // The copy takes the values the window shows for the source,
                 // changes not yet applied included.
-                let mut copy = self.textstyle_draft.resolved();
-                let orientation = copy.annotative && self.textstyle_draft.orientation;
+                let mut copy = self.text_style_manager.textstyle_draft.resolved();
+                let orientation = copy.annotative && self.text_style_manager.textstyle_draft.orientation;
                 let doc = &mut self.tabs[i].scene.session.document;
                 if let Some(style) = doc.text_styles.get_mut(&name) {
                     copy.name = style.name.clone();
@@ -518,14 +518,14 @@ impl OpenCADStudio {
                 crate::scene::annotative::set_text_style_orientation(doc, handle, orientation);
                 // A new style is the current one.
                 doc.header.current_text_style_name = name.clone();
-                self.textstyle_card = None;
-                self.textstyle_selected = name;
+                self.text_style_manager.textstyle_card = None;
+                self.text_style_manager.textstyle_selected = name;
                 self.load_textstyle_draft(i);
                 self.after_style_change(StyleKind::Text);
                 Task::none()
             }
             CardMsg::NoticeClose => {
-                self.textstyle_card = match self.textstyle_card.take() {
+                self.text_style_manager.textstyle_card = match self.text_style_manager.textstyle_card.take() {
                     // A refused name goes back to the name being typed.
                     Some(Card::New {
                         name,
@@ -536,14 +536,14 @@ impl OpenCADStudio {
                 Task::none()
             }
             CardMsg::DeleteAnswer(yes) => {
-                let card = self.textstyle_card.take();
+                let card = self.text_style_manager.textstyle_card.take();
                 if let (true, Some(Card::DeleteAsk(name))) = (yes, card) {
                     self.text_style_delete(&name);
                 }
                 Task::none()
             }
             CardMsg::ModifiedAnswer(yes) => {
-                let Some(Card::Modified(pending)) = self.textstyle_card.take() else {
+                let Some(Card::Modified(pending)) = self.text_style_manager.textstyle_card.take() else {
                     return Task::none();
                 };
                 if yes {
@@ -572,7 +572,7 @@ impl OpenCADStudio {
             .or_else(|| listed.last())
             .cloned()
             .unwrap_or_else(|| "Standard".to_string());
-        self.textstyle_selected = next;
+        self.text_style_manager.textstyle_selected = next;
         self.load_textstyle_draft(self.active_tab);
         self.after_style_change(StyleKind::Text);
     }
@@ -591,7 +591,7 @@ impl OpenCADStudio {
             .filter(|s| !s.is_shape_file)
             .map(|s| {
                 let count = self
-                    .textstyle_counts
+                    .text_style_manager.textstyle_counts
                     .get(&s.name.to_ascii_lowercase())
                     .copied()
                     .unwrap_or(0);
@@ -603,11 +603,11 @@ impl OpenCADStudio {
                 (s.name.clone(), row)
             })
             .filter(|(name, row)| {
-                !self.textstyle_in_use_only
+                !self.text_style_manager.textstyle_in_use_only
                     || row.count > 0
                     || name.eq_ignore_ascii_case("Standard")
                     || name.eq_ignore_ascii_case(current)
-                    || name.eq_ignore_ascii_case(&self.textstyle_selected)
+                    || name.eq_ignore_ascii_case(&self.text_style_manager.textstyle_selected)
             })
             .collect();
         // The list is in name order, letter case aside.
@@ -630,7 +630,7 @@ impl OpenCADStudio {
         } else {
             edited.font_file.clone()
         };
-        if self.textstyle_draft.big_font_on && !edited.big_font_file.trim().is_empty() {
+        if self.text_style_manager.textstyle_draft.big_font_on && !edited.big_font_file.trim().is_empty() {
             font_label = format!("{font_label} + {}", edited.big_font_file);
         }
         if edited.height > 0.0 {
@@ -652,11 +652,11 @@ impl OpenCADStudio {
             oblique: resolved.oblique_angle,
             upside_down: resolved.is_upside_down,
             vertical: resolved.is_vertical && !ttf,
-            text: if self.textstyle_sample.trim().is_empty() {
-                crate::ui::style::textstyle::default_sample(self.textstyle_draft.big_font_on)
+            text: if self.text_style_manager.textstyle_sample.trim().is_empty() {
+                crate::ui::style::textstyle::default_sample(self.text_style_manager.textstyle_draft.big_font_on)
                     .to_string()
             } else {
-                self.textstyle_sample.clone()
+                self.text_style_manager.textstyle_sample.clone()
             },
             caption: font_label,
         }
@@ -665,7 +665,7 @@ impl OpenCADStudio {
     pub(super) fn on_text_style_apply(&mut self) -> Task<Message> {
         // A field that cannot be applied keeps Apply off (the window says
         // which); nothing is written until it is fixed.
-        if self.textstyle_draft.invalid_fields() > 0 {
+        if self.text_style_manager.textstyle_draft.invalid_fields() > 0 {
             return Task::none();
         }
         self.flush_textstyle_draft();
@@ -730,7 +730,7 @@ impl OpenCADStudio {
                         cell.cell_style.content_format.text_height = height;
                     });
                 }
-                self.ts_cell_height = value;
+                self.table_style_dialog.ts_cell_height = value;
             }
             "angle" => {
                 // Kept within a turn: 400 reads as 40.
@@ -740,16 +740,16 @@ impl OpenCADStudio {
                             angle.rem_euclid(360.0).to_radians();
                     });
                 }
-                self.ts_cell_angle = value;
+                self.table_style_dialog.ts_cell_angle = value;
             }
             "hmargin" | "vmargin" => {
                 if field == "hmargin" {
-                    self.ts_cell_hmargin = value;
+                    self.table_style_dialog.ts_cell_hmargin = value;
                 } else {
-                    self.ts_cell_vmargin = value;
+                    self.table_style_dialog.ts_cell_vmargin = value;
                 }
-                let horizontal = self.ts_cell_hmargin.trim().parse::<f64>().ok();
-                let vertical = self.ts_cell_vmargin.trim().parse::<f64>().ok();
+                let horizontal = self.table_style_dialog.ts_cell_hmargin.trim().parse::<f64>().ok();
+                let vertical = self.table_style_dialog.ts_cell_vmargin.trim().parse::<f64>().ok();
                 if let (Some(h), Some(v)) = (horizontal, vertical) {
                     if h >= 0.0 && v >= 0.0 {
                         self.edit_table_cell_style(|cell| cell.cell_style.set_margins(h, v));

@@ -11,7 +11,7 @@ impl OpenCADStudio {
                 // text field and a dialog's file field already report it,
                 // so it can follow the input (filter a list, check a name).
                 // A Number field reports its text as typed, partial or not.
-                if let Some(state) = &mut self.plugin_dialog_state {
+                if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     state.text_values.insert(id.clone(), val.clone());
                     return self.dispatch_plugin_dialog_action(
                         id,
@@ -22,7 +22,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginDialogMsg::BoolToggle(id, val) => {
-                if let Some(state) = &mut self.plugin_dialog_state {
+                if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     state.bool_values.insert(id.clone(), val);
                     return self.dispatch_plugin_dialog_action(
                         id,
@@ -33,7 +33,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginDialogMsg::ChoiceSelect(id, idx) => {
-                if let Some(state) = &mut self.plugin_dialog_state {
+                if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     state.choice_values.insert(id.clone(), idx);
                     let opt_text = state.choice_option_text(&id, idx);
                     let val = ocs_plugin_api::dialog::DialogValue::Choice {
@@ -45,7 +45,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginDialogMsg::ColorChange(id, rgb) => {
-                if let Some(state) = &mut self.plugin_dialog_state {
+                if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     state.color_values.insert(id.clone(), rgb);
                     return self.dispatch_plugin_dialog_action(
                         id,
@@ -56,7 +56,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginDialogMsg::TableCellChange(id, row, col, val) => {
-                if let Some(state) = &mut self.plugin_dialog_state {
+                if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     if let Some(rows) = state.table_values.get_mut(&id) {
                         if let Some(row_data) = rows.get_mut(row) {
                             if let Some(cell) = row_data.get_mut(col) {
@@ -68,7 +68,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginDialogMsg::TableAddRow(id) => {
-                if let Some(state) = &mut self.plugin_dialog_state {
+                if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     let col_count = state.find_table_col_count(&id);
                     if let Some(rows) = state.table_values.get_mut(&id) {
                         rows.push(vec![String::new(); col_count]);
@@ -78,7 +78,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginDialogMsg::TableRemoveRow(id, row_idx) => {
-                if let Some(state) = &mut self.plugin_dialog_state {
+                if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     if let Some(rows) = state.table_values.get_mut(&id) {
                         if row_idx < rows.len() {
                             rows.remove(row_idx);
@@ -93,7 +93,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginDialogMsg::SectionToggle(id) => {
-                if let Some(state) = &mut self.plugin_dialog_state {
+                if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     if state.collapsed_sections.contains(&id) {
                         state.collapsed_sections.remove(&id);
                     } else {
@@ -104,7 +104,7 @@ impl OpenCADStudio {
             }
             PluginDialogMsg::FilePick(id) => {
                 use crate::ui::window::plugin_dialog::{pick_path, pick_target, PickTarget};
-                let (target, start) = match &self.plugin_dialog_state {
+                let (target, start) = match &self.plugins.plugin_dialog_state {
                     Some(state) => (
                         state
                             .def
@@ -127,7 +127,7 @@ impl OpenCADStudio {
             PluginDialogMsg::FilePicked(id, path) => {
                 if let Some(p) = path {
                     let path_str = p.to_string_lossy().to_string();
-                    if let Some(state) = &mut self.plugin_dialog_state {
+                    if let Some(state) = &mut self.plugins.plugin_dialog_state {
                         state.file_values.insert(id.clone(), path_str.clone());
                     }
                     return self.dispatch_plugin_dialog_action(
@@ -139,7 +139,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginDialogMsg::Date(id, msg) => {
-                let Some(state) = &mut self.plugin_dialog_state else {
+                let Some(state) = &mut self.plugins.plugin_dialog_state else {
                     return Task::none();
                 };
                 let dismissed = msg == crate::ui::window::date_field::DateMsg::Close
@@ -150,7 +150,7 @@ impl OpenCADStudio {
                 if dismissed {
                     self.calendar_dismissed = Some(iced::time::Instant::now());
                 }
-                let Some(state) = &mut self.plugin_dialog_state else {
+                let Some(state) = &mut self.plugins.plugin_dialog_state else {
                     return Task::none();
                 };
                 let controls: Vec<_> = state
@@ -175,7 +175,7 @@ impl OpenCADStudio {
                 }
             }
             PluginDialogMsg::FileTextChange(id, val) => {
-                if let Some(state) = &mut self.plugin_dialog_state {
+                if let Some(state) = &mut self.plugins.plugin_dialog_state {
                     state.file_values.insert(id.clone(), val.clone());
                     return self.dispatch_plugin_dialog_action(
                         id,
@@ -189,7 +189,7 @@ impl OpenCADStudio {
                 let tab_idx = self.dialog_target_tab_index();
                 let action_for_event = action.clone().unwrap_or_else(|| "click".to_string());
                 let (action_resp, panel_updates, dialog_meta) =
-                    if let Some(state) = &self.plugin_dialog_state {
+                    if let Some(state) = &self.plugins.plugin_dialog_state {
                         let current_values = state.collect_response_map();
                         let dialog_title = state.def.title.clone();
                         let owner_plugin_id = state.plugin_id.clone();
@@ -238,13 +238,13 @@ impl OpenCADStudio {
 
                 match action_resp {
                     Some(ocs_plugin_api::dialog::DialogActionResponse::UpdateValues(values)) => {
-                        if let Some(state) = &mut self.plugin_dialog_state {
+                        if let Some(state) = &mut self.plugins.plugin_dialog_state {
                             state.update_values(values);
                         }
                         return Task::none();
                     }
                     Some(ocs_plugin_api::dialog::DialogActionResponse::ReplaceDialog(new_def)) => {
-                        if let Some(state) = &mut self.plugin_dialog_state {
+                        if let Some(state) = &mut self.plugins.plugin_dialog_state {
                             let tab_id = state.tab_id;
                             let plugin_id = state.plugin_id.clone();
                             let command_id = state.command_id;
@@ -273,7 +273,7 @@ impl OpenCADStudio {
                 if lower == "close" || lower == "hide" {
                     return self.on_plugin_dialog_cancel();
                 } else if lower == "clear" {
-                    if let Some(state) = &mut self.plugin_dialog_state {
+                    if let Some(state) = &mut self.plugins.plugin_dialog_state {
                         for rows in state.table_values.values_mut() {
                             rows.clear();
                         }
@@ -294,7 +294,7 @@ impl OpenCADStudio {
                     }
                     return Task::none();
                 } else if lower == "reset" {
-                    if let Some(state) = &mut self.plugin_dialog_state {
+                    if let Some(state) = &mut self.plugins.plugin_dialog_state {
                         state.reset_values();
                     }
                     if let Some((dialog_title, owner_plugin_id, owner_command_id, current_values)) =

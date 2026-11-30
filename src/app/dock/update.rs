@@ -27,13 +27,13 @@ impl OpenCADStudio {
                 // a folded edge unfolds it, and a click on the icon of the
                 // group it shows folds it (on release, if it was no drag).
                 let mut changed = false;
-                self.dock_fold_on_release = None;
+                self.dock_ui.dock_fold_on_release = None;
                 if let Some((side, gi)) = self.dock.location(id) {
                     if !self.dock.edge_auto_hide(side) {
                         if self.dock.folded(side) {
                             changed = self.dock.set_folded(side, false);
                         } else if self.dock_shown_group(side) == Some(gi) {
-                            self.dock_fold_on_release = Some(side);
+                            self.dock_ui.dock_fold_on_release = Some(side);
                         }
                     }
                 }
@@ -47,8 +47,8 @@ impl OpenCADStudio {
             DockMsg::GroupGrab(side, gi) => {
                 // The strips are rebuilt under the drag's capture layer, so
                 // the grip never hears the pointer leave: unlight it now.
-                self.dock_grip_hover = None;
-                self.dock_grip_lit = None;
+                self.dock_ui.dock_grip_hover = None;
+                self.dock_ui.dock_grip_lit = None;
                 if let Some(&id) = self.dock_group_visible(side, gi).first() {
                     self.dock_begin(DockDrag::moving(id, Some((side, gi))), Some(id));
                 }
@@ -88,30 +88,30 @@ impl OpenCADStudio {
                     self.save_config();
                 }
             }
-            DockMsg::TitleHover(id) => self.dock_title_hover = Some(id),
+            DockMsg::TitleHover(id) => self.dock_ui.dock_title_hover = Some(id),
             DockMsg::TitleHoverEnd(id) => {
-                if self.dock_title_hover == Some(id) {
-                    self.dock_title_hover = None;
+                if self.dock_ui.dock_title_hover == Some(id) {
+                    self.dock_ui.dock_title_hover = None;
                 }
             }
             DockMsg::GripHover(side, gi) => {
-                self.dock_grip_hover = Some((side, gi));
-                self.dock_grip_gen = self.dock_grip_gen.wrapping_add(1);
-                let gen = self.dock_grip_gen;
+                self.dock_ui.dock_grip_hover = Some((side, gi));
+                self.dock_ui.dock_grip_gen = self.dock_ui.dock_grip_gen.wrapping_add(1);
+                let gen = self.dock_ui.dock_grip_gen;
                 return iced::Task::perform(
                     crate::app::update::rest(crate::ui::dock::GRIP_LIT_DELAY),
                     move |()| Message::Dock(crate::ui::dock::DockMsg::GripLit(side, gi, gen)),
                 );
             }
             DockMsg::GripHoverEnd(side, gi) => {
-                if self.dock_grip_hover == Some((side, gi)) {
-                    self.dock_grip_hover = None;
-                    self.dock_grip_lit = None;
+                if self.dock_ui.dock_grip_hover == Some((side, gi)) {
+                    self.dock_ui.dock_grip_hover = None;
+                    self.dock_ui.dock_grip_lit = None;
                 }
             }
             DockMsg::GripLit(side, gi, gen) => {
-                if gen == self.dock_grip_gen && self.dock_grip_hover == Some((side, gi)) {
-                    self.dock_grip_lit = Some((side, gi));
+                if gen == self.dock_ui.dock_grip_gen && self.dock_ui.dock_grip_hover == Some((side, gi)) {
+                    self.dock_ui.dock_grip_lit = Some((side, gi));
                 }
             }
             DockMsg::FloatRaise(id) => self.dock.raise_float(id),
@@ -128,7 +128,7 @@ impl OpenCADStudio {
                     }
                     DockSide::Left => strip + self.dock_column_width(DockSide::Left) + 40.0,
                 };
-                self.dock_drag = None;
+                self.dock_ui.dock_drag = None;
                 let rect = FloatPanel {
                     bar,
                     ..FloatPanel::new(id, x.max(0.0), 40.0, w, h)
@@ -138,8 +138,8 @@ impl OpenCADStudio {
                 }
             }
             DockMsg::DockTo(id, side) => {
-                self.dock_drag = None;
-                self.dock_float_menu = None;
+                self.dock_ui.dock_drag = None;
+                self.dock_ui.dock_float_menu = None;
                 self.dock_clear_hover();
                 // From a pallet window's menu: the window closes as the
                 // update settles, and the main window gets the focus.
@@ -149,7 +149,7 @@ impl OpenCADStudio {
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 if separate {
-                    self.dock_window_menu = None;
+                    self.dock_ui.dock_window_menu = None;
                     self.dock_reveal(id);
                     return self.focus_main_window();
                 }
@@ -157,13 +157,13 @@ impl OpenCADStudio {
                 let _ = separate;
             }
             DockMsg::FloatMenu(id) => {
-                self.dock_float_menu = id;
-                self.dock_float_menu_at = self.dock_float_pointer;
+                self.dock_ui.dock_float_menu = id;
+                self.dock_ui.dock_float_menu_at = self.dock_ui.dock_float_pointer;
                 if let Some(id) = id {
                     self.dock.raise_float(id);
                 }
             }
-            DockMsg::FloatBarPointer(p) => self.dock_float_pointer = p,
+            DockMsg::FloatBarPointer(p) => self.dock_ui.dock_float_pointer = p,
             #[cfg(not(target_arch = "wasm32"))]
             DockMsg::Detach(id) => {
                 let _ = self.detach_panel(id);
@@ -171,25 +171,25 @@ impl OpenCADStudio {
             #[cfg(target_arch = "wasm32")]
             DockMsg::Detach(_) => {}
             DockMsg::FloatDockingToggle(id) => {
-                self.dock_float_menu = None;
+                self.dock_ui.dock_float_menu = None;
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    self.dock_window_menu = None;
+                    self.dock_ui.dock_window_menu = None;
                 }
                 self.dock.toggle_docking(id);
                 self.save_config();
             }
             DockMsg::EdgeMenu(side) => {
-                self.dock_edge_menu = side;
-                self.dock_edge_menu_y = None;
+                self.dock_ui.dock_edge_menu = side;
+                self.dock_ui.dock_edge_menu_y = None;
             }
             DockMsg::EdgeMenuAtPointer(side) => {
-                self.dock_edge_menu = Some(side);
-                self.dock_edge_menu_y = Some(self.dock_strip_pointer_y);
+                self.dock_ui.dock_edge_menu = Some(side);
+                self.dock_ui.dock_edge_menu_y = Some(self.dock_ui.dock_strip_pointer_y);
             }
-            DockMsg::StripPointer(p) => self.dock_strip_pointer_y = p.y,
+            DockMsg::StripPointer(p) => self.dock_ui.dock_strip_pointer_y = p.y,
             DockMsg::StripNames(names) => {
-                self.dock_edge_menu = None;
+                self.dock_ui.dock_edge_menu = None;
                 self.dock.strip_names = names;
                 self.save_config();
             }
@@ -209,7 +209,7 @@ impl OpenCADStudio {
                     self.save_config();
                     return task;
                 }
-                self.dock_edge_menu = None;
+                self.dock_ui.dock_edge_menu = None;
                 let task = self.dock_set_open(id, true);
                 self.save_config();
                 return task;
@@ -218,7 +218,7 @@ impl OpenCADStudio {
                 // Docked: auto-hide for the whole edge; floating: this pallet.
                 let on = self.dock.toggle_auto_hide(id);
                 if on {
-                    self.dock_peek = None;
+                    self.dock_ui.dock_peek = None;
                 }
                 self.save_config();
                 // A pallet window folded to its title bar opens again.
@@ -234,7 +234,7 @@ impl OpenCADStudio {
             | DockMsg::HoverStay
             | DockMsg::HoverSettled(_) => return self.dock_hover(m),
             // A pallet window's drag has its own pointer feed.
-            DockMsg::DragMove(_) if self.dock_drag.is_some_and(|d| d.own_window().is_some()) => {}
+            DockMsg::DragMove(_) if self.dock_ui.dock_drag.is_some_and(|d| d.own_window().is_some()) => {}
             DockMsg::DragMove(point) => {
                 self.dock_drag_over(None);
                 self.dock_drag_move(point);
@@ -247,7 +247,7 @@ impl OpenCADStudio {
                 // A pallet's window of its own (also one just torn out of
                 // the main window) lands its own way.
                 #[cfg(not(target_arch = "wasm32"))]
-                if let Some(window) = self.dock_drag.and_then(|d| d.own_window()) {
+                if let Some(window) = self.dock_ui.dock_drag.and_then(|d| d.own_window()) {
                     return self.dock_window_drag_release(window);
                 }
                 self.dock_drag_release();
@@ -288,13 +288,13 @@ impl OpenCADStudio {
         use crate::ui::dock::{DockMsg, HoverPending};
         match m {
             DockMsg::Hover(id) => {
-                self.dock_icon_hover = Some(id);
+                self.dock_ui.dock_icon_hover = Some(id);
                 // Only an auto-hiding edge (or floating pallet) reacts to
                 // hover: after a short rest it reveals the hovered pallet's
                 // group. Otherwise groups switch on click. Ignored mid-drag,
                 // when the pointer is over the preview rather than the strip.
-                if self.dock_drag.is_none() && self.dock.auto_hides(id) {
-                    if self.dock_peek == Some(id) {
+                if self.dock_ui.dock_drag.is_none() && self.dock.auto_hides(id) {
+                    if self.dock_ui.dock_peek == Some(id) {
                         self.dock_hover_cancel();
                     } else {
                         return self.dock_hover_arm(HoverPending::Reveal(id));
@@ -302,13 +302,13 @@ impl OpenCADStudio {
                 }
             }
             DockMsg::HoverEnd(id) => {
-                if self.dock_icon_hover == Some(id) {
-                    self.dock_icon_hover = None;
+                if self.dock_ui.dock_icon_hover == Some(id) {
+                    self.dock_ui.dock_icon_hover = None;
                 }
             }
             DockMsg::HoverExit => {
-                if self.dock_drag.is_none()
-                    && self.dock_peek.is_some_and(|id| self.dock.auto_hides(id))
+                if self.dock_ui.dock_drag.is_none()
+                    && self.dock_ui.dock_peek.is_some_and(|id| self.dock.auto_hides(id))
                 {
                     return self.dock_hover_arm(HoverPending::Hide);
                 }
@@ -316,18 +316,18 @@ impl OpenCADStudio {
                 self.dock_hover_cancel();
             }
             DockMsg::HoverStay => {
-                if self.dock_hover_pending == Some(HoverPending::Hide) {
+                if self.dock_ui.dock_hover_pending == Some(HoverPending::Hide) {
                     self.dock_hover_cancel();
                 }
             }
             DockMsg::HoverSettled(gen) => {
-                if gen == self.dock_hover_gen && self.dock_drag.is_none() {
-                    match self.dock_hover_pending.take() {
+                if gen == self.dock_ui.dock_hover_gen && self.dock_ui.dock_drag.is_none() {
+                    match self.dock_ui.dock_hover_pending.take() {
                         Some(HoverPending::Reveal(id)) if self.dock.auto_hides(id) => {
                             self.dock_reveal(id)
                         }
                         Some(HoverPending::Hide)
-                            if self.dock_peek.is_some_and(|id| self.dock.auto_hides(id)) =>
+                            if self.dock_ui.dock_peek.is_some_and(|id| self.dock.auto_hides(id)) =>
                         {
                             // The edge's hover zone keeps a dropdown inside
                             // it from reading as a leave; a colour popup can
@@ -338,7 +338,7 @@ impl OpenCADStudio {
                             if self.dock_popup_open() {
                                 return self.dock_hover_arm(HoverPending::Hide);
                             }
-                            self.dock_peek = None;
+                            self.dock_ui.dock_peek = None;
                         }
                         _ => {}
                     }
@@ -352,9 +352,9 @@ impl OpenCADStudio {
     /// Forget which strip cell and group grip are hovered, after the strips
     /// were rebuilt without the pointer leaving them.
     pub(super) fn dock_clear_hover(&mut self) {
-        self.dock_icon_hover = None;
-        self.dock_grip_hover = None;
-        self.dock_grip_lit = None;
+        self.dock_ui.dock_icon_hover = None;
+        self.dock_ui.dock_grip_hover = None;
+        self.dock_ui.dock_grip_lit = None;
     }
 
     /// The pointer moved over `window` (`None`: the main window). Points of
@@ -362,9 +362,9 @@ impl OpenCADStudio {
     /// starts the drag's deltas afresh instead of jumping by the windows'
     /// offset.
     fn dock_drag_over(&mut self, window: Option<iced::window::Id>) {
-        if self.dock_drag_window != window {
-            self.dock_drag_window = window;
-            self.dock_drag_last = None;
+        if self.dock_ui.dock_drag_window != window {
+            self.dock_ui.dock_drag_window = window;
+            self.dock_ui.dock_drag_last = None;
         }
     }
 
@@ -375,7 +375,7 @@ impl OpenCADStudio {
         // so no cell ever hears the pointer leave: drop the hover marks,
         // or a cell stays lit as if hovered. A plain click keeps them.
         let dragged = self
-            .dock_drag
+            .dock_ui.dock_drag
             .and_then(|d| d.movement())
             .is_some_and(|(_, _, target)| target.is_some());
         if dragged {
@@ -384,12 +384,12 @@ impl OpenCADStudio {
         let mut changed = false;
         // A plain click on the icon of the group its edge shows: fold the
         // edge.
-        if let Some(side) = self.dock_fold_on_release.take() {
-            if !dragged && matches!(self.dock_drag, Some(DockDrag::Move { group: None, .. })) {
+        if let Some(side) = self.dock_ui.dock_fold_on_release.take() {
+            if !dragged && matches!(self.dock_ui.dock_drag, Some(DockDrag::Move { group: None, .. })) {
                 changed |= self.dock.set_folded(side, true);
             }
         }
-        match self.dock_drag.take() {
+        match self.dock_ui.dock_drag.take() {
             Some(DockDrag::Move {
                 group: Some((side, gi)),
                 target: Some(DropTarget::Edge { side: to, index }),
@@ -429,8 +429,8 @@ impl OpenCADStudio {
         if changed {
             self.save_config();
         }
-        self.dock_drag_last = None;
-        self.dock_drag_window = None;
+        self.dock_ui.dock_drag_last = None;
+        self.dock_ui.dock_drag_window = None;
         self.xref_col_drag = None;
         self.xref_col_last = None;
         self.xref_split_drag = false;
@@ -445,8 +445,8 @@ impl OpenCADStudio {
         // only.
         use crate::app::config::DockSide;
         use crate::ui::dock::{DockDrag, DropTarget};
-        let last = self.dock_drag_last.replace(point);
-        let Some(drag) = self.dock_drag else {
+        let last = self.dock_ui.dock_drag_last.replace(point);
+        let Some(drag) = self.dock_ui.dock_drag else {
             return;
         };
         match drag {
@@ -468,7 +468,7 @@ impl OpenCADStudio {
                 let (grab, bar) = if target.is_none() && started {
                     // The title bar under the pointer stops counting as
                     // hovered: its buttons must not ride along.
-                    self.dock_title_hover = None;
+                    self.dock_ui.dock_title_hover = None;
                     match self.dock.float_rect(panel) {
                         Some(f) => (iced::Vector::new(origin.x - f.x, origin.y - f.y), f.bar),
                         None => (
@@ -510,7 +510,7 @@ impl OpenCADStudio {
                     ) => side,
                     None => bar,
                 };
-                self.dock_drag = Some(DockDrag::Move {
+                self.dock_ui.dock_drag = Some(DockDrag::Move {
                     panel,
                     group,
                     origin: Some(origin),
@@ -555,7 +555,7 @@ impl OpenCADStudio {
                 origin,
             } => {
                 let origin = origin.unwrap_or(point);
-                self.dock_drag = Some(DockDrag::FloatSize {
+                self.dock_ui.dock_drag = Some(DockDrag::FloatSize {
                     panel,
                     edge,
                     start,
@@ -615,26 +615,26 @@ impl OpenCADStudio {
         if let crate::ui::dock::DockDrag::Move { panel, .. } = drag {
             self.dock.raise_float(panel);
         }
-        self.dock_drag = Some(drag);
-        self.dock_drag_last = None;
+        self.dock_ui.dock_drag = Some(drag);
+        self.dock_ui.dock_drag_last = None;
         // Whatever an earlier drag left to undo.
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.dock_tear_undo = None;
+            self.dock_ui.dock_tear_undo = None;
         }
-        self.dock_edge_menu = None;
-        self.dock_float_menu = None;
+        self.dock_ui.dock_edge_menu = None;
+        self.dock_ui.dock_float_menu = None;
         if peek.is_some() {
-            self.dock_peek = peek;
+            self.dock_ui.dock_peek = peek;
         }
     }
 
     /// Arm a delayed reveal or hide; it applies when its timer reports back
     /// unless a newer hover superseded it.
     fn dock_hover_arm(&mut self, target: crate::ui::dock::HoverPending) -> iced::Task<Message> {
-        self.dock_hover_gen = self.dock_hover_gen.wrapping_add(1);
-        self.dock_hover_pending = Some(target);
-        let gen = self.dock_hover_gen;
+        self.dock_ui.dock_hover_gen = self.dock_ui.dock_hover_gen.wrapping_add(1);
+        self.dock_ui.dock_hover_pending = Some(target);
+        let gen = self.dock_ui.dock_hover_gen;
         iced::Task::perform(
             crate::app::update::rest(crate::ui::dock::DOCK_HOVER_DELAY),
             move |()| Message::Dock(crate::ui::dock::DockMsg::HoverSettled(gen)),
@@ -659,15 +659,15 @@ impl OpenCADStudio {
 
     /// Drop any pending delayed reveal / hide.
     fn dock_hover_cancel(&mut self) {
-        self.dock_hover_gen = self.dock_hover_gen.wrapping_add(1);
-        self.dock_hover_pending = None;
+        self.dock_ui.dock_hover_gen = self.dock_ui.dock_hover_gen.wrapping_add(1);
+        self.dock_ui.dock_hover_pending = None;
     }
 
     /// Bring `id` into view: show its group on its edge and, where it
     /// auto-hides, keep it revealed until the pointer leaves.
     pub(crate) fn dock_reveal(&mut self, id: crate::ui::dock::PanelId) {
         self.dock.show_group_of(id);
-        self.dock_peek = Some(id);
+        self.dock_ui.dock_peek = Some(id);
         if let Some((side, _)) = self.dock.location(id) {
             if self.dock.set_folded(side, false) {
                 self.save_config();
@@ -770,7 +770,7 @@ impl OpenCADStudio {
                         self.save_config();
                     }
                     PanelId::Plugin(num) => {
-                        if let Some(panel_id) = self.plugin_panel_by_num.get(&num) {
+                        if let Some(panel_id) = self.plugins.plugin_panel_by_num.get(&num) {
                             if let Some(panel) = self.plugin_panels.get_mut(panel_id) {
                                 panel.visible = true;
                             }
@@ -887,7 +887,7 @@ impl OpenCADStudio {
                 self.save_config();
             }
             PanelId::Plugin(num) => {
-                if let Some(panel_id) = self.plugin_panel_by_num.get(&num) {
+                if let Some(panel_id) = self.plugins.plugin_panel_by_num.get(&num) {
                     if let Some(panel) = self.plugin_panels.get_mut(panel_id) {
                         panel.visible = false;
                     }
@@ -896,12 +896,12 @@ impl OpenCADStudio {
         }
         self.dock_unpeek(id);
         // A closed pallet cannot stay held by the pointer.
-        let held = match self.dock_drag {
+        let held = match self.dock_ui.dock_drag {
             Some(DockDrag::Move { panel, .. } | DockDrag::Width(panel)) => panel == id,
             _ => false,
         };
         if held {
-            self.dock_drag = None;
+            self.dock_ui.dock_drag = None;
         }
         task
     }
@@ -944,8 +944,8 @@ impl OpenCADStudio {
 
     /// Stop revealing `id` (it closed).
     pub(crate) fn dock_unpeek(&mut self, id: crate::ui::dock::PanelId) {
-        if self.dock_peek == Some(id) {
-            self.dock_peek = None;
+        if self.dock_ui.dock_peek == Some(id) {
+            self.dock_ui.dock_peek = None;
         }
     }
 
@@ -967,7 +967,7 @@ impl OpenCADStudio {
                 // entered must be visible just like a built-in reopened
                 // pallet. `dock_reveal` marks that explicit request; other
                 // plugin panels still stay hidden for the whole session.
-                PanelId::Plugin(_) if self.dock_peek == Some(id) => true,
+                PanelId::Plugin(_) if self.dock_ui.dock_peek == Some(id) => true,
                 _ => false,
             };
             if !reopened {
@@ -1021,7 +1021,7 @@ impl OpenCADStudio {
             PanelId::CommandHistory => self.show_command_history,
             PanelId::GraphicAttributes => self.show_graphic_attributes,
             PanelId::Plugin(num) => {
-                if let Some(panel_id) = self.plugin_panel_by_num.get(&num) {
+                if let Some(panel_id) = self.plugins.plugin_panel_by_num.get(&num) {
                     self.plugin_panels
                         .get(panel_id)
                         .map(|p| p.visible)
@@ -1096,7 +1096,7 @@ impl OpenCADStudio {
                 self.dock_shown_group(side) == Some(group) && self.dock_edge_expanded(side)
             }
             None if self.dock.is_separate(id) => true,
-            None => !self.dock.auto_collapse(id) || self.dock_peek == Some(id),
+            None => !self.dock.auto_collapse(id) || self.dock_ui.dock_peek == Some(id),
         }
     }
 
@@ -1122,7 +1122,7 @@ impl OpenCADStudio {
         if !self.dock.edge_auto_hide(side) {
             return !self.dock.folded(side);
         }
-        self.dock_peek
+        self.dock_ui.dock_peek
             .is_some_and(|e| self.dock_group_visible(side, gi).contains(&e))
     }
 

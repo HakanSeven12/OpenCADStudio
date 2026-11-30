@@ -34,7 +34,7 @@ struct PluginRequest<'s, 'a> {
 
 impl<'s, 'a> PluginRequest<'s, 'a> {
     fn new(session: &'s mut HostSession<'a>, quiet: bool) -> Self {
-        let was_active = std::mem::replace(&mut session.app.plugin_request_active, true);
+        let was_active = std::mem::replace(&mut session.app.plugins.plugin_request_active, true);
         if quiet {
             session.app.command_line.begin_quiet_replay();
         }
@@ -64,7 +64,7 @@ impl Drop for PluginRequest<'_, '_> {
         if self.quiet {
             self.session.app.command_line.end_quiet_replay();
         }
-        self.session.app.plugin_request_active = self.was_active;
+        self.session.app.plugins.plugin_request_active = self.was_active;
     }
 }
 

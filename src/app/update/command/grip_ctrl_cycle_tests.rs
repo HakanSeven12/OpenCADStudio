@@ -110,7 +110,7 @@ fn the_click_after_ctrl_removes_the_vertex_as_one_undo_step() {
     let _ = app.on_viewport_left_release();
     assert_eq!(polyline(&app, i, handle).vertices.len(), 2);
     assert!(app.tabs[i].active_grip.is_none());
-    assert!(app.grip_ctrl_cycle.is_none());
+    assert!(app.grip_edit.grip_ctrl_cycle.is_none());
 
     let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(polyline(&app, i, handle).vertices.len(), 3);
@@ -150,7 +150,7 @@ fn escape_during_the_cycle_restores_the_polyline() {
     assert!(app.cancel_active_grip_edit());
     assert_eq!(polyline(&app, i, handle).vertices.len(), 3);
     assert!(app.tabs[i].active_grip.is_none());
-    assert!(app.grip_ctrl_cycle.is_none());
+    assert!(app.grip_edit.grip_ctrl_cycle.is_none());
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn ctrl_leaves_other_grips_alone() {
     app.refresh_selected_grips();
     pick_up(&mut app, i, handle, 0, DVec3::ZERO);
     press_ctrl(&mut app);
-    assert!(app.grip_ctrl_cycle.is_none());
+    assert!(app.grip_edit.grip_ctrl_cycle.is_none());
     assert_eq!(
         app.tabs[i].active_grip.as_ref().map(|grip| grip.grip_id),
         Some(0)

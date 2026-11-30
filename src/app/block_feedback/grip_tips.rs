@@ -144,12 +144,12 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn hovered_dynamic_grip_tip(&self) -> Option<(Point, String)> {
         let tab = &self.tabs[self.active_tab];
-        let hover = self.grip_hover.as_ref()?;
+        let hover = self.grip_edit.grip_hover.as_ref()?;
         if hover.document != tab.id
             || hover.started.elapsed().as_millis() < 500
             || tab.active_cmd.is_some()
             || tab.active_grip.is_some()
-            || self.grip_popup.is_some()
+            || self.grip_edit.grip_popup.is_some()
             || self.visibility_popup.is_some()
             || !tab
                 .selected_grips

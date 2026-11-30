@@ -170,10 +170,10 @@ fn block_grip_description_hover_dwell_guards_and_native_visibility_are_independe
         screen: iced::Point::new(400., 300.),
         started: iced::time::Instant::now(),
     };
-    app.grip_hover = Some(hover.clone());
+    app.grip_edit.grip_hover = Some(hover.clone());
     assert!(app.hovered_dynamic_grip_tip().is_none());
     hover.started -= std::time::Duration::from_millis(600);
-    app.grip_hover = Some(hover.clone());
+    app.grip_edit.grip_hover = Some(hover.clone());
     assert!(app
         .hovered_dynamic_grip_tip()
         .unwrap()
@@ -193,21 +193,21 @@ fn block_grip_description_hover_dwell_guards_and_native_visibility_are_independe
             .contains(AUTHORED_DESCRIPTION),
         "Show Properties does not hide an enabled grip's help"
     );
-    app.grip_hover.as_mut().unwrap().document += 1;
+    app.grip_edit.grip_hover.as_mut().unwrap().document += 1;
     assert!(app.hovered_dynamic_grip_tip().is_none());
-    app.grip_hover = Some(hover.clone());
+    app.grip_edit.grip_hover = Some(hover.clone());
     let _ = app.dispatch_command("GRIPTIPS 0");
     assert!(app.hovered_dynamic_grip_tip().is_none());
     let _ = app.dispatch_command("GRIPTIPS 1");
-    app.grip_hover = Some(hover.clone());
+    app.grip_edit.grip_hover = Some(hover.clone());
     let _ = app.dispatch_command("LINE");
     assert!(app.hovered_dynamic_grip_tip().is_none());
     let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
-    app.grip_hover = Some(hover.clone());
+    app.grip_edit.grip_hover = Some(hover.clone());
     app.tabs[i].selected_grips.clear();
     assert!(app.hovered_dynamic_grip_tip().is_none());
     app.refresh_properties();
-    app.grip_hover = Some(hover);
+    app.grip_edit.grip_hover = Some(hover);
     metadata::set_text(
         &mut app.tabs[i].scene.session.document,
         definition,

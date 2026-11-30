@@ -498,7 +498,7 @@ fn setvar_quadwidth(
         Some(v) => match v.parse::<u8>() {
             Ok(width) => {
                 let width = crate::app::settings::clamp_quad_width(width);
-                app.quad_width = width;
+                app.quad_menu.quad_width = width;
                 Ok((format!("QUADWIDTH = {width}"), true))
             }
             _ => Err(format!(
@@ -507,7 +507,7 @@ fn setvar_quadwidth(
                 crate::app::settings::QUAD_WIDTH_MAX
             )),
         },
-        None => Ok((format!("QUADWIDTH = {}", app.quad_width), false)),
+        None => Ok((format!("QUADWIDTH = {}", app.quad_menu.quad_width), false)),
     }
 }
 
@@ -524,7 +524,7 @@ fn setvar_quadcommandlaunch(
     match &value {
         Some(v) => match parse_bool(v) {
             Some(on) => {
-                app.quad_command_launch = on;
+                app.quad_menu.quad_command_launch = on;
                 Ok((format!("QUADCOMMANDLAUNCH = {}", on as i32), true))
             }
             None => Err("SETVAR: 0 or 1 required.".into()),
@@ -532,7 +532,7 @@ fn setvar_quadcommandlaunch(
         None => Ok((
             format!(
                 "QUADCOMMANDLAUNCH = {}",
-                app.quad_command_launch as i32
+                app.quad_menu.quad_command_launch as i32
             ),
             false,
         )),
@@ -1303,7 +1303,7 @@ fn setvar_gripobjlimit(
     match &value {
         Some(v) => match v.parse::<i32>() {
             Ok(limit @ 0..=32767) => {
-                app.grip_object_limit = limit;
+                app.grip_edit.grip_object_limit = limit;
                 Ok((format!("GRIPOBJLIMIT = {limit}"), true))
             }
             _ => Err(
@@ -1312,7 +1312,7 @@ fn setvar_gripobjlimit(
             ),
         },
         None => Ok((
-            format!("GRIPOBJLIMIT = {}", app.grip_object_limit),
+            format!("GRIPOBJLIMIT = {}", app.grip_edit.grip_object_limit),
             false,
         )),
     }

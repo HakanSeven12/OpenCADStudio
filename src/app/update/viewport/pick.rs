@@ -1295,9 +1295,9 @@ impl OpenCADStudio {
             || self.tabs[i].active_grip.is_some()
             || self.tabs[i].active_cmd.is_some()
         {
-            self.plugin_grip_hover = None;
+            self.plugins.plugin_grip_hover = None;
         } else {
-            self.plugin_grip_hover = self.hit_plugin_grip(i, p).map(|candidate| {
+            self.plugins.plugin_grip_hover = self.hit_plugin_grip(i, p).map(|candidate| {
                 crate::plugin::grip_points::PluginGripHover {
                     plugin: candidate.plugin,
                     grip_id: candidate.grip_id,
@@ -1308,8 +1308,8 @@ impl OpenCADStudio {
             || self.tabs[i].active_grip.is_some()
             || self.tabs[i].selected_grips.is_empty()
         {
-            self.grip_hover = None;
-            self.grip_popup = None;
+            self.grip_edit.grip_hover = None;
+            self.grip_edit.grip_popup = None;
             return;
         }
         let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
@@ -1366,37 +1366,37 @@ impl OpenCADStudio {
         match hit {
             Some((grip_index, grip_id, _, _)) => {
                 let Some(&handle) = self.tabs[i].selected_grip_handles.get(grip_index) else {
-                    self.grip_hover = None;
-                    self.grip_popup = None;
+                    self.grip_edit.grip_hover = None;
+                    self.grip_edit.grip_popup = None;
                     return;
                 };
-                let same = self.grip_hover.as_ref().is_some_and(|h| {
+                let same = self.grip_edit.grip_hover.as_ref().is_some_and(|h| {
                     h.document == self.tabs[i].id && h.handle == handle && h.grip_id == grip_id
                 });
                 if !same {
-                    self.grip_hover = Some(crate::app::GripHover {
+                    self.grip_edit.grip_hover = Some(crate::app::GripHover {
                         document: self.tabs[i].id,
                         handle,
                         grip_id,
                         screen: p,
                         started: iced::time::Instant::now(),
                     });
-                    if !self.grip_popup.as_ref().is_some_and(|popup| popup.pinned) {
-                        self.grip_popup = None;
+                    if !self.grip_edit.grip_popup.as_ref().is_some_and(|popup| popup.pinned) {
+                        self.grip_edit.grip_popup = None;
                     }
-                } else if let Some(h) = self.grip_hover.as_mut() {
+                } else if let Some(h) = self.grip_edit.grip_hover.as_mut() {
                     h.screen = p;
                 }
                 // Open popup once dwell crosses the threshold. The visibility
                 // grip has its own click-to-open dropdown, so it gets no
                 // hover grip-menu.
-                if self.grip_popup.is_none()
+                if self.grip_edit.grip_popup.is_none()
                     && grip_id != crate::app::visibility::VIS_GRIP_ID
                     && grip_id != crate::app::visibility::TABLE_GRIP_ID
                     && !crate::app::block_actions::is_test_grip(grip_id)
                     && !crate::app::block_authoring_edit::is_editor_grip(grip_id)
                     && self
-                        .grip_hover
+                        .grip_edit.grip_hover
                         .as_ref()
                         .is_some_and(|h| h.started.elapsed().as_millis() >= HOVER_OPEN_MS)
                 {
@@ -1409,7 +1409,7 @@ impl OpenCADStudio {
                                 .iter()
                                 .position(|item| item.label.starts_with('✓'))
                                 .unwrap_or(0);
-                            self.grip_popup = Some(crate::app::GripPopup {
+                            self.grip_edit.grip_popup = Some(crate::app::GripPopup {
                                 handle,
                                 grip_id,
                                 anchor: p,
@@ -1422,12 +1422,12 @@ impl OpenCADStudio {
                 }
             }
             None => {
-                self.grip_hover = None;
-                if let Some(popup) = self.grip_popup.as_ref().filter(|popup| !popup.pinned) {
+                self.grip_edit.grip_hover = None;
+                if let Some(popup) = self.grip_edit.grip_popup.as_ref().filter(|popup| !popup.pinned) {
                     let dx = p.x - popup.anchor.x;
                     let dy = p.y - popup.anchor.y;
                     if (dx * dx + dy * dy).sqrt() > POPUP_DISMISS_PX {
-                        self.grip_popup = None;
+                        self.grip_edit.grip_popup = None;
                     }
                 }
             }

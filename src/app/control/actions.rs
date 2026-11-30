@@ -2328,7 +2328,7 @@ impl OpenCADStudio {
                     .split(',')
                     .filter_map(|p| p.trim().parse().ok())
                     .collect();
-                let Some(state) = self.pdf_attach.as_mut() else {
+                let Some(state) = self.pdf_dialogs.pdf_attach.as_mut() else {
                     return Err(failure("no_dialog", "The Attach dialog is not open"));
                 };
                 state.selected = pages;
@@ -2616,11 +2616,11 @@ impl OpenCADStudio {
             // `prompt=…`, `default=…`, `justify=MC`, `style=…`, `height=…`,
             // `rotation=…`, `width=…`, `on_screen=0|1`, `x=…` / `y=…` / `z=…`,
             // `mode=<bit>:0|1`, `annotative=0|1`, `align_below=0|1`, `edit_value`, `dismiss`.
-            "attr_editor" if self.attr_editor_session.is_some() => {
+            "attr_editor" if self.attribute_editor.attr_editor_session.is_some() => {
                 use crate::ui::window::attribute_editor::{AttrAnswer, AttrTab};
                 let value = string(req, "value")?;
                 let (key, v) = value.split_once('=').unwrap_or((value, ""));
-                let idx = self.attr_editor_selected;
+                let idx = self.attribute_editor.attr_editor_selected;
                 match key {
                     "tab" => Message::Attr(AttrMsg::EditorTab(match v {
                         "text" => AttrTab::TextOptions,
@@ -4250,7 +4250,7 @@ impl OpenCADStudio {
                             crate::app::StyleKind::Text,
                             old.to_string(),
                         )));
-                        if self.style_rename.is_some() {
+                        if self.style_manager.style_rename.is_some() {
                             let _ = self.update(Message::StyleRename(StyleRenameMsg::Edit(new.to_string())));
                             Message::StyleRename(StyleRenameMsg::Commit(crate::app::StyleKind::Text))
                         } else {
@@ -5515,7 +5515,7 @@ impl OpenCADStudio {
             // position (0 = first), as a click on it does.
             "grip_menu_pick" => {
                 let entries = self
-                    .grip_popup
+                    .grip_edit.grip_popup
                     .as_ref()
                     .map_or(0, |popup| popup.items.len());
                 if entries == 0 {

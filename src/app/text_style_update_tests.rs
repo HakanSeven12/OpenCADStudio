@@ -124,7 +124,7 @@ fn a_new_width_reaches_only_mtext_without_its_own() {
         .text_style_baseline(stored_handle(&app))
         .unwrap()
         .clone();
-    let changes = text_style_users::value_changes(users, &old, &app.textstyle_draft.resolved());
+    let changes = text_style_users::value_changes(users, &old, &app.text_style_manager.textstyle_draft.resolved());
     // Only the MTEXT without a code draws with the style's width.
     assert_eq!((changes[0].updated, changes[0].kept), (1, 3));
 

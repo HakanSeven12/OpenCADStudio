@@ -103,7 +103,7 @@ impl OpenCADStudio {
                 .into(),
             );
         }
-        let movement = self.dock_drag.and_then(|d| d.movement());
+        let movement = self.dock_ui.dock_drag.and_then(|d| d.movement());
         for f in &self.dock.floating {
             if !self.dock_panel_visible(f.id) {
                 continue;
@@ -125,7 +125,7 @@ impl OpenCADStudio {
         }
         // An open pallet menu hangs beside its edge's + button; a click
         // anywhere else closes it.
-        if let Some(side) = self.dock_edge_menu {
+        if let Some(side) = self.dock_ui.dock_edge_menu {
             if !self.dock_visible_groups(side).is_empty() {
                 // Checked = open and docked on this edge.
                 let checked = self.pallet_menu_entries(side, tab);
@@ -143,7 +143,7 @@ impl OpenCADStudio {
                 let menu_h = crate::ui::kit::menu::height(&items);
                 let (ww, wh) = self.dock_workspace_size();
                 let y = crate::ui::dock::strip_menu_top(
-                    self.dock_edge_menu_y.unwrap_or(plus_top),
+                    self.dock_ui.dock_edge_menu_y.unwrap_or(plus_top),
                     menu_h,
                     wh,
                 );
@@ -181,13 +181,13 @@ impl OpenCADStudio {
             .into();
         use crate::ui::dock::DockDrag;
         let capturing =
-            self.dock_drag.is_some() || self.xref_col_drag.is_some() || self.xref_split_drag;
+            self.dock_ui.dock_drag.is_some() || self.xref_col_drag.is_some() || self.xref_split_drag;
         let mut capture = mouse_area(workspace);
         if capturing {
             capture = capture
                 .on_move(move |p| Message::Dock(crate::ui::dock::DockMsg::DragMove(p)))
                 .on_release(Message::Dock(crate::ui::dock::DockMsg::DragRelease))
-                .interaction(match self.dock_drag {
+                .interaction(match self.dock_ui.dock_drag {
                     Some(DockDrag::FloatSize { edge, .. }) => edge.interaction(),
                     Some(DockDrag::Split { .. }) => iced::mouse::Interaction::ResizingVertically,
                     Some(DockDrag::Move { .. } | DockDrag::QuickProperties) => {
@@ -232,7 +232,7 @@ impl OpenCADStudio {
         // menu's toggle needs. `plugin_panel_by_num` is num -> id; one
         // reverse pass hands each row its number.
         let num_by_id: std::collections::HashMap<&str, u32> = self
-            .plugin_panel_by_num
+            .plugins.plugin_panel_by_num
             .iter()
             .map(|(num, id)| (id.as_str(), *num))
             .collect();
@@ -309,7 +309,7 @@ impl OpenCADStudio {
                 }
                 if let Some(upper) = prev {
                     let active = matches!(
-                        self.dock_drag,
+                        self.dock_ui.dock_drag,
                         Some(crate::ui::dock::DockDrag::Split { side: s, group, upper: u, .. })
                             if s == side && group == gi && u == upper
                     );
@@ -374,7 +374,7 @@ impl OpenCADStudio {
         let shown = self
             .dock_shown_group(side)
             .filter(|_| self.dock_edge_expanded(side));
-        let movement = self.dock_drag.and_then(|d| d.movement());
+        let movement = self.dock_ui.dock_drag.and_then(|d| d.movement());
         let move_target = movement.and_then(|(_, _, target)| target);
         let dragging = move_target.is_some();
         // While a pallet or group is moved the cursor stays a closed hand,
@@ -403,7 +403,7 @@ impl OpenCADStudio {
         for (n, &gi) in groups.iter().enumerate() {
             let is_open = shown == Some(gi);
             let lit =
-                target_group == Some(gi) || (!dragging && self.dock_grip_lit == Some((side, gi)));
+                target_group == Some(gi) || (!dragging && self.dock_ui.dock_grip_lit == Some((side, gi)));
             let group_dragged =
                 dragging && movement.is_some_and(|(_, group, _)| group == Some((side, gi)));
             let panels = self.dock_group_visible(side, gi);
@@ -463,7 +463,7 @@ impl OpenCADStudio {
                 // so hover reaches the neighbouring group.
                 let pad_top = if k == 0 { STRIP_PAD } else { 0.0 };
                 let pad_bottom = if k + 1 == count { STRIP_PAD } else { 0.0 };
-                let hovered = !dragging && self.dock_icon_hover == Some(id);
+                let hovered = !dragging && self.dock_ui.dock_icon_hover == Some(id);
                 let cell = container(container(content).width(Fill).height(Length::Fixed(cell_h)))
                     .padding(iced::Padding {
                         top: pad_top,
@@ -511,7 +511,7 @@ impl OpenCADStudio {
             .on_exit(Message::Dock(DockMsg::GripHoverEnd(side, gi)));
             // The band takes a press, and shows the open hand, only once it
             // has lit; until then a press goes to the tab under it.
-            let grip_ready = !moving && self.dock_grip_lit == Some((side, gi));
+            let grip_ready = !moving && self.dock_ui.dock_grip_lit == Some((side, gi));
             let band = if moving {
                 band.interaction(iced::mouse::Interaction::Grabbing)
             } else if grip_ready {
@@ -634,7 +634,7 @@ impl OpenCADStudio {
         let chrome = crate::ui::dock::Chrome {
             auto_collapse: self.dock.auto_hides(id),
             floating,
-            title_hovered: self.dock_title_hover == Some(id),
+            title_hovered: self.dock_ui.dock_title_hover == Some(id),
         };
         match id {
             crate::ui::dock::PanelId::Properties => tab.properties.view(width, chrome),
@@ -783,7 +783,7 @@ impl OpenCADStudio {
                 // A plugin body sizes to its content; the pallet's width
                 // makes it fill and reflow with the group (#3649).
                 let body: Element<'a, Message> = if let Some(panel_id) =
-                    self.plugin_panel_by_num.get(&num)
+                    self.plugins.plugin_panel_by_num.get(&num)
                 {
                     if let Some(state) = self.plugin_panels.get(panel_id) {
                         // A panel may own a scene AND a widget surface side
@@ -877,7 +877,7 @@ impl OpenCADStudio {
             bar_left,
             hidden,
         } = self.dock_float_frame(f);
-        let hovered = self.dock_title_hover == Some(f.id);
+        let hovered = self.dock_ui.dock_title_hover == Some(f.id);
         let side = if bar_left {
             crate::app::config::DockSide::Left
         } else {
@@ -951,7 +951,7 @@ impl OpenCADStudio {
         let (ww, wh) = self.dock_workspace_size();
         // The bar keeps its side; only a drag against an edge moves it.
         let bar_left = f.bar == crate::app::config::DockSide::Left;
-        let hidden = self.dock.auto_collapse(f.id) && self.dock_peek != Some(f.id);
+        let hidden = self.dock.auto_collapse(f.id) && self.dock_ui.dock_peek != Some(f.id);
         // A hidden panel keeps its title bar where it sits when shown.
         let x = if hidden && !bar_left { f.x + f.w } else { f.x };
         let frame = FloatFrame {
@@ -974,7 +974,7 @@ impl OpenCADStudio {
     fn dock_float_menu_overlay(&self) -> Option<Element<'_, Message>> {
         use crate::app::config::DockSide;
         use crate::ui::dock::DockMsg;
-        let id = self.dock_float_menu?;
+        let id = self.dock_ui.dock_float_menu?;
         let f = self.dock.float_rect(id)?;
         if !self.dock_panel_visible(id) {
             return None;
@@ -983,8 +983,8 @@ impl OpenCADStudio {
         let frame = self.dock_float_frame(f);
         // Where the right-click happened, in the workspace.
         let at = iced::Point::new(
-            frame.bar_x(f) + self.dock_float_menu_at.x,
-            frame.y + self.dock_float_menu_at.y,
+            frame.bar_x(f) + self.dock_ui.dock_float_menu_at.x,
+            frame.y + self.dock_ui.dock_float_menu_at.y,
         );
         use crate::ui::kit::menu::{self, Item, Mark};
         #[allow(unused_mut)]
@@ -1040,7 +1040,7 @@ impl OpenCADStudio {
             panel,
             self.dock.auto_collapse(panel),
             true,
-            self.dock_title_hover == Some(panel),
+            self.dock_ui.dock_title_hover == Some(panel),
             BarActions {
                 press: Message::Dock(DockMsg::WindowBarPress(window)),
                 menu: Message::Dock(DockMsg::WindowMenu(Some(window))),
@@ -1066,7 +1066,7 @@ impl OpenCADStudio {
         use crate::app::config::DockSide;
         use crate::ui::dock::DockMsg;
         use crate::ui::kit::menu::{self, Item, Mark};
-        if self.dock_window_menu != Some(window) {
+        if self.dock_ui.dock_window_menu != Some(window) {
             return None;
         }
         let items = vec![
@@ -1090,7 +1090,7 @@ impl OpenCADStudio {
         // the window.
         Some(menu::popup_at(
             items,
-            self.dock_float_menu_at,
+            self.dock_ui.dock_float_menu_at,
             iced::Size::new(placement.w, placement.h),
             Message::Dock(DockMsg::WindowMenu(None)),
         ))
@@ -1131,14 +1131,14 @@ impl OpenCADStudio {
         };
         let mut layers: Vec<Element<'_, Message>> = Vec::new();
         let group_drag = self
-            .dock_drag
+            .dock_ui.dock_drag
             .and_then(|d| d.movement())
             .and_then(|(_, g, _)| g);
         let marks_side = match target {
             DropTarget::Edge { side, .. } | DropTarget::Join { side, .. } => Some(side),
             DropTarget::Float { x, y, .. } => {
                 // A pallet's window of its own shows itself where it lands.
-                let own_window = self.dock_drag.is_some_and(|d| d.own_window().is_some());
+                let own_window = self.dock_ui.dock_drag.is_some_and(|d| d.own_window().is_some());
                 if self.dock.float_rect(id).is_none() && !own_window {
                     let (w, h) = self.dock_float_size(id);
                     layers.push(place_at(dock_ghost(id, w + DOCK_FLOAT_BAR_W, h), x, y));
@@ -1163,7 +1163,7 @@ impl OpenCADStudio {
         // following the pointer.
         if let Some(side) = marks_side {
             layers.extend(self.dock_strip_drop_marks(side, target));
-            if let Some(p) = self.dock_drag_last {
+            if let Some(p) = self.dock_ui.dock_drag_last {
                 let icons = match group_drag {
                     Some((s, g)) => self.dock_group_visible(s, g),
                     None => vec![id],
@@ -1229,7 +1229,7 @@ impl OpenCADStudio {
                 };
                 // Icons above the insertion point, counted as the strip shows
                 // them (the dragged icon still sits in its old place).
-                let dragged = self.dock_drag.and_then(|d| d.movement()).map(|(p, _, _)| p);
+                let dragged = self.dock_ui.dock_drag.and_then(|d| d.movement()).map(|(p, _, _)| p);
                 let above = self.dock.groups(side)[group].panels[..index]
                     .iter()
                     .filter(|p| self.dock_panel_visible(**p) || Some(**p) == dragged)

@@ -363,7 +363,7 @@ fn api17_update_panel_for_plugin_allows_owned_modal_dialog() {
     ));
     let field1 = |host: &HostSession| {
         host.app
-            .plugin_dialog_state
+            .plugins.plugin_dialog_state
             .as_ref()
             .unwrap()
             .text_values

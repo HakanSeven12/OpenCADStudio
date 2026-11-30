@@ -178,7 +178,7 @@ impl crate::app::OpenCADStudio {
     /// whole-text codes that only repeat the style go.
     pub(in crate::app) fn mtext_style_from_selection(&mut self, name: Option<String>) {
         // The style manager holds its own transaction.
-        if self.style_stage.is_some() {
+        if self.style_manager.style_stage.is_some() {
             return;
         }
         let Some(ed) = self.mtext_editor.as_mut() else {
@@ -227,7 +227,7 @@ impl crate::app::OpenCADStudio {
             *stored = style;
         }
         self.style_stage_commit();
-        self.style_stage = None;
+        self.style_manager.style_stage = None;
         let message = if let Some(name) = name {
             self.mtext_object_style(name.clone());
             crate::tf!("Style '{name}' created.")

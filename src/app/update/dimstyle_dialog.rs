@@ -556,7 +556,7 @@ impl OpenCADStudio {
         self.dsd = Default::default();
         self.after_style_change(StyleKind::Dim);
         self.style_stage_commit();
-        self.style_stage = None;
+        self.style_manager.style_stage = None;
     }
 
     /// The Text Style manager opened from the settings face closed: what it
@@ -1628,9 +1628,9 @@ impl OpenCADStudio {
             return Task::none();
         }
         self.dsd.open_list = None;
-        let parent = self.style_stage.take();
+        let parent = self.style_manager.style_stage.take();
         let task = self.on_text_style_dialog_open();
-        self.style_parent_stage = parent;
+        self.style_manager.style_parent_stage = parent;
         task
     }
 }

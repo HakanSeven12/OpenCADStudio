@@ -264,7 +264,7 @@ impl OpenCADStudio {
             }
         }
         let shortcut = format!("SHIFT+{}", ch.to_uppercase());
-        self.shortcut_bindings
+        self.shortcut_editor.shortcut_bindings
             .contains_key(&shortcut)
             .then(|| self.update(crate::app::Message::Shortcut(ShortcutMsg::Pressed(shortcut))))
     }

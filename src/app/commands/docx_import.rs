@@ -103,7 +103,7 @@ mod tests {
             .expect("convert the dropped DOCX");
         assert!(app.dialog_open(crate::app::ModalKind::PdfImportFile));
         let path = docx.to_str().unwrap();
-        assert_eq!(app.pdf_import_file.as_ref().unwrap().path, path);
+        assert_eq!(app.pdf_dialogs.pdf_import_file.as_ref().unwrap().path, path);
         assert_eq!(crate::scene::model::pdf_raster::page_count(path), Some(1));
         let content = crate::scene::model::pdf_vector::page_content(path, "1").unwrap();
         assert!(content

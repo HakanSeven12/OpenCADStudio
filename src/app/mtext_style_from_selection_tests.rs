@@ -204,7 +204,7 @@ fn a_taken_name_and_a_referenced_style_are_refused() {
 fn the_editor_follows_an_apply_in_the_style_manager() {
     let mut app = editing("Text", 2.5);
     let _ = app.update(Message::MText(MTextMsg::StyleManager));
-    assert_eq!(app.textstyle_selected, "Notes");
+    assert_eq!(app.text_style_manager.textstyle_selected, "Notes");
     app.tabs[app.active_tab]
         .scene
         .session.document

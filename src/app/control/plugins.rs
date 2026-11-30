@@ -29,7 +29,7 @@ impl OpenCADStudio {
             .external_plugins
             .iter()
             .map(|p| {
-                let error = self.plugin_load_errors.get(&p.id);
+                let error = self.plugins.plugin_load_errors.get(&p.id);
                 let trust = crate::plugin::external::evaluate_plugin_trust_on_disk(p);
                 let trust_label = match &trust {
                     crate::plugin::external::PluginTrustState::Bundled => "bundled",
@@ -65,7 +65,7 @@ impl OpenCADStudio {
                     "repository":p.repository,"description":p.description,
                     "commands":p.command_prefixes,"bundled":p.bundled,"trust":trust_label,
                     "status":status.key(),"error":error,
-                    "tools":self.plugin_tools.get(&p.id).map(|tools| tools.iter().map(|tool| json!({
+                    "tools":self.plugins.plugin_tools.get(&p.id).map(|tools| tools.iter().map(|tool| json!({
                         "name":tool.name,"description":tool.description,
                         "input_schema":serde_json::from_str::<Value>(&tool.input_schema)
                             .unwrap_or(Value::Null),
@@ -77,53 +77,53 @@ impl OpenCADStudio {
         // The catalog loads with the Plugin Manager; a read before it opened
         // starts the same fetches.
         let mut tasks = Vec::new();
-        if self.plugin_registry.is_empty()
-            && !self.plugin_registry_loading
-            && self.plugin_registry_error.is_none()
+        if self.plugins.plugin_registry.is_empty()
+            && !self.plugins.plugin_registry_loading
+            && self.plugins.plugin_registry_error.is_none()
         {
-            self.plugin_registry_loading = true;
+            self.plugins.plugin_registry_loading = true;
             tasks.push(self.fetch_registry_task());
         }
         let linked: Vec<String> = self
-            .plugin_repos
+            .plugins.plugin_repos
             .iter()
             .filter(|repo| {
                 !self.repo_release_tags.contains_key(*repo)
-                    && !self.plugin_releases_loading.contains(*repo)
+                    && !self.plugins.plugin_releases_loading.contains(*repo)
             })
             .cloned()
             .collect();
         for repo in linked {
             tasks.push(self.fetch_releases_task(repo));
         }
-        let catalog = if self.plugin_registry_loading {
+        let catalog = if self.plugins.plugin_registry_loading {
             "loading"
-        } else if self.plugin_registry_error.is_some() {
+        } else if self.plugins.plugin_registry_error.is_some() {
             "error"
         } else {
             "ready"
         };
 
         let entries = self
-            .plugin_registry
+            .plugins.plugin_registry
             .iter()
             .map(|e| (e.repo.as_str(), Some(e.name.as_str()), e.description.as_str(), "registry"))
             .chain(
-                self.plugin_repos
+                self.plugins.plugin_repos
                     .iter()
-                    .filter(|repo| !self.plugin_registry.iter().any(|e| &e.repo == *repo))
+                    .filter(|repo| !self.plugins.plugin_registry.iter().any(|e| &e.repo == *repo))
                     .map(|repo| (repo.as_str(), None, "", "linked")),
             );
         let available: Vec<Value> = entries
             .map(|(repo, name, description, source)| {
                 let releases = self.repo_release_tags.get(repo);
-                let status = if self.plugin_installing.contains(repo) {
+                let status = if self.plugins.plugin_installing.contains(repo) {
                     "installing"
-                } else if self.plugin_installed_now.contains_key(repo) {
+                } else if self.plugins.plugin_installed_now.contains_key(repo) {
                     "restart_to_load"
                 } else if repository_is_installed(repo, name, &self.external_plugins) {
                     "installed"
-                } else if self.plugin_releases_loading.contains(repo) {
+                } else if self.plugins.plugin_releases_loading.contains(repo) {
                     "checking_releases"
                 } else {
                     match releases {
@@ -146,10 +146,10 @@ impl OpenCADStudio {
             "ok":true,"catalog":catalog,"host_api_version":ocs_plugin_api::API_VERSION,
             "installed":installed,"available":available,
         });
-        if catalog == "loading" || !self.plugin_releases_loading.is_empty() {
+        if catalog == "loading" || !self.plugins.plugin_releases_loading.is_empty() {
             response["hint"] = json!("The catalog is still loading; read plugins again shortly.");
         }
-        if let Some(error) = &self.plugin_registry_error {
+        if let Some(error) = &self.plugins.plugin_registry_error {
             response["catalog_error"] = json!(error);
         }
         (response, Task::batch(tasks))
@@ -168,7 +168,7 @@ impl OpenCADStudio {
                 .filter_map(|id| manager.process(&id).map(|process| (id, process)))
                 .collect::<Vec<_>>()
         });
-        self.plugin_tools = processes
+        self.plugins.plugin_tools = processes
             .into_iter()
             .map(|(id, process)| (id, process.tools().unwrap_or_default()))
             .filter(|(_, tools)| !tools.is_empty())
@@ -196,11 +196,11 @@ impl OpenCADStudio {
         else {
             return Err(failure("plugin_not_loaded", format!("Plugin '{plugin}' is not running")));
         };
-        if !self.plugin_tools.contains_key(&plugin) {
+        if !self.plugins.plugin_tools.contains_key(&plugin) {
             self.refresh_plugin_tools();
         }
         let Some(definition) = self
-            .plugin_tools
+            .plugins.plugin_tools
             .get(&plugin)
             .and_then(|tools| tools.iter().find(|t| t.name == tool))
             .cloned()

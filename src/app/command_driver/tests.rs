@@ -1114,11 +1114,11 @@ mod attedit_one_at_a_time_tests {
         let _ = app.feed_script_line("");
 
         assert_eq!(
-            app.attr_editor_handle,
+            app.attribute_editor.attr_editor_handle,
             Some(beta),
             "the editor must open on the reference the block name specification names"
         );
-        assert_eq!(app.attr_editor_rows.len(), 1);
+        assert_eq!(app.attribute_editor.attr_editor_rows.len(), 1);
     }
 }
 
@@ -2022,12 +2022,12 @@ mod attedit_editor_tests {
         let _ = app.run_command_line("EATTEDIT");
 
         assert_eq!(
-            app.attr_editor_rows.len(),
+            app.attribute_editor.attr_editor_rows.len(),
             1,
             "the editor opened on the reference's one attribute"
         );
         assert_eq!(
-            app.attr_editor_rows[0].value,
+            app.attribute_editor.attr_editor_rows[0].value,
             "old",
             "the row shows the attribute's current value"
         );
@@ -4343,19 +4343,19 @@ fn plugin_command_text_input_routes_single_token_free_text_and_enter() {
         }));
     }
     app.sync_dyn_fields();
-    assert!(app.plugin_dialog_state.is_none());
+    assert!(app.plugins.plugin_dialog_state.is_none());
     assert!(app.tabs[i].dyn_fields.is_empty());
 
     let _ = app.update(crate::app::Message::CommandInput("42".into()));
     let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
     assert!(app.tabs[i].active_cmd.is_some());
-    assert!(app.plugin_dialog_state.is_none());
+    assert!(app.plugins.plugin_dialog_state.is_none());
 
     let _ = app.update(crate::app::Message::CommandInput("Hello World".into()));
     assert_eq!(app.command_line.input, "Hello World");
     let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
     assert!(app.tabs[i].active_cmd.is_some());
-    assert!(app.plugin_dialog_state.is_none());
+    assert!(app.plugins.plugin_dialog_state.is_none());
 
     let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
     assert!(app.tabs[i].active_cmd.is_none());

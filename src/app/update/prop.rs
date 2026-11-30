@@ -11,7 +11,7 @@ impl OpenCADStudio {
         match msg {
             PropMsg::HyperlinkOpen => {
                 let i = self.active_tab;
-                self.hyperlink_editor_block = None;
+                self.hyperlink_dialog.hyperlink_editor_block = None;
                 let handles = self.property_target_handles(i);
                 if handles.is_empty() && self.open_block_property_hyperlink(i) {
                     return Task::none();
@@ -586,7 +586,7 @@ impl OpenCADStudio {
                         crate::ui::properties::focused_widget_task(|v0| Message::Layer(LayerMsg::DescriptionFocus(v0))),
                     ]);
                 }
-                if self.style_rename.is_some() {
+                if self.style_manager.style_rename.is_some() {
                     rename_blur = Task::batch([
                         rename_blur,
                         crate::ui::properties::focused_widget_task(|v0| Message::StyleRename(StyleRenameMsg::Focus(v0))),

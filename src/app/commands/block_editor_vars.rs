@@ -60,7 +60,7 @@ impl OpenCADStudio {
                         &self.block_editor_preferences,
                     ));
                 self.active_modal = Some(crate::app::ModalKind::BlockEditorSettings);
-                self.modal_resize = iced::Vector::ZERO;
+                self.modal_frame.modal_resize = iced::Vector::ZERO;
             }
             return Some(Task::none());
         }

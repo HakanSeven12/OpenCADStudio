@@ -133,14 +133,14 @@ impl OpenCADStudio {
         match m {
             DockMsg::WindowBarPress(window) => self.dock_window_press(window),
             DockMsg::WindowBarDoubleClick(window) => {
-                self.dock_drag = None;
+                self.dock_ui.dock_drag = None;
                 self.return_os_window(window)
             }
             DockMsg::WindowMenu(window) => {
-                self.dock_window_menu = window;
-                self.dock_float_menu_at = self.dock_float_pointer;
+                self.dock_ui.dock_window_menu = window;
+                self.dock_ui.dock_float_menu_at = self.dock_ui.dock_float_pointer;
                 if window.is_some() {
-                    self.dock_drag = None;
+                    self.dock_ui.dock_drag = None;
                 }
                 Task::none()
             }
@@ -163,7 +163,7 @@ impl OpenCADStudio {
             }
             DockMsg::WorkspaceOrigin(origin) => {
                 if origin.is_some() {
-                    self.dock_workspace_origin = origin;
+                    self.dock_ui.dock_workspace_origin = origin;
                 }
                 Task::none()
             }
@@ -189,7 +189,7 @@ impl OpenCADStudio {
                             ..
                         },
                     ..
-                }) = self.dock_drag.as_mut()
+                }) = self.dock_ui.dock_drag.as_mut()
                 {
                     if *dragged == window {
                         *os_moved = true;
@@ -225,20 +225,20 @@ impl OpenCADStudio {
         let Some((panel, os)) = self.pallet_window(window) else {
             return Task::none();
         };
-        self.dock_window_menu = None;
+        self.dock_ui.dock_window_menu = None;
         let system = !crate::app::tool_windows::can_drag_dock();
         let start = Point::new(os.placement.x, os.placement.y);
-        self.dock_drag = Some(DockDrag::moving_window(
+        self.dock_ui.dock_drag = Some(DockDrag::moving_window(
             panel, window, start, os.scale, system,
         ));
-        self.dock_tear_undo = None;
+        self.dock_ui.dock_tear_undo = None;
         // Where it was pressed, where the system says; else its first motion.
-        if let Some(DockDrag::Move { origin, .. }) = self.dock_drag.as_mut() {
+        if let Some(DockDrag::Move { origin, .. }) = self.dock_ui.dock_drag.as_mut() {
             *origin = crate::sys::screen_cursor();
         }
-        self.dock_drag_last = None;
-        self.dock_edge_menu = None;
-        self.dock_float_menu = None;
+        self.dock_ui.dock_drag_last = None;
+        self.dock_ui.dock_edge_menu = None;
+        self.dock_ui.dock_float_menu = None;
         if system {
             return Task::none();
         }
@@ -270,7 +270,7 @@ impl OpenCADStudio {
                     ..
                 },
             ..
-        }) = self.dock_drag
+        }) = self.dock_ui.dock_drag
         else {
             return Task::none();
         };
@@ -283,7 +283,7 @@ impl OpenCADStudio {
         // The window manager moves it: hand the press over on its first
         // motion, so a double-click without moving still reads as one.
         if system {
-            self.dock_drag = None;
+            self.dock_ui.dock_drag = None;
             return iced::window::drag(window);
         }
         let u = unit(os.scale, SCREEN_IN_POINTS);
@@ -322,7 +322,7 @@ impl OpenCADStudio {
                     os_moved,
                 },
             ..
-        }) = self.dock_drag
+        }) = self.dock_ui.dock_drag
         else {
             return Task::none();
         };
@@ -351,7 +351,7 @@ impl OpenCADStudio {
             None => {
                 let moved = (screen.x - origin.x).hypot(screen.y - origin.y) / u;
                 if moved < WINDOW_DRAG_THRESHOLD {
-                    if let Some(DockDrag::Move { origin: o, .. }) = self.dock_drag.as_mut() {
+                    if let Some(DockDrag::Move { origin: o, .. }) = self.dock_ui.dock_drag.as_mut() {
                         *o = Some(origin);
                     }
                     return Task::none();
@@ -361,7 +361,7 @@ impl OpenCADStudio {
                 Vector::new((origin.x - at.x) / u, (origin.y - at.y) / u)
             }
         };
-        self.dock_title_hover = None;
+        self.dock_ui.dock_title_hover = None;
         let target = self.dock_window_target(panel, screen, grab, bar);
         let bar = match target {
             Some(
@@ -371,7 +371,7 @@ impl OpenCADStudio {
             ) => side,
             None => bar,
         };
-        self.dock_drag = Some(DockDrag::Move {
+        self.dock_ui.dock_drag = Some(DockDrag::Move {
             panel,
             group: None,
             origin: Some(origin),
@@ -396,7 +396,7 @@ impl OpenCADStudio {
             if let Some(DockDrag::Move {
                 source: DragSource::OwnWindow { os_moved, .. },
                 ..
-            }) = self.dock_drag.as_mut()
+            }) = self.dock_ui.dock_drag.as_mut()
             {
                 *os_moved = true;
             }
@@ -436,18 +436,18 @@ impl OpenCADStudio {
         );
         let (ww, wh) = self.win_size;
         if !(main.x >= 0.0 && main.y >= 0.0 && main.x < ww && main.y < wh) {
-            self.dock_drag_last = None;
+            self.dock_ui.dock_drag_last = None;
             return None;
         }
-        let origin = self.dock_workspace_origin?;
+        let origin = self.dock_ui.dock_workspace_origin?;
         let p = Point::new(main.x - origin.x, main.y - origin.y);
         let (sw, sh) = self.dock_workspace_size();
         if !(p.x >= 0.0 && p.y >= 0.0 && p.x < sw && p.y < sh) {
-            self.dock_drag_last = None;
+            self.dock_ui.dock_drag_last = None;
             return None;
         }
         // The icon that follows the pointer over a strip.
-        self.dock_drag_last = Some(p);
+        self.dock_ui.dock_drag_last = Some(p);
         Some(if self.dock.docking(panel) && !self.ctrl_down {
             self.dock_drop_target(panel, p, grab, bar)
         } else {
@@ -473,16 +473,16 @@ impl OpenCADStudio {
                     ..
                 },
             ..
-        }) = self.dock_drag
+        }) = self.dock_ui.dock_drag
         else {
             return Task::none();
         };
         if dragged != window {
             return Task::none();
         }
-        self.dock_drag = None;
-        self.dock_drag_last = None;
-        let undo = self.dock_tear_undo.take();
+        self.dock_ui.dock_drag = None;
+        self.dock_ui.dock_drag_last = None;
+        let undo = self.dock_ui.dock_tear_undo.take();
         let Some((_, os)) = self.pallet_window(window) else {
             return Task::none();
         };
@@ -537,9 +537,9 @@ impl OpenCADStudio {
                 self.dock.raise_float(panel);
             }
         }
-        self.dock_icon_hover = None;
-        self.dock_grip_hover = None;
-        self.dock_grip_lit = None;
+        self.dock_ui.dock_icon_hover = None;
+        self.dock_ui.dock_grip_hover = None;
+        self.dock_ui.dock_grip_lit = None;
         self.dock_reveal(panel);
         self.save_config();
         // Its window closes as the update settles: it is no longer separate.
@@ -558,12 +558,12 @@ impl OpenCADStudio {
                     ..
                 },
             ..
-        }) = self.dock_drag
+        }) = self.dock_ui.dock_drag
         else {
             return Task::none();
         };
-        self.dock_drag = None;
-        self.dock_drag_last = None;
+        self.dock_ui.dock_drag = None;
+        self.dock_ui.dock_drag_last = None;
         let Some((_, os)) = self.pallet_window(window) else {
             return Task::none();
         };
@@ -602,7 +602,7 @@ impl OpenCADStudio {
                     ..
                 },
             ..
-        }) = self.dock_drag
+        }) = self.dock_ui.dock_drag
         else {
             return;
         };
@@ -621,7 +621,7 @@ impl OpenCADStudio {
         let target = self.dock_window_target(panel, screen, grab, bar);
         if let Some(DockDrag::Move {
             target: t, bar: b, ..
-        }) = self.dock_drag.as_mut()
+        }) = self.dock_ui.dock_drag.as_mut()
         {
             *t = target;
             if let Some(
@@ -702,12 +702,12 @@ impl OpenCADStudio {
             return Task::none();
         }
         if fold {
-            if !self.dock.auto_collapse(panel) || self.dock_drag.is_some() {
+            if !self.dock.auto_collapse(panel) || self.dock_ui.dock_drag.is_some() {
                 return Task::none();
             }
             // Its menu, or a popup of the pallet, keeps it open until it
             // closes; then it folds unless the pointer is back.
-            if self.dock_window_menu == Some(window) || self.dock_popup_open() {
+            if self.dock_ui.dock_window_menu == Some(window) || self.dock_popup_open() {
                 return self.dock_window_hover(window, false);
             }
         }
@@ -772,7 +772,7 @@ impl OpenCADStudio {
     /// its title bar is held, the main window while a single pallet is
     /// dragged in it (to see the pointer leave it) or was torn out of it.
     pub(crate) fn dock_pointer_feed(&self) -> Option<iced::window::Id> {
-        match self.dock_drag? {
+        match self.dock_ui.dock_drag? {
             // Torn out, until the system's move loop takes it over.
             DockDrag::Move {
                 source:
@@ -793,7 +793,7 @@ impl OpenCADStudio {
     /// knows where the main window is on the screen.
     fn dock_drag_out_possible(&self) -> bool {
         matches!(
-            self.dock_drag,
+            self.dock_ui.dock_drag,
             Some(DockDrag::Move {
                 group: None,
                 source: DragSource::Workspace,
@@ -822,7 +822,7 @@ impl OpenCADStudio {
                     ..
                 },
             ..
-        }) = self.dock_drag
+        }) = self.dock_ui.dock_drag
         {
             let u = unit(main_scale, SCREEN_IN_POINTS);
             let screen = crate::sys::screen_cursor()
@@ -843,7 +843,7 @@ impl OpenCADStudio {
             grab,
             bar,
             ..
-        }) = self.dock_drag
+        }) = self.dock_ui.dock_drag
         else {
             // Not past the drag threshold yet: nothing to tear out.
             return Task::none();
@@ -862,8 +862,8 @@ impl OpenCADStudio {
             self.dock = *undo;
             return opened;
         };
-        self.dock_tear_undo = Some(undo);
-        self.dock_drag = Some(DockDrag::Move {
+        self.dock_ui.dock_tear_undo = Some(undo);
+        self.dock_ui.dock_drag = Some(DockDrag::Move {
             panel,
             group: None,
             origin: None,
@@ -880,13 +880,13 @@ impl OpenCADStudio {
                 os_moved: false,
             },
         });
-        self.dock_drag_last = None;
-        self.dock_drag_window = None;
-        self.dock_fold_on_release = None;
-        self.dock_title_hover = None;
-        self.dock_icon_hover = None;
-        self.dock_grip_hover = None;
-        self.dock_grip_lit = None;
+        self.dock_ui.dock_drag_last = None;
+        self.dock_ui.dock_drag_window = None;
+        self.dock_ui.dock_fold_on_release = None;
+        self.dock_ui.dock_title_hover = None;
+        self.dock_ui.dock_icon_hover = None;
+        self.dock_ui.dock_grip_hover = None;
+        self.dock_ui.dock_grip_lit = None;
         // Windows: once its window is up, the system's move loop takes it
         // over in the same drag, so it snaps (see `hand_move_to_system`).
         let opened = if hand_move_to_system() {
@@ -905,12 +905,12 @@ impl OpenCADStudio {
     /// The button came up in the main window (maybe outside it) while a
     /// pallet was dragged there, or torn out from there.
     fn dock_main_release(&mut self) -> Task<Message> {
-        if let Some(window) = self.dock_drag.and_then(|d| d.own_window()) {
+        if let Some(window) = self.dock_ui.dock_drag.and_then(|d| d.own_window()) {
             return self.dock_window_drag_release(window);
         }
         // Over the workspace the capture layer hears the release too;
         // whichever comes first lands the pallet.
-        if matches!(self.dock_drag, Some(DockDrag::Move { .. })) {
+        if matches!(self.dock_ui.dock_drag, Some(DockDrag::Move { .. })) {
             self.dock_drag_release();
         }
         Task::none()
@@ -921,14 +921,14 @@ impl OpenCADStudio {
     /// window goes back to where its drag began; a drag in the main window
     /// just ends, changing nothing.
     pub(crate) fn dock_drag_cancel(&mut self) -> Task<Message> {
-        match self.dock_drag {
+        match self.dock_ui.dock_drag {
             Some(DockDrag::Move {
                 source: DragSource::OwnWindow { torn_out: true, .. },
                 ..
             }) => {
-                self.dock_drag = None;
-                self.dock_drag_last = None;
-                if let Some(undo) = self.dock_tear_undo.take() {
+                self.dock_ui.dock_drag = None;
+                self.dock_ui.dock_drag_last = None;
+                if let Some(undo) = self.dock_ui.dock_tear_undo.take() {
                     // Its window closes as the update settles.
                     self.dock = *undo;
                 }
@@ -939,9 +939,9 @@ impl OpenCADStudio {
                 ..
             }) => self.dock_window_drag_cancel(),
             Some(DockDrag::Move { .. }) => {
-                self.dock_drag = None;
-                self.dock_drag_last = None;
-                self.dock_fold_on_release = None;
+                self.dock_ui.dock_drag = None;
+                self.dock_ui.dock_drag_last = None;
+                self.dock_ui.dock_fold_on_release = None;
                 // The strips were rebuilt under the drag's capture layer:
                 // no cell heard the pointer leave.
                 self.dock_clear_hover();

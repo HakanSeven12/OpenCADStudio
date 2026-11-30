@@ -83,7 +83,7 @@ fn conversion_loss_long_list_scrolls_without_moving_actions() {
             ("small", (640.0, 480.0), Vector::ZERO),
             ("shrunk", (420.0, 300.0), Vector::new(300.0, 400.0)),
         ] {
-            app.modal_resize = extra;
+            app.modal_frame.modal_resize = extra;
             let mut ui = Simulator::with_size(iced::Settings::default(), size, warning(&app));
             let save = visible(&mut ui, t!("Save anyway").as_ref());
             let back = visible(&mut ui, t!("Back").as_ref());

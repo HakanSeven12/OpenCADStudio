@@ -177,23 +177,23 @@ impl OpenCADStudio {
 
     pub(super) fn style_selected(&self, kind: StyleKind) -> String {
         match kind {
-            StyleKind::Text => self.textstyle_selected.clone(),
+            StyleKind::Text => self.text_style_manager.textstyle_selected.clone(),
             StyleKind::Dim => self.dimstyle_selected.clone(),
             StyleKind::Table => self.tablestyle_selected.clone(),
             StyleKind::MLeader => self.mleaderstyle_selected.clone(),
             StyleKind::MLine => self.mlstyle_selected.clone(),
-            StyleKind::Linetype => self.linetype_selected.clone(),
+            StyleKind::Linetype => self.linetype_manager.linetype_selected.clone(),
         }
     }
 
     fn set_style_selected(&mut self, kind: StyleKind, name: String) {
         match kind {
-            StyleKind::Text => self.textstyle_selected = name,
+            StyleKind::Text => self.text_style_manager.textstyle_selected = name,
             StyleKind::Dim => self.dimstyle_selected = name,
             StyleKind::Table => self.tablestyle_selected = name,
             StyleKind::MLeader => self.mleaderstyle_selected = name,
             StyleKind::MLine => self.mlstyle_selected = name,
-            StyleKind::Linetype => self.linetype_selected = name,
+            StyleKind::Linetype => self.linetype_manager.linetype_selected = name,
         }
     }
 
@@ -449,7 +449,7 @@ impl OpenCADStudio {
                     // The open manager restores these on Close and puts them
                     // in the Apply undo step.
                     if let (Some(stage), Some(before)) =
-                        (self.style_stage.as_mut(), doc.get_entity_arc(handle))
+                        (self.style_manager.style_stage.as_mut(), doc.get_entity_arc(handle))
                     {
                         stage.entities.entry(handle).or_insert(before);
                     }
@@ -547,7 +547,7 @@ impl OpenCADStudio {
                     .collect();
                 for handle in handles {
                     if let (Some(stage), Some(before)) =
-                        (self.style_stage.as_mut(), doc.get_entity_arc(handle))
+                        (self.style_manager.style_stage.as_mut(), doc.get_entity_arc(handle))
                     {
                         stage.entities.entry(handle).or_insert(before);
                     }
@@ -638,7 +638,7 @@ impl OpenCADStudio {
                     // The open manager restores these on Close and puts them
                     // in the Apply undo step.
                     if let (Some(stage), Some(before)) =
-                        (self.style_stage.as_mut(), doc.get_entity_arc(handle))
+                        (self.style_manager.style_stage.as_mut(), doc.get_entity_arc(handle))
                     {
                         stage.entities.entry(handle).or_insert(before);
                     }
@@ -675,7 +675,7 @@ impl OpenCADStudio {
     /// is fixed (the window says why beside Apply).
     pub(super) fn style_editor_blocked(&self, kind: StyleKind) -> bool {
         match kind {
-            StyleKind::Text => self.textstyle_draft.invalid_fields() > 0,
+            StyleKind::Text => self.text_style_manager.textstyle_draft.invalid_fields() > 0,
             StyleKind::Linetype => self.linetype_draft_error().is_some(),
             _ => false,
         }
@@ -797,18 +797,18 @@ impl OpenCADStudio {
         self.flush_style_editor(kind);
         self.set_style_selected(kind, name.clone());
         self.load_style_bufs(kind);
-        self.style_rename_buf = name.clone();
-        self.style_rename = Some(name);
-        self.style_rename_kind = Some(kind);
+        self.style_manager.style_rename_buf = name.clone();
+        self.style_manager.style_rename = Some(name);
+        self.style_manager.style_rename_kind = Some(kind);
     }
 
     /// Commit the inline rename. No-op (with feedback) on empty / unchanged /
     /// colliding names, and the Standard style cannot be renamed.
     pub(super) fn style_rename_commit(&mut self, kind: StyleKind) {
-        let Some(old) = self.style_rename.take() else {
+        let Some(old) = self.style_manager.style_rename.take() else {
             return;
         };
-        let typed = std::mem::take(&mut self.style_rename_buf);
+        let typed = std::mem::take(&mut self.style_manager.style_rename_buf);
         let new = typed.trim().to_string();
         // A text style name follows the window's naming rules; a refusal is
         // shown on a card and the style keeps its name.
@@ -817,7 +817,7 @@ impl OpenCADStudio {
                 self.style_exists(kind, trimmed)
             });
             if let Some(notice) = notice {
-                self.textstyle_card = Some(crate::ui::style::textstyle::Card::Name(notice));
+                self.text_style_manager.textstyle_card = Some(crate::ui::style::textstyle::Card::Name(notice));
                 return;
             }
         }
@@ -862,8 +862,8 @@ impl OpenCADStudio {
     }
 
     pub(super) fn style_rename_cancel(&mut self) {
-        self.style_rename = None;
-        self.style_rename_buf.clear();
+        self.style_manager.style_rename = None;
+        self.style_manager.style_rename_buf.clear();
     }
 
     // ── Staging: nothing persists until Apply ──────────────────────────────
@@ -1022,7 +1022,7 @@ impl OpenCADStudio {
     /// The text style with this handle as it was before the open manager's
     /// changes, or as last applied.
     pub(super) fn text_style_baseline(&self, handle: Handle) -> Option<&TextStyle> {
-        let stage = self.style_stage.as_ref()?;
+        let stage = self.style_manager.style_stage.as_ref()?;
         stage
             .baseline
             .text_styles
@@ -1034,7 +1034,7 @@ impl OpenCADStudio {
     /// restores it and Apply puts it in the undo step.
     pub(super) fn style_stage_keep_entity(&mut self, tab: usize, handle: Handle) {
         if let (Some(stage), Some(before)) = (
-            self.style_stage.as_mut(),
+            self.style_manager.style_stage.as_mut(),
             self.tabs[tab].scene.session.document.get_entity_arc(handle),
         ) {
             stage.entities.entry(handle).or_insert(before);
@@ -1057,7 +1057,7 @@ impl OpenCADStudio {
     fn begin_style_stage(&mut self, linetypes: bool) {
         let dirty_at_open = self.tabs[self.active_tab].dirty;
         let baseline = self.capture_style_state(linetypes);
-        self.style_stage = Some(StyleStage {
+        self.style_manager.style_stage = Some(StyleStage {
             dirty_at_open,
             baseline,
             entities: FxHashMap::default(),
@@ -1069,7 +1069,7 @@ impl OpenCADStudio {
 
     /// Whether the open transaction covers linetypes.
     pub(super) fn linetypes_are_staged(&self) -> bool {
-        self.style_stage
+        self.style_manager.style_stage
             .as_ref()
             .is_some_and(|stage| stage.linetypes)
     }
@@ -1078,7 +1078,7 @@ impl OpenCADStudio {
     /// undo entry, mark the tab dirty, and rebuild the drawing.
     pub(super) fn style_stage_commit(&mut self) {
         let i = self.active_tab;
-        let Some(mut stage) = self.style_stage.take() else {
+        let Some(mut stage) = self.style_manager.style_stage.take() else {
             // No staged edits: a bare Apply has no geometry work to publish.
             self.sync_ribbon_styles();
             return;
@@ -1191,7 +1191,7 @@ impl OpenCADStudio {
         // Re-baseline so further edits in the still-open window stage afresh.
         // Captured after the ribbon sync, which can move the ribbon's active
         // styles: a second untouched Apply must find nothing changed.
-        self.style_stage = Some(StyleStage {
+        self.style_manager.style_stage = Some(StyleStage {
             dirty_at_open: self.tabs[i].dirty,
             baseline: self.capture_style_state(linetypes),
             entities: FxHashMap::default(),
@@ -1205,15 +1205,15 @@ impl OpenCADStudio {
     /// transaction (one undo step when the parent closes) and become what
     /// the child's Close keeps. `false` when there is no parent.
     pub(super) fn style_stage_child_apply(&mut self) -> bool {
-        let Some(parent) = self.style_parent_stage.as_mut() else {
+        let Some(parent) = self.style_manager.style_parent_stage.as_mut() else {
             return false;
         };
-        if let Some(child) = self.style_stage.take() {
+        if let Some(child) = self.style_manager.style_stage.take() {
             // The parent keeps each entity as it was before either opened.
             for (handle, before) in child.entities {
                 parent.entities.entry(handle).or_insert(before);
             }
-            self.style_stage = Some(StyleStage {
+            self.style_manager.style_stage = Some(StyleStage {
                 dirty_at_open: child.dirty_at_open,
                 baseline: self.capture_style_state(child.linetypes),
                 entities: FxHashMap::default(),
@@ -1230,13 +1230,13 @@ impl OpenCADStudio {
     /// parent's transaction goes on.
     pub(super) fn style_stage_child_close(&mut self) {
         self.style_stage_discard();
-        self.style_stage = self.style_parent_stage.take();
+        self.style_manager.style_stage = self.style_manager.style_parent_stage.take();
     }
 
     /// Discard staged changes (window closed without Apply): restore the
     /// snapshot taken when the manager opened.
     pub(super) fn style_stage_discard(&mut self) {
-        let Some(stage) = self.style_stage.take() else {
+        let Some(stage) = self.style_manager.style_stage.take() else {
             return;
         };
         let i = self.active_tab;
@@ -1740,7 +1740,7 @@ impl OpenCADStudio {
     pub(super) fn scale_stage_begin(&mut self) {
         let dirty_at_open = self.tabs[self.active_tab].dirty;
         let baseline = self.capture_scale_state();
-        self.scale_stage = Some(ScaleStage {
+        self.scale_list.scale_stage = Some(ScaleStage {
             dirty_at_open,
             baseline,
             changed: false,
@@ -1751,7 +1751,7 @@ impl OpenCADStudio {
     /// Flag that the staged scale list has actually been mutated, so a later
     /// Apply commits (and a no-op Apply doesn't dirty the drawing).
     pub(super) fn scale_stage_mark(&mut self) {
-        if let Some(s) = self.scale_stage.as_mut() {
+        if let Some(s) = self.scale_list.scale_stage.as_mut() {
             s.changed = true;
         }
     }
@@ -1759,7 +1759,7 @@ impl OpenCADStudio {
     /// Flag that the manager materialised the fallback scale set on open, so
     /// the discard reverts it even when the user made no edit.
     pub(super) fn scale_stage_materialized(&mut self) {
-        if let Some(s) = self.scale_stage.as_mut() {
+        if let Some(s) = self.scale_list.scale_stage.as_mut() {
             s.materialized = true;
         }
     }
@@ -1769,11 +1769,11 @@ impl OpenCADStudio {
     /// (nothing staged) does nothing.
     pub(super) fn scale_stage_commit(&mut self) {
         let i = self.active_tab;
-        let Some(stage) = self.scale_stage.take() else {
+        let Some(stage) = self.scale_list.scale_stage.take() else {
             return;
         };
         if !stage.changed {
-            self.scale_stage = Some(stage);
+            self.scale_list.scale_stage = Some(stage);
             return;
         }
         let edited = self.capture_scale_state();
@@ -1781,7 +1781,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "SCALELISTEDIT");
         self.restore_scale_state(&edited);
         self.tabs[i].dirty = true;
-        self.scale_stage = Some(ScaleStage {
+        self.scale_list.scale_stage = Some(ScaleStage {
             dirty_at_open: true,
             baseline: edited,
             changed: false,
@@ -1794,7 +1794,7 @@ impl OpenCADStudio {
     /// Discard staged scale changes (window closed without Apply): restore the
     /// snapshot taken when the manager opened. No-op when nothing was staged.
     pub(super) fn scale_stage_discard(&mut self) {
-        let Some(stage) = self.scale_stage.take() else {
+        let Some(stage) = self.scale_list.scale_stage.take() else {
             return;
         };
         // Revert on a real edit *or* when only the fallback set was materialised
@@ -1823,8 +1823,8 @@ mod rename_follow_tests {
         let mut ds = DimStyle::new("D");
         ds.dimtxsty = "OLD".to_string();
         app.tabs[i].scene.session.document.dim_styles.add(ds).unwrap();
-        app.style_rename = Some("OLD".to_string());
-        app.style_rename_buf = "NEW".to_string();
+        app.style_manager.style_rename = Some("OLD".to_string());
+        app.style_manager.style_rename_buf = "NEW".to_string();
         app.style_rename_commit(StyleKind::Text);
         let dim = app.tabs[i].scene.session.document.dim_styles.get("D").unwrap();
         assert_eq!(

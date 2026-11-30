@@ -167,17 +167,17 @@ fn moving_on_asks_yes_applies_and_no_drops_the_change() {
 
     // Leaving a changed style asks first and stays until answered.
     select(&mut app, "Beta");
-    assert!(matches!(app.textstyle_card, Some(Card::Modified(_))));
-    assert_eq!(app.textstyle_selected, "Alpha");
+    assert!(matches!(app.text_style_manager.textstyle_card, Some(Card::Modified(_))));
+    assert_eq!(app.text_style_manager.textstyle_selected, "Alpha");
     answer(&mut app, true);
-    assert_eq!(app.textstyle_selected, "Beta");
+    assert_eq!(app.text_style_manager.textstyle_selected, "Beta");
     assert_eq!(style(&app, "Alpha").height, 3.0);
     assert!(pending(&app).is_empty());
 
     edit(&mut app, "height", "4");
     select(&mut app, "Gamma");
     answer(&mut app, false);
-    assert_eq!(app.textstyle_selected, "Gamma");
+    assert_eq!(app.text_style_manager.textstyle_selected, "Gamma");
     assert_eq!(style(&app, "Beta").height, 2.5);
     assert!(pending(&app).is_empty());
 }
@@ -223,8 +223,8 @@ fn reverting_a_value_drops_the_style_from_the_summary() {
     edit(&mut app, "height", "2.5");
     assert!(pending(&app).is_empty());
     select(&mut app, "Spare");
-    assert!(app.textstyle_card.is_none());
-    assert_eq!(app.textstyle_selected, "Spare");
+    assert!(app.text_style_manager.textstyle_card.is_none());
+    assert_eq!(app.text_style_manager.textstyle_selected, "Spare");
 }
 
 #[test]

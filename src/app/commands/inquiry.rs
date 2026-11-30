@@ -1181,8 +1181,8 @@ impl OpenCADStudio {
         // block editor, where dragging one moves the outer reference
         // instead of block-local geometry (#517).
         self.tabs[i].active_grip = None;
-        self.grip_hover = None;
-        self.grip_popup = None;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
         self.visibility_popup = None;
         self.table_popup = None;
         // Entering BEDIT changes which block is assembled, not the
@@ -1216,8 +1216,8 @@ impl OpenCADStudio {
         self.tabs[i].scene.block_edit.block_edit_block = None;
         self.tabs[i].scene.deselect_all();
         self.tabs[i].active_grip = None;
-        self.grip_hover = None;
-        self.grip_popup = None;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
         self.visibility_popup = None;
         self.table_popup = None;
 

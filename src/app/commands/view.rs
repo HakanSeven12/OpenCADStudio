@@ -82,8 +82,8 @@ impl OpenCADStudio {
         match rows {
             Ok(rows) => {
                 let n = rows.len();
-                self.shortcut_bindings.extend(rows);
-                crate::app::shortcuts::sync_space_dispatch_flag(&self.shortcut_bindings);
+                self.shortcut_editor.shortcut_bindings.extend(rows);
+                crate::app::shortcuts::sync_space_dispatch_flag(&self.shortcut_editor.shortcut_bindings);
                 self.persist_settings_if_changed();
                 self.command_line.push_output(
                     crate::tf!("CUIIMPORT: loaded {n} shortcut(s) from \"{path}\".").as_ref(),
@@ -123,15 +123,15 @@ mod cuiimport_read_tests {
         let path = std::env::temp_dir().join(format!("ocs-cuiimport-{}.txt", std::process::id()));
         std::fs::write(&path, "# shortcuts\nCTRL+ALT+K LINE\n").expect("write the shortcuts");
         let shown = path.display().to_string();
-        let before = app.shortcut_bindings.len();
+        let before = app.shortcut_editor.shortcut_bindings.len();
         let task = app.dispatch_command(&format!("CUIIMPORT {shown}"));
         assert_eq!(
-            app.shortcut_bindings.len(),
+            app.shortcut_editor.shortcut_bindings.len(),
             before,
             "nothing during the read"
         );
         app.drive_headless_task(task).expect("the read task");
-        assert_eq!(app.shortcut_bindings.len(), before + 1);
+        assert_eq!(app.shortcut_editor.shortcut_bindings.len(), before + 1);
         assert!(app.command_line.history_plain_text().contains(&format!(
             "CUIIMPORT: loaded 1 shortcut(s) from \"{shown}\"."
         )));
@@ -155,14 +155,14 @@ mod cuiimport_read_tests {
     #[test]
     fn a_reader_panic_is_an_error() {
         let mut app = new_app();
-        let before = app.shortcut_bindings.clone();
+        let before = app.shortcut_editor.shortcut_bindings.clone();
         let task = app.import_shortcuts_file_with("panics.txt", |_| panic!("a reader bug"));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(
             app.command_line.last_error.as_deref(),
             Some("CUIIMPORT failed: a reader bug")
         );
-        assert_eq!(app.shortcut_bindings, before);
+        assert_eq!(app.shortcut_editor.shortcut_bindings, before);
     }
 }
 
@@ -515,10 +515,10 @@ impl OpenCADStudio {
                     );
                     return Some(Task::none());
                 }
-                let mut keys: Vec<(&String, &String)> = self.shortcut_bindings.iter().collect();
+                let mut keys: Vec<(&String, &String)> = self.shortcut_editor.shortcut_bindings.iter().collect();
                 keys.sort_by(|a, b| a.0.cmp(b.0));
                 let text: String = keys.iter().map(|(k, v)| format!("{k} {v}\n")).collect();
-                let count = self.shortcut_bindings.len();
+                let count = self.shortcut_editor.shortcut_bindings.len();
                 match std::fs::write(path, text) {
                     Ok(()) => self.command_line.push_output(
                         crate::tf!("CUIEXPORT: wrote {count} shortcut(s) to \"{path}\".").as_ref(),
@@ -565,9 +565,9 @@ impl OpenCADStudio {
                             if key.is_empty() {
                                 self.command_line.push_error(crate::t!("Usage: SHORTCUTS SET <key> <command>  e.g. SHORTCUTS SET CTRL+D DIST").as_ref());
                             } else {
-                                self.shortcut_bindings.insert(key.clone(), cmd_str.clone());
+                                self.shortcut_editor.shortcut_bindings.insert(key.clone(), cmd_str.clone());
                                 crate::app::shortcuts::sync_space_dispatch_flag(
-                                    &self.shortcut_bindings,
+                                    &self.shortcut_editor.shortcut_bindings,
                                 );
                                 self.persist_settings_if_changed();
                                 self.command_line.push_output(
@@ -582,12 +582,12 @@ impl OpenCADStudio {
                             self.command_line
                                 .push_error(crate::t!("Usage: SHORTCUTS CLEAR <key>").as_ref());
                         } else if self
-                            .shortcut_bindings
+                            .shortcut_editor.shortcut_bindings
                             .remove(&crate::app::shortcuts::normalize_key(&key))
                             .is_some()
                         {
                             crate::app::shortcuts::sync_space_dispatch_flag(
-                                &self.shortcut_bindings,
+                                &self.shortcut_editor.shortcut_bindings,
                             );
                             self.persist_settings_if_changed();
                             self.command_line

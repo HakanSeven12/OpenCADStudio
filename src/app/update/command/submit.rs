@@ -39,7 +39,7 @@ impl OpenCADStudio {
         // grip edit is alive. Do not let a stale Radius / Lengthen /
         // Arc Length prompt consume Enter or coordinates from a later
         // drawing command.
-        let stale_interactive_grip_prompt = self.grip_pending.as_ref().is_some_and(|pending| {
+        let stale_interactive_grip_prompt = self.grip_edit.grip_pending.as_ref().is_some_and(|pending| {
             let expected_mode = match pending.action {
                 crate::scene::model::object::GripMenuAction::Lengthen => {
                     Some(GripEditMode::Lengthen)
@@ -71,9 +71,9 @@ impl OpenCADStudio {
             })
         });
         if stale_interactive_grip_prompt {
-            self.grip_pending = None;
+            self.grip_edit.grip_pending = None;
         }
-        if let Some(pending) = self.grip_pending.take() {
+        if let Some(pending) = self.grip_edit.grip_pending.take() {
             let i = self.active_tab;
             if self.reject_locked_edit(i, pending.handle) {
                 self.cancel_active_grip_edit();
@@ -93,7 +93,7 @@ impl OpenCADStudio {
                 self.command_line.push_error(
                     crate::tf!("{}: expected a number, got \"{raw}\"", pending.label).as_ref(),
                 );
-                self.grip_pending = Some(pending);
+                self.grip_edit.grip_pending = Some(pending);
                 return self.focus_cmd_input();
             };
             let interactive_value_grip = self.tabs[i].active_grip.as_ref().is_some_and(|grip| {
@@ -169,7 +169,7 @@ impl OpenCADStudio {
                     return self.focus_cmd_input();
                 }
             }
-            let point_override = self.grip_point_override.take();
+            let point_override = self.grip_edit.grip_point_override.take();
 
             if let Some(grip) = self.tabs[i]
                 .active_grip
@@ -275,7 +275,7 @@ impl OpenCADStudio {
                         // invalidated by the normal grip-finalization path.
                         //
                         // Seed the same bookkeeping here before modifying the entities.
-                        if self.grip_preview_handles.is_empty() {
+                        if self.grip_edit.grip_preview_handles.is_empty() {
                             let mut seen_handles = rustc_hash::FxHashSet::default();
 
                             let edited_handles: Vec<_> = grip
@@ -285,12 +285,12 @@ impl OpenCADStudio {
                                 .filter(|handle| seen_handles.insert(*handle))
                                 .collect();
 
-                            if self.grip_dirty_before.is_none() {
-                                self.grip_dirty_before = Some(self.tabs[i].dirty);
+                            if self.grip_edit.grip_dirty_before.is_none() {
+                                self.grip_edit.grip_dirty_before = Some(self.tabs[i].dirty);
                             }
 
-                            if self.grip_originals.is_empty() {
-                                self.grip_originals = edited_handles
+                            if self.grip_edit.grip_originals.is_empty() {
+                                self.grip_edit.grip_originals = edited_handles
                                     .iter()
                                     .filter_map(|&handle| {
                                         self.tabs[i]
@@ -305,7 +305,7 @@ impl OpenCADStudio {
 
                             self.capture_grip_history_originals(i, &edited_handles);
 
-                            self.grip_preview_handles = edited_handles;
+                            self.grip_edit.grip_preview_handles = edited_handles;
                         }
                         let delta = target - grip.last_world;
 

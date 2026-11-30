@@ -66,7 +66,7 @@ fn dock_app() -> OpenCADStudio {
 
 /// Where the current dock drag would land, if it has started.
 fn drag_target(app: &OpenCADStudio) -> Option<crate::ui::dock::DropTarget> {
-    app.dock_drag
+    app.dock_ui.dock_drag
         .and_then(|d| d.movement())
         .and_then(|(_, _, target)| target)
 }
@@ -348,17 +348,17 @@ fn dock_hover_reveals_groups_only_on_an_auto_hiding_edge() {
     let _ = app.on_dock(DockMsg::Hover(PanelId::Browser));
     // ...but only once the pointer rests: the reveal waits for the delay.
     assert!(!app.dock_edge_expanded(DockSide::Left));
-    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
+    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_ui.dock_hover_gen));
     assert!(app.dock_edge_expanded(DockSide::Left));
     assert_eq!(app.dock_shown_group(DockSide::Left), Some(1));
     // Leaving and coming back within the delay keeps it open.
     let _ = app.on_dock(DockMsg::HoverExit);
-    let stale = app.dock_hover_gen;
+    let stale = app.dock_ui.dock_hover_gen;
     let _ = app.on_dock(DockMsg::HoverStay);
     let _ = app.on_dock(DockMsg::HoverSettled(stale));
     assert!(app.dock_edge_expanded(DockSide::Left));
     let _ = app.on_dock(DockMsg::HoverExit);
-    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
+    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_ui.dock_hover_gen));
     assert!(!app.dock_edge_expanded(DockSide::Left));
     // Without auto-hide, hovering does not switch groups (clicks do).
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Properties));
@@ -374,21 +374,21 @@ fn dock_auto_hide_waits_for_an_open_layer_color_dropdown() {
     app.dock.left.push(DockGroup::single(PanelId::Layers));
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Layers));
     let _ = app.on_dock(DockMsg::Hover(PanelId::Layers));
-    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
-    assert_eq!(app.dock_peek, Some(PanelId::Layers));
+    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_ui.dock_hover_gen));
+    assert_eq!(app.dock_ui.dock_peek, Some(PanelId::Layers));
     // Opening a row's colour swatch, then moving onto its dropdown, reads
     // as the pointer leaving the edge: the panel must stay out.
     let _ = app.update(Message::Layer(LayerMsg::ColorPickerToggle("0".to_string())));
     assert!(app.tabs[app.active_tab].layers.color_picker_row.is_some());
     let _ = app.on_dock(DockMsg::HoverExit);
-    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
-    assert_eq!(app.dock_peek, Some(PanelId::Layers));
-    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
-    assert_eq!(app.dock_peek, Some(PanelId::Layers));
+    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_ui.dock_hover_gen));
+    assert_eq!(app.dock_ui.dock_peek, Some(PanelId::Layers));
+    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_ui.dock_hover_gen));
+    assert_eq!(app.dock_ui.dock_peek, Some(PanelId::Layers));
     // Once the dropdown closes with the pointer still away, it hides.
     let _ = app.update(Message::Layer(LayerMsg::ColorPickerToggle("0".to_string())));
-    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
-    assert_eq!(app.dock_peek, None);
+    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_ui.dock_hover_gen));
+    assert_eq!(app.dock_ui.dock_peek, None);
 }
 
 #[test]
@@ -685,7 +685,7 @@ fn docking_or_auto_hiding_keeps_the_drawing_in_place() {
     // Revealing the auto-hidden group draws over the drawing: no change.
     let insets = app.dock_edge_insets();
     let _ = app.update(Message::Dock(DockMsg::Hover(PanelId::Properties)));
-    let _ = app.update(Message::Dock(DockMsg::HoverSettled(app.dock_hover_gen)));
+    let _ = app.update(Message::Dock(DockMsg::HoverSettled(app.dock_ui.dock_hover_gen)));
     assert!(app.dock_edge_expanded(DockSide::Left));
     assert_eq!(app.dock_edge_insets(), insets);
     // Floating and docking the right pallet.
@@ -723,7 +723,7 @@ fn dock_edge_menu_adds_and_hides_pallets() {
     assert_eq!(app.dock.left.len(), 2);
     assert_eq!(app.dock.left[1].panels, vec![PanelId::Browser]);
     assert_eq!(app.dock_shown_group(DockSide::Left), Some(1));
-    assert_eq!(app.dock_edge_menu, None, "the menu closes after adding");
+    assert_eq!(app.dock_ui.dock_edge_menu, None, "the menu closes after adding");
     let _ = app.on_dock(DockMsg::EdgeMenu(Some(DockSide::Left)));
     // Unchecking hides it but keeps its place.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));
@@ -763,9 +763,9 @@ fn edge_menu_lists_and_toggles_registered_plugin_panels() {
     // shows the pallet.
     let panel = PanelDef::new("epl_panel", "Panel Example").with_command("EPL_OPEN");
     let id = panel.id.clone();
-    let num = app.plugin_panel_ids.len() as u32 + 1;
-    app.plugin_panel_ids.insert(id.clone(), num);
-    app.plugin_panel_by_num.insert(num, id.clone());
+    let num = app.plugins.plugin_panel_ids.len() as u32 + 1;
+    app.plugins.plugin_panel_ids.insert(id.clone(), num);
+    app.plugins.plugin_panel_by_num.insert(num, id.clone());
     app.plugin_panels
         .insert(id, PluginPanelState::from_def(panel));
 
@@ -1185,7 +1185,7 @@ fn hovering_a_strip_icon_reveals_an_auto_hiding_edge_in_the_real_view() {
                 position: icon,
             })],
         );
-        let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
+        let _ = app.on_dock(DockMsg::HoverSettled(app.dock_ui.dock_hover_gen));
         assert!(
             app.dock_edge_expanded(DockSide::Right),
             "hovering the icon reveals the auto-hiding edge"
@@ -1246,7 +1246,7 @@ fn floating_menu_docks_and_allow_docking_keeps_a_drag_floating() {
     // floating.
     let _ = app.on_dock(DockMsg::FloatMenu(Some(PanelId::BlockPalette)));
     let _ = app.on_dock(DockMsg::FloatDockingToggle(PanelId::BlockPalette));
-    assert_eq!(app.dock_float_menu, None);
+    assert_eq!(app.dock_ui.dock_float_menu, None);
     assert!(!app.dock.docking(PanelId::BlockPalette));
     let _ = app.on_dock(DockMsg::DockGrab(PanelId::BlockPalette));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(500.0, 300.0)));
@@ -1264,7 +1264,7 @@ fn floating_menu_docks_and_allow_docking_keeps_a_drag_floating() {
     // The menu's Dock left still docks it.
     let _ = app.on_dock(DockMsg::FloatMenu(Some(PanelId::BlockPalette)));
     let _ = app.on_dock(DockMsg::DockTo(PanelId::BlockPalette, DockSide::Left));
-    assert_eq!(app.dock_float_menu, None);
+    assert_eq!(app.dock_ui.dock_float_menu, None);
     assert_eq!(
         app.dock.location(PanelId::BlockPalette).map(|(s, _)| s),
         Some(DockSide::Left)
@@ -3038,7 +3038,7 @@ fn docking_by_drag_leaves_no_strip_cell_lit() {
     let _ = app.on_dock(DockMsg::Hover(PanelId::Properties));
     let _ = app.on_dock(DockMsg::IconPress(PanelId::Properties));
     let _ = app.on_dock(DockMsg::DragRelease);
-    assert_eq!(app.dock_icon_hover, Some(PanelId::Properties), "a click");
+    assert_eq!(app.dock_ui.dock_icon_hover, Some(PanelId::Properties), "a click");
 
     // Dragging the shown group's icon to the other edge docks it there and
     // folds neither edge (a click on that icon would fold its edge).
@@ -3046,7 +3046,7 @@ fn docking_by_drag_leaves_no_strip_cell_lit() {
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(20.0, 100.0)));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(1580.0, 120.0)));
     let _ = app.on_dock(DockMsg::DragRelease);
-    assert_eq!(app.dock_icon_hover, None, "a drag");
+    assert_eq!(app.dock_ui.dock_icon_hover, None, "a drag");
     assert_eq!(
         app.dock.location(PanelId::Properties).map(|(s, _)| s),
         Some(crate::app::config::DockSide::Right)
@@ -3065,8 +3065,8 @@ fn docking_by_drag_leaves_no_strip_cell_lit() {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = app.on_dock(DockMsg::DragCancel);
-        assert!(app.dock_drag.is_none());
-        assert_eq!(app.dock_icon_hover, None, "a drag ended with Esc");
+        assert!(app.dock_ui.dock_drag.is_none());
+        assert_eq!(app.dock_ui.dock_icon_hover, None, "a drag ended with Esc");
         assert_eq!(app.dock, before, "nothing moved");
     }
     #[cfg(target_arch = "wasm32")]
@@ -3077,7 +3077,7 @@ fn docking_by_drag_leaves_no_strip_cell_lit() {
         PanelId::BlockPalette,
         crate::app::config::DockSide::Left,
     ));
-    assert_eq!(app.dock_icon_hover, None, "docked by double-click");
+    assert_eq!(app.dock_ui.dock_icon_hover, None, "docked by double-click");
 }
 
 #[test]
@@ -3088,27 +3088,27 @@ fn a_group_grip_lights_only_after_its_latest_hover_rests() {
     let grip = (DockSide::Left, 0);
     // A timer that reports while the pointer is still there lights it.
     let _ = app.on_dock(DockMsg::GripHover(grip.0, grip.1));
-    let first = app.dock_grip_gen;
+    let first = app.dock_ui.dock_grip_gen;
     let _ = app.on_dock(DockMsg::GripLit(grip.0, grip.1, first));
-    assert_eq!(app.dock_grip_lit, Some(grip));
+    assert_eq!(app.dock_ui.dock_grip_lit, Some(grip));
     // Leaving unlights it.
     let _ = app.on_dock(DockMsg::GripHoverEnd(grip.0, grip.1));
-    assert_eq!(app.dock_grip_lit, None);
+    assert_eq!(app.dock_ui.dock_grip_lit, None);
     // Back within the delay: the first visit's timer does not light it.
     let _ = app.on_dock(DockMsg::GripHover(grip.0, grip.1));
     let _ = app.on_dock(DockMsg::GripLit(grip.0, grip.1, first));
-    assert_eq!(app.dock_grip_lit, None);
+    assert_eq!(app.dock_ui.dock_grip_lit, None);
     // Nor does a timer after the pointer left.
-    let second = app.dock_grip_gen;
+    let second = app.dock_ui.dock_grip_gen;
     let _ = app.on_dock(DockMsg::GripHoverEnd(grip.0, grip.1));
     let _ = app.on_dock(DockMsg::GripLit(grip.0, grip.1, second));
-    assert_eq!(app.dock_grip_lit, None);
+    assert_eq!(app.dock_ui.dock_grip_lit, None);
     // Grabbing a lit grip unlights it: the drag hides the pointer leaving.
     let _ = app.on_dock(DockMsg::GripHover(grip.0, grip.1));
-    let third = app.dock_grip_gen;
+    let third = app.dock_ui.dock_grip_gen;
     let _ = app.on_dock(DockMsg::GripLit(grip.0, grip.1, third));
     let _ = app.on_dock(DockMsg::GroupGrab(grip.0, grip.1));
-    assert_eq!((app.dock_grip_hover, app.dock_grip_lit), (None, None));
+    assert_eq!((app.dock_ui.dock_grip_hover, app.dock_ui.dock_grip_lit), (None, None));
 }
 
 /// Click on a strip icon: press and release without moving.
@@ -3248,10 +3248,10 @@ fn a_click_on_the_shown_icon_folds_the_edge_in_the_real_view() {
             }
         };
         click(&mut app);
-        assert!(app.dock_drag.is_none(), "no drag left behind");
+        assert!(app.dock_ui.dock_drag.is_none(), "no drag left behind");
         assert!(app.dock.folded(DockSide::Left));
         click(&mut app);
-        assert!(app.dock_drag.is_none());
+        assert!(app.dock_ui.dock_drag.is_none());
         assert!(!app.dock.folded(DockSide::Left));
     });
 }
@@ -3294,7 +3294,7 @@ fn app_with_pallet_window() -> (OpenCADStudio, iced::window::Id) {
     let mut app = dock_app();
     app.main_window = Some(iced::window::Id::unique());
     app.main_window_at = Some(iced::Point::ORIGIN);
-    app.dock_workspace_origin = Some(iced::Point::new(0.0, WORKSPACE_TOP));
+    app.dock_ui.dock_workspace_origin = Some(iced::Point::new(0.0, WORKSPACE_TOP));
     let _ = app.dock_set_open(PanelId::QuickCalc, true);
     let _ = app.detach_panel(PanelId::QuickCalc);
     let _ = app.update_root(Message::Noop);
@@ -3460,7 +3460,7 @@ fn a_pallet_window_lands_where_it_is_dropped() {
                 let _ = app.update_root(Message::Dock(DockMsg::FloatDockingToggle(
                     PanelId::QuickCalc,
                 )));
-                assert_eq!(app.dock_window_menu, None, "{case}: the menu closed");
+                assert_eq!(app.dock_ui.dock_window_menu, None, "{case}: the menu closed");
             }
             Before::Ctrl => app.ctrl_down = true,
         }
@@ -3486,7 +3486,7 @@ fn a_pallet_window_lands_where_it_is_dropped() {
         // The size the preview floats it at is the size it lands at.
         let preview = app.dock_float_size(PanelId::QuickCalc);
         let focus = focus_targets(release_window(&mut app, window));
-        assert!(app.dock_drag.is_none(), "{case}");
+        assert!(app.dock_ui.dock_drag.is_none(), "{case}");
         match lands {
             Lands::Window => {
                 assert!(focus.is_empty(), "{case}");
@@ -3545,7 +3545,7 @@ fn a_pallet_window_lands_where_it_is_dropped() {
     let press = iced::Point::new(BAR_GRAB.x, BAR_GRAB.y);
     let _ = app.update_root(Message::Dock(DockMsg::WindowPointer(window, press)));
     let _ = release_window(&mut app, window);
-    assert!(app.dock.is_separate(PanelId::QuickCalc) && app.dock_drag.is_none());
+    assert!(app.dock.is_separate(PanelId::QuickCalc) && app.dock_ui.dock_drag.is_none());
     assert_eq!(
         (
             os_window(&app, window).placement.x,
@@ -3576,7 +3576,7 @@ fn esc_puts_a_dragged_pallet_window_back() {
         "it moved"
     );
     let _ = app.update_root(Message::OsWindow(OsWindowMsg::Key(window, "ESCAPE".into())));
-    assert!(app.dock_drag.is_none());
+    assert!(app.dock_ui.dock_drag.is_none());
     let back = os_window(&app, window).placement;
     assert_eq!((back.x, back.y), (PALLET_WINDOW_AT.x, PALLET_WINDOW_AT.y));
     let _ = release_window(&mut app, window);
@@ -3590,7 +3590,7 @@ fn esc_puts_a_dragged_pallet_window_back() {
 fn a_system_moved_pallet_window_hands_the_drag_over() {
     use crate::ui::dock::{DockDrag, DockMsg, PanelId};
     let (mut app, window) = app_with_pallet_window();
-    app.dock_drag = Some(DockDrag::moving_window(
+    app.dock_ui.dock_drag = Some(DockDrag::moving_window(
         PanelId::QuickCalc,
         window,
         PALLET_WINDOW_AT,
@@ -3599,7 +3599,7 @@ fn a_system_moved_pallet_window_hands_the_drag_over() {
     ));
     let press = iced::Point::new(BAR_GRAB.x, BAR_GRAB.y);
     let task = app.update_root(Message::Dock(DockMsg::WindowPointer(window, press)));
-    assert!(app.dock_drag.is_none());
+    assert!(app.dock_ui.dock_drag.is_none());
     let drags = window_actions(task)
         .into_iter()
         .filter(|a| matches!(a, iced_runtime::window::Action::Drag(id) if *id == window))
@@ -3634,7 +3634,7 @@ fn a_pallet_windows_bar_floats_or_docks_it() {
     let (mut app, window) = app_with_pallet_window();
     let _ = app.update_root(Message::Dock(DockMsg::WindowBarPress(window)));
     let _ = app.update_root(Message::Dock(DockMsg::WindowBarDoubleClick(window)));
-    assert!(app.dock_drag.is_none());
+    assert!(app.dock_ui.dock_drag.is_none());
     assert!(app.dock.float_rect(PanelId::QuickCalc).is_some());
     assert!(!has_window(&app, window));
 
@@ -3650,7 +3650,7 @@ fn a_pallet_windows_bar_floats_or_docks_it() {
         Some(DockSide::Left)
     );
     assert!(!app.dock.is_separate(PanelId::QuickCalc) && !has_window(&app, window));
-    assert_eq!(app.dock_window_menu, None);
+    assert_eq!(app.dock_ui.dock_window_menu, None);
 }
 
 /// The pointer enters (`inside`) or leaves pallet window `window`, and the
@@ -3799,7 +3799,7 @@ fn drag_to_the_edge(app: &mut OpenCADStudio) -> iced::Vector {
     for x in [100.0, 300.0, 1590.0] {
         let _ = app.update_root(Message::Dock(DockMsg::DragMove(iced::Point::new(x, 300.0))));
     }
-    match app.dock_drag {
+    match app.dock_ui.dock_drag {
         Some(DockDrag::Move { grab, .. }) => grab,
         _ => panic!("dragging"),
     }
@@ -3859,7 +3859,7 @@ fn a_pallet_dragged_past_the_main_windows_edge_tears_out_at_once() {
     let _ = app.update_root(pointer(main, 1700.0, 300.0));
     assert!(app.dock.is_separate(PanelId::Properties));
     let window = torn_window(&app).expect("its window opened at once");
-    assert_eq!(app.dock_drag.and_then(|d| d.own_window()), Some(window));
+    assert_eq!(app.dock_ui.dock_drag.and_then(|d| d.own_window()), Some(window));
     assert_eq!(
         app.dock_pointer_feed(),
         Some(main),
@@ -3882,7 +3882,7 @@ fn a_pallet_dragged_past_the_main_windows_edge_tears_out_at_once() {
     // Released there: it stays, and takes the focus.
     let focus = app.update_root(Message::Dock(DockMsg::WindowRelease(main)));
     assert_eq!(focus_targets(focus), vec![window]);
-    assert!(app.dock_drag.is_none() && app.dock_tear_undo.is_none());
+    assert!(app.dock_ui.dock_drag.is_none() && app.dock_ui.dock_tear_undo.is_none());
     assert!(app.dock.is_separate(PanelId::Properties) && has_window(&app, window));
 }
 
@@ -3898,7 +3898,7 @@ fn a_torn_out_pallet_brought_back_docks() {
     }
     let (mut app, main, window, _) = torn_out();
     // The workspace starts at the main window's top-left here.
-    app.dock_workspace_origin = Some(iced::Point::ORIGIN);
+    app.dock_ui.dock_workspace_origin = Some(iced::Point::ORIGIN);
     let _ = app.update_root(pointer(main, 10.0, 400.0));
     assert!(docks_left(drag_target(&app)), "{:?}", drag_target(&app));
     let _ = app.update_root(Message::Dock(DockMsg::WindowRelease(main)));
@@ -3929,7 +3929,7 @@ fn esc_puts_a_torn_out_pallet_back() {
             Message::Dock(DockMsg::DragCancel)
         };
         let _ = app.update_root(esc);
-        assert!(app.dock_drag.is_none() && app.dock_tear_undo.is_none());
+        assert!(app.dock_ui.dock_drag.is_none() && app.dock_ui.dock_tear_undo.is_none());
         assert_eq!(app.dock.location(PanelId::Properties), before);
         assert!(!app.dock.is_separate(PanelId::Properties) && !has_window(&app, window));
     }
@@ -3995,13 +3995,13 @@ fn a_tear_out_that_never_released_leaves_nothing_behind() {
         return;
     }
     let (mut app, _, _, _) = torn_out();
-    assert!(app.dock_tear_undo.is_some());
+    assert!(app.dock_ui.dock_tear_undo.is_some());
     let _ = app.update_root(Message::Dock(DockMsg::Close(PanelId::Properties)));
-    assert!(app.dock_drag.is_none() && app.dock_tear_undo.is_none());
+    assert!(app.dock_ui.dock_drag.is_none() && app.dock_ui.dock_tear_undo.is_none());
     // A width drag after it starts clean and ends on its release.
     let _ = app.on_dock(DockMsg::ResizeGrab(PanelId::BlockPalette));
     let _ = app.on_dock(DockMsg::DragRelease);
-    assert!(app.dock_drag.is_none(), "the width drag ended");
+    assert!(app.dock_ui.dock_drag.is_none(), "the width drag ended");
     assert!(!app.dock.is_separate(PanelId::BlockPalette));
 }
 
@@ -4012,7 +4012,7 @@ fn a_tear_out_that_never_released_leaves_nothing_behind() {
 fn system_moving(app: &mut OpenCADStudio, window: iced::window::Id) {
     use crate::ui::dock::{DockDrag, DragSource, PanelId};
     app.main_window_at = Some(iced::Point::ORIGIN);
-    app.dock_drag = Some(DockDrag::Move {
+    app.dock_ui.dock_drag = Some(DockDrag::Move {
         panel: PanelId::QuickCalc,
         group: None,
         origin: None,
@@ -4103,7 +4103,7 @@ fn a_torn_out_pallet_handed_to_the_system_still_docks() {
         Some(window),
         "the system's loop feeds it now"
     );
-    app.dock_workspace_origin = Some(iced::Point::ORIGIN);
+    app.dock_ui.dock_workspace_origin = Some(iced::Point::ORIGIN);
     // The system moved the window so that the pointer is over the left strip.
     let at = iced::Point::new(100.0 + 10.0 - grab.x, 50.0 + 400.0 - grab.y);
     let _ = app.update_root(Message::OsWindow(OsWindowMsg::Moved(window, at)));
@@ -4132,7 +4132,7 @@ fn esc_after_a_moved_hand_over_still_puts_the_pallet_back() {
     // It follows the pointer until the system takes it over.
     let _ = app.update_root(pointer(main, 1760.0, 330.0));
     let _ = app.update_root(Message::Dock(DockMsg::SystemMoveStarted(window)));
-    app.dock_workspace_origin = Some(iced::Point::ORIGIN);
+    app.dock_ui.dock_workspace_origin = Some(iced::Point::ORIGIN);
     let away = iced::Point::new(100.0 + 10.0 - grab.x, 50.0 + 400.0 - grab.y);
     let _ = app.update_root(Message::OsWindow(OsWindowMsg::Moved(window, away)));
     // Esc: back where it was handed over, then the release.

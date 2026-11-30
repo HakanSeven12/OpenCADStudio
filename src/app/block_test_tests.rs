@@ -1179,7 +1179,7 @@ fn a_collapsed_auto_hiding_edge_does_not_swallow_escape() {
     open_lookup_list(&mut app, test);
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Properties));
     assert!(app.dock.edge_auto_hide(DockSide::Left));
-    assert_eq!(app.dock_peek, None);
+    assert_eq!(app.dock_ui.dock_peek, None);
     assert!(!app.dock_edge_expanded(DockSide::Left));
     assert!(
         app.tabs[test].properties.open_block_picker.is_some(),
@@ -1200,8 +1200,8 @@ fn an_expanded_auto_hiding_edge_still_owns_its_list_keys() {
     open_lookup_list(&mut app, test);
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Properties));
     let _ = app.on_dock(DockMsg::Hover(PanelId::Properties));
-    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
-    assert_eq!(app.dock_peek, Some(PanelId::Properties));
+    let _ = app.on_dock(DockMsg::HoverSettled(app.dock_ui.dock_hover_gen));
+    assert_eq!(app.dock_ui.dock_peek, Some(PanelId::Properties));
 
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
@@ -1244,7 +1244,7 @@ fn a_collapsed_floating_properties_pallet_does_not_swallow_escape() {
     )));
     let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Properties));
     assert!(app.dock.auto_collapse(PanelId::Properties));
-    assert_eq!(app.dock_peek, None);
+    assert_eq!(app.dock_ui.dock_peek, None);
     assert!(!app.dock_panel_on_screen(PanelId::Properties));
 
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));

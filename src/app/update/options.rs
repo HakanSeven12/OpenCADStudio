@@ -25,8 +25,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::Close => {
-                if !self.options_close_confirm && self.options_dirty() {
-                    self.options_close_confirm = true;
+                if !self.options_dialog.options_close_confirm && self.options_dirty() {
+                    self.options_dialog.options_close_confirm = true;
                     return Task::none();
                 }
                 self.options_discard();
@@ -39,11 +39,11 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::CloseKeep => {
-                self.options_close_confirm = false;
+                self.options_dialog.options_close_confirm = false;
                 Task::none()
             }
             OptionsMsg::TabChanged(tab) => {
-                self.options_tab = tab;
+                self.options_dialog.options_tab = tab;
                 Task::none()
             }
             OptionsMsg::ThemeChanged(name) => {
@@ -515,7 +515,7 @@ impl OpenCADStudio {
                 // The button restores the *visual* defaults, which is why the
                 // grip limit is here and PICKADD / PICKDRAG are not — those are
                 // how selection behaves, not how it looks.
-                self.grip_object_limit = crate::app::settings::DEFAULT_GRIP_OBJECT_LIMIT;
+                self.grip_edit.grip_object_limit = crate::app::settings::DEFAULT_GRIP_OBJECT_LIMIT;
                 self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
@@ -577,7 +577,7 @@ impl OpenCADStudio {
                         // started with: start them again in this one.
                         #[cfg(not(target_arch = "wasm32"))]
                         {
-                            self.plugin_restart_pending =
+                            self.plugins.plugin_restart_pending =
                                 crate::plugin::external::with_manager(|manager| {
                                     !manager.ids().is_empty()
                                 });

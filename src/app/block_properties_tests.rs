@@ -471,9 +471,9 @@ fn block_properties_hyperlink_editor_targets_definition_without_selecting_it() {
         .unwrap()
         .handle;
     let _ = app.update(Message::Prop(PropMsg::HyperlinkOpen));
-    assert!(app.hyperlink_editor_handles.is_empty());
+    assert!(app.hyperlink_dialog.hyperlink_editor_handles.is_empty());
     assert_eq!(
-        app.hyperlink_editor_block,
+        app.hyperlink_dialog.hyperlink_editor_block,
         Some((app.tabs[i].id, definition))
     );
     let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::UrlChanged(
@@ -489,7 +489,7 @@ fn block_properties_hyperlink_editor_targets_definition_without_selecting_it() {
         crate::scene::block_metadata::hyperlink(&app.tabs[i].scene.session.document, "PROPERTIES"),
         ("https://example.com/link".into(), "Definition link".into())
     );
-    assert!(app.hyperlink_editor_block.is_none());
+    assert!(app.hyperlink_dialog.hyperlink_editor_block.is_none());
     let _ = app.update(Message::Prop(PropMsg::HyperlinkOpen));
     let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::Remove));
     app.finish_pending_history(i);
@@ -642,16 +642,16 @@ fn block_properties_hyperlink_cancel_and_stale_context_do_not_modify_a_definitio
     )));
     let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::Cancel));
     assert_eq!(app.tabs[i].scene.session.document, before);
-    assert!(app.hyperlink_editor_block.is_none());
+    assert!(app.hyperlink_dialog.hyperlink_editor_block.is_none());
     let _ = app.update(Message::Prop(PropMsg::HyperlinkOpen));
     let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::UrlChanged(
         "https://example.com/stale".into(),
     )));
-    app.hyperlink_editor_block = Some((app.tabs[i].id + 1, document::Handle::new(1)));
+    app.hyperlink_dialog.hyperlink_editor_block = Some((app.tabs[i].id + 1, document::Handle::new(1)));
     let _ = app.update(Message::HyperlinkDialog(HyperlinkMsg::Apply));
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
-    assert!(app.hyperlink_editor_block.is_none());
+    assert!(app.hyperlink_dialog.hyperlink_editor_block.is_none());
 }
 
 #[test]

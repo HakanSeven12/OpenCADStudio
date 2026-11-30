@@ -194,7 +194,7 @@ impl OpenCADStudio {
             sizes.clone(),
             units.clone(),
         );
-        self.pdf_attach = Some(state);
+        self.pdf_dialogs.pdf_attach = Some(state);
         self.active_modal = Some(crate::app::ModalKind::PdfAttach);
         self.check_pdf_attach_geopdf()
     }
@@ -230,11 +230,11 @@ impl OpenCADStudio {
         if !self.dialog_open(crate::app::ModalKind::PdfAttach) {
             return Task::none();
         }
-        let Some(mut state) = self.pdf_attach.take() else {
+        let Some(mut state) = self.pdf_dialogs.pdf_attach.take() else {
             return Task::none();
         };
         if state.pending_path.as_deref() != Some(path) {
-            self.pdf_attach = Some(state);
+            self.pdf_dialogs.pdf_attach = Some(state);
             return Task::none();
         }
         state.pending_path = None;
@@ -248,7 +248,7 @@ impl OpenCADStudio {
             _ => (Vec::new(), Vec::new(), Vec::new()),
         };
         self.set_pdf_attach_file(&mut state, path, pages, sizes, units);
-        self.pdf_attach = Some(state);
+        self.pdf_dialogs.pdf_attach = Some(state);
         self.check_pdf_attach_geopdf()
     }
 
@@ -298,7 +298,7 @@ impl OpenCADStudio {
         } else {
             crate::command::WorkingPlane::default()
         };
-        let Some(state) = self.pdf_attach.as_mut() else {
+        let Some(state) = self.pdf_dialogs.pdf_attach.as_mut() else {
             return Task::none();
         };
         let kind = state.kind;
@@ -325,7 +325,7 @@ impl OpenCADStudio {
         if !self.dialog_open(crate::app::ModalKind::PdfAttach) {
             return;
         }
-        let Some(state) = self.pdf_attach.as_mut() else {
+        let Some(state) = self.pdf_dialogs.pdf_attach.as_mut() else {
             return;
         };
         if state.path == path && state.page_labels() == pages {
@@ -623,7 +623,7 @@ impl OpenCADStudio {
 
     /// PDFIMPORT's Settings option: the dialog over the running command.
     pub(in crate::app) fn open_pdf_import_settings(&mut self) {
-        self.pdf_import_settings = Some(pdf_import::import_settings());
+        self.pdf_dialogs.pdf_import_settings = Some(pdf_import::import_settings());
         self.active_modal = Some(crate::app::ModalKind::PdfImportSettings);
     }
 
@@ -845,7 +845,7 @@ impl OpenCADStudio {
                     self.command_line
                         .push_output(&crate::scene::model::pdf_password::remembered_notice(path));
                 }
-                self.pdf_import_file = Some(PdfImportFileState {
+                self.pdf_dialogs.pdf_import_file = Some(PdfImportFileState {
                     path: path.to_string(),
                     pages: pages.clone(),
                     page_sizes: page_sizes.clone(),
@@ -924,7 +924,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         match message {
             PdfDialogMsg::Help(which) => {
-                let kind = self.pdf_attach.as_ref().map(|s| s.kind);
+                let kind = self.pdf_dialogs.pdf_attach.as_ref().map(|s| s.kind);
                 let text = match which {
                     "attach" if kind == Some(document::entities::UnderlayType::Dwf) => {
                         crate::t!("Attaches a DWF or DWFx file as an underlay.")
@@ -950,18 +950,18 @@ impl OpenCADStudio {
                 self.command_line.push_info(text.as_ref());
             }
             PdfDialogMsg::Options => {
-                self.options_parent = self.active_modal;
+                self.options_dialog.options_parent = self.active_modal;
                 self.options_open();
             }
 
             // ── Attach ────────────────────────────────────────────────────
             PdfDialogMsg::AttachBrowse => {
                 let kind = self
-                    .pdf_attach
+                    .pdf_dialogs.pdf_attach
                     .as_ref()
                     .map(|s| s.kind)
                     .unwrap_or(document::entities::UnderlayType::Pdf);
-                if let Some(state) = &self.pdf_attach {
+                if let Some(state) = &self.pdf_dialogs.pdf_attach {
                     state.remember();
                 }
                 if kind != document::entities::UnderlayType::Pdf {
@@ -970,7 +970,7 @@ impl OpenCADStudio {
                 return Task::done(Message::Pdf(PdfMsg::AttachPick));
             }
             PdfDialogMsg::AttachSubUnits(sub) => {
-                if let Some(s) = self.pdf_attach.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_attach.as_mut() {
                     s.sub_units = sub;
                     // The scale offered follows the units, as on the command line.
                     s.scale = if sub {
@@ -981,7 +981,7 @@ impl OpenCADStudio {
                 }
             }
             PdfDialogMsg::AttachName(name) => {
-                let Some(state) = self.pdf_attach.as_mut() else {
+                let Some(state) = self.pdf_dialogs.pdf_attach.as_mut() else {
                     return Task::none();
                 };
                 let Some((_, path)) = state.existing.iter().find(|(n, _)| *n == name).cloned()
@@ -1006,7 +1006,7 @@ impl OpenCADStudio {
             }
             PdfDialogMsg::AttachPage(page) => {
                 let (ctrl, shift) = (self.ctrl_down, self.shift_down);
-                if let Some(state) = self.pdf_attach.as_mut() {
+                if let Some(state) = self.pdf_dialogs.pdf_attach.as_mut() {
                     if state.kind == document::entities::UnderlayType::Pdf {
                         click_page(&mut state.selected, &mut state.anchor, page, ctrl, shift);
                     } else {
@@ -1026,54 +1026,54 @@ impl OpenCADStudio {
                 return self.check_pdf_attach_geopdf();
             }
             PdfDialogMsg::AttachPathType(choice) => {
-                let Some(mut state) = self.pdf_attach.take() else {
+                let Some(mut state) = self.pdf_dialogs.pdf_attach.take() else {
                     return Task::none();
                 };
                 state.path_type = choice;
                 state.saved_path = crate::entities::underlay::display_path(
                     &self.pdf_stored_path(&state.path, choice.0),
                 );
-                self.pdf_attach = Some(state);
+                self.pdf_dialogs.pdf_attach = Some(state);
             }
             PdfDialogMsg::AttachGeoPdfAuto(on) => {
-                if let Some(state) = self.pdf_attach.as_mut() {
+                if let Some(state) = self.pdf_dialogs.pdf_attach.as_mut() {
                     if state.geopdf_available {
                         state.geopdf_auto = on;
                     }
                 }
             }
             PdfDialogMsg::AttachInsertOnScreen(on) => {
-                if let Some(s) = self.pdf_attach.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_attach.as_mut() {
                     s.insert_on_screen = on;
                 }
             }
             PdfDialogMsg::AttachInsert(axis, value) => {
-                if let Some(s) = self.pdf_attach.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_attach.as_mut() {
                     s.insert[axis.min(2)] = value;
                 }
             }
             PdfDialogMsg::AttachScaleOnScreen(on) => {
-                if let Some(s) = self.pdf_attach.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_attach.as_mut() {
                     s.scale_on_screen = on;
                 }
             }
             PdfDialogMsg::AttachScale(value) => {
-                if let Some(s) = self.pdf_attach.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_attach.as_mut() {
                     s.scale = value;
                 }
             }
             PdfDialogMsg::AttachRotationOnScreen(on) => {
-                if let Some(s) = self.pdf_attach.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_attach.as_mut() {
                     s.rotation_on_screen = on;
                 }
             }
             PdfDialogMsg::AttachRotation(value) => {
-                if let Some(s) = self.pdf_attach.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_attach.as_mut() {
                     s.rotation = value;
                 }
             }
             PdfDialogMsg::AttachDetails(on) => {
-                if let Some(s) = self.pdf_attach.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_attach.as_mut() {
                     s.details = on;
                 }
             }
@@ -1243,9 +1243,9 @@ impl OpenCADStudio {
             | PdfDialogMsg::Lineweights(_)
             | PdfDialogMsg::Linetypes(_) => {
                 let settings = if self.active_modal == Some(crate::app::ModalKind::PdfImportFile) {
-                    self.pdf_import_file.as_mut().map(|s| &mut s.settings)
+                    self.pdf_dialogs.pdf_import_file.as_mut().map(|s| &mut s.settings)
                 } else {
-                    self.pdf_import_settings.as_mut()
+                    self.pdf_dialogs.pdf_import_settings.as_mut()
                 };
                 if let Some(s) = settings {
                     match message {
@@ -1264,7 +1264,7 @@ impl OpenCADStudio {
                 }
             }
             PdfDialogMsg::SettingsOk => {
-                if let Some(s) = self.pdf_import_settings.take() {
+                if let Some(s) = self.pdf_dialogs.pdf_import_settings.take() {
                     pdf_import::set_import_settings(s);
                 }
                 self.close_active_modal();
@@ -1338,14 +1338,14 @@ impl OpenCADStudio {
             // ── Import PDF ────────────────────────────────────────────────
             PdfDialogMsg::ImportBrowse => return Task::done(Message::Pdf(PdfMsg::ImportPick)),
             PdfDialogMsg::ImportPage(page) => {
-                if let Some(s) = self.pdf_import_file.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_import_file.as_mut() {
                     s.selected = page;
                     s.page_text = (page + 1).to_string();
                     s.page_size = s.page_sizes.get(page).cloned().unwrap_or_default();
                 }
             }
             PdfDialogMsg::ImportPageText(text) => {
-                if let Some(s) = self.pdf_import_file.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_import_file.as_mut() {
                     if let Some(n) = text
                         .trim()
                         .parse::<usize>()
@@ -1359,22 +1359,22 @@ impl OpenCADStudio {
                 }
             }
             PdfDialogMsg::ImportInsertOnScreen(on) => {
-                if let Some(s) = self.pdf_import_file.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_import_file.as_mut() {
                     s.insert_on_screen = on;
                 }
             }
             PdfDialogMsg::ImportScale(value) => {
-                if let Some(s) = self.pdf_import_file.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_import_file.as_mut() {
                     s.scale = value;
                 }
             }
             PdfDialogMsg::ImportRotation(r) => {
-                if let Some(s) = self.pdf_import_file.as_mut() {
+                if let Some(s) = self.pdf_dialogs.pdf_import_file.as_mut() {
                     s.rotation = r;
                 }
             }
             PdfDialogMsg::ImportOk => {
-                let Some(state) = self.pdf_import_file.as_ref() else {
+                let Some(state) = self.pdf_dialogs.pdf_import_file.as_ref() else {
                     return Task::none();
                 };
                 let Some(scale) = state.scale.trim().parse::<f64>().ok().filter(|v| *v > 0.0)
@@ -1383,7 +1383,7 @@ impl OpenCADStudio {
                         .push_rejection("Value must be positive and nonzero.");
                     return Task::none();
                 };
-                let state = self.pdf_import_file.take().expect("checked above");
+                let state = self.pdf_dialogs.pdf_import_file.take().expect("checked above");
                 pdf_import::set_import_settings(state.settings);
                 self.close_active_modal();
                 let import = PdfFileImport {
@@ -1434,7 +1434,7 @@ impl OpenCADStudio {
         i: usize,
         check: super::pdf_import::GeoPdfCheck,
     ) -> Task<Message> {
-        let Some(state) = self.pdf_attach.as_ref() else {
+        let Some(state) = self.pdf_dialogs.pdf_attach.as_ref() else {
             return Task::none();
         };
         if !state.geopdf_auto {
@@ -1475,7 +1475,7 @@ impl OpenCADStudio {
         if !self.dialog_open(crate::app::ModalKind::PdfAttach) {
             return Task::none();
         }
-        let current = self.pdf_attach.as_ref().is_some_and(|state| {
+        let current = self.pdf_dialogs.pdf_attach.as_ref().is_some_and(|state| {
             state.geopdf_auto && state.path == path && state.page_labels() == pages
         });
         if !current {
@@ -1492,7 +1492,7 @@ impl OpenCADStudio {
         automatic: Option<Vec<(String, document::EntityType)>>,
     ) -> Task<Message> {
         use crate::command::CadCommand;
-        let Some(state) = self.pdf_attach.as_ref() else {
+        let Some(state) = self.pdf_dialogs.pdf_attach.as_ref() else {
             return Task::none();
         };
         let number = |s: &str| s.trim().parse::<f64>().ok();
@@ -1540,7 +1540,7 @@ impl OpenCADStudio {
                 }
             }
         };
-        let state = self.pdf_attach.take().expect("checked above");
+        let state = self.pdf_dialogs.pdf_attach.take().expect("checked above");
         state.remember();
         let stored = self.pdf_stored_path(&state.path, state.path_type.0);
         if stored != state.path {
@@ -1771,7 +1771,7 @@ mod import_window_tests {
         let task = app.update_root(Message::FileDropped(path.clone().into()));
         app.drive_headless_task(task).expect("read dropped PDF");
         assert!(app.dialog_open(ModalKind::PdfImportFile));
-        let state = app.pdf_import_file.as_ref().unwrap();
+        let state = app.pdf_dialogs.pdf_import_file.as_ref().unwrap();
         assert_eq!(state.path, path);
         assert_eq!(state.pages.len(), 2);
     }
@@ -1787,7 +1787,7 @@ mod import_window_tests {
         assert_eq!(last_line(&app), format!("ⓘ Reading {path}…"));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PdfImportFile));
-        let state = app.pdf_import_file.as_ref().expect("the window's state");
+        let state = app.pdf_dialogs.pdf_import_file.as_ref().expect("the window's state");
         assert_eq!(state.pages.len(), 2);
         assert_eq!(state.page_size, "254 × 127 mm");
     }
@@ -1799,9 +1799,9 @@ mod import_window_tests {
         let path = two_sizes("pdf-window-sizes.pdf");
         let task = app.open_pdf_import_file(&path);
         app.drive_headless_task(task).expect("the read task");
-        let size = |app: &OpenCADStudio| app.pdf_import_file.as_ref().unwrap().page_size.clone();
+        let size = |app: &OpenCADStudio| app.pdf_dialogs.pdf_import_file.as_ref().unwrap().page_size.clone();
         let page = |app: &OpenCADStudio| {
-            let s = app.pdf_import_file.as_ref().unwrap();
+            let s = app.pdf_dialogs.pdf_import_file.as_ref().unwrap();
             (s.selected, s.page_text.clone())
         };
         let _ = app.update(Message::PdfDialog(PdfDialogMsg::ImportPage(1)));
@@ -1827,7 +1827,7 @@ mod import_window_tests {
             Some("PDFIMPORT failed: a reader bug")
         );
         assert_eq!(app.active_modal, None);
-        assert!(app.pdf_import_file.is_none());
+        assert!(app.pdf_dialogs.pdf_import_file.is_none());
         let path = two_sizes("pdf-window-after-panic.pdf");
         let task = app.open_pdf_import_file(&path);
         app.drive_headless_task(task).expect("the read task");
@@ -1843,7 +1843,7 @@ mod import_window_tests {
         app.active_modal = Some(ModalKind::PdfImportSettings);
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PdfImportSettings));
-        assert!(app.pdf_import_file.is_none());
+        assert!(app.pdf_dialogs.pdf_import_file.is_none());
         assert_eq!(
             app.command_line.last_error.as_deref(),
             Some("Import PDF cancelled: a different window opened while the file was read.")
@@ -1891,7 +1891,7 @@ mod import_window_tests {
         app.drive_headless_task(newer).expect("the newer read");
         app.drive_headless_task(older).expect("the older read");
         assert_eq!(app.active_modal, Some(ModalKind::PdfImportFile));
-        let state = app.pdf_import_file.as_ref().expect("the window's state");
+        let state = app.pdf_dialogs.pdf_import_file.as_ref().expect("the window's state");
         assert_eq!(state.path, newer_path);
     }
 
@@ -1909,7 +1909,7 @@ mod import_window_tests {
         assert_eq!(app.active_modal, None, "nothing opens during the read");
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PdfPassword));
-        assert!(app.pdf_import_file.is_none());
+        assert!(app.pdf_dialogs.pdf_import_file.is_none());
     }
 }
 
@@ -2143,7 +2143,7 @@ mod underlay_attach_read_tests {
         assert_eq!(last_line(&app), format!("ⓘ Reading {path}…"));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PdfAttach));
-        let state = app.pdf_attach.as_ref().expect("the window's state");
+        let state = app.pdf_dialogs.pdf_attach.as_ref().expect("the window's state");
         assert_eq!(state.pages.len(), 2);
         assert_eq!(state.page_size, "10.0000 × 5.0000");
     }
@@ -2167,7 +2167,7 @@ mod underlay_attach_read_tests {
                 Some(format!("{name} failed: a reader bug").as_str())
             );
             assert_eq!(app.active_modal, None);
-            assert!(app.pdf_attach.is_none());
+            assert!(app.pdf_dialogs.pdf_attach.is_none());
         }
         let path = "underlay-attach-after-panic.pdf";
         crate::scene::model::pdf_raster::register_source(path, Arc::new(two_pages()));
@@ -2196,7 +2196,7 @@ mod underlay_attach_read_tests {
             );
             app.drive_headless_task(task).expect("the read task");
             assert_eq!(app.active_modal, Some(ModalKind::PdfAttach), "{path:?}");
-            let state = app.pdf_attach.as_ref().expect("the window's state");
+            let state = app.pdf_dialogs.pdf_attach.as_ref().expect("the window's state");
             assert_eq!(state.kind, kind);
             assert_eq!(state.pages.len(), pages, "{path:?}");
         }
@@ -2217,7 +2217,7 @@ mod underlay_attach_read_tests {
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PdfAttach));
         app.active_modal = None;
-        app.pdf_attach = None;
+        app.pdf_dialogs.pdf_attach = None;
         std::fs::write(&dgn, b"not a design file").expect("damage the file");
         let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(dgn.clone()))));
         app.drive_headless_task(task).expect("the read task");
@@ -2245,18 +2245,18 @@ mod underlay_attach_read_tests {
         let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(dgn.clone()))));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(
-            app.pdf_attach.as_ref().map(|s| s.sub_per_master),
+            app.pdf_dialogs.pdf_attach.as_ref().map(|s| s.sub_per_master),
             Some(1000.0)
         );
         app.active_modal = None;
-        app.pdf_attach = None;
+        app.pdf_dialogs.pdf_attach = None;
         // Subunits per master unit: high word, then low word.
         bytes[1112..1116].copy_from_slice(&[0, 0, 0xf4, 0x01]);
         std::fs::write(&dgn, &bytes).expect("change the file");
         let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(dgn.clone()))));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(
-            app.pdf_attach.as_ref().map(|s| s.sub_per_master),
+            app.pdf_dialogs.pdf_attach.as_ref().map(|s| s.sub_per_master),
             Some(500.0)
         );
         let _ = std::fs::remove_file(dgn);
@@ -2310,7 +2310,7 @@ mod underlay_attach_read_tests {
         assert_eq!(app.active_modal, None, "nothing opens during the read");
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PdfPassword));
-        assert!(app.pdf_attach.is_none());
+        assert!(app.pdf_dialogs.pdf_attach.is_none());
     }
 
     /// A different window opened during the read stays, and the Attach
@@ -2324,7 +2324,7 @@ mod underlay_attach_read_tests {
         app.active_modal = Some(ModalKind::PointCloudAttach);
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PointCloudAttach));
-        assert!(app.pdf_attach.is_none());
+        assert!(app.pdf_dialogs.pdf_attach.is_none());
         assert_eq!(
             app.command_line.last_error.as_deref(),
             Some("Attach underlay cancelled: a different window opened while the file was read.")
@@ -2343,11 +2343,11 @@ mod underlay_attach_read_tests {
         app.drive_headless_task(task).expect("the read task");
         crate::scene::model::pdf_raster::register_source(path, Arc::new(b"not a PDF".to_vec()));
         let _ = app.update(Message::PdfDialog(PdfDialogMsg::AttachPage(1)));
-        let state = app.pdf_attach.as_ref().expect("the window's state");
+        let state = app.pdf_dialogs.pdf_attach.as_ref().expect("the window's state");
         assert_eq!(state.selected, vec![1]);
         assert_eq!(state.page_size, "2.0000 × 1.0000");
         let _ = app.update(Message::PdfDialog(PdfDialogMsg::AttachPage(0)));
-        let state = app.pdf_attach.as_ref().expect("the window's state");
+        let state = app.pdf_dialogs.pdf_attach.as_ref().expect("the window's state");
         assert_eq!(state.page_size, "10.0000 × 5.0000");
         assert_eq!(state.sub_per_master, 1.0);
     }
@@ -2376,11 +2376,11 @@ mod underlay_attach_read_tests {
         );
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(
-            app.pdf_attach.as_ref().map(|s| s.sub_per_master),
+            app.pdf_dialogs.pdf_attach.as_ref().map(|s| s.sub_per_master),
             Some(1000.0)
         );
         let _ = app.update(Message::PdfDialog(PdfDialogMsg::AttachPage(1)));
-        let state = app.pdf_attach.as_ref().expect("the window's state");
+        let state = app.pdf_dialogs.pdf_attach.as_ref().expect("the window's state");
         assert_eq!(state.sub_per_master, 250.0);
         assert_eq!(state.page_size, "2 × 2");
     }
@@ -2392,7 +2392,7 @@ mod underlay_attach_read_tests {
         }
         let task = app.open_pdf_attach_dialog(first);
         app.drive_headless_task(task).expect("the read task");
-        let state = app.pdf_attach.as_mut().expect("the window's state");
+        let state = app.pdf_dialogs.pdf_attach.as_mut().expect("the window's state");
         state.existing = vec![
             (file_stem(first), first.to_string()),
             (file_stem(second), second.to_string()),
@@ -2406,19 +2406,19 @@ mod underlay_attach_read_tests {
         let mut app = new_app();
         let (first, second) = ("underlay-name-first.pdf", "underlay-name-second.pdf");
         window_with_two_files(&mut app, first, second);
-        app.pdf_attach.as_mut().unwrap().scale = "4".to_string();
+        app.pdf_dialogs.pdf_attach.as_mut().unwrap().scale = "4".to_string();
         let task = app.update(Message::PdfDialog(PdfDialogMsg::AttachName(file_stem(
             second,
         ))));
         assert_eq!(
-            app.pdf_attach.as_ref().map(|s| s.path.as_str()),
+            app.pdf_dialogs.pdf_attach.as_ref().map(|s| s.path.as_str()),
             Some(first),
             "the read runs"
         );
         assert_eq!(last_line(&app), format!("ⓘ Reading {second}…"));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PdfAttach));
-        let state = app.pdf_attach.as_ref().expect("the window's state");
+        let state = app.pdf_dialogs.pdf_attach.as_ref().expect("the window's state");
         assert_eq!(state.path, second);
         assert_eq!(state.pages.len(), 2);
         assert_eq!(state.page_size, "10.0000 × 5.0000");
@@ -2445,7 +2445,7 @@ mod underlay_attach_read_tests {
         );
         assert_eq!(app.active_modal, Some(ModalKind::PdfAttach));
         assert_eq!(
-            app.pdf_attach.as_ref().map(|s| s.path.as_str()),
+            app.pdf_dialogs.pdf_attach.as_ref().map(|s| s.path.as_str()),
             Some(first)
         );
     }
@@ -2468,11 +2468,11 @@ mod underlay_attach_read_tests {
         ))));
         app.drive_headless_task(older).expect("the older read");
         assert_eq!(
-            app.pdf_attach.as_ref().map(|s| s.path.as_str()),
+            app.pdf_dialogs.pdf_attach.as_ref().map(|s| s.path.as_str()),
             Some(first)
         );
         assert_eq!(
-            app.pdf_attach
+            app.pdf_dialogs.pdf_attach
                 .as_ref()
                 .and_then(|s| s.pending_path.as_deref()),
             Some(first),
@@ -2480,7 +2480,7 @@ mod underlay_attach_read_tests {
         );
         app.drive_headless_task(newer).expect("the newer read");
         assert_eq!(
-            app.pdf_attach
+            app.pdf_dialogs.pdf_attach
                 .as_ref()
                 .and_then(|s| s.pending_path.as_deref()),
             None
@@ -2503,7 +2503,7 @@ mod underlay_attach_read_tests {
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, None);
         assert_eq!(
-            app.pdf_attach.as_ref().map(|s| s.path.as_str()),
+            app.pdf_dialogs.pdf_attach.as_ref().map(|s| s.path.as_str()),
             Some(first)
         );
     }
@@ -2523,7 +2523,7 @@ mod underlay_attach_read_tests {
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PdfAttach));
         assert_eq!(
-            app.pdf_attach.as_ref().map(|s| s.path.as_str()),
+            app.pdf_dialogs.pdf_attach.as_ref().map(|s| s.path.as_str()),
             Some(second)
         );
         assert!(app.command_line.last_error.is_none());

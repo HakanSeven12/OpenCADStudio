@@ -501,7 +501,7 @@ fn click_flip(app: &mut OpenCADStudio, grip: &crate::scene::model::object::GripD
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(iced::Point::new(at.x, at.y))));
     let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
     assert!(app.tabs[app.active_tab].active_cmd.is_none());
-    assert!(app.grip_popup.is_none());
+    assert!(app.grip_edit.grip_popup.is_none());
     assert!(app.visibility_popup.is_none());
     assert!(app.table_popup.is_none());
 }

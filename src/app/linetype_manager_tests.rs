@@ -139,8 +139,8 @@ fn it_opens_on_the_current_linetype() {
     assert!(!is_open(&app), "the one-line form opens no window");
     assert_eq!(doc(&app).header.current_linetype_name, "FENCE");
     send(&mut app, M::Open);
-    assert_eq!(app.linetype_selected, "FENCE");
-    assert_eq!(app.linetype_draft.rows.len(), 2);
+    assert_eq!(app.linetype_manager.linetype_selected, "FENCE");
+    assert_eq!(app.linetype_manager.linetype_draft.rows.len(), 2);
 }
 
 #[test]
@@ -171,8 +171,8 @@ fn running_the_command_again_keeps_what_the_window_holds() {
     send(&mut app, M::SetCurrent);
     typed(&mut app, "LINETYPE");
     assert!(is_open(&app));
-    assert_eq!(app.linetype_selected, "FENCE", "still on the same linetype");
-    assert_eq!(app.linetype_draft.rows[0].length, "42", "the edit is kept");
+    assert_eq!(app.linetype_manager.linetype_selected, "FENCE", "still on the same linetype");
+    assert_eq!(app.linetype_manager.linetype_draft.rows[0].length, "42", "the edit is kept");
     close(&mut app);
     assert_ne!(
         doc(&app).header.current_linetype_name,
@@ -226,19 +226,19 @@ fn up_and_down_step_through_the_list_and_stop_at_the_ends() {
     send(&mut app, M::Open);
     send(&mut app, M::Select("ByLayer".into()));
     key(&mut app, "ARROWUP");
-    assert_eq!(app.linetype_selected, "ByLayer", "stops at the top");
+    assert_eq!(app.linetype_manager.linetype_selected, "ByLayer", "stops at the top");
     key(&mut app, "ARROWDOWN");
-    assert_eq!(app.linetype_selected, "ByBlock");
-    assert_eq!(app.linetype_draft.rows.len(), 0, "the editor follows");
+    assert_eq!(app.linetype_manager.linetype_selected, "ByBlock");
+    assert_eq!(app.linetype_manager.linetype_draft.rows.len(), 0, "the editor follows");
     key(&mut app, "ARROWDOWN");
-    assert_eq!(app.linetype_selected, "Continuous");
+    assert_eq!(app.linetype_manager.linetype_selected, "Continuous");
     key(&mut app, "ARROWUP");
-    assert_eq!(app.linetype_selected, "ByBlock");
+    assert_eq!(app.linetype_manager.linetype_selected, "ByBlock");
     let (names, _) = app.linetype_list();
     let last = names.last().unwrap().clone();
     send(&mut app, M::Select(last.clone()));
     key(&mut app, "ARROWDOWN");
-    assert_eq!(app.linetype_selected, last, "stops at the bottom");
+    assert_eq!(app.linetype_manager.linetype_selected, last, "stops at the bottom");
     assert!(is_open(&app), "the keys do not close it");
 }
 
@@ -259,10 +259,10 @@ fn the_list_stays_still_until_the_selection_reaches_its_edge() {
             content: count * 23.0 - 1.0,
         }),
     );
-    let offset = |app: &OpenCADStudio| app.linetype_list_view.unwrap().offset;
+    let offset = |app: &OpenCADStudio| app.linetype_manager.linetype_list_view.unwrap().offset;
     for step in 1..=3 {
         key(&mut app, "ARROWDOWN");
-        assert_eq!(app.linetype_selected, names[step]);
+        assert_eq!(app.linetype_manager.linetype_selected, names[step]);
         assert_eq!(offset(&app), 0.0, "row {step} is already in view");
     }
     key(&mut app, "ARROWDOWN");
@@ -274,7 +274,7 @@ fn the_list_stays_still_until_the_selection_reaches_its_edge() {
     }
     assert_eq!(offset(&app), 37.0, "up inside the view moves nothing");
     key(&mut app, "ARROWUP");
-    assert_eq!(app.linetype_selected, names[1]);
+    assert_eq!(app.linetype_manager.linetype_selected, names[1]);
     assert_eq!(offset(&app), 23.0, "the top edge pulls it back");
 }
 
@@ -284,8 +284,8 @@ fn a_list_that_fits_never_scrolls() {
     send(&mut app, M::Open);
     send(&mut app, M::Select("ByLayer".into()));
     key(&mut app, "ARROWDOWN");
-    assert_eq!(app.linetype_selected, "ByBlock");
-    assert_eq!(app.linetype_list_view, None);
+    assert_eq!(app.linetype_manager.linetype_selected, "ByBlock");
+    assert_eq!(app.linetype_manager.linetype_list_view, None);
 }
 
 #[test]
@@ -299,9 +299,9 @@ fn the_arrow_key_message_of_a_frame_steps_too() {
         extend_selection: false,
     };
     let _ = app.update(arrow(ArrowKey::Down));
-    assert_eq!(app.linetype_selected, "ByBlock");
+    assert_eq!(app.linetype_manager.linetype_selected, "ByBlock");
     let _ = app.update(arrow(ArrowKey::Up));
-    assert_eq!(app.linetype_selected, "ByLayer");
+    assert_eq!(app.linetype_manager.linetype_selected, "ByLayer");
 }
 
 #[test]
@@ -318,7 +318,7 @@ fn the_arrows_follow_the_in_use_filter() {
     assert_eq!(row_after(&app, "AAA-USED"), "AAC-USED");
     key(&mut app, "ARROWDOWN");
     assert_eq!(
-        app.linetype_selected, "AAC-USED",
+        app.linetype_manager.linetype_selected, "AAC-USED",
         "the hidden row is skipped"
     );
 }
@@ -329,15 +329,15 @@ fn an_arrow_keeps_a_valid_edit_and_a_bad_one_stays_put() {
     let next = row_after(&app, "FENCE");
     send(&mut app, M::ElementKind(0, ElementKind::Dot));
     key(&mut app, "ARROWDOWN");
-    assert_eq!(app.linetype_selected, next);
+    assert_eq!(app.linetype_manager.linetype_selected, next);
     send(&mut app, M::Select("FENCE".into()));
-    assert_eq!(app.linetype_draft.rows[0].kind, ElementKind::Dot, "staged");
+    assert_eq!(app.linetype_manager.linetype_draft.rows[0].kind, ElementKind::Dot, "staged");
 
     // Invalid: leading gap. The row must not change.
     send(&mut app, M::ElementKind(0, ElementKind::Gap));
     assert!(blocked(&app).is_some());
     key(&mut app, "ARROWDOWN");
-    assert_eq!(app.linetype_selected, "FENCE");
+    assert_eq!(app.linetype_manager.linetype_selected, "FENCE");
 }
 
 #[test]
@@ -352,10 +352,10 @@ fn typing_in_a_field_hands_the_arrows_to_it_until_a_row_is_pressed() {
         let mut app = open_on_fence();
         edit(&mut app);
         key(&mut app, "ARROWDOWN");
-        assert_eq!(app.linetype_selected, "FENCE");
+        assert_eq!(app.linetype_manager.linetype_selected, "FENCE");
         send(&mut app, M::Select("FENCE".into()));
         key(&mut app, "ARROWDOWN");
-        assert_ne!(app.linetype_selected, "FENCE", "a press gives them back");
+        assert_ne!(app.linetype_manager.linetype_selected, "FENCE", "a press gives them back");
     }
 }
 
@@ -367,7 +367,7 @@ fn the_arrows_wait_for_a_rename() {
         "FENCE".into(),
     )));
     key(&mut app, "ARROWDOWN");
-    assert_eq!(app.linetype_selected, "FENCE");
+    assert_eq!(app.linetype_manager.linetype_selected, "FENCE");
 }
 
 #[test]
@@ -378,7 +378,7 @@ fn another_managers_arrows_do_nothing_here() {
     close(&mut app);
     let _ = app.update(Message::Ml(MlMsg::StyleDialogOpen));
     key(&mut app, "ARROWDOWN");
-    assert_eq!(app.linetype_selected, "ByLayer");
+    assert_eq!(app.linetype_manager.linetype_selected, "ByLayer");
     assert_eq!(app.active_modal, Some(ModalKind::MlStyle));
 }
 
@@ -388,11 +388,11 @@ fn another_managers_arrows_do_nothing_here() {
 fn new_makes_a_visible_pattern_under_a_unique_name() {
     let mut app = open_on_fence();
     send(&mut app, M::New);
-    assert_eq!(app.linetype_selected, "Linetype1");
+    assert_eq!(app.linetype_manager.linetype_selected, "Linetype1");
     assert_eq!(lengths(&app, "Linetype1"), vec![10.0, -5.0]);
     let _ = app.update(Message::StyleRename(StyleRenameMsg::Cancel));
     send(&mut app, M::New);
-    assert_eq!(app.linetype_selected, "Linetype2");
+    assert_eq!(app.linetype_manager.linetype_selected, "Linetype2");
 }
 
 #[test]
@@ -402,7 +402,7 @@ fn copy_keeps_text_and_shape_elements() {
     send(&mut app, M::Open);
     send(&mut app, M::Select("GASLINE".into()));
     send(&mut app, M::Copy);
-    assert_eq!(app.linetype_selected, "GASLINE (1)");
+    assert_eq!(app.linetype_manager.linetype_selected, "GASLINE (1)");
     let copy = doc(&app).line_types.get("GASLINE (1)").unwrap();
     assert!(copy.is_complex());
     assert_ne!(
@@ -495,9 +495,9 @@ fn add_delete_and_reorder_change_the_rows() {
     send(&mut app, M::ElementMove(0, true)); // Off the start: nothing.
     send(&mut app, M::ElementDelete(3));
     send(&mut app, M::ElementAdd);
-    assert_eq!(app.linetype_draft.rows[3].kind, ElementKind::Gap);
+    assert_eq!(app.linetype_manager.linetype_draft.rows[3].kind, ElementKind::Gap);
     send(&mut app, M::ElementAdd);
-    assert_eq!(app.linetype_draft.rows[4].kind, ElementKind::Dash);
+    assert_eq!(app.linetype_manager.linetype_draft.rows[4].kind, ElementKind::Dash);
     send(&mut app, M::Apply);
     assert_eq!(lengths(&app, "FENCE"), vec![8.0, -2.0, 3.0, -5.0, 5.0]);
 }
@@ -508,16 +508,16 @@ fn add_stops_at_twelve() {
     for _ in 0..20 {
         send(&mut app, M::ElementAdd);
     }
-    assert_eq!(app.linetype_draft.rows.len(), 12);
+    assert_eq!(app.linetype_manager.linetype_draft.rows.len(), 12);
 }
 
 #[test]
 fn a_kind_change_keeps_a_usable_length() {
     let mut app = open_on_fence();
     send(&mut app, M::ElementKind(0, ElementKind::Dot));
-    assert_eq!(app.linetype_draft.rows[0].length, "");
+    assert_eq!(app.linetype_manager.linetype_draft.rows[0].length, "");
     send(&mut app, M::ElementKind(0, ElementKind::Dash));
-    assert_eq!(app.linetype_draft.rows[0].length, "1");
+    assert_eq!(app.linetype_manager.linetype_draft.rows[0].length, "1");
     assert_eq!(blocked(&app), None);
 }
 
@@ -563,7 +563,7 @@ fn invalid_edits_block_apply_with_the_reason_and_change_nothing() {
         send(&mut app, M::Delete);
         send(&mut app, M::Select("HIDDEN".into()));
         assert_eq!(
-            app.linetype_selected, "FENCE",
+            app.linetype_manager.linetype_selected, "FENCE",
             "{label}: the edit is not lost"
         );
         assert_eq!(doc(&app).line_types.len(), count, "{label}");
@@ -581,9 +581,9 @@ fn switching_keeps_a_valid_edit_for_apply() {
     add_simple(&mut app, "OTHER", &[4.0, -4.0]);
     edit_to_asymmetric(&mut app);
     send(&mut app, M::Select("OTHER".into()));
-    assert_eq!(app.linetype_draft.rows.len(), 2);
+    assert_eq!(app.linetype_manager.linetype_draft.rows.len(), 2);
     send(&mut app, M::Select("FENCE".into()));
-    assert_eq!(app.linetype_draft.rows[0].length, "1.5");
+    assert_eq!(app.linetype_manager.linetype_draft.rows[0].length, "1.5");
     send(&mut app, M::Apply);
     assert_eq!(lengths(&app, "FENCE"), vec![1.5, -0.25, 0.0, -0.75]);
 }
@@ -663,7 +663,7 @@ fn an_inline_rename_updates_references_and_undoes_in_one_step() {
     send(&mut app, M::Select("FENCE".into()));
     let depth = undo_depth(&app);
     rename(&mut app, "FENCE", "POSTS");
-    assert_eq!(app.linetype_selected, "POSTS");
+    assert_eq!(app.linetype_manager.linetype_selected, "POSTS");
     send(&mut app, M::Apply);
     app.finish_pending_history(app.active_tab);
     assert_eq!(doc(&app).line_types.get("POSTS").unwrap().handle, handle);
@@ -732,7 +732,7 @@ fn delete_agrees_with_purge_and_undoes() {
     assert!(list[crate::app::commands::purge::LINETYPES].contains(&"FENCE".to_string()));
     send(&mut app, M::Delete);
     assert!(!doc(&app).line_types.contains("FENCE"));
-    assert_eq!(app.linetype_selected, "ByLayer", "the list moved on");
+    assert_eq!(app.linetype_manager.linetype_selected, "ByLayer", "the list moved on");
     send(&mut app, M::Apply);
     app.finish_pending_history(app.active_tab);
     close(&mut app);
@@ -806,7 +806,7 @@ fn complex_and_locked_patterns_cannot_be_edited() {
 
     send(&mut app, M::Select("Continuous".into()));
     send(&mut app, M::ElementAdd);
-    assert!(app.linetype_draft.rows.is_empty());
+    assert!(app.linetype_manager.linetype_draft.rows.is_empty());
     assert_eq!(
         blocked(&app),
         None,
@@ -968,9 +968,9 @@ fn the_library_tab_matches_the_commands() {
     send(&mut app, M::ElementLength(0, "7".into()));
     send(&mut app, M::SaveToLibrary);
     assert!(
-        app.linetype_library_status.contains("saved"),
+        app.linetype_manager.linetype_library_status.contains("saved"),
         "{}",
-        app.linetype_library_status
+        app.linetype_manager.linetype_library_status
     );
     assert!(crate::io::linetypes::catalog_has("ZZ-UI"));
     let saved = std::fs::read_to_string(&library).unwrap();
@@ -985,9 +985,9 @@ fn the_library_tab_matches_the_commands() {
         },
     );
     assert!(
-        app.linetype_library_status.contains("Wrote 1"),
+        app.linetype_manager.linetype_library_status.contains("Wrote 1"),
         "{}",
-        app.linetype_library_status
+        app.linetype_manager.linetype_library_status
     );
     assert!(std::fs::read_to_string(&path)
         .unwrap()
@@ -1013,5 +1013,5 @@ fn the_library_tab_matches_the_commands() {
     std::fs::remove_file(&library).unwrap();
     send(&mut app, M::ReloadLibrary);
     assert!(!crate::io::linetypes::catalog_has("ZZ-UI"));
-    assert!(app.linetype_library_status.contains("reloaded"));
+    assert!(app.linetype_manager.linetype_library_status.contains("reloaded"));
 }

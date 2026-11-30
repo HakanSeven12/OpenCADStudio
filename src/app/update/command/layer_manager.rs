@@ -201,8 +201,8 @@ impl OpenCADStudio {
         } else {
             self.layer_delete_pending = Some((names, count));
             self.active_modal = Some(crate::app::ModalKind::LayerDeleteWarning);
-            self.modal_offset = iced::Vector::ZERO;
-            self.modal_resize = iced::Vector::ZERO;
+            self.modal_frame.modal_offset = iced::Vector::ZERO;
+            self.modal_frame.modal_resize = iced::Vector::ZERO;
         }
         Task::none()
     }

@@ -236,7 +236,7 @@ impl OpenCADStudio {
         self.stamp_plot_fields();
         // Print All's "same settings for every layout" is not the sheet
         // list's: each sheet plots with its own page setup.
-        let settings_override = std::mem::replace(&mut self.print_all_settings_override, false);
+        let settings_override = std::mem::replace(&mut self.print_all.print_all_settings_override, false);
         let count = job.list.sheets.len();
         let mut pages = Vec::new();
         let mut titles = Vec::new();
@@ -281,7 +281,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        self.print_all_settings_override = settings_override;
+        self.print_all.print_all_settings_override = settings_override;
         if pages.is_empty() {
             return;
         }

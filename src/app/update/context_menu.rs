@@ -731,7 +731,7 @@ impl OpenCADStudio {
     /// not opened yet — the settled-rollover tick keeps re-arming itself so
     /// the delayed open can cross even without further pointer moves.
     pub(in crate::app) fn quad_hover_counting(&self) -> bool {
-        self.quad_hover_since.is_some() && !self.quad_open()
+        self.quad_menu.quad_hover_since.is_some() && !self.quad_open()
     }
 
     /// Classify what the cursor is on (docs/quad-menu.md §3.2): the hovered
@@ -800,8 +800,8 @@ impl OpenCADStudio {
         let plugin_panels = crate::app::plugin_host::plugin_quad_panels(&self.disabled_plugins);
         let mut panels = quad_panels_for_target(
             &target,
-            &self.quad_mru,
-            self.quad_width as usize,
+            &self.quad_menu.quad_mru,
+            self.quad_menu.quad_width as usize,
             &plugin_panels,
         );
         // Beside an object's own commands, the ones run last on anything.
@@ -835,9 +835,9 @@ impl OpenCADStudio {
             sel.menu.quad = Some(QuadUi::open(anchor, mode));
             sel.input.right_click_entered = false;
         }
-        self.quad_open_target = Some(target);
-        self.quad_panels = panels;
-        self.quad_hover_since = None;
+        self.quad_menu.quad_open_target = Some(target);
+        self.quad_menu.quad_panels = panels;
+        self.quad_menu.quad_hover_since = None;
         true
     }
 
@@ -854,9 +854,9 @@ impl OpenCADStudio {
         if let Some(tab) = self.tabs.get(i) {
             tab.scene.selection.borrow_mut().menu.close();
         }
-        self.quad_panels.clear();
-        self.quad_open_target = None;
-        self.quad_hover_since = None;
+        self.quad_menu.quad_panels.clear();
+        self.quad_menu.quad_open_target = None;
+        self.quad_menu.quad_hover_since = None;
     }
 
     /// Close the quad and hand the keyboard back to the command line — the
@@ -922,18 +922,18 @@ impl OpenCADStudio {
     pub(crate) fn on_quad_option(&mut self, option: QuadOptionMsg) -> Task<Message> {
         match option {
             QuadOptionMsg::Quad(on) => self.quad = on,
-            QuadOptionMsg::OnHover(on) => self.quad_on_hover = on,
-            QuadOptionMsg::OnSelect(on) => self.quad_on_select = on,
-            QuadOptionMsg::OnRightClick(on) => self.quad_on_right_click = on,
+            QuadOptionMsg::OnHover(on) => self.quad_menu.quad_on_hover = on,
+            QuadOptionMsg::OnSelect(on) => self.quad_menu.quad_on_select = on,
+            QuadOptionMsg::OnRightClick(on) => self.quad_menu.quad_on_right_click = on,
             QuadOptionMsg::SuppressHoverWhenSelection(on) => {
-                self.quad_suppress_hover_when_selection = on
+                self.quad_menu.quad_suppress_hover_when_selection = on
             }
             QuadOptionMsg::Width(width) => {
-                self.quad_width = crate::app::settings::clamp_quad_width(width)
+                self.quad_menu.quad_width = crate::app::settings::clamp_quad_width(width)
             }
-            QuadOptionMsg::CommandLaunch(on) => self.quad_command_launch = on,
+            QuadOptionMsg::CommandLaunch(on) => self.quad_menu.quad_command_launch = on,
             QuadOptionMsg::HoverDelay(ms) => {
-                self.quad_hover_delay_ms = crate::app::settings::clamp_quad_hover_delay_ms(ms)
+                self.quad_menu.quad_hover_delay_ms = crate::app::settings::clamp_quad_hover_delay_ms(ms)
             }
         }
         // Turning the quad off must not leave an open quad behind.
@@ -953,7 +953,7 @@ impl OpenCADStudio {
     pub(crate) fn on_quad_pick(&mut self, panel_id: String, item_index: usize) -> Task<Message> {
         let i = self.active_tab;
         let Some(item) = self
-            .quad_panels
+            .quad_menu.quad_panels
             .iter()
             .find(|panel| panel.id == panel_id)
             .and_then(|panel| panel.items.get(item_index))
@@ -971,7 +971,7 @@ impl OpenCADStudio {
         // semantics; captured at open time so a live-hover change between
         // open and pick cannot rewrite what this pick does.
         let open_target = self
-            .quad_open_target
+            .quad_menu.quad_open_target
             .clone()
             .unwrap_or_else(|| self.quad_target());
         // Hover quad pick on an unselected target: the command acts on the
@@ -1014,13 +1014,13 @@ impl OpenCADStudio {
     /// selection acts as a whole); the void records globally.
     fn quad_record_mru(&mut self, target: &QuadTarget, command: &str) {
         match target {
-            QuadTarget::Hovered { type_key, .. } => self.quad_mru.record_for(type_key, command),
+            QuadTarget::Hovered { type_key, .. } => self.quad_menu.quad_mru.record_for(type_key, command),
             QuadTarget::Selection { type_keys, .. } => {
                 if let Some(type_key) = type_keys.last() {
-                    self.quad_mru.record_for(type_key, command);
+                    self.quad_menu.quad_mru.record_for(type_key, command);
                 }
             }
-            QuadTarget::None => self.quad_mru.record_global(command),
+            QuadTarget::None => self.quad_menu.quad_mru.record_global(command),
         }
     }
 
@@ -1048,7 +1048,7 @@ impl OpenCADStudio {
             .borrow_mut()
             .input
             .right_click_entered = false;
-        self.quad_mru.record_for(type_key, default_cmd);
+        self.quad_menu.quad_mru.record_for(type_key, default_cmd);
         self.update(Message::Command(default_cmd.to_string()))
     }
 
@@ -1075,7 +1075,7 @@ impl OpenCADStudio {
         // launch flag itself decides (docs/quad-menu.md §3.4). A held press
         // is not an open-and-act: like the void's, it opens the No
         // Selection quad — quick right-click launches, hold displays.
-        if self.quad_command_launch {
+        if self.quad_menu.quad_command_launch {
             if let QuadTarget::Hovered { handle, type_key } = &target {
                 if held_ms >= self.right_click_hold_ms {
                     if self.open_quad(QuadMode::NoSelection, at) {
@@ -1087,7 +1087,7 @@ impl OpenCADStudio {
                 // the primary tile: the type's MRU head, else the curated
                 // first (docs/quad-menu.md §3.3/§3.4).
                 let default_cmd = self
-                    .quad_mru
+                    .quad_menu.quad_mru
                     .recent_for(type_key, 1)
                     .first()
                     .cloned()
@@ -1104,10 +1104,10 @@ impl OpenCADStudio {
             }
         }
         let has_selection = !self.tabs[i].scene.session.selection_set.selected.is_empty();
-        if has_selection && self.quad_on_select && self.open_quad(QuadMode::Selection, at) {
+        if has_selection && self.quad_menu.quad_on_select && self.open_quad(QuadMode::Selection, at) {
             return Some(self.unfocus_widgets());
         }
-        if target.is_none() && self.quad_on_right_click && self.open_quad(QuadMode::NoSelection, at)
+        if target.is_none() && self.quad_menu.quad_on_right_click && self.open_quad(QuadMode::NoSelection, at)
         {
             return Some(self.unfocus_widgets());
         }
@@ -1159,28 +1159,28 @@ impl OpenCADStudio {
             return;
         }
         let qualifies = self.quad
-            && self.quad_on_hover
+            && self.quad_menu.quad_on_hover
             && tab.scene.highlights.hover_highlight.is_some()
-            && (tab.scene.session.selection_set.selected.is_empty() || !self.quad_suppress_hover_when_selection);
+            && (tab.scene.session.selection_set.selected.is_empty() || !self.quad_menu.quad_suppress_hover_when_selection);
         if !qualifies {
-            self.quad_hover_since = None;
+            self.quad_menu.quad_hover_since = None;
             return;
         }
-        let due = match self.quad_hover_since {
+        let due = match self.quad_menu.quad_hover_since {
             Some(since) => {
-                (since.elapsed().as_millis() as u64).max(rest_ms) >= self.quad_hover_delay_ms
+                (since.elapsed().as_millis() as u64).max(rest_ms) >= self.quad_menu.quad_hover_delay_ms
             }
             // A fresh qualifying rest: the idle rollover itself only reports
             // after its own dwell, so an already-rested cursor can be due at
             // this first settle.
             None => {
-                let already_due = rest_ms >= self.quad_hover_delay_ms;
-                self.quad_hover_since = Some(std::time::Instant::now());
+                let already_due = rest_ms >= self.quad_menu.quad_hover_delay_ms;
+                self.quad_menu.quad_hover_since = Some(std::time::Instant::now());
                 already_due
             }
         };
         if due {
-            self.quad_hover_since = None;
+            self.quad_menu.quad_hover_since = None;
             let _ = self.open_quad(QuadMode::Hover, pos);
         }
     }
@@ -1189,7 +1189,7 @@ impl OpenCADStudio {
     /// when it has one (`quad.primary` for hover/selection quads, the Recent
     /// panel for the No Selection quad).
     fn on_quad_enter_pick(&mut self) -> Task<Message> {
-        let Some(primary) = self.quad_panels.first().cloned() else {
+        let Some(primary) = self.quad_menu.quad_panels.first().cloned() else {
             return Task::none();
         };
         if primary.items.is_empty() {
@@ -1205,7 +1205,7 @@ impl OpenCADStudio {
     /// beyond the primary there is no tab to cycle (returns `false`), so
     /// the key falls through.
     pub(in crate::app) fn quad_cycle_tabs(&mut self, step: isize) -> bool {
-        let count = self.quad_panels.len();
+        let count = self.quad_menu.quad_panels.len();
         if count <= 1 {
             return false;
         }
@@ -1338,7 +1338,7 @@ impl OpenCADStudio {
             return None;
         }
         let item_index = digit as usize - 1;
-        let Some(primary) = self.quad_panels.first().cloned() else {
+        let Some(primary) = self.quad_menu.quad_panels.first().cloned() else {
             return None;
         };
         if primary.items.is_empty() || item_index >= primary.items.len() {
@@ -2241,10 +2241,10 @@ mod quad_tests {
             // Primary panel = the Recent panel, populated from the creation
             // groups without any MRU history.
             assert_eq!(
-                app.quad_panels.first().map(|p| p.id.as_str()),
+                app.quad_menu.quad_panels.first().map(|p| p.id.as_str()),
                 Some("quad.recent")
             );
-            assert!(!app.quad_panels[0].items.is_empty());
+            assert!(!app.quad_menu.quad_panels[0].items.is_empty());
         });
     }
 
@@ -2261,7 +2261,7 @@ mod quad_tests {
                 "quad_on_select must replace the legacy shortcut menu"
             );
             assert_eq!(
-                app.quad_panels.first().map(|p| p.id.as_str()),
+                app.quad_menu.quad_panels.first().map(|p| p.id.as_str()),
                 Some("quad.primary")
             );
             // Off: the legacy menu answers instead.
@@ -2281,7 +2281,7 @@ mod quad_tests {
             let (mut app, handle) = quadded_line_app();
             app.tabs[0].scene.select_entities(&[handle]);
             right_click(&mut app);
-            let primary = app.quad_panels.first().cloned().expect("primary panel");
+            let primary = app.quad_menu.quad_panels.first().cloned().expect("primary panel");
             // The curated tables lead with MOVE ("generic modify must lead").
             let expected = primary.items[0].command.clone();
             let _ = app.update(Message::Quad(QuadMsg::Pick {
@@ -2291,11 +2291,11 @@ mod quad_tests {
             // The quad closed and the command runs through the ordinary
             // dispatch path.
             assert!(quad_state(&app).is_none());
-            assert!(app.quad_panels.is_empty());
+            assert!(app.quad_menu.quad_panels.is_empty());
             assert_eq!(active(&app), Some(expected.as_str()));
             // Plain quad launches remember the pick under the selection's
             // last type key (plugin actions would not record).
-            assert_eq!(app.quad_mru.recent_for("Line", 1), vec![expected]);
+            assert_eq!(app.quad_menu.quad_mru.recent_for("Line", 1), vec![expected]);
         });
     }
 
@@ -2303,7 +2303,7 @@ mod quad_tests {
     fn quad_launch_runs_the_default_without_any_menu() {
         with_stack(|| {
             let (mut app, handle) = quadded_line_app();
-            app.quad_command_launch = true;
+            app.quad_menu.quad_command_launch = true;
             app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             right_click(&mut app);
             // Open-and-act: no quad, no context menu, the selection became
@@ -2313,7 +2313,7 @@ mod quad_tests {
             assert!(app.tabs[0].scene.session.selection_set.selected.contains(&handle));
             assert_eq!(app.tabs[0].scene.session.selection_set.selected.len(), 1);
             assert_eq!(active(&app), Some("MOVE"));
-            assert_eq!(app.quad_mru.recent_for("Line", 1), vec!["MOVE".to_string()]);
+            assert_eq!(app.quad_menu.quad_mru.recent_for("Line", 1), vec!["MOVE".to_string()]);
         });
     }
 
@@ -2353,7 +2353,7 @@ mod quad_tests {
         with_stack(|| {
             let (mut app, _) = quadded_line_app();
             right_click(&mut app); // No Selection quad, fresh MRU
-            let first = app.quad_panels[0].items[0].command.clone();
+            let first = app.quad_menu.quad_panels[0].items[0].command.clone();
             let _ = app.update(Message::Quad(QuadMsg::Pick {
                 panel_id: "quad.recent".into(),
                 item_index: 99, // out of range: ignored
@@ -2376,7 +2376,7 @@ mod quad_tests {
             // first step arms, a step that already rested long enough opens.
             app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             app.quad_hover_step(0, Point::new(100.0, 100.0), 0);
-            assert!(app.quad_hover_since.is_some());
+            assert!(app.quad_menu.quad_hover_since.is_some());
             assert!(quad_state(&app).is_none());
             app.quad_hover_step(0, Point::new(100.0, 100.0), 320);
             let quad = quad_state(&app).expect("the hover quad opened past the delay");
@@ -2389,7 +2389,7 @@ mod quad_tests {
             // Any other way, past 8px from the open anchor, closes it again.
             app.quad_hover_step(0, Point::new(80.0, 100.0), 0);
             assert!(quad_state(&app).is_none());
-            assert!(app.quad_hover_since.is_none());
+            assert!(app.quad_menu.quad_hover_since.is_none());
         });
     }
 
@@ -2413,7 +2413,7 @@ mod quad_tests {
             // Turning the quad off while it is open closes it.
             let _ = app.update(Message::Quad(QuadMsg::Toggle));
             assert!(quad_state(&app).is_none());
-            assert!(app.quad_panels.is_empty());
+            assert!(app.quad_menu.quad_panels.is_empty());
             assert!(!app.quad, "the router flip persisted through the option");
         });
     }
@@ -2423,9 +2423,9 @@ mod quad_tests {
         with_stack(|| {
             let (mut app, _) = quadded_line_app();
             let _ = app.update(Message::QuadOption(QuadOptionMsg::Width(99)));
-            assert_eq!(app.quad_width, crate::app::settings::clamp_quad_width(99));
+            assert_eq!(app.quad_menu.quad_width, crate::app::settings::clamp_quad_width(99));
             let _ = app.update(Message::QuadOption(QuadOptionMsg::HoverDelay(9_999)));
-            assert_eq!(app.quad_hover_delay_ms, 2_000);
+            assert_eq!(app.quad_menu.quad_hover_delay_ms, 2_000);
             let _ = app.update(Message::QuadOption(QuadOptionMsg::Quad(false)));
             assert!(!app.quad);
         });
@@ -2460,7 +2460,7 @@ mod quad_tests {
             app.quad_hover_step(0, Point::new(100.0, 100.0), 0);
             app.quad_hover_step(0, Point::new(100.0, 100.0), 320);
             assert!(quad_state(&app).is_some(), "the hover quad opened");
-            let primary = app.quad_panels.first().cloned().expect("primary panel");
+            let primary = app.quad_menu.quad_panels.first().cloned().expect("primary panel");
             let expected = primary.items[0].command.clone();
             let _ = app.update(Message::Quad(QuadMsg::Pick {
                 panel_id: primary.id.clone(),
@@ -2472,7 +2472,7 @@ mod quad_tests {
                     && app.tabs[0].scene.session.selection_set.selected.len() == 1,
                 "the pick aligned the selection to the hovered entity"
             );
-            assert_eq!(app.quad_mru.recent_for("Line", 1), vec![expected]);
+            assert_eq!(app.quad_menu.quad_mru.recent_for("Line", 1), vec![expected]);
         });
     }
 
@@ -2485,11 +2485,11 @@ mod quad_tests {
             let (mut app, _) = quadded_line_app();
             right_click(&mut app);
             assert!(quad_state(&app).is_some());
-            assert!(!app.quad_panels.is_empty());
+            assert!(!app.quad_menu.quad_panels.is_empty());
             let _ = app.update(Message::Quad(QuadMsg::Close));
             assert!(quad_state(&app).is_none());
-            assert!(app.quad_panels.is_empty());
-            assert!(app.quad_hover_since.is_none());
+            assert!(app.quad_menu.quad_panels.is_empty());
+            assert!(app.quad_menu.quad_hover_since.is_none());
         });
     }
 
@@ -2501,7 +2501,7 @@ mod quad_tests {
             let (mut app, handle) = quadded_line_app();
             app.tabs[0].scene.select_entities(&[handle]);
             right_click(&mut app); // Selection quad: primary + group tab(s)
-            let count = app.quad_panels.len();
+            let count = app.quad_menu.quad_panels.len();
             assert!(count >= 2, "a wide panel set to cycle ({count})");
             // Forward: 0 → 1 → … → count-1 → 0, the wrap passing through
             // the primary (index 0 — the old len-1 modulus never reached 0
@@ -2527,7 +2527,7 @@ mod quad_tests {
             // A quad with only the primary panel has no tabs: no cycle.
             let (mut app, _) = quadded_line_app();
             right_click(&mut app); // No Selection quad may hold a single panel
-            if app.quad_panels.len() == 1 {
+            if app.quad_menu.quad_panels.len() == 1 {
                 assert!(!app.quad_cycle_tabs(1));
             }
         });
@@ -2539,8 +2539,8 @@ mod quad_tests {
     fn quad_launch_resolves_the_mru_head_as_the_default() {
         with_stack(|| {
             let (mut app, handle) = quadded_line_app();
-            app.quad_command_launch = true;
-            app.quad_mru.record_for("Line", "BREAK");
+            app.quad_menu.quad_command_launch = true;
+            app.quad_menu.quad_mru.record_for("Line", "BREAK");
             app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             right_click(&mut app);
             assert!(
@@ -2549,7 +2549,7 @@ mod quad_tests {
             );
             assert_eq!(active(&app), Some("BREAK"), "the MRU head leads");
             assert_eq!(
-                app.quad_mru.recent_for("Line", 1),
+                app.quad_menu.quad_mru.recent_for("Line", 1),
                 vec!["BREAK".to_string()]
             );
         });
@@ -2562,7 +2562,7 @@ mod quad_tests {
     fn quad_launch_hold_opens_the_no_selection_quad() {
         with_stack(|| {
             let (mut app, handle) = quadded_line_app();
-            app.quad_command_launch = true;
+            app.quad_menu.quad_command_launch = true;
             app.tabs[0].scene.highlights.hover_highlight = Some(handle);
             let _ = app.update(Message::Viewport(ViewportMsg::RightPress));
             {
@@ -2575,7 +2575,7 @@ mod quad_tests {
             assert_eq!(quad.mode, QuadMode::NoSelection);
             assert_eq!(active(&app), None, "no launch happened");
             assert!(
-                app.quad_mru.recent_for("Line", 1).is_empty(),
+                app.quad_menu.quad_mru.recent_for("Line", 1).is_empty(),
                 "a hold records nothing"
             );
         });
@@ -2608,7 +2608,7 @@ mod quad_tests {
             let (mut app, _) = quadded_line_app();
             right_click(&mut app); // No Selection quad on tab 0
             assert!(quad_state(&app).is_some());
-            assert!(!app.quad_panels.is_empty());
+            assert!(!app.quad_menu.quad_panels.is_empty());
             let _ = app.update(Message::Tab(TabMsg::New));
             // TabNew is the same disruptive transition (fresh drawing):
             // the quad is dropped with the switch to it, so no dormant
@@ -2622,7 +2622,7 @@ mod quad_tests {
                 item_index: 0,
             }));
             assert!(quad_state(&app).is_none());
-            assert!(app.quad_panels.is_empty());
+            assert!(app.quad_menu.quad_panels.is_empty());
             assert_eq!(active(&app), None, "the stale pick ran nothing");
         });
     }

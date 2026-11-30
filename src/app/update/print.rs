@@ -9,7 +9,7 @@ impl OpenCADStudio {
             PrintMsg::AllOpen => self.on_print_all_open(),
             PrintMsg::AllToggle(name) => {
                 if let Some((_, selected)) = self
-                    .print_all_layouts
+                    .print_all.print_all_layouts
                     .iter_mut()
                     .find(|(layout, _)| layout == &name)
                 {
@@ -18,13 +18,13 @@ impl OpenCADStudio {
                 Task::none()
             }
             PrintMsg::AllSelectAll => {
-                for (_, selected) in &mut self.print_all_layouts {
+                for (_, selected) in &mut self.print_all.print_all_layouts {
                     *selected = true;
                 }
                 Task::none()
             }
             PrintMsg::AllSelectNone => {
-                for (_, selected) in &mut self.print_all_layouts {
+                for (_, selected) in &mut self.print_all.print_all_layouts {
                     *selected = false;
                 }
                 Task::none()

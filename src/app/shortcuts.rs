@@ -404,18 +404,18 @@ impl OpenCADStudio {
     pub(super) fn finish_shortcut_editor(&mut self) {
         // An add must end in a complete shortcut or a cancellation;
         // applying with a half-filled draft discards the draft.
-        if self.shortcut_pending_add {
-            self.shortcut_editor_rows.remove(0);
-            self.shortcut_pending_add = false;
+        if self.shortcut_editor.shortcut_pending_add {
+            self.shortcut_editor.shortcut_editor_rows.remove(0);
+            self.shortcut_editor.shortcut_pending_add = false;
             self.command_line
                 .push_error(crate::tf!("Incomplete shortcut row discarded.").as_ref());
         }
-        self.shortcut_capture_row = None;
+        self.shortcut_editor.shortcut_capture_row = None;
         // Rows normalizing to the same key silently overwrite each other in
         // the binding map — surface the conflict instead.
         let mut seen = rustc_hash::FxHashSet::default();
         let mut duplicates = Vec::new();
-        for (key, _) in &self.shortcut_editor_rows {
+        for (key, _) in &self.shortcut_editor.shortcut_editor_rows {
             let key = normalize_key(key);
             if key.is_empty() {
                 continue;
@@ -435,7 +435,7 @@ impl OpenCADStudio {
         }
         self.apply_shortcut_editor_rows();
         self.command_line.push_info(
-            crate::tf!("{} shortcut(s) applied.", self.shortcut_bindings.len()).as_ref(),
+            crate::tf!("{} shortcut(s) applied.", self.shortcut_editor.shortcut_bindings.len()).as_ref(),
         );
     }
 
@@ -443,10 +443,10 @@ impl OpenCADStudio {
     pub(super) fn reset_shortcuts_to_defaults(&mut self) {
         let mut rows: Vec<(String, String)> = default_bindings().into_iter().collect();
         rows.sort_by(|a, b| a.0.cmp(&b.0));
-        self.shortcut_editor_rows = rows;
-        self.shortcut_pending_add = false;
-        self.shortcut_capture_row = None;
-        self.shortcut_reset_confirm = false;
+        self.shortcut_editor.shortcut_editor_rows = rows;
+        self.shortcut_editor.shortcut_pending_add = false;
+        self.shortcut_editor.shortcut_capture_row = None;
+        self.shortcut_editor.shortcut_reset_confirm = false;
         self.apply_shortcut_editor_rows();
     }
 
@@ -454,7 +454,7 @@ impl OpenCADStudio {
     /// has un-applied changes a close would discard.
     pub(super) fn shortcut_editor_dirty(&self) -> bool {
         let rows: FxHashMap<String, String> = self
-            .shortcut_editor_rows
+            .shortcut_editor.shortcut_editor_rows
             .iter()
             .filter_map(|(key, action)| {
                 let key = normalize_key(key);
@@ -462,20 +462,20 @@ impl OpenCADStudio {
                 (!key.is_empty() && !action.is_empty()).then_some((key, action))
             })
             .collect();
-        rows != self.shortcut_bindings
+        rows != self.shortcut_editor.shortcut_bindings
     }
 
     /// A pending add finishes successfully once its draft row (row 0) has
     /// both a key and a command; it then becomes a regular row of the table.
     /// Called after each edit while a draft is pending.
     pub(super) fn finish_pending_add(&mut self) {
-        if !self.shortcut_pending_add {
+        if !self.shortcut_editor.shortcut_pending_add {
             return;
         }
-        if let Some((key, command)) = self.shortcut_editor_rows.first() {
+        if let Some((key, command)) = self.shortcut_editor.shortcut_editor_rows.first() {
             if !key.trim().is_empty() && !command.trim().is_empty() {
-                self.shortcut_pending_add = false;
-                self.shortcut_capture_row = None;
+                self.shortcut_editor.shortcut_pending_add = false;
+                self.shortcut_editor.shortcut_capture_row = None;
             }
         }
     }
@@ -490,8 +490,8 @@ impl OpenCADStudio {
             }
         };
         let count = imported.len();
-        merge_shortcut_rows(&mut self.shortcut_editor_rows, imported);
-        self.shortcut_capture_row = None;
+        merge_shortcut_rows(&mut self.shortcut_editor.shortcut_editor_rows, imported);
+        self.shortcut_editor.shortcut_capture_row = None;
         self.command_line.push_output(
             crate::tf!(
                 "Shortcuts: imported {count} shortcut(s), skipped {skipped} line(s). Apply to keep them."
@@ -502,7 +502,7 @@ impl OpenCADStudio {
 
     pub(super) fn apply_shortcut_editor_rows(&mut self) {
         let bindings: FxHashMap<String, String> = self
-            .shortcut_editor_rows
+            .shortcut_editor.shortcut_editor_rows
             .iter()
             .filter_map(|(key, action)| {
                 let key = normalize_key(key);
@@ -510,8 +510,8 @@ impl OpenCADStudio {
                 (!key.is_empty() && !action.is_empty()).then_some((key, action))
             })
             .collect();
-        self.shortcut_bindings = bindings;
-        sync_space_dispatch_flag(&self.shortcut_bindings);
+        self.shortcut_editor.shortcut_bindings = bindings;
+        sync_space_dispatch_flag(&self.shortcut_editor.shortcut_bindings);
         self.persist_settings_if_changed();
     }
 
@@ -567,13 +567,13 @@ impl OpenCADStudio {
             "CTRL+SHIFT+TAB" => Some("PREVDRAWING".to_string()),
             _ => None,
         };
-        let builtin = builtin.filter(|_| !self.shortcut_bindings.contains_key(key));
+        let builtin = builtin.filter(|_| !self.shortcut_editor.shortcut_bindings.contains_key(key));
         // Alt+letter opens that menu of the menu bar, unless it is bound.
         if let Some(letter) = key
             .strip_prefix("ALT+")
             .filter(|rest| rest.chars().count() == 1)
         {
-            if !self.shortcut_bindings.contains_key(key) {
+            if !self.shortcut_editor.shortcut_bindings.contains_key(key) {
                 if let Some(task) = letter
                     .chars()
                     .next()
@@ -585,11 +585,11 @@ impl OpenCADStudio {
         }
         let action = builtin
             .as_ref()
-            .or_else(|| self.shortcut_bindings.get(key))
+            .or_else(|| self.shortcut_editor.shortcut_bindings.get(key))
             .or_else(|| {
                 let base = key.rsplit('+').next()?;
                 is_named_key(base)
-                    .then(|| self.shortcut_bindings.get(base))
+                    .then(|| self.shortcut_editor.shortcut_bindings.get(base))
                     .flatten()
             });
         let Some(action) = action.cloned() else {
@@ -733,7 +733,7 @@ mod suggestion_tests {
     fn editor_with_typed(idx: usize, typed: &str) -> OpenCADStudio {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.update(Message::ShortcutsPanel(crate::ui::messages::ShortcutsPanelMsg::Open));
-        app.shortcut_editor_rows = (0..ROWS).map(|row| (key(row), "CIRCLE".to_string())).collect();
+        app.shortcut_editor.shortcut_editor_rows = (0..ROWS).map(|row| (key(row), "CIRCLE".to_string())).collect();
         if !typed.is_empty() {
             let _ = app.update(Message::Shortcut(ShortcutMsg::EditorInput {
                 idx,
@@ -857,9 +857,9 @@ mod suggestion_tests {
         for message in messages {
             let _ = app.update(message);
         }
-        assert_eq!(app.shortcut_editor_rows[0].1, last);
-        assert_eq!(app.shortcut_editor_rows[1].1, "CIRCLE", "only that row");
-        assert_eq!(app.shortcut_suggest, None);
+        assert_eq!(app.shortcut_editor.shortcut_editor_rows[0].1, last);
+        assert_eq!(app.shortcut_editor.shortcut_editor_rows[1].1, "CIRCLE", "only that row");
+        assert_eq!(app.shortcut_editor.shortcut_suggest, None);
         assert_eq!(shown(&app, "LINE"), None, "the list is closed");
     }
 
@@ -870,18 +870,18 @@ mod suggestion_tests {
         let mut app = editor_with_typed(1, "lin");
         assert!(shown(&app, "LINE").is_some());
         let _ = app.update(Message::Shortcut(ShortcutMsg::EditorRemove(0)));
-        assert_eq!(app.shortcut_suggest, None);
+        assert_eq!(app.shortcut_editor.shortcut_suggest, None);
 
         let mut app = editor_with_typed(1, "lin");
         // Rows replaced behind the editor's back (an import, a reset).
-        app.shortcut_editor_rows
+        app.shortcut_editor.shortcut_editor_rows
             .insert(0, ("F4".to_string(), "ARC".to_string()));
         assert_eq!(shown(&app, "LINE"), None, "a moved row shows no list");
 
         let mut app = editor_with_typed(0, "lin");
         let _ = app.update(Message::Shortcut(ShortcutMsg::EditorSuggestionDismiss));
         assert_eq!(shown(&app, "LINE"), None);
-        assert_eq!(app.shortcut_editor_rows[0].1, "LIN", "the typed text stays");
+        assert_eq!(app.shortcut_editor.shortcut_editor_rows[0].1, "LIN", "the typed text stays");
     }
 
     /// Enter in the box leaves the typed text alone: no row of the list is
@@ -904,7 +904,7 @@ mod suggestion_tests {
         for message in messages {
             let _ = app.update(message);
         }
-        assert_eq!(app.shortcut_editor_rows[0].1, "LIN");
+        assert_eq!(app.shortcut_editor.shortcut_editor_rows[0].1, "LIN");
     }
 
     /// The box being typed in keeps its focus when its list opens and
@@ -1065,9 +1065,9 @@ mod tests {
         // Text with a control character anywhere is refused whole.
         assert!(read_shortcut_import(b"F1 HELP\nF2 \x01TEXT\n").is_err());
         let mut app = OpenCADStudio::new_for_test();
-        app.shortcut_editor_rows = pairs(&[("F1", "HELP")]);
+        app.shortcut_editor.shortcut_editor_rows = pairs(&[("F1", "HELP")]);
         app.import_shortcut_rows(&garbage);
-        assert_eq!(app.shortcut_editor_rows, pairs(&[("F1", "HELP")]));
+        assert_eq!(app.shortcut_editor.shortcut_editor_rows, pairs(&[("F1", "HELP")]));
     }
 
     #[test]
@@ -1133,14 +1133,14 @@ mod tests {
     #[test]
     fn import_goes_to_the_editor_rows_not_the_saved_bindings() {
         let mut app = OpenCADStudio::new_for_test();
-        app.shortcut_editor_rows = pairs(&[("F1", "HELP")]);
-        let before = app.shortcut_bindings.clone();
+        app.shortcut_editor.shortcut_editor_rows = pairs(&[("F1", "HELP")]);
+        let before = app.shortcut_editor.shortcut_bindings.clone();
         app.import_shortcut_rows(b"F1 LINE\nF9 CIRCLE\nbad\n");
         assert_eq!(
-            app.shortcut_editor_rows,
+            app.shortcut_editor.shortcut_editor_rows,
             pairs(&[("F1", "LINE"), ("F9", "CIRCLE")])
         );
-        assert_eq!(app.shortcut_bindings, before);
+        assert_eq!(app.shortcut_editor.shortcut_bindings, before);
     }
 
     /// Bare F12 toggles dynamic input and SHIFT+F12 toggles the quad, also
@@ -1178,14 +1178,14 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.apply_config(cfg);
         assert_eq!(
-            app.shortcut_bindings["F1"], "LINE",
+            app.shortcut_editor.shortcut_bindings["F1"], "LINE",
             "the user's own row stays"
         );
         for (key, action) in default_bindings()
             .into_iter()
             .filter(|(key, _)| key != "F1")
         {
-            assert_eq!(app.shortcut_bindings.get(&key), Some(&action), "{key}");
+            assert_eq!(app.shortcut_editor.shortcut_bindings.get(&key), Some(&action), "{key}");
         }
     }
 
@@ -1203,7 +1203,7 @@ mod tests {
         let cfg: crate::app::config::AppConfig = serde_json::from_value(saved).unwrap();
         let mut app = OpenCADStudio::new_for_test();
         app.apply_config(cfg);
-        assert!(!app.shortcut_bindings.contains_key(&key));
+        assert!(!app.shortcut_editor.shortcut_bindings.contains_key(&key));
     }
 
     #[test]
@@ -1218,7 +1218,7 @@ mod tests {
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+SHIFT+TAB".into())));
         assert_eq!(app.active_tab, start);
         // A configuration saved before the binding existed.
-        app.shortcut_bindings.remove("CTRL+TAB");
+        app.shortcut_editor.shortcut_bindings.remove("CTRL+TAB");
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+TAB".into())));
         assert_eq!(app.active_tab, (start + 1) % count);
     }
@@ -1392,7 +1392,7 @@ mod tests {
             .bindings
             .insert(key.clone(), "FIND".to_string());
         app.apply_config(cfg);
-        assert_eq!(app.shortcut_bindings[&key], "FIND");
+        assert_eq!(app.shortcut_editor.shortcut_bindings[&key], "FIND");
     }
 
     /// Ctrl+R opens the editor's Find and Replace while the multiline text

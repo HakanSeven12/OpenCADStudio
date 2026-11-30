@@ -603,7 +603,7 @@ impl OpenCADStudio {
         // the sweep re-runs as soon as the cursor (move count) or a scene /
         // camera pick token changed.
         if self.quad_hover_counting() && self.tabs[i].active_cmd.is_none() {
-            let unchanged = self.quad_dwell_pick.as_ref().is_some_and(|pick| {
+            let unchanged = self.quad_menu.quad_dwell_pick.as_ref().is_some_and(|pick| {
                 pick.tab == i
                     && pick.point == dwell.point
                     && pick.move_seq == self.hover_move_seq
@@ -884,7 +884,7 @@ impl OpenCADStudio {
         // Record what this settled pick saw so this tick's quad poll can
         // skip an identical repetition while the cursor rests (see the skip
         // gate at the top; the tokens are the pick's own inputs).
-        self.quad_dwell_pick = Some(crate::app::QuadDwellPick {
+        self.quad_menu.quad_dwell_pick = Some(crate::app::QuadDwellPick {
             tab: i,
             point: p,
             move_seq: self.hover_move_seq,

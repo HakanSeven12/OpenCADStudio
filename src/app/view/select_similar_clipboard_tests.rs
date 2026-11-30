@@ -564,9 +564,9 @@ mod esc_keyboard {
     fn new() -> H {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
-        app.shortcut_bindings
+        app.shortcut_editor.shortcut_bindings
             .insert("SHIFT+D".into(), "QUADTOGGLE".into());
-        app.shortcut_bindings
+        app.shortcut_editor.shortcut_bindings
             .insert("SHIFT+L".into(), "LINE".into());
         let r = block_on(iced::Renderer::new(
             iced_test::core::renderer::Settings::default(),

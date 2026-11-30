@@ -19,9 +19,9 @@ impl OpenCADStudio {
         self.recent_thumbs.remove(&path);
         // A pinned file keeps its place; any other goes to the top of the
         // unpinned ones.
-        if !self.recent_files[..self.recent_pinned].contains(&path) {
-            self.recent_files.retain(|r| r != &path);
-            self.recent_files.insert(self.recent_pinned, path);
+        if !self.recent.recent_files[..self.recent.recent_pinned].contains(&path) {
+            self.recent.recent_files.retain(|r| r != &path);
+            self.recent.recent_files.insert(self.recent.recent_pinned, path);
         }
         self.evict_recent();
         self.save_config();
@@ -41,7 +41,7 @@ impl OpenCADStudio {
             return iced::Task::none();
         }
         let missing: Vec<std::path::PathBuf> = self
-            .recent_files
+            .recent.recent_files
             .iter()
             .filter(|p| !self.recent_thumbs.contains_key(*p))
             .cloned()
@@ -102,10 +102,10 @@ impl OpenCADStudio {
 
     /// Drop a path from the recents list (manual removal from the Start page).
     pub(super) fn remove_recent(&mut self, path: &Path) {
-        if let Some(i) = self.recent_files.iter().position(|r| r == path) {
-            self.recent_files.remove(i);
-            if i < self.recent_pinned {
-                self.recent_pinned -= 1;
+        if let Some(i) = self.recent.recent_files.iter().position(|r| r == path) {
+            self.recent.recent_files.remove(i);
+            if i < self.recent.recent_pinned {
+                self.recent.recent_pinned -= 1;
             }
         }
         self.recent_thumbs.remove(path);
@@ -116,7 +116,7 @@ impl OpenCADStudio {
     /// Set how many recent files are kept, trim the current list to fit, and
     /// persist both.
     pub(super) fn set_recent_limit(&mut self, limit: usize) {
-        self.recent_limit = limit.clamp(RECENT_MIN, RECENT_MAX);
+        self.recent.recent_limit = limit.clamp(RECENT_MIN, RECENT_MAX);
         self.evict_recent();
         self.save_config();
     }
@@ -124,24 +124,24 @@ impl OpenCADStudio {
     /// Pin a recent file (it moves to the bottom of the pinned ones), or
     /// unpin it (it moves to the top of the unpinned ones), and persist.
     pub(super) fn toggle_recent_pin(&mut self, path: &Path) {
-        let Some(i) = self.recent_files.iter().position(|r| r == path) else {
+        let Some(i) = self.recent.recent_files.iter().position(|r| r == path) else {
             return;
         };
-        let file = self.recent_files.remove(i);
-        if i < self.recent_pinned {
-            self.recent_pinned -= 1;
-            self.recent_files.insert(self.recent_pinned, file);
+        let file = self.recent.recent_files.remove(i);
+        if i < self.recent.recent_pinned {
+            self.recent.recent_pinned -= 1;
+            self.recent.recent_files.insert(self.recent.recent_pinned, file);
         } else {
-            self.recent_files.insert(self.recent_pinned, file);
-            self.recent_pinned += 1;
+            self.recent.recent_files.insert(self.recent.recent_pinned, file);
+            self.recent.recent_pinned += 1;
         }
         self.save_config();
     }
 
     /// Drop the unpinned files past the limit; pinned files do not count.
     fn evict_recent(&mut self) {
-        let keep = (self.recent_pinned + self.recent_limit).min(self.recent_files.len());
-        let evicted = self.recent_files.split_off(keep);
+        let keep = (self.recent.recent_pinned + self.recent.recent_limit).min(self.recent.recent_files.len());
+        let evicted = self.recent.recent_files.split_off(keep);
         for path in &evicted {
             self.recent_thumbs.remove(path);
         }

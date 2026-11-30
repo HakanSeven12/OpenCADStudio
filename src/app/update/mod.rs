@@ -226,12 +226,12 @@ mod xref_manager_preview_tests;
 
 impl OpenCADStudio {
     pub(in crate::app) fn reset_modal_geometry(&mut self) {
-        self.modal_offset = iced::Vector::ZERO;
-        self.modal_resize = iced::Vector::ZERO;
-        self.modal_content_size = None;
-        self.modal_drag_last = None;
-        self.modal_dragging = false;
-        self.modal_resizing = false;
+        self.modal_frame.modal_offset = iced::Vector::ZERO;
+        self.modal_frame.modal_resize = iced::Vector::ZERO;
+        self.modal_frame.modal_content_size = None;
+        self.modal_frame.modal_drag_last = None;
+        self.modal_frame.modal_dragging = false;
+        self.modal_frame.modal_resizing = false;
     }
 
     /// Refill the Command History pallet's log (it shows the same text the
@@ -291,26 +291,26 @@ impl OpenCADStudio {
         // to the drawing.
         // Options opened from a PDF dialog returns to it.
         if self.active_modal == Some(Options) {
-            if let Some(parent) = self.options_parent.take() {
-                self.options_saved = None;
-                self.options_close_confirm = false;
+            if let Some(parent) = self.options_dialog.options_parent.take() {
+                self.options_dialog.options_saved = None;
+                self.options_dialog.options_close_confirm = false;
                 self.active_modal = Some(parent);
                 return;
             }
         }
         // The Cell Data Format window and the Text Style manager opened from
         // the table style window return to it.
-        if self.active_modal == Some(TableCellFormat) && self.ts_format_return {
+        if self.active_modal == Some(TableCellFormat) && self.table_style_dialog.ts_format_return {
             self.table_style_format_back(None);
             return;
         }
-        if self.active_modal == Some(TextStyle) && self.ts_text_return {
+        if self.active_modal == Some(TextStyle) && self.table_style_dialog.ts_text_return {
             self.table_style_back_from_text_styles();
             return;
         }
         // The Text Style manager opened from the multileader style window
         // returns to it.
-        if self.active_modal == Some(TextStyle) && self.style_parent_stage.is_some() {
+        if self.active_modal == Some(TextStyle) && self.style_manager.style_parent_stage.is_some() {
             if self.dsd.edit.is_some() {
                 self.dim_style_back_from_text_styles();
             } else {
@@ -340,26 +340,26 @@ impl OpenCADStudio {
                 self.active_modal = Some(Plot);
 
                 self.reset_modal_geometry();
-                self.modal_offset = plot_offset;
-                self.modal_resize = plot_resize;
+                self.modal_frame.modal_offset = plot_offset;
+                self.modal_frame.modal_resize = plot_resize;
 
                 return;
             }
         }
-        if self.active_modal == Some(Plot) && self.print_all_options {
-            if let Some(previous) = self.print_all_options_prev.take() {
+        if self.active_modal == Some(Plot) && self.print_all.print_all_options {
+            if let Some(previous) = self.print_all.print_all_options_prev.take() {
                 self.plot_dialog = previous;
             }
-            if let Some(previous) = self.print_all_plot_style_prev.take() {
+            if let Some(previous) = self.print_all.print_all_plot_style_prev.take() {
                 self.active_plot_style = previous;
             }
-            if let Some(previous) = self.print_all_plot_window_prev.take() {
+            if let Some(previous) = self.print_all.print_all_plot_window_prev.take() {
                 self.plot_window = previous;
             }
-            if let Some(previous) = self.print_all_plot_setup_prev.take() {
+            if let Some(previous) = self.print_all.print_all_plot_setup_prev.take() {
                 self.plot_setup_template = previous;
             }
-            self.print_all_options = false;
+            self.print_all.print_all_options = false;
             self.active_modal = Some(PrintAll);
             self.reset_modal_geometry();
             return;
@@ -368,9 +368,9 @@ impl OpenCADStudio {
         // Current, Apply) as one undo step; what Apply did not write was
         // answered for before closing.
         if self.active_modal == Some(TextStyle) {
-            self.textstyle_card = None;
+            self.text_style_manager.textstyle_card = None;
             self.style_stage_commit();
-            self.style_stage = None;
+            self.style_manager.style_stage = None;
         }
         if matches!(
             self.active_modal,
@@ -396,8 +396,8 @@ impl OpenCADStudio {
             self.drafting_settings_saved = None;
         }
         if self.active_modal == Some(Options) {
-            self.options_saved = None;
-            self.options_close_confirm = false;
+            self.options_dialog.options_saved = None;
+            self.options_dialog.options_close_confirm = false;
         }
         #[cfg(not(target_arch = "wasm32"))]
         if self.active_modal == Some(FileInUse) {
@@ -431,9 +431,9 @@ impl OpenCADStudio {
             Some(BlockVisibility) => self.block_visibility = None,
             Some(BlockLookup) => self.block_lookup = None,
             Some(BlockPropertiesTable) => self.block_properties_table = None,
-            Some(PdfAttach) => self.pdf_attach = None,
+            Some(PdfAttach) => self.pdf_dialogs.pdf_attach = None,
             Some(UnderlayLayers) => self.underlay_layers = None,
-            Some(PdfImportSettings) => self.pdf_import_settings = None,
+            Some(PdfImportSettings) => self.pdf_dialogs.pdf_import_settings = None,
             // OK or Cancel: TXT2MTXT asks for its selection again.
             Some(Txt2MtxtSettings) => {
                 self.txt2mtxt_dialog = None;
@@ -456,7 +456,7 @@ impl OpenCADStudio {
                     self.command_line.push_info(&prompt);
                 }
             }
-            Some(PdfImportFile) => self.pdf_import_file = None,
+            Some(PdfImportFile) => self.pdf_dialogs.pdf_import_file = None,
             Some(ImportFile) => self.import_dialogs.file = None,
             Some(DgnImport) => self.import_dialogs.dgn = None,
             Some(TdsImport) => self.import_dialogs.tds = None,
@@ -506,13 +506,13 @@ impl OpenCADStudio {
             Some(XrefAttach) => self.xref_attach = None,
             Some(WriteBlock) => self.wblock = None,
             Some(Hyperlink) => {
-                self.hyperlink_editor_handles.clear();
-                self.hyperlink_editor_block = None;
-                self.hyperlink_editor_url.clear();
-                self.hyperlink_editor_description.clear();
-                self.hyperlink_editor_mixed = false;
-                self.hyperlink_editor_dirty = false;
-                self.hyperlink_options = Default::default();
+                self.hyperlink_dialog.hyperlink_editor_handles.clear();
+                self.hyperlink_dialog.hyperlink_editor_block = None;
+                self.hyperlink_dialog.hyperlink_editor_url.clear();
+                self.hyperlink_dialog.hyperlink_editor_description.clear();
+                self.hyperlink_dialog.hyperlink_editor_mixed = false;
+                self.hyperlink_dialog.hyperlink_editor_dirty = false;
+                self.hyperlink_dialog.hyperlink_options = Default::default();
             }
             // Closing (✕) discards edits made since the last Apply — matching the
             // style editors. Committing happens only through the Apply button.
@@ -523,18 +523,18 @@ impl OpenCADStudio {
                 self.alias_close_confirm = false;
             }
             Some(Shortcuts) => {
-                self.shortcut_editor_rows.clear();
-                self.shortcut_capture_row = None;
-                self.shortcut_pending_add = false;
-                self.shortcut_reset_confirm = false;
-                self.shortcut_close_confirm = false;
+                self.shortcut_editor.shortcut_editor_rows.clear();
+                self.shortcut_editor.shortcut_capture_row = None;
+                self.shortcut_editor.shortcut_pending_add = false;
+                self.shortcut_editor.shortcut_reset_confirm = false;
+                self.shortcut_editor.shortcut_close_confirm = false;
             }
             Some(LayerStateEditor) => {
                 self.layer_state_edit_draft = None;
                 self.layer_state_edit_filter.clear();
                 self.layer_state_edit_color_open = None;
             }
-            Some(PluginDialog) => self.plugin_dialog_state = None,
+            Some(PluginDialog) => self.plugins.plugin_dialog_state = None,
             Some(Recovery) => self.recovery_report = None,
             _ => {}
         }
@@ -547,7 +547,7 @@ impl OpenCADStudio {
             self.ribbon.deactivate_tool();
         }
         // A child of Options closes back to Options.
-        let child = self.options_child.take();
+        let child = self.options_dialog.options_child.take();
         self.active_modal = match child.is_some() && child == self.active_modal {
             true => Some(Options),
             false => None,
@@ -761,10 +761,10 @@ impl OpenCADStudio {
             && self.active_modal.is_some()
             && self.active_modal != Some(super::ModalKind::Options)
         {
-            self.options_child = self.active_modal;
-        } else if self.options_child.is_some() && self.active_modal != self.options_child {
+            self.options_dialog.options_child = self.active_modal;
+        } else if self.options_dialog.options_child.is_some() && self.active_modal != self.options_dialog.options_child {
             // It closed some other way (OK, Apply): Options comes back too.
-            self.options_child = None;
+            self.options_dialog.options_child = None;
             if self.active_modal.is_none() {
                 self.active_modal = Some(super::ModalKind::Options);
                 self.reset_modal_geometry();
@@ -1043,7 +1043,7 @@ impl OpenCADStudio {
                 // Esc closes the dialog (and drops what was typed).
                 if self.active_modal == Some(super::ModalKind::PluginDialog)
                     && (self
-                        .plugin_dialog_state
+                        .plugins.plugin_dialog_state
                         .as_mut()
                         .is_some_and(|state| state.open_calendar.take().is_some())
                         || self.escape_closed_a_calendar())
@@ -1319,10 +1319,10 @@ impl OpenCADStudio {
         // arriving is one chance too many to render a stale pill.
         self.status_bar.quad = crate::ui::popup::quad_status::QuadStatusFlags {
             on: self.quad,
-            on_hover: self.quad_on_hover,
-            on_select: self.quad_on_select,
-            on_right_click: self.quad_on_right_click,
-            suppress_hover_when_selection: self.quad_suppress_hover_when_selection,
+            on_hover: self.quad_menu.quad_on_hover,
+            on_select: self.quad_menu.quad_on_select,
+            on_right_click: self.quad_menu.quad_on_right_click,
+            suppress_hover_when_selection: self.quad_menu.quad_suppress_hover_when_selection,
         };
         // Persist UI preferences whenever a toggle changes them (issue #68).
         self.persist_settings_if_changed();
@@ -1683,15 +1683,15 @@ impl OpenCADStudio {
     /// paper / drawing units); blank ratios when the scale isn't found.
     fn load_scale_editor(&mut self, name: &str) {
         let i = self.active_tab;
-        self.scale_manager_selected = name.to_string();
+        self.scale_list.scale_manager_selected = name.to_string();
         match self.tabs[i].scene.scale_paper_drawing(name) {
             Some((p, d)) => {
-                self.scale_manager_paper_buf = format!("{p}");
-                self.scale_manager_drawing_buf = format!("{d}");
+                self.scale_list.scale_manager_paper_buf = format!("{p}");
+                self.scale_list.scale_manager_drawing_buf = format!("{d}");
             }
             None => {
-                self.scale_manager_paper_buf.clear();
-                self.scale_manager_drawing_buf.clear();
+                self.scale_list.scale_manager_paper_buf.clear();
+                self.scale_list.scale_manager_drawing_buf.clear();
             }
         }
     }
@@ -1702,9 +1702,9 @@ impl OpenCADStudio {
     /// built-in fallback scale materialises it as a real one.
     /// The open edit card shows a scale whose units are locked.
     fn scale_card_units_locked(&self) -> bool {
-        !self.scale_edit_adding
+        !self.scale_list.scale_edit_adding
             && self
-                .scale_rename
+                .scale_list.scale_rename
                 .as_deref()
                 .is_some_and(|old| self.scale_units_locked(self.active_tab, old))
     }
@@ -1723,12 +1723,12 @@ impl OpenCADStudio {
 
     fn scale_apply_current(&mut self) {
         let i = self.active_tab;
-        let sel = self.scale_manager_selected.clone();
+        let sel = self.scale_list.scale_manager_selected.clone();
         if sel.is_empty() {
             return;
         }
-        let paper = self.scale_manager_paper_buf.trim().parse::<f64>().ok();
-        let drawing = self.scale_manager_drawing_buf.trim().parse::<f64>().ok();
+        let paper = self.scale_list.scale_manager_paper_buf.trim().parse::<f64>().ok();
+        let drawing = self.scale_list.scale_manager_drawing_buf.trim().parse::<f64>().ok();
         if let (Some(paper), Some(drawing)) = (paper, drawing) {
             if paper > 0.0 && drawing > 0.0 {
                 // Skip when the editor still holds the stored ratio, so merely
@@ -1755,7 +1755,7 @@ impl OpenCADStudio {
         use document::objects::ObjectType;
         let i = self.active_tab;
         let name = self.tablestyle_selected.clone();
-        let desc = self.ts_description.clone();
+        let desc = self.table_style_dialog.ts_description.clone();
         for obj in self.tabs[i].scene.session.document.objects.values_mut() {
             if let ObjectType::TableStyle(s) = obj {
                 if s.name == name && s.description != desc {

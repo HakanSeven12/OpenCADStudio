@@ -63,8 +63,8 @@ impl OpenCADStudio {
         self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
         self.tabs[i].scene.deselect_all();
         self.tabs[i].active_grip = None;
-        self.grip_hover = None;
-        self.grip_popup = None;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
         self.visibility_popup = None;
         self.table_popup = None;
         self.tabs[i].refresh_active_ucs();
@@ -566,12 +566,12 @@ impl OpenCADStudio {
                 | GripEditMode::RectangleHeight
                 | GripEditMode::MoveParallel
         ) {
-            self.grip_pending = None;
+            self.grip_edit.grip_pending = None;
             self.command_line.input.clear();
         }
         let added_vertex_focus = grip.targets.iter().find_map(|target| {
             let original = self
-                .grip_originals
+                .grip_edit.grip_originals
                 .iter()
                 .find(|(handle, _)| *handle == target.handle)
                 .map(|(_, entity)| entity)?;
@@ -581,7 +581,7 @@ impl OpenCADStudio {
         // Keep originals available until every history shape has a valid
         // final display. A rejected rebuild cancels the entire gesture.
         let history_handles: Vec<_> = self
-            .grip_preview_handles
+            .grip_edit.grip_preview_handles
             .iter()
             .copied()
             .filter(|handle| {
@@ -603,14 +603,14 @@ impl OpenCADStudio {
         self.tabs[i].active_grip = None;
         // Commit the grip drag as one undoable group, then put every
         // edited entity back into the resident tessellation.
-        let handles = std::mem::take(&mut self.grip_preview_handles);
-        let originals = std::mem::take(&mut self.grip_originals);
-        let history_originals = std::mem::take(&mut self.grip_history_originals);
-        let dirty_before = self.grip_dirty_before.take().unwrap_or(self.tabs[i].dirty);
+        let handles = std::mem::take(&mut self.grip_edit.grip_preview_handles);
+        let originals = std::mem::take(&mut self.grip_edit.grip_originals);
+        let history_originals = std::mem::take(&mut self.grip_edit.grip_history_originals);
+        let dirty_before = self.grip_edit.grip_dirty_before.take().unwrap_or(self.tabs[i].dirty);
         if !handles.is_empty() {
-            self.grip_reference_wires.clear();
-            self.grip_text_verts = Vec::new();
-            self.grip_text_slide = false;
+            self.grip_edit.grip_reference_wires.clear();
+            self.grip_edit.grip_text_verts = Vec::new();
+            self.grip_edit.grip_text_slide = false;
             for &handle in &handles {
                 self.tabs[i].scene.previews.preview_hidden.remove(&handle);
             }
@@ -730,8 +730,8 @@ impl OpenCADStudio {
             }
         }
         // Placement confirmed — keep the just-added leader.
-        self.grip_add_provisional = None;
-        self.grip_ctrl_cycle = None;
+        self.grip_edit.grip_add_provisional = None;
+        self.grip_edit.grip_ctrl_cycle = None;
         self.tabs[i].snap_result = None;
         if let Some(vertex_id) = added_vertex_focus {
             self.tabs[i].properties.prop_vertex = vertex_id;
@@ -747,14 +747,14 @@ impl OpenCADStudio {
     /// origin so the next placement makes another copy (grip Copy, as in commercial solutions).
     pub(in crate::app) fn commit_active_grip_edit_as_copy(&mut self, grip: GripEdit) -> Task<Message> {
         let i = self.active_tab;
-        let handles = std::mem::take(&mut self.grip_preview_handles);
-        let originals = std::mem::take(&mut self.grip_originals);
-        let context_originals = std::mem::take(&mut self.grip_history_originals);
-        self.grip_dirty_before = None;
-        self.grip_add_provisional = None;
-        self.grip_reference_wires.clear();
-        self.grip_text_verts = Vec::new();
-        self.grip_text_slide = false;
+        let handles = std::mem::take(&mut self.grip_edit.grip_preview_handles);
+        let originals = std::mem::take(&mut self.grip_edit.grip_originals);
+        let context_originals = std::mem::take(&mut self.grip_edit.grip_history_originals);
+        self.grip_edit.grip_dirty_before = None;
+        self.grip_edit.grip_add_provisional = None;
+        self.grip_edit.grip_reference_wires.clear();
+        self.grip_edit.grip_text_verts = Vec::new();
+        self.grip_edit.grip_text_slide = false;
         for &handle in &handles {
             self.tabs[i].scene.previews.preview_hidden.remove(&handle);
         }

@@ -61,7 +61,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn open_pdf_shx_settings(&mut self, i: usize) {
         if crate::sys::file_dia() {
             let sample = crate::tr!("pdf-shx", "sample");
-            self.pdf_shx_dialog = Some(ShxSettingsState::new(
+            self.pdf_dialogs.pdf_shx_dialog = Some(ShxSettingsState::new(
                 shx::settings(),
                 self.drawing_path(i),
                 sample,
@@ -80,7 +80,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn update_pdf_shx_dialog(&mut self, message: ShxDialogMsg) -> Task<Message> {
-        let Some(state) = self.pdf_shx_dialog.as_mut() else {
+        let Some(state) = self.pdf_dialogs.pdf_shx_dialog.as_mut() else {
             return Task::none();
         };
         if !matches!(
@@ -205,7 +205,7 @@ impl OpenCADStudio {
                 self.command_line.push_info(&crate::tr!("pdf-shx", "help"));
             }
             ShxDialogMsg::Apply => {
-                let Some(state) = self.pdf_shx_dialog.take() else {
+                let Some(state) = self.pdf_dialogs.pdf_shx_dialog.take() else {
                     return Task::none();
                 };
                 shx::set_settings(state.settings);

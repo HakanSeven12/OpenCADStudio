@@ -233,7 +233,7 @@ impl OpenCADStudio {
             // Markers describe the hovered/active parameter; they never enter
             // the grip collection or the drawing's snapping candidates.
             let hovered = self
-                .grip_hover
+                .grip_edit.grip_hover
                 .as_ref()
                 .map(|hover| (hover.handle, hover.grip_id));
             let hot = tab
@@ -437,7 +437,7 @@ mod tests {
             1,
         )
         .unwrap();
-        app.grip_hover = Some(super::super::GripHover {
+        app.grip_edit.grip_hover = Some(super::super::GripHover {
             document: app.tabs[i].id,
             handle: insert,
             grip_id: grip_id,
@@ -466,7 +466,7 @@ mod tests {
         assert!(app.block_feedback(clip).markers.is_empty());
         assert_eq!(app.tabs[i].scene.session.document, before);
         let _ = app.dispatch_command("BTMARKDISPLAY 1");
-        app.grip_hover = None;
+        app.grip_edit.grip_hover = None;
         app.tabs[i].active_cmd = Some(Box::new(
             crate::modules::block_editor::action::TestParameterCommand {
                 grip_input: None,

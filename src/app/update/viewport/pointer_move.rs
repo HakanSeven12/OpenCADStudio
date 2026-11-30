@@ -612,7 +612,7 @@ impl OpenCADStudio {
 
             // Initialize once: constraint solves may add neighbors to this gesture.
             // Wire entities use the overlay; solid meshes stay visible and move live.
-            if self.grip_preview_handles.is_empty() {
+            if self.grip_edit.grip_preview_handles.is_empty() {
                 let init_started = crate::perf::enabled().then(Instant::now);
                 let init_mark = |stage: &str| {
                     if let Some(started) = init_started {
@@ -628,14 +628,14 @@ impl OpenCADStudio {
                     true,
                 );
                 init_mark("connected-handles");
-                if self.grip_dirty_before.is_none() {
-                    self.grip_dirty_before = Some(self.tabs[i].dirty);
+                if self.grip_edit.grip_dirty_before.is_none() {
+                    self.grip_edit.grip_dirty_before = Some(self.tabs[i].dirty);
                 }
                 // Interactive Add Vertex seeds this with the entity from
                 // before insertion so append + placement is one undo step.
                 // Normal grip drags still snapshot their current entities here.
-                if self.grip_originals.is_empty() {
-                    self.grip_originals = preview_handles
+                if self.grip_edit.grip_originals.is_empty() {
+                    self.grip_edit.grip_originals = preview_handles
                         .iter()
                         .filter_map(|&handle| {
                             self.tabs[i]
@@ -662,7 +662,7 @@ impl OpenCADStudio {
                     .scene
                     .bump_entities_after_parametric_solve(&changes);
                 init_mark("bump-after-solve");
-                self.grip_preview_handles = preview_handles;
+                self.grip_edit.grip_preview_handles = preview_handles;
                 // Snapshot the entity's glyph quads once so each move can
                 // slide the already-shaped text rather than re-shaping it
                 // (issue #316). The fast slide path only runs for a rigid
@@ -672,19 +672,19 @@ impl OpenCADStudio {
                 // the re-wrap is exact).
                 let snap = self.tabs[i]
                     .scene
-                    .wire_models_for(&self.grip_preview_handles);
+                    .wire_models_for(&self.grip_edit.grip_preview_handles);
                 init_mark("wire-models-for");
 
                 // Preserve the exact geometry from the instant the grip drag began.
                 // This snapshot is visual/reference-only: do NOT append it to
                 // `snap_candidates`, otherwise phantom self-snapping can return.
-                self.grip_reference_wires = snap.clone();
+                self.grip_edit.grip_reference_wires = snap.clone();
 
                 // The engaged grip is always an intentional OTRACK reference.
                 self.snapper
-                    .acquire_grip_tracking_point(grip.origin_world, &self.grip_reference_wires);
+                    .acquire_grip_tracking_point(grip.origin_world, &self.grip_edit.grip_reference_wires);
 
-                self.grip_text_verts = snap
+                self.grip_edit.grip_text_verts = snap
                     .iter()
                     .flat_map(|w| w.text_verts.iter().copied())
                     .collect();
@@ -698,14 +698,14 @@ impl OpenCADStudio {
                         grip_def.shape == crate::scene::model::object::GripShape::Square
                     })
                     .unwrap_or(false);
-                self.grip_text_slide = self.grip_preview_handles.len() == 1
+                self.grip_edit.grip_text_slide = self.grip_edit.grip_preview_handles.len() == 1
                     && grip.targets.len() == 1
-                    && !self.grip_text_verts.is_empty()
+                    && !self.grip_edit.grip_text_verts.is_empty()
                     && snap.iter().all(|w| w.points.is_empty())
                     && square_grip
                     // An INSERT can contain several text attributes. A grip
                     // moves only one of them, so its glyphs need live tessellation.
-                    && !self.grip_originals.iter().any(|(handle, entity)| {
+                    && !self.grip_edit.grip_originals.iter().any(|(handle, entity)| {
                         *handle == grip.handle
                             && matches!(entity, document::EntityType::Insert(_))
                     });
@@ -735,7 +735,7 @@ impl OpenCADStudio {
             // A solid stays drawn while its grip moves, so its own edges are
             // still in the set: the grip would snap back onto the shape it is
             // reshaping (a cone's base radius landed on its own side, #1033).
-            let edited = &self.grip_preview_handles;
+            let edited = &self.grip_edit.grip_preview_handles;
             if !edited.is_empty() {
                 snap_candidates.exclude_wires(|wire| {
                     crate::scene::Scene::handle_from_wire_name(&wire.name)
@@ -777,9 +777,9 @@ impl OpenCADStudio {
             // where the drag began. The rest of the drawing rides along so a
             // crossing of the old shape with another object is an Intersection
             // (a rectangle corner dropped where an XLINE crosses its edge, #3680).
-            let reference_snap_hit = if !self.grip_reference_wires.is_empty() {
+            let reference_snap_hit = if !self.grip_edit.grip_reference_wires.is_empty() {
                 let reference_candidates =
-                    ChainedWireSource::new(&snap_candidates, &self.grip_reference_wires);
+                    ChainedWireSource::new(&snap_candidates, &self.grip_edit.grip_reference_wires);
                 self.snapper
                     .snap(
                         raw,
@@ -831,7 +831,7 @@ impl OpenCADStudio {
             // Zero-copy: chains the near-cursor candidates with the frozen
             // reference wires instead of deep-cloning both every pointer move.
             let tracking_candidates =
-                ChainedWireSource::new(&snap_candidates, &self.grip_reference_wires);
+                ChainedWireSource::new(&snap_candidates, &self.grip_edit.grip_reference_wires);
 
             // Prefer a genuine drawing snap when it is an acquisition-capable point.
             // Otherwise let the frozen-reference snap drive the dwell acquisition.
@@ -915,7 +915,7 @@ impl OpenCADStudio {
             // A table fill drag reaches the cell under the cursor: object
             // snaps on the table's own lines, tracking and polar would pull it
             // to an edge or a far corner.
-            if table_fill_follows_cursor(&self.grip_originals, grip.handle, grip.grip_id) {
+            if table_fill_follows_cursor(&self.grip_edit.grip_originals, grip.handle, grip.grip_id) {
                 snapped = raw;
                 self.tabs[i].snap_result = None;
                 self.otrack_active = None;
@@ -1024,7 +1024,7 @@ impl OpenCADStudio {
             // corner too: dragged past the opposite edge, the rebased frame
             // would take the cursor as its fixed corner and fold flat (#3327).
             let table_targets: rustc_hash::FxHashSet<Handle> = self
-                .grip_originals
+                .grip_edit.grip_originals
                 .iter()
                 .filter(|(_, entity)| {
                     matches!(
@@ -1103,7 +1103,7 @@ impl OpenCADStudio {
             };
             if let Some(action) = menu_action {
                 let original = self
-                    .grip_originals
+                    .grip_edit.grip_originals
                     .iter()
                     .find(|(handle, _)| *handle == grip.handle)
                     .map(|(_, entity)| entity.clone());
@@ -1166,7 +1166,7 @@ impl OpenCADStudio {
             let mut rebuilt_arcs = rustc_hash::FxHashSet::default();
             for (handle, edits) in arc_grip_edits {
                 let original = self
-                    .grip_originals
+                    .grip_edit.grip_originals
                     .iter()
                     .find(|(original_handle, _)| *original_handle == handle)
                     .map(|(_, entity)| entity.clone());
@@ -1187,7 +1187,7 @@ impl OpenCADStudio {
                 .iter()
                 .filter_map(|target| {
                     let original = self
-                        .grip_originals
+                        .grip_edit.grip_originals
                         .iter()
                         .find(|(handle, _)| *handle == target.handle)
                         .map(|(_, entity)| entity)?;
@@ -1198,7 +1198,7 @@ impl OpenCADStudio {
                 .collect();
             for &handle in &table_targets {
                 let original = self
-                    .grip_originals
+                    .grip_edit.grip_originals
                     .iter()
                     .find(|(original_handle, _)| *original_handle == handle)
                     .map(|(_, entity)| entity.clone());
@@ -1225,7 +1225,7 @@ impl OpenCADStudio {
                     crate::entities::table::prop_cell_range(),
                 ) {
                     if let Some((_, document::EntityType::Table(original))) = self
-                        .grip_originals
+                        .grip_edit.grip_originals
                         .iter()
                         .find(|(original_handle, _)| *original_handle == handle)
                     {
@@ -1253,7 +1253,7 @@ impl OpenCADStudio {
             }
             self.solve_grip_constraints(i, &grip);
             let mesh_changes: Vec<_> = self
-                .grip_preview_handles
+                .grip_edit.grip_preview_handles
                 .iter()
                 .copied()
                 .filter(|handle| self.tabs[i].scene.models.meshes.contains_key(handle))
@@ -1267,12 +1267,12 @@ impl OpenCADStudio {
             let hatch_preview_started = crate::perf::enabled().then(Instant::now);
             self.tabs[i]
                 .scene
-                .set_preview_hatches(&self.grip_preview_handles);
+                .set_preview_hatches(&self.grip_edit.grip_preview_handles);
             let hatch_preview_ms = crate::perf::elapsed_ms(hatch_preview_started);
             if hatch_preview_ms >= 1.0 {
                 crate::perf_record!(
                     "[perf] grip-hatch-preview build={hatch_preview_ms:.1}ms handles={} models={}",
-                    self.grip_preview_handles.len(),
+                    self.grip_edit.grip_preview_handles.len(),
                     self.tabs[i].scene.previews.preview_hatches.len(),
                 );
             }
@@ -1291,10 +1291,10 @@ impl OpenCADStudio {
             // grip that reshapes text) is re-tessellated for an exact
             // preview; either way the glyphs ride the preview-text buffer
             // so dragged text never vanishes mid-drag (issue #316).
-            if self.grip_text_slide {
+            if self.grip_edit.grip_text_slide {
                 let d = snapped - grip.origin_world;
                 let slid = crate::scene::pipeline::text_gpu::translate_verts(
-                    &self.grip_text_verts,
+                    &self.grip_edit.grip_text_verts,
                     [d.x, d.y, d.z],
                 );
                 self.tabs[i].scene.set_preview_text(slid);
@@ -1303,7 +1303,7 @@ impl OpenCADStudio {
                 // Current deformed geometry.
                 let mut preview = self.tabs[i]
                     .scene
-                    .grip_wire_models_for(&self.grip_preview_handles);
+                    .grip_wire_models_for(&self.grip_edit.grip_preview_handles);
 
                 // Also show the drag-start geometry as a faint ghost.
                 //
@@ -1314,7 +1314,7 @@ impl OpenCADStudio {
                     .iter()
                     .any(|handle| self.tabs[i].scene.previews.preview_hidden.contains(handle));
                 let mut reference = if keep_reference_overlay {
-                    self.grip_reference_wires.clone()
+                    self.grip_edit.grip_reference_wires.clone()
                 } else {
                     Vec::new()
                 };

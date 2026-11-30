@@ -1142,12 +1142,12 @@ impl OpenCADStudio {
                 &self.video_thumbs,
                 &self.discussions,
                 self.discussions_loading,
-                &self.recent_files,
-                self.recent_pinned,
+                &self.recent.recent_files,
+                self.recent.recent_pinned,
                 &self.recent_thumbs,
-                self.recent_limit,
-                &self.recent_limit_input,
-                self.recent_view,
+                self.recent.recent_limit,
+                &self.recent.recent_limit_input,
+                self.recent.recent_view,
                 self.start_action_w.clone(),
                 self.start_section,
                 self.start_templates.as_deref(),
@@ -1583,7 +1583,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                         && Some(grip_id) == current_vertex_grip)
                             });
                             let is_hovered = owner.is_some_and(|handle| {
-                                self.grip_hover.as_ref().is_some_and(|hover| {
+                                self.grip_edit.grip_hover.as_ref().is_some_and(|hover| {
                                     hover.handle == handle && hover.grip_id == grip_id
                                 })
                             });
@@ -1624,7 +1624,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                 active.plugin == candidate.plugin
                                     && active.grip_id == candidate.grip_id
                             }),
-                            is_hovered: self.plugin_grip_hover.as_ref().is_some_and(|hover| {
+                            is_hovered: self.plugins.plugin_grip_hover.as_ref().is_some_and(|hover| {
                                 hover.plugin == candidate.plugin
                                     && hover.grip_id == candidate.grip_id
                             }),
@@ -2530,7 +2530,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         _ => return None,
                     };
                     let original = self
-                        .grip_originals
+                        .grip_edit.grip_originals
                         .iter()
                         .find(|(handle, _)| *handle == grip.handle)
                         .map(|(_, entity)| entity)?;
@@ -3064,7 +3064,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     }
                 }
             }
-            if let Some(popup) = self.grip_popup.as_ref() {
+            if let Some(popup) = self.grip_edit.grip_popup.as_ref() {
                 if !tab.is_start {
                     let labels: Vec<String> = popup
                         .items
@@ -3585,14 +3585,14 @@ bg={bg_ms:.1}ms n={view_count}"
                 let quad = tab.scene.selection.borrow().menu.quad.clone();
                 if let Some(quad) = quad {
                     if self
-                        .quad_panels
+                        .quad_menu.quad_panels
                         .first()
                         .is_some_and(|panel| !panel.items.is_empty())
                     {
                         viewport_stack = viewport_stack.push(viewport_quad_overlay(
                             &quad,
-                            &self.quad_panels,
-                            self.quad_width as usize,
+                            &self.quad_menu.quad_panels,
+                            self.quad_menu.quad_width as usize,
                             command_line_inset,
                         ));
                     }
@@ -3708,9 +3708,9 @@ bg={bg_ms:.1}ms n={view_count}"
                         viewport_stack = viewport_stack.push(mtext_editor_overlay(
                             ed,
                             styles,
-                            self.modal_offset,
-                            self.modal_resize,
-                            self.modal_content_size,
+                            self.modal_frame.modal_offset,
+                            self.modal_frame.modal_resize,
+                            self.modal_frame.modal_content_size,
                         ));
                     }
                 }
@@ -4070,13 +4070,13 @@ bg={bg_ms:.1}ms n={view_count}"
                             .unwrap_or(0),
                         &self.gpu_status,
                         (self.spacemouse.visible()
-                            || self.spacemouse_preferences.mode
+                            || self.space_mouse.spacemouse_preferences.mode
                                 != crate::input::spacemouse::NavigationMode::Auto)
                             .then(|| {
                                 crate::ui::statusbar::spacemouse::view(
-                                    self.spacemouse_preferences,
+                                    self.space_mouse.spacemouse_preferences,
                                     self.spacemouse.status(),
-                                    self.spacemouse_paused,
+                                    self.space_mouse.spacemouse_paused,
                                     self.spacemouse_label(),
                                     self.spacemouse_sheet(),
                                 )
@@ -4134,7 +4134,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     self.win_size,
                     self.tabs[self.active_tab].is_start,
                     &self.tabs[self.active_tab].recent_colors,
-                    &self.recent_files,
+                    &self.recent.recent_files,
                     &self.open_drawing_names(),
                 )
                 .or_else(|| {
@@ -4308,7 +4308,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     self.modal_title(),
                     content,
                     Message::CloseModal,
-                    self.modal_offset,
+                    self.modal_frame.modal_offset,
                     modal_options,
                 )
             }
@@ -4357,7 +4357,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     t!("Select Color"),
                     picker.view(),
                     Message::ColorWindow(ColorWindowMsg::CloseColorPicker),
-                    self.modal_offset,
+                    self.modal_frame.modal_offset,
                     crate::ui::modal::ModalOptions::NOTICE,
                 )
             }
@@ -4426,7 +4426,7 @@ bg={bg_ms:.1}ms n={view_count}"
     /// Measured outer pixel bounds for whichever shared modal is visible, used
     /// to keep its frame on-screen while dragging.
     pub(crate) fn modal_outer_size(&self) -> Option<(f32, f32)> {
-        let size = self.modal_content_size?;
+        let size = self.modal_frame.modal_content_size?;
         // Frame padding is 10 px per side; title + body spacing is 30 px.
         Some((size.width + 20.0, size.height + 50.0))
     }
@@ -4483,7 +4483,7 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
-        let grip_dwell = if self.grip_hover.is_some() && self.grip_popup.is_none() {
+        let grip_dwell = if self.grip_edit.grip_hover.is_some() && self.grip_edit.grip_popup.is_none() {
             crate::app::tool_windows::main_window_frames().map(|_| Message::Grip(GripMsg::DwellTick))
         } else {
             Subscription::none()
@@ -4510,7 +4510,7 @@ impl OpenCADStudio {
         };
         // A plugin command waits for one frame that names it (#3650); a
         // window that draws none must not hold it.
-        let plugin_frame = if self.plugin_frame.is_some() {
+        let plugin_frame = if self.plugins.plugin_frame.is_some() {
             Subscription::batch([
                 crate::app::tool_windows::main_window_frames().map(|_| Message::Plugin(PluginMsg::FrameDrawn)),
                 every(crate::app::plugin_frame::FRAME_TIMEOUT)
@@ -4600,8 +4600,8 @@ impl OpenCADStudio {
         };
         // Turns the Plugin Manager's spinners while a download or a release
         // check runs.
-        let plugin_spinner = if self.plugin_installing.is_empty()
-            && self.plugin_releases_loading.is_empty()
+        let plugin_spinner = if self.plugins.plugin_installing.is_empty()
+            && self.plugins.plugin_releases_loading.is_empty()
         {
             Subscription::none()
         } else {
@@ -4667,7 +4667,7 @@ impl OpenCADStudio {
         // host document without requiring a user-generated message.
         #[cfg(not(target_arch = "wasm32"))]
         let plugin_drain = if crate::plugin::external::with_manager(|mgr| !mgr.ids().is_empty()) {
-            let interval = if self.plugin_dialog_state.is_some() {
+            let interval = if self.plugins.plugin_dialog_state.is_some() {
                 std::time::Duration::from_millis(25)
             } else {
                 std::time::Duration::from_millis(100)
@@ -4702,7 +4702,7 @@ impl OpenCADStudio {
         // While a shortcut-editor Key cell is armed for capture, a dedicated
         // listener records the pressed combination and swallows every other
         // key so captured shortcuts do not run in the drawing.
-        let keyboard_events = if self.shortcut_capture_row.is_some() {
+        let keyboard_events = if self.shortcut_editor.shortcut_capture_row.is_some() {
             event::listen_with(shortcut_capture_key_event)
         } else {
             event::listen_with(window_event)
@@ -4712,7 +4712,7 @@ impl OpenCADStudio {
         // past the edge of a pallet's window of its own left the column
         // following the pointer until the next click.
         let column_drag_release = if matches!(
-            self.dock_drag,
+            self.dock_ui.dock_drag,
             Some(
                 crate::ui::dock::DockDrag::LayerColumn(_)
                     | crate::ui::dock::DockDrag::WalkColumn(_)
@@ -4747,7 +4747,7 @@ impl OpenCADStudio {
         #[cfg(target_arch = "wasm32")]
         let point_cloud_reads = Subscription::none();
         iced::Subscription::batch([
-            if self.spacemouse.moving() && self.spacemouse_focused && !self.spacemouse_paused {
+            if self.spacemouse.moving() && self.space_mouse.spacemouse_focused && !self.space_mouse.spacemouse_paused {
                 crate::app::tool_windows::main_window_frames().map(|v0| Message::SpaceMouse(SpaceMouseMsg::Frame(v0)))
             } else {
                 Subscription::none()
@@ -4806,7 +4806,7 @@ impl OpenCADStudio {
     /// WPolygon / CPolygon), not as the start of a command name.
     pub(in crate::app) fn autocomplete_allowed(&self) -> bool {
         let tab = &self.tabs[self.active_tab];
-        self.grip_pending.is_none()
+        self.grip_edit.grip_pending.is_none()
             && !self.box_corner_prompt_pending()
             && (tab.active_cmd.is_none() || self.command_line.has_contextual_suggestions())
     }
@@ -6943,8 +6943,8 @@ impl OpenCADStudio {
             state,
             self.transparent_select.as_deref(),
             self.set_target_row(state.target, state.result, &state.set_name),
-            self.modal_offset,
-            self.modal_resize,
+            self.modal_frame.modal_offset,
+            self.modal_frame.modal_resize,
         ))
     }
 }

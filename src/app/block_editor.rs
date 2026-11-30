@@ -666,8 +666,8 @@ impl OpenCADStudio {
         self.reset_block_constraint_display(i);
         self.tabs[i].scene.deselect_all();
         self.tabs[i].active_grip = None;
-        self.grip_hover = None;
-        self.grip_popup = None;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
         self.visibility_popup = None;
         self.table_popup = None;
         for &(handle, _) in &save_changes {

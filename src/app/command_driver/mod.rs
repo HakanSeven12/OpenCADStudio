@@ -163,7 +163,7 @@ impl OpenCADStudio {
                 // the grip, through the same path as a typed point.
                 if self.tabs[i].active_grip.is_some() {
                     self.last_point = Some(pt);
-                    self.grip_point_override = Some(pt);
+                    self.grip_edit.grip_point_override = Some(pt);
                     self.command_line.input.clear();
                     return self.on_command_submit();
                 }

@@ -652,7 +652,7 @@ impl OpenCADStudio {
             self.abandon_layer_walk_on(i);
         }
         // A new command abandons any grip edit and its numeric input.
-        let had_pending_grip_input = self.grip_pending.take().is_some();
+        let had_pending_grip_input = self.grip_edit.grip_pending.take().is_some();
         let had_active_grip = self.cancel_active_grip_edit();
         if had_pending_grip_input || had_active_grip {
             self.command_line.input.clear();
@@ -721,7 +721,7 @@ impl OpenCADStudio {
 
         // A plugin command draws one frame first, naming it, then runs beside
         // the window where it can (#3650).
-        let frame_drawn = self.plugin_frame_drawn;
+        let frame_drawn = self.plugins.plugin_frame_drawn;
         if !self.suppress_plugin_dispatch {
             if let Some(task) = self.defer_plugin_line(cmd, || {
                 super::plugin_frame::Resume::Command(cmd.to_string())
@@ -1907,7 +1907,7 @@ mod marquee_cancel_tests {
         let handle = Handle::new(42);
         app.tabs[i].active_grip =
             Some(GripEdit::radius(handle, 1, glam::DVec3::new(2.0, 0.0, 0.0)));
-        app.grip_pending = Some(GripPendingValue {
+        app.grip_edit.grip_pending = Some(GripPendingValue {
             handle,
             grip_id: 1,
             action: GripMenuAction::Radius,
@@ -1918,7 +1918,7 @@ mod marquee_cancel_tests {
         let _ = app.dispatch_command("LINE");
 
         assert!(app.tabs[i].active_grip.is_none());
-        assert!(app.grip_pending.is_none());
+        assert!(app.grip_edit.grip_pending.is_none());
         assert!(app.command_line.input.is_empty());
         assert_eq!(
             app.tabs[i].active_cmd.as_deref().map(|cmd| cmd.name()),
@@ -2011,10 +2011,10 @@ mod marquee_cancel_tests {
             assert!(matches!(resp, DialogResponse::Cancelled));
         }
 
-        assert!(app.plugin_dialog_state.is_some());
+        assert!(app.plugins.plugin_dialog_state.is_some());
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::PluginDialog));
         assert_eq!(
-            app.plugin_dialog_state.as_ref().unwrap().title(),
+            app.plugins.plugin_dialog_state.as_ref().unwrap().title(),
             "Test Modal"
         );
     }

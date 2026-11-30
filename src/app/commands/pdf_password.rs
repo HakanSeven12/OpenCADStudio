@@ -20,7 +20,7 @@ impl OpenCADStudio {
             self.command_line
                 .push_output(&pdf_password::remembered_notice(path));
         }
-        self.pdf_password = Some(PdfPasswordState::new(path, stage, then));
+        self.pdf_dialogs.pdf_password = Some(PdfPasswordState::new(path, stage, then));
         self.active_modal = Some(crate::app::ModalKind::PdfPassword);
         self.focus_pdf_password()
     }
@@ -32,7 +32,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn update_pdf_password(&mut self, message: PdfPasswordMsg) -> Task<Message> {
-        let Some(state) = self.pdf_password.as_mut() else {
+        let Some(state) = self.pdf_dialogs.pdf_password.as_mut() else {
             return Task::none();
         };
         match message {
@@ -65,7 +65,7 @@ impl OpenCADStudio {
         &mut self,
         check: fn(&str, Stage, &str, bool, bool) -> Check,
     ) -> Task<Message> {
-        let Some(state) = self.pdf_password.as_ref() else {
+        let Some(state) = self.pdf_dialogs.pdf_password.as_ref() else {
             return Task::none();
         };
         let owner = !state.then.attach();
@@ -97,7 +97,7 @@ impl OpenCADStudio {
         input: &str,
         check: Check,
     ) -> Task<Message> {
-        let Some(state) = self.pdf_password.as_mut() else {
+        let Some(state) = self.pdf_dialogs.pdf_password.as_mut() else {
             return Task::none();
         };
         if state.path != path || state.stage != stage || state.input != input {
@@ -112,7 +112,7 @@ impl OpenCADStudio {
                 return self.focus_pdf_password();
             }
             Check::Unlocked => {
-                let Some(state) = self.pdf_password.take() else {
+                let Some(state) = self.pdf_dialogs.pdf_password.take() else {
                     return Task::none();
                 };
                 self.close_active_modal();
@@ -145,7 +145,7 @@ impl OpenCADStudio {
     /// Cancel: the file is refused and a file prompt asks again; attaching
     /// says why, importing asks again silently.
     pub(in crate::app) fn cancel_pdf_password(&mut self) -> Task<Message> {
-        let Some(state) = self.pdf_password.take() else {
+        let Some(state) = self.pdf_dialogs.pdf_password.take() else {
             self.close_active_modal();
             return Task::none();
         };
@@ -195,7 +195,7 @@ mod password_check_tests {
     }
 
     fn wrong(app: &OpenCADStudio) -> bool {
-        app.pdf_password.as_ref().is_some_and(|state| state.wrong)
+        app.pdf_dialogs.pdf_password.as_ref().is_some_and(|state| state.wrong)
     }
 
     /// OK checks the password on a worker: the window waits, and says the
@@ -263,7 +263,7 @@ mod password_check_tests {
             .count();
         assert_eq!(reads, 2, "the window's read runs again");
         assert_eq!(
-            app.pdf_password.as_ref().map(|s| s.input.as_str()),
+            app.pdf_dialogs.pdf_password.as_ref().map(|s| s.input.as_str()),
             Some("")
         );
     }

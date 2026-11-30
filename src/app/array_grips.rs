@@ -63,8 +63,8 @@ impl OpenCADStudio {
             crate::modules::draw::modify::array_grip::ArrayGripCommand::new(array, kind, drag);
         self.command_line.push_info(&command.prompt());
         self.tabs[i].active_cmd = Some(Box::new(command));
-        self.grip_hover = None;
-        self.grip_popup = None;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
         true
     }
 

@@ -35,8 +35,8 @@ impl OpenCADStudio {
         // Click anywhere outside the popup dismisses it. A hover popup must
         // not swallow a grip click beneath it; a pinned popup was opened by an
         // explicit click, so its outside click only dismisses the menu.
-        if let Some(popup) = self.grip_popup.take() {
-            self.grip_hover = None;
+        if let Some(popup) = self.grip_edit.grip_popup.take() {
+            self.grip_edit.grip_hover = None;
             if popup.pinned {
                 return Task::none();
             }
@@ -287,7 +287,7 @@ impl OpenCADStudio {
                         self.tabs[i].selected_grips.remove(index);
                         self.tabs[i].selected_grip_handles.remove(index);
                         self.tabs[i].hot_grips.remove(&(handle, grip_id));
-                        self.grip_hover = None;
+                        self.grip_edit.grip_hover = None;
                         self.tabs[i]
                             .scene
                             .selection
@@ -405,7 +405,7 @@ impl OpenCADStudio {
                                 .iter()
                                 .position(|item| item.label.starts_with('✓'))
                                 .unwrap_or(0);
-                            self.grip_popup = Some(crate::app::GripPopup {
+                            self.grip_edit.grip_popup = Some(crate::app::GripPopup {
                                 handle,
                                 grip_id,
                                 anchor: p_full,
@@ -414,21 +414,21 @@ impl OpenCADStudio {
                                 pinned: true,
                             });
                         }
-                        self.grip_hover = None;
+                        self.grip_edit.grip_hover = None;
                         return Task::none();
                     }
                     // The visibility (lookup) grip opens a state
                     // dropdown instead of starting a stretch drag.
                     if grip_id == crate::app::visibility::VIS_GRIP_ID {
                         self.open_visibility_popup(p);
-                        self.grip_hover = None;
-                        self.grip_popup = None;
+                        self.grip_edit.grip_hover = None;
+                        self.grip_edit.grip_popup = None;
                         return Task::none();
                     }
                     if grip_id == crate::app::visibility::TABLE_GRIP_ID {
                         self.open_table_popup();
-                        self.grip_hover = None;
-                        self.grip_popup = None;
+                        self.grip_edit.grip_hover = None;
+                        self.grip_edit.grip_popup = None;
                         return Task::none();
                     }
                     if self.start_test_action_grip(handle, grip_id) {
@@ -446,8 +446,8 @@ impl OpenCADStudio {
                         if !self.tabs[i].hot_grips.remove(&key) {
                             self.tabs[i].hot_grips.insert(key);
                         }
-                        self.grip_hover = None;
-                        self.grip_popup = None;
+                        self.grip_edit.grip_hover = None;
+                        self.grip_edit.grip_popup = None;
                         return Task::none();
                     }
                     let mut edit = self.grip_edit_for_hit(i, handle, grip_id, is_translate, world);
@@ -473,7 +473,7 @@ impl OpenCADStudio {
                         edit.grab = grabbed.map(|point| point - world);
                     }
                     if edit.mode == GripEditMode::Radius {
-                        self.grip_pending = Some(crate::app::GripPendingValue {
+                        self.grip_edit.grip_pending = Some(crate::app::GripPendingValue {
                             handle,
                             grip_id,
                             action: crate::scene::model::object::GripMenuAction::Radius,
@@ -483,10 +483,10 @@ impl OpenCADStudio {
                             .push_info(crate::t!("Specify point or enter radius:").as_ref());
                     }
                     self.tabs[i].active_grip = Some(edit);
-                    self.grip_ctrl_cycle = None;
-                    self.grip_engage_press = Some(p);
-                    self.grip_hover = None;
-                    self.grip_popup = None;
+                    self.grip_edit.grip_ctrl_cycle = None;
+                    self.grip_edit.grip_engage_press = Some(p);
+                    self.grip_edit.grip_hover = None;
+                    self.grip_edit.grip_popup = None;
                     self.tabs[i]
                         .scene
                         .selection
@@ -510,15 +510,15 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         if self.tabs[i].active_cmd.is_none() && self.tabs[i].active_grip.is_none() {
             if let Some(candidate) = self.hit_plugin_grip(i, p) {
-                self.grip_hover = None;
-                self.grip_popup = None;
+                self.grip_edit.grip_hover = None;
+                self.grip_edit.grip_popup = None;
                 self.tabs[i]
                     .scene
                     .selection
                     .borrow_mut()
                     .clear_left_selection_gesture();
                 let task = self.begin_plugin_grip_drag(i, &candidate);
-                self.grip_engage_press = Some(p_full);
+                self.grip_edit.grip_engage_press = Some(p_full);
                 self.sync_dyn_fields();
                 return task;
             }
@@ -871,7 +871,7 @@ impl OpenCADStudio {
                 let mut sel = self.tabs[i].scene.selection.borrow_mut();
                 sel.clear_left_selection_gesture();
             }
-            let engaging_click = self.grip_engage_press.take().is_some_and(|press| {
+            let engaging_click = self.grip_edit.grip_engage_press.take().is_some_and(|press| {
                 let (dx, dy) = (p.x - press.x, p.y - press.y);
                 dx * dx + dy * dy <= 12.0 * 12.0
             });
@@ -916,7 +916,7 @@ impl OpenCADStudio {
             // The press that picked the grip up, released within the drag
             // threshold, was a click however the hand trembled: stay hot
             // and wait for the placement click.
-            let engaging_click = self.grip_engage_press.take().is_some_and(|press| {
+            let engaging_click = self.grip_edit.grip_engage_press.take().is_some_and(|press| {
                 let (dx, dy) = (p.x - press.x, p.y - press.y);
                 dx * dx + dy * dy <= 12.0 * 12.0
             });

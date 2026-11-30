@@ -1042,8 +1042,8 @@ impl OpenCADStudio {
         };
         self.command_line.push_info(&command.prompt());
         self.tabs[i].active_cmd = Some(Box::new(command));
-        self.grip_hover = None;
-        self.grip_popup = None;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
         true
     }
 }
@@ -1057,7 +1057,7 @@ impl OpenCADStudio {
             return;
         }
         let handles = self.tabs[i].scene.selected_handles_in_order();
-        let limit = self.grip_object_limit;
+        let limit = self.grip_edit.grip_object_limit;
         if limit > 0 && handles.len() > limit as usize {
             return;
         }
@@ -1204,8 +1204,8 @@ impl OpenCADStudio {
         };
         self.command_line.push_info(&command.prompt());
         self.tabs[i].active_cmd = Some(Box::new(command));
-        self.grip_hover = None;
-        self.grip_popup = None;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
         true
     }
     fn evaluate_reference_parameter(
@@ -1299,8 +1299,8 @@ impl OpenCADStudio {
             Err(e) => self.command_line.push_error(crate::t!(e).as_ref()),
             _ => return false,
         }
-        self.grip_hover = None;
-        self.grip_popup = None;
+        self.grip_edit.grip_hover = None;
+        self.grip_edit.grip_popup = None;
         true
     }
 }

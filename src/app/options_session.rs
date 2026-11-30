@@ -59,13 +59,13 @@ impl OpenCADStudio {
     /// The window opens: remember the state to come back to.
     pub(super) fn options_open(&mut self) {
         self.active_modal = Some(super::ModalKind::Options);
-        self.options_saved = Some(self.options_snapshot());
-        self.options_close_confirm = false;
+        self.options_dialog.options_saved = Some(self.options_snapshot());
+        self.options_dialog.options_close_confirm = false;
     }
 
     /// Whether anything changed since the window opened or Apply was pressed.
     pub(super) fn options_dirty(&self) -> bool {
-        match &self.options_saved {
+        match &self.options_dialog.options_saved {
             Some(saved) => *saved != self.options_snapshot(),
             None => false,
         }
@@ -74,8 +74,8 @@ impl OpenCADStudio {
     /// Apply: the current state becomes the state to come back to, and is
     /// written to disk.
     pub(super) fn options_apply(&mut self) {
-        self.options_saved = Some(self.options_snapshot());
-        self.options_close_confirm = false;
+        self.options_dialog.options_saved = Some(self.options_snapshot());
+        self.options_dialog.options_close_confirm = false;
         self.save_config();
     }
 
@@ -92,8 +92,8 @@ impl OpenCADStudio {
     /// Close: put everything back to the last commit. The caller closes the
     /// window afterwards.
     pub(super) fn options_discard(&mut self) {
-        self.options_close_confirm = false;
-        if let Some(saved) = self.options_saved.take() {
+        self.options_dialog.options_close_confirm = false;
+        if let Some(saved) = self.options_dialog.options_saved.take() {
             self.options_revert_to(saved);
         }
     }
@@ -101,8 +101,8 @@ impl OpenCADStudio {
     /// Forget the commit point without reverting (OK, or a close that had
     /// nothing to lose).
     pub(super) fn options_forget(&mut self) {
-        self.options_saved = None;
-        self.options_close_confirm = false;
+        self.options_dialog.options_saved = None;
+        self.options_dialog.options_close_confirm = false;
     }
 
     fn options_revert_to(&mut self, saved: OptionsSnapshot) {
@@ -170,7 +170,7 @@ mod tests {
         assert!(app.options_dirty());
         // The first Close asks; the discard puts the value back.
         let _ = app.update(Message::Options(OptionsMsg::Close));
-        assert!(app.options_close_confirm);
+        assert!(app.options_dialog.options_close_confirm);
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::Options));
         let _ = app.update(Message::Options(OptionsMsg::CloseDiscard));
         assert_eq!(app.zoom_factor, before);
@@ -208,12 +208,12 @@ mod tests {
         let _ = app.update(Message::Options(OptionsMsg::Open));
         let _ = app.update(Message::Options(OptionsMsg::Close));
         assert_eq!(app.active_modal, None, "nothing to lose, nothing to ask");
-        assert!(!app.options_close_confirm);
+        assert!(!app.options_dialog.options_close_confirm);
         // Keep editing returns to the window with the change intact.
         let _ = app.update(Message::Options(OptionsMsg::Open));
         let _ = app.update(Message::Options(OptionsMsg::ZoomFactorChanged(before + 11)));
         let _ = app.update(Message::CloseModal);
-        assert!(app.options_close_confirm, "the × asks like Close does");
+        assert!(app.options_dialog.options_close_confirm, "the × asks like Close does");
         let _ = app.update(Message::Options(OptionsMsg::CloseKeep));
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::Options));
         assert_eq!(app.zoom_factor, before + 11);

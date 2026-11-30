@@ -314,12 +314,12 @@ impl HostApi for HostSession<'_> {
     fn register_panel(&mut self, panel: ocs_plugin_api::dialog::PanelDef) -> bool {
         let id = panel.id.clone();
         let cmd_opt = panel.command.clone();
-        let num = if let Some(&existing_num) = self.app.plugin_panel_ids.get(&id) {
+        let num = if let Some(&existing_num) = self.app.plugins.plugin_panel_ids.get(&id) {
             existing_num
         } else {
-            let next_num = (self.app.plugin_panel_ids.len() as u32) + 1;
-            self.app.plugin_panel_ids.insert(id.clone(), next_num);
-            self.app.plugin_panel_by_num.insert(next_num, id.clone());
+            let next_num = (self.app.plugins.plugin_panel_ids.len() as u32) + 1;
+            self.app.plugins.plugin_panel_ids.insert(id.clone(), next_num);
+            self.app.plugins.plugin_panel_by_num.insert(next_num, id.clone());
             next_num
         };
 
@@ -390,7 +390,7 @@ impl HostApi for HostSession<'_> {
             panel.update_values(values);
             return true;
         }
-        if let Some(state) = &mut self.app.plugin_dialog_state {
+        if let Some(state) = &mut self.app.plugins.plugin_dialog_state {
             if panel_id.is_empty()
                 || state.def.title == panel_id
                 || state.def.title.eq_ignore_ascii_case(panel_id)
@@ -405,7 +405,7 @@ impl HostApi for HostSession<'_> {
         let matched_id = resolve_toggle_panel_id(self.app, panel_id);
 
         if let Some(ref id) = matched_id {
-            if let Some(&num) = self.app.plugin_panel_ids.get(id) {
+            if let Some(&num) = self.app.plugins.plugin_panel_ids.get(id) {
                 let panel_enum = crate::ui::dock::PanelId::Plugin(num);
                 let is_currently_open = self
                     .app
@@ -619,7 +619,7 @@ impl HostApi for HostSession<'_> {
         // A modal dialog the plugin opened is updated in place; it is never
         // routed through `update_panel`, whose side-panel lookup by name
         // could reach another plugin's panel with the same title.
-        if let Some(state) = &mut self.app.plugin_dialog_state {
+        if let Some(state) = &mut self.app.plugins.plugin_dialog_state {
             if state.plugin_id.as_deref() == Some(plugin_id)
                 && (panel_id.is_empty() || state.def.title.eq_ignore_ascii_case(panel_id))
             {

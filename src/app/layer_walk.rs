@@ -416,8 +416,8 @@ impl OpenCADStudio {
                     *w = shown;
                 }
                 // The dock's pointer capture feeds the drag (see `on_dock`).
-                self.dock_drag = Some(crate::ui::dock::DockDrag::WalkColumn(col));
-                self.dock_drag_last = None;
+                self.dock_ui.dock_drag = Some(crate::ui::dock::DockDrag::WalkColumn(col));
+                self.dock_ui.dock_drag_last = None;
             }
             LayerWalkMsg::Sort(col) => {
                 {

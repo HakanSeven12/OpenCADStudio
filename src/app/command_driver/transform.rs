@@ -200,7 +200,7 @@ impl OpenCADStudio {
             .selection
             .borrow_mut()
             .clear_left_selection_gesture();
-        self.grip_hover = None;
+        self.grip_edit.grip_hover = None;
     }
 
     pub(super) fn handle_stretch_window(

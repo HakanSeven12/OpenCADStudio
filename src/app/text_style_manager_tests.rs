@@ -185,7 +185,7 @@ fn rename_start_keeps_the_typed_value() {
         StyleKind::Text,
         "Exact".to_string(),
     )));
-    assert_eq!(app.textstyle_draft.height.text, "5.0000");
+    assert_eq!(app.text_style_manager.textstyle_draft.height.text, "5.0000");
 }
 
 #[test]
@@ -236,8 +236,8 @@ fn a_value_that_cannot_be_applied_keeps_apply_off_until_fixed() {
 
     assert_eq!(stored(&app, "Exact").unwrap().height, 2.123456789);
     assert!(!app.tabs[app.active_tab].dirty);
-    assert_eq!(app.textstyle_draft.width.text, "0");
-    assert_eq!(app.textstyle_draft.invalid_fields(), 1);
+    assert_eq!(app.text_style_manager.textstyle_draft.width.text, "0");
+    assert_eq!(app.text_style_manager.textstyle_draft.invalid_fields(), 1);
 
     let _ = app.update(Message::TextStyle(TextStyleMsg::Edit {
         field: "width",
@@ -255,7 +255,7 @@ fn a_new_style_starts_from_the_selected_one() {
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogNew));
     let _ = app.update(Message::TextStyleCard(CardMsg::NewOk));
 
-    let new = app.textstyle_selected.clone();
+    let new = app.text_style_manager.textstyle_selected.clone();
     assert_eq!(new, "style1");
     // A new style is the current one.
     assert_eq!(
@@ -278,7 +278,7 @@ fn use_big_font_clears_the_file_and_a_truetype_font_turns_it_off() {
     let doc = &mut app.tabs[i].scene.session.document;
     doc.text_styles.get_mut("Exact").unwrap().big_font_file = "gbcbig.shx".to_string();
     open_on(&mut app, "Exact");
-    assert!(app.textstyle_draft.big_font_on);
+    assert!(app.text_style_manager.textstyle_draft.big_font_on);
 
     let _ = app.update(Message::TextStyle(TextStyleMsg::Toggle("use_big_font")));
     let _ = app.update(Message::TextStyle(TextStyleMsg::Edit {
@@ -294,7 +294,7 @@ fn use_big_font_clears_the_file_and_a_truetype_font_turns_it_off() {
         value: "chineset.shx".to_string(),
     }));
     let _ = app.update(pick(FontChoice::TrueType("Arial".to_string())));
-    assert!(!app.textstyle_draft.big_font_on);
+    assert!(!app.text_style_manager.textstyle_draft.big_font_on);
     let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
     assert!(stored(&app, "Exact").unwrap().big_font_file.is_empty());
 }
@@ -389,7 +389,7 @@ fn a_copy_or_new_style_from_a_referenced_one_is_the_drawings_own() {
 
     open_on(&mut app, "PLAN|Notes");
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogCopy));
-    assert_eq!(app.textstyle_selected, "Notes (1)");
+    assert_eq!(app.text_style_manager.textstyle_selected, "Notes (1)");
     assert!(!app.selected_textstyle_is_read_only());
     assert!(!stored(&app, "Notes (1)").unwrap().xref_dependent);
     let _ = app.update(Message::StyleRename(StyleRenameMsg::Edit("Labels".to_string())));
@@ -404,7 +404,7 @@ fn a_copy_or_new_style_from_a_referenced_one_is_the_drawings_own() {
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("PLAN|Notes".to_string())));
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogNew));
     let _ = app.update(Message::TextStyleCard(CardMsg::NewOk));
-    assert_eq!(app.textstyle_selected, "style1");
+    assert_eq!(app.text_style_manager.textstyle_selected, "style1");
     assert!(!app.selected_textstyle_is_read_only());
     assert!(stored(&app, "PLAN|Notes").unwrap().xref_dependent);
 }
@@ -427,10 +427,10 @@ fn a_value_that_cannot_be_applied_stays_and_the_list_operations_wait() {
         "Standard".to_string(),
     )));
 
-    assert_eq!(app.textstyle_selected, "Exact");
-    assert_eq!(app.textstyle_draft.width.text, "abc");
+    assert_eq!(app.text_style_manager.textstyle_selected, "Exact");
+    assert_eq!(app.text_style_manager.textstyle_draft.width.text, "abc");
     assert_eq!(app.style_names(StyleKind::Text), names);
-    assert!(app.style_rename.is_none());
+    assert!(app.style_manager.style_rename.is_none());
 
     let mut simulator = iced_test::Simulator::with_size(
         iced::Settings::default(),

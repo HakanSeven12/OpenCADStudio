@@ -61,10 +61,10 @@ impl OpenCADStudio {
         }
         if closing_was_active {
             self.cancel_active_grip_edit();
-            self.grip_pending = None;
+            self.grip_edit.grip_pending = None;
             self.visibility_popup = None;
-            self.grip_popup = None;
-            self.grip_hover = None;
+            self.grip_edit.grip_popup = None;
+            self.grip_edit.grip_hover = None;
             if self.mtext_editor.is_some() {
                 self.mtext_cancel();
             }
@@ -169,11 +169,11 @@ impl OpenCADStudio {
         if test_return_id.is_some() {
             if idx == self.active_tab {
                 self.cancel_active_grip_edit();
-                self.grip_pending = None;
+                self.grip_edit.grip_pending = None;
                 self.visibility_popup = None;
                 self.table_popup = None;
-                self.grip_popup = None;
-                self.grip_hover = None;
+                self.grip_edit.grip_popup = None;
+                self.grip_edit.grip_hover = None;
             }
             self.tabs[idx].dirty = false;
         }

@@ -328,8 +328,8 @@ impl OpenCADStudio {
         self.tabs[i].scene.deselect_all();
         self.spell = Some(state);
         self.active_modal = Some(crate::app::ModalKind::Spell);
-        self.modal_offset = iced::Vector::ZERO;
-        self.modal_resize = iced::Vector::ZERO;
+        self.modal_frame.modal_offset = iced::Vector::ZERO;
+        self.modal_frame.modal_resize = iced::Vector::ZERO;
     }
 
     /// The objects the check reads, in drawing order.

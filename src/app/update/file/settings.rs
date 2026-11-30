@@ -103,7 +103,7 @@ impl OpenCADStudio {
         // One copy: the guard must not be held across the literal below.
         let block_defaults = *crate::modules::insert::block_cmdline::defaults();
         crate::app::settings::UserSettings {
-            spacemouse: self.spacemouse_preferences,
+            spacemouse: self.space_mouse.spacemouse_preferences,
             dyn_input: self.dyn_input,
             dyn_mode: self.dyn_mode,
             dyn_pointer_cartesian: self.dyn_pointer_cartesian,
@@ -137,7 +137,7 @@ impl OpenCADStudio {
             layer_columns: crate::ui::window::layers::column_layout_names(),
             ribbon_layers_follow_filter: self.ribbon_layers_follow_filter,
             node_graph_links: self.node_graph_links,
-            options_tab: self.options_tab,
+            options_tab: self.options_dialog.options_tab,
             show_viewcube: self.show_viewcube,
             navvcube_opacity: self.navvcube_opacity,
             show_ucs_icon: self.show_ucs_icon,
@@ -152,16 +152,16 @@ impl OpenCADStudio {
             right_click_mode: self.right_click_mode,
             right_click_hold_ms: self.right_click_hold_ms,
             quad: self.quad,
-            quad_on_hover: self.quad_on_hover,
-            quad_on_select: self.quad_on_select,
-            quad_on_right_click: self.quad_on_right_click,
-            quad_suppress_hover_when_selection: self.quad_suppress_hover_when_selection,
-            quad_width: crate::app::settings::clamp_quad_width(self.quad_width),
-            quad_command_launch: self.quad_command_launch,
+            quad_on_hover: self.quad_menu.quad_on_hover,
+            quad_on_select: self.quad_menu.quad_on_select,
+            quad_on_right_click: self.quad_menu.quad_on_right_click,
+            quad_suppress_hover_when_selection: self.quad_menu.quad_suppress_hover_when_selection,
+            quad_width: crate::app::settings::clamp_quad_width(self.quad_menu.quad_width),
+            quad_command_launch: self.quad_menu.quad_command_launch,
             quad_hover_delay_ms: crate::app::settings::clamp_quad_hover_delay_ms(
-                self.quad_hover_delay_ms,
+                self.quad_menu.quad_hover_delay_ms,
             ),
-            grip_object_limit: self.grip_object_limit,
+            grip_object_limit: self.grip_edit.grip_object_limit,
             image_frame: crate::scene::frame::profile_image_mode(),
             attdef_on_screen: crate::modules::draw::draw::attdef::session().on_screen,
             table_insert: *crate::modules::annotate::table_cmd::session(),
@@ -238,7 +238,7 @@ impl OpenCADStudio {
                 v.sort();
                 v
             },
-            plugin_repos: self.plugin_repos.clone(),
+            plugin_repos: self.plugins.plugin_repos.clone(),
             command_history_height: self.command_line.history_height,
             osmode: crate::app::settings::osmode_from_snaps(
                 self.snapper.enabled.iter(),
@@ -385,8 +385,8 @@ impl OpenCADStudio {
         crate::ui::window::layers::set_column_layout_names(&s.layer_columns);
         self.ribbon_layers_follow_filter = s.ribbon_layers_follow_filter;
         self.node_graph_links = s.node_graph_links;
-        self.options_tab = s.options_tab;
-        self.spacemouse_preferences = s.spacemouse;
+        self.options_dialog.options_tab = s.options_tab;
+        self.space_mouse.spacemouse_preferences = s.spacemouse;
         // These four drive real features with commands and status-bar pills,
         // but they lived only on the app struct: turning the ViewCube off and
         // restarting brought it straight back.
@@ -410,15 +410,15 @@ impl OpenCADStudio {
         self.right_click_hold_ms =
             crate::app::settings::clamp_right_click_hold_ms(s.right_click_hold_ms);
         self.quad = s.quad;
-        self.quad_on_hover = s.quad_on_hover;
-        self.quad_on_select = s.quad_on_select;
-        self.quad_on_right_click = s.quad_on_right_click;
-        self.quad_suppress_hover_when_selection = s.quad_suppress_hover_when_selection;
-        self.quad_width = crate::app::settings::clamp_quad_width(s.quad_width);
-        self.quad_command_launch = s.quad_command_launch;
-        self.quad_hover_delay_ms =
+        self.quad_menu.quad_on_hover = s.quad_on_hover;
+        self.quad_menu.quad_on_select = s.quad_on_select;
+        self.quad_menu.quad_on_right_click = s.quad_on_right_click;
+        self.quad_menu.quad_suppress_hover_when_selection = s.quad_suppress_hover_when_selection;
+        self.quad_menu.quad_width = crate::app::settings::clamp_quad_width(s.quad_width);
+        self.quad_menu.quad_command_launch = s.quad_command_launch;
+        self.quad_menu.quad_hover_delay_ms =
             crate::app::settings::clamp_quad_hover_delay_ms(s.quad_hover_delay_ms);
-        self.grip_object_limit = s.grip_object_limit.clamp(0, 32767);
+        self.grip_edit.grip_object_limit = s.grip_object_limit.clamp(0, 32767);
         crate::scene::frame::set_profile_image_mode(s.image_frame);
         crate::modules::draw::draw::attdef::session().on_screen = s.attdef_on_screen;
         *crate::modules::annotate::table_cmd::session() = s.table_insert;
@@ -517,7 +517,7 @@ impl OpenCADStudio {
         self.donation_prompt_version = s.donation_prompt_version.clone();
         self.gpu_warning_silenced = s.gpu_warning_silenced.clone();
         self.disabled_plugins = s.disabled_plugins.iter().cloned().collect();
-        self.plugin_repos = s.plugin_repos.clone();
+        self.plugins.plugin_repos = s.plugin_repos.clone();
         self.command_line.history_height = if s.command_history_height.is_finite() {
             s.command_history_height.clamp(
                 crate::ui::command_line::HISTORY_HEIGHT_MIN,
@@ -861,7 +861,7 @@ impl OpenCADStudio {
     /// their new tabs into the ribbon.
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn restart_plugins_when_idle(&mut self) {
-        if !self.plugin_restart_pending {
+        if !self.plugins.plugin_restart_pending {
             return;
         }
         let plugin_command = |command: &Option<Box<dyn crate::command::CadCommand>>| {
@@ -869,7 +869,7 @@ impl OpenCADStudio {
                 .as_ref()
                 .is_some_and(|command| command.plugin_command().and_then(|c| c.owner_plugin_id()).is_some())
         };
-        let busy = self.plugin_dialog_state.is_some()
+        let busy = self.plugins.plugin_dialog_state.is_some()
             || self
                 .tabs
                 .iter()
@@ -877,16 +877,16 @@ impl OpenCADStudio {
         if busy {
             return;
         }
-        self.plugin_restart_pending = false;
+        self.plugins.plugin_restart_pending = false;
         for (id, result) in crate::plugin::external::restart_plugins(self) {
             match result {
                 Ok(()) => {
-                    self.plugin_load_errors.remove(&id);
+                    self.plugins.plugin_load_errors.remove(&id);
                 }
                 Err(e) => {
                     self.command_line
                         .push_error(crate::tf!("Plugin '{id}' failed to load: {e}").as_ref());
-                    self.plugin_load_errors.insert(id, e);
+                    self.plugins.plugin_load_errors.insert(id, e);
                 }
             }
         }
@@ -918,7 +918,7 @@ impl OpenCADStudio {
     /// manifest API versions.
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn fetch_releases_task(&mut self, repo: String) -> Task<Message> {
-        self.plugin_releases_loading.insert(repo.clone());
+        self.plugins.plugin_releases_loading.insert(repo.clone());
         let label = repo.clone();
         Task::perform(
             async move {
@@ -965,7 +965,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn install_task(&self, repo: String, tag: String) -> Task<Message> {
         let label = repo.clone();
         let expected_sha256 = self
-            .plugin_registry
+            .plugins.plugin_registry
             .iter()
             .find(|entry| entry.repo == repo)
             .map(|entry| entry.sha256.clone())
@@ -1006,13 +1006,13 @@ impl OpenCADStudio {
             theme: self.ui_theme.clone(),
             recent: crate::app::config::RecentConfig {
                 files: self
-                    .recent_files
+                    .recent.recent_files
                     .iter()
                     .map(|p| p.to_string_lossy().into_owned())
                     .collect(),
-                pinned: self.recent_pinned,
-                limit: self.recent_limit,
-                view: self.recent_view,
+                pinned: self.recent.recent_pinned,
+                limit: self.recent.recent_limit,
+                view: self.recent.recent_view,
             },
             start: crate::app::config::StartConfig {
                 section: self.start_section,
@@ -1046,7 +1046,7 @@ impl OpenCADStudio {
             mcp_enabled: self.control.start_enabled,
             shortcuts: crate::app::config::ShortcutConfig {
                 bindings: self
-                    .shortcut_bindings
+                    .shortcut_editor.shortcut_bindings
                     .iter()
                     .map(|(key, command)| (key.clone(), command.clone()))
                     .collect(),
@@ -1090,20 +1090,20 @@ impl OpenCADStudio {
             .map(crate::app::config::rgb_to_hex)
             .unwrap_or_default();
         self.sync_model_space_theme(false);
-        self.recent_files = cfg
+        self.recent.recent_files = cfg
             .recent
             .files
             .iter()
             .map(std::path::PathBuf::from)
             .collect();
-        self.recent_limit = cfg.recent.limit.clamp(
+        self.recent.recent_limit = cfg.recent.limit.clamp(
             crate::app::recent::RECENT_MIN,
             crate::app::recent::RECENT_MAX,
         );
-        self.recent_pinned = cfg.recent.pinned.min(self.recent_files.len());
-        self.recent_files.truncate(self.recent_pinned + self.recent_limit);
-        self.recent_limit_input = self.recent_limit.to_string();
-        self.recent_view = cfg.recent.view;
+        self.recent.recent_pinned = cfg.recent.pinned.min(self.recent.recent_files.len());
+        self.recent.recent_files.truncate(self.recent.recent_pinned + self.recent.recent_limit);
+        self.recent.recent_limit_input = self.recent.recent_limit.to_string();
+        self.recent.recent_view = cfg.recent.view;
         // Thumbnails are decoded by a background task queued at boot
         // (`refresh_recent_thumbs`) — never here on the boot path.
         self.start_section = cfg.start.section;
@@ -1148,15 +1148,15 @@ impl OpenCADStudio {
         self.plot_dialog = cfg.plot;
         self.context_menu_custom = cfg.context_menu;
         let known = cfg.shortcuts.known_defaults;
-        self.shortcut_bindings = cfg.shortcuts.bindings.into_iter().collect();
+        self.shortcut_editor.shortcut_bindings = cfg.shortcuts.bindings.into_iter().collect();
         // A default shipped after the table was saved (Ctrl+9, Shift+F12 …)
         // is added once; a default the user removed is not brought back.
         for (key, action) in crate::app::shortcuts::default_bindings() {
             if !known.contains(&key) {
-                self.shortcut_bindings.entry(key).or_insert(action);
+                self.shortcut_editor.shortcut_bindings.entry(key).or_insert(action);
             }
         }
-        crate::app::shortcuts::sync_space_dispatch_flag(&self.shortcut_bindings);
+        crate::app::shortcuts::sync_space_dispatch_flag(&self.shortcut_editor.shortcut_bindings);
     }
 
     /// Write the config only when it changed since the last write, so a toggle

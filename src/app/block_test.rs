@@ -173,8 +173,8 @@ impl OpenCADStudio {
         self.discard_block_tests(source_id);
         self.visibility_popup = None;
         self.table_popup = None;
-        self.grip_popup = None;
-        self.grip_hover = None;
+        self.grip_edit.grip_popup = None;
+        self.grip_edit.grip_hover = None;
         self.tabs.push(tab);
         self.active_tab = self.tabs.len() - 1;
         self.sync_ribbon_layers();

@@ -271,12 +271,12 @@ impl OpenCADStudio {
         let Some(tool) = self.tool_windows.iter().find(|tool| tool.kind == kind) else {
             return false;
         };
-        self.modal_offset = tool.offset;
-        self.modal_resize = tool.resize;
-        self.modal_content_size = tool.content_size;
-        self.modal_drag_last = None;
-        self.modal_dragging = false;
-        self.modal_resizing = false;
+        self.modal_frame.modal_offset = tool.offset;
+        self.modal_frame.modal_resize = tool.resize;
+        self.modal_frame.modal_content_size = tool.content_size;
+        self.modal_frame.modal_drag_last = None;
+        self.modal_frame.modal_dragging = false;
+        self.modal_frame.modal_resizing = false;
         self.active_modal = Some(kind);
         self.tool_focus = Some(kind);
         true
@@ -288,9 +288,9 @@ impl OpenCADStudio {
             return;
         };
         let geometry = (
-            self.modal_offset,
-            self.modal_resize,
-            self.modal_content_size,
+            self.modal_frame.modal_offset,
+            self.modal_frame.modal_resize,
+            self.modal_frame.modal_content_size,
         );
         let cascade = self
             .tool_windows
@@ -346,12 +346,12 @@ impl OpenCADStudio {
             }
         }
         self.active_modal = None;
-        self.modal_offset = Vector::ZERO;
-        self.modal_resize = Vector::ZERO;
-        self.modal_content_size = None;
-        self.modal_drag_last = None;
-        self.modal_dragging = false;
-        self.modal_resizing = false;
+        self.modal_frame.modal_offset = Vector::ZERO;
+        self.modal_frame.modal_resize = Vector::ZERO;
+        self.modal_frame.modal_content_size = None;
+        self.modal_frame.modal_drag_last = None;
+        self.modal_frame.modal_dragging = false;
+        self.modal_frame.modal_resizing = false;
     }
 
     /// After every update: a tool swapped in and no longer active was closed
@@ -392,8 +392,8 @@ impl OpenCADStudio {
             // it changes, which is rare.
             // A drag that ended without a release (its pallet closed) leaves
             // nothing to undo behind.
-            if self.dock_drag.is_none() {
-                self.dock_tear_undo = None;
+            if self.dock_ui.dock_drag.is_none() {
+                self.dock_ui.dock_tear_undo = None;
             }
             let feed = self.dock_pointer_feed();
             if feed != self.pointer_feed {
@@ -774,7 +774,7 @@ impl OpenCADStudio {
                 h,
             });
         self.dock.separate(id, placement);
-        self.dock_float_menu = None;
+        self.dock_ui.dock_float_menu = None;
         self.save_config();
         Task::none()
     }
@@ -806,8 +806,8 @@ impl OpenCADStudio {
             return Task::none();
         };
         self.dock.detached.remove(&panel);
-        self.dock_drag = None;
-        self.dock_window_menu = None;
+        self.dock_ui.dock_drag = None;
+        self.dock_ui.dock_window_menu = None;
         let (ww, wh) = self.dock_workspace_size();
         let (w, h) = pallet_size_in_main(window.placement);
         let (x, y) = (((ww - w) * 0.5).max(0.0), ((wh - h) * 0.5).max(0.0));
@@ -864,7 +864,7 @@ impl OpenCADStudio {
             // the window back where the drag began.
             Some(Detached::Panel(_))
                 if key == "ESCAPE"
-                    && self.dock_drag.and_then(|drag| drag.own_window()) == Some(id) =>
+                    && self.dock_ui.dock_drag.and_then(|drag| drag.own_window()) == Some(id) =>
             {
                 self.dock_drag_cancel()
             }
@@ -1285,7 +1285,7 @@ impl OpenCADStudio {
     ) -> Element<'a, Message> {
         use crate::ui::dock::{DockDrag, DockMsg};
         let columns = matches!(
-            self.dock_drag,
+            self.dock_ui.dock_drag,
             Some(DockDrag::LayerColumn(_) | DockDrag::WalkColumn(_))
         );
         let xref = self.xref_col_drag.is_some() || self.xref_split_drag;
@@ -2174,7 +2174,7 @@ pub(in crate::app) mod tests {
         let _ = app.on_dock(DockMsg::DragMove(Point::new(910.0, 500.0)));
         assert_eq!(app.layer_name_col_w, start + 50.0);
         let _ = app.on_dock(DockMsg::DragRelease);
-        assert!(app.dock_drag.is_none(), "a release ends the drag");
+        assert!(app.dock_ui.dock_drag.is_none(), "a release ends the drag");
     }
 
     /// LAYERS, and the ribbon's toggle, bring up a manager that is behind
@@ -2330,7 +2330,7 @@ pub(in crate::app) mod tests {
         let _ = app.dock_set_open(PanelId::QuickCalc, true);
         // The docked title bar's Detach palette button, shown while it is
         // hovered: the pallet floats over the drawing.
-        app.dock_title_hover = Some(PanelId::QuickCalc);
+        app.dock_ui.dock_title_hover = Some(PanelId::QuickCalc);
         let sent = {
             let tab = &app.tabs[app.active_tab];
             press(

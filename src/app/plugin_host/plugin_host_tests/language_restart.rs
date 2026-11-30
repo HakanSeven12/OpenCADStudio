@@ -169,7 +169,7 @@ fn a_language_change_waits_for_an_open_plugin_dialog() {
 
     let _ = app.update(Message::Options(OptionsMsg::LanguageChanged(crate::i18n::Language::EnUs)));
     let during = runner(&id);
-    app.plugin_dialog_state = None;
+    app.plugins.plugin_dialog_state = None;
     app.active_modal = None;
     let _ = app.update(Message::Platform(PlatformMsg::DrainPluginRequests));
     let after = runner(&id);

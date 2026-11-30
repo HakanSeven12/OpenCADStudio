@@ -87,6 +87,9 @@ pub fn run_web() -> iced::Result {
     // winit never emits DroppedFile on the web, so the document drag & drop
     // listeners are installed here and feed the control poll (#344).
     crate::io::web_drop::install();
+    // A tab opened by another web app with `?handoff=1` takes one drawing
+    // from it (#3896).
+    crate::io::web_drop::install_handoff();
     // Best-effort, fire-and-forget: ask the browser not to evict the origin's
     // storage under pressure — settings (localStorage) and the OPFS recent
     // copies / autosave snapshots live there. A denial changes nothing.

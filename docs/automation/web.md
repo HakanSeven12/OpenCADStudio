@@ -129,6 +129,30 @@ A DWG/DXF save is sent as `ocs:save`; the drawing stays modified until the paren
 `ocs:saved` with `ok: true` and the same `saveId`, and only if nothing changed in between.
 Other exports still download (or go to `openCadStudioSaveFile`).
 
+## Handing a drawing to a new tab (`?handoff=1`)
+
+Another web app can open the hosted app in a new tab and pass it one drawing it made in
+memory, with no upload and no copy of the app on its own site:
+
+```js
+const tab = window.open('https://<ocs-web>/?handoff=1');
+window.addEventListener('message', (e) => {
+  if (e.source !== tab || e.data?.source !== 'opencadstudio-embed') return;
+  if (e.data.type === 'ocs:ready') {
+    tab.postMessage(
+      { source: 'opencadstudio-host', type: 'ocs:open', name: 'plan.dxf', buffer },
+      '*', [buffer]);
+  }
+});
+```
+
+The tab sends `ocs:ready` (`version`) to its opener, then accepts only the first
+`ocs:open` (`name`, `buffer`) from that window. The user is asked to confirm the file
+name and the sending origin before it opens; the drawing is editable, saved by the user
+like any other, and not added to the recent files. The tab answers the sender's origin
+with `ocs:accepted` (`name`) or `ocs:error` (`code`: `invalid_open`, `file_too_large`,
+`declined`, `queue_full`). Only `.dwg`/`.dxf` up to 256 MB are taken.
+
 ## Startup dialogs
 
 A dialog can be open when the page is ready. The donation prompt appears once per

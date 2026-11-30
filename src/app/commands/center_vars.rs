@@ -5,7 +5,7 @@
 use crate::app::{Message, OpenCADStudio};
 use iced::Task;
 
-const NAMES: [&str; 8] = [
+pub(crate) const NAMES: [&str; 8] = [
     "CENTEREXE",
     "CENTERLAYER",
     "CENTERLTYPE",
@@ -15,10 +15,6 @@ const NAMES: [&str; 8] = [
     "CENTERCROSSGAP",
     "CENTERMARKEXE",
 ];
-
-pub(crate) fn is_center_variable(name: &str) -> bool {
-    NAMES.iter().any(|known| known.eq_ignore_ascii_case(name))
-}
 
 /// A cross size or gap as typed: a positive length, a positive factor of
 /// the diameter (`0.1x`) or ByLinetype. Returns the factor when relative.
@@ -82,7 +78,7 @@ impl OpenCADStudio {
     /// `CENTEREXE [value]` (etc.) and `SETVAR CENTEREXE value`: prompt for a
     /// value, or check and store the one given; a rejected value is reported
     /// and asked for again.
-    pub(super) fn center_setvar(
+    pub(crate) fn center_setvar(
         &mut self,
         name: &str,
         value: Option<&str>,

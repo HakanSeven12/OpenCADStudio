@@ -15,7 +15,7 @@ mod attman;
 mod block_cmdline;
 mod blocks;
 mod blockvars;
-mod center_vars;
+pub(crate) mod center_vars;
 pub(crate) mod purge;
 #[cfg(test)]
 mod linetype_cmd_tests;

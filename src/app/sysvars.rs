@@ -193,6 +193,78 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         names: &["COMMANDLINEFADETIME"],
         run: setvar_commandlinefadetime,
     },
+    AppVar {
+        names: &["COMPARECOLORADDED", "COMPARECOLORREMOVED", "COMPARECOLORMODIFIED"],
+        run: setvar_comparecoloradded,
+    },
+    AppVar {
+        names: &["TEXTFILL"],
+        run: setvar_textfill,
+    },
+    AppVar {
+        names: &["ANGBASE"],
+        run: setvar_angbase,
+    },
+    AppVar {
+        names: &["SPLFRAME"],
+        run: setvar_splframe,
+    },
+    AppVar {
+        names: &["DELOBJ"],
+        run: setvar_delobj,
+    },
+    AppVar {
+        names: &["ISOLINES"],
+        run: setvar_isolines,
+    },
+    AppVar {
+        names: &["ATTMODE"],
+        run: setvar_attmode,
+    },
+    AppVar {
+        names: &["OSMODE"],
+        run: setvar_osmode,
+    },
+    AppVar {
+        names: &["SURFTYPE"],
+        run: setvar_surftype,
+    },
+    AppVar {
+        names: &["CMLJUST"],
+        run: setvar_cmljust,
+    },
+    AppVar {
+        names: &["CMLSCALE"],
+        run: setvar_cmlscale,
+    },
+    AppVar {
+        names: &["CMLSTYLE"],
+        run: setvar_cmlstyle,
+    },
+    AppVar {
+        names: &["SKETCHINC"],
+        run: setvar_sketchinc,
+    },
+    AppVar {
+        names: &["SKPOLY"],
+        run: setvar_skpoly,
+    },
+    AppVar {
+        names: &["SKTOLERANCE"],
+        run: setvar_sktolerance,
+    },
+    AppVar {
+        names: &["CLAYER"],
+        run: setvar_clayer,
+    },
+    AppVar {
+        names: &["CELTYPE"],
+        run: setvar_celtype,
+    },
+    AppVar {
+        names: &["TEXTSTYLE"],
+        run: setvar_textstyle,
+    },
 ];
 
 /// The application-setting variable called `name` (upper case), if it is one.
@@ -201,7 +273,6 @@ pub(crate) fn find(name: &str) -> Option<&'static AppVar> {
 }
 
 /// A boolean given as 0/1 or ON/OFF.
-#[allow(dead_code)]
 fn parse_bool(s: &str) -> Option<bool> {
     match s.to_uppercase().as_str() {
         "1" | "ON" | "TRUE" => Some(true),
@@ -1563,6 +1634,23 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
         names: &["DONUTID", "DONUTOD"],
         run: setvar_donutid,
     },
+    CommandVar {
+        names: &[
+            "FRAME",
+            "IMAGEFRAME",
+            "PDFFRAME",
+            "DWFFRAME",
+            "DGNFRAME",
+            "WIPEOUTFRAME",
+            "XCLIPFRAME",
+            "POINTCLOUDCLIPFRAME",
+        ],
+        run: setvar_frame,
+    },
+    CommandVar {
+        names: &crate::app::commands::center_vars::NAMES,
+        run: setvar_center,
+    },
 ];
 
 /// The variable with a handler of its own called `name`, if it is one.
@@ -2640,40 +2728,519 @@ fn setvar_donutid(
     Some(app.finish_dispatch(cmd))
 }
 
-/// The variables SETVAR still answers for in its own cases, by name, for
-/// its listing; a variable that moves into one of the tables above leaves
-/// this list.
-const OTHER_NAMES: &[&str] = &[
-    "FRAME",
-    "IMAGEFRAME",
-    "PDFFRAME",
-    "WIPEOUTFRAME",
-    "XCLIPFRAME",
-    "POINTCLOUDCLIPFRAME",
-    "TEXTFILL",
-    "ANGBASE",
-    "SKETCHINC",
-    "SKPOLY",
-    "SKTOLERANCE",
-    "CENTEREXE",
-    "CENTERLAYER",
-    "CENTERLTYPE",
-    "CENTERLTSCALE",
-    "CENTERLTYPEFILE",
-    "CENTERCROSSSIZE",
-    "CENTERCROSSGAP",
-    "CENTERMARKEXE",
-];
-
 /// SETVAR's listing of the variables it reads and writes: every table's
-/// names and the other ones, in alphabetical order, then the read-only ones.
+/// names in alphabetical order, then the read-only ones.
 pub(crate) fn listing() -> String {
     let header = crate::entities::header_vars::HEADER_VARS.iter().map(|var| var.name);
     let app = APP_VARS.iter().flat_map(|var| var.names.iter().copied());
     let command = COMMAND_VARS.iter().flat_map(|var| var.names.iter().copied());
-    let other = OTHER_NAMES.iter().copied();
-    let mut names: Vec<&str> = header.chain(app).chain(command).chain(other).collect();
+    let mut names: Vec<&str> = header.chain(app).chain(command).collect();
     names.sort_unstable();
     names.dedup();
     format!("SETVAR: {} | CLAYER CELTYPE TEXTSTYLE (read-only)", names.join(" "))
+}
+
+/// COMPARE's overlay colours: an index, a
+/// colour name or R,G,B.
+fn setvar_comparecoloradded(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    {
+        let theme = &mut app.model_space;
+        let slot = match name.as_str() {
+            "COMPARECOLORADDED" => &mut theme.compare_added,
+            "COMPARECOLORREMOVED" => &mut theme.compare_removed,
+            _ => &mut theme.compare_modified,
+        };
+        match &value {
+            Some(v) => match crate::app::sysvars::parse_edge_color(v) {
+                Some(rgb) => {
+                    *slot = rgb.unwrap_or([0, 0, 0]);
+                    let [r, g, b] = *slot;
+                    Ok((format!("{name} = {r},{g},{b}"), true))
+                }
+                None => {
+                    Err("SETVAR: a colour index, name or R,G,B required."
+                        .into())
+                }
+            },
+            None => {
+                let [r, g, b] = *slot;
+                Ok((format!("{name} = {r},{g},{b}"), false))
+            }
+        }
+    }
+}
+
+/// Global (not stored in the drawing): fill vs. hollow TrueType text.
+/// SETVAR re-tessellates the active tab after a change.
+fn setvar_textfill(
+    _app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => parse_bool(v)
+            .map(|b| {
+                crate::scene::text::sdf_atlas::set_textfill(b);
+                (format!("TEXTFILL = {}", b as i32), true)
+            })
+            .ok_or_else(|| "SETVAR: 0 or 1 required.".into()),
+        None => Ok((
+            format!(
+                "TEXTFILL = {}",
+                crate::scene::text::sdf_atlas::textfill() as i32
+            ),
+            false,
+        )),
+    }
+}
+
+/// Typed and shown in degrees, stored in radians.
+fn setvar_angbase(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(v) => match v.parse::<f64>() {
+            Ok(deg) if deg.is_finite() => {
+                let deg = deg.rem_euclid(360.0);
+                h.angle_base = deg.to_radians();
+                Ok((format!("ANGBASE = {deg}"), true))
+            }
+            _ => Err("SETVAR: finite numeric value required.".into()),
+        },
+        None => {
+            Ok((format!("ANGBASE = {}", h.angle_base.to_degrees()), false))
+        }
+    }
+}
+
+/// Only 0 or 1; anything else is refused and
+/// asked for again, an accepted value is silent.
+fn setvar_splframe(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(v) => match v.trim() {
+            "0" | "1" => {
+                h.spline_frame = v.trim() == "1";
+                Ok((String::new(), true))
+            }
+            _ => Err(crate::t!("Requires 0 or 1 only.").into_owned()),
+        },
+        None => {
+            Ok((format!("SPLFRAME = {}", h.spline_frame as i32), false))
+        }
+    }
+}
+
+/// SETVAR's DELOBJ.
+fn setvar_delobj(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value {
+        Some(v) => match v.parse::<i16>().ok().filter(|value| (0..=3).contains(value)) {
+            Some(value) => {
+                app.delete_objects = value;
+                Ok((format!("DELOBJ = {value}"), true))
+            }
+            None => Err("SETVAR: integer from 0 to 3 required.".into()),
+        },
+        None => Ok((format!("DELOBJ = {}", app.delete_objects), false)),
+    }
+}
+
+/// SETVAR's ISOLINES.
+fn setvar_isolines(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(v) => v
+            .parse::<i16>()
+            .map(|x| {
+                // Stored values stay inside the range
+                // the Options slider can ask for; the
+                // consumption sites clamp again for
+                // file-sourced headers.
+                let x = x.clamp(
+                    0,
+                    crate::entities::solid3d::MAX_HEADER_ISOLINES,
+                );
+                h.isolines = x;
+                (format!("ISOLINES = {x}"), true)
+            })
+            .map_err(|_| "SETVAR: integer value required.".into()),
+        None => Ok((format!("ISOLINES = {}", h.isolines), false)),
+    }
+}
+
+/// SETVAR's ATTMODE.
+fn setvar_attmode(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(v) => match v.parse::<i16>() {
+            Ok(x @ 0..=2) => {
+                h.attribute_visibility = x;
+                Ok((format!("ATTMODE = {x}"), true))
+            }
+            _ => Err("SETVAR: 0, 1 or 2 required.".into()),
+        },
+        None => {
+            Ok((format!("ATTMODE = {}", h.attribute_visibility), false))
+        }
+    }
+}
+
+/// SETVAR's OSMODE.
+fn setvar_osmode(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(v) => v
+            .parse::<i32>()
+            .map(|x| {
+                h.object_snap_mode = x;
+                (format!("OSMODE = {x}"), true)
+            })
+            .map_err(|_| "SETVAR: integer value required.".into()),
+        None => Ok((format!("OSMODE = {}", h.object_snap_mode), false)),
+    }
+}
+
+/// SETVAR's SURFTYPE.
+fn setvar_surftype(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(v) => match v.parse::<i16>() {
+            Ok(x @ (5 | 6 | 8)) => {
+                h.surface_type = x;
+                Ok((format!("SURFTYPE = {x}"), true))
+            }
+            Ok(_) => Err("SETVAR: value must be 5, 6, or 8.".into()),
+            Err(_) => Err("SETVAR: integer value required.".into()),
+        },
+        None => Ok((format!("SURFTYPE = {}", h.surface_type), false)),
+    }
+}
+
+/// SETVAR's CMLJUST.
+fn setvar_cmljust(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(v) => match v.parse::<i16>() {
+            Ok(x @ 0..=2) => {
+                h.multiline_justification = x;
+                Ok((format!("CMLJUST = {x}"), true))
+            }
+            _ => Err("SETVAR: integer value from 0 to 2 required.".into()),
+        },
+        None => {
+            Ok((format!("CMLJUST = {}", h.multiline_justification), false))
+        }
+    }
+}
+
+/// SETVAR's CMLSCALE.
+fn setvar_cmlscale(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(v) => match v.parse::<f64>() {
+            Ok(x) if x.is_finite() => {
+                let changed = h.multiline_scale != x;
+                h.multiline_scale = x;
+                Ok((format!("CMLSCALE = {x}"), changed))
+            }
+            _ => Err("SETVAR: finite numeric value required.".into()),
+        },
+        None => Ok((format!("CMLSCALE = {}", h.multiline_scale), false)),
+    }
+}
+
+/// SETVAR's CMLSTYLE.
+fn setvar_cmlstyle(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(_) => Err(
+            "SETVAR: CMLSTYLE is read-only here — use the MLSTYLE command."
+                .into(),
+        ),
+        None => Ok((format!("CMLSTYLE = {}", h.multiline_style), false)),
+    }
+}
+
+/// SETVAR's SKETCHINC.
+fn setvar_sketchinc(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(v) => match v.parse::<f64>() {
+            Ok(x) if x.is_finite() && x > 0.0 => {
+                let changed = h.sketch_increment != x;
+                h.sketch_increment = x;
+                Ok((format!("SKETCHINC = {x}"), changed))
+            }
+            _ => Err("SETVAR: positive numeric value required.".into()),
+        },
+        None => Ok((format!("SKETCHINC = {}", h.sketch_increment), false)),
+    }
+}
+
+/// SETVAR's SKPOLY.
+fn setvar_skpoly(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(v) => match v.parse::<i16>() {
+            Ok(x @ 0..=2) => {
+                let changed = h.sketch_type != x;
+                h.sketch_type = x;
+                Ok((format!("SKPOLY = {x}"), changed))
+            }
+            _ => Err("SETVAR: integer value from 0 to 2 required.".into()),
+        },
+        None => Ok((format!("SKPOLY = {}", h.sketch_type), false)),
+    }
+}
+
+/// SETVAR's SKTOLERANCE.
+fn setvar_sktolerance(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(v) => match v.parse::<f64>() {
+            Ok(x) if x.is_finite() && (0.0..=1.0).contains(&x) => {
+                let changed = h.sketch_tolerance != x;
+                h.sketch_tolerance = x;
+                Ok((format!("SKTOLERANCE = {x}"), changed))
+            }
+            _ => Err("SETVAR: numeric value from 0 to 1 required.".into()),
+        },
+        None => {
+            Ok((format!("SKTOLERANCE = {}", h.sketch_tolerance), false))
+        }
+    }
+}
+
+/// SETVAR's CLAYER.
+fn setvar_clayer(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(_) => Err(
+            "SETVAR: CLAYER is read-only here — use the CLAYER command."
+                .into(),
+        ),
+        None => Ok((format!("CLAYER = {}", h.current_layer_name), false)),
+    }
+}
+
+/// SETVAR's CELTYPE.
+fn setvar_celtype(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(_) => {
+            Err("SETVAR: CELTYPE is read-only here — use LINETYPE SET."
+                .into())
+        }
+        None => {
+            Ok((format!("CELTYPE = {}", h.current_linetype_name), false))
+        }
+    }
+}
+
+/// SETVAR's TEXTSTYLE.
+fn setvar_textstyle(
+    app: &mut OpenCADStudio,
+    i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let h = &mut app.tabs[i].scene.session.document.header;
+    match &value {
+        Some(_) => Err(
+            "SETVAR: TEXTSTYLE is read-only here — use the STYLE command."
+                .into(),
+        ),
+        None => Ok((
+            format!("TEXTSTYLE = {}", h.current_text_style_name),
+            false,
+        )),
+    }
+}
+
+/// FRAME and the frame variables of each kind (IMAGEFRAME, PDFFRAME, ...):
+/// whether attached images, underlays, wipeouts and clip boundaries show
+/// and plot their frame.
+fn setvar_frame(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let frame_kind = crate::scene::frame::kind_for_name(name);
+        let current = frame_kind.map_or_else(
+            || crate::scene::frame::master_mode(&app.tabs[i].scene.session.document),
+            |kind| crate::scene::frame::mode(&app.tabs[i].scene.session.document, kind),
+        );
+        match &value {
+            Some(value) => match value.parse::<i16>() {
+                Ok(mode @ 0..=2) => {
+                    if current != mode {
+                        let changed_kinds: Vec<_> = frame_kind.map_or_else(
+                            || {
+                                crate::scene::frame::ALL_KINDS
+                                    .into_iter()
+                                    .filter(|kind| {
+                                        crate::scene::frame::mode(
+                                            &app.tabs[i].scene.session.document,
+                                            *kind,
+                                        ) != mode
+                                    })
+                                    .collect()
+                            },
+                            |kind| vec![kind],
+                        );
+                        app.push_undo_snapshot(i, name);
+                        if let Some(kind) = frame_kind {
+                            crate::scene::frame::set_mode(
+                                &mut app.tabs[i].scene.session.document,
+                                kind,
+                                mode,
+                            );
+                        } else {
+                            crate::scene::frame::set_master_mode(
+                                &mut app.tabs[i].scene.session.document,
+                                mode,
+                            );
+                        }
+                        let changes: Vec<_> = app.tabs[i]
+                            .scene
+                            .session.document
+                            .entities()
+                            .filter_map(|entity| {
+                                changed_kinds
+                                    .iter()
+                                    .any(|kind| {
+                                        crate::scene::frame::affected(entity, *kind)
+                                    })
+                                    .then_some((
+                                        entity.common().handle,
+                                        crate::scene::ChangeKind::Modified,
+                                    ))
+                            })
+                            .collect();
+                        if !changes.is_empty() {
+                            app.tabs[i].scene.bump_entities(&changes);
+                        }
+                        app.tabs[i].dirty = true;
+                        // IMAGEFRAME also lands in the profile.
+                        app.save_config();
+                    }
+                    app.command_line
+                        .push_output(crate::t!("Regenerating model.").as_ref());
+                }
+                // Out of range: say so and ask again.
+                _ => {
+                    app.command_line.push_rejection(
+                        crate::t!("Requires an integer between 0 and 2.").as_ref(),
+                    );
+                    app.command_line.push_output(
+                        crate::tf!("Enter new value for {name} <{current}>:")
+                            .as_ref(),
+                    );
+                    app.pending_setvar = Some(name.clone());
+                }
+            },
+            None => {
+                app.command_line.push_output(
+                    crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
+                );
+                app.pending_setvar = Some(name.clone());
+            }
+        }
+        return Some(app.finish_dispatch(cmd));
+    
+}
+
+/// The centre mark and centre line settings (CENTEREXE, CENTERLAYER, ...).
+fn setvar_center(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let task = app.center_setvar(name, value.as_deref(), i);
+    let done = app.finish_dispatch(cmd);
+    Some(Task::batch([task, done]))
 }

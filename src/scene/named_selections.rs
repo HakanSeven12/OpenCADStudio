@@ -1,7 +1,7 @@
 // Selection sets saved by name in the drawing (NAMEDSEL).
 
 use super::*;
-use document::objects::{Dictionary, XRecord, XRecordValue};
+use document::objects::{Dictionary, XRecord, XRecordEntry, XRecordValue};
 
 /// The dictionary under the root dictionary that holds the sets: one XRecord
 /// for each set, keyed by its name, with a handle entry for each member.
@@ -136,12 +136,12 @@ impl Scene {
     /// name (without case) is replaced and keeps its saved name. Returns
     /// whether a set was replaced.
     pub fn save_named_selection(&mut self, name: &str, handles: &[Handle]) -> bool {
-        let mut members: Vec<Handle> = Vec::with_capacity(handles.len());
-        for &handle in handles {
-            if self.document.get_entity(handle).is_some() && !members.contains(&handle) {
-                members.push(handle);
-            }
-        }
+        let mut seen = HashSet::with_capacity_and_hasher(handles.len(), Default::default());
+        let members: Vec<Handle> = handles
+            .iter()
+            .copied()
+            .filter(|&handle| self.document.get_entity(handle).is_some() && seen.insert(handle))
+            .collect();
         let dictionary = self.ensure_named_selections_dictionary();
         let existing = self.named_selection_entry(name);
         let replaced = existing.is_some();
@@ -155,17 +155,75 @@ impl Scene {
             }
             (name.to_string(), handle)
         });
+        self.write_named_selection_record(dictionary, handle, name, members);
+        replaced
+    }
+
+    /// Write the record of a set with its members, recorded for undo.
+    fn write_named_selection_record(
+        &mut self,
+        dictionary: Handle,
+        handle: Handle,
+        name: String,
+        members: Vec<Handle>,
+    ) {
         self.record_named_selection_object(handle);
         let mut record = XRecord::named(name);
         record.handle = handle;
         record.owner = dictionary;
-        for member in members {
-            record.add_handle(MEMBER_CODE, member);
-        }
+        // `XRecord::add_handle` rebuilds the reference list after each
+        // handle, which is quadratic in the members: push all, then
+        // rebuild it once.
+        record.entries.extend(
+            members
+                .into_iter()
+                .map(|member| XRecordEntry::handle(MEMBER_CODE, member)),
+        );
+        record.entries_complete = true;
+        record.synchronize_object_references();
         self.document
             .objects
             .insert(handle, ObjectType::XRecord(record));
-        replaced
+    }
+
+    /// Add to a set the objects that are in the drawing and not members
+    /// yet, once each, after the old members. Returns `None` when no set
+    /// has that name (without case), else how many members were added; the
+    /// set is written only when that is more than 0.
+    pub fn add_to_named_selection(&mut self, name: &str, handles: &[Handle]) -> Option<usize> {
+        let (name, record) = self.named_selection_entry(name)?;
+        let mut members = self.named_selection_members(record);
+        let old = members.len();
+        let mut seen: HashSet<Handle> = members.iter().copied().collect();
+        members.extend(
+            handles.iter().copied().filter(|&handle| {
+                self.document.get_entity(handle).is_some() && seen.insert(handle)
+            }),
+        );
+        let added = members.len() - old;
+        if added > 0 {
+            let dictionary = self.named_selections_dictionary_handle()?;
+            self.write_named_selection_record(dictionary, record, name, members);
+        }
+        Some(added)
+    }
+
+    /// Remove objects from a set; the other members keep their order, and a
+    /// set with no members stays. Returns `None` when no set has that name
+    /// (without case), else how many members were removed; the set is
+    /// written only when that is more than 0.
+    pub fn remove_from_named_selection(&mut self, name: &str, handles: &[Handle]) -> Option<usize> {
+        let (name, record) = self.named_selection_entry(name)?;
+        let mut members = self.named_selection_members(record);
+        let old = members.len();
+        let gone: HashSet<Handle> = handles.iter().copied().collect();
+        members.retain(|member| !gone.contains(member));
+        let removed = old - members.len();
+        if removed > 0 {
+            let dictionary = self.named_selections_dictionary_handle()?;
+            self.write_named_selection_record(dictionary, record, name, members);
+        }
+        Some(removed)
     }
 
     /// Rename a set. The caller checks that `new` names no other set.
@@ -416,5 +474,103 @@ mod tests {
         crate::scene::set_pick_locked(true);
         assert_eq!(recall.selectable, vec![handles[0]]);
         assert_eq!(recall.unpickable, 4);
+    }
+
+    #[test]
+    fn add_puts_new_members_after_the_old_ones_once_each() {
+        let (mut scene, handles) = lines(4);
+        scene.save_named_selection("FRAME", &handles[..2]);
+        let added = scene
+            .add_to_named_selection("frame", &[handles[1], handles[2], handles[2], handles[3]]);
+        assert_eq!(added, Some(2));
+        assert_eq!(
+            scene.named_selection("FRAME"),
+            Some(("FRAME".to_string(), handles.clone()))
+        );
+    }
+
+    #[test]
+    fn add_and_remove_of_an_unknown_set_change_nothing() {
+        let (mut scene, handles) = lines(1);
+        assert_eq!(scene.add_to_named_selection("NOPE", &handles), None);
+        assert_eq!(scene.remove_from_named_selection("NOPE", &handles), None);
+        assert!(scene.named_selections().is_empty());
+        assert!(sets_dictionary(&scene).is_none());
+    }
+
+    #[test]
+    fn remove_keeps_the_order_of_the_members_that_stay() {
+        let (mut scene, handles) = lines(4);
+        let outside = scene.document.allocate_handle();
+        scene.save_named_selection("FRAME", &handles);
+        let removed =
+            scene.remove_from_named_selection("FRAME", &[handles[2], handles[0], outside]);
+        assert_eq!(removed, Some(2));
+        assert_eq!(
+            scene.named_selection("FRAME").unwrap().1,
+            vec![handles[1], handles[3]]
+        );
+    }
+
+    #[test]
+    fn removing_every_member_leaves_an_empty_set() {
+        let (mut scene, handles) = lines(4);
+        scene.save_named_selection("FRAME", &handles);
+        assert_eq!(
+            scene.remove_from_named_selection("FRAME", &handles),
+            Some(4)
+        );
+        assert_eq!(
+            scene.named_selection("FRAME"),
+            Some(("FRAME".to_string(), Vec::new()))
+        );
+    }
+
+    #[test]
+    fn add_ignores_objects_that_are_not_in_the_drawing() {
+        let (mut scene, handles) = lines(2);
+        scene.save_named_selection("FRAME", &handles[..1]);
+        scene.erase_entities(&[handles[1]]);
+        let missing = scene.document.allocate_handle();
+        assert_eq!(
+            scene.add_to_named_selection("FRAME", &[handles[1], missing]),
+            Some(0)
+        );
+        assert_eq!(scene.named_selection("FRAME").unwrap().1, vec![handles[0]]);
+    }
+
+    #[test]
+    fn a_save_keeps_each_object_once_in_its_first_place() {
+        let (mut scene, handles) = lines(2);
+        scene.save_named_selection("A", &[handles[1], handles[0], handles[1]]);
+        assert_eq!(
+            scene.named_selection("A").unwrap().1,
+            vec![handles[1], handles[0]]
+        );
+    }
+
+    #[test]
+    fn a_set_record_lists_each_member_as_a_soft_pointer() {
+        let (mut scene, handles) = lines(3);
+        scene.save_named_selection("A", &handles);
+        let _ = scene.add_to_named_selection("A", &handles[..1]);
+        let record = scene.named_selection_entry("A").unwrap().1;
+        let Some(ObjectType::XRecord(record)) = scene.document.objects.get(&record) else {
+            panic!("the set has a record");
+        };
+        let references: Vec<(Handle, document::objects::ProxyReferenceKind)> = record
+            .object_references
+            .iter()
+            .map(|reference| (reference.handle, reference.kind))
+            .collect();
+        let soft = document::objects::ProxyReferenceKind::SoftPointer;
+        assert_eq!(
+            references,
+            handles
+                .iter()
+                .map(|&handle| (handle, soft))
+                .collect::<Vec<_>>()
+        );
+        assert!(record.entries_complete);
     }
 }

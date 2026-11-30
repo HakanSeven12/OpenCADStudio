@@ -122,16 +122,6 @@ pub fn view<'a>(
                 .style(|theme: &Theme| text::Style {
                     color: Some(chrome::strong(theme)),
                 }),
-        )
-        .push(
-            // Short of room, the product's name gives way first.
-            text("— Open CAD Studio")
-                .size(ui_text::UI_LARGE)
-                .wrapping(text::Wrapping::None)
-                .ellipsis(text::Ellipsis::End)
-                .style(|theme: &Theme| text::Style {
-                    color: Some(chrome::muted(theme)),
-                }),
         );
 
     // The name sits in the middle of the window, as far from both ends as
@@ -150,6 +140,17 @@ pub fn view<'a>(
         dot + width(name) + 6.0 + width("— Open CAD Studio")
     };
     let (left, right) = room.sides(title_w);
+    // Short of room, the product's name gives way whole, never as "— Op…".
+    if !room.window.is_finite() || room.window - left - right >= title_w {
+        title = title.push(
+            text("— Open CAD Studio")
+                .size(ui_text::UI_LARGE)
+                .wrapping(text::Wrapping::None)
+                .style(|theme: &Theme| text::Style {
+                    color: Some(chrome::muted(theme)),
+                }),
+        );
+    }
     // The clip holds the name between the ends: a container clips to its own
     // bounds, so it sits inside the padding, not around it.
     let name_layer =

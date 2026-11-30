@@ -2715,8 +2715,6 @@ mod more_menu_tests {
     use super::*;
     use iced_test::Simulator;
 
-    /// #2610: the narrow pallet's "…" menu opens below the button at its own
-    /// width; it had taken the button's ~30 px and showed no items.
     /// The search box needs no "Advanced…" beside it: FILTER is one click
     /// away under New Filter, and the button sat higher than the others.
     #[test]
@@ -2738,6 +2736,8 @@ mod more_menu_tests {
         }
     }
 
+    /// #2610: the narrow pallet's "…" menu opens below the button at its own
+    /// width; it had taken the button's ~30 px and showed no items.
     #[test]
     fn more_menu_opens_below_at_full_width() {
         let panel = LayerPanel {

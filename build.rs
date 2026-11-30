@@ -111,14 +111,14 @@ fn main() {
     // Release builds generate the icon before compiling.
     #[cfg(windows)]
     {
-        println!("cargo:rerun-if-changed=packaging/windows/AppIcon.ico");
         if Path::new("packaging/windows/AppIcon.ico").exists() {
+            println!("cargo:rerun-if-changed=packaging/windows/AppIcon.ico");
             let mut res = winresource::WindowsResource::new();
             res.set_icon("packaging/windows/AppIcon.ico");
             res.set("ProductVersion", &full_version);
             res.set("FileVersion", &app_version);
             if let Err(e) = res.compile() {
-                println!("cargo:warning=failed to embed Windows icon: {e}");
+                panic!("failed to embed Windows icon: {e}");
             }
         }
     }
@@ -135,12 +135,27 @@ fn write_icon_pairs() {
         println!("cargo:rerun-if-changed=assets/icons");
     }
     let large_root = icons.join("32");
+    if large_root.is_dir() {
+        println!("cargo:rerun-if-changed=assets/icons/32");
+    }
     let mut relative = Vec::new();
-    collect_svgs(&large_root, &large_root, &mut relative);
+    let mut dirs = Vec::new();
+    collect_svgs(&large_root, &large_root, &mut relative, &mut dirs);
+    dirs.sort();
+    for dir in &dirs {
+        let large_dir = Path::new("assets").join("icons").join("32").join(dir);
+        println!("cargo:rerun-if-changed={}", large_dir.display());
+        if icons.join(dir).is_dir() {
+            let small_dir = Path::new("assets").join("icons").join(dir);
+            println!("cargo:rerun-if-changed={}", small_dir.display());
+        }
+    }
     relative.sort();
 
     let mut source = String::from("pub static ICON_PAIRS: &[(&[u8], &[u8])] = &[\n");
     for path in &relative {
+        let large_rel = Path::new("assets").join("icons").join("32").join(path);
+        println!("cargo:rerun-if-changed={}", large_rel.display());
         let small = icons.join(path);
         if !small.is_file() {
             println!(
@@ -149,6 +164,8 @@ fn write_icon_pairs() {
             );
             continue;
         }
+        let small_rel = Path::new("assets").join("icons").join(path);
+        println!("cargo:rerun-if-changed={}", small_rel.display());
         let large = large_root.join(path);
         source.push_str(&format!(
             "    (include_bytes!({:?}), include_bytes!({:?})),\n",
@@ -161,18 +178,21 @@ fn write_icon_pairs() {
     std::fs::write(out, source).expect("write icon_pairs.rs");
 }
 
-/// Every `.svg` below `dir`, as a path relative to `root`.
-fn collect_svgs(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
+/// Every `.svg` and subdirectory below `dir`, as paths relative to `root`.
+fn collect_svgs(root: &Path, dir: &Path, files: &mut Vec<PathBuf>, dirs: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            collect_svgs(root, &path, out);
+            if let Ok(rel) = path.strip_prefix(root) {
+                dirs.push(rel.to_path_buf());
+            }
+            collect_svgs(root, &path, files, dirs);
         } else if path.extension().is_some_and(|ext| ext == "svg") {
             if let Ok(rel) = path.strip_prefix(root) {
-                out.push(rel.to_path_buf());
+                files.push(rel.to_path_buf());
             }
         }
     }
@@ -188,11 +208,14 @@ fn write_command_summaries() {
             continue;
         };
         println!("cargo:rerun-if-changed={dir}");
-        for file in files.flatten() {
-            let path = file.path();
-            if path.extension().is_none_or(|ext| ext != "md") {
-                continue;
-            }
+        let mut md_paths: Vec<PathBuf> = files
+            .flatten()
+            .map(|file| file.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+            .collect();
+        md_paths.sort();
+        for path in md_paths {
+            println!("cargo:rerun-if-changed={}", path.display());
             let Some(name) = path.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };

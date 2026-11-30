@@ -483,7 +483,7 @@ fn synthetic_dynamic_and_static_references_audit_properties_and_grips() {
             continue;
         }
         app.tabs[i].scene.session.document = doc.clone();
-        app.tabs[i].scene.selection_set.selected.clear();
+        app.tabs[i].scene.session.selection_set.selected.clear();
         app.tabs[i].scene.select_entity(handle, true);
         app.tabs[i].selected_handle = Some(handle);
         app.refresh_properties();
@@ -549,7 +549,7 @@ fn synthetic_dynamic_and_static_references_audit_properties_and_grips() {
             };
             controls += 1;
             app.tabs[i].scene.session.document = doc.clone();
-            app.tabs[i].scene.selection_set.selected.clear();
+            app.tabs[i].scene.session.selection_set.selected.clear();
             app.tabs[i].scene.select_entity(handle, true);
             app.tabs[i].selected_handle = Some(handle);
             app.refresh_properties();

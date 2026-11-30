@@ -4665,7 +4665,7 @@ fn plugin_class_parameters_panel_binds_and_commits() {
     app.finish_pending_history(0);
 
     // Select the anchor entity; the panel builds the section.
-    app.tabs[0].scene.selection_set.selected.insert(handle);
+    app.tabs[0].scene.session.selection_set.selected.insert(handle);
     app.refresh_properties();
     {
         let panel = &app.tabs[0].properties;
@@ -4727,7 +4727,7 @@ fn plugin_class_parameters_panel_binds_and_commits() {
         let unstamped = host.add_entity(EntityType::Point(Point::at(
             document::types::Vector3::new(1.0, 1.0, 0.0),
         )));
-        plain.tabs[0].scene.selection_set.selected.insert(unstamped);
+        plain.tabs[0].scene.session.selection_set.selected.insert(unstamped);
     }
     plain.refresh_properties();
     assert!(

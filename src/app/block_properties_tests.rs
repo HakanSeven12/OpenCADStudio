@@ -67,7 +67,7 @@ fn block_properties_allow_exploding_refuses_the_explode_command() {
         .handle;
     edit(&mut app, "bedit_allow_exploding", "No");
     let _ = app.dispatch_command("BEDIT_SAVE");
-    app.tabs[i].scene.selection_set.selected.insert(insert);
+    app.tabs[i].scene.session.selection_set.selected.insert(insert);
     let _ = app.dispatch_command("EXPLODE");
     assert!(
         app.tabs[i].scene.session.document.get_entity(insert).is_some(),
@@ -107,7 +107,7 @@ fn block_properties_allow_exploding_survives_the_saved_file() {
             .common()
             .handle;
         app.tabs[i].scene.session.document = read;
-        app.tabs[i].scene.selection_set.selected.insert(reloaded);
+        app.tabs[i].scene.session.selection_set.selected.insert(reloaded);
         let _ = app.dispatch_command("EXPLODE");
         assert!(
             app.tabs[i].scene.session.document.get_entity(reloaded).is_some(),
@@ -143,7 +143,7 @@ fn block_properties_allow_exploding_refuses_explode_on_a_parametric_block() {
     app.refresh_properties();
     edit(&mut app, "bedit_allow_exploding", "No");
     let _ = app.dispatch_command("BEDIT_SAVE");
-    app.tabs[i].scene.selection_set.selected.insert(insert);
+    app.tabs[i].scene.session.selection_set.selected.insert(insert);
     let _ = app.dispatch_command("EXPLODE");
     assert!(
         app.tabs[i].scene.session.document.get_entity(insert).is_some(),
@@ -205,7 +205,7 @@ fn block_properties_allow_exploding_refuses_explode_on_a_saved_parametric_block(
             "{ext}: the reloaded insert names `{named}`, and that record still allows exploding"
         );
         app.tabs[i].scene.session.document = read;
-        app.tabs[i].scene.selection_set.selected.insert(reloaded);
+        app.tabs[i].scene.session.selection_set.selected.insert(reloaded);
         let _ = app.dispatch_command("EXPLODE");
         assert!(
             app.tabs[i]
@@ -225,7 +225,7 @@ fn block_properties_allow_exploding_refuses_explode_on_a_saved_parametric_block(
             .unwrap()
             .explodable = true;
         app.tabs[i].scene.deselect_all();
-        app.tabs[i].scene.selection_set.selected.insert(reloaded);
+        app.tabs[i].scene.session.selection_set.selected.insert(reloaded);
         let _ = app.dispatch_command("EXPLODE");
         assert!(
             app.tabs[i].scene.session.document.get_entity(reloaded).is_none(),
@@ -274,7 +274,7 @@ fn block_properties_extend_the_existing_panel_only_for_empty_editor_selection() 
         .unwrap()
         .common()
         .handle;
-    app.tabs[i].scene.selection_set.selected.insert(handle);
+    app.tabs[i].scene.session.selection_set.selected.insert(handle);
     app.refresh_properties();
     assert!(
         !app.tabs[i].properties.sections.iter().any(|section| section
@@ -714,7 +714,7 @@ fn select_editor_line(app: &mut OpenCADStudio) -> document::types::Handle {
         .unwrap()
         .common()
         .handle;
-    app.tabs[i].scene.selection_set.selected.insert(handle);
+    app.tabs[i].scene.session.selection_set.selected.insert(handle);
     app.refresh_properties();
     handle
 }
@@ -733,7 +733,7 @@ fn select_editor_line_at(app: &mut OpenCADStudio, index: usize) -> document::typ
         .common()
         .handle;
     app.tabs[i].scene.deselect_all();
-    app.tabs[i].scene.selection_set.selected.insert(handle);
+    app.tabs[i].scene.session.selection_set.selected.insert(handle);
     app.refresh_properties();
     handle
 }
@@ -874,7 +874,7 @@ fn a_generic_choice_list_is_panel_state_and_closes_on_escape_or_a_value() {
     let _ = app.update(Message::CommandEscape);
     assert_eq!(open(&app), None);
     assert!(
-        app.tabs[app.active_tab].scene.selection_set.selected.contains(&second),
+        app.tabs[app.active_tab].scene.session.selection_set.selected.contains(&second),
         "Escape closes the list and keeps the selection"
     );
 
@@ -888,7 +888,7 @@ fn a_generic_choice_list_is_panel_state_and_closes_on_escape_or_a_value() {
     }));
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(
-        app.tabs[app.active_tab].scene.selection_set.selected.contains(&second),
+        app.tabs[app.active_tab].scene.session.selection_set.selected.contains(&second),
         "the repeated Escape must not clear the selection"
     );
 }
@@ -947,7 +947,7 @@ fn escape_closes_the_dynamic_value_list_and_keeps_the_selection() {
         let _ = app.update(escape);
         let panel = &app.tabs[app.active_tab].properties;
         assert_eq!(panel.open_block_picker, None);
-        assert!(app.tabs[app.active_tab].scene.selection_set.selected.contains(&handle));
+        assert!(app.tabs[app.active_tab].scene.session.selection_set.selected.contains(&handle));
     }
 }
 

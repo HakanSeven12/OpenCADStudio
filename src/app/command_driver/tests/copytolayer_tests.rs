@@ -94,7 +94,7 @@ mod copytolayer_tests {
         let (mut app, src, dest) = fixture();
         pick(&mut app, &[src]);
         let _ = app.dispatch_command("COPYTOLAYER");
-        assert!(app.tabs[app.active_tab].scene.selection_set.selected.is_empty());
+        assert!(app.tabs[app.active_tab].scene.session.selection_set.selected.is_empty());
         pick(&mut app, &[dest]);
         let copied = copies(&app, &[src, dest]);
         assert_eq!(copied.len(), 1);
@@ -173,7 +173,7 @@ mod copytolayer_tests {
             app.tabs[app.active_tab].scene.deselect_entity(extra[2]);
             selection_changed(&mut app);
             feed(&mut app, StepInput::Enter);
-            assert!(app.tabs[app.active_tab].scene.selection_set.selected.is_empty());
+            assert!(app.tabs[app.active_tab].scene.session.selection_set.selected.is_empty());
             pick(&mut app, &[dest]);
             let all_originals = [src, dest, extra[0], extra[1], extra[2]];
             if name == "COPYTOLAYER" {

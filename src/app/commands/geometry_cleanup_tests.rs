@@ -291,7 +291,7 @@ fn select_objects_scans_what_the_user_selects() {
         .on_selection_complete(objects.to_vec());
     let _ = app.apply_cmd_result(result);
     assert_eq!(findings(&app).len(), 3);
-    assert!(app.tabs[i].scene.selection_set.selected.is_empty());
+    assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
 }
 
 #[test]
@@ -302,7 +302,7 @@ fn picking_an_error_selects_its_objects() {
     let gap = found.iter().position(|f| f.kind == ErrorType::Gap).unwrap();
     let _ = app.update(Message::GeometryCleanup(GeometryCleanupMsg::Pick(gap)));
     assert_eq!(app.geometry_cleanup.picked, Some(gap));
-    let selected = &app.tabs[i].scene.selection_set.selected;
+    let selected = &app.tabs[i].scene.session.selection_set.selected;
     assert!(selected.contains(&objects[3]) && selected.contains(&objects[4]));
     assert_eq!(selected.len(), 2);
 }
@@ -399,7 +399,7 @@ fn picked(app: &OpenCADStudio) -> Option<Finding> {
 fn selected(app: &OpenCADStudio) -> Vec<Handle> {
     let mut handles: Vec<Handle> = app.tabs[app.active_tab]
         .scene
-        .selection_set.selected
+        .session.selection_set.selected
         .iter()
         .copied()
         .collect();

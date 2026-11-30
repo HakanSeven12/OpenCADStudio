@@ -283,8 +283,8 @@ impl OpenCADStudio {
             parameter.into_iter().collect(),
         );
         self.tabs[i].scene.bump_constraints_epoch();
-        if self.tabs[i].scene.selection_set.selected_constraint == Some(id) {
-            self.tabs[i].scene.selection_set.selected_constraint = None;
+        if self.tabs[i].scene.session.selection_set.selected_constraint == Some(id) {
+            self.tabs[i].scene.session.selection_set.selected_constraint = None;
         }
         let changes: Vec<(Handle, crate::scene::ChangeKind)> = touched
             .into_iter()

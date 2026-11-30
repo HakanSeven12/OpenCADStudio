@@ -794,7 +794,7 @@ impl OpenCADStudio {
             && self
                 .tabs
                 .get(self.active_tab)
-                .is_some_and(|tab| tab.scene.selection_set.table_cells.is_some());
+                .is_some_and(|tab| tab.scene.session.selection_set.table_cells.is_some());
         self.ribbon.set_table_cell_context(cells_picked);
         // The Text Editor tab follows the in-place text editor.
         if !pointer_motion {

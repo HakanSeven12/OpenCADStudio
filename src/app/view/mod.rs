@@ -1947,7 +1947,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // change must not invalidate the placement memo.
             let constraint_glyph_selected: std::sync::Arc<[bool]> = constraint_glyphs
                 .iter()
-                .map(|entry| tab.scene.selection_set.selected_constraint == Some(entry.id))
+                .map(|entry| tab.scene.session.selection_set.selected_constraint == Some(entry.id))
                 .collect();
             let authoring_visibility = tab.active_block_edit_session().and_then(|session| {
                 let parameter = crate::scene::block_visibility::parameter(
@@ -3906,9 +3906,9 @@ bg={bg_ms:.1}ms n={view_count}"
                         scale_is_model: is_model,
                         current_scale_name,
                         scale_list,
-                        has_selection: !tab.scene.selection_set.selected.is_empty(),
+                        has_selection: !tab.scene.session.selection_set.selected.is_empty(),
                         selection_types,
-                        selection_filter: &tab.scene.selection_set.selection_filter,
+                        selection_filter: &tab.scene.session.selection_set.selection_filter,
                         tooltip_hidden: self.status_menu_tooltip_hidden,
                     };
                     self.status_bar.view(

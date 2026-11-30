@@ -3445,7 +3445,7 @@ impl super::Scene {
             .filter(|c| c.enabled && !set.dimensions.contains_key(&c.id))
             .filter(|c| {
                 let selected = c.refs.iter().any(|reference| {
-                    self.selection_set.selected.contains(&reference.entity)
+                    self.session.selection_set.selected.contains(&reference.entity)
                         || self.previews.preview_hidden.contains(&reference.entity)
                 });
                 self.should_display_parametric_constraint(
@@ -3667,7 +3667,7 @@ impl super::Scene {
             count += 1;
         }
         if display_mode & 2 != 0 {
-            for item in self.selection_set.selected.iter() {
+            for item in self.session.selection_set.selected.iter() {
                 combined = combined.wrapping_add(item_hash(item));
                 count += 1;
             }
@@ -4649,7 +4649,7 @@ mod tests {
             std::sync::Arc::ptr_eq(&restored, &reselected_warm),
             "identical key inputs must return the same cached Arc"
         );
-        scene.selection_set.selected.insert(line);
+        scene.session.selection_set.selected.insert(line);
         let reselected = scene.cached_glyph_placements(scope, vp, true, 3, 4095);
         assert!(
             !std::sync::Arc::ptr_eq(&reselected_warm, &reselected),

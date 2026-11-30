@@ -750,7 +750,7 @@ impl OpenCADStudio {
                         .push_error(crate::t!("VPSCALE: switch to a paper layout first.").as_ref());
                 } else {
                     let target = scene
-                        .selection_set.selected
+                        .session.selection_set.selected
                         .iter()
                         .copied()
                         .find(|handle| {
@@ -830,7 +830,7 @@ impl OpenCADStudio {
                         .push_error(crate::t!("VPLOCK: switch to a paper layout first.").as_ref());
                 } else {
                     let target = scene
-                        .selection_set.selected
+                        .session.selection_set.selected
                         .iter()
                         .copied()
                         .find(|handle| {
@@ -924,7 +924,7 @@ impl OpenCADStudio {
                 let viewport = scene
                     .session.active_viewport
                     .or_else(|| {
-                        scene.selection_set.selected.iter().copied().find(|handle| {
+                        scene.session.selection_set.selected.iter().copied().find(|handle| {
                             matches!(
                                 scene.session.document.get_entity(*handle),
                                 Some(document::EntityType::Viewport(vp)) if vp.id > 1

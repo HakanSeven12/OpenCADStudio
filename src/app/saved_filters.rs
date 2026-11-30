@@ -296,7 +296,7 @@ mod tests {
             store_saved_filter(document, "Circles", &circles)
         });
         let _ = app.apply_saved_filter("circles");
-        assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 1);
+        assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
         app.command_line.last_error = None;
         let _ = app.apply_saved_filter("nothing");
         assert!(app.command_line.last_error.is_some());

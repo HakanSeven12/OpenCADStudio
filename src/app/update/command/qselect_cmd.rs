@@ -21,7 +21,7 @@ impl OpenCADStudio {
         } else {
             self.tabs[i]
                 .scene
-                .selection_set.selected
+                .session.selection_set.selected
                 .iter()
                 .next()
                 .and_then(|handle| self.tabs[i].scene.session.document.get_entity(*handle))

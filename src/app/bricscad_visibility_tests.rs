@@ -32,7 +32,7 @@ fn opened() -> OpenCADStudio {
 
 fn select(app: &mut OpenCADStudio, references: &[u64]) {
     let i = app.active_tab;
-    app.tabs[i].scene.selection_set.selected.clear();
+    app.tabs[i].scene.session.selection_set.selected.clear();
     for (index, &reference) in references.iter().enumerate() {
         app.tabs[i]
             .scene

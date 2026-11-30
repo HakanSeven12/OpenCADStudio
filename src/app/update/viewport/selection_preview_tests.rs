@@ -25,7 +25,7 @@ fn mtext_size_fixture(rotation: f64) -> (OpenCADStudio, Handle) {
     let handle = app.tabs[i]
         .scene
         .add_entity(document::EntityType::MText(Box::new(text)));
-    app.tabs[i].scene.selection_set.selected.insert(handle);
+    app.tabs[i].scene.session.selection_set.selected.insert(handle);
     app.refresh_selected_grips();
     (app, handle)
 }
@@ -286,7 +286,7 @@ fn lower_endpoint_drag_previews_connected_tangent_profile_and_keeps_top_fixed() 
         panic!("arc")
     };
     let radius = original_arc.radius;
-    app.tabs[i].scene.selection_set.selected.insert(inner);
+    app.tabs[i].scene.session.selection_set.selected.insert(inner);
     app.refresh_selected_grips();
     app.tabs[i].active_grip = Some(GripEdit::single(
         inner,
@@ -753,7 +753,7 @@ fn xline_direction_grip_drag_changes_direction() {
             Vector3::new(100.0, 50.0, 0.0),
             Vector3::new(0.0, 1.0, 0.0),
         )));
-    app.tabs[i].scene.selection_set.selected.insert(handle);
+    app.tabs[i].scene.session.selection_set.selected.insert(handle);
     app.refresh_selected_grips();
     assert_eq!(app.tabs[i].selected_grips.len(), 2);
     // Press on grip 1 (direction handle) and drag it to point along +X.

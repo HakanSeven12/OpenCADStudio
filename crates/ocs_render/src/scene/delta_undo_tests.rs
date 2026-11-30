@@ -72,7 +72,7 @@ fn erase_delta_round_trips_with_handle_and_no_dup() {
     let count = scene.session.document.entities().count();
     scene.select_entity(h2, false);
     scene.set_hover_highlight(Some(h2));
-    let selection_generation = scene.selection_set.selection_generation;
+    let selection_generation = scene.session.selection_set.selection_generation;
 
     scene.begin_undo_recording();
     scene.erase_entities(&[h2]);
@@ -83,10 +83,10 @@ fn erase_delta_round_trips_with_handle_and_no_dup() {
     );
     let delta = build_delta(&scene, rec);
     assert!(scene.session.document.get_entity(h2).is_none(), "h2 must be erased");
-    assert!(!scene.selection_set.selected.contains(&h2));
+    assert!(!scene.session.selection_set.selected.contains(&h2));
     assert_eq!(scene.highlights.hover_highlight, None);
     assert_ne!(
-        scene.selection_set.selection_generation, selection_generation,
+        scene.session.selection_set.selection_generation, selection_generation,
         "erase must invalidate the stale selection overlay"
     );
 

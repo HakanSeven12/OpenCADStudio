@@ -146,7 +146,7 @@ fn object_visibility_uses_entity_deltas() {
         Vector3::new(1.0, 1.0, 0.0),
     )));
 
-    s.selection_set.selected.insert(hidden);
+    s.session.selection_set.selected.insert(hidden);
     let before_hide = s.epochs.geometry_epoch;
     s.hide_selected();
     let hide = as_map(s.replay_since(before_hide)).unwrap();

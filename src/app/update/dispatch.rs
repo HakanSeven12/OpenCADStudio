@@ -4809,20 +4809,20 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::ToggleSelectionFilterType(name) => {
-                let f = &mut self.tabs[self.active_tab].scene.selection_set.selection_filter;
+                let f = &mut self.tabs[self.active_tab].scene.session.selection_set.selection_filter;
                 if !f.remove(&name) {
                     f.insert(name);
                 }
                 Task::none()
             }
             Message::SelectionFilterSelectAll => {
-                self.tabs[self.active_tab].scene.selection_set.selection_filter.clear();
+                self.tabs[self.active_tab].scene.session.selection_set.selection_filter.clear();
                 Task::none()
             }
             Message::SelectionFilterClearAll => {
                 let i = self.active_tab;
                 let types = self.tabs[i].scene.entity_type_names_in_layout();
-                let f = &mut self.tabs[i].scene.selection_set.selection_filter;
+                let f = &mut self.tabs[i].scene.session.selection_set.selection_filter;
                 for t in types.iter() {
                     f.insert(t.clone());
                 }
@@ -5507,7 +5507,7 @@ impl OpenCADStudio {
                 // A selected constraint-glyph pill takes Delete before entity
                 // erase — the two selections are mutually exclusive (see
                 // `Scene::selected_constraint`).
-                if let Some(id) = self.tabs[i].scene.selection_set.selected_constraint {
+                if let Some(id) = self.tabs[i].scene.session.selection_set.selected_constraint {
                     self.delete_parametric_constraint(id);
                     return Task::none();
                 }
@@ -5541,12 +5541,12 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 // Picked table cells: Delete empties them, not the table.
-                if self.tabs[i].scene.selection_set.table_cells.is_some() {
+                if self.tabs[i].scene.session.selection_set.table_cells.is_some() {
                     if let Some(task) = self.dispatch_table_cells("_TCELLCLEAR", i) {
                         return task;
                     }
                 }
-                let handles: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().cloned().collect();
+                let handles: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().cloned().collect();
                 if !handles.is_empty() {
                     self.erase_selected_handles(i, &handles);
                 }
@@ -6094,7 +6094,7 @@ impl OpenCADStudio {
                 if focus == PasteFocus::Field {
                     Task::none()
                 } else if self.mtext_editor.is_none()
-                    && self.tabs[self.active_tab].scene.selection_set.table_cells.is_some()
+                    && self.tabs[self.active_tab].scene.session.selection_set.table_cells.is_some()
                 {
                     // Selected cells take the clipboard text; the command
                     // line's own paste of it is undone.
@@ -6293,7 +6293,7 @@ impl OpenCADStudio {
             Message::DrawOrderPickRef(above) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.selection.borrow_mut().menu.close();
-                let to_move: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().cloned().collect();
+                let to_move: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().cloned().collect();
                 if to_move.is_empty() {
                     self.command_line
                         .push_error(crate::t!("DRAWORDER: select entities first.").as_ref());

@@ -10,4 +10,6 @@ publish = false
 workspace = true
 
 [dependencies]
+ocs_model = { path = "../ocs_model" }
+rustc-hash = "2"
 document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "8f6f3c746c73477e59e4b27aadf9999e374c6418", features = ["serde", "mline-pilot"] }

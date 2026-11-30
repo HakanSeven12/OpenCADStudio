@@ -5034,7 +5034,9 @@ dependencies = [
 name = "ocs_session"
 version = "0.1.0"
 dependencies = [
+ "ocs_model",
  "opencaddocument",
+ "rustc-hash 2.1.3",
 ]
 
 [[package]]

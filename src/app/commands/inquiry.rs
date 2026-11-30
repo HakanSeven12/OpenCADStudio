@@ -126,7 +126,7 @@ impl OpenCADStudio {
                 self.active_modal = Some(crate::app::ModalKind::SelectSimilarSettings);
                 self.reset_modal_geometry();
             }
-            "SELECTSIMILAR" | "SELSIM" if self.tabs[i].scene.selection_set.selected.is_empty() => {
+            "SELECTSIMILAR" | "SELSIM" if self.tabs[i].scene.session.selection_set.selected.is_empty() => {
                 use crate::modules::draw::select::SelectObjectsCommand;
                 let command = SelectObjectsCommand::with_settings(
                     "SELECTSIMILAR",
@@ -225,7 +225,7 @@ impl OpenCADStudio {
             // prompt gathers them. PICKADD=2 also leaves them selected.
             "SELECT" | "PSELECT" | "_SELECT_DONE" => {
                 if cmd != "_SELECT_DONE" {
-                    let found = self.tabs[i].scene.selection_set.selected.len();
+                    let found = self.tabs[i].scene.session.selection_set.selected.len();
                     if found == 0 {
                         use crate::modules::draw::select::SelectObjectsCommand;
                         let cmd = SelectObjectsCommand::routed("SELECT", "_SELECT_DONE");
@@ -238,14 +238,14 @@ impl OpenCADStudio {
                 }
                 let tab = &mut self.tabs[i];
                 tab.scene.remember_selection_set();
-                tab.prev_selection = tab.scene.selection_set.selected.iter().copied().collect();
+                tab.prev_selection = tab.scene.session.selection_set.selected.iter().copied().collect();
                 if !self.pick_add_retains {
                     tab.scene.deselect_all();
                     self.queue_properties_refresh(i);
                 }
             }
             crate::modules::draw::select::IMPLIED_PATH_DONE => {
-                self.tabs[i].prev_selection = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+                self.tabs[i].prev_selection = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
             }
 
             // ── LIST — entity info ────────────────────────────────────────
@@ -412,7 +412,7 @@ impl OpenCADStudio {
                 // Pickfirst: with objects already selected, join them right
                 // away instead of asking for a selection again.
                 let selected: Vec<document::Handle> =
-                    self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+                    self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
                 if selected.len() >= 2 {
                     let task =
                         self.apply_cmd_result(crate::command::CmdResult::JoinEntities(selected));
@@ -475,7 +475,7 @@ impl OpenCADStudio {
                 // Pickfirst: an already-selected polyline (or line/arc, via
                 // the convert prompt) skips the select step.
                 let preselected: Vec<document::Handle> =
-                    self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+                    self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
                 let header = &self.tabs[i].scene.session.document.header;
                 let cmd_obj = PeditCommand::new(
                     info,
@@ -519,7 +519,7 @@ impl OpenCADStudio {
                 use crate::modules::draw::modify::splinedit::SplineditCommand;
                 let mut cmd_obj =
                     SplineditCommand::new().with_delete_source(self.delete_objects != 0);
-                let selected: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+                let selected: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
                 if let [handle] = selected.as_slice() {
                     if let Some(entity @ document::EntityType::Spline(_)) =
                         self.tabs[i].scene.session.document.get_entity(*handle).cloned()
@@ -747,7 +747,7 @@ impl OpenCADStudio {
                 use crate::modules::draw::modify::align::AlignCommand;
 
                 let selected: Vec<document::Handle> =
-                    self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+                    self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
 
                 let cmd = AlignCommand::with_selection(selected);
 
@@ -1273,7 +1273,7 @@ impl OpenCADStudio {
     /// defaults so the new object is drawn to match. Issue #239.
     pub(super) fn cmd_add_selected(&mut self, i: usize) -> Task<Message> {
         // Use the first selected object as the template.
-        let Some(handle) = self.tabs[i].scene.selection_set.selected.iter().next().copied() else {
+        let Some(handle) = self.tabs[i].scene.session.selection_set.selected.iter().next().copied() else {
             self.command_line.push_info(
                 crate::t!("ADDSELECTED: select an object first, then run ADDSELECTED to draw a new one like it.").as_ref(),
             );
@@ -1911,7 +1911,7 @@ mod select_similar_clipboard_tests {
                 }
             }
         }
-        assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 2);
+        assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 2);
         assert!(
             !input.is_focused(),
             "empty command input must not capture Ctrl+C"

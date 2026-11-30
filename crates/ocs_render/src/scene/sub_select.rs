@@ -100,15 +100,15 @@ impl Scene {
         let Some((index, _)) = nearest else {
             return false;
         };
-        if !self.selection_set.selected.contains(&handle) {
-            self.selection_set.sub_segments.remove(&handle);
+        if !self.session.selection_set.selected.contains(&handle) {
+            self.session.selection_set.sub_segments.remove(&handle);
         }
-        let segments = self.selection_set.sub_segments.entry(handle).or_default();
+        let segments = self.session.selection_set.sub_segments.entry(handle).or_default();
         if !segments.remove(&index) {
             segments.insert(index);
         }
         if segments.is_empty() {
-            self.selection_set.sub_segments.remove(&handle);
+            self.session.selection_set.sub_segments.remove(&handle);
             self.deselect_entity(handle);
         } else {
             self.select_entity(handle, false);
@@ -159,10 +159,10 @@ impl Scene {
         if caught.is_empty() {
             return false;
         }
-        if !self.selection_set.selected.contains(&handle) {
-            self.selection_set.sub_segments.remove(&handle);
+        if !self.session.selection_set.selected.contains(&handle) {
+            self.session.selection_set.sub_segments.remove(&handle);
         }
-        self.selection_set.sub_segments.entry(handle).or_default().extend(caught);
+        self.session.selection_set.sub_segments.entry(handle).or_default().extend(caught);
         self.select_entity(handle, false);
         self.bump_selection_set();
         true
@@ -170,9 +170,9 @@ impl Scene {
 
     /// The picked segments of a selected polyline, if only part of it is.
     pub fn picked_segments(&self, handle: Handle) -> Option<&BTreeSet<usize>> {
-        self.selection_set.selected
+        self.session.selection_set.selected
             .contains(&handle)
-            .then(|| self.selection_set.sub_segments.get(&handle))
+            .then(|| self.session.selection_set.sub_segments.get(&handle))
             .flatten()
     }
 
@@ -339,6 +339,6 @@ mod tests {
         let mut scene = Scene::new();
         let handle = scene.add_entity(polyline());
         assert!(!scene.add_box_sub_segments(handle, to_screen, [15.0, -1.0], [25.0, 1.0], false));
-        assert!(!scene.selection_set.selected.contains(&handle));
+        assert!(!scene.session.selection_set.selected.contains(&handle));
     }
 }

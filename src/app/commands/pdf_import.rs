@@ -756,7 +756,7 @@ mod geo_attach_tests {
         let selected = app.tabs[i]
             .scene
             .add_entity(document::EntityType::Line(document::entities::Line::new()));
-        app.tabs[i].scene.selection_set.selected.insert(selected);
+        app.tabs[i].scene.session.selection_set.selected.insert(selected);
         let path = "/virtual/dialog-geopdf.pdf";
         crate::scene::model::pdf_raster::register_source(path, Arc::new(two_page_pdf()));
         let read = app.open_pdf_attach_dialog(path);
@@ -777,7 +777,7 @@ mod geo_attach_tests {
 
         assert!(app.tabs[i].active_cmd.is_none());
         assert!(app.pdf_attach.is_none());
-        assert!(app.tabs[i].scene.selection_set.selected.is_empty());
+        assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
         let placed = attached(&app);
         assert_eq!(placed.len(), 1);
         close(placed[0].1.insertion_point.x, -742_925.271_389_167_2);

@@ -666,7 +666,7 @@ fn block_test_lookup_choice_evaluates_temporary_reference_only() {
     let _ = app.open_block_test(source);
     let test = app.active_tab;
     let insert = app.tabs[test].block_test.as_ref().unwrap().insert;
-    app.tabs[test].scene.selection_set.selected.insert(insert);
+    app.tabs[test].scene.session.selection_set.selected.insert(insert);
     app.tabs[test].selected_handle = Some(insert);
     app.refresh_properties();
     let lookup_property = app.tabs[test]
@@ -1014,7 +1014,7 @@ fn lookup_choice_tab() -> (OpenCADStudio, usize) {
     let _ = app.open_block_test(source);
     let test = app.active_tab;
     let insert = app.tabs[test].block_test.as_ref().unwrap().insert;
-    app.tabs[test].scene.selection_set.selected.insert(insert);
+    app.tabs[test].scene.session.selection_set.selected.insert(insert);
     app.tabs[test].selected_handle = Some(insert);
     app.refresh_properties();
     (app, test)
@@ -1065,7 +1065,7 @@ fn dynamic_value_list_stays_open_across_a_rebuild_of_the_same_rows() {
 fn dynamic_value_list_closes_when_its_row_leaves_the_panel() {
     let (mut app, test) = lookup_choice_tab();
     open_lookup_list(&mut app, test);
-    app.tabs[test].scene.selection_set.selected.clear();
+    app.tabs[test].scene.session.selection_set.selected.clear();
     app.tabs[test].selected_handle = None;
     app.refresh_properties();
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
@@ -1134,7 +1134,7 @@ fn the_overlay_escape_is_not_repeated_onto_the_selection() {
     let _ = app.update(Message::Prop(PropMsg::BlockPickerDismiss { key, quick: false }));
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(!app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(!app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// A list whose panel is hidden is not on screen; its guard must let the keys
@@ -1145,7 +1145,7 @@ fn a_hidden_properties_panel_does_not_swallow_escape() {
     open_lookup_list(&mut app, test);
     app.show_properties = false;
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// The same rule for the Quick Properties copy, whose visibility is its own
@@ -1161,7 +1161,7 @@ fn a_hidden_quick_properties_copy_does_not_swallow_escape() {
     );
     assert!(!app.quick_properties);
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// A pallet on a collapsed auto-hiding edge is not painted; its open list
@@ -1183,7 +1183,7 @@ fn a_collapsed_auto_hiding_edge_does_not_swallow_escape() {
     );
 
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// The same edge, expanded by a hover, draws its pallet again; its open list
@@ -1201,7 +1201,7 @@ fn an_expanded_auto_hiding_edge_still_owns_its_list_keys() {
 
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
-    assert!(!app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(!app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// A docked group behind another group's tab is not painted either, so its
@@ -1220,7 +1220,7 @@ fn a_list_behind_another_group_tab_does_not_swallow_escape() {
     assert!(!app.dock_panel_on_screen(PanelId::Properties));
 
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// A floating pallet collapsed by its own toggle is not painted; its open
@@ -1244,7 +1244,7 @@ fn a_collapsed_floating_properties_pallet_does_not_swallow_escape() {
     assert!(!app.dock_panel_on_screen(PanelId::Properties));
 
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// Quick Properties switched off in Drafting Settings takes its list with it,

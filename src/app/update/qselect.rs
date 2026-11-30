@@ -381,7 +381,7 @@ mod tests {
                 Vector3::new(20.0, 0.0, 0.0),
             )));
         app.tabs[i].scene.select_entity(first, false);
-        let selection = app.tabs[i].scene.selection_set.selected.clone();
+        let selection = app.tabs[i].scene.session.selection_set.selected.clone();
         let dirty = app.tabs[i].dirty;
         app.qselect = Some(state());
         app.modal_offset = iced::Vector::new(10.0, 20.0);
@@ -416,7 +416,7 @@ mod tests {
         );
         assert_eq!(restored.value, "unfinished draft");
         assert!(matches!(restored.scope, QSelectScope::CurrentSelection));
-        assert_eq!(app.tabs[i].scene.selection_set.selected, selection);
+        assert_eq!(app.tabs[i].scene.session.selection_set.selected, selection);
         assert_eq!(app.tabs[i].dirty, dirty);
         assert_eq!(app.modal_offset, iced::Vector::new(10.0, 20.0));
         assert_eq!(app.modal_resize, iced::Vector::new(30.0, 40.0));
@@ -438,7 +438,7 @@ mod tests {
         let result = app.tabs[i].active_cmd.as_mut().unwrap().on_escape();
         let _ = app.apply_cmd_result(result);
         assert_eq!(app.qselect.as_ref().unwrap().conditions.len(), count);
-        assert_eq!(app.tabs[i].scene.selection_set.selected, selection);
+        assert_eq!(app.tabs[i].scene.session.selection_set.selected, selection);
     }
 
     /// #2611: the dialog counts what it finds as it is edited, highlights it
@@ -482,7 +482,7 @@ mod tests {
         let shown = app.tabs[i].scene.hover_highlight_handles();
         assert!(shown.contains(&first) && shown.contains(&second) && !shown.contains(&circle));
         assert_eq!(
-            app.tabs[i].scene.selection_set.selected.len(),
+            app.tabs[i].scene.session.selection_set.selected.len(),
             1,
             "showing doesn't select"
         );
@@ -491,7 +491,7 @@ mod tests {
         let _ = app.update(Message::QSelect(QSelectMsg::Apply));
         assert!(app.qselect.is_none());
         assert_eq!(
-            app.tabs[i].scene.selection_set.selected.len(),
+            app.tabs[i].scene.session.selection_set.selected.len(),
             3,
             "the lines join the circle"
         );
@@ -506,8 +506,8 @@ mod tests {
         assert_eq!(state.result, QSelectResult::Add, "so is the result");
         let _ = app.update(Message::QSelect(QSelectMsg::SetResult(QSelectResult::Remove)));
         let _ = app.update(Message::QSelect(QSelectMsg::Apply));
-        assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 1);
-        assert!(app.tabs[i].scene.selection_set.selected.contains(&circle));
+        assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
+        assert!(app.tabs[i].scene.session.selection_set.selected.contains(&circle));
 
         let _ = app.update(Message::QSelect(QSelectMsg::Open));
         let _ = app.update(Message::QSelect(QSelectMsg::Close));

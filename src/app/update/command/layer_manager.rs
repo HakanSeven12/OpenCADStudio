@@ -934,7 +934,7 @@ impl OpenCADStudio {
         self.tabs[i].layers.tree_key = Some(key);
         let scene = &self.tabs[i].scene;
         let mut selected: Vec<String> = scene
-            .selection_set.selected
+            .session.selection_set.selected
             .iter()
             .filter_map(|h| scene.session.document.get_entity(*h))
             .map(|e| e.common().layer.to_lowercase())

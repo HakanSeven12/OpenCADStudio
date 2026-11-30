@@ -184,7 +184,7 @@ impl OpenCADStudio {
         }
         let i = self.active_tab;
         let document = self.tabs[i].document_for_save();
-        let handles: Vec<_> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+        let handles: Vec<_> = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
         // Native: extraction and the file write both run on a background
         // thread, unchanged.
         #[cfg(not(target_arch = "wasm32"))]

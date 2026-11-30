@@ -1880,7 +1880,7 @@ impl Scene {
     /// rebuilt — no re-tessellation. Use this for pure select / deselect /
     /// hover changes; use [`bump_geometry`] when the geometry itself changed.
     pub fn bump_selection(&mut self) {
-        self.selection_set.selection_generation = self.selection_set.selection_generation.wrapping_add(1);
+        self.session.selection_set.selection_generation = self.session.selection_set.selection_generation.wrapping_add(1);
     }
 
     /// Mark the hover / box-preview / constraint / filter highlight set dirty
@@ -1900,7 +1900,7 @@ impl Scene {
     }
 
     pub fn bump_selection_set(&mut self) {
-        self.selection_set.selection_fingerprint_dirty = true;
+        self.session.selection_set.selection_fingerprint_dirty = true;
         self.bump_selection();
     }
 

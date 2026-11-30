@@ -67,7 +67,7 @@ fn block_reference_properties_hide_internal_records_and_name_the_definition() {
     let (mut app, _) = fixture();
     let reference = anonymous_reference(&mut app);
     let i = app.active_tab;
-    app.tabs[i].scene.selection_set.selected.clear();
+    app.tabs[i].scene.session.selection_set.selected.clear();
     app.tabs[i].scene.select_entity(reference, true);
     app.tabs[i].selected_handle = Some(reference);
     app.refresh_properties();
@@ -100,7 +100,7 @@ fn block_reference_name_row_stays_editable_through_its_definition() {
     let (mut app, _) = fixture();
     let reference = anonymous_reference(&mut app);
     let i = app.active_tab;
-    app.tabs[i].scene.selection_set.selected.clear();
+    app.tabs[i].scene.session.selection_set.selected.clear();
     app.tabs[i].scene.select_entity(reference, true);
     app.tabs[i].selected_handle = Some(reference);
     app.refresh_properties();
@@ -147,7 +147,7 @@ fn block_reference_name_typing_renames_the_authored_definition() {
     let (mut app, _) = fixture();
     let reference = anonymous_reference(&mut app);
     let i = app.active_tab;
-    app.tabs[i].scene.selection_set.selected.clear();
+    app.tabs[i].scene.session.selection_set.selected.clear();
     app.tabs[i].scene.select_entity(reference, true);
     app.tabs[i].selected_handle = Some(reference);
     app.refresh_properties();
@@ -216,7 +216,7 @@ fn block_reference_name_choice_drops_the_evaluated_link() {
     if let Some(record) = app.tabs[i].scene.session.document.block_records.get_mut("OTHER") {
         record.units = 6;
     }
-    app.tabs[i].scene.selection_set.selected.clear();
+    app.tabs[i].scene.session.selection_set.selected.clear();
     app.tabs[i].scene.select_entity(reference, true);
     app.tabs[i].selected_handle = Some(reference);
     app.refresh_properties();
@@ -302,7 +302,7 @@ fn block_reference_name_typing_an_existing_block_repoints_the_reference() {
         record.units = 6;
     }
     let sibling = add_unrelated_data(&mut app, reference);
-    app.tabs[i].scene.selection_set.selected.clear();
+    app.tabs[i].scene.session.selection_set.selected.clear();
     app.tabs[i].scene.select_entity(reference, true);
     app.tabs[i].selected_handle = Some(reference);
     app.refresh_properties();
@@ -369,7 +369,7 @@ fn block_reference_name_pick_survives_a_save_and_reopen() {
             Vector3::UNIT_Y,
         ))],
     );
-    app.tabs[i].scene.selection_set.selected.clear();
+    app.tabs[i].scene.session.selection_set.selected.clear();
     app.tabs[i].scene.select_entity(reference, true);
     app.tabs[i].selected_handle = Some(reference);
     app.refresh_properties();

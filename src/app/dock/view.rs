@@ -701,7 +701,7 @@ impl OpenCADStudio {
             crate::ui::dock::PanelId::ToolPalettes => crate::ui::window::tool_palettes::view(
                 &self.tool_palettes,
                 &tab.scene.session.document,
-                &tab.scene.selection_set.selected,
+                &tab.scene.session.selection_set.selected,
                 width,
                 chrome,
             ),

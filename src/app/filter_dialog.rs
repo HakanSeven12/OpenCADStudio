@@ -1605,8 +1605,8 @@ mod tests {
         filter(&mut app, FilterMsg::Apply);
         assert!(app.filter_dialog.is_none());
         assert!(app.tabs[i].scene.hover_highlight_handles().is_empty());
-        assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 1);
-        assert!(app.tabs[i].scene.selection_set.selected.contains(&handles[0]));
+        assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
+        assert!(app.tabs[i].scene.session.selection_set.selected.contains(&handles[0]));
     }
 
     /// #2611: From object hides the dialog for a pick; the object's ticked
@@ -1949,7 +1949,7 @@ mod tests {
         assert_eq!(app.filter_dialog.as_ref().unwrap().live_count, 1);
         filter(&mut app, FilterMsg::Close);
         let _ = app.update(Message::Command("FILTER Circles".into()));
-        assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 1);
+        assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
         let menu = app.context_menu_context();
         let crate::ui::popup::context_menu::MenuContext::Idle { saved_filters, .. } = menu else {
             panic!("an idle right-click menu");
@@ -1988,7 +1988,7 @@ mod tests {
         // Cancel: ERASE goes on with nothing picked.
         filter(&mut app, FilterMsg::Close);
         assert!(app.tabs[i].active_cmd.is_some());
-        assert!(app.tabs[i].scene.selection_set.selected.is_empty());
+        assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
 
         let _ = app.run_command_line("'FILTER");
         let row = FilterRow::Root(0);

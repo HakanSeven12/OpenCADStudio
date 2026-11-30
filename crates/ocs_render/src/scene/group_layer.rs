@@ -364,7 +364,7 @@ impl Scene {
             .filter(|group| {
                 group.selectable
                     && !group.entities.is_empty()
-                    && group.entities.iter().all(|h| self.selection_set.selected.contains(h))
+                    && group.entities.iter().all(|h| self.session.selection_set.selected.contains(h))
             })
             .filter_map(|group| {
                 let mut min = glam::DVec3::splat(f64::INFINITY);
@@ -386,10 +386,10 @@ impl Scene {
 
     /// If any handle belongs to a selectable group, also select every member.
     pub fn expand_selection_for_groups(&mut self, handles: &[Handle]) {
-        let previous_len = self.selection_set.selected.len();
-        self.selection_set.selected
+        let previous_len = self.session.selection_set.selected.len();
+        self.session.selection_set.selected
             .extend(self.handles_expanded_for_selectable_groups(handles));
-        if self.selection_set.selected.len() != previous_len {
+        if self.session.selection_set.selected.len() != previous_len {
             self.bump_selection_set();
         }
     }

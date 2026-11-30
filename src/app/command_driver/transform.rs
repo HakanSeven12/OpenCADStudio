@@ -554,7 +554,7 @@ mod stretch_window_feedback_tests {
             None,
             Vec::new(),
         );
-        assert!(app.tabs[i].scene.selection_set.selected.contains(&handle));
+        assert!(app.tabs[i].scene.session.selection_set.selected.contains(&handle));
     }
 
     #[test]
@@ -568,7 +568,7 @@ mod stretch_window_feedback_tests {
             None,
             Vec::new(),
         );
-        assert!(!app.tabs[i].scene.selection_set.selected.contains(&handle));
+        assert!(!app.tabs[i].scene.session.selection_set.selected.contains(&handle));
     }
 
     #[test]
@@ -582,7 +582,7 @@ mod stretch_window_feedback_tests {
             None,
             Vec::new(),
         );
-        assert!(!app.tabs[i].scene.selection_set.selected.contains(&handle));
+        assert!(!app.tabs[i].scene.session.selection_set.selected.contains(&handle));
     }
 }
 

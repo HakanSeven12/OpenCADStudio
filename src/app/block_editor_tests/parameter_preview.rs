@@ -274,7 +274,7 @@ fn block_parameter_geometry_preview_drops_stale_locked_and_disassociated_targets
             match invalid {
                 0 => app.tabs[i].id += 1,
                 1 => {
-                    app.tabs[i].scene.selection_set.selected.remove(&insert);
+                    app.tabs[i].scene.session.selection_set.selected.remove(&insert);
                 }
                 2 => {
                     app.tabs[i]
@@ -327,7 +327,7 @@ fn block_parameter_geometry_preview_works_with_several_objects_selected() {
         let (mut app, insert, _, _) = setup(0, testing);
         let i = app.active_tab;
         app.tabs[i].selected_handle = None;
-        assert!(app.tabs[i].scene.selection_set.selected.contains(&insert));
+        assert!(app.tabs[i].scene.session.selection_set.selected.contains(&insert));
         app.tabs[i].last_cursor_world = DVec3::new(120., 220., 30.);
         app.refresh_active_cmd_preview(i);
         assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
@@ -1768,7 +1768,7 @@ fn block_move_marker_click_respects_pickadd_replacement() {
         .as_ref()
         .unwrap()
         .selection_marker_selected(other));
-    assert!(app.tabs[i].scene.selection_set.selected.contains(&geometry));
+    assert!(app.tabs[i].scene.session.selection_set.selected.contains(&geometry));
     click(&mut app, DVec3::new(3., 6., 0.));
     assert!(app.tabs[i].scene.selected_entities().is_empty());
     let _ = app.feed_command(crate::command::StepInput::Enter);

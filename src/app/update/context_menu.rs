@@ -79,16 +79,16 @@ impl OpenCADStudio {
             };
         }
         MenuContext::Idle {
-            has_selection: !tab.scene.selection_set.selected.is_empty(),
-            single_hatch: tab.scene.selection_set.selected.len() == 1
-                && tab.scene.selection_set.selected.iter().all(|handle| {
+            has_selection: !tab.scene.session.selection_set.selected.is_empty(),
+            single_hatch: tab.scene.session.selection_set.selected.len() == 1
+                && tab.scene.session.selection_set.selected.iter().all(|handle| {
                     matches!(
                         tab.scene.session.document.get_entity(*handle),
                         Some(document::EntityType::Hatch(_))
                     )
                 }),
-            single_mleader: tab.scene.selection_set.selected.len() == 1
-                && tab.scene.selection_set.selected.iter().all(|handle| {
+            single_mleader: tab.scene.session.selection_set.selected.len() == 1
+                && tab.scene.session.selection_set.selected.iter().all(|handle| {
                     matches!(
                         tab.scene.session.document.get_entity(*handle),
                         Some(document::EntityType::MultiLeader(_))
@@ -96,11 +96,11 @@ impl OpenCADStudio {
                 }),
             single_block: tab
                 .scene
-                .selection_set.selected
+                .session.selection_set.selected
                 .iter()
                 .next()
                 .filter(|handle| {
-                    tab.scene.selection_set.selected.len() == 1
+                    tab.scene.session.selection_set.selected.len() == 1
                         && matches!(
                             tab.scene.session.document.get_entity(**handle),
                             Some(document::EntityType::Insert(_))
@@ -112,7 +112,7 @@ impl OpenCADStudio {
                         .dynamic_definition_for_insert(*handle)
                         .is_some()
                 }),
-            selected_constraint: tab.scene.selection_set.selected_constraint,
+            selected_constraint: tab.scene.session.selection_set.selected_constraint,
             isolation_active: tab.scene.has_hidden_objects(),
             recent_cmds: self
                 .command_line
@@ -675,7 +675,7 @@ impl OpenCADStudio {
                 self.tabs[i].grip_base_pending = false;
                 // The command edits the current selection; make sure the
                 // gripped objects are in it.
-                if self.tabs[i].scene.selection_set.selected.is_empty() {
+                if self.tabs[i].scene.session.selection_set.selected.is_empty() {
                     self.tabs[i].scene.select_entities(&handles);
                 }
                 let name = match cmd {
@@ -777,7 +777,7 @@ impl OpenCADStudio {
     /// while its cursor still hovers one of the selected objects.
     fn quad_selection_target(&self) -> QuadTarget {
         let tab = &self.tabs[self.active_tab];
-        if tab.scene.selection_set.selected.is_empty() {
+        if tab.scene.session.selection_set.selected.is_empty() {
             return QuadTarget::None;
         }
         let handles = tab.scene.selected_handles_in_order();
@@ -999,7 +999,7 @@ impl OpenCADStudio {
         // Hover quad pick on an unselected target: the command acts on the
         // hovered entity, so align the selection first (docs/quad-menu.md §3.4).
         if let QuadTarget::Hovered { handle, .. } = &open_target {
-            if !self.tabs[i].scene.selection_set.selected.contains(handle) {
+            if !self.tabs[i].scene.session.selection_set.selected.contains(handle) {
                 self.tabs[i].scene.select_entity(*handle, true);
                 self.refresh_properties();
             }
@@ -1057,7 +1057,7 @@ impl OpenCADStudio {
         default_cmd: &str,
     ) -> Task<Message> {
         let i = self.active_tab;
-        if !self.tabs[i].scene.selection_set.selected.contains(&handle) {
+        if !self.tabs[i].scene.session.selection_set.selected.contains(&handle) {
             self.tabs[i].scene.select_entity(handle, true);
             self.refresh_properties();
         }
@@ -1125,7 +1125,7 @@ impl OpenCADStudio {
                 // choices below answer.
             }
         }
-        let has_selection = !self.tabs[i].scene.selection_set.selected.is_empty();
+        let has_selection = !self.tabs[i].scene.session.selection_set.selected.is_empty();
         if has_selection && self.quad_on_select && self.open_quad(QuadMode::Selection, at) {
             return Some(self.unfocus_widgets());
         }
@@ -1183,7 +1183,7 @@ impl OpenCADStudio {
         let qualifies = self.quad
             && self.quad_on_hover
             && tab.scene.highlights.hover_highlight.is_some()
-            && (tab.scene.selection_set.selected.is_empty() || !self.quad_suppress_hover_when_selection);
+            && (tab.scene.session.selection_set.selected.is_empty() || !self.quad_suppress_hover_when_selection);
         if !qualifies {
             self.quad_hover_since = None;
             return;
@@ -1823,7 +1823,7 @@ mod tests {
                 Vector3::new(0.0, 0.0, 0.0),
                 Vector3::new(10.0, 0.0, 0.0),
             )));
-        app.tabs[0].scene.selection_set.selected.insert(handle);
+        app.tabs[0].scene.session.selection_set.selected.insert(handle);
         app.refresh_selected_grips();
         app.tabs[0].active_grip = Some(crate::scene::pick::grip::GripEdit::single(
             handle,
@@ -2329,8 +2329,8 @@ mod quad_tests {
             // just the hovered entity and the default command is running.
             assert!(quad_state(&app).is_none());
             assert!(!menu_open(&app));
-            assert!(app.tabs[0].scene.selection_set.selected.contains(&handle));
-            assert_eq!(app.tabs[0].scene.selection_set.selected.len(), 1);
+            assert!(app.tabs[0].scene.session.selection_set.selected.contains(&handle));
+            assert_eq!(app.tabs[0].scene.session.selection_set.selected.len(), 1);
             assert_eq!(active(&app), Some("MOVE"));
             assert_eq!(app.quad_mru.recent_for("Line", 1), vec!["MOVE".to_string()]);
         });
@@ -2487,8 +2487,8 @@ mod quad_tests {
             }));
             assert_eq!(active(&app), Some(expected.as_str()));
             assert!(
-                app.tabs[0].scene.selection_set.selected.contains(&handle)
-                    && app.tabs[0].scene.selection_set.selected.len() == 1,
+                app.tabs[0].scene.session.selection_set.selected.contains(&handle)
+                    && app.tabs[0].scene.session.selection_set.selected.len() == 1,
                 "the pick aligned the selection to the hovered entity"
             );
             assert_eq!(app.quad_mru.recent_for("Line", 1), vec![expected]);

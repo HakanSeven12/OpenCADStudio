@@ -80,7 +80,7 @@ impl OpenCADStudio {
         edit_cam: &Option<crate::scene::view::camera::Camera>,
     ) -> bool {
         self.object_under(i, p, bounds, edit_cam)
-            .is_some_and(|handle| self.tabs[i].scene.selection_set.selected.contains(&handle))
+            .is_some_and(|handle| self.tabs[i].scene.session.selection_set.selected.contains(&handle))
     }
 
     /// The table cell under `p` (clear of the grid lines by `margin`), unless
@@ -320,7 +320,7 @@ impl OpenCADStudio {
             .or_else(|| {
                 self.tabs[i]
                     .scene
-                    .selection_set.table_cells
+                    .session.selection_set.table_cells
                     .filter(|cells| cells.table == table)
                     .map(|cells| cells.end)
             })
@@ -333,7 +333,7 @@ impl OpenCADStudio {
             sel.gesture.box_anchor = None;
             sel.gesture.box_current = None;
         }
-        if self.tabs[i].scene.selection_set.table_cells != Some(cells) {
+        if self.tabs[i].scene.session.selection_set.table_cells != Some(cells) {
             self.tabs[i].scene.select_table_cells(cells);
             self.refresh_properties();
         }

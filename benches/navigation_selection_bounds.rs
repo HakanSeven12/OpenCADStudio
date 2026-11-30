@@ -46,9 +46,9 @@ fn main() {
 
     assert!(scene.orbit_pivot().is_none(), "no selection, no pivot");
     for index in SELECTED {
-        scene.selection_set.selected.insert(handles[index]);
+        scene.session.selection_set.selected.insert(handles[index]);
     }
-    scene.selection_set.selection_generation += 1;
+    scene.session.selection_set.selection_generation += 1;
 
     let expected = glam::DVec3::new(50.0, 250.0, 0.0);
     let pivot = |scene: &Scene| {

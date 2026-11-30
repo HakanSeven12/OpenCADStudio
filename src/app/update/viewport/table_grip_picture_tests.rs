@@ -302,7 +302,7 @@ fn table_fill_drag_reaches_the_cell_under_the_cursor_with_drawing_aids_on() {
         // the cursor goes inside cell (1, 1), next to the row line at y = -20
         // and the column line at x = 20, both of which run to the table edge.
         drag(&mut app, h, fill, glam::DVec3::new(3.0, -9.0, 0.0));
-        let cells = app.tabs[i].scene.selection_set.table_cells;
+        let cells = app.tabs[i].scene.session.selection_set.table_cells;
         crate::entities::table::set_prop_cell_range(None);
         let cells = cells.unwrap_or_else(|| panic!("{aid}: no fill span shown"));
         assert_eq!(
@@ -397,7 +397,7 @@ fn table_fill_copies_formulas_with_moved_references_and_fields() {
     // the cursor goes into E3.
     crate::entities::table::set_prop_cell_range(Some((0, 3, 0, 4)));
     drag(&mut app, h, fill, glam::DVec3::new(-3.0, -16.0, 0.0));
-    let cells = app.tabs[i].scene.selection_set.table_cells;
+    let cells = app.tabs[i].scene.session.selection_set.table_cells;
     let _ = app.commit_active_grip_edit();
     crate::entities::table::set_prop_cell_range(None);
     let cells = cells.expect("fill span shown");

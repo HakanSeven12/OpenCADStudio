@@ -1118,7 +1118,7 @@ impl OpenCADStudio {
                 .into_iter()
                 .find(|p| p.handle == handle)
         });
-        let Some(item) = item.filter(|_| self.tabs[i].scene.selection_set.selected.is_empty()) else {
+        let Some(item) = item.filter(|_| self.tabs[i].scene.session.selection_set.selected.is_empty()) else {
             self.tabs[i].selected_authoring = None;
             return;
         };

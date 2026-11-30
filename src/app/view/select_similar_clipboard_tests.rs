@@ -150,7 +150,7 @@ fn check_copy_after(start: Option<Message>, typed: &str, expected: usize) {
         let _ = apply_focus_task(&app, &mut renderer, &mut cache, task);
     }
     // Baseline (no start): the same committed selection used by a canvas pick.
-    assert_eq!(app.tabs[i].scene.selection_set.selected.len(), expected);
+    assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), expected);
     assert!(app.tabs[i].active_cmd.is_none());
     let (messages, statuses) = key_messages(&app, &mut renderer, &mut cache, &copy_events());
     assert!(
@@ -384,7 +384,7 @@ fn a_polygon_picked_from_a_clicked_box_copies_via_iced_keyboard() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .selection_set.selected
+            .session.selection_set.selected
             .iter()
             .copied()
             .collect::<Vec<_>>(),
@@ -444,7 +444,7 @@ fn objects_gathered_by_select_copy_via_iced_keyboard() {
         }
     }
     assert!(app.tabs[i].active_cmd.is_none());
-    assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 2);
+    assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 2);
     let (messages, statuses) = key_messages(&app, &mut renderer, &mut cache, &copy_events());
     assert!(
         messages

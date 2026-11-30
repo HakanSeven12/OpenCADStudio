@@ -3168,7 +3168,7 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         let epoch = app.tabs[i].scene.epochs.geometry_epoch;
-        let selected: Vec<document::Handle> = app.tabs[i].scene.selection_set.selected.iter().copied().collect();
+        let selected: Vec<document::Handle> = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
 
         let _ = plugin_dispatch_log();
         app.notify_plugins_selection_changed();
@@ -3180,7 +3180,7 @@ mod tests {
         assert_eq!(
             app.tabs[i]
                 .scene
-                .selection_set.selected
+                .session.selection_set.selected
                 .iter()
                 .copied()
                 .collect::<Vec<_>>(),
@@ -6516,7 +6516,7 @@ DEAD
             }
             let _ = app.update(Message::ViewportLeftRelease);
             assert!(
-                !app.tabs[i].scene.selection_set.selected.is_empty(),
+                !app.tabs[i].scene.session.selection_set.selected.is_empty(),
                 "marquee must select the line (add={add} rect={rect})"
             );
         }
@@ -6601,7 +6601,7 @@ DEAD
                 "preselection must supply the source"
             );
             assert!(cmd.is_selection_gathering(), "must ask for destinations");
-            assert!(app.tabs[i].scene.selection_set.selected.is_empty());
+            assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
             assert!(
                 !app.tabs[i].scene.previews.preview_wires.is_empty(),
                 "source must glow"
@@ -6707,7 +6707,7 @@ DEAD
                 "must ask for an unambiguous source"
             );
             assert!(!cmd.is_selection_gathering());
-            assert!(app.tabs[i].scene.selection_set.selected.is_empty());
+            assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
 
             let _ = app.feed_command(StepInput::EntityPick(handles[1], glam::DVec3::ZERO));
             let _ = app.feed_command(StepInput::SelectionComplete(vec![handles[2]]));

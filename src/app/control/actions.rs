@@ -1301,7 +1301,7 @@ impl OpenCADStudio {
         // cell grips.
         let cells = self.tabs[i]
             .scene
-            .selection_set.table_cells
+            .session.selection_set.table_cells
             .filter(|cells| cells.table == target);
         self.tabs[i].scene.deselect_all();
         self.tabs[i].scene.select_entity(target, false);

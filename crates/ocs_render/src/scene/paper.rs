@@ -578,7 +578,7 @@ impl Scene {
                     }
                 }
             }
-            if tint_selected && self.selection_set.selected.contains(&handle) {
+            if tint_selected && self.session.selection_set.selected.contains(&handle) {
                 m.color = [0.15, 0.55, 1.00, m.color[3]];
             }
             models.push(m);

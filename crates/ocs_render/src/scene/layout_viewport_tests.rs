@@ -134,8 +134,8 @@ fn viewport_count(scene: &Scene) -> usize {
 fn select_all_skips_the_sheet_viewport() {
     let (mut scene, sheet, content) = viewport_fixture(1, 2, true);
     scene.select_all_visible();
-    assert!(!scene.selection_set.selected.contains(&sheet));
-    assert!(scene.selection_set.selected.contains(&content));
+    assert!(!scene.session.selection_set.selected.contains(&sheet));
+    assert!(scene.session.selection_set.selected.contains(&content));
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn copy_duplicates_only_the_content_viewport() {
 fn select_all_erase_then_new_viewport_keeps_its_view_on_save() {
     let (mut scene, sheet, _) = viewport_fixture(1, 2, true);
     scene.select_all_visible();
-    let selected: Vec<Handle> = scene.selection_set.selected.iter().copied().collect();
+    let selected: Vec<Handle> = scene.session.selection_set.selected.iter().copied().collect();
     scene.erase_entities(&selected);
 
     let mut viewport = Viewport::new();

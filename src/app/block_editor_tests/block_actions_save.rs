@@ -381,7 +381,7 @@ fn block_actions_set_edit_refresh_local_history_discard_save_and_drawing_history
     edit_action_set(&mut app, action, "New", targets[..1].to_vec());
     let _ = app.dispatch_command("BSAVE");
     let _ = app.dispatch_command("BCLOSE");
-    app.tabs[i].scene.selection_set.selected.insert(reference);
+    app.tabs[i].scene.session.selection_set.selected.insert(reference);
     app.refresh_properties();
     let grip = app.tabs[i]
         .selected_grips
@@ -597,7 +597,7 @@ fn block_actions_stretch_frame_selection_history_test_and_saved_grip() {
     let _ = app.dispatch_command("BTESTBLOCK");
     let ti = app.active_tab;
     let test_insert = app.tabs[ti].block_test.as_ref().unwrap().insert;
-    app.tabs[ti].scene.selection_set.selected.insert(test_insert);
+    app.tabs[ti].scene.session.selection_set.selected.insert(test_insert);
     app.refresh_properties();
     let grip = app.tabs[ti]
         .selected_grips
@@ -616,7 +616,7 @@ fn block_actions_stretch_frame_selection_history_test_and_saved_grip() {
     assert_eq!(app.tabs[i].scene.session.document, editor);
     let _ = app.dispatch_command("BSAVE");
     let _ = app.dispatch_command("BCLOSE");
-    app.tabs[i].scene.selection_set.selected.insert(reference);
+    app.tabs[i].scene.session.selection_set.selected.insert(reference);
     app.refresh_properties();
     let grip = app.tabs[i]
         .selected_grips

@@ -2255,7 +2255,7 @@ impl Scene {
         if let Some(b) = &mut backdrop {
             b.color = self.count_color(handle, b.color, self.current_bg());
         }
-        if tint_selected && self.selection_set.selected.contains(&handle) {
+        if tint_selected && self.session.selection_set.selected.contains(&handle) {
             m.color = [0.15, 0.55, 1.00, m.color[3]];
         }
         let d = depth_map.get(&handle.value()).map_or(0.0, |d| d[0]);
@@ -2783,7 +2783,7 @@ impl Scene {
                     });
                 }
                 model.color = self.count_color(context.root_handle, model.color, hatch_bg);
-                if tint_selected && self.selection_set.selected.contains(&context.root_handle) {
+                if tint_selected && self.session.selection_set.selected.contains(&context.root_handle) {
                     model.color = [0.15, 0.55, 1.00, model.color[3]];
                 }
                 let matrix = &context.transform.matrix.m;
@@ -2962,7 +2962,7 @@ impl Scene {
                 } else {
                     source.common.handle
                 };
-                let color = if self.selection_set.selected.contains(&selection_handle) {
+                let color = if self.session.selection_set.selected.contains(&selection_handle) {
                     [0.15, 0.55, 1.00, 0.35]
                 } else {
                     bg_color

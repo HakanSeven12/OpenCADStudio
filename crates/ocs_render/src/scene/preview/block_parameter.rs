@@ -136,7 +136,7 @@ impl Scene {
         );
         let wires = tessellate_entity(
             document,
-            &self.selection_set.selected,
+            &self.session.selection_set.selected,
             self.session.active_viewport,
             bg,
             anno,

@@ -826,7 +826,7 @@ impl Scene {
         };
         match self.session.active_viewport.filter(is_viewport) {
             Some(active) => vec![active],
-            None => self.selection_set.selected.iter().copied().filter(is_viewport).collect(),
+            None => self.session.selection_set.selected.iter().copied().filter(is_viewport).collect(),
         }
     }
 

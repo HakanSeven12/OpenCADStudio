@@ -217,7 +217,7 @@ fn a_typed_hatch_pattern_wins_over_the_pattern_of_a_selected_hatch() {
             _ => None,
         })
         .expect("a hatch was made");
-    app.tabs[i].scene.selection_set.selected.insert(hatch);
+    app.tabs[i].scene.session.selection_set.selected.insert(hatch);
 
     type_and_enter(&mut app, "ansi31");
     let command = app.tabs[i].active_cmd.as_ref().expect("HATCH runs");

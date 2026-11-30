@@ -16,6 +16,7 @@ pub mod point_slope;
 pub mod point_group_query;
 pub mod point_convert;
 pub mod point_pick;
+pub mod surface_pick;
 
 pub struct CivilModule;
 
@@ -34,13 +35,29 @@ fn tool(id: &'static str, label: &'static str, icon: IconKind) -> RibbonItem {
     })
 }
 
+/// The Surfaces menu's commands that are not written yet; they answer
+/// "not yet implemented".
+// ponytail: drop each from here as its command lands.
+pub const SURFACES_PENDING: &[&str] = &[
+    "CREATESURFACEGRIDFROMDEM",
+    "SURFACEFROMPOINTCLOUD",
+    "CREATESURFACEFROMTIN",
+    "CREATESURFACEFROMGISDATA",
+];
+
+inventory::submit!(crate::command::CommandRegistration {
+    names: &["CREATESURFACE", "-CREATESURFACE", "CREATEDETACHEDGRADINGSURF", "CORRIDOREXTRACTSURFACES", "CREATECROPSURFACE"]
+});
+
 /// The civil commands this module runs.
 pub const COMMANDS: &[&str] = &[
     "CREATEPOINTS",
     "CREATEPOINTLABELSTYLE",
     "CREATEALIGNMENT",
     "CREATEOFFSETALIGNMENT",
-    "CREATESURFACE",
+    // The command-line form of Create Surface: a TIN from points, breaklines
+    // and an outer boundary (CREATESURFACE opens the window).
+    "-CREATESURFACE",
     "ADDDESIGNSPEEDS",
     "ADDSTATIONEQUATIONS",
     "ADDSUPERELEVATION",
@@ -256,7 +273,7 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Objects { prompt: "Select COGO points to give the label style or press Enter for none:", filter: CogoPoints, slot: 0 },
             Step::Accept { prompt: "Press Enter to create the label style or [Text height/Color/Orientation]:", options: LABEL_STYLE_OPTIONS },
         ],
-        "CREATESURFACE" => vec![
+        "-CREATESURFACE" => vec![
             Step::Objects { prompt: "Select COGO points or points to make the surface of:", filter: SurfacePoints, slot: 0 },
             Step::Objects { prompt: "Select lines or polylines to use as breaklines or press Enter for none:", filter: OptionalPaths, slot: 1 },
             Step::Objects { prompt: "Select a closed polyline as the outer boundary or press Enter for none:", filter: OptionalPaths, slot: 2 },
@@ -345,7 +362,7 @@ impl CadModule for CivilModule {
         GROUPS.get_or_init(|| {
             vec![
                 RibbonGroup {
-                    title: "Points",
+                    title: "Create Ground Data",
                     tools: vec![
                         RibbonItem::LargeTool(ToolDef {
                             id: "CREATEPOINTS",
@@ -355,6 +372,23 @@ impl CadModule for CivilModule {
                         }),
                         tool("CREATEPOINTGROUP", "Create Point Group", icon!("pointgroup")),
                         tool("CREATEPOINTLABELSTYLE", "Create Point Label Style", icon!("pointlabelstyle")),
+                        RibbonItem::LabeledDropdown {
+                            id: "SURFACES_DROPDOWN",
+                            label: "Surfaces",
+                            icon: icon!("surfaces/create"),
+                            items: vec![
+                                ("CREATESURFACE", "Create Surface", icon!("surfaces/create")),
+                                ("CREATESURFACEGRIDFROMDEM", "Create Surface from DEM", icon!("surfaces/dem")),
+                                ("SURFACEFROMPOINTCLOUD", "Create Surface from Point Cloud", icon!("surfaces/pointcloud")),
+                                ("CREATESURFACEFROMTIN", "Create Surface from TIN", icon!("surfaces/tin")),
+                                ("CREATESURFACEFROMGISDATA", "Create Surface from GIS Data", icon!("surfaces/gis")),
+                                ("CREATEDETACHEDGRADINGSURF", "Create Surface from Grading", icon!("surfaces/grading")),
+                                ("CORRIDOREXTRACTSURFACES", "Create Surface from Corridor", icon!("surfaces/corridor")),
+                                ("CREATECROPSURFACE", "Create Cropped Surface", icon!("surfaces/cropped")),
+                            ],
+                            // The face opens the list and keeps its own icon.
+                            default: "",
+                        },
                     ],
                 },
                 RibbonGroup {
@@ -365,7 +399,6 @@ impl CadModule for CivilModule {
                         tool("ADDDESIGNSPEEDS", "Add Design Speeds", icon!("designspeeds")),
                         tool("ADDSTATIONEQUATIONS", "Add Station Equations", icon!("stationequations")),
                         tool("ADDSUPERELEVATION", "Add Superelevation", icon!("superelevation")),
-                        tool("CREATESURFACE", "Create Surface", icon!("surface")),
                         tool("CREATEPROFILE", "Create Profile", icon!("profile")),
                         tool("CREATESURFACEPROFILE", "Create Surface Profile", icon!("surfaceprofile")),
                         tool("CREATEOFFSETPROFILE", "Create Offset Profile", icon!("offsetprofile")),

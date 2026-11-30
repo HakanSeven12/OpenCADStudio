@@ -458,6 +458,10 @@ impl OpenCADStudio {
             // Cancel or ✕ drops the window; what Apply wrote stays.
             Some(PointGroup) => self.point_tools.point_group = None,
             Some(CorridorPoints) => self.point_tools.corridor = None,
+            Some(CreateSurface) => self.surface_dialogs.create = None,
+            Some(GradingGroupSelect) => self.surface_dialogs.grading = None,
+            Some(CorridorSurfaces) => self.surface_dialogs.corridor = None,
+            Some(CropSurface) => self.surface_dialogs.crop = None,
             Some(PointBlocks) => self.point_tools.blocks = None,
             // Cancel stops the conversion; the blocks made stay.
             Some(BlockDuplicate) => self.finish_block_job(),

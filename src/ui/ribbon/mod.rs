@@ -82,6 +82,14 @@ fn dropdown_header(id: &str) -> Option<&'static str> {
     (id == "IMPORT_FILE").then_some("Import File — the face runs the last one chosen")
 }
 
+/// The items a dropdown's list sets apart with a line above them.
+fn dropdown_breaks(id: &str) -> &'static [&'static str] {
+    match id {
+        "SURFACES_DROPDOWN" => &["CREATESURFACEGRIDFROMDEM", "CREATEDETACHEDGRADINGSURF"],
+        _ => &[],
+    }
+}
+
 fn hash_tool_layout(tool: &ToolDef, hasher: &mut impl Hasher) {
     tool.id.hash(hasher);
     t!(tool.label).as_ref().hash(hasher);
@@ -2288,7 +2296,11 @@ impl Ribbon {
             }
         }
         let items = items_list?;
-        let last_cmd = self.last_cmd.get(dd_id).copied().unwrap_or(dd_default);
+        // A list whose face does not follow the choice lights no item.
+        let last_cmd = match dd_default {
+            "" => "",
+            _ => self.last_cmd.get(dd_id).copied().unwrap_or(dd_default),
+        };
 
         let (panel, panel_w) = dropdown_list(
             dd_id,
@@ -2873,6 +2885,11 @@ fn dropdown_list<'a>(
     let mut initial_selected: Option<usize> = None;
     // Each item: its large icon and its name, the current one lit.
     for (cmd, label, item_icon) in items {
+        if dropdown_breaks(dd_id).contains(cmd) {
+            rows.push(DropdownRow::header(crate::ui::kit::menu::entry(
+                crate::ui::kit::menu::Item::Separator,
+            )));
+        }
         let is_current = *cmd == last_cmd;
         let disabled = widgets::is_disabled_item(cmd);
         // A setting the item switches shows a check mark while it is on.

@@ -726,6 +726,10 @@ const CODES: &[(&str, &str, &str)] = &[
     ("block_editor", "DCCONVERT", "BV"),
     ("block_editor", "DELCONSTRAINT", "DE"),
     ("block_editor", "PARAMETERS", "PM"),
+    // Civil (the reference Civil Home tab's Create Ground Data panel).
+    ("civil", "Create Ground Data", "GD"),
+    ("civil", "CREATEPOINTS", "PI"),
+    ("civil", "SURFACES_DROPDOWN", "SR"),
 ];
 
 fn code(scope: &str, target: &str) -> Option<&'static str> {

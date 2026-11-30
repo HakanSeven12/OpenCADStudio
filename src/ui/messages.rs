@@ -209,6 +209,14 @@ pub enum ModalKind {
     SurfaceList,
     PointGroup,
     CorridorPoints,
+    /// Create Surface (also the second step of Create Surface from Grading).
+    CreateSurface,
+    /// Select Grading Group of Create Surface from Grading.
+    GradingGroupSelect,
+    /// Create Corridor Surfaces of Create Surface from Corridor.
+    CorridorSurfaces,
+    /// Create Cropped Surface.
+    CropSurface,
     PointBlocks,
     BlockDuplicate,
     DuplicatePoint,

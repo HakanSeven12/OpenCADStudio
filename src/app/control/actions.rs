@@ -169,6 +169,7 @@ pub(super) const NAMES: &[&str] = &[
     "anno_scale_prompt",
     "points_tool_dialog",
     "surface_list_dialog",
+    "surface_dialog",
     "mtext_dialog",
     "text_style_dialog",
     "scale_list_dialog",
@@ -3645,6 +3646,117 @@ impl OpenCADStudio {
             // "first=<style>", "second=<style|none>", "copy", "compare_close".
             // The surface list of a Create Points > Surface command:
             // "pick=<surface>", "pick_in_drawing", "ok", "cancel".
+            // The Surfaces menu's windows, one "key=value" per call. Create
+            // Surface: "type=tin|grid|grid_volume|tin_volume", "name_open",
+            // "name=<template>", "insert_counter", "number_style=<k>",
+            // "start=", "increment=", "name_ok", "name_cancel",
+            // "description=", "style=<name>", "material=<name>",
+            // "layer_open", "modifier=none|prefix|suffix",
+            // "modifier_value=", "layer_list", "layer_pick=<name>",
+            // "layer_new=<name>", "layer_list_ok", "layer_list_cancel",
+            // "layer_ok", "layer_cancel", "grid_x=", "grid_y=",
+            // "orientation=", "base=<surface>", "comparison=<surface>",
+            // "cut=", "fill=", "ok". Select Grading Group: "site=<name>",
+            // "group=<name>", "description=", "ok". Create Corridor
+            // Surfaces: "pick=<k>:0|1", "ok". Create Cropped Surface:
+            // "source=<surface>", "area" (the pick), "target=new|open|existing",
+            // "template=", "existing_path=", "open=<drawing>",
+            // "new_name=", "new_description=", "ok". "cancel" closes any of
+            // them.
+            "surface_dialog" => {
+                use crate::app::ModalKind as K;
+                use crate::ui::window::surface_dialogs::{Modifier, SurfaceDialogMsg as D, SurfaceKind};
+                let kind = [K::CreateSurface, K::GradingGroupSelect, K::CorridorSurfaces, K::CropSurface]
+                    .into_iter()
+                    .find(|k| self.active_modal == Some(*k) || self.focus_dialog(*k))
+                    .ok_or_else(|| failure("no_dialog", "No Surfaces menu window is open"))?;
+                let spec = string(req, "value")?;
+                let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
+                let bad = || failure("invalid_value", spec);
+                if key == "cancel" {
+                    Message::CloseModal
+                } else {
+                    Message::SurfaceDialog(match (kind, key) {
+                        (K::CreateSurface, "type") => D::Kind(match value {
+                            "tin" => SurfaceKind::Tin,
+                            "grid" => SurfaceKind::Grid,
+                            "grid_volume" => SurfaceKind::GridVolume,
+                            "tin_volume" => SurfaceKind::TinVolume,
+                            _ => return Err(bad()),
+                        }),
+                        (K::CreateSurface, "name_open") => D::OpenName,
+                        (K::CreateSurface, "name") => D::NameText(value.into()),
+                        (K::CreateSurface, "insert_counter") => D::InsertCounter,
+                        (K::CreateSurface, "number_style") => D::NumberStyle(value.parse().map_err(|_| bad())?),
+                        (K::CreateSurface, "start") => D::NameStart(value.into()),
+                        (K::CreateSurface, "increment") => D::NameIncrement(value.into()),
+                        (K::CreateSurface, "name_ok") => D::NameOk,
+                        (K::CreateSurface, "name_cancel") => D::NameCancel,
+                        (K::CreateSurface, "description") => D::Description(value.into()),
+                        (K::CreateSurface, "style") => D::Style(value.into()),
+                        (K::CreateSurface, "material") => D::Material(value.into()),
+                        (K::CreateSurface, "layer_open") => D::OpenLayer,
+                        (K::CreateSurface, "modifier") => D::LayerModifier(match value {
+                            "none" => Modifier::None,
+                            "prefix" => Modifier::Prefix,
+                            "suffix" => Modifier::Suffix,
+                            _ => return Err(bad()),
+                        }),
+                        (K::CreateSurface, "modifier_value") => D::LayerValue(value.into()),
+                        (K::CreateSurface, "layer_list") => D::OpenLayerList,
+                        (K::CreateSurface, "layer_pick") => {
+                            let k = self
+                                .surface_dialogs
+                                .create
+                                .as_ref()
+                                .and_then(|w| w.layer_step.as_ref())
+                                .and_then(|s| s.list.as_ref())
+                                .and_then(|l| l.layers.iter().position(|x| x.0.eq_ignore_ascii_case(value)));
+                            D::LayerPick(k.ok_or_else(bad)?)
+                        }
+                        (K::CreateSurface, "layer_new") => {
+                            let _ = self.on_surface_dialog(D::LayerNewName(value.into()));
+                            D::LayerNew
+                        }
+                        (K::CreateSurface, "layer_list_ok") => D::LayerListOk,
+                        (K::CreateSurface, "layer_list_cancel") => D::LayerListCancel,
+                        (K::CreateSurface, "layer_ok") => D::LayerOk,
+                        (K::CreateSurface, "layer_cancel") => D::LayerCancel,
+                        (K::CreateSurface, "grid_x") => D::GridX(value.into()),
+                        (K::CreateSurface, "grid_y") => D::GridY(value.into()),
+                        (K::CreateSurface, "orientation") => D::Orientation(value.into()),
+                        (K::CreateSurface, "base") => D::Base(value.into()),
+                        (K::CreateSurface, "comparison") => D::Comparison(value.into()),
+                        (K::CreateSurface, "cut") => D::Cut(value.into()),
+                        (K::CreateSurface, "fill") => D::Fill(value.into()),
+                        (K::CreateSurface, "ok") => D::Ok,
+                        (K::GradingGroupSelect, "site") => D::GradingSite(value.into()),
+                        (K::GradingGroupSelect, "group") => D::GradingGroup(value.into()),
+                        (K::GradingGroupSelect, "description") => D::GradingDescription(value.into()),
+                        (K::GradingGroupSelect, "ok") => D::GradingOk,
+                        (K::CorridorSurfaces, "pick") => {
+                            let (k, on) = value.split_once(':').ok_or_else(bad)?;
+                            D::CorridorPick(k.parse().map_err(|_| bad())?, on == "1" || on == "on")
+                        }
+                        (K::CorridorSurfaces, "ok") => D::CorridorOk,
+                        (K::CropSurface, "source") => D::CropSource(value.into()),
+                        (K::CropSurface, "area") => D::CropArea,
+                        (K::CropSurface, "target") => D::CropTarget(match value {
+                            "new" => crate::ui::window::surface_dialogs::CropTarget::NewDrawing,
+                            "open" => crate::ui::window::surface_dialogs::CropTarget::OpenDrawing,
+                            "existing" => crate::ui::window::surface_dialogs::CropTarget::ExistingDrawing,
+                            _ => return Err(bad()),
+                        }),
+                        (K::CropSurface, "template") => D::CropTemplate(value.into()),
+                        (K::CropSurface, "existing_path") => D::CropExistingPath(value.into()),
+                        (K::CropSurface, "open") => D::CropOpen(value.into()),
+                        (K::CropSurface, "new_name") => D::CropName(value.into()),
+                        (K::CropSurface, "new_description") => D::CropDescription(value.into()),
+                        (K::CropSurface, "ok") => D::CropOk,
+                        _ => return Err(bad()),
+                    })
+                }
+            }
             "surface_list_dialog" => {
                 use crate::ui::window::surface_list::SurfaceListMsg as S;
                 if !self.focus_dialog(crate::app::ModalKind::SurfaceList) {

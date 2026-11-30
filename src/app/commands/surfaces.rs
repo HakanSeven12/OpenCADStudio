@@ -1,0 +1,863 @@
+//! The Surfaces menu's windows: Create Surface, Create Surface from Grading
+//! (Select Grading Group, then Create Surface) and Create Surface from
+//! Corridor (Create Corridor Surfaces).
+
+use document::classes::civil as c3d;
+use document::objects::ObjectType;
+use document::Handle;
+use iced::Task;
+
+use crate::app::{Message, ModalKind, OpenCADStudio};
+use crate::scene::ChangeKind;
+use crate::ui::window::surface_dialogs::{
+    object_layer, template_name, CorridorSurfacesWindow, CreateSurfaceWindow, CropSurfaceWindow, CropTarget, GradingGroupWindow, LayerList, Modifier, NameStep,
+    ObjectLayerStep, Purpose, SurfaceDialogMsg as M, SurfaceKind, NEXT_COUNTER,
+};
+
+/// The windows the menu opens.
+#[derive(Debug, Default)]
+pub struct SurfaceDialogs {
+    pub create: Option<CreateSurfaceWindow>,
+    pub grading: Option<GradingGroupWindow>,
+    pub corridor: Option<CorridorSurfacesWindow>,
+    pub crop: Option<CropSurfaceWindow>,
+    /// The cropped surface waiting for its new drawing: the definitions,
+    /// the name template, the description and the template file.
+    crop_pending: Option<(Vec<c3d::TinDefinition>, String, String, String)>,
+}
+
+/// The classes of surface entities.
+const SURFACE_CLASSES: [&str; 4] = ["AECC_TIN_SURFACE", "AECC_GRID_SURFACE", "AECC_TIN_VOLUME_SURFACE", "AECC_GRID_VOLUME_SURFACE"];
+
+fn arch_entity(e: &document::EntityType) -> Option<&document::classes::arch::ArchEntityData> {
+    match e {
+        document::EntityType::Extended(x) => match &x.data {
+            document::entities::ExtendedEntityData::Arch(a) => Some(a),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn arch(o: &ObjectType) -> Option<&document::classes::arch::ArchObject> {
+    match o {
+        ObjectType::Arch(a) => Some(a),
+        _ => None,
+    }
+}
+
+/// A surface's name: the reader's, else the first text after the two
+/// leading empty ones (the shell of a surface keeps no definitions).
+fn surface_name(a: &document::classes::arch::ArchEntityData) -> String {
+    a.surface_name().or_else(|| a.decode().strings.get(2).filter(|s| !s.is_empty()).cloned()).unwrap_or_default()
+}
+
+/// The drawing's surfaces by name, in drawing order.
+fn surfaces(doc: &document::Document) -> Vec<(String, u64)> {
+    doc.entities()
+        .filter_map(|e| {
+            let a = arch_entity(e)?;
+            SURFACE_CLASSES.contains(&a.dxf_name.as_str()).then(|| (surface_name(a), e.common().handle.value()))
+        })
+        .collect()
+}
+
+/// The drawing's surface styles by name, sorted.
+fn surface_styles(doc: &document::Document) -> Vec<(String, u64)> {
+    let mut v: Vec<(String, u64)> = doc
+        .objects
+        .iter()
+        .filter_map(|(h, o)| arch(o).filter(|a| a.dxf_name == "AECC_SURFACE_STYLE").map(|a| (a.decode().strings.into_iter().next().filter(|s| !s.is_empty()).unwrap_or_else(|| "Standard".into()), h.value())))
+        .collect();
+    v.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    v
+}
+
+/// A name `base (n)` with the lowest `n` from 1 no surface has (measured:
+/// "S1 (1)", then "S1 (2)").
+fn numbered(base: &str, taken: &[String]) -> String {
+    (1..).map(|n| format!("{base} ({n})")).find(|name| !taken.contains(name)).unwrap_or_default()
+}
+
+/// The site a grading group's parcel belongs to, "Site" when the group
+/// keeps none.
+fn site_of(doc: &document::Document, parcel: Option<u64>) -> String {
+    parcel
+        .and_then(|h| doc.get_entity(Handle::new(h)).and_then(arch_entity))
+        .and_then(|p| p.parcel_site())
+        .and_then(|s| doc.get_entity(Handle::new(s)).and_then(arch_entity).and_then(|a| a.decode().strings.into_iter().find(|t| !t.is_empty())))
+        .unwrap_or_else(|| "Site".into())
+}
+
+impl OpenCADStudio {
+    /// CREATESURFACE: the Create Surface window with the measured defaults.
+    pub(in crate::app) fn open_create_surface(&mut self, purpose: Purpose) {
+        let i = self.active_tab;
+        let doc = &self.tabs[i].scene.session.document;
+        let mut styles = surface_styles(doc);
+        // A drawing without surface styles gets the standard one with its
+        // first surface (handle 0 here).
+        if styles.is_empty() {
+            styles.push(("Standard".into(), 0));
+        }
+        let default = c3d::default_surface_style(doc).map(|h| h.value());
+        let style = default.and_then(|d| styles.iter().position(|s| s.1 == d)).unwrap_or(0);
+        let mut materials: Vec<(String, Option<u64>)> = vec![("ByLayer".into(), None), ("ByBlock".into(), None), ("Global".into(), None)];
+        materials.extend(doc.objects.iter().filter_map(|(h, o)| match o {
+            ObjectType::Material(m) if !["ByLayer", "ByBlock", "Global"].iter().any(|n| n.eq_ignore_ascii_case(&m.name)) => Some((m.name.clone(), Some(h.value()))),
+            _ => None,
+        }));
+        let kinds = match purpose {
+            Purpose::Create => SurfaceKind::ALL.to_vec(),
+            Purpose::Detach(_) => vec![SurfaceKind::Tin],
+        };
+        self.surface_dialogs.create = Some(CreateSurfaceWindow {
+            purpose,
+            kind: SurfaceKind::Tin,
+            kinds,
+            layer: SurfaceKind::Tin.layer().into(),
+            modifier: Modifier::None,
+            modifier_value: String::new(),
+            layer_set: false,
+            name: format!("Surface{NEXT_COUNTER}"),
+            number_style: 0,
+            start: 1,
+            increment: 1,
+            description: "Description".into(),
+            styles,
+            style,
+            materials,
+            material: 0,
+            grid_x: "25.000".into(),
+            grid_y: "25.000".into(),
+            orientation: "0.0000".into(),
+            surfaces: surfaces(doc),
+            base: None,
+            comparison: None,
+            cut: "1.000".into(),
+            fill: "1.000".into(),
+            layer_step: None,
+            name_step: None,
+            error: None,
+        });
+        self.active_modal = Some(ModalKind::CreateSurface);
+    }
+
+    /// CREATEDETACHEDGRADINGSURF: Select Grading Group over the drawing's
+    /// groups by site.
+    pub(in crate::app) fn start_detached_grading_surface(&mut self) {
+        let i = self.active_tab;
+        let doc = &self.tabs[i].scene.session.document;
+        let mut sites: Vec<(String, Vec<(String, u64)>)> = Vec::new();
+        for (h, o) in &doc.objects {
+            let Some(c3d::GradingGroupRecord::Group(g)) = arch(o).and_then(|a| a.grading_group()) else { continue };
+            let site = site_of(doc, g.parcel);
+            match sites.iter_mut().find(|s| s.0 == site) {
+                Some(s) => s.1.push((g.name.clone(), h.value())),
+                None => sites.push((site, vec![(g.name.clone(), h.value())])),
+            }
+        }
+        if sites.is_empty() {
+            self.command_line.push_error(&crate::t!("There are no grading groups in the current drawing."));
+            return;
+        }
+        self.surface_dialogs.grading = Some(GradingGroupWindow { sites, site: 0, group: 0, description: String::new(), error: None });
+        self.active_modal = Some(ModalKind::GradingGroupSelect);
+    }
+
+    /// CORRIDOREXTRACTSURFACES: the corridor's surfaces, all picked
+    /// (measured messages for a drawing without corridors or surfaces).
+    pub(in crate::app) fn start_corridor_extract(&mut self) {
+        let i = self.active_tab;
+        let doc = &self.tabs[i].scene.session.document;
+        let corridors: Vec<Handle> = doc.entities().filter(|e| arch_entity(e).is_some_and(|a| a.dxf_name == "AECC_CORRIDOR")).map(|e| e.common().handle).collect();
+        if corridors.is_empty() {
+            self.command_line.push_error(&crate::t!("There are no corridors in the current drawing."));
+            return;
+        }
+        let styles = surface_styles(doc);
+        let rows: Vec<(String, bool, String, String, u64)> = doc
+            .entities()
+            .filter_map(|e| {
+                let a = arch_entity(e).filter(|a| a.dxf_name == "AECC_TIN_SURFACE")?;
+                let (defs, _) = a.tin_definitions()?;
+                let corridor = defs.iter().find(|d| matches!(d.operation, c3d::TinOperation::CorridorSurface(_)))?.sources.first().copied()?;
+                corridors.iter().any(|c| c.value() == corridor).then_some(())?;
+                let style = a.typed_handles().last().map(|r| r.0).and_then(|s| styles.iter().find(|x| x.1 == s)).map_or_else(String::new, |s| s.0.clone());
+                // The corridor surface's own render material: a drawing
+                // material by name when it points at one.
+                let material = match e.common().material_flags {
+                    1 => "ByBlock".to_string(),
+                    2 => "Global".to_string(),
+                    3 => match e.common().material_handle.and_then(|h| doc.objects.get(&h)) {
+                        Some(ObjectType::Material(m)) => m.name.clone(),
+                        _ => "ByLayer".to_string(),
+                    },
+                    _ => "ByLayer".to_string(),
+                };
+                Some((surface_name(a), true, style, material, e.common().handle.value()))
+            })
+            .collect();
+        if rows.is_empty() {
+            self.command_line.push_output(&crate::t!("No Corridor Surface exists to create."));
+            return;
+        }
+        let corridor = corridors[0].value();
+        self.surface_dialogs.corridor = Some(CorridorSurfacesWindow { corridor, rows });
+        self.active_modal = Some(ModalKind::CorridorSurfaces);
+    }
+
+    pub(in crate::app) fn on_surface_dialog(&mut self, message: M) -> Task<Message> {
+        let i = self.active_tab;
+        if let Some(w) = self.surface_dialogs.create.as_mut() {
+            w.error = None;
+        }
+        if let Some(w) = self.surface_dialogs.grading.as_mut() {
+            w.error = None;
+        }
+        let w = self.surface_dialogs.create.as_mut();
+        match message {
+            M::Kind(k) => {
+                if let Some(w) = w {
+                    w.kind = k;
+                    if !w.layer_set {
+                        w.layer = k.layer().into();
+                    }
+                }
+            }
+            M::Description(s) => w.into_iter().for_each(|w| w.description = s.clone()),
+            M::Style(s) => {
+                if let Some(w) = w {
+                    w.style = w.styles.iter().position(|x| x.0 == s).unwrap_or(w.style);
+                }
+            }
+            M::Material(s) => {
+                if let Some(w) = w {
+                    w.material = w.materials.iter().position(|m| crate::t!(m.0.as_str()) == s || m.0 == s).unwrap_or(w.material);
+                }
+            }
+            M::GridX(s) => w.into_iter().for_each(|w| w.grid_x = s.clone()),
+            M::GridY(s) => w.into_iter().for_each(|w| w.grid_y = s.clone()),
+            M::Orientation(s) => w.into_iter().for_each(|w| w.orientation = s.clone()),
+            M::Base(s) => {
+                if let Some(w) = w {
+                    w.base = w.surfaces.iter().position(|x| x.0 == s);
+                }
+            }
+            M::Comparison(s) => {
+                if let Some(w) = w {
+                    w.comparison = w.surfaces.iter().position(|x| x.0 == s);
+                }
+            }
+            M::Cut(s) => w.into_iter().for_each(|w| w.cut = s.clone()),
+            M::Fill(s) => w.into_iter().for_each(|w| w.fill = s.clone()),
+            M::Ok => self.create_surface_ok(),
+            M::OpenLayer => {
+                if let Some(w) = w {
+                    w.layer_step = Some(ObjectLayerStep { base: w.layer.clone(), modifier: w.modifier, value: w.modifier_value.clone(), list: None });
+                }
+            }
+            M::LayerModifier(m) => {
+                if let Some(step) = w.and_then(|w| w.layer_step.as_mut()) {
+                    step.modifier = m;
+                }
+            }
+            M::LayerValue(v) => {
+                if let Some(step) = w.and_then(|w| w.layer_step.as_mut()) {
+                    step.value = v;
+                }
+            }
+            M::LayerOk => {
+                if let Some(w) = w {
+                    if let Some(step) = w.layer_step.take() {
+                        w.layer = step.base;
+                        w.modifier = step.modifier;
+                        w.modifier_value = step.value;
+                        w.layer_set = true;
+                    }
+                }
+            }
+            M::LayerCancel => w.into_iter().for_each(|w| w.layer_step = None),
+            M::OpenLayerList => {
+                let doc = &self.tabs[i].scene.session.document;
+                let mut layers: Vec<(String, iced::Color)> = doc
+                    .layers
+                    .iter()
+                    .map(|l| {
+                        let [r, g, b, _] = crate::scene::convert::tess_util::aci_to_rgba(&l.color);
+                        (l.name.clone(), iced::Color::from_rgb(r, g, b))
+                    })
+                    .collect();
+                layers.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+                if let Some(step) = self.surface_dialogs.create.as_mut().and_then(|w| w.layer_step.as_mut()) {
+                    let picked = layers.iter().position(|l| l.0.eq_ignore_ascii_case(&step.base)).unwrap_or(0);
+                    step.list = Some(LayerList { layers, picked, new_name: String::new() });
+                }
+            }
+            M::LayerPick(k) => {
+                if let Some(list) = w.and_then(|w| w.layer_step.as_mut()).and_then(|s| s.list.as_mut()) {
+                    list.picked = k;
+                }
+            }
+            M::LayerNewName(s) => {
+                if let Some(list) = w.and_then(|w| w.layer_step.as_mut()).and_then(|s| s.list.as_mut()) {
+                    list.new_name = s;
+                }
+            }
+            M::LayerNew => {
+                if let Some(list) = w.and_then(|w| w.layer_step.as_mut()).and_then(|s| s.list.as_mut()) {
+                    let name = list.new_name.trim().to_string();
+                    let bad = name.is_empty() || name.contains(['<', '>', '/', '\\', '"', ':', ';', '?', '*', '|', ',', '=', '`']);
+                    if !bad {
+                        match list.layers.iter().position(|l| l.0.eq_ignore_ascii_case(&name)) {
+                            Some(k) => list.picked = k,
+                            None => {
+                                list.layers.push((name, iced::Color::WHITE));
+                                list.picked = list.layers.len() - 1;
+                            }
+                        }
+                        list.new_name.clear();
+                    }
+                }
+            }
+            M::LayerListOk => {
+                if let Some(step) = w.and_then(|w| w.layer_step.as_mut()) {
+                    if let Some(list) = step.list.take() {
+                        if let Some(l) = list.layers.get(list.picked) {
+                            step.base = l.0.clone();
+                        }
+                    }
+                }
+            }
+            M::LayerListCancel => {
+                if let Some(step) = w.and_then(|w| w.layer_step.as_mut()) {
+                    step.list = None;
+                }
+            }
+            M::OpenName => {
+                if let Some(w) = w {
+                    w.name_step = Some(NameStep { text: w.name.clone(), style: w.number_style, start: w.start.to_string(), increment: w.increment.to_string() });
+                }
+            }
+            M::NameText(s) => {
+                if let Some(step) = w.and_then(|w| w.name_step.as_mut()) {
+                    step.text = s;
+                }
+            }
+            M::InsertCounter => {
+                if let Some(step) = w.and_then(|w| w.name_step.as_mut()) {
+                    step.text.push_str(NEXT_COUNTER);
+                }
+            }
+            M::NumberStyle(k) => {
+                if let Some(step) = w.and_then(|w| w.name_step.as_mut()) {
+                    step.style = k;
+                }
+            }
+            M::NameStart(s) => {
+                if let Some(step) = w.and_then(|w| w.name_step.as_mut()) {
+                    step.start = s;
+                }
+            }
+            M::NameIncrement(s) => {
+                if let Some(step) = w.and_then(|w| w.name_step.as_mut()) {
+                    step.increment = s;
+                }
+            }
+            M::NameOk => {
+                if let Some(w) = w {
+                    if let Some(step) = w.name_step.clone() {
+                        match (step.start.trim().parse::<u64>(), step.increment.trim().parse::<u64>()) {
+                            (Ok(start), Ok(increment)) if increment > 0 && !step.text.trim().is_empty() => {
+                                w.name = step.text;
+                                w.number_style = step.style;
+                                w.start = start;
+                                w.increment = increment;
+                                w.name_step = None;
+                            }
+                            _ => w.error = Some(crate::t!("The name template needs a name, a starting number and an increment of 1 or more.").into_owned()),
+                        }
+                    }
+                }
+            }
+            M::NameCancel => w.into_iter().for_each(|w| w.name_step = None),
+            M::GradingSite(s) => {
+                if let Some(g) = self.surface_dialogs.grading.as_mut() {
+                    g.site = g.sites.iter().position(|x| x.0 == s).unwrap_or(g.site);
+                    g.group = 0;
+                }
+            }
+            M::GradingGroup(s) => {
+                if let Some(g) = self.surface_dialogs.grading.as_mut() {
+                    g.group = g.sites.get(g.site).and_then(|x| x.1.iter().position(|y| y.0 == s)).unwrap_or(g.group);
+                }
+            }
+            M::GradingDescription(s) => {
+                if let Some(g) = self.surface_dialogs.grading.as_mut() {
+                    g.description = s;
+                }
+            }
+            M::GradingOk => {
+                let group = self.surface_dialogs.grading.as_ref().and_then(|g| g.sites.get(g.site)).and_then(|s| s.1.get(self.surface_dialogs.grading.as_ref()?.group)).map(|x| x.1);
+                if let Some(group) = group {
+                    self.surface_dialogs.grading = None;
+                    self.open_create_surface(Purpose::Detach(group));
+                }
+            }
+            M::CorridorPick(k, on) => {
+                if let Some(row) = self.surface_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
+                    row.1 = on;
+                }
+            }
+            M::CorridorOk => self.corridor_extract_ok(),
+            M::CropSource(s) => {
+                if let Some(c) = self.surface_dialogs.crop.as_mut() {
+                    c.source = c.surfaces.iter().position(|x| x.0 == s);
+                }
+            }
+            M::CropArea => {
+                use crate::command::CadCommand;
+                self.active_modal = None;
+                let c = crate::modules::civil::surface_pick::CropAreaCommand::default();
+                self.command_line.push_info(&c.prompt());
+                self.tabs[i].active_cmd = Some(Box::new(c));
+            }
+            M::CropTarget(t) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.target = t),
+            M::CropTemplate(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.template = s.clone()),
+            M::CropExistingPath(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.existing_path = s.clone()),
+            M::CropOpen(s) => {
+                if let Some(c) = self.surface_dialogs.crop.as_mut() {
+                    c.open_pick = c.open.iter().position(|o| o.0 == s).unwrap_or(c.open_pick);
+                }
+            }
+            M::CropName(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.name = s.clone()),
+            M::CropDescription(s) => self.surface_dialogs.crop.iter_mut().for_each(|c| c.description = s.clone()),
+            M::CropBrowseNew | M::CropBrowseExisting => {
+                let existing = matches!(message, M::CropBrowseExisting);
+                return Task::perform(
+                    async move {
+                        let dialog = match existing {
+                            true => crate::sys::file_dialog().add_filter(crate::t!("Drawing (*.dwg)").as_ref(), &["dwg"]),
+                            false => crate::sys::file_dialog().set_title(crate::t!("Select template").as_ref()).add_filter(crate::t!("Drawing Template (*.dwt)").as_ref(), &["dwt"]),
+                        };
+                        let handle = dialog.pick_file().await?;
+                        Some(crate::sys::handle_path(&handle).to_string_lossy().into_owned())
+                    },
+                    move |path| match path {
+                        Some(p) if existing => Message::SurfaceDialog(M::CropExistingPath(p)),
+                        Some(p) => Message::SurfaceDialog(M::CropTemplate(p)),
+                        None => Message::SurfaceDialog(M::DismissError),
+                    },
+                );
+            }
+            M::CropOk => return self.crop_surface_ok(),
+            M::CropIntoNew => self.crop_into_new(),
+            M::DismissError => {}
+            M::Help(topic) => self.command_line.push_info(
+                crate::t!(match topic {
+                    "layer" => "The object layer is the base layer with the modifier's value before (prefix) or after (suffix) it; an asterisk stands for the object's name.",
+                    "layers" => "Pick the base layer, or type a new layer's name and choose New; the layer is made with the surface.",
+                    "name" => "The name template: the Next Counter field takes the lowest number from the starting number, in steps of the increment, that names no surface yet.",
+                    "grading" => "The new surface keeps a copy of the grading group's surface; it does not follow later changes to the gradings.",
+                    "corridor" => "Each surface picked becomes a static TIN surface named after it, with its style.",
+                    _ => "Creates an empty surface; its type sets its layer, the name template its name.",
+                })
+                .as_ref(),
+            ),
+        }
+        Task::none()
+    }
+
+    /// The name the template gives: the lowest counter from the starting
+    /// number, in steps of the increment, that names no surface yet.
+    fn next_surface_name(&self, w: &CreateSurfaceWindow) -> String {
+        let taken: Vec<String> = surfaces(&self.tabs[self.active_tab].scene.session.document).into_iter().map(|s| s.0).collect();
+        if !w.name.contains(NEXT_COUNTER) {
+            return w.name.clone();
+        }
+        (0..).map(|k| template_name(&w.name, w.number_style, w.start + k * w.increment)).find(|n| !taken.contains(n)).unwrap_or_default()
+    }
+
+    /// The layer `name` (made when missing, as the application makes the
+    /// object layer); `false` when it cannot be made.
+    fn ensure_layer(&mut self, i: usize, name: &str) -> bool {
+        let doc = &mut self.tabs[i].scene.session.document;
+        if doc.layers.get(name).is_some() {
+            return true;
+        }
+        let mut layer = document::tables::Layer::new(name);
+        layer.handle = doc.allocate_handle();
+        let made = doc.layers.add(layer).is_ok();
+        if made {
+            self.sync_layer_panel(i);
+        }
+        made
+    }
+
+    fn create_surface_ok(&mut self) {
+        let i = self.active_tab;
+        let Some(w) = self.surface_dialogs.create.clone() else { return };
+        let fail = |s: &mut Self, e: String| {
+            if let Some(w) = s.surface_dialogs.create.as_mut() {
+                w.error = Some(e);
+            }
+        };
+        // Measured: a volume surface needs a base and a comparison
+        // surface, different ones.
+        if w.kind.is_volume() {
+            let Some(base) = w.base else { return fail(self, crate::t!("Select a base surface").into_owned()) };
+            let Some(comparison) = w.comparison else { return fail(self, crate::t!("Select a comparison surface").into_owned()) };
+            if base == comparison {
+                return fail(self, crate::t!("Error creating surface").into_owned());
+            }
+        }
+        if w.kind != SurfaceKind::Tin {
+            return fail(self, crate::tf!("{} cannot be written yet.", crate::t!(w.kind.label())).into_owned());
+        }
+        let name = self.next_surface_name(&w);
+        let layer = object_layer(&w.layer, w.modifier, &w.modifier_value).replace('*', &name);
+        let props = c3d::SurfaceProperties {
+            name: name.clone(),
+            description: w.description.clone(),
+            style: w.styles.get(w.style).filter(|s| s.1 != 0).map(|s| Handle::new(s.1)),
+            layer: Some(layer.clone()),
+        };
+        let material = w.materials.get(w.material).cloned().unwrap_or(("ByLayer".into(), None));
+        let label = match w.purpose {
+            Purpose::Create => "CREATESURFACE",
+            Purpose::Detach(_) => "CREATEDETACHEDGRADINGSURF",
+        };
+        // The grading group's own surface, copied.
+        let source = match w.purpose {
+            Purpose::Create => None,
+            Purpose::Detach(group) => {
+                let doc = &self.tabs[i].scene.session.document;
+                let surface = doc
+                    .objects
+                    .get(&Handle::new(group))
+                    .and_then(arch)
+                    .and_then(|a| a.grading_group())
+                    .and_then(|r| match r {
+                        c3d::GradingGroupRecord::Group(g) => Some(g.references),
+                        _ => None,
+                    })
+                    .into_iter()
+                    .flatten()
+                    .find_map(|h| doc.get_entity(Handle::new(h)).and_then(arch_entity).filter(|a| a.dxf_name == "AECC_TIN_SURFACE").and_then(|a| a.tin_surface()))
+                    .filter(|t| !t.triangles.is_empty());
+                match surface {
+                    Some(s) => Some(s),
+                    None => return fail(self, crate::t!("The grading group has no surface to copy.").into_owned()),
+                }
+            }
+        };
+        self.push_undo_snapshot(i, label);
+        if !self.ensure_layer(i, &layer) {
+            return fail(self, crate::t!("The layer cannot be made.").into_owned());
+        }
+        let doc = &mut self.tabs[i].scene.session.document;
+        let made = match &source {
+            Some(s) => c3d::add_tin_surface_copy(doc, &props, s),
+            None => c3d::add_tin_surface_with_properties(doc, &props, &[], false),
+        };
+        match made {
+            Ok(h) => {
+                if let Some(e) = doc.get_entity_mut(h) {
+                    let common = e.common_mut();
+                    match material.0.as_str() {
+                        "ByBlock" => common.material_flags = 1,
+                        "Global" => common.material_flags = 2,
+                        _ if material.1.is_some() => {
+                            common.material_flags = 3;
+                            common.material_handle = material.1.map(Handle::new);
+                        }
+                        _ => common.material_flags = 0,
+                    }
+                }
+                self.surface_dialogs.create = None;
+                self.close_active_modal();
+                self.tabs[i].dirty = true;
+                self.tabs[i].scene.bump_entities(&[(h, ChangeKind::Added)]);
+            }
+            Err(e) => fail(self, e.to_string()),
+        }
+    }
+
+    /// CREATECROPSURFACE: Create Cropped Surface over the drawing's TIN
+    /// surfaces, the new surface going to an existing drawing by default
+    /// (measured).
+    pub(in crate::app) fn start_crop_surface(&mut self) {
+        let i = self.active_tab;
+        // Measured: the command needs the drawing saved, with no changes.
+        if self.tabs[i].dirty || self.tabs[i].current_path.is_none() {
+            self.command_line.push_error(&crate::t!("The drawing must be saved before this command can be used."));
+            return;
+        }
+        let doc = &self.tabs[i].scene.session.document;
+        let surfaces: Vec<(String, u64)> = doc
+            .entities()
+            .filter_map(|e| arch_entity(e).filter(|a| a.dxf_name == "AECC_TIN_SURFACE").map(|a| (surface_name(a), e.common().handle.value())))
+            .collect();
+        let open: Vec<(String, usize)> = self.tabs.iter().enumerate().filter(|(k, t)| *k != i && !t.is_start).map(|(k, t)| (t.tab_display_name(), k)).collect();
+        self.surface_dialogs.crop = Some(CropSurfaceWindow {
+            surfaces,
+            source: None,
+            area: None,
+            target: CropTarget::ExistingDrawing,
+            template: String::new(),
+            existing_path: String::new(),
+            open,
+            open_pick: 0,
+            name: format!("Surface{NEXT_COUNTER}"),
+            description: String::new(),
+            error: None,
+        });
+        self.active_modal = Some(ModalKind::CropSurface);
+    }
+
+    /// The crop area handed back by the pick (`<kind> x y ...`), or nothing
+    /// (Enter) / `cancel` (Esc, `*Cancel*`): the window comes back.
+    pub(in crate::app) fn crop_area_picked(&mut self, args: &str) {
+        let i = self.active_tab;
+        self.tabs[i].active_cmd = None;
+        let mut parts = args.split_whitespace();
+        let kind = parts.next();
+        let values: Vec<f64> = parts.filter_map(|v| v.parse().ok()).collect();
+        if kind == Some("cancel") {
+            self.command_line.push_output(&crate::t!("*Cancel*"));
+        }
+        if let (Some(c), Some(kind)) = (self.surface_dialogs.crop.as_mut(), kind) {
+            let kind: &'static str = match kind {
+                "Window" => "Window",
+                "Polygon" => "Polygon",
+                "Object" => "Object",
+                _ => "",
+            };
+            if !kind.is_empty() && values.len() >= 6 {
+                c.area = Some((values.chunks(2).map(|p| [p[0], p[1]]).collect(), kind));
+            }
+        }
+        if self.surface_dialogs.crop.is_some() {
+            self.active_modal = Some(ModalKind::CropSurface);
+        }
+    }
+
+    fn crop_surface_ok(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        let Some(w) = self.surface_dialogs.crop.clone() else { return Task::none() };
+        if !w.ready() {
+            return Task::none();
+        }
+        let fail = |s: &mut Self, e: String| {
+            if let Some(c) = s.surface_dialogs.crop.as_mut() {
+                c.error = Some(e);
+            }
+        };
+        let (Some(source), Some((polygon, _))) = (w.source.and_then(|k| w.surfaces.get(k)), w.area.as_ref()) else { return Task::none() };
+        let Some(tin) = self.tabs[i].scene.session.document.get_entity(Handle::new(source.1)).and_then(arch_entity).and_then(|a| a.tin_surface()) else {
+            fail(self, crate::t!("Error creating surface").into_owned());
+            return Task::none();
+        };
+        let points = crop_points(&tin, polygon);
+        if points.len() < 3 {
+            fail(self, crate::t!("The crop area holds no part of the surface.").into_owned());
+            return Task::none();
+        }
+        let mut outline: Vec<document::types::Vector3> = polygon.iter().map(|p| document::types::Vector3::new(p[0], p[1], 0.0)).collect();
+        outline.push(outline[0]);
+        let definitions = vec![
+            c3d::TinDefinition { operation: c3d::TinOperation::AddPoints(points), id: [0; 16], texts: Vec::new(), sources: Vec::new() },
+            c3d::TinDefinition {
+                operation: c3d::TinOperation::Boundary {
+                    boundary_type: c3d::TinBoundaryType::Outer,
+                    non_destructive: true,
+                    lines: c3d::TinLines { objects: 0, polylines: vec![outline], mid_ordinate: 1.0, maximum_distance: 0.0, weeding_distance: 0.0, weeding_angle: 0.0 },
+                },
+                id: [0; 16],
+                texts: vec![crate::t!("Crop area").into_owned()],
+                sources: Vec::new(),
+            },
+        ];
+        match w.target {
+            CropTarget::OpenDrawing => {
+                let Some(&(_, j)) = w.open.get(w.open_pick) else { return Task::none() };
+                if j >= self.tabs.len() {
+                    fail(self, crate::t!("The drawing is no longer open.").into_owned());
+                    return Task::none();
+                }
+                self.push_undo_snapshot(j, "CREATECROPSURFACE");
+                match add_cropped(&mut self.tabs[j].scene.session.document, &w.name, &w.description, &definitions) {
+                    Ok(h) => {
+                        self.tabs[j].dirty = true;
+                        self.tabs[j].scene.bump_entities(&[(h, ChangeKind::Added)]);
+                    }
+                    Err(e) => {
+                        fail(self, e);
+                        return Task::none();
+                    }
+                }
+            }
+            CropTarget::ExistingDrawing => {
+                let path = std::path::PathBuf::from(w.existing_path.trim());
+                let mut doc = match crate::io::load_file(&path) {
+                    Ok(d) => d,
+                    Err(e) => {
+                        fail(self, e);
+                        return Task::none();
+                    }
+                };
+                if let Err(e) = add_cropped(&mut doc, &w.name, &w.description, &definitions).and_then(|_| crate::io::save(&doc, &path)) {
+                    fail(self, e);
+                    return Task::none();
+                }
+            }
+            CropTarget::NewDrawing => {
+                // The new drawing opens first (from the template when one is
+                // given, as the application makes it), then takes the surface.
+                self.surface_dialogs.crop_pending = Some((definitions, w.name.clone(), w.description.clone(), w.template.trim().to_string()));
+                self.surface_dialogs.crop = None;
+                self.close_active_modal();
+                return Task::done(Message::TabNew).chain(Task::done(Message::SurfaceDialog(M::CropIntoNew)));
+            }
+        }
+        self.surface_dialogs.crop = None;
+        self.close_active_modal();
+        Task::none()
+    }
+
+    /// The new drawing Create Cropped Surface opened takes the surface.
+    fn crop_into_new(&mut self) {
+        let Some((definitions, name, description, template)) = self.surface_dialogs.crop_pending.take() else { return };
+        let i = self.active_tab;
+        if !template.is_empty() {
+            match self.apply_template(&template) {
+                Ok(_) => {
+                    self.refresh_layer_panel();
+                    self.sync_ribbon_styles();
+                }
+                Err(e) => self.command_line.push_error(e["error"].as_str().unwrap_or("template")),
+            }
+        }
+        self.push_undo_snapshot(i, "CREATECROPSURFACE");
+        match add_cropped(&mut self.tabs[i].scene.session.document, &name, &description, &definitions) {
+            Ok(h) => {
+                self.tabs[i].dirty = true;
+                self.tabs[i].scene.bump_entities(&[(h, ChangeKind::Added)]);
+            }
+            Err(e) => self.command_line.push_error(&e),
+        }
+    }
+
+    fn corridor_extract_ok(&mut self) {
+        let i = self.active_tab;
+        let Some(state) = self.surface_dialogs.corridor.take() else { return };
+        self.close_active_modal();
+        let picked: Vec<_> = state.rows.iter().filter(|r| r.1).cloned().collect();
+        if picked.is_empty() {
+            return;
+        }
+        self.push_undo_snapshot(i, "CORRIDOREXTRACTSURFACES");
+        let mut changes = Vec::new();
+        for (name, _, style, _, source) in picked {
+            let doc = &self.tabs[i].scene.session.document;
+            let taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
+            let new_name = numbered(&name, &taken);
+            let tin = doc.get_entity(Handle::new(source)).and_then(arch_entity).and_then(|a| a.tin_surface()).filter(|t| !t.triangles.is_empty());
+            // The new surface keeps the corridor surface's render material.
+            let material = doc.get_entity(Handle::new(source)).map(|e| (e.common().material_flags, e.common().material_handle));
+            let style = surface_styles(doc).into_iter().find(|s| s.0 == style).map(|s| Handle::new(s.1));
+            let layer = SurfaceKind::Tin.layer();
+            let Some(tin) = tin else {
+                self.command_line.push_error(&crate::tf!("Surface '{}' is not built; nothing to create.", name));
+                continue;
+            };
+            if !self.ensure_layer(i, layer) {
+                continue;
+            }
+            let props = c3d::SurfaceProperties { name: new_name.clone(), description: String::new(), style, layer: Some(layer.into()) };
+            let doc = &mut self.tabs[i].scene.session.document;
+            match c3d::add_tin_surface_copy(doc, &props, &tin) {
+                Ok(h) => {
+                    if let (Some((flags, handle)), Some(e)) = (material, doc.get_entity_mut(h)) {
+                        e.common_mut().material_flags = flags;
+                        e.common_mut().material_handle = handle;
+                    }
+                    changes.push((h, ChangeKind::Added));
+                    self.command_line.push_output(&crate::tf!("Surface '{}' created.", new_name));
+                }
+                Err(e) => self.command_line.push_error(&e.to_string()),
+            }
+        }
+        if !changes.is_empty() {
+            self.tabs[i].dirty = true;
+            self.tabs[i].scene.bump_entities(&changes);
+        }
+    }
+}
+
+/// Adds a cropped surface to `doc`, named from `template` (the lowest free
+/// counter), on C-TOPO when the drawing has it and layer 0 otherwise, with
+/// the drawing's default style.
+fn add_cropped(doc: &mut document::Document, template: &str, description: &str, definitions: &[c3d::TinDefinition]) -> Result<Handle, String> {
+    let taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
+    let name = match template.contains(NEXT_COUNTER) {
+        true => (1..).map(|n| template_name(template, 0, n)).find(|n| !taken.contains(n)).unwrap_or_default(),
+        false => template.to_string(),
+    };
+    let layer = if doc.layers.get(SurfaceKind::Tin.layer()).is_some() { SurfaceKind::Tin.layer() } else { "0" };
+    let props = c3d::SurfaceProperties { name, description: description.into(), style: None, layer: Some(layer.into()) };
+    c3d::add_tin_surface_with_properties(doc, &props, definitions, false).map_err(|e| e.to_string())
+}
+
+/// The points a cropped surface is built from: every vertex of the visible
+/// triangles that reach into `polygon`, so the crop boundary drapes over
+/// the same triangles (once per plan position).
+fn crop_points(tin: &c3d::TinSurface, polygon: &[[f64; 2]]) -> Vec<document::types::Vector3> {
+    let inside = |p: [f64; 2]| {
+        let mut c = false;
+        for k in 0..polygon.len() {
+            let (a, b) = (polygon[k], polygon[(k + 1) % polygon.len()]);
+            if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                c = !c;
+            }
+        }
+        c
+    };
+    let side = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    let crosses = |p: [f64; 2], q: [f64; 2]| {
+        (0..polygon.len()).any(|k| {
+            let (a, b) = (polygon[k], polygon[(k + 1) % polygon.len()]);
+            side(p, q, a) * side(p, q, b) < 0.0 && side(a, b, p) * side(a, b, q) < 0.0
+        })
+    };
+    let mut out: Vec<document::types::Vector3> = Vec::new();
+    for t in tin.visible_triangles() {
+        let plan = t.map(|v| [v.x, v.y]);
+        // The triangle reaches in: a corner inside, an edge across the
+        // outline, or an outline corner inside the triangle.
+        let holds = |q: &[f64; 2]| {
+            let (d0, d1, d2) = (side(plan[0], plan[1], *q), side(plan[1], plan[2], *q), side(plan[2], plan[0], *q));
+            (d0 >= 0.0 && d1 >= 0.0 && d2 >= 0.0) || (d0 <= 0.0 && d1 <= 0.0 && d2 <= 0.0)
+        };
+        let reaches = plan.iter().any(|p| inside(*p)) || (0..3).any(|k| crosses(plan[k], plan[(k + 1) % 3])) || polygon.iter().any(holds);
+        if reaches {
+            for v in t {
+                if !out.iter().any(|p| p.x == v.x && p.y == v.y) {
+                    out.push(v);
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::numbered;
+
+    #[test]
+    fn extracted_names_take_the_next_free_number() {
+        assert_eq!(numbered("S1", &[]), "S1 (1)");
+        assert_eq!(numbered("S1", &["S1 (1)".into()]), "S1 (2)");
+    }
+}

@@ -2584,6 +2584,8 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
+    /// What commands and tools show before they change the drawing: the preview wires, hatches and text, the interim wire, and the entities a preview hides (`Previews`).
+    pub(crate) previews: Previews,
     /// The caches the renderer and the pickers derive from the drawing;
     /// none of them is part of the drawing (`RenderCaches`).
     pub(crate) caches: RenderCaches,
@@ -2683,11 +2685,6 @@ pub struct Scene {
     /// keyed by handle, lives and dies with this scene — never written to
     /// DWG/DXF (see `scene::reference_only`).
     pub(crate) reference_only: reference_only::ReferenceOnlyDesignation,
-    /// Entity handles temporarily removed from the base render while an
-    /// interactive grip preview draws their live replacement.
-    /// Separate from object isolation so a grip can never activate the
-    /// isolation status or be captured in its undo state.
-    pub preview_hidden: HashSet<Handle>,
     /// The table whose fill grip is being dragged: its picked range stays
     /// drawn over the grip preview that hides it.
     pub table_fill_drag: Option<Handle>,
@@ -2697,9 +2694,6 @@ pub struct Scene {
     /// The table whose cell is open in the in-place editor: the editor's
     /// picture hides it, but its row and column labels stay drawn.
     pub table_cell_editing: Option<Handle>,
-    /// Source handles replaced by an active command preview. Kept separate
-    /// from grip state so either interaction can clean up only its own hides.
-    command_preview_hidden: HashSet<Handle>,
     /// Existing MTEXT replaced by an in-place editor draft.
     mtext_editor_hidden: Option<Handle>,
     /// During in-place block edit (REFEDIT), the handles of the entities being
@@ -2728,8 +2722,6 @@ pub struct Scene {
     /// Entities a selection box still being drawn would catch on release
     /// (SELECTIONPREVIEW), expanded to their selectable groups.
     box_hover_highlights: HashSet<Handle>,
-    /// Objects a selection filter would find, shown before it is applied.
-    filter_preview_highlights: HashSet<Handle>,
     /// Sub-entity references related to that indicator. Polyline segments are
     /// drawn separately so hovering one constraint does not light the whole chain.
     constraint_hover_refs: Vec<crate::scene::parametric_constraints::ParametricRef>,
@@ -2762,21 +2754,6 @@ pub struct Scene {
     /// Selection filter: entity-type names excluded from interactive picking.
     /// Empty = every type is selectable.
     pub selection_filter: HashSet<String>,
-    /// In-progress preview wires while a command is active (rubber-band + object ghosts).
-    pub preview_wires: Vec<WireModel>,
-    /// Candidate wireframes produced by editable solid-history grips. The
-    /// resident body remains untouched until the grip is committed.
-    solid_history_preview_wires: HashMap<Handle, Vec<WireModel>>,
-    /// Live hatch fill used by interactive edits such as dragging the pattern
-    /// origin grip. Kept separate from the resident hatch set so moving one
-    /// pattern never re-uploads every hatch in a large drawing.
-    pub preview_hatches: Arc<Vec<HatchModel>>,
-    /// In-progress preview SDF glyph quads (grip drag / command preview). Rides
-    /// a per-frame GPU buffer separate from the epoch-cached base text so the
-    /// dragged text stays visible while it's hidden from the base set (#316).
-    pub preview_text: Vec<crate::scene::pipeline::text_gpu::TextVertex>,
-    /// Committed-segment wire drawn during multi-point commands (normal colour).
-    pub interim_wire: Option<WireModel>,
     /// Set when an entity creation or update automatically registers a novel
     /// layer into the document layer table, signalling the UI to refresh.
     pub layer_table_dirty: bool,
@@ -3185,6 +3162,51 @@ pub struct Scene {
     /// [`UndoRecording`].
     undo_recording: Option<UndoRecording>,
 }
+
+/// What commands and tools show before they change the drawing: the preview wires, hatches and text, the interim wire, and the entities a preview hides.
+pub(crate) struct Previews {
+    /// Entity handles temporarily removed from the base render while an
+    /// interactive grip preview draws their live replacement.
+    /// Separate from object isolation so a grip can never activate the
+    /// isolation status or be captured in its undo state.
+    pub preview_hidden: HashSet<Handle>,
+    /// Source handles replaced by an active command preview. Kept separate
+    /// from grip state so either interaction can clean up only its own hides.
+    command_preview_hidden: HashSet<Handle>,
+    /// Objects a selection filter would find, shown before it is applied.
+    filter_preview_highlights: HashSet<Handle>,
+    /// In-progress preview wires while a command is active (rubber-band + object ghosts).
+    pub preview_wires: Vec<WireModel>,
+    /// Candidate wireframes produced by editable solid-history grips. The
+    /// resident body remains untouched until the grip is committed.
+    solid_history_preview_wires: HashMap<Handle, Vec<WireModel>>,
+    /// Live hatch fill used by interactive edits such as dragging the pattern
+    /// origin grip. Kept separate from the resident hatch set so moving one
+    /// pattern never re-uploads every hatch in a large drawing.
+    pub preview_hatches: Arc<Vec<HatchModel>>,
+    /// In-progress preview SDF glyph quads (grip drag / command preview). Rides
+    /// a per-frame GPU buffer separate from the epoch-cached base text so the
+    /// dragged text stays visible while it's hidden from the base set (#316).
+    pub preview_text: Vec<crate::scene::pipeline::text_gpu::TextVertex>,
+    /// Committed-segment wire drawn during multi-point commands (normal colour).
+    pub interim_wire: Option<WireModel>,
+}
+
+impl Previews {
+    fn new() -> Self {
+        Self {
+            preview_hidden: HashSet::default(),
+            command_preview_hidden: HashSet::default(),
+            filter_preview_highlights: HashSet::default(),
+            preview_wires: vec![],
+            solid_history_preview_wires: HashMap::default(),
+            preview_hatches: Arc::new(Vec::new()),
+            preview_text: vec![],
+            interim_wire: None,
+        }
+    }
+}
+
 
 /// What the renderer and the pickers derive from the drawing and keep
 /// between frames: tessellated wires, hatches, images and meshes per space,
@@ -3667,6 +3689,7 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            previews: Previews::new(),
             caches: RenderCaches::new(),
             camera: Rc::new(RefCell::new(Camera::default())),
             previous_view: None,
@@ -3702,11 +3725,9 @@ impl Scene {
             object_isolation: ObjectIsolationState::default(),
             layer_walk: LayerWalkState::default(),
             reference_only: Default::default(),
-            preview_hidden: HashSet::default(),
             table_fill_drag: None,
             table_fill_fields: None,
             table_cell_editing: None,
-            command_preview_hidden: HashSet::default(),
             mtext_editor_hidden: None,
             refedit_keep: None,
             refedit_lock: false,
@@ -3715,7 +3736,6 @@ impl Scene {
             hover_expanded: HashSet::default(),
             constraint_hover_highlights: HashSet::default(),
             box_hover_highlights: HashSet::default(),
-            filter_preview_highlights: HashSet::default(),
             constraint_hover_refs: Vec::new(),
             constraint_hover_wires: Vec::new(),
             ducs_face: None,
@@ -3731,11 +3751,6 @@ impl Scene {
             transparency_display: true,
             model_lineweight_scale: 1.0,
             selection_filter: HashSet::default(),
-            preview_wires: vec![],
-            solid_history_preview_wires: HashMap::default(),
-            preview_hatches: Arc::new(Vec::new()),
-            preview_text: vec![],
-            interim_wire: None,
             layer_table_dirty: false,
             camera_generation: 0,
             geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
@@ -4880,8 +4895,8 @@ impl Scene {
     /// visibility command or an interactive replacement preview.
     pub(crate) fn entity_temporarily_hidden(&self, handle: Handle) -> bool {
         self.object_isolation.hides(handle)
-            || self.preview_hidden.contains(&handle)
-            || self.command_preview_hidden.contains(&handle)
+            || self.previews.preview_hidden.contains(&handle)
+            || self.previews.command_preview_hidden.contains(&handle)
             || self.mtext_editor_hidden == Some(handle)
             || self.hidden_dynamic_dimensions.contains(&handle)
     }
@@ -4890,16 +4905,16 @@ impl Scene {
     /// visibility changed. An empty slice restores every source on completion.
     pub fn set_command_preview_hidden(&mut self, handles: &[Handle]) {
         let desired: HashSet<_> = handles.iter().copied().collect();
-        if desired == self.command_preview_hidden {
+        if desired == self.previews.command_preview_hidden {
             return;
         }
         let changes: Vec<_> = self
-            .command_preview_hidden
+            .previews.command_preview_hidden
             .symmetric_difference(&desired)
             .copied()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
-        self.command_preview_hidden = desired;
+        self.previews.command_preview_hidden = desired;
         if !changes.is_empty() {
             // Visibility is a scene concern. Normal edit bookkeeping can
             // regenerate table pictures, prune fields and solve associations.
@@ -4991,7 +5006,7 @@ impl Scene {
         let mut handles = self.hover_expanded.clone();
         handles.extend(self.constraint_hover_highlights.iter().copied());
         handles.extend(self.box_hover_highlights.iter().copied());
-        handles.extend(self.filter_preview_highlights.iter().copied());
+        handles.extend(self.previews.filter_preview_highlights.iter().copied());
         handles
     }
 
@@ -5114,8 +5129,8 @@ impl Scene {
     /// preview, pointer moves don't clear it; an empty slice does.
     pub fn set_filter_preview_highlights(&mut self, handles: &[Handle]) {
         let handles: HashSet<Handle> = handles.iter().copied().collect();
-        if handles != self.filter_preview_highlights {
-            self.filter_preview_highlights = handles;
+        if handles != self.previews.filter_preview_highlights {
+            self.previews.filter_preview_highlights = handles;
             self.bump_hover();
         }
     }
@@ -5358,8 +5373,8 @@ impl Scene {
         self.block_visibility_reveal = false;
         self.object_isolation = ObjectIsolationState::default();
         self.layer_walk = LayerWalkState::default();
-        self.preview_hidden.clear();
-        self.command_preview_hidden.clear();
+        self.previews.preview_hidden.clear();
+        self.previews.command_preview_hidden.clear();
         self.mtext_editor_hidden = None;
     }
 
@@ -11568,8 +11583,8 @@ impl Scene {
                 }
             };
         let has_temporary_hidden = self.object_isolation.is_active()
-            || !self.preview_hidden.is_empty()
-            || !self.command_preview_hidden.is_empty()
+            || !self.previews.preview_hidden.is_empty()
+            || !self.previews.command_preview_hidden.is_empty()
             || !self.hidden_dynamic_dimensions.is_empty();
         let visibility_ok = |e: &'doc EntityType| {
             let c = e.common();

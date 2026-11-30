@@ -22,7 +22,7 @@ fn orientation_parameter_batch_numeric_rotation_local_history_save_and_parent_un
         feed(&mut app, inputs.last().unwrap());
         assert_eq!(orientation_parameter_count(&app), index + 1, "{kind}");
         assert_eq!(app.tabs[i].history.undo_stack.len(), index + 1);
-        assert!(app.tabs[i].scene.preview_wires.is_empty());
+        assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
         app.undo_steps(1);
         assert_eq!(orientation_parameter_count(&app), index);
         app.redo_steps(1);

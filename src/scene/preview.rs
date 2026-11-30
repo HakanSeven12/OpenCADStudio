@@ -31,7 +31,7 @@ impl Scene {
         // tessellate the whole model on every rubber-band frame. The overlay
         // forces a GPU wire re-upload on its own (the `has_overlay` content-id
         // path), and iced redraws after the message that set the preview.
-        self.preview_wires = wires;
+        self.previews.preview_wires = wires;
     }
 
     /// Publish all edited hatches as one live fill overlay.
@@ -44,11 +44,11 @@ impl Scene {
             self.append_preview_hatch(handle, &mut models);
         }
         models.extend(self.preview_insert_hatch_models(handles));
-        self.preview_hatches = std::sync::Arc::new(models);
+        self.previews.preview_hatches = std::sync::Arc::new(models);
     }
 
     pub fn set_command_preview_hatches(&mut self, models: Vec<HatchModel>) {
-        self.preview_hatches = std::sync::Arc::new(models);
+        self.previews.preview_hatches = std::sync::Arc::new(models);
     }
 
     /// Hit test against the stand-in fills of entities a command preview hides
@@ -62,11 +62,11 @@ impl Scene {
         aperture_px: f32,
     ) -> Option<Handle> {
         let stand_ins: rustc_hash::FxHashMap<Handle, HatchModel> = self
-            .preview_hatches
+            .previews.preview_hatches
             .iter()
             .filter_map(|model| {
                 let handle = model.entity?;
-                self.command_preview_hidden
+                self.previews.command_preview_hidden
                     .contains(&handle)
                     .then(|| (handle, model.clone()))
             })
@@ -168,23 +168,23 @@ impl Scene {
     pub(super) fn render_preview_hatches(&self) -> std::sync::Arc<Vec<HatchModel>> {
         let selected = self.selected_hatch_overlay_models();
         if selected.is_empty() {
-            return std::sync::Arc::clone(&self.preview_hatches);
+            return std::sync::Arc::clone(&self.previews.preview_hatches);
         }
         if let Some((preview, overlay, combined)) =
             self.caches.combined_preview_hatch_cache.borrow().as_ref()
         {
-            if std::sync::Arc::ptr_eq(preview, &self.preview_hatches)
+            if std::sync::Arc::ptr_eq(preview, &self.previews.preview_hatches)
                 && std::sync::Arc::ptr_eq(overlay, &selected)
             {
                 return std::sync::Arc::clone(combined);
             }
         }
-        let mut models = Vec::with_capacity(self.preview_hatches.len() + selected.len());
-        models.extend(self.preview_hatches.iter().cloned());
+        let mut models = Vec::with_capacity(self.previews.preview_hatches.len() + selected.len());
+        models.extend(self.previews.preview_hatches.iter().cloned());
         models.extend(selected.iter().cloned());
         let combined = std::sync::Arc::new(models);
         *self.caches.combined_preview_hatch_cache.borrow_mut() = Some((
-            std::sync::Arc::clone(&self.preview_hatches),
+            std::sync::Arc::clone(&self.previews.preview_hatches),
             selected,
             std::sync::Arc::clone(&combined),
         ));
@@ -209,7 +209,7 @@ impl Scene {
                 }
             }
         }
-        self.preview_hatches = std::sync::Arc::new(models);
+        self.previews.preview_hatches = std::sync::Arc::new(models);
     }
 
     fn append_area_preview_handle(
@@ -389,7 +389,7 @@ impl Scene {
     pub fn set_preview_text(&mut self, verts: Vec<crate::scene::pipeline::text_gpu::TextVertex>) {
         // Overlay glyphs — same reasoning as `set_preview_wires`: no geometry
         // bump. Uploaded to a dedicated per-frame text buffer in `prepare`.
-        self.preview_text = verts;
+        self.previews.preview_text = verts;
     }
 
     /// Whether the rubber band and the dynamic-input guide of a running
@@ -405,12 +405,12 @@ impl Scene {
     /// wires of the running command, or nothing while the view is dragged.
     pub fn shown_rubber_band(&self) -> (Option<&WireModel>, &[WireModel]) {
         if self.drawing_feedback_shown() {
-            (self.interim_wire.as_ref(), &self.preview_wires[..])
+            (self.previews.interim_wire.as_ref(), &self.previews.preview_wires[..])
         } else if self.table_cell_editing.is_some() {
             // The table being edited is drawn from these wires (its own
             // lines stand in for the hidden table), not a rubber band: they
             // stay while the view is dragged.
-            (None, &self.preview_wires[..])
+            (None, &self.previews.preview_wires[..])
         } else {
             (None, &[])
         }
@@ -421,13 +421,13 @@ impl Scene {
         // No geometry bump — see `set_preview_wires`. Dropping the overlay
         // flips the wire content id back to the base tessellation id, which
         // re-uploads the base wires (without the preview) on the next frame.
-        self.preview_wires = vec![];
-        self.solid_history_preview_wires.clear();
-        if !self.preview_hatches.is_empty() {
-            self.preview_hatches = std::sync::Arc::new(Vec::new());
+        self.previews.preview_wires = vec![];
+        self.previews.solid_history_preview_wires.clear();
+        if !self.previews.preview_hatches.is_empty() {
+            self.previews.preview_hatches = std::sync::Arc::new(Vec::new());
         }
-        self.preview_text = vec![];
-        self.interim_wire = None;
+        self.previews.preview_text = vec![];
+        self.previews.interim_wire = None;
         // Drop any point-picked window marquee (STRETCH) so it doesn't linger
         // after the command ends before the next mouse move. (#291)
         self.selection.borrow_mut().gesture.preview_box = None;
@@ -460,7 +460,7 @@ impl Scene {
         handles
             .iter()
             .flat_map(|handle| {
-                self.solid_history_preview_wires
+                self.previews.solid_history_preview_wires
                     .get(handle)
                     .cloned()
                     .unwrap_or_else(|| self.wire_models_for(std::slice::from_ref(handle)))
@@ -682,7 +682,7 @@ impl Scene {
     pub fn set_interim_wire(&mut self, w: WireModel) {
         // Overlay wire — same reasoning as `set_preview_wires`: no geometry
         // bump, so the model isn't re-tessellated on every interim update.
-        self.interim_wire = Some(w);
+        self.previews.interim_wire = Some(w);
     }
 
     /// Tessellate one block definition's entities into block-local wire models
@@ -888,11 +888,11 @@ impl Scene {
             // A fill drag hides the table behind its grip preview; the
             // range it reaches is the cue, so it stays drawn.
             let fill_drag =
-                self.table_fill_drag == Some(handle) && self.preview_hidden.contains(&handle);
+                self.table_fill_drag == Some(handle) && self.previews.preview_hidden.contains(&handle);
             // The cell editor hides the table behind its own picture; the
             // labels stay so the edited cell can be placed.
             let cell_edit = self.table_cell_editing == Some(handle)
-                && self.command_preview_hidden.contains(&handle);
+                && self.previews.command_preview_hidden.contains(&handle);
             if self.entity_temporarily_hidden(handle) && !fill_drag && !cell_edit {
                 continue;
             }
@@ -1148,14 +1148,14 @@ mod table_fill_cue_tests {
         assert!(picked(&scene) > 0, "picked cells show their range");
         assert_eq!(span(&scene), 0, "no span outside a fill drag");
 
-        scene.preview_hidden.insert(handle);
+        scene.previews.preview_hidden.insert(handle);
         assert_eq!(picked(&scene), 0, "a hidden table draws no range");
 
         scene.table_fill_drag = Some(handle);
         assert!(picked(&scene) > 0, "the fill drag keeps the range drawn");
         assert_eq!(span(&scene), 1, "and lays a see-through span over it");
 
-        scene.preview_hidden.remove(&handle);
+        scene.previews.preview_hidden.remove(&handle);
         assert_eq!(
             span(&scene),
             0,

@@ -2794,7 +2794,7 @@ impl Scene {
             _ => return false,
         }
         self.register_prepared_solid_model(handle, body, display);
-        self.solid_history_preview_wires.remove(&handle);
+        self.previews.solid_history_preview_wires.remove(&handle);
         true
     }
 
@@ -2837,7 +2837,7 @@ impl Scene {
             _ => return false,
         }
         self.register_prepared_solid_model(handle, body, display);
-        self.solid_history_preview_wires.remove(&handle);
+        self.previews.solid_history_preview_wires.remove(&handle);
         true
     }
 
@@ -2877,7 +2877,7 @@ impl Scene {
             ),
             _ => ([0; 2], false),
         };
-        self.solid_history_preview_wires.insert(
+        self.previews.solid_history_preview_wires.insert(
             handle,
             crate::scene::model::solid_model::grip_preview_wires(
                 &body,

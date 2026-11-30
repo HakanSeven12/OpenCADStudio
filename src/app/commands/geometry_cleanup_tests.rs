@@ -2196,10 +2196,10 @@ fn the_preview_of_a_repair_shows_its_result_and_does_not_change_the_drawing() {
         scene.entity_temporarily_hidden(over),
         "the object is hidden"
     );
-    assert!(!scene.preview_wires.is_empty(), "its result is drawn");
+    assert!(!scene.previews.preview_wires.is_empty(), "its result is drawn");
     // The preview line ends at the wall (x = 10), where Trim puts it.
     let xs: Vec<f32> = scene
-        .preview_wires
+        .previews.preview_wires
         .iter()
         .flat_map(|wire| wire.points.iter().map(|p| p[0]))
         .collect();
@@ -2209,7 +2209,7 @@ fn the_preview_of_a_repair_shows_its_result_and_does_not_change_the_drawing() {
     cleanup_msg(&mut app, GeometryCleanupMsg::Preview(None));
     let scene = &app.tabs[i].scene;
     assert!(!scene.entity_temporarily_hidden(over));
-    assert!(scene.preview_wires.is_empty());
+    assert!(scene.previews.preview_wires.is_empty());
 }
 
 #[test]
@@ -2232,7 +2232,7 @@ fn a_repair_from_the_menu_ends_the_menu_and_the_preview() {
     assert_eq!(app.geometry_cleanup.preview, None);
     let scene = &app.tabs[i].scene;
     assert!(!scene.entity_temporarily_hidden(over));
-    assert!(scene.preview_wires.is_empty());
+    assert!(scene.previews.preview_wires.is_empty());
 }
 
 #[test]
@@ -2268,7 +2268,7 @@ fn the_preview_of_a_repair_that_the_error_does_not_offer_shows_nothing() {
     );
     let scene = &app.tabs[i].scene;
     assert!(!scene.entity_temporarily_hidden(objects[1]));
-    assert!(scene.preview_wires.is_empty());
+    assert!(scene.previews.preview_wires.is_empty());
 }
 
 fn view_of(app: &OpenCADStudio) -> (f64, f64, f32) {

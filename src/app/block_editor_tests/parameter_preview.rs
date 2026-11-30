@@ -165,9 +165,9 @@ fn block_parameter_geometry_preview_matches_committed_actions_in_drawing_and_tes
                 let cursor = actions::v(transform.apply(actions::native(local)));
                 app.tabs[i].last_cursor_world = cursor;
                 app.refresh_active_cmd_preview(i);
-                let preview = &app.tabs[i].scene.preview_wires;
+                let preview = &app.tabs[i].scene.previews.preview_wires;
                 assert!(!preview.is_empty(), "family={family} test={testing}");
-                assert!(!app.tabs[i].scene.preview_hatches.is_empty());
+                assert!(!app.tabs[i].scene.previews.preview_hatches.is_empty());
                 assert!(app.tabs[i]
                     .scene
                     .visible_entities_for_edit(|entity| entity.common().handle == insert)
@@ -188,8 +188,8 @@ fn block_parameter_geometry_preview_matches_committed_actions_in_drawing_and_tes
                 .scene
                 .visible_entities_for_edit(|entity| entity.common().handle == insert)
                 .is_empty());
-            assert!(app.tabs[i].scene.preview_wires.is_empty());
-            assert!(app.tabs[i].scene.preview_hatches.is_empty());
+            assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
+            assert!(app.tabs[i].scene.previews.preview_hatches.is_empty());
             let committed = app.tabs[i]
                 .scene
                 .reference_document_preview(&app.tabs[i].scene.document, insert)
@@ -232,8 +232,8 @@ fn block_parameter_geometry_preview_cancel_and_invalid_input_restore_resident_re
             .is_empty());
         app.tabs[i].last_cursor_world = DVec3::NAN;
         app.refresh_active_cmd_preview(i);
-        assert!(app.tabs[i].scene.preview_wires.is_empty());
-        assert!(app.tabs[i].scene.preview_hatches.is_empty());
+        assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
+        assert!(app.tabs[i].scene.previews.preview_hatches.is_empty());
         assert!(!app.tabs[i]
             .scene
             .visible_entities_for_edit(|entity| entity.common().handle == insert)
@@ -249,8 +249,8 @@ fn block_parameter_geometry_preview_cancel_and_invalid_input_restore_resident_re
             .scene
             .visible_entities_for_edit(|entity| entity.common().handle == insert)
             .is_empty());
-        assert!(app.tabs[i].scene.preview_wires.is_empty());
-        assert!(app.tabs[i].scene.preview_hatches.is_empty());
+        assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
+        assert!(app.tabs[i].scene.previews.preview_hatches.is_empty());
         assert!(app.tabs[i].scene.document == before);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
         assert!(actions::has_action(
@@ -270,7 +270,7 @@ fn block_parameter_geometry_preview_drops_stale_locked_and_disassociated_targets
             let cursor = DVec3::new(120., 220., 30.);
             app.tabs[i].last_cursor_world = cursor;
             app.refresh_active_cmd_preview(i);
-            assert!(!app.tabs[i].scene.preview_wires.is_empty());
+            assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
             match invalid {
                 0 => app.tabs[i].id += 1,
                 1 => {
@@ -308,8 +308,8 @@ fn block_parameter_geometry_preview_drops_stale_locked_and_disassociated_targets
             let before = app.tabs[i].scene.document.clone();
             let depth = app.tabs[i].history.undo_stack.len();
             app.refresh_active_cmd_preview(i);
-            assert!(app.tabs[i].scene.preview_wires.is_empty());
-            assert!(app.tabs[i].scene.preview_hatches.is_empty());
+            assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
+            assert!(app.tabs[i].scene.previews.preview_hatches.is_empty());
             assert!(!app.tabs[i]
                 .scene
                 .visible_entities_for_edit(|entity| entity.common().handle == insert)
@@ -330,7 +330,7 @@ fn block_parameter_geometry_preview_works_with_several_objects_selected() {
         assert!(app.tabs[i].scene.selected.contains(&insert));
         app.tabs[i].last_cursor_world = DVec3::new(120., 220., 30.);
         app.refresh_active_cmd_preview(i);
-        assert!(!app.tabs[i].scene.preview_wires.is_empty());
+        assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
     }
 }
 
@@ -350,11 +350,11 @@ fn block_array_over_budget_preview_restores_source_and_preserves_history() {
             |distance: f64| actions::v(transform.apply(actions::native(DVec3::X * distance)));
         app.tabs[i].last_cursor_world = cursor(20.);
         app.refresh_active_cmd_preview(i);
-        assert!(!app.tabs[i].scene.preview_wires.is_empty());
+        assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
         app.tabs[i].last_cursor_world = cursor(300_000.);
         app.refresh_active_cmd_preview(i);
-        assert!(app.tabs[i].scene.preview_wires.is_empty());
-        assert!(app.tabs[i].scene.preview_hatches.is_empty());
+        assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
+        assert!(app.tabs[i].scene.previews.preview_hatches.is_empty());
         assert!(!app.tabs[i]
             .scene
             .visible_entities_for_edit(|entity| entity.common().handle == insert)
@@ -369,7 +369,7 @@ fn block_array_over_budget_preview_restores_source_and_preserves_history() {
         // The live command remains usable after the rejected point.
         app.tabs[i].last_cursor_world = cursor(30.);
         app.refresh_active_cmd_preview(i);
-        assert!(!app.tabs[i].scene.preview_wires.is_empty());
+        assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
         let _ = app.feed_command(crate::command::StepInput::Point(cursor(30.)));
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         app.undo_steps(1);
@@ -436,7 +436,7 @@ fn rotation_parameter_preview_draws_the_angle_arc_from_the_base_angle() {
     feed(&mut app, "10");
     app.tabs[i].last_cursor_world = DVec3::new(0.0, 10.0, 0.0);
     app.refresh_active_cmd_preview(i);
-    assert_rotation_arc(&points(&app.tabs[i].scene.preview_wires), 0.0, 90.0);
+    assert_rotation_arc(&points(&app.tabs[i].scene.previews.preview_wires), 0.0, 90.0);
 
     let _ = app.dispatch_command("BPARAMETER ROTATION");
     feed(&mut app, "0,0");
@@ -446,7 +446,7 @@ fn rotation_parameter_preview_draws_the_angle_arc_from_the_base_angle() {
     let cursor = DVec3::new(8.660_254_037_844_386, 5.0, 0.0);
     app.tabs[i].last_cursor_world = cursor;
     app.refresh_active_cmd_preview(i);
-    assert_rotation_arc(&points(&app.tabs[i].scene.preview_wires), 30.0, 60.0);
+    assert_rotation_arc(&points(&app.tabs[i].scene.previews.preview_wires), 30.0, 60.0);
     assert!(app.tabs[i].active_cmd.is_some());
 }
 
@@ -556,7 +556,7 @@ fn block_move_point_chain_preview_events_commit_and_undo_effective_point_caches(
             let cursor = actions::v(transform.apply(actions::native(DVec3::new(20., 8., 0.))));
             app.tabs[i].last_cursor_world = cursor;
             app.refresh_active_cmd_preview(i);
-            let preview = points(&app.tabs[i].scene.preview_wires);
+            let preview = points(&app.tabs[i].scene.previews.preview_wires);
             assert!(!preview.is_empty());
             assert!(app.tabs[i].scene.document == before);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth);

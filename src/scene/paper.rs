@@ -207,7 +207,7 @@ impl Scene {
             // contents live instead of blanking them until release (#3100).
             if !vp.is_on()
                 || (self.entity_temporarily_hidden(handle)
-                    && !self.preview_hidden.contains(&handle))
+                    && !self.previews.preview_hidden.contains(&handle))
             {
                 continue;
             }

@@ -24,7 +24,7 @@ fn distance_parameter_batch_three_picks_local_undo_redo_and_saved_parent_undo() 
         }
         assert_eq!(distance_parameter_count(&app), index + 1);
         assert_eq!(app.tabs[i].history.undo_stack.len(), index + 1);
-        assert!(app.tabs[i].scene.preview_wires.is_empty());
+        assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
         app.undo_steps(1);
         assert_eq!(distance_parameter_count(&app), index);
         app.redo_steps(1);

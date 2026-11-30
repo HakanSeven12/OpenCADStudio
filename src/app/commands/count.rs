@@ -1113,7 +1113,7 @@ mod count_table_tests {
         // The faded drag-start picture: one box per cell text.
         let boxes: Vec<[f32; 4]> = app.tabs[i]
             .scene
-            .preview_wires
+            .previews.preview_wires
             .iter()
             .filter(|w| w.color[3] < 1.0 && !w.text_verts.is_empty())
             .map(|w| {

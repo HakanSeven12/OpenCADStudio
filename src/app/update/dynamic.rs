@@ -947,7 +947,7 @@ impl OpenCADStudio {
             .as_ref()
             .is_some_and(|command| command.selection_hover_preview_enabled());
         if selection_hover_preview {
-            if tab.scene.preview_wires.is_empty() {
+            if tab.scene.previews.preview_wires.is_empty() {
                 if let Some(preview) = tab
                     .active_cmd
                     .as_ref()
@@ -1160,7 +1160,7 @@ mod tests {
                             .on_preview_wires(cursor);
                         app.tabs[i].last_cursor_world = cursor;
                         app.refresh_active_cmd_preview(i);
-                        let actual = &app.tabs[i].scene.preview_wires;
+                        let actual = &app.tabs[i].scene.previews.preview_wires;
                         assert!(actual.len() >= expected.len());
                         for (wire, expected) in actual.iter().zip(&expected) {
                             assert_eq!(wire.points, expected.points);
@@ -1220,7 +1220,7 @@ mod tests {
                 assert!(!expected.is_empty());
                 app.tabs[i].last_cursor_world = cursor;
                 app.refresh_active_cmd_preview(i);
-                let actual = &app.tabs[i].scene.preview_wires;
+                let actual = &app.tabs[i].scene.previews.preview_wires;
                 assert_eq!(actual.len(), expected.len());
                 for (wire, expected) in actual.iter().zip(&expected) {
                     assert_eq!(wire.points, expected.points);
@@ -1283,9 +1283,9 @@ mod tests {
         assert_eq!(hidden, vec![document::Handle::new(123)]);
         app.refresh_active_cmd_preview(i);
         let scene = &app.tabs[i].scene;
-        assert_eq!(scene.preview_wires.len(), 2);
-        assert_eq!(scene.preview_wires[0].name, "shadow");
-        assert_eq!(scene.preview_wires[0].color, [0.67, 0.79, 0.84, 0.38]);
+        assert_eq!(scene.previews.preview_wires.len(), 2);
+        assert_eq!(scene.previews.preview_wires[0].name, "shadow");
+        assert_eq!(scene.previews.preview_wires[0].color, [0.67, 0.79, 0.84, 0.38]);
     }
 
     #[test]
@@ -1303,7 +1303,7 @@ mod tests {
             .unwrap();
         assert!(!expected.is_empty());
         app.start_from_modifier(i);
-        let actual = &app.tabs[i].scene.preview_wires;
+        let actual = &app.tabs[i].scene.previews.preview_wires;
         assert_eq!(actual.len(), expected.len());
         for (wire, expected) in actual.iter().zip(&expected) {
             // NaN points are polyline breaks; compare them by bits.
@@ -1344,7 +1344,7 @@ mod tests {
         app.refresh_active_cmd_preview(i);
         let shadow = app.tabs[i]
             .scene
-            .preview_wires
+            .previews.preview_wires
             .iter()
             .find(|wire| wire.reference_only)
             .unwrap();

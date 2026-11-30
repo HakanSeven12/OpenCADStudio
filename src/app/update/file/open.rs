@@ -887,7 +887,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .replace_selection(rustc_hash::FxHashSet::default());
-        self.tabs[i].scene.preview_wires = vec![];
+        self.tabs[i].scene.previews.preview_wires = vec![];
         // Reopen in whichever space the file was saved in — the CTAB
         // tab name when recorded, else the $TILEMODE model/paper flag —
         // instead of always landing in Model.

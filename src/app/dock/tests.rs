@@ -1381,7 +1381,7 @@ fn point_parameter_placement_starts_from_the_actual_palette_row() {
         let _ = app.update(Message::CommandInput("0.65,0.15".into()));
         let _ = app.update(Message::CommandSubmit);
         assert!(
-            app.tabs[i].scene.preview_wires.is_empty(),
+            app.tabs[i].scene.previews.preview_wires.is_empty(),
             "placement clears its rubber-band preview"
         );
         let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
@@ -1442,7 +1442,7 @@ fn distance_parameter_batch_starts_from_actual_palette_rows() {
             assert_eq!(found.len(), 1);
             assert!(found[0].kind.name().eq_ignore_ascii_case(name));
             assert_eq!(app.tabs[i].history.undo_stack.len(), 1);
-            assert!(app.tabs[i].scene.preview_wires.is_empty());
+            assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
             let _ = app.run_command_line("ZOOM E");
             authoring_capture(&app, &format!("{name}-parameter-placed"));
         }
@@ -1489,7 +1489,7 @@ fn orientation_parameter_batch_starts_from_actual_palette_rows() {
             );
             assert_eq!(found.len(), 1);
             assert!(found[0].kind.name().eq_ignore_ascii_case(name));
-            assert!(app.tabs[i].scene.preview_wires.is_empty());
+            assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
             assert_eq!(app.tabs[i].history.undo_stack.len(), 1);
             let _ = app.run_command_line("ZOOM E");
             authoring_capture(&app, &format!("{name}-parameter-placed"));

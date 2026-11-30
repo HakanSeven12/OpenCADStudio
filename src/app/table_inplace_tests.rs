@@ -110,7 +110,7 @@ fn opens_with_source_caret_style_and_highlight_without_document_mutation() {
     assert!(app.table_cell_editor.is_none());
     assert!(app.mtext_editor.is_none());
     assert_eq!(entities(&app), before);
-    assert!(app.tabs[app.active_tab].scene.preview_wires.is_empty());
+    assert!(app.tabs[app.active_tab].scene.previews.preview_wires.is_empty());
 }
 
 #[test]

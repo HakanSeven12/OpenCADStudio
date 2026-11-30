@@ -617,7 +617,7 @@ fn authoring_parameter_grip_drag_shows_preview_before_commit() {
         .unwrap();
     let _ = app.update(Message::ViewportMove(iced::Point::new(cursor.x, cursor.y)));
 
-    assert!(!app.tabs[i].scene.preview_wires.is_empty());
+    assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
     assert_eq!(
         actions::parameters(&app.tabs[i].scene.document, definition, Kind::Move)[0].end,
         glam::DVec3::new(6., 0., 0.)

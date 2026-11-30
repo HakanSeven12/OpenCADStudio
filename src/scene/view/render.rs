@@ -6068,7 +6068,7 @@ impl Scene {
         // Grip-drag / command-preview glyphs, excluded from the epoch-cached base
         // gather above. Two sources, both tiny (one operation's worth) and walked
         // per frame: the overlay wires' own glyphs (MOVE / COPY / ROTATE / SCALE /
-        // STRETCH / MIRROR ghosts carry text_verts) and `self.preview_text` (the
+        // STRETCH / MIRROR ghosts carry text_verts) and `self.previews.preview_text` (the
         // grip-slide fast path, which emits bare glyphs with empty preview_wires).
         // The two never overlap — a slide leaves preview_wires empty — so a plain
         // concat is correct, no double-draw (issue #316).
@@ -6080,7 +6080,7 @@ impl Scene {
                 }
             }
             if show_live_overlay {
-                pv.extend_from_slice(&self.preview_text);
+                pv.extend_from_slice(&self.previews.preview_text);
             }
             Arc::new(pv)
         };

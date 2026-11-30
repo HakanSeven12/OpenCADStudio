@@ -2664,7 +2664,7 @@ impl Scene {
                     return true;
                 }
                 if self.object_isolation.hides(common.handle)
-                    || (!include_preview_hidden && self.preview_hidden.contains(&common.handle))
+                    || (!include_preview_hidden && self.previews.preview_hidden.contains(&common.handle))
                     || self.hidden_dynamic_dimensions.contains(&common.handle)
                     // A dynamic dimension never plots.
                     || (plot_only && self.is_dynamic_dimension(common.handle))
@@ -4201,8 +4201,8 @@ impl Scene {
         self.document.record_all_entities_for_transaction();
         self.document = Document::new();
         self.replace_selection(HashSet::default());
-        self.preview_wires = vec![];
-        self.preview_text = vec![];
+        self.previews.preview_wires = vec![];
+        self.previews.preview_text = vec![];
         self.current_layout = "Model".to_string();
         self.hatches = HashMap::default();
         self.caches.associative_hatch_source_cache.borrow_mut().take();

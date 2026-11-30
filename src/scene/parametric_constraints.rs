@@ -3446,7 +3446,7 @@ impl super::Scene {
             .filter(|c| {
                 let selected = c.refs.iter().any(|reference| {
                     self.selected.contains(&reference.entity)
-                        || self.preview_hidden.contains(&reference.entity)
+                        || self.previews.preview_hidden.contains(&reference.entity)
                 });
                 self.should_display_parametric_constraint(
                     scope,
@@ -3654,11 +3654,11 @@ impl super::Scene {
         // Always-read hide sets: the dynamic-dimension pills consult these
         // whatever the display mode, so a stale signature here would serve a
         // pill for a just-hidden dimension (or hide a just-shown one).
-        for item in self.preview_hidden.iter() {
+        for item in self.previews.preview_hidden.iter() {
             combined = combined.wrapping_add(item_hash(item));
             count += 1;
         }
-        for item in self.command_preview_hidden.iter() {
+        for item in self.previews.command_preview_hidden.iter() {
             combined = combined.wrapping_add(item_hash(item));
             count += 1;
         }

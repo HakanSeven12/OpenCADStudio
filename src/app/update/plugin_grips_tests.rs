@@ -1047,7 +1047,7 @@ fn custom_grip_drag_settles_as_one_plugin_labeled_step() {
     assert_eq!(state.events.borrow()[0].phase, CustomGripPhase::Begin);
     assert_eq!(state.events.borrow()[0].grip_id, 42);
     // The begin answer's preview is already live.
-    assert_eq!(app.tabs[i].scene.preview_wires.len(), 1);
+    assert_eq!(app.tabs[i].scene.previews.preview_wires.len(), 1);
 
     // Move: the plugin's preview REPLACES per event; the host draws no ghost
     // and moves nothing (the anchor arc is untouched mid-drag).
@@ -1057,7 +1057,7 @@ fn custom_grip_drag_settles_as_one_plugin_labeled_step() {
     assert_eq!(events[1].phase, CustomGripPhase::Move);
     assert_eq!(events[1].point, [18.0, 10.0, 0.0]);
     assert_eq!(
-        app.tabs[i].scene.preview_wires.len(),
+        app.tabs[i].scene.previews.preview_wires.len(),
         1,
         "the plugin's preview is the only live feedback"
     );
@@ -1082,7 +1082,7 @@ fn custom_grip_drag_settles_as_one_plugin_labeled_step() {
         "the settled drag totals exactly the plugin's one labeled step"
     );
     assert!((radius_of(&app, anchor) - 5.0).abs() < 1e-12);
-    assert!(app.tabs[i].scene.preview_wires.is_empty());
+    assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
 
     // Undo restores the arc byte-exactly.
     let _ = app.update(Message::Undo);
@@ -1113,7 +1113,7 @@ fn custom_grip_escape_leaves_the_drawing_byte_identical() {
     drop(events);
     assert_eq!(undo_entry_count(&app), before_undo, "cancel writes nothing");
     assert_eq!(serialized(&app, anchor), before);
-    assert!(app.tabs[i].scene.preview_wires.is_empty());
+    assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
     grip_points::remove_in_process_sink(TEST_PLUGIN);
 }
 
@@ -1487,7 +1487,7 @@ fn live_geometry_moves_elements_during_the_drag() {
         (radius_of(&app, anchor) - 6.25).abs() < 1e-9,
         "the move answer's live geometry is applied live"
     );
-    assert_eq!(app.tabs[i].scene.preview_wires.len(), 1);
+    assert_eq!(app.tabs[i].scene.previews.preview_wires.len(), 1);
     assert_eq!(
         undo_entry_count(&app),
         before_undo,

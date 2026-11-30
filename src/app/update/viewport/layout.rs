@@ -612,7 +612,7 @@ impl OpenCADStudio {
             self.grip_text_verts = Vec::new();
             self.grip_text_slide = false;
             for &handle in &handles {
-                self.tabs[i].scene.preview_hidden.remove(&handle);
+                self.tabs[i].scene.previews.preview_hidden.remove(&handle);
             }
             self.tabs[i].scene.clear_preview_wire();
             let changes: Vec<_> = handles
@@ -756,7 +756,7 @@ impl OpenCADStudio {
         self.grip_text_verts = Vec::new();
         self.grip_text_slide = false;
         for &handle in &handles {
-            self.tabs[i].scene.preview_hidden.remove(&handle);
+            self.tabs[i].scene.previews.preview_hidden.remove(&handle);
         }
         self.tabs[i].scene.clear_preview_wire();
         if !originals.is_empty() {

@@ -359,7 +359,7 @@ fn lower_endpoint_drag_previews_connected_tangent_profile_and_keeps_top_fixed() 
             assert!(
                 app.tabs[i]
                     .scene
-                    .preview_wires
+                    .previews.preview_wires
                     .iter()
                     .any(|wire| wire.name == handle.value().to_string() && wire.color[3] > 0.9),
                 "connected entity {handle:?} missing from preview"

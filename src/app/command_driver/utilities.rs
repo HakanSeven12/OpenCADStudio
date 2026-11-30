@@ -205,7 +205,7 @@ impl OpenCADStudio {
             if !self.grip_preview_handles.contains(&handle) {
                 self.grip_preview_handles.push(handle);
                 if !self.tabs[i].scene.meshes.contains_key(&handle) {
-                    self.tabs[i].scene.preview_hidden.insert(handle);
+                    self.tabs[i].scene.previews.preview_hidden.insert(handle);
                 }
             }
         }
@@ -376,7 +376,7 @@ impl OpenCADStudio {
             }
         }
         for &handle in &handles {
-            self.tabs[i].scene.preview_hidden.remove(&handle);
+            self.tabs[i].scene.previews.preview_hidden.remove(&handle);
         }
         let changes: Vec<_> = changed_handles
             .into_iter()

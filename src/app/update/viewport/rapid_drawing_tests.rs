@@ -91,7 +91,7 @@ fn point_modifier_mouse_moves_keep_the_parent_live_on_full_and_fast_paths() {
                     .as_mut()
                     .unwrap()
                     .on_preview_wires(cursor);
-                let actual = &app.tabs[i].scene.preview_wires;
+                let actual = &app.tabs[i].scene.previews.preview_wires;
                 assert!(!expected.is_empty());
                 assert_eq!(actual.first().unwrap().points, expected[0].points);
                 assert_eq!(
@@ -298,14 +298,14 @@ fn rapid_drawing_preview_coalesces_moves_and_flushes_latest_position() {
         let i = app.active_tab;
         app.snap_dwell.as_mut().unwrap().last_move_at = Instant::now();
         let _ = app.on_snap_dwell_tick();
-        assert!(!app.tabs[i].scene.preview_wires.is_empty(), "{command}");
-        let before = app.tabs[i].scene.preview_wires[0].points.clone();
+        assert!(!app.tabs[i].scene.previews.preview_wires.is_empty(), "{command}");
+        let before = app.tabs[i].scene.previews.preview_wires[0].points.clone();
         for x in 60..90 {
             let at = screen(&app, glam::DVec3::new(f64::from(x), 55.0, 0.0));
             move_to(&mut app, at);
         }
         assert_eq!(
-            app.tabs[i].scene.preview_wires[0].points, before,
+            app.tabs[i].scene.previews.preview_wires[0].points, before,
             "{command}"
         );
         assert!(app.snap_dwell.as_ref().unwrap().preview_dirty);
@@ -314,7 +314,7 @@ fn rapid_drawing_preview_coalesces_moves_and_flushes_latest_position() {
         let _ = app.on_snap_dwell_tick();
         assert!(!app.snap_dwell.as_ref().unwrap().preview_dirty);
         assert_ne!(
-            app.tabs[i].scene.preview_wires[0].points, before,
+            app.tabs[i].scene.previews.preview_wires[0].points, before,
             "{command}"
         );
         assert_eq!(app.tabs[i].last_cursor_world, latest);
@@ -349,7 +349,7 @@ fn drawing_preview_keeps_the_new_object_colour_on_full_and_fast_passes() {
         let colours = |app: &OpenCADStudio| -> Vec<[f32; 4]> {
             app.tabs[i]
                 .scene
-                .preview_wires
+                .previews.preview_wires
                 .iter()
                 .map(|wire| wire.color)
                 .collect()
@@ -453,7 +453,7 @@ fn stretch_cursor_move_keeps_live_lines_visible_even_during_fast_pointer_updates
     app.tabs[i].active_cmd = Some(Box::new(cmd));
 
     let preview_has_endpoint = |app: &OpenCADStudio, x: f32, y: f32| {
-        app.tabs[i].scene.preview_wires.iter().any(|wire| {
+        app.tabs[i].scene.previews.preview_wires.iter().any(|wire| {
             wire.points
                 .iter()
                 .any(|pt| (pt[0] - x).abs() < 0.1 && (pt[1] - y).abs() < 0.1)
@@ -671,7 +671,7 @@ fn dimension_and_constrained_moves_coalesce_and_flush_preview() {
     move_to(&mut app, start);
     app.snap_dwell.as_mut().unwrap().last_move_at = Instant::now();
     let _ = app.on_snap_dwell_tick();
-    assert!(!app.tabs[i].scene.preview_wires.is_empty());
+    assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
     let bits = |wires: &[crate::scene::WireModel]| -> Vec<[u32; 3]> {
         wires[0]
             .points
@@ -679,7 +679,7 @@ fn dimension_and_constrained_moves_coalesce_and_flush_preview() {
             .map(|p| [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()])
             .collect()
     };
-    let initial = bits(&app.tabs[i].scene.preview_wires);
+    let initial = bits(&app.tabs[i].scene.previews.preview_wires);
     for y in 20..35 {
         let at = screen(&app, glam::DVec3::new(40.0, f64::from(y), 0.0));
         move_to(&mut app, at);
@@ -689,11 +689,11 @@ fn dimension_and_constrained_moves_coalesce_and_flush_preview() {
         "rapid constrained dimension moves must defer full snap/preview rebuild"
     );
     assert!(!app.snap_dwell.as_ref().unwrap().snap_resolved);
-    assert_eq!(bits(&app.tabs[i].scene.preview_wires), initial);
+    assert_eq!(bits(&app.tabs[i].scene.previews.preview_wires), initial);
     app.snap_dwell.as_mut().unwrap().last_move_at = Instant::now();
     let _ = app.on_snap_dwell_tick();
     assert!(!app.snap_dwell.as_ref().unwrap().preview_dirty);
-    assert_ne!(bits(&app.tabs[i].scene.preview_wires), initial);
+    assert_ne!(bits(&app.tabs[i].scene.previews.preview_wires), initial);
 }
 
 #[test]

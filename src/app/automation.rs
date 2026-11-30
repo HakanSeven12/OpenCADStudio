@@ -6603,7 +6603,7 @@ DEAD
             assert!(cmd.is_selection_gathering(), "must ask for destinations");
             assert!(app.tabs[i].scene.selected.is_empty());
             assert!(
-                !app.tabs[i].scene.preview_wires.is_empty(),
+                !app.tabs[i].scene.previews.preview_wires.is_empty(),
                 "source must glow"
             );
             assert_eq!(
@@ -6918,7 +6918,7 @@ DEAD
 
         app.refresh_active_cmd_preview(i);
         assert!(
-            !app.tabs[i].scene.preview_wires.is_empty(),
+            !app.tabs[i].scene.previews.preview_wires.is_empty(),
             "a generic preview refresh must seed the selected source glow"
         );
 
@@ -6928,13 +6928,13 @@ DEAD
             "MATCHPROP should remain active for additional destinations"
         );
         assert!(
-            !app.tabs[i].scene.preview_wires.is_empty(),
+            !app.tabs[i].scene.previews.preview_wires.is_empty(),
             "applying one destination must immediately restore the source glow"
         );
 
         app.refresh_active_cmd_preview(i);
         assert!(
-            !app.tabs[i].scene.preview_wires.is_empty(),
+            !app.tabs[i].scene.previews.preview_wires.is_empty(),
             "later generic refreshes must not erase the source glow"
         );
     }

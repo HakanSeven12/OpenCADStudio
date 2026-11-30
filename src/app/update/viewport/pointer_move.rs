@@ -647,7 +647,7 @@ impl OpenCADStudio {
                 init_mark("history-originals");
                 for &handle in &preview_handles {
                     if !self.tabs[i].scene.meshes.contains_key(&handle) {
-                        self.tabs[i].scene.preview_hidden.insert(handle);
+                        self.tabs[i].scene.previews.preview_hidden.insert(handle);
                     }
                 }
                 let changes: Vec<_> = preview_handles
@@ -1269,7 +1269,7 @@ impl OpenCADStudio {
                 crate::perf_record!(
                     "[perf] grip-hatch-preview build={hatch_preview_ms:.1}ms handles={} models={}",
                     self.grip_preview_handles.len(),
-                    self.tabs[i].scene.preview_hatches.len(),
+                    self.tabs[i].scene.previews.preview_hatches.len(),
                 );
             }
             self.tabs[i].dirty = true;
@@ -1308,7 +1308,7 @@ impl OpenCADStudio {
                 // reintroduce self-snapping.
                 let keep_reference_overlay = edited_handles
                     .iter()
-                    .any(|handle| self.tabs[i].scene.preview_hidden.contains(handle));
+                    .any(|handle| self.tabs[i].scene.previews.preview_hidden.contains(handle));
                 let mut reference = if keep_reference_overlay {
                     self.grip_reference_wires.clone()
                 } else {
@@ -2817,7 +2817,7 @@ impl OpenCADStudio {
             if perf_move && preview_ms >= 1.0 {
                 crate::perf_record!(
                     "[perf] command-preview-compute {preview_ms:.2}ms wires={}",
-                    self.tabs[i].scene.preview_wires.len(),
+                    self.tabs[i].scene.previews.preview_wires.len(),
                 );
             }
             // Keep the throttle gate armed. The current position has already

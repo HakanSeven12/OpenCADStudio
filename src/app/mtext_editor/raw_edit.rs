@@ -83,6 +83,14 @@ impl crate::app::OpenCADStudio {
                                 cell.row,
                                 cell.column,
                             )
+                            .or_else(|| {
+                                crate::entities::table::cell_formula_shown(
+                                    doc,
+                                    table,
+                                    cell.row,
+                                    cell.column,
+                                )
+                            })
                             .is_none()
                                 && table.cell(cell.row, cell.column).is_some_and(|c| {
                                     c.contents.iter().any(|item| item.field_handle.is_some())

@@ -1081,6 +1081,85 @@ fn cell_formula_parts(
     row: usize,
     column: usize,
 ) -> Option<(String, String)> {
+    cell_formula_parts_with(document, table, row, column, false)
+}
+
+/// A formula cell's formula as the editor shows it, a field inside the
+/// formula (the 455 of `=(B7*455)/1000`, as a saved drawing stores one) written as
+/// its value. `None` for a cell that is not a formula field. Editing such a
+/// text and saving it stores the values, not the fields.
+pub fn cell_formula_shown(
+    document: &document::Document,
+    table: &Table,
+    row: usize,
+    column: usize,
+) -> Option<String> {
+    cell_formula_parts_with(document, table, row, column, true).map(|(formula, _)| formula)
+}
+
+/// The number format after a formula cell's formula, for a formula holding
+/// fields too (see `cell_formula_shown`).
+pub fn cell_formula_shown_format(
+    document: &document::Document,
+    table: &Table,
+    row: usize,
+    column: usize,
+) -> Option<String> {
+    cell_formula_parts_with(document, table, row, column, true)
+        .map(|(_, format)| format)
+        .filter(|format| !format.is_empty())
+}
+
+/// `code` with each `%<field>%` operand replaced by the field's value.
+fn expand_operands(
+    document: &document::Document,
+    table: &Table,
+    code: &str,
+    objects: &[document::Handle],
+) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = code;
+    while let Some(start) = rest.find("%<") {
+        out.push_str(&rest[..start]);
+        let inner = &rest[start + 2..];
+        // An operand may hold operands of its own.
+        let (mut depth, mut end, mut at) = (1usize, None, 0usize);
+        while at < inner.len() {
+            if inner[at..].starts_with("%<") {
+                depth += 1;
+                at += 2;
+            } else if inner[at..].starts_with(">%") {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(at);
+                    break;
+                }
+                at += 2;
+            } else {
+                at += inner[at..].chars().next().map_or(1, char::len_utf8);
+            }
+        }
+        let end = end?;
+        let host = Some(table.common.handle);
+        out.push_str(&crate::entities::field::evaluate(
+            document,
+            &inner[..end],
+            objects,
+            host,
+        )?);
+        rest = &inner[end + 2..];
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
+fn cell_formula_parts_with(
+    document: &document::Document,
+    table: &Table,
+    row: usize,
+    column: usize,
+    expand: bool,
+) -> Option<(String, String)> {
     let [content] = table.cell(row, column)?.contents.as_slice() else {
         return None;
     };
@@ -1098,6 +1177,19 @@ fn cell_formula_parts(
             return None;
         };
         current = field(*child)?;
+    }
+    let inlined = if expand && !current.child_fields.is_empty() {
+        document::fields::inline_code(document, current.handle)
+    } else {
+        None
+    };
+    if let Some((code, objects)) = inlined {
+        let (body, tail) = split_expression_code(&code)?;
+        let body = expand_operands(document, table, body, &objects)?;
+        if body.is_empty() || !(tail.is_empty() || tail.starts_with("\\f")) {
+            return None;
+        }
+        return Some((format!("={body}"), tail.to_string()));
     }
     let (body, tail) = split_expression_code(&current.code)?;
     // After the formula only a number format may follow (`\f "%lu2%pr3"`,

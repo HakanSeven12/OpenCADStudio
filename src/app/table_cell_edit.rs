@@ -94,7 +94,15 @@ impl OpenCADStudio {
         // A formula cell opens with its formula, like the reference does;
         // the value stays on screen everywhere else.
         let formula =
-            crate::entities::table::cell_formula_text(&scene.session.document, table, row, column);
+            crate::entities::table::cell_formula_text(&scene.session.document, table, row, column)
+                .or_else(|| {
+                    crate::entities::table::cell_formula_shown(
+                        &scene.session.document,
+                        table,
+                        row,
+                        column,
+                    )
+                });
         let initial = formula
             .clone()
             .unwrap_or_else(|| picture.text.value.clone());
@@ -300,6 +308,11 @@ impl OpenCADStudio {
             let format = match document.get_entity(handle) {
                 Some(EntityType::Table(table)) => {
                     crate::entities::table::cell_formula_format(document, table, row, column)
+                        .or_else(|| {
+                            crate::entities::table::cell_formula_shown_format(
+                                document, table, row, column,
+                            )
+                        })
                 }
                 _ => None,
             };

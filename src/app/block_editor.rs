@@ -116,8 +116,8 @@ impl OpenCADStudio {
         BlockEditCheckpoint {
             document: tab.scene.document.clone(),
             structure,
-            constraints: tab.scene.parametric_constraints.clone(),
-            parameters: tab.scene.named_parameters.clone(),
+            constraints: tab.scene.parametrics.parametric_constraints.clone(),
+            parameters: tab.scene.parametrics.named_parameters.clone(),
             dirty: tab.dirty,
             active_layer: tab.active_layer.clone(),
             hatches: tab.scene.hatches.clone(),
@@ -268,7 +268,7 @@ impl OpenCADStudio {
         let structure = (before_structure != after_structure)
             .then_some(StructureSnapshot::Full(before_structure));
         let mut scopes: Vec<_> = checkpoint.constraints.iter().map(|c| c.scope).collect();
-        for set in &tab.scene.parametric_constraints {
+        for set in &tab.scene.parametrics.parametric_constraints {
             if !scopes.contains(&set.scope) {
                 scopes.push(set.scope);
             }
@@ -286,7 +286,7 @@ impl OpenCADStudio {
                     .unwrap_or_else(empty);
                 let b = tab
                     .scene
-                    .parametric_constraints
+                    .parametrics.parametric_constraints
                     .iter()
                     .find(|c| c.scope == scope)
                     .cloned()
@@ -298,10 +298,10 @@ impl OpenCADStudio {
                 })
             })
             .collect();
-        let named_parameters = (checkpoint.parameters != tab.scene.named_parameters).then(|| {
+        let named_parameters = (checkpoint.parameters != tab.scene.parametrics.named_parameters).then(|| {
             (
                 checkpoint.parameters.clone(),
-                tab.scene.named_parameters.clone(),
+                tab.scene.parametrics.named_parameters.clone(),
             )
         });
         let active_layer = (checkpoint.active_layer != tab.active_layer)
@@ -353,7 +353,7 @@ impl OpenCADStudio {
             && session.unpersisted_pre_document.is_none()
             && history.checkpoint.active_layer == tab.active_layer
             && history.checkpoint.dirty == tab.dirty
-            && history.checkpoint.parameters == tab.scene.named_parameters
+            && history.checkpoint.parameters == tab.scene.parametrics.named_parameters
         {
             return false;
         }
@@ -564,7 +564,7 @@ impl OpenCADStudio {
             }
         };
         let mut constraints = history.checkpoint.constraints.clone();
-        for mut set in self.tabs[i].scene.parametric_constraints.iter().filter(|set| {
+        for mut set in self.tabs[i].scene.parametrics.parametric_constraints.iter().filter(|set| {
             matches!(set.scope, crate::scene::parametric_constraints::ParametricScope::Block(handle) if copied.handles.contains_key(&handle))
         }).cloned() {
             for group in &mut set.retained_standard_groups {
@@ -620,7 +620,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        let parameters = self.tabs[i].scene.named_parameters.clone();
+        let parameters = self.tabs[i].scene.parametrics.named_parameters.clone();
         let active_layer = self.tabs[i].active_layer.clone();
         let before = std::mem::replace(&mut self.tabs[i].scene.document, copied.document);
         let touched = crate::app::update::blocks_palette::changed_block_names(
@@ -628,8 +628,8 @@ impl OpenCADStudio {
             &self.tabs[i].scene.document,
         );
         drop(before);
-        self.tabs[i].scene.parametric_constraints = constraints;
-        self.tabs[i].scene.named_parameters = parameters;
+        self.tabs[i].scene.parametrics.parametric_constraints = constraints;
+        self.tabs[i].scene.parametrics.named_parameters = parameters;
         self.tabs[i].active_layer = active_layer;
         let mut delta = self
             .block_edit_delta(i, true)
@@ -877,8 +877,8 @@ impl OpenCADStudio {
                 } else {
                     self.tabs[i].scene.document = history.checkpoint.document;
                 }
-                self.tabs[i].scene.parametric_constraints = history.checkpoint.constraints;
-                self.tabs[i].scene.named_parameters = history.checkpoint.parameters;
+                self.tabs[i].scene.parametrics.parametric_constraints = history.checkpoint.constraints;
+                self.tabs[i].scene.parametrics.named_parameters = history.checkpoint.parameters;
                 self.tabs[i].active_layer = history.checkpoint.active_layer;
                 self.tabs[i].dirty = history.checkpoint.dirty;
                 self.tabs[i].scene.hatches = history.checkpoint.hatches;

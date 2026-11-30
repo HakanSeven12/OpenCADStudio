@@ -141,7 +141,7 @@ impl OpenCADStudio {
     /// the command never named. Say so: the drawing has changed somewhere
     /// the operator was not working, and nothing else would tell them.
     pub(crate) fn report_pending_network_moves(&mut self, i: usize) {
-        let moved = std::mem::take(&mut self.tabs[i].scene.constraint_network_moves);
+        let moved = std::mem::take(&mut self.tabs[i].scene.parametrics.constraint_network_moves);
         self.report_network_moves(moved);
     }
 
@@ -552,7 +552,7 @@ impl OpenCADStudio {
         let text = dynamic_dimension_text(
             &name,
             value,
-            self.tabs[i].scene.constraint_name_format,
+            self.tabs[i].scene.parametrics.constraint_name_format,
             false,
             Some(&expression),
             annotational,
@@ -609,7 +609,7 @@ impl OpenCADStudio {
             .scene
             .record_undo_parametric_constraints_before(scope, constraints_before);
         self.tabs[i].scene.record_undo_named_parameters_before();
-        self.tabs[i].scene.named_parameters = table;
+        self.tabs[i].scene.parametrics.named_parameters = table;
         let dimension = self.tabs[i].scene.add_entity(entity);
         let set = self.tabs[i].scene.parametric_constraint_set_mut(scope);
         let id = set.add(kind, refs, Some(DrivingValue::Named(name)));
@@ -744,7 +744,7 @@ impl OpenCADStudio {
         let text = dynamic_dimension_text(
             &name,
             value,
-            self.tabs[i].scene.constraint_name_format,
+            self.tabs[i].scene.parametrics.constraint_name_format,
             false,
             Some(&expression),
             annotational,
@@ -801,7 +801,7 @@ impl OpenCADStudio {
             .scene
             .record_undo_parametric_constraints_before(scope, constraints_before);
         self.tabs[i].scene.record_undo_named_parameters_before();
-        self.tabs[i].scene.named_parameters = table;
+        self.tabs[i].scene.parametrics.named_parameters = table;
         let dimension = self.tabs[i].scene.add_entity(entity);
         let set = self.tabs[i].scene.parametric_constraint_set_mut(scope);
         let id = set.add(kind, refs, Some(DrivingValue::Named(name)));
@@ -925,7 +925,7 @@ impl OpenCADStudio {
         let text = dynamic_dimension_text(
             &name,
             value,
-            self.tabs[i].scene.constraint_name_format,
+            self.tabs[i].scene.parametrics.constraint_name_format,
             false,
             Some(&expression),
             annotational,
@@ -1011,7 +1011,7 @@ impl OpenCADStudio {
             .scene
             .record_undo_parametric_constraints_before(scope, constraints_before);
         self.tabs[i].scene.record_undo_named_parameters_before();
-        self.tabs[i].scene.named_parameters = table;
+        self.tabs[i].scene.parametrics.named_parameters = table;
         let dimension = self.tabs[i].scene.add_entity(entity);
         let set = self.tabs[i].scene.parametric_constraint_set_mut(scope);
         let id = set.add(kind, refs, Some(DrivingValue::Named(name)));

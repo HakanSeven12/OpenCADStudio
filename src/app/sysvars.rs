@@ -2521,10 +2521,10 @@ fn setvar_constraintsolvemode(
         "CONSTRAINTBARDISPLAY" => app.constraint_bar_display,
         "CONSTRAINTBARMODE" => app.constraint_bar_mode,
         "CONSTRAINTNAMEFORMAT" => {
-            i16::from(app.tabs[i].scene.constraint_name_format)
+            i16::from(app.tabs[i].scene.parametrics.constraint_name_format)
         }
         "DYNCONSTRAINTDISPLAY" => {
-            i16::from(app.tabs[i].scene.dynamic_constraint_display)
+            i16::from(app.tabs[i].scene.parametrics.dynamic_constraint_display)
         }
         "CCONSTRAINTFORM" => i16::from(app.constraint_form_annotational),
         _ => unreachable!(),
@@ -2552,12 +2552,12 @@ fn setvar_constraintsolvemode(
                     }
                     "CONSTRAINTBARMODE" => app.constraint_bar_mode = mode,
                     "CONSTRAINTNAMEFORMAT" => {
-                        app.tabs[i].scene.constraint_name_format = mode as u8;
+                        app.tabs[i].scene.parametrics.constraint_name_format = mode as u8;
                         app.tabs[i].scene.refresh_dynamic_dimension_texts();
                         app.tabs[i].dirty = true;
                     }
                     "DYNCONSTRAINTDISPLAY" => {
-                        app.tabs[i].scene.dynamic_constraint_display =
+                        app.tabs[i].scene.parametrics.dynamic_constraint_display =
                             mode != 0;
                         app.tabs[i].scene.refresh_hidden_dynamic_dimensions();
                     }

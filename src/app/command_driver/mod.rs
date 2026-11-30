@@ -138,7 +138,7 @@ impl OpenCADStudio {
         // a handler that applies a follow-up result must not wipe it.
         let outermost = self.result_depth == 0;
         if outermost {
-            self.tabs[i].scene.constraint_network_moves.clear();
+            self.tabs[i].scene.parametrics.constraint_network_moves.clear();
         }
         let panel_updates = self.tabs[i]
             .active_cmd

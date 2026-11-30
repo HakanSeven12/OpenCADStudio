@@ -46,7 +46,7 @@ fn two_lines() -> (OpenCADStudio, usize, Handle, Handle) {
     // to the drawing's defaults, so every label prints the number it says.
     // The name the prompt offers is free in another sense: a new drawing has
     // no parameters, so the first `angN` is `ang1`.
-    app.tabs[i].scene.constraint_name_format = 2;
+    app.tabs[i].scene.parametrics.constraint_name_format = 2;
     pin_whole_degrees(&mut app, i);
     let drawn = app.tabs[i]
         .scene
@@ -71,7 +71,7 @@ fn circles(at: &[&str], radius: &str) -> (OpenCADStudio, usize, Vec<Handle>) {
     // Pinned rather than left at the default, because the label below is
     // printed through it; a new drawing has no parameters, so the first
     // `radN` is `rad1`.
-    app.tabs[i].scene.constraint_name_format = 2;
+    app.tabs[i].scene.parametrics.constraint_name_format = 2;
     let drawn = app.tabs[i]
         .scene
         .document

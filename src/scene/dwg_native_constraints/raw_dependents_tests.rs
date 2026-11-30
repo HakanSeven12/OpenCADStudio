@@ -164,7 +164,7 @@ fn a_model_space_network_raw_objects_depend_on_keeps_its_handles() {
     let bound = bind_raw_network(&mut scene.document, model);
     read_as_opened(&mut scene);
     assert!(
-        scene.named_parameters.get("look_1").is_some(),
+        scene.parametrics.named_parameters.get("look_1").is_some(),
         "opening reads the variable into the drawing's parameters"
     );
     let variable = scene.document.objects.get(&bound.variable).cloned();
@@ -209,7 +209,7 @@ fn a_changed_drawing_parameter_rebuilds_the_model_space_network() {
     let model = scene.document.header.model_space_block_handle;
     let bound = bind_raw_network(&mut scene.document, model);
     read_as_opened(&mut scene);
-    scene.named_parameters.set("look_1", "0").unwrap();
+    scene.parametrics.named_parameters.set("look_1", "0").unwrap();
 
     scene.sync_native_parametric_graph();
 

@@ -367,7 +367,7 @@ pub(crate) fn constraint_records_json(
     entity: document::Handle,
 ) -> Value {
     let mut records = Vec::new();
-    for set in &scene.parametric_constraints {
+    for set in &scene.parametrics.parametric_constraints {
         for constraint in set.constraints_referencing(entity) {
             let mut participants: Vec<String> = Vec::new();
             for reference in &constraint.refs {

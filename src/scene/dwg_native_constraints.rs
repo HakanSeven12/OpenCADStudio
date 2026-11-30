@@ -4194,14 +4194,14 @@ impl Scene {
     }
 
     pub(crate) fn load_named_parameters_from_document(&mut self) {
-        self.named_parameters = model_network_parameters(&self.document);
+        self.parametrics.named_parameters = model_network_parameters(&self.document);
     }
 
     pub(crate) fn load_parametric_constraints_from_document(&mut self) {
-        self.parametric_constraints.clear();
+        self.parametrics.parametric_constraints.clear();
         // Dynamic dimensions read from the file get their screen size on the
         // first tick after the view is known.
-        self.dynamic_dimension_camera_gen = None;
+        self.parametrics.dynamic_dimension_camera_gen = None;
         let owners: Vec<_> = self
             .document
             .block_records
@@ -4211,9 +4211,9 @@ impl Scene {
         let dictionary_owners = super::block_authoring::DictionaryOwners::publish(&self.document);
         for owner in owners {
             if let Some(set) =
-                native_constraint_set(&self.document, owner, &mut self.named_parameters)
+                native_constraint_set(&self.document, owner, &mut self.parametrics.named_parameters)
             {
-                self.parametric_constraints.push(set);
+                self.parametrics.parametric_constraints.push(set);
             }
         }
         drop(dictionary_owners);
@@ -4228,7 +4228,7 @@ impl Scene {
     /// A freshly opened drawing already holds the graph we just decoded.
     /// Record its model so an unrelated first edit does not rewrite it.
     pub(crate) fn mark_loaded_native_graph_current(&mut self) {
-        self.native_graph_fingerprint = Some(self.constraint_model_fingerprint());
+        self.parametrics.native_graph_fingerprint = Some(self.constraint_model_fingerprint());
     }
 
     /// Makes the standard associative graph match the live command model.
@@ -4244,7 +4244,7 @@ impl Scene {
         // adopt graph variables into `named_parameters`
         // (`native_constraint_set` inside), so the stored hash must reflect
         // the post-sync state to compare equal on the next unchanged edit.
-        self.native_graph_fingerprint = Some(self.constraint_model_fingerprint());
+        self.parametrics.native_graph_fingerprint = Some(self.constraint_model_fingerprint());
     }
 
     fn sync_native_parametric_graph_inner(&mut self) {
@@ -4254,7 +4254,7 @@ impl Scene {
             .iter()
             .map(|record| record.handle)
             .collect();
-        for set in &self.parametric_constraints {
+        for set in &self.parametrics.parametric_constraints {
             let owner = set.scope.owner_handle(&self.document);
             if !owner.is_null() && !owners.contains(&owner) {
                 owners.push(owner);
@@ -4280,7 +4280,7 @@ impl Scene {
         let mut scopes = Vec::new();
         for (owner, existing) in owners.into_iter().zip(existing_networks) {
             let runtime = self
-                .parametric_constraints
+                .parametrics.parametric_constraints
                 .iter()
                 .find(|set| set.scope.owner_handle(&self.document) == owner)
                 .cloned();
@@ -4289,7 +4289,7 @@ impl Scene {
                     &self.document,
                     owner,
                     runtime.as_ref(),
-                    &self.named_parameters,
+                    &self.parametrics.named_parameters,
                     &raw_dependents,
                 ) {
                     kept_networks.push(network);
@@ -4299,14 +4299,14 @@ impl Scene {
             let set = match runtime {
                 Some(set) => Some(set),
                 None if existing => {
-                    native_constraint_set(&self.document, owner, &mut self.named_parameters)
+                    native_constraint_set(&self.document, owner, &mut self.parametrics.named_parameters)
                 }
                 None => None,
             };
             if set.is_none()
                 && !existing
                 && (owner != model_owner
-                    || (self.named_parameters.is_empty() && !has_pending_surfaces(&self.document)))
+                    || (self.parametrics.named_parameters.is_empty() && !has_pending_surfaces(&self.document)))
             {
                 continue;
             }
@@ -4347,7 +4347,7 @@ impl Scene {
         let rebuilt_scopes = scopes.len();
         for (index, (owner, set, variables, groups, foreign)) in scopes.into_iter().enumerate() {
             let parameters = if set.local_parameters.is_empty() {
-                &self.named_parameters
+                &self.parametrics.named_parameters
             } else {
                 &set.local_parameters
             };
@@ -4432,8 +4432,8 @@ impl Scene {
     /// the solver refreshes them every solve and they never feed the graph.
     pub(super) fn constraint_model_fingerprint(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
-        hash_parameter_table(&self.named_parameters, &mut hasher);
-        for set in &self.parametric_constraints {
+        hash_parameter_table(&self.parametrics.named_parameters, &mut hasher);
+        for set in &self.parametrics.parametric_constraints {
             hash_constraint_set(set, &mut hasher);
         }
         hasher.finish()
@@ -5032,7 +5032,7 @@ mod tests {
         let mut scene = Scene::new();
         let a = line_entity(&mut scene, (0.0, 0.0), (10.0, 0.0));
         let b = line_entity(&mut scene, (0.0, 5.0), (10.0, 5.0));
-        scene.named_parameters.set("gap", "5").unwrap();
+        scene.parametrics.named_parameters.set("gap", "5").unwrap();
         let set = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);
         set.add(
             ConstraintKind::Horizontal,
@@ -5074,7 +5074,7 @@ mod tests {
                 ConstraintKind::DistanceY,
             ]
         );
-        assert_eq!(restored.named_parameters.resolve("gap"), Ok(5.0));
+        assert_eq!(restored.parametrics.named_parameters.resolve("gap"), Ok(5.0));
         assert_eq!(
             set.constraints[2].driving_param,
             Some(DrivingValue::Named("gap".to_string()))
@@ -5119,7 +5119,7 @@ mod tests {
         restored.load_named_parameters_from_document();
         restored.load_parametric_constraints_from_document();
 
-        assert!(restored.named_parameters.is_empty());
+        assert!(restored.parametrics.named_parameters.is_empty());
         for (index, block_handle) in block_handles.into_iter().enumerate() {
             let set = restored
                 .parametric_constraint_set(ParametricScope::Block(block_handle))
@@ -5148,8 +5148,8 @@ mod tests {
                 .values()
                 .filter(|object| matches!(object, ObjectType::XRecord(_)))
                 .count();
-            scene.named_parameters.set("width", "12").unwrap();
-            scene.named_parameters.set("height", "width / 2").unwrap();
+            scene.parametrics.named_parameters.set("width", "12").unwrap();
+            scene.parametrics.named_parameters.set("height", "width / 2").unwrap();
             scene.sync_native_parametric_graph();
 
             assert_eq!(
@@ -5172,8 +5172,8 @@ mod tests {
                 .unwrap_or_else(|e| panic!("reload {ext}: {e}"));
             restored.load_named_parameters_from_document();
 
-            assert_eq!(restored.named_parameters.resolve("width"), Ok(12.0));
-            assert_eq!(restored.named_parameters.resolve("height"), Ok(6.0));
+            assert_eq!(restored.parametrics.named_parameters.resolve("width"), Ok(12.0));
+            assert_eq!(restored.parametrics.named_parameters.resolve("height"), Ok(6.0));
         }
     }
 
@@ -5372,7 +5372,7 @@ mod tests {
         let a = line_entity(&mut scene, (0.0, 0.0), (10.0, 0.0));
         let b = line_entity(&mut scene, (20.0, 0.0), (30.0, 0.0));
         scene
-            .named_parameters
+            .parametrics.named_parameters
             .set("gap", "5")
             .expect("defining the parameter should succeed");
         scene

@@ -2392,7 +2392,7 @@ impl super::Scene {
         scope: ParametricScope,
         id: ConstraintId,
     ) -> bool {
-        !self.hidden_parametric_constraints.contains(&(scope, id))
+        !self.parametrics.hidden_parametric_constraints.contains(&(scope, id))
     }
 
     /// Rewrites every dynamic dimension's text from its constraint's
@@ -2400,7 +2400,7 @@ impl super::Scene {
     /// reading `constraint_name_format` selects, and moves its extension
     /// origins to where the solve left the constraint points.
     pub(crate) fn refresh_dynamic_dimension_texts(&mut self) {
-        let format = self.constraint_name_format;
+        let format = self.parametrics.constraint_name_format;
         let mut updates: Vec<(
             Handle,
             String,
@@ -2410,10 +2410,10 @@ impl super::Scene {
         )> = Vec::new();
         // A reference (driven) constraint's parameter follows the geometry.
         let mut followed: Vec<(String, f64)> = Vec::new();
-        for set in &self.parametric_constraints {
+        for set in &self.parametrics.parametric_constraints {
             let model_table = set.local_parameters.is_empty();
             let table = if model_table {
-                &self.named_parameters
+                &self.parametrics.named_parameters
             } else {
                 &set.local_parameters
             };
@@ -2521,9 +2521,9 @@ impl super::Scene {
         }
         for (name, measured) in followed {
             let source = measured_expression(measured);
-            if self.named_parameters.get(&name).map(|p| p.source.as_str()) != Some(source.as_str())
+            if self.parametrics.named_parameters.get(&name).map(|p| p.source.as_str()) != Some(source.as_str())
             {
-                let _ = self.named_parameters.set(&name, &source);
+                let _ = self.parametrics.named_parameters.set(&name, &source);
             }
         }
         for (handle, text, points, angle_points, radial) in updates {
@@ -2572,7 +2572,7 @@ impl super::Scene {
     ) -> bool {
         self.is_parametric_constraint_visible(scope, id)
             && kind.bar_mode_bit().is_none_or(|bit| bar_mode & bit != 0)
-            && (self.shown_parametric_constraints.contains(&(scope, id))
+            && (self.parametrics.shown_parametric_constraints.contains(&(scope, id))
                 || (display_mode & 2 != 0 && related_entity_selected))
     }
 
@@ -2583,11 +2583,11 @@ impl super::Scene {
         id: ConstraintId,
         display_mode: i16,
     ) {
-        self.hidden_parametric_constraints.remove(&(scope, id));
+        self.parametrics.hidden_parametric_constraints.remove(&(scope, id));
         if display_mode & 1 != 0 {
-            self.shown_parametric_constraints.insert((scope, id));
+            self.parametrics.shown_parametric_constraints.insert((scope, id));
         } else {
-            self.shown_parametric_constraints.remove(&(scope, id));
+            self.parametrics.shown_parametric_constraints.remove(&(scope, id));
         }
         // Every production `add` flows through here, so this bump covers all
         // constraint creations (add / add_axis_constraint / AUTOCONSTRAIN /
@@ -2619,11 +2619,11 @@ impl super::Scene {
             .collect();
         for id in &ids {
             if visible {
-                self.hidden_parametric_constraints.remove(&(scope, *id));
-                self.shown_parametric_constraints.insert((scope, *id));
+                self.parametrics.hidden_parametric_constraints.remove(&(scope, *id));
+                self.parametrics.shown_parametric_constraints.insert((scope, *id));
             } else {
-                self.hidden_parametric_constraints.insert((scope, *id));
-                self.shown_parametric_constraints.remove(&(scope, *id));
+                self.parametrics.hidden_parametric_constraints.insert((scope, *id));
+                self.parametrics.shown_parametric_constraints.remove(&(scope, *id));
             }
         }
         self.refresh_hidden_dynamic_dimensions();
@@ -2659,7 +2659,7 @@ impl super::Scene {
 
     /// True when an angular constraint drives with the parameter `name`.
     pub(crate) fn parameter_is_angular(&self, name: &str) -> bool {
-        self.parametric_constraints
+        self.parametrics.parametric_constraints
             .iter()
             .flat_map(|set| set.constraints.iter())
             .any(|constraint| {
@@ -2671,7 +2671,7 @@ impl super::Scene {
     /// A parameter's value as -PARAMETERS prints it: an angle at angular
     /// precision within one turn, anything else with four decimals.
     pub(crate) fn parameter_value_text(&self, name: &str) -> String {
-        let Ok(value) = self.named_parameters.resolve(name) else {
+        let Ok(value) = self.parametrics.named_parameters.resolve(name) else {
             return "**".to_string();
         };
         if self.parameter_is_angular(name) {
@@ -2685,7 +2685,7 @@ impl super::Scene {
     /// True for a dynamic dimension of a dimensional constraint (not an
     /// annotational one, which is an ordinary plotted dimension).
     pub(crate) fn is_dynamic_dimension(&self, handle: Handle) -> bool {
-        self.parametric_constraints.iter().any(|set| {
+        self.parametrics.parametric_constraints.iter().any(|set| {
             set.dimensions
                 .values()
                 .any(|dimension| *dimension == handle)
@@ -2717,7 +2717,7 @@ impl super::Scene {
     pub(crate) fn selected_dimensional_constraint_dimensions(&self) -> Vec<Handle> {
         let selected = self.selected_handles_in_order();
         let mut handles: Vec<Handle> = Vec::new();
-        for set in &self.parametric_constraints {
+        for set in &self.parametrics.parametric_constraints {
             for dimension in set.dimensions.values() {
                 if selected.contains(dimension) && !handles.contains(dimension) {
                     handles.push(*dimension);
@@ -2739,7 +2739,7 @@ impl super::Scene {
         annotational_layer: &str,
     ) -> bool {
         use crate::entities::dim_override as ov;
-        let is_dimensional = self.parametric_constraints.iter().any(|set| {
+        let is_dimensional = self.parametrics.parametric_constraints.iter().any(|set| {
             set.dimensions
                 .values()
                 .any(|dimension| *dimension == handle)
@@ -2799,7 +2799,7 @@ impl super::Scene {
     ) -> document::Document {
         use crate::entities::dim_override as ov;
         let mut document = self.document.clone();
-        for set in &self.parametric_constraints {
+        for set in &self.parametrics.parametric_constraints {
             for handle in set.dimensions.values().copied() {
                 if self.dimension_is_annotational(handle) {
                     continue;
@@ -2866,12 +2866,12 @@ impl super::Scene {
         let Some(wpp) = self.world_per_pixel() else {
             return;
         };
-        if !force && self.dynamic_dimension_camera_gen == Some(self.camera_generation) {
+        if !force && self.parametrics.dynamic_dimension_camera_gen == Some(self.camera_generation) {
             return;
         }
-        self.dynamic_dimension_camera_gen = Some(self.camera_generation);
+        self.parametrics.dynamic_dimension_camera_gen = Some(self.camera_generation);
         let handles: Vec<Handle> = self
-            .parametric_constraints
+            .parametrics.parametric_constraints
             .iter()
             .flat_map(|set| set.dimensions.values().copied())
             .collect();
@@ -3000,7 +3000,7 @@ impl super::Scene {
     /// changed.
     pub(crate) fn refresh_hidden_dynamic_dimensions(&mut self) {
         let linked: rustc_hash::FxHashSet<Handle> = self
-            .parametric_constraints
+            .parametrics.parametric_constraints
             .iter()
             .flat_map(|set| set.dimensions.values().copied())
             .collect();
@@ -3017,28 +3017,28 @@ impl super::Scene {
             .map(|entity| entity.common().handle)
             .collect();
         let mut desired: rustc_hash::FxHashSet<Handle> = self
-            .parametric_constraints
+            .parametrics.parametric_constraints
             .iter()
             .flat_map(|set| {
                 set.dimensions.iter().filter_map(|(id, dimension)| {
                     (!self.dimension_is_annotational(*dimension)
-                        && (!self.dynamic_constraint_display
+                        && (!self.parametrics.dynamic_constraint_display
                             || !self.is_parametric_constraint_visible(set.scope, *id)))
                     .then_some(*dimension)
                 })
             })
             .collect();
         desired.extend(orphans);
-        if desired == self.hidden_dynamic_dimensions {
+        if desired == self.parametrics.hidden_dynamic_dimensions {
             return;
         }
         let changes: Vec<_> = self
-            .hidden_dynamic_dimensions
+            .parametrics.hidden_dynamic_dimensions
             .symmetric_difference(&desired)
             .copied()
             .map(|handle| (handle, super::ChangeKind::Modified))
             .collect();
-        self.hidden_dynamic_dimensions = desired;
+        self.parametrics.hidden_dynamic_dimensions = desired;
         // The memoised glyph placements read this set on every display mode
         // (dynamic pills filter `entity_temporarily_hidden` unconditionally),
         // so a change here must invalidate them — this covers all four
@@ -3063,7 +3063,7 @@ impl super::Scene {
         let mut found = false;
         let mut changed = false;
         if let Some(set) = self
-            .parametric_constraints
+            .parametrics.parametric_constraints
             .iter_mut()
             .find(|set| set.scope == scope)
         {
@@ -3366,7 +3366,7 @@ impl super::Scene {
         &self,
         scope: ParametricScope,
     ) -> Option<&ParametricConstraintSet> {
-        self.parametric_constraints
+        self.parametrics.parametric_constraints
             .iter()
             .find(|s| s.scope == scope)
     }
@@ -3381,15 +3381,15 @@ impl super::Scene {
         scope: ParametricScope,
     ) -> &mut ParametricConstraintSet {
         if let Some(index) = self
-            .parametric_constraints
+            .parametrics.parametric_constraints
             .iter()
             .position(|s| s.scope == scope)
         {
-            &mut self.parametric_constraints[index]
+            &mut self.parametrics.parametric_constraints[index]
         } else {
-            self.parametric_constraints
+            self.parametrics.parametric_constraints
                 .push(ParametricConstraintSet::new(scope));
-            self.parametric_constraints.last_mut().expect("just pushed")
+            self.parametrics.parametric_constraints.last_mut().expect("just pushed")
         }
     }
 
@@ -3662,7 +3662,7 @@ impl super::Scene {
             combined = combined.wrapping_add(item_hash(item));
             count += 1;
         }
-        for item in self.hidden_dynamic_dimensions.iter() {
+        for item in self.parametrics.hidden_dynamic_dimensions.iter() {
             combined = combined.wrapping_add(item_hash(item));
             count += 1;
         }
@@ -3671,11 +3671,11 @@ impl super::Scene {
                 combined = combined.wrapping_add(item_hash(item));
                 count += 1;
             }
-            for item in self.hidden_parametric_constraints.iter() {
+            for item in self.parametrics.hidden_parametric_constraints.iter() {
                 combined = combined.wrapping_add(item_hash(item));
                 count += 1;
             }
-            for item in self.shown_parametric_constraints.iter() {
+            for item in self.parametrics.shown_parametric_constraints.iter() {
                 combined = combined.wrapping_add(item_hash(item));
                 count += 1;
             }
@@ -3710,7 +3710,7 @@ impl super::Scene {
     ) -> std::sync::Arc<[GlyphEntry]> {
         let key = GlyphKey {
             scope,
-            c_epoch: self.constraints_epoch,
+            c_epoch: self.parametrics.constraints_epoch,
             g_epoch: self.geometry_epoch,
             cam_gen: self.camera_generation,
             active_vp: self.active_viewport,
@@ -3798,7 +3798,7 @@ impl super::Scene {
             Option<DrivingValue>,
             Option<Vector3>,
         )> = Vec::new();
-        for (scope_index, set) in self.parametric_constraints.iter().enumerate() {
+        for (scope_index, set) in self.parametrics.parametric_constraints.iter().enumerate() {
             for c in &set.constraints {
                 if !c.enabled || !c.refs.iter().all(|r| handle_map.contains_key(&r.entity)) {
                     continue;
@@ -3826,8 +3826,8 @@ impl super::Scene {
         let mut touched: Vec<Handle> = Vec::new();
         for (scope_index, kind, refs, driving_param, axis_direction) in to_add {
             touched.extend(refs.iter().map(|r| r.entity));
-            self.parametric_constraints[scope_index].add(kind, refs, driving_param);
-            self.parametric_constraints[scope_index]
+            self.parametrics.parametric_constraints[scope_index].add(kind, refs, driving_param);
+            self.parametrics.parametric_constraints[scope_index]
                 .constraints
                 .last_mut()
                 .expect("the copied constraint was just added")
@@ -3852,7 +3852,7 @@ impl super::Scene {
     /// still needs `Scene::document.get_entity`.
     pub fn parameter_usage(&self, name: &str) -> Vec<ParameterUsage> {
         let mut out = Vec::new();
-        for set in &self.parametric_constraints {
+        for set in &self.parametrics.parametric_constraints {
             for c in &set.constraints {
                 let Some(DrivingValue::Named(n)) = &c.driving_param else {
                     continue;
@@ -4081,7 +4081,7 @@ mod tests {
     #[test]
     fn a_reference_label_shows_the_span_the_geometry_now_has() {
         let mut scene = super::super::Scene::new();
-        scene.constraint_name_format = 2;
+        scene.parametrics.constraint_name_format = 2;
         // Off-axis, so the span after the move reads 100 only vertically;
         // across X it is 60.
         let mut line = document::entities::Line::from_points(
@@ -4955,7 +4955,7 @@ mod tests {
             vec![ParametricRef::whole(h(1))],
             None,
         );
-        scene.hidden_parametric_constraints.insert((scope, id));
+        scene.parametrics.hidden_parametric_constraints.insert((scope, id));
 
         assert!(!scene.should_display_parametric_constraint(
             scope,

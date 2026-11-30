@@ -275,7 +275,7 @@ fn block_constraint_shading_reuses_reports_and_updates_after_constraint_changes(
         );
     assert_eq!(wire_color(&scene.entity_wires(), handles[1]), palette[3]);
     let epoch = scene.geometry_epoch;
-    for set in &mut scene.parametric_constraints {
+    for set in &mut scene.parametrics.parametric_constraints {
         for constraint in &mut set.constraints {
             constraint.enabled = false;
         }
@@ -347,7 +347,7 @@ fn block_constraint_shading_never_changes_reference_or_plot_colors() {
 #[test]
 fn block_constraint_report_tracks_named_parameters_and_geometry_epochs() {
     let (mut scene, definition, handles) = display_fixture();
-    scene.named_parameters.set("radius", "2").unwrap();
+    scene.parametrics.named_parameters.set("radius", "2").unwrap();
     scene
         .parametric_constraint_set_mut(ParametricScope::Block(definition))
         .add(
@@ -357,7 +357,7 @@ fn block_constraint_report_tracks_named_parameters_and_geometry_epochs() {
         );
     let report = scene.block_constraint_report(definition);
     assert_eq!(report[&handles[2]], Status::Partial);
-    scene.named_parameters.set("radius", "0").unwrap();
+    scene.parametrics.named_parameters.set("radius", "0").unwrap();
     let invalid = scene.block_constraint_report(definition);
     assert_eq!(invalid[&handles[2]], Status::Unavailable);
     assert!(!std::sync::Arc::ptr_eq(&report, &invalid));

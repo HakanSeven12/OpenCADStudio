@@ -16,7 +16,7 @@ fn fixture() -> (OpenCADStudio, usize, Handle, Handle) {
     let i = app.active_tab;
     // Pinned rather than left at the default, because every label below is
     // printed through it; the drawing is new, so `d1` is the first free name.
-    app.tabs[i].scene.constraint_name_format = 2;
+    app.tabs[i].scene.parametrics.constraint_name_format = 2;
     let line = app.tabs[i]
         .scene
         .document
@@ -257,7 +257,7 @@ fn angular_fixture() -> (OpenCADStudio, usize, Handle) {
     let i = app.active_tab;
     // Pinned rather than left at the default, because the label is printed
     // through it; the drawing is new, so `ang1` is the first free name.
-    app.tabs[i].scene.constraint_name_format = 2;
+    app.tabs[i].scene.parametrics.constraint_name_format = 2;
     let mut legs: Vec<Handle> = app.tabs[i]
         .scene
         .document

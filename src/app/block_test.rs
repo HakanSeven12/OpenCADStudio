@@ -115,10 +115,10 @@ impl OpenCADStudio {
         });
         tab.active_layer = self.tabs[i].active_layer.clone();
         tab.scene.document = document;
-        tab.scene.named_parameters = self.tabs[i].scene.named_parameters.clone();
-        tab.scene.parametric_constraints = self.tabs[i]
+        tab.scene.parametrics.named_parameters = self.tabs[i].scene.parametrics.named_parameters.clone();
+        tab.scene.parametrics.parametric_constraints = self.tabs[i]
             .scene
-            .parametric_constraints
+            .parametrics.parametric_constraints
             .iter()
             .filter(|set| {
                 matches!(

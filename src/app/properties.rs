@@ -2276,7 +2276,7 @@ impl OpenCADStudio {
         // A dynamic dimension shows only its constraint and text
         // rotation, as the reference does.
         let title = match crate::scene::parametric_constraints::dynamic_dimension_constraint(
-            &self.tabs[i].scene.parametric_constraints,
+            &self.tabs[i].scene.parametrics.parametric_constraints,
             handle,
         ) {
             Some((set, constraint)) => {

@@ -2584,6 +2584,8 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
+    /// The drawing's parametric state as the session keeps it (`Parametrics`).
+    pub(crate) parametrics: Parametrics,
     /// What is selected in the drawing (`SelectionSet`).
     pub selection_set: SelectionSet,
     /// What the view highlights beyond the selection (`Highlights`).
@@ -2869,26 +2871,6 @@ pub struct Scene {
     /// Memoized background image resolution to avoid repeated filesystem probes on each render frame.
     background_image_cache:
         RefCell<HashMap<String, Option<crate::scene::model::image_model::DecodedImage>>>,
-    /// Runtime parametric constraint sets decoded from standard graph scopes.
-    pub(crate) parametric_constraints: Vec<parametric_constraints::ParametricConstraintSet>,
-    /// Handles a constraint addition's solve moved that the command did not
-    /// name. The result driver clears the list at the outermost result and
-    /// drains it once that result is applied; a command that adds constraints
-    /// without a result drains it itself.
-    pub(crate) constraint_network_moves: Vec<Handle>,
-    /// Scratch list a solve fills with the entities it moved, whether or not
-    /// anyone asked for a report. Only a constraint addition copies it into
-    /// `constraint_network_moves`; every other solve drops it.
-    solve_moved: Vec<Handle>,
-    /// CONSTRAINTNAMEFORMAT: what a dynamic dimension's text shows —
-    /// 0 the parameter name, 1 the value, 2 `name=value`.
-    pub constraint_name_format: u8,
-    /// DYNCONSTRAINTDISPLAY: whether dynamic dimensions draw at all.
-    pub dynamic_constraint_display: bool,
-    /// Dynamic dimensions DCHIDE or DYNCONSTRAINTDISPLAY 0 keep off screen.
-    hidden_dynamic_dimensions: HashSet<Handle>,
-    /// The camera generation the dynamic dimensions were last scaled for.
-    dynamic_dimension_camera_gen: Option<u64>,
     /// The view scale the rasters of the underlays of model space are made
     /// for: the model view's, or with a sheet in view that of its viewports
     /// (`sheet_model_view`).
@@ -2901,29 +2883,6 @@ pub struct Scene {
     /// Rasters `apply_reseed` just took: the bump it makes does not draw them
     /// again.
     fresh_images: HashSet<Handle>,
-    /// Session-only visibility overrides for constraint glyphs.
-    hidden_parametric_constraints: HashSet<(
-        parametric_constraints::ParametricScope,
-        parametric_constraints::ConstraintId,
-    )>,
-    /// Constraint glyphs explicitly shown through the constraint-bar commands.
-    shown_parametric_constraints: HashSet<(
-        parametric_constraints::ParametricScope,
-        parametric_constraints::ConstraintId,
-    )>,
-    /// Bumped on every parametric-constraint-set mutation (add / remove /
-    /// metadata edit / visibility override / whole-set restore). The
-    /// constraint-glyph memoization keys on this so a stale cache can never
-    /// outlive the edit that invalidated it — a missed bump is a
-    /// correctness bug (stale glyphs), not just a perf miss.
-    constraints_epoch: u64,
-    /// Document-wide named-parameter and expression table decoded from
-    /// standard associative variables.
-    pub(crate) named_parameters: named_parameters::ParameterTable,
-    /// Content hash of the constraint model as of the last
-    /// `sync_native_parametric_graph`, letting geometry-only edits skip the
-    /// graph rebuild. `None` until the first sync records one.
-    native_graph_fingerprint: Option<u64>,
     /// Pending REDRAW force set, keyed by viewport `instance_id`. Populated by
     /// `request_refresh` and drained per-id by `refresh_consume` from whichever
     /// builder owns that instance. Never touches geometry_epoch/block_epoch.
@@ -3043,6 +3002,75 @@ pub struct Scene {
     /// [`UndoRecording`].
     undo_recording: Option<UndoRecording>,
 }
+
+/// The drawing's parametric state as the session keeps it: the constraint
+/// sets and what a solve moved, how constraints and dynamic dimensions are
+/// shown and hidden, the named parameters and the native graph fingerprint.
+pub(crate) struct Parametrics {
+    /// Runtime parametric constraint sets decoded from standard graph scopes.
+    pub(crate) parametric_constraints: Vec<parametric_constraints::ParametricConstraintSet>,
+    /// Handles a constraint addition's solve moved that the command did not
+    /// name. The result driver clears the list at the outermost result and
+    /// drains it once that result is applied; a command that adds constraints
+    /// without a result drains it itself.
+    pub(crate) constraint_network_moves: Vec<Handle>,
+    /// Scratch list a solve fills with the entities it moved, whether or not
+    /// anyone asked for a report. Only a constraint addition copies it into
+    /// `constraint_network_moves`; every other solve drops it.
+    solve_moved: Vec<Handle>,
+    /// CONSTRAINTNAMEFORMAT: what a dynamic dimension's text shows —
+    /// 0 the parameter name, 1 the value, 2 `name=value`.
+    pub constraint_name_format: u8,
+    /// DYNCONSTRAINTDISPLAY: whether dynamic dimensions draw at all.
+    pub dynamic_constraint_display: bool,
+    /// Dynamic dimensions DCHIDE or DYNCONSTRAINTDISPLAY 0 keep off screen.
+    hidden_dynamic_dimensions: HashSet<Handle>,
+    /// The camera generation the dynamic dimensions were last scaled for.
+    dynamic_dimension_camera_gen: Option<u64>,
+    /// Session-only visibility overrides for constraint glyphs.
+    hidden_parametric_constraints: HashSet<(
+        parametric_constraints::ParametricScope,
+        parametric_constraints::ConstraintId,
+    )>,
+    /// Constraint glyphs explicitly shown through the constraint-bar commands.
+    shown_parametric_constraints: HashSet<(
+        parametric_constraints::ParametricScope,
+        parametric_constraints::ConstraintId,
+    )>,
+    /// Bumped on every parametric-constraint-set mutation (add / remove /
+    /// metadata edit / visibility override / whole-set restore). The
+    /// constraint-glyph memoization keys on this so a stale cache can never
+    /// outlive the edit that invalidated it — a missed bump is a
+    /// correctness bug (stale glyphs), not just a perf miss.
+    constraints_epoch: u64,
+    /// Document-wide named-parameter and expression table decoded from
+    /// standard associative variables.
+    pub(crate) named_parameters: named_parameters::ParameterTable,
+    /// Content hash of the constraint model as of the last
+    /// `sync_native_parametric_graph`, letting geometry-only edits skip the
+    /// graph rebuild. `None` until the first sync records one.
+    native_graph_fingerprint: Option<u64>,
+}
+
+impl Parametrics {
+    fn new() -> Self {
+        Self {
+            parametric_constraints: Vec::new(),
+            constraint_network_moves: Vec::new(),
+            solve_moved: Vec::new(),
+            constraint_name_format: 2,
+            dynamic_constraint_display: true,
+            hidden_dynamic_dimensions: HashSet::default(),
+            dynamic_dimension_camera_gen: None,
+            hidden_parametric_constraints: HashSet::default(),
+            shown_parametric_constraints: HashSet::default(),
+            constraints_epoch: 0,
+            named_parameters: named_parameters::ParameterTable::new(),
+            native_graph_fingerprint: None,
+        }
+    }
+}
+
 
 /// What is selected in the drawing: the entities in the order they were picked,
 /// the previous selection, the sub-segments and the constraint picked, the
@@ -3792,6 +3820,7 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            parametrics: Parametrics::new(),
             selection_set: SelectionSet::new(),
             highlights: Highlights::new(),
             view_state: ViewState::new(),
@@ -3865,22 +3894,10 @@ impl Scene {
             tables_modified: HashSet::default(),
             associative_centerline_source_cache: RefCell::new(None),
             center_notices: Vec::new(),
-            parametric_constraints: Vec::new(),
-            constraint_network_moves: Vec::new(),
-            solve_moved: Vec::new(),
-            constraint_name_format: 2,
-            dynamic_constraint_display: true,
-            hidden_dynamic_dimensions: HashSet::default(),
-            dynamic_dimension_camera_gen: None,
             underlay_scale: raster_scale::RasterScale::default(),
             ole_scale: raster_scale::RasterScale::default(),
             pending_reseed: None,
             fresh_images: HashSet::default(),
-            hidden_parametric_constraints: HashSet::default(),
-            shown_parametric_constraints: HashSet::default(),
-            constraints_epoch: 0,
-            named_parameters: named_parameters::ParameterTable::new(),
-            native_graph_fingerprint: None,
             has_associative_centers: std::cell::Cell::new(None),
             has_dimension_associations: std::cell::Cell::new(None),
             has_underlays: std::cell::Cell::new(None),
@@ -4266,7 +4283,7 @@ impl Scene {
     pub fn install_prepared_open_geometry(&self, prepared: PreparedOpenGeometry) {
         // The loader tessellated before the constraints were read, so its
         // wires still hold the dynamic dimensions that must stay hidden.
-        if !self.hidden_dynamic_dimensions.is_empty() {
+        if !self.parametrics.hidden_dynamic_dimensions.is_empty() {
             return;
         }
         *self.caches.dependency_index_cache.borrow_mut() = prepared.dependency_index;
@@ -4951,7 +4968,7 @@ impl Scene {
             || self.previews.preview_hidden.contains(&handle)
             || self.previews.command_preview_hidden.contains(&handle)
             || self.mtext_editor_hidden == Some(handle)
-            || self.hidden_dynamic_dimensions.contains(&handle)
+            || self.parametrics.hidden_dynamic_dimensions.contains(&handle)
     }
 
     /// Replace the command-owned source hide set and refresh only handles whose
@@ -5825,7 +5842,7 @@ impl Scene {
     /// memoised `cached_glyph_placements` accessor).
     #[allow(dead_code)]
     pub(crate) fn constraints_epoch(&self) -> u64 {
-        self.constraints_epoch
+        self.parametrics.constraints_epoch
     }
 
     /// Drops the named parameters in `names` that no constraint drives any more.
@@ -5839,7 +5856,7 @@ impl Scene {
             .into_iter()
             .filter(|name| {
                 !self
-                    .parametric_constraints
+                    .parametrics.parametric_constraints
                     .iter()
                     .flat_map(|set| set.constraints.iter())
                     .any(|constraint| {
@@ -5864,7 +5881,7 @@ impl Scene {
     /// constraint set or its visibility overrides — a missed bump serves
     /// stale glyphs.
     pub(crate) fn bump_constraints_epoch(&mut self) {
-        self.constraints_epoch += 1;
+        self.parametrics.constraints_epoch += 1;
     }
 
     pub fn cached_scale_picker_list(&self) -> std::sync::Arc<Vec<(String, f32, f64)>> {
@@ -11638,7 +11655,7 @@ impl Scene {
         let has_temporary_hidden = self.object_isolation.is_active()
             || !self.previews.preview_hidden.is_empty()
             || !self.previews.command_preview_hidden.is_empty()
-            || !self.hidden_dynamic_dimensions.is_empty();
+            || !self.parametrics.hidden_dynamic_dimensions.is_empty();
         let visibility_ok = |e: &'doc EntityType| {
             let c = e.common();
             if c.invisible && self.display_entity_invisible(c) {

@@ -3496,7 +3496,7 @@ fn erasing_one_of_two_lines_that_share_a_parameter_keeps_the_parameter() {
     {
         let scene = &mut app.tabs[i].scene;
         let set = scene
-            .parametric_constraints
+            .parametrics.parametric_constraints
             .iter_mut()
             .find(|set| set.scope == ParametricScope::ModelSpace)
             .expect("the model-space set");
@@ -3742,7 +3742,7 @@ fn the_delete_command_keeps_a_parameter_a_surviving_constraint_still_drives() {
     {
         let scene = &mut app.tabs[i].scene;
         let set = scene
-            .parametric_constraints
+            .parametrics.parametric_constraints
             .iter_mut()
             .find(|set| set.scope == ParametricScope::ModelSpace)
             .expect("the model-space set");

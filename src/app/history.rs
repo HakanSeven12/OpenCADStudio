@@ -420,7 +420,7 @@ impl OpenCADStudio {
         let visibility_after = self.tabs[i].scene.visibility_states.clone();
         let visibility_states = (pending.visibility_states_before != visibility_after)
             .then_some((pending.visibility_states_before, visibility_after));
-        let sets_after = &self.tabs[i].scene.parametric_constraints;
+        let sets_after = &self.tabs[i].scene.parametrics.parametric_constraints;
         let mut parametric_constraints: Vec<ParametricConstraintsEntryDelta> = Vec::new();
         for scope in pending
             .parametric_constraints_before
@@ -625,7 +625,7 @@ impl OpenCADStudio {
             recorder,
             reference_designations_before: Vec::new(),
             reference_session_before: self.reference_session_state(i),
-            parametric_constraints_before: self.tabs[i].scene.parametric_constraints.clone(),
+            parametric_constraints_before: self.tabs[i].scene.parametrics.parametric_constraints.clone(),
             named_parameters_before: self.tabs[i].scene.named_parameters().clone(),
             plugin_owned: false,
             keep_empty: false,
@@ -1633,7 +1633,7 @@ impl OpenCADStudio {
                     .any(|record| record.handle == owner)
                 {
                     scene
-                        .parametric_constraints
+                        .parametrics.parametric_constraints
                         .retain(|set| set.scope != entry.scope);
                     continue;
                 }
@@ -1650,7 +1650,7 @@ impl OpenCADStudio {
             scene.visibility_states = if undo { before } else { after }.clone();
         }
         if let Some((before, after)) = &d.named_parameters {
-            scene.named_parameters = if undo { before } else { after }.clone();
+            scene.parametrics.named_parameters = if undo { before } else { after }.clone();
         }
         let (sel, dirty) = if undo {
             (&d.selected_before, d.dirty_before)

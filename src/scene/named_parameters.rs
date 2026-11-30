@@ -778,11 +778,11 @@ impl Scene {
     /// [`Scene::named_parameters_mut`] to
     /// define/redefine/remove a parameter.
     pub fn named_parameters(&self) -> &ParameterTable {
-        &self.named_parameters
+        &self.parametrics.named_parameters
     }
 
     pub fn named_parameters_mut(&mut self) -> &mut ParameterTable {
-        &mut self.named_parameters
+        &mut self.parametrics.named_parameters
     }
 }
 

@@ -343,7 +343,7 @@ impl Scene {
     /// Records the drawing-wide parameter table before its first mutation in
     /// the current undo transaction.
     pub(crate) fn record_undo_named_parameters_before(&mut self) {
-        let before = self.named_parameters.clone();
+        let before = self.parametrics.named_parameters.clone();
         if let Some(recording) = self.undo_recording.as_mut() {
             recording.named_parameters_before.get_or_insert(before);
         }
@@ -1224,7 +1224,7 @@ impl Scene {
             let refreshed = self.refresh_associative_path_arrays(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("path-arrays");
-            if solve_parametric && !self.parametric_constraints.is_empty() {
+            if solve_parametric && !self.parametrics.parametric_constraints.is_empty() {
                 let refreshed = self.refresh_parametric_constraints_with_initial_policy(
                     &changes,
                     driven_refs,
@@ -1235,14 +1235,14 @@ impl Scene {
                 // The solve records everything it moved, including geometry
                 // the caller named. Only a constraint addition reports the
                 // rest; every other solve swallows the record.
-                let moved = std::mem::take(&mut self.solve_moved);
+                let moved = std::mem::take(&mut self.parametrics.solve_moved);
                 if report_before.is_some() {
                     // The refreshes above may have appended annotation
                     // handles to `changes`; those are never solved, so
                     // counting them as named changes nothing.
                     let named: HashSet<Handle> =
                         changes.iter().map(|(handle, _)| *handle).collect();
-                    self.constraint_network_moves
+                    self.parametrics.constraint_network_moves
                         .extend(moved.into_iter().filter(|handle| !named.contains(handle)));
                 }
                 // The solve moved geometry the refreshes above never saw (a
@@ -1274,7 +1274,7 @@ impl Scene {
             }
         }
         if sync_native_graph
-            && (!self.parametric_constraints.is_empty() || !self.named_parameters.is_empty())
+            && (!self.parametrics.parametric_constraints.is_empty() || !self.parametrics.named_parameters.is_empty())
         {
             self.refresh_dynamic_dimension_texts();
             // The stored associative graph rebuilds only when the constraint
@@ -1291,7 +1291,7 @@ impl Scene {
             // parameter, which is itself graph input.
             let fingerprint = self.constraint_model_fingerprint();
             bump_mark("fingerprint");
-            if self.native_graph_fingerprint != Some(fingerprint) {
+            if self.parametrics.native_graph_fingerprint != Some(fingerprint) {
                 self.sync_native_parametric_graph();
                 bump_mark("native-graph-sync");
             }

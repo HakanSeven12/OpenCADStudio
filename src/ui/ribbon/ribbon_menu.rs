@@ -16,7 +16,7 @@ use iced::{
 
 use super::layout::QatItem;
 use super::{extras, Ribbon};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::icons;
 use crate::ui::popup::context_menu::{MENU_ROW_H, MENU_SEP_H};
 use crate::ui::style::{chrome, text_metrics};

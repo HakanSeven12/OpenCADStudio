@@ -5,7 +5,7 @@
 use iced::widget::{Space, button, column, container, row, text, text_input};
 use iced::{Element, Fill, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::entities::dim_inspect::Shape;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button_styled_opt, field_style};

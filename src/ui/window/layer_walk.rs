@@ -11,7 +11,7 @@
 //! layer-table rebuild between a click and the next view pass cannot retarget
 //! a row through a stale index.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::io::xref_model::wildcard_match;
 use crate::t;
 use crate::ui::kit;

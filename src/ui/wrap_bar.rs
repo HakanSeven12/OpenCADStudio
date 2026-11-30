@@ -32,7 +32,7 @@ use iced::{
     Vector,
 };
 
-use crate::app::Message;
+use crate::ui::message::Message;
 
 thread_local! {
     /// Screen bounds of every ribbon dropdown button, keyed by dropdown id, so

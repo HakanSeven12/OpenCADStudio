@@ -32,7 +32,7 @@ const PATTERN_PREVIEW_H: f32 = 58.0;
 pub(crate) const PATTERN_PICKER_W: f32 = 348.0;
 pub(crate) const PATTERN_PICKER_H: f32 = 720.0;
 const LINETYPE_MENU_W: f32 = 220.0;
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::model::object::{PropSection, PropValue};
 use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 
@@ -2834,7 +2834,7 @@ mod tests {
     fn choice_row_messages(
         current: &str,
         keys: &[(iced::keyboard::Key, iced::keyboard::key::Code)],
-    ) -> Vec<crate::app::Message> {
+    ) -> Vec<crate::ui::message::Message> {
         use iced::futures::executor::block_on;
         use iced::keyboard;
         use iced_test::core::{renderer::Headless, shell, window};
@@ -2904,10 +2904,10 @@ mod tests {
             "ANSI31",
             super::PatternPickerMessages {
                 search_id: "test-hatch-pattern-search",
-                on_search: |v0| crate::app::Message::Prop(PropMsg::HatchPatternSearchChanged(v0)),
-                on_confirm: crate::app::Message::Prop(PropMsg::HatchPatternConfirm),
-                on_focus: |v0| crate::app::Message::Prop(PropMsg::HatchPatternFocus(v0)),
-                on_changed: |v0| crate::app::Message::Prop(PropMsg::HatchPatternChanged(v0)),
+                on_search: |v0| crate::ui::message::Message::Prop(PropMsg::HatchPatternSearchChanged(v0)),
+                on_confirm: crate::ui::message::Message::Prop(PropMsg::HatchPatternConfirm),
+                on_focus: |v0| crate::ui::message::Message::Prop(PropMsg::HatchPatternFocus(v0)),
+                on_changed: |v0| crate::ui::message::Message::Prop(PropMsg::HatchPatternChanged(v0)),
             },
         );
         let mut ui = UserInterface::build(
@@ -2938,11 +2938,11 @@ mod tests {
         assert_ne!(mouse_interaction, iced::mouse::Interaction::None);
     }
 
-    fn commits(messages: &[crate::app::Message]) -> Vec<(&'static str, &str)> {
+    fn commits(messages: &[crate::ui::message::Message]) -> Vec<(&'static str, &str)> {
         messages
             .iter()
             .filter_map(|msg| match msg {
-                crate::app::Message::Prop(PropMsg::GeomChoiceChanged { field, value }) => {
+                crate::ui::message::Message::Prop(PropMsg::GeomChoiceChanged { field, value }) => {
                     Some((*field, value.as_str()))
                 }
                 _ => None,
@@ -3034,7 +3034,7 @@ mod tests {
     /// reference is in before any row has been applied.
     fn block_choice_row_messages(
         keys: &[(iced::keyboard::Key, iced::keyboard::key::Code)],
-    ) -> Vec<crate::app::Message> {
+    ) -> Vec<crate::ui::message::Message> {
         use crate::scene::model::object::{
             BlockParameterComponent, BlockParameterKey, PropValue, Property,
         };
@@ -3104,11 +3104,11 @@ mod tests {
         messages
     }
 
-    fn block_choice_picks(messages: &[crate::app::Message]) -> Vec<usize> {
+    fn block_choice_picks(messages: &[crate::ui::message::Message]) -> Vec<usize> {
         messages
             .iter()
             .filter_map(|msg| match msg {
-                crate::app::Message::Prop(PropMsg::BlockChoice { index, .. }) => Some(*index),
+                crate::ui::message::Message::Prop(PropMsg::BlockChoice { index, .. }) => Some(*index),
                 _ => None,
             })
             .collect()

@@ -14,7 +14,7 @@ use iced::widget::{
 };
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::draw::draw::attdef::Justify;
 use crate::t;
 use crate::ui::style::common::muted_style;

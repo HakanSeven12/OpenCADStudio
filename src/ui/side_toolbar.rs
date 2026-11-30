@@ -10,7 +10,7 @@
 use iced::widget::{button, column, container, text, tooltip};
 use iced::{Background, Border, Element, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::{IconKind, ToolDef};
 use crate::ui::ribbon::RibbonMsg;
 

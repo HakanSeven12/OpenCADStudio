@@ -3,7 +3,7 @@
 //! its points. The switches are the cloud's own hidden scans and regions, so
 //! the tree is read straight from the document on every view.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::model::point_cloud::{self, UNASSIGNED_OFF};
 use crate::ui::dock::PanelId;
 use crate::ui::kit;

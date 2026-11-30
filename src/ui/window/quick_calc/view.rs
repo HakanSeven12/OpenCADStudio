@@ -11,7 +11,7 @@ use super::{
     INPUT_ID, KeypadMode, Preview, QuickCalcMsg, QuickCalcPalette, Section, UnitCat, continues_ans,
     has_length_suffix,
 };
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::calc::{AngleMode, Value};
 use crate::modules::draw::inquiry::calc_pick::PickKind;
 use crate::ui::dock::{Chrome, PanelId};

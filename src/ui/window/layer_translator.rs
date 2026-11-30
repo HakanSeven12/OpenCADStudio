@@ -9,7 +9,7 @@
 use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text};
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::draw::layers::laytrans::{Mapping, TargetLayer};
 use crate::t;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};

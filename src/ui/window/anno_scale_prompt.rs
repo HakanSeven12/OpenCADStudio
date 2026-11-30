@@ -5,7 +5,7 @@
 use iced::widget::{Space, checkbox, column, pick_list, row, text};
 use iced::{Element, Fill};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::dialog_button_styled_opt;
 

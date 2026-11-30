@@ -158,7 +158,16 @@ class TestCode(unittest.TestCase):
 
 
 class MessageException(unittest.TestCase):
-    def test_ui_may_use_the_app_message_type(self):
+    """`ALLOWED` names single items a module may take from a higher one. The
+    message type lives in `ui` now, so the list is empty; these tests put an
+    entry back to check the mechanism."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(arch_check.ALLOWED, {("ui", "app"): {"Message"}})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_an_allowed_item_is_not_counted(self):
         found = edges({
             "ui/a.rs": "use crate::app::Message;\n",
             "ui/b.rs": "fn f() -> crate::app::Message { crate::app::Message::Open }\n",
@@ -250,8 +259,8 @@ class Readiness(unittest.TestCase):
         self.assertEqual(ready({"io/a.rs": "fn f() {}\nuse crate::scene::S;\n"}),
                          {"ocs_io": ({"io -> scene": {"src/io/a.rs": 2}}, {})})
 
-    def test_the_message_exception_does_not_apply_to_a_crate(self):
-        self.assertEqual(edges({"ui/a.rs": "use crate::app::Message;\n"}), {})
+    def test_ui_taking_the_message_from_app_counts(self):
+        self.assertIn("ui -> app", edges({"ui/a.rs": "use crate::app::Message;\n"}))
         self.assertEqual(ready({"ui/a.rs": "use crate::app::Message;\n"}),
                          {"ocs_ui": ({"ui -> app": {"src/ui/a.rs": 1}}, {})})
 

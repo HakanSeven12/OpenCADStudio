@@ -1,6 +1,6 @@
 //! Multiline style manager.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::muted_style;
 use iced::widget::{button, canvas, checkbox, column, container, row, text, text_input};

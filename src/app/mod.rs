@@ -3,6 +3,14 @@ pub use crate::ui::messages::{
 };
 pub(crate) use crate::ui::window::find_replace::{FindMatchKey, FindPart, FindReplaceState, FindResult};
 pub use crate::ui::window::open_progress::OpenProgress;
+pub use crate::ui::messages::{
+    ContextMenuEditMsg, ContextMenuNav, ModalKind, PasteFocus, RecentView, StartSection,
+    SystemClipboardText,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use crate::ui::messages::{SaveContinuation, SaveOutcome, SavePurpose};
+#[cfg(target_arch = "wasm32")]
+pub use crate::ui::messages::WebSaveallEntry;
 pub(crate) mod alias;
 #[cfg(windows)]
 pub(crate) mod alt_code;
@@ -365,17 +373,6 @@ pub const SNAP_PREVIEW_INTERVAL_MS: u128 = 16;
 /// leaves behind is empty.
 pub const MOVE_COALESCE_FROM_MS: u64 = 8;
 
-/// Keyboard navigation inside the open right-click context menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ContextMenuNav {
-    Up,
-    Down,
-    /// Pick the highlighted row (or the default row when none is highlighted).
-    Enter,
-    /// Pick the next row whose mnemonic letter matches.
-    Mnemonic(char),
-}
-
 /// Where Ctrl has taken a hot polyline grip. `grip_id` and `world` describe the
 /// grip as it was picked up; `active_grip_id` is the grip the current stage
 /// holds, which differs while a new vertex is being placed.
@@ -460,26 +457,6 @@ struct AddSelectedRestore {
     ribbon_color: AcadColor,
     ribbon_linetype: String,
     ribbon_lineweight: LineWeight,
-}
-
-/// Which Start-page section a narrow (tabbed) Start page is showing.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, serde::Serialize, serde::Deserialize)]
-pub enum StartSection {
-    Recent,
-    Videos,
-    #[default]
-    Welcome,
-    Discussions,
-    Supporters,
-}
-
-/// How the Start page lists recent files.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, serde::Serialize, serde::Deserialize)]
-pub enum RecentView {
-    #[default]
-    List,
-    Icons,
-    Preview,
 }
 
 /// What the Space / Enter keys currently mean at the command line. One
@@ -2369,24 +2346,6 @@ pub(super) enum PendingClose {
     Quit,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) enum SavePurpose {
-    Manual,
-    SaveAs,
-    /// Control Save As without permission to replace an existing destination.
-    SaveAsNew,
-    Autosave,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) enum SaveContinuation {
-    None,
-    CloseTab,
-    Quit,
-}
-
 #[derive(Debug, Clone)]
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) struct PendingNativeThumbnailSave {
@@ -2485,243 +2444,9 @@ pub(super) struct PendingExternalChange {
     set_current_path: bool,
 }
 
-/// One tab's slot in a web SAVEALL round (`saveall_web`): the tab identity,
-/// download name and race-guard markers snapshot when serialization started,
-/// plus the writer result — the future fills `result` in before the
-/// completion message is built. The web counterpart of native's
-/// `SaveOutcome`, minus the path/continuation bookkeeping SAVEALL never had.
-#[derive(Debug, Clone)]
-#[cfg(target_arch = "wasm32")]
-pub struct WebSaveallEntry {
-    tab_id: u64,
-    path: PathBuf,
-    filename: String,
-    ext: String,
-    version: document::DxfVersion,
-    geometry_epoch: u64,
-    edit_revision: u64,
-    camera_generation: u64,
-    result: Result<Vec<u8>, String>,
-}
-
-#[derive(Debug, Clone)]
-#[cfg(not(target_arch = "wasm32"))]
-pub struct SaveOutcome {
-    job_id: u64,
-    tab_id: u64,
-    epoch: u64,
-    revision: u64,
-    camera_generation: u64,
-    path: PathBuf,
-    physical_path: Option<PathBuf>,
-    version: document::DxfVersion,
-    previous_autosave: Option<PathBuf>,
-    set_current_path: bool,
-    purpose: SavePurpose,
-    continuation: SaveContinuation,
-    refreshed_preview: Option<Option<document::Preview>>,
-    result: Result<(), crate::io::SaveFailure>,
-}
-
 pub use crate::scene::clipboard::*;
 
-/// The right-click menu editor's actions.
-#[derive(Debug, Clone)]
-pub enum ContextMenuEditMsg {
-    /// Show or hide the row with this key.
-    Toggle(String),
-    Draft(String),
-    /// Add the typed command.
-    Add,
-    Remove(usize),
-    /// Move a user command up (`true`) or down.
-    Move(usize, bool),
-    /// Leave the editor.
-    Done,
-}
-
-/// Which in-canvas modal dialog is currently open (Plan B). At most one shows
-/// at a time; dialog-specific data lives in its own fields. Closed via the
-/// modal's ✕ (`Message::CloseModal`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModalKind {
-    About,
-    Shortcuts,
-    PluginManager,
-    PluginConsent,
-    UpdateNotice,
-    DonationPrompt,
-    LayerStateManager,
-    LayerTranslator,
-    DrawingUnits,
-    /// Customize User Interface (CUI): the user's ribbon panels.
-    RibbonCustomize,
-    BlockDefinition,
-    PdfAttach,
-    PointCloudAttach,
-    PointCloudColorMap,
-    PcSection,
-    ViewBackground,
-    ImageAdjust,
-    RefEdit,
-    PdfPassword,
-    DimInspect,
-    TableCellBorders,
-    TableCellContents,
-    TableCellBlock,
-    TableCellFormat,
-    TableCellWarning,
-    /// The annotation scale asked for before a session's first annotative text.
-    AnnotationScalePrompt,
-    /// The surface list of a Create Points > Surface command.
-    SurfaceList,
-    PointGroup,
-    CorridorPoints,
-    PointBlocks,
-    BlockDuplicate,
-    DuplicatePoint,
-    /// A window of the Text Editor tab (paragraph, columns, mask, find).
-    MTextDialog,
-    /// A value typed into a cell that is not of the cell's data type.
-    TableCellEntry,
-    PdfShxSettings,
-    UnderlayLayers,
-    PdfImportSettings,
-    /// TXT2MTXT's Text to MText Settings, over the running command.
-    Txt2MtxtSettings,
-    /// MATCHPROP's Property Settings, over the running command.
-    MatchPropSettings,
-    Spell,
-    PdfImportFile,
-    XrefAttach,
-    WriteBlock,
-    GeometricTolerance,
-    AttDef,
-    AttDefEdit,
-    InsertAttributes,
-    /// Block Attribute Manager (BATTMAN / ATTMAN).
-    AttMan,
-    CountInvalidArea,
-    Field,
-    DraftingSettings,
-    AutoConstrainSettings,
-    LayerStateEditor,
-    Plot,
-    /// The Plot dialog's Preview: the sheet as it will plot.
-    PlotPreview,
-    PrintAll,
-    LayoutManager,
-    Plotstyle,
-    TextStyle,
-    TableStyle,
-    MlStyle,
-    MLeaderStyle,
-    DimStyle,
-    LinetypeManager,
-    StyleImport,
-    Unsaved,
-    BlockEditChanges,
-    BlockEditPicker,
-    Rename,
-    DesignCenter,
-    Purge,
-    DrawingProperties,
-    GeographicLocation,
-    SelectSimilarSettings,
-    BlockSaveAs,
-    BlockVisibility,
-    BlockLookup,
-    BlockPropertiesTable,
-    SaveDialog,
-    Recovery,
-    /// Fonts referenced by the drawing are missing on this machine.
-    MissingFonts,
-    RecoveryPrompt,
-    Options,
-    FindReplace,
-    /// OVERKILL settings for the selected objects.
-    Overkill,
-    GeometryCleanupSettings,
-    AecDropWarning,
-    /// A converter would drop part of the drawing on save.
-    ConversionLoss,
-    IfccadAlphaWarning,
-    #[cfg(not(target_arch = "wasm32"))]
-    FileInUse,
-    #[cfg(not(target_arch = "wasm32"))]
-    ExternalChange,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    AssocPrompt,
-    PointStyle,
-    AttributeEditor,
-    LayerDeleteWarning,
-    Aliases,
-    NamedParameters,
-    BlockEditorSettings,
-    VisualStyles,
-    BlockCycleOrder,
-    ScaleManager,
-    /// Add / remove the annotation scales a single selected object has a
-    /// per-object representation for.
-    AnnoObjectScale,
-    /// URL/description collection editor opened by the Hyperlink property row.
-    Hyperlink,
-    InsertTable,
-    DataLinkManager,
-    DataExtraction,
-    /// DATAEXTRACTION on a drawing never saved: save it first.
-    DataExtractionUnsaved,
-    /// The scene is drawn by a software rasterizer, or not at all: what that
-    /// means and what usually fixes it. Queued once per verdict; the status
-    /// bar's ⚠ pill reopens it.
-    GpuWarning,
-    /// Reference Manager help window (toolbar Help button).
-    XrefHelp,
-    /// Sheet set wizard, properties and sheet / subset forms.
-    SheetSet,
-    /// IMPORT's Import File window.
-    ImportFile,
-    /// DGNIMPORT's DGN Import window.
-    DgnImport,
-    IfcPlan,
-    /// IMPORT's 3D Studio Import window.
-    TdsImport,
-    /// A 3D Studio import set to ask: one mesh with several materials.
-    TdsMaterial,
-    /// A texture map a 3D Studio import did not find, one window per map.
-    TdsMissingMap,
-    HatchBoundaryWarning,
-    /// An extraction table outdated at open/save/plot/publish.
-    ExtractionOutdated,
-    /// Web: a crash-recovery autosave snapshot newer than the drawing's last
-    /// save awaits a restore/discard decision. Distinct from the corrupt-file
-    /// `RecoveryPrompt` — nothing is wrong with the drawing itself.
-    #[cfg(target_arch = "wasm32")]
-    AutosaveRestore,
-    /// Declarative modal dialog opened by a plugin.
-    PluginDialog,
-}
-
-/// The text input holding focus when Ctrl+V arrives (native only).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PasteFocus {
-    None,
-    CommandLine,
-    /// Any other text field (dialogs, panels).
-    Field,
-}
-
-mod message;
-pub use self::message::*;
-
-#[derive(Debug, Clone)]
-pub enum SystemClipboardText {
-    Text(String),
-    EmptyOrUnsupported,
-    Unavailable,
-    Occupied,
-    ConversionFailed,
-}
+pub use crate::ui::message::*;
 
 impl OpenCADStudio {
     /// Install the Start-page video list, decoding each thumbnail's JPEG into

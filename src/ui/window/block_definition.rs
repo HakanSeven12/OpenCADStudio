@@ -10,7 +10,7 @@ use iced::widget::{
 };
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::entities::common::{coordinate_text, parse_length};
 use crate::modules::draw::units;
 use crate::scene::WireModel;

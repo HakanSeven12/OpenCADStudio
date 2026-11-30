@@ -5,7 +5,7 @@
 //! live here once so a new dialog reads like the existing ones and a theme
 //! tweak lands everywhere.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::dropdown_list::pick_list;
 use crate::ui::style::common::muted_style;
 use iced::widget::{button, container, radio, row, text, text_input, Space};

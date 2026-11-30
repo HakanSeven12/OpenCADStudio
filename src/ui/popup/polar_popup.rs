@@ -4,7 +4,7 @@ use crate::t;
 use iced::widget::{button, container, row, text, text_input};
 use iced::{Element, Fill, Length};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::statusbar::status_menu::Entry;
 
 /// Angle increments offered in the picker, in degrees. Matches the common

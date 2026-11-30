@@ -5,7 +5,7 @@
 use super::math::{self, Hsb};
 use super::widgets::ColorArea;
 use super::ColorPickerMsg;
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use iced::widget::{
     button, column, container, row, slider, stack, text, text_input, vertical_slider, Space,

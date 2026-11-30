@@ -3,7 +3,7 @@
 use iced::{Background, Border, Color, Element, Length, Shadow, Theme};
 use iced_aw::menu::{DrawPath, Item, Menu, MenuBar};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 
 /// One row in a status-bar menu.
 pub struct Entry<'a> {

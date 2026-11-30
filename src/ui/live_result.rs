@@ -2,7 +2,7 @@
 //! bar for how much of the scope it is, and per-type / per-layer lines with
 //! bars of their own.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use iced::widget::{button, column, container, row, text, Space};
 use iced::{Background, Border, Element, Fill, Length, Theme};
 

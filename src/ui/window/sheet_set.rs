@@ -4,7 +4,7 @@
 //! Import Layout and Rename & Renumber forms. The tree is read from the
 //! sheet set database (`.dst`) itself on every view.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::dock::PanelId;
 use crate::ui::kit;

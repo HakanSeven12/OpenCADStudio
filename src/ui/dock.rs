@@ -1541,7 +1541,7 @@ pub fn strip_hit(y: f32, layout: &[StripGroup]) -> StripHit {
 
 // ── Shared panel chrome ─────────────────────────────────────────────────
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use iced::widget::{button, container, mouse_area, row, text, tooltip, Space};
 use iced::{Background, Element, Length, Theme};
 
@@ -1835,7 +1835,7 @@ pub(crate) struct VerticalLabel {
     pub centered: bool,
 }
 
-impl iced::widget::canvas::Program<crate::app::Message> for VerticalLabel {
+impl iced::widget::canvas::Program<crate::ui::message::Message> for VerticalLabel {
     type State = ();
 
     fn draw(
@@ -2344,7 +2344,7 @@ mod tests {
         // Into a window of its own and back, the choice stays.
         back.separate(
             PanelId::Count,
-            crate::app::tool_windows::WindowPlacement {
+            WindowPlacement {
                 x: 0.0,
                 y: 0.0,
                 w: 300.0,

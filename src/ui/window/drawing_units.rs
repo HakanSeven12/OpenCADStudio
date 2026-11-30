@@ -15,7 +15,7 @@ use std::fmt;
 use iced::widget::{Space, checkbox, column, container, row, text, text_input};
 use iced::{Border, Element, Fill, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::draw::units;
 use crate::t;
 use crate::ui::style::form::dialog_button;

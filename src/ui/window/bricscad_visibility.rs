@@ -8,7 +8,7 @@
 //! or removes objects. Every change goes through the command's own edit
 //! (`scene::bricscad_parameters::author`), one undo step each.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::bricscad_parameters::ParameterView;
 use crate::ui::dock::PanelId;
 use crate::ui::kit;

@@ -3,7 +3,7 @@
 //! are `modules::manage::geometry_cleanup_settings`; the handlers are in
 //! `app::commands::geometry_cleanup`.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::manage::geometry_cleanup_settings::{
     angle_kind_name, angle_kind_of, clean_tolerance, CleanupSettings, ToleranceRow,
     DEFAULT_ANGLE_TOLERANCE, MIN_TOLERANCE,

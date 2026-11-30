@@ -1,4 +1,4 @@
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::block_lookup::{self, Property};
 use document::{
     Handle,

@@ -1,7 +1,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod graphics;
 pub(crate) mod spacemouse;
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::prefs::UiThemeConfig;
 use crate::ui::prefs::CursorType;
 use crate::ui::prefs::RightClickMode;
@@ -1802,7 +1802,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(prefs.quad_on)
-                .on_toggle(|on| Message::QuadOption(crate::QuadOptionMsg::Quad(on)))
+                .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::Quad(on)))
                 .size(15),
             text(crate::t!("Show the Quad cursor menu (Shift+F12, QUAD)")).size(12),
         ]
@@ -1811,7 +1811,7 @@ pub fn view_window<'a>(
         Space::new().height(8),
         row![
             iced::widget::checkbox(prefs.quad_on_hover)
-                .on_toggle(|on| Message::QuadOption(crate::QuadOptionMsg::OnHover(on)))
+                .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnHover(on)))
                 .size(15),
             text(crate::t!("Hover an object: offer its commands")).size(12),
         ]
@@ -1820,7 +1820,7 @@ pub fn view_window<'a>(
         Space::new().height(8),
         row![
             iced::widget::checkbox(prefs.quad_on_select)
-                .on_toggle(|on| Message::QuadOption(crate::QuadOptionMsg::OnSelect(on)))
+                .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnSelect(on)))
                 .size(15),
             text(crate::t!("A selection offers its shared commands")).size(12),
         ]
@@ -1829,7 +1829,7 @@ pub fn view_window<'a>(
         Space::new().height(8),
         row![
             iced::widget::checkbox(prefs.quad_on_right_click)
-                .on_toggle(|on| Message::QuadOption(crate::QuadOptionMsg::OnRightClick(on)))
+                .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnRightClick(on)))
                 .size(15),
             text(crate::t!("Right-click in the void: creation commands")).size(12),
         ]
@@ -1839,7 +1839,7 @@ pub fn view_window<'a>(
         row![
             iced::widget::checkbox(prefs.quad_suppress_hover_when_selection)
                 .on_toggle(|on| {
-                    Message::QuadOption(crate::QuadOptionMsg::SuppressHoverWhenSelection(on))
+                    Message::QuadOption(crate::ui::messages::QuadOptionMsg::SuppressHoverWhenSelection(on))
                 })
                 .size(15),
             text(crate::t!("Suppress the hover quad while a selection exists")).size(12),
@@ -1855,7 +1855,7 @@ pub fn view_window<'a>(
                     0,
                     crate::ui::prefs::QUAD_HOVER_DELAY_MAX,
                 ) as i32,
-                |ms| Message::QuadOption(crate::QuadOptionMsg::HoverDelay(ms as u64)),
+                |ms| Message::QuadOption(crate::ui::messages::QuadOptionMsg::HoverDelay(ms as u64)),
             )
             .step(50)
             .width(Fill),
@@ -1881,7 +1881,7 @@ pub fn view_window<'a>(
                     crate::ui::prefs::QUAD_WIDTH_MIN,
                     crate::ui::prefs::QUAD_WIDTH_MAX,
                 )),
-                |cols| Message::QuadOption(crate::QuadOptionMsg::Width(
+                |cols| Message::QuadOption(crate::ui::messages::QuadOptionMsg::Width(
                     cols
                         .clamp(
                             crate::ui::prefs::QUAD_WIDTH_MIN as i32,
@@ -1907,7 +1907,7 @@ pub fn view_window<'a>(
         Space::new().height(12),
         row![
             iced::widget::checkbox(prefs.quad_command_launch)
-                .on_toggle(|on| Message::QuadOption(crate::QuadOptionMsg::CommandLaunch(on)))
+                .on_toggle(|on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::CommandLaunch(on)))
                 .size(15),
             text(crate::t!(
                 "Right-click over an object launches its default command directly (QUADCOMMANDLAUNCH)"

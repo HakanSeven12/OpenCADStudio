@@ -6,7 +6,7 @@
 //! undo/redo services.
 
 use crate::modules::insert::insert_block::BlockInsertOptions;
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::clipboard::ClipboardDeps;
 use crate::ui::dock::{self, Chrome, PanelId};
 use crate::ui::kit;

@@ -1,4 +1,4 @@
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::prefs::BLOCK_DISPLAY_VARIABLES;
 use crate::ui::prefs::BlockEditorPreferences;
 use iced::{

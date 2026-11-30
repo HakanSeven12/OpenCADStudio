@@ -15,33 +15,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
-
-/// What a node reads from a file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum FileKind {
-    /// The file's text ("Read CSV").
-    Text,
-    /// The image's size in pixels ("Raster Image").
-    ImageSize,
-    /// The image, prepared for embedding ("Embedded Image").
-    Image,
-}
-
-/// What a read gave: `None` when the file cannot be read (or, for an
-/// image, is no image).
-#[derive(Clone, Debug)]
-pub enum FileContent {
-    Text(Option<Arc<String>>),
-    ImageSize(Option<(u32, u32)>),
-    Image(Option<Arc<crate::io::ole_embed::EmbeddedImage>>),
-}
-
-/// Which version of a file a read is for: its modification time and size.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stamp {
-    modified: Option<SystemTime>,
-    len: u64,
-}
+pub use crate::ui::messages::{FileContent, FileKind, FileRead};
+pub use crate::ui::messages::Stamp;
 
 impl Stamp {
     /// The stamp of the file at `path` now; `None` when it does not exist.
@@ -52,19 +27,6 @@ impl Stamp {
             len: metadata.len(),
         })
     }
-}
-
-/// The end of a read: the drawing it is for, the file, its stamp when the
-/// read started, and what the read gave.
-#[derive(Clone, Debug)]
-pub struct FileRead {
-    pub(super) tab_id: u64,
-    pub(super) generation: u64,
-    pub(super) kind: FileKind,
-    pub(super) path: PathBuf,
-    pub(super) stamp: Stamp,
-    /// What the read gave, or the panic of the reader.
-    pub(super) content: Result<FileContent, String>,
 }
 
 #[derive(Clone, Debug)]

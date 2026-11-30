@@ -3,7 +3,7 @@
 //! (`project_scene`, without iced) and paints them on its canvas, resolving
 //! theme colors only in `draw`.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use iced::widget::canvas;
 use iced::{Color, Element, Length, Point, Rectangle, Size, Theme, mouse};
 use ocs_plugin_api::scene::{PanelScene, SceneColor, SceneElement, ThemeColor};

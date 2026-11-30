@@ -5,7 +5,7 @@
 //! The native build has one main window and the web build has only the canvas,
 //! so both stack dialogs here — one code path for every platform.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{self, Widget};
 use iced::advanced::{mouse, overlay, renderer, Shell};

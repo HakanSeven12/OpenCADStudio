@@ -10,7 +10,7 @@ use document::types::Color as AcadColor;
 use iced::widget::{column, container, row, text, text_input};
 use iced::{Element, Fill, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::font_picker::{FontChoice, FontPickerEvent};
 use crate::ui::style::text as ui_text;

@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::dock::PanelId;
 use crate::ui::kit;
 use crate::ui::kit::{list_row, text_cell};

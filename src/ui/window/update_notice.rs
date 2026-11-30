@@ -1,4 +1,4 @@
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::muted_style;
 use iced::widget::{Space, button, column, container, row, scrollable, text};

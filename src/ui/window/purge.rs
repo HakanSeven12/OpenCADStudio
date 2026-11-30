@@ -1,6 +1,6 @@
 //! Purge dialog: what PURGE can remove, by kind, to pick from.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::form::hdivider;
 use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text};
 use iced::{Element, Fill};

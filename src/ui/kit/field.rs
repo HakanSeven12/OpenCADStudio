@@ -1,7 +1,7 @@
 //! The boxes at the top of a palette: a search field and a selector (the
 //! Properties object list box).
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km, text};
 use iced::widget::{container, text_input};
 use iced::{Background, Element, Length, Padding, Theme};

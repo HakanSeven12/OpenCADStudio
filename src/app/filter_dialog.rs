@@ -11,17 +11,7 @@ use document::Handle;
 use iced::Task;
 use std::borrow::Cow;
 use crate::app::update::qselect::QSelectMsg;
-
-/// A change to one row.
-#[derive(Clone, Debug, PartialEq)]
-pub enum FilterRowEdit {
-    Not(bool),
-    Type(Option<String>),
-    Property(Option<String>),
-    Op(Op),
-    Value(String),
-    Remove,
-}
+pub use crate::ui::messages::{FilterMsg, FilterRowEdit};
 
 /// An Import reader: the saved filters of a file (name, filter).
 #[cfg(not(target_arch = "wasm32"))]
@@ -49,68 +39,6 @@ fn read_saved_filters(path: &std::path::Path) -> Option<Vec<(String, Filter)>> {
                     .collect()
             })
         })
-}
-
-#[derive(Clone, Debug)]
-pub enum FilterMsg {
-    /// FILTER, or Quick Select's "Advanced…" with its filter.
-    Open(Option<Box<FilterSeed>>),
-    Close,
-    Root(Match),
-    GroupMode(usize, Match),
-    GroupRemove(usize),
-    /// A new row at the root, or in group `n`.
-    AddCondition(Option<usize>),
-    AddGroup,
-    Edit(FilterRow, FilterRowEdit),
-    Scope(QSelectScope),
-    Result(QSelectResult),
-    Invert(bool),
-    Show(bool),
-    Focus(Option<FilterBucket>),
-    Apply,
-    /// Load a saved filter from the drawing.
-    Saved(String),
-    /// Save over the loaded saved filter.
-    Save,
-    /// Start (`Some("")`), type (`Some(name)`) or drop (`None`) a new name.
-    SaveAs(Option<String>),
-    SaveAsCommit,
-    /// Delete the loaded saved filter from the drawing.
-    DeleteSaved,
-    /// Show the result's layers in the Layer manager.
-    ShowLayers,
-    /// Layer mode: the name the layer filter is saved under.
-    LayerName(String),
-    /// Layer mode: keep the filter as a LAYERFILTER filter.
-    SaveLayerFilter,
-    /// Layer mode: the filter to sit under ("" for the top).
-    LayerParent(String),
-    /// Hide the dialog and pick an object to take rows from.
-    PickObject,
-    /// Layer mode: rows from this layer's properties, to tick.
-    FromLayer(String),
-    /// Window…: pick the objects to search in.
-    Window,
-    /// Write the drawing's saved filters to a file / read them from one.
-    Export,
-    Import,
-    #[cfg(not(target_arch = "wasm32"))]
-    ExportTo(std::path::PathBuf),
-    #[cfg(not(target_arch = "wasm32"))]
-    ImportFrom(std::path::PathBuf),
-    /// The end of an Import read off the UI thread: the drawing it was
-    /// started for, that document's generation, and the saved filters
-    /// found (none when the file cannot be read or has none).
-    #[cfg(not(target_arch = "wasm32"))]
-    ImportRead(u64, u64, Option<Vec<(String, Filter)>>),
-    /// Layer mode: FILTER for the objects on the layers found.
-    ObjectsOnLayers,
-    /// Tick or untick a picked object's property.
-    SampleToggle(usize),
-    /// The ticked properties become rows.
-    SampleAdd,
-    SampleCancel,
 }
 
 /// A new row: over objects, any type; over layers there is no type, so it

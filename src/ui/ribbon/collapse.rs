@@ -19,7 +19,7 @@ use iced::{
     Shadow, Size, Theme, Vector,
 };
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::chrome;
 
 /// One panel in its four density renderings. `tight` is the collapsed button

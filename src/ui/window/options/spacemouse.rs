@@ -1,4 +1,4 @@
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::input::spacemouse::{NavigationMode, Preferences, Status};
 use iced::widget::{Space, button, checkbox, column, container, pick_list, row, slider, text};
 use iced::{Element, Fill};

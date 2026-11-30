@@ -11,7 +11,7 @@
 use iced::widget::{button, container, mouse_area, row, text};
 use iced::{Background, Element, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::dropdown_list::{DropdownList, DropdownRow};
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 

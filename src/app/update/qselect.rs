@@ -6,6 +6,7 @@ use crate::command::{CadCommand, CmdResult};
 use document::Handle;
 use glam::DVec3;
 use iced::Task;
+pub use crate::ui::messages::QSelectMsg;
 
 /// The command owns the suspended dialog, so Escape can restore the exact
 /// draft, committed conditions, scope and result mode without global pick state.
@@ -239,53 +240,6 @@ use crate::app::SAMPLE_TICKED_FIELDS;
 
 /// How many distinct values the value list offers.
 const QSELECT_VALUE_LIMIT: usize = 50;
-
-
-/// The Quick Select dialog: the messages it sends the application.
-#[derive(Debug, Clone)]
-pub enum QSelectMsg {
-    /// Open the Quick Select panel. Initialises filters from the current
-    /// selection's first entity (type + layer) when one is selected.
-    Open,
-    /// Close the Quick Select panel without applying.
-    Close,
-    /// Candidate scope: active space or the current selection.
-    SetScope(QSelectScope),
-    /// Type filter — `None` means "any type".
-    SetType(Option<String>),
-    /// Property to compare. `None` means "no property filter — just type
-    /// filter applies"; the operator and value fields are ignored in
-    /// that case.
-    SetProperty(Option<QSelectPropertyChoice>),
-    /// Comparison operator.
-    SetOperator(QSelectOp),
-    /// Compare-against value (free-text input).
-    SetValue(String),
-    /// Include or exclude objects matching the filter.
-    SetMode(QSelectMode),
-    SetResult(QSelectResult),
-    /// Highlight the matches in the drawing.
-    SetShow(bool),
-    /// Tick or untick a picked object's property.
-    SampleToggle(usize),
-    /// Add the ticked properties as conditions.
-    SampleAdd,
-    SampleCancel,
-    /// Apply the current filter and close the panel.
-    AddCondition,
-    /// Hide the filter and sample an object's filterable properties.
-    PickObject,
-    /// Window…: step aside, pick the objects to search in, come back with
-    /// them as the selection.
-    Window,
-    EditCondition(usize),
-    RemoveCondition(usize),
-    ClearConditions,
-    CancelEdit,
-    Apply,
-    /// Quick Select's conditions, scope and result, carried over to FILTER.
-    Advanced,
-}
 
 #[cfg(test)]
 mod tests {

@@ -6,7 +6,7 @@
 
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::plugin_catalog::{
     ExternalPlugin, PendingPluginApproval, RegistryEntry, ReleaseInfo,
 };

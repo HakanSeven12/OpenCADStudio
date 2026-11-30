@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::prefs::PaletteBlockRef;
 use crate::modules::insert::insert_block::BlockInsertOptions;
 use crate::modules::IconKind;

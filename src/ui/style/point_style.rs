@@ -5,7 +5,7 @@
 //! point glyphs (see `entities::point`). Command entry (`PDMODE` / `PDSIZE`)
 //! does the same without the dialog.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{dialog_button, field_style_with_radius, form_radio};

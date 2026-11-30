@@ -8,7 +8,7 @@
 //! 5. "Select Color..." action to open the full Select Color dialog
 
 use super::widgets::muted_text_style;
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::properties::acad_color_display;
 use crate::ui::style::{chrome, text as ui_text};

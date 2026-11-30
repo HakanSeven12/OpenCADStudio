@@ -7,6 +7,7 @@ use super::raw_operations::{apply_patches, TextEdit};
 use super::*;
 use crate::app::OpenCADStudio;
 use std::ops::Range;
+pub use crate::ui::messages::FractionPart;
 
 /// Raised or lowered text: a one-sided `^` stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,13 +48,6 @@ pub struct FractionDraft {
     pub numerator: String,
     pub denominator: String,
     pub kind: StackingType,
-}
-
-/// Which part of the Fraction panel a field edits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FractionPart {
-    Numerator,
-    Denominator,
 }
 
 /// A stack part holds plain characters only: the stack's own separators,

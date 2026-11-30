@@ -14,7 +14,7 @@
 //! overflow the view-building stack. Clicks publish regular `Message`s —
 //! no canvas, no hit-testing: native widgets route their own events.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Element, Length};
 use ocs_plugin_api::scene::StableId;

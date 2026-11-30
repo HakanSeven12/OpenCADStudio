@@ -6,7 +6,7 @@
 use iced::widget::{checkbox, row, text};
 use iced::Element;
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::statusbar::status_menu::Entry;
 
@@ -32,23 +32,23 @@ pub struct QuadStatusFlags {
 /// type list it mirrors.
 pub fn menu_entries<'a>(flags: QuadStatusFlags) -> Vec<Entry<'a>> {
     let master = quad_row("Quad Cursor Menu", flags.on, |on| {
-        Message::QuadOption(crate::QuadOptionMsg::Quad(on))
+        Message::QuadOption(crate::ui::messages::QuadOptionMsg::Quad(on))
     });
     let on_hover = quad_row("Hover an object: offer its commands", flags.on_hover, |on| {
-        Message::QuadOption(crate::QuadOptionMsg::OnHover(on))
+        Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnHover(on))
     });
     let on_select = quad_row("A selection offers its shared commands", flags.on_select, |on| {
-        Message::QuadOption(crate::QuadOptionMsg::OnSelect(on))
+        Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnSelect(on))
     });
     let on_right_click = quad_row(
         "Right-click in the void: creation commands",
         flags.on_right_click,
-        |on| Message::QuadOption(crate::QuadOptionMsg::OnRightClick(on)),
+        |on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::OnRightClick(on)),
     );
     let suppress = quad_row(
         "Suppress the hover quad while a selection exists",
         flags.suppress_hover_when_selection,
-        |on| Message::QuadOption(crate::QuadOptionMsg::SuppressHoverWhenSelection(on)),
+        |on| Message::QuadOption(crate::ui::messages::QuadOptionMsg::SuppressHoverWhenSelection(on)),
     );
     vec![
         Entry::stay(master),

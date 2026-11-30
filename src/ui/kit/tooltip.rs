@@ -1,7 +1,7 @@
 //! The one tooltip of the app: the ribbon's (panel colour, 1 px border,
 //! 11 px text), used by every palette.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::{kit_metrics as km, text};
 use iced::widget::{container, text as label, tooltip as iced_tooltip};
 use iced::Element;

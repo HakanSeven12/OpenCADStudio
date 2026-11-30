@@ -12,7 +12,7 @@ use iced::{Color, Element, Length, Point, Size, Theme};
 use crate::ui::prefs::CursorType;
 
 use crate::ui::prefs::IsoPlane;
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::model::object::GripShape;
 use crate::scene::SelectionState;
 use crate::ui::style::text::snap_point;

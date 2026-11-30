@@ -13,7 +13,7 @@
 //! throughout this project, and it means the preview reflects circular/
 //! undefined-reference problems across rows immediately, before Apply.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::Scene;
 use crate::scene::named_parameters::ParameterTable;
 use crate::t;

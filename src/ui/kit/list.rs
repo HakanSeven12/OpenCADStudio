@@ -4,7 +4,7 @@
 //! they line up.
 
 use super::tree::row_style;
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km, text};
 use iced::widget::{button, container, mouse_area, row, text as label, Space};
 use iced::{Background, Element, Length, Padding, Theme};

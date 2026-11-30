@@ -13,7 +13,7 @@ use ocs_plugin_api::dialog::{
 };
 use std::collections::{HashMap, HashSet};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::dock::{Chrome, PanelId, title_bar};
 use crate::ui::kit;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};

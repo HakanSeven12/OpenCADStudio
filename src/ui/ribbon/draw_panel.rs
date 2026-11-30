@@ -12,7 +12,7 @@ use iced::{Background, Element, Fill, Length, Padding, Theme};
 use super::extras::{self, Layout, MoreGroup, MoreTool, PanelExtras};
 use super::widgets::{make_icon, tool_btn_style, PANEL_TITLE_H, PANEL_TITLE_SIZE};
 use super::{dropdown_backdrop, keytips, position_ribbon_dropdown, Ribbon, RibbonMinimize};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::IconKind;
 use crate::t;
 use crate::ui::icons;

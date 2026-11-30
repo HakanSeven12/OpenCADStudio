@@ -17,7 +17,7 @@ use iced::{
     Theme, Vector,
 };
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::{IconKind, ModuleEvent, RibbonItem, StyleKey, ToolDef};
 use crate::t;
 use crate::ui::icons;

@@ -25,7 +25,7 @@ use iced::{
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use serde_json::{json, Value};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 
 pub const NODE_W: f32 = 280.0;

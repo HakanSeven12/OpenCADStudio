@@ -1,5 +1,5 @@
 use super::status_menu::{self, Entry};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::input::spacemouse::{NavigationMode, Preferences, Status};
 use iced::widget::{button, row, text};
 use iced::Element;

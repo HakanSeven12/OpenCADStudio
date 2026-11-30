@@ -14,7 +14,7 @@ use ocs_plugin_api::dialog::{
 };
 use std::collections::{HashMap, HashSet};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::form::{button_style, dialog_button, field_style};
 use crate::ui::window::plugin_panel::PluginPanelMsg;
 

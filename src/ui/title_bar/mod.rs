@@ -22,7 +22,7 @@ use iced::widget::{button, column, container, mouse_area, row, stack, text, Spac
 use iced::window::Direction;
 use iced::{mouse, Background, Element, Fill, Length, Padding, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::kit::{tooltip, TipPosition};
 use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
 

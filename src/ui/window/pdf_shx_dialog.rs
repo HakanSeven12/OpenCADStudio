@@ -9,7 +9,7 @@ use iced::widget::{
 };
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::insert::pdf_shx_text::ShxTextSettings;
 use crate::scene::model::wire_model::WireModel;
 use crate::ui::style::common::muted_style;

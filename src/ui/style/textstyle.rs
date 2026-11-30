@@ -3,7 +3,7 @@
 //! as the drawing draws the style, and where the style is used (#2413). In a
 //! narrow window the two columns stack, the Apply summary first.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::messages::StyleKind;
 use crate::t;
 use crate::ui::font_picker::{FaceStyle, FontChoice, FontPickerState};

@@ -1,5 +1,5 @@
 use crate::{
-    app::Message,
+    ui::message::Message,
     scene::block_action_bars::{EntryKind, Group},
 };
 use document::Handle;

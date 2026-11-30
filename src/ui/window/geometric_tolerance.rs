@@ -11,7 +11,7 @@ use document::Handle;
 use iced::widget::{Space, button, checkbox, column, container, row, text, text_input};
 use iced::{Border, Element, Fill, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};
 

@@ -10,7 +10,7 @@ use super::drawing_colors::{self, DocColor, DocSort, DocView};
 use super::editor::{rgb_color, ColorEditor, EditorMsg};
 use super::eyedropper::{Eyedropper, EyedropperMsg};
 use super::math;
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::messages::ArrowKey;
 use crate::ui::messages::ColorPickTarget;
 use crate::t;

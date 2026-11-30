@@ -19,7 +19,7 @@ use super::widgets::{
     TOP_HIST_GAP,
 };
 use super::{Ribbon, REDO_HISTORY_ID, UNDO_HISTORY_ID};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::IconKind;
 use crate::ui::icons;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};

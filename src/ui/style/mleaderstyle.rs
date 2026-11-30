@@ -7,7 +7,7 @@
 //! becomes current), Cancel takes them back. Everything done in the window
 //! is one undo step when it closes.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::tr;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button, field_style};

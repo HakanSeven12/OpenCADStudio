@@ -1,7 +1,7 @@
 //! RENAME dialog: pick a kind of named object, pick one of its items, type
 //! the new name.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::form::hdivider;
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Element, Fill, Length, Theme};

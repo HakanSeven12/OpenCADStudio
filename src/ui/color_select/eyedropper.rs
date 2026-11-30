@@ -7,7 +7,7 @@
 
 use super::editor::rgb_color;
 use super::{math, ColorPickerMsg};
-use crate::app::Message;
+use crate::ui::message::Message;
 use iced::widget::{column, container, mouse_area, pin, row, stack, text, Space};
 use iced::window::Screenshot;
 use iced::{Border, Color, Element, Length, Point, Theme};

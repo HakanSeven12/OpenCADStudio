@@ -1,7 +1,7 @@
 //! Linetype manager: the shared style-manager frame with a pattern editor, a
 //! preview drawn from the real pattern, the linetype scales and the library.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::labeled_field;

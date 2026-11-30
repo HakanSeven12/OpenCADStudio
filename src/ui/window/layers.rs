@@ -3,7 +3,7 @@
 use crate::modules::draw::layers::laytrans::{Mapping, TargetLayer};
 use std::path::PathBuf;
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::kit;
 use crate::ui::kit::menu::{self, Item, Mark};

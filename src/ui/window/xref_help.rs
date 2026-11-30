@@ -4,7 +4,7 @@
 //! proper window width — an anchored toolbar dropdown squeezed it into an
 //! unreadable sliver.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::dialog_button;
 use iced::widget::{Space, column, container, row, text};

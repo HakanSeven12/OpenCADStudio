@@ -70,7 +70,7 @@ SAME_LAYER_UPWARD = {("scene", "io")}
 
 # Items a lower module may use from a higher one by design. The views in `ui`
 # return the application's message type; that is how iced works.
-ALLOWED = {("ui", "app"): {"Message"}}
+ALLOWED = {}
 
 # The crates planned in docs/architecture/TARGET.md, lowest first: name,
 # layer, modules. The modules TARGET.md names are in their crate; each other

@@ -3,7 +3,7 @@
 //! that is picked. The scan is `ocs_geom::geom2d::cleanup`; the handlers are
 //! in `app::commands::geometry_cleanup`.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::manage::geometry_cleanup_settings::CleanupSettings;
 use crate::ui::dock::PanelId;
 use crate::ui::kit;

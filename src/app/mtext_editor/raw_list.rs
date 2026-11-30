@@ -17,6 +17,7 @@ use crate::app::OpenCADStudio;
 use document::entities::mtext_format::{ParagraphProperties, TabStop};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
+pub use crate::ui::messages::ListKind;
 
 /// Hanging indent of a list item made from the menu, in text heights.
 const INDENT: f64 = 3.0;
@@ -44,16 +45,6 @@ pub(crate) fn auto_lists_allowed() -> bool {
 }
 pub(crate) fn set_auto_lists_allowed(on: bool) {
     ALLOW_AUTO.store(on, Ordering::Relaxed);
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ListKind {
-    Bullet,
-    Number,
-    /// a. b. c. …
-    LowerLetter,
-    /// A. B. C. …
-    UpperLetter,
 }
 
 impl ListKind {

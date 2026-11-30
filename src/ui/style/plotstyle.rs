@@ -1,6 +1,6 @@
 //! Plot Style Table Editor window — fills the entire OS window.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{field_style, hdivider, vsep};

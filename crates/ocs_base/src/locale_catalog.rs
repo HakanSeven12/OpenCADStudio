@@ -1613,7 +1613,6 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Browse for Folder" => Some(("view", "ss-browse-for-folder")),
         "Select Layout as Sheet Template" => Some(("view", "ss-select-layout-as-sheet-template")),
         "Drawing Template (*.dwt)" => Some(("view", "ss-drawing-template-dwt")),
-        "Drawing (*.dwg)" => Some(("view", "ss-drawing-dwg")),
         "The name cannot be empty." => Some(("view", "ss-the-name-cannot-be-empty")),
         "A custom property with this name already exists." => Some(("view", "ss-a-custom-property-with-this-name-already-exists")),
         "Sheet sets organize layouts from several drawings into one named set of sheets." => Some(("view", "ss-sheet-sets-organize-layouts-from-several-drawings-into-one-n")),

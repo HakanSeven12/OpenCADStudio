@@ -314,6 +314,8 @@ use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::options::OptionsMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
+use crate::ui::command_line::CommandLineMsg;
+use crate::ui::command_line::CommandHistoryMsg;
 
 // Re-export the text-input element ids so sibling modules can address them at
 // the `view::` path as before the split.
@@ -671,10 +673,10 @@ pub(crate) fn window_event_with_context(
                 && matches!(arrow, Some(ArrowKey::Up | ArrowKey::Down))
                 && !crate::ui::dropdown_list::take_dropdown_arrow_captured()
             {
-                return Some(Message::CommandLineArrowProbe {
+                return Some(Message::CommandLine(CommandLineMsg::ArrowProbe {
                     direction: arrow?,
                     extend_selection: modifiers.shift(),
-                });
+                }));
             }
             // A focused web text field needs the browser clipboard;
             // drawing shortcuts only run for ignored C/V events.
@@ -718,7 +720,7 @@ pub(crate) fn window_event_with_context(
             (shortcut == "SPACE"
                 && crate::app::shortcuts::SPACE_REBOUND_OFF_COMMANDSPACE
                     .load(std::sync::atomic::Ordering::Relaxed))
-            .then_some(Message::CommandLineSpaceProbe)
+            .then_some(Message::CommandLine(CommandLineMsg::SpaceProbe))
         }
         _ => None,
     }
@@ -3739,13 +3741,13 @@ bg={bg_ms:.1}ms n={view_count}"
         let mut center_area = mouse_area(center_stack);
         if self.command_line_moving {
             center_area = center_area
-                .on_move(Message::CommandLineMoveMove)
-                .on_release(Message::CommandLineMoveRelease)
+                .on_move(|v0| Message::CommandLine(CommandLineMsg::MoveMove(v0)))
+                .on_release(Message::CommandLine(CommandLineMsg::MoveRelease))
                 .interaction(iced::mouse::Interaction::Grabbing);
         } else if self.command_history_resizing {
             center_area = center_area
-                .on_move(Message::CommandHistoryResizeMove)
-                .on_release(Message::CommandHistoryResizeRelease)
+                .on_move(|v0| Message::CommandHistory(CommandHistoryMsg::ResizeMove(v0)))
+                .on_release(Message::CommandHistory(CommandHistoryMsg::ResizeRelease))
                 .interaction(iced::mouse::Interaction::ResizingVertically);
         }
         let center_stack: Element<'_, Message> = center_area.into();

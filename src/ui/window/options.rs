@@ -12,6 +12,7 @@ use std::fmt;
 use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::plot::PlotMsg;
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 /// Width of the vertical tab rail. Wide enough for the longest translated
 /// page name; German and Russian are the ones that set it.
@@ -1153,7 +1154,7 @@ pub fn view_window<'a>(
                 slider(
                     0..=60000,
                     prefs.commandline_fade_ms.clamp(0, 60000),
-                    Message::CommandLineFadeChanged,
+                    |v0| Message::CommandLine(CommandLineMsg::FadeChanged(v0)),
                 )
                 .step(250)
                 .width(Fill),
@@ -1183,7 +1184,7 @@ pub fn view_window<'a>(
                 slider(
                     20..=100,
                     prefs.command_line_opacity.clamp(20, 100),
-                    Message::CommandLineOpacityChanged,
+                    |v0| Message::CommandLine(CommandLineMsg::OpacityChanged(v0)),
                 )
                 .step(5u8)
                 .width(Fill),
@@ -1208,11 +1209,11 @@ pub fn view_window<'a>(
                 text(crate::t!("Command line font")).size(12).width(140),
                 crate::ui::dropdown_list::pick_list(Some(selected), families, |family| family.clone())
                     .on_select(move |family| {
-                        Message::CommandLineFontChanged(if family == default_label {
+                        Message::CommandLine(CommandLineMsg::FontChanged(if family == default_label {
                             String::new()
                         } else {
                             family
-                        })
+                        }))
                     })
                     .width(Fill),
                 crate::ui::dropdown_list::pick_list(
@@ -1220,7 +1221,7 @@ pub fn view_window<'a>(
                     (8..=24u16).collect::<Vec<_>>(),
                     |size| size.to_string(),
                 )
-                .on_select(Message::CommandLineFontSizeChanged)
+                .on_select(|v0| Message::CommandLine(CommandLineMsg::FontSizeChanged(v0)))
                 .width(60),
             ]
             .spacing(10)

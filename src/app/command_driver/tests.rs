@@ -7,6 +7,7 @@ use crate::ui::window::xref_manager::XrefMsg;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::plot::PlotMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
+use crate::app::update::qselect::QSelectMsg;
 
 /// All command-line history text joined by newlines. Kept at module scope so
 /// the behaviour suites below do not each carry a copy.
@@ -4143,6 +4144,7 @@ mod entity_specific_properties_tests {
 // A quoted 'QSELECT can run transparently inside a command that is asking for
 // objects; that hand-back path had no test.
 mod transparent_qselect_tests {
+    use crate::app::update::qselect::QSelectMsg;
     use super::super::*;
     use crate::app::Message;
     use document::EntityType;
@@ -4179,8 +4181,8 @@ mod transparent_qselect_tests {
         assert!(app.qselect.is_some(), "Quick Select opened transparently");
         assert!(app.transparent_select.is_some(), "MOVE was parked");
 
-        let _ = app.update(Message::QSelectSetType(Some("Circle".into())));
-        let task = app.update(Message::QSelectApply);
+        let _ = app.update(Message::QSelect(QSelectMsg::SetType(Some("Circle".into()))));
+        let task = app.update(Message::QSelect(QSelectMsg::Apply));
         app.drive_headless_task(task).unwrap();
 
         assert!(app.qselect.is_none(), "Quick Select closed");

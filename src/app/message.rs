@@ -325,13 +325,8 @@ pub enum Message {
     TextFillChanged(bool),
     /// Change how many prompt lines sit above the command window (CLIPROMPTLINES).
     ClipromptLinesChanged(i32),
-    /// Change how long command-line history lines stay visible (COMMANDLINEFADETIME).
-    CommandLineFadeChanged(i32),
-    /// Change the command line's panel opacity (COMMANDLINEOPACITY).
-    CommandLineOpacityChanged(u8),
-    /// Options › Display: the command line font family ("" = interface font).
-    CommandLineFontChanged(String),
-    CommandLineFontSizeChanged(u16),
+    /// The command line's display options.
+    CommandLine(crate::ui::command_line::CommandLineMsg),
     /// Toggle reversing the mouse-wheel zoom direction (ZOOMWHEEL).
     ZoomWheelReversedChanged(bool),
     NavigationStyleChanged(crate::app::settings::NavigationStyle),
@@ -775,10 +770,8 @@ pub enum Message {
     /// Close the active Model viewport, merging it into a neighbour.
     /// Only meaningful when more than one model tile exists.
     CloseModelViewport,
-    /// Recall previous command in history (↑ arrow key).
-    CommandHistoryPrev,
-    /// Recall next command in history (↓ arrow key).
-    CommandHistoryNext,
+    /// The command line's history.
+    CommandHistory(crate::ui::command_line::CommandHistoryMsg),
     /// An unconsumed arrow key; the active editor gets first choice, otherwise
     /// the configurable shortcut table handles it.
     ArrowKeyPressed {
@@ -786,58 +779,14 @@ pub enum Message {
         shortcut: String,
         extend_selection: bool,
     },
-    /// A text field captured SPACE while it is rebound away from
-    /// COMMANDSPACE; run the binding only if the command input has focus.
-    CommandLineSpaceProbe,
-    /// The command input has focus: drop the space it just typed and run the
-    /// SPACE binding.
-    CommandLineSpaceResolved,
-    /// A widget captured Up/Down; resolve it only if the command input owns
-    /// keyboard focus.
-    CommandLineArrowProbe {
-        direction: ArrowKey,
-        extend_selection: bool,
-    },
-    /// Result of the command-input focus query for a captured Up/Down key.
-    CommandLineArrowResolved {
-        direction: ArrowKey,
-        focused: bool,
-        extend_selection: bool,
-    },
-    /// Toggle the dropdown listing the full command-line history.
-    CommandHistoryToggle,
-    /// Grab/move/release the expanded history panel's top resize edge.
-    CommandHistoryResizeGrab,
-    /// Drag the command line by its grip (floating mode).
-    CommandLineMoveGrab,
-    CommandLineMoveMove(Point),
-    CommandLineMoveRelease,
-    /// Put a floating command line back at the bottom of the drawing area.
-    CommandLineDock,
-    CommandHistoryResizeMove(Point),
-    CommandHistoryResizeRelease,
-    /// Restore the expanded history panel to its default height.
-    CommandHistoryHeightReset,
     /// Toggle the persistent literal-space mode (the `>` button): while on,
     /// every command line behaves as if it started with `>` — Space stays in
     /// the input instead of submitting. Saved in the user config.
     CommandLiteralToggle,
-    /// Copy the full command-line history (every line) to the system
-    /// clipboard as plain text — issue #232, so output can be pasted for
-    /// debugging instead of screenshotted.
-    CommandHistoryCopy,
-    #[cfg(target_arch = "wasm32")]
-    CommandHistoryCopied(bool),
-    /// Clear every line from the command-line history.
-    CommandHistoryClear,
     /// Copy every line currently retained by the PERF panel.
     PerfCopy,
     /// Clear the PERF panel's retained trace.
     PerfClear,
-    /// Text-editor action from the read-only history dropdown. Only
-    /// non-editing actions (cursor moves, selection, scroll) are applied so
-    /// the log stays read-only while remaining drag-selectable and copyable.
-    CommandHistoryEdit(iced::widget::text_editor::Action),
     /// User clicked an autocomplete suggestion — fill the input with
     /// the chosen command name and dispatch it.
     CommandSuggestionPick(String),
@@ -847,8 +796,6 @@ pub enum Message {
     /// User clicked a command-line option button — feed its keyword to the
     /// active command as if typed (empty keyword = Enter). (#304)
     CommandOptionPick(String),
-    /// The pointer entered (true) or left the command line's overlay history.
-    CommandHistoryHover(bool),
     ToggleLayers,
     /// Open/focus (or close) the Reference Manager palette.
     ToggleXrefManager,
@@ -1528,47 +1475,8 @@ pub enum Message {
     /// Begin an interactive reference-object pick to move the current
     /// selection above (`true`) or below (`false`) the picked object.
     DrawOrderPickRef(bool),
-    /// Open the Quick Select panel. Initialises filters from the current
-    /// selection's first entity (type + layer) when one is selected.
-    QSelectOpen,
-    /// Close the Quick Select panel without applying.
-    QSelectClose,
-    /// Candidate scope: active space or the current selection.
-    QSelectSetScope(QSelectScope),
-    /// Type filter — `None` means "any type".
-    QSelectSetType(Option<String>),
-    /// Property to compare. `None` means "no property filter — just type
-    /// filter applies"; the operator and value fields are ignored in
-    /// that case.
-    QSelectSetProperty(Option<QSelectPropertyChoice>),
-    /// Comparison operator.
-    QSelectSetOperator(QSelectOp),
-    /// Compare-against value (free-text input).
-    QSelectSetValue(String),
-    /// Include or exclude objects matching the filter.
-    QSelectSetMode(QSelectMode),
-    QSelectSetResult(QSelectResult),
-    /// Highlight the matches in the drawing.
-    QSelectSetShow(bool),
-    /// Tick or untick a picked object's property.
-    QSelectSampleToggle(usize),
-    /// Add the ticked properties as conditions.
-    QSelectSampleAdd,
-    QSelectSampleCancel,
-    /// Apply the current filter and close the panel.
-    QSelectAddCondition,
-    /// Hide the filter and sample an object's filterable properties.
-    QSelectPickObject,
-    /// Window…: step aside, pick the objects to search in, come back with
-    /// them as the selection.
-    QSelectWindow,
-    QSelectEditCondition(usize),
-    QSelectRemoveCondition(usize),
-    QSelectClearConditions,
-    QSelectCancelEdit,
-    QSelectApply,
-    /// Quick Select's conditions, scope and result, carried over to FILTER.
-    QSelectAdvanced,
+    /// The Quick Select dialog.
+    QSelect(crate::app::update::qselect::QSelectMsg),
     /// The FILTER dialog.
     FilterDialog(filter_dialog::FilterMsg),
     /// The user clicked the title-bar ✕ (fires before the window closes).

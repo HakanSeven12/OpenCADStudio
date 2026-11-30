@@ -1346,7 +1346,7 @@ pub(super) struct OpenCADStudio {
     /// entity with wires re-tessellates instead so the preview stays exact.
     grip_text_slide: bool,
     /// Open Quick Select panel state. `None` = panel closed. Filters are
-    /// applied via `Message::QSelectApply`; the panel is dismissed on
+    /// applied via `Message::QSelect(QSelectMsg::Apply)`; the panel is dismissed on
     /// Apply / Cancel / Esc / outside-click.
     qselect: Option<QSelectState>,
     /// The FILTER dialog while it is open.
@@ -4289,3 +4289,4 @@ use std::path::PathBuf;
 
 mod bootstrap;
 pub use self::bootstrap::*;
+use crate::app::update::qselect::QSelectMsg;

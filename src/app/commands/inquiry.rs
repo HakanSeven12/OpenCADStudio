@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::update::qselect::QSelectMsg;
 
 impl OpenCADStudio {
     /// Align every selected object or complete group by one edge or center.
@@ -156,7 +157,7 @@ impl OpenCADStudio {
             // QSELECT builds a selection set from one or a few conditions;
             // FILTER is the advanced one, with groups and NOT (#2611).
             "QSELECT" => {
-                return Some(Task::done(Message::QSelectOpen));
+                return Some(Task::done(Message::QSelect(QSelectMsg::Open)));
             }
             "FILTER" => {
                 return Some(Task::done(Message::FilterDialog(

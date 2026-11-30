@@ -10,6 +10,8 @@ use crate::ui::window::wblock::WblockMsg;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
+use crate::ui::command_line::CommandLineMsg;
+use crate::ui::command_line::CommandHistoryMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -27,13 +29,13 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::CommandSpace
             | Message::CommandFinalize
             | Message::CommandBackspace
-            | Message::CommandHistoryPrev
-            | Message::CommandHistoryNext
+            | Message::CommandHistory(CommandHistoryMsg::Prev)
+            | Message::CommandHistory(CommandHistoryMsg::Next)
             | Message::ArrowKeyPressed { .. }
-            | Message::CommandLineArrowProbe { .. }
-            | Message::CommandLineArrowResolved { .. }
-            | Message::CommandLineSpaceProbe
-            | Message::CommandLineSpaceResolved
+            | Message::CommandLine(CommandLineMsg::ArrowProbe { .. })
+            | Message::CommandLine(CommandLineMsg::ArrowResolved { .. })
+            | Message::CommandLine(CommandLineMsg::SpaceProbe)
+            | Message::CommandLine(CommandLineMsg::SpaceResolved)
             | Message::DynTabNext
             | Message::DynTabPrev
             | Message::MTextCaretMove(_)
@@ -194,7 +196,7 @@ pub(in crate::app) use plugin_grips::SETTLE_WATCHDOG;
 mod document_delta_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod plugin_grips_tests;
-mod qselect;
+pub(crate) mod qselect;
 mod style;
 pub(in crate::app) mod table_style_cells;
 pub(crate) mod style_import;
@@ -1115,10 +1117,10 @@ impl OpenCADStudio {
             direction: crate::app::ArrowKey::Down,
             ..
         }
-        | Message::CommandLineArrowProbe {
+        | Message::CommandLine(CommandLineMsg::ArrowProbe {
             direction: crate::app::ArrowKey::Down,
             ..
-        } = &msg
+        }) = &msg
         {
             if !self.context_menu_open() {
                 if let Some(task) = self.open_dynamic_options() {
@@ -1422,6 +1424,12 @@ impl OpenCADStudio {
 }
 
 mod dispatch;
+mod quick_select;
+mod command_line;
+mod style_imports;
+mod named_parameters;
+mod missing_fonts;
+mod anno_object;
 mod m_leader;
 mod scale_manager;
 mod data_extraction;

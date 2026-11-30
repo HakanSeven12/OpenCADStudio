@@ -6,6 +6,7 @@ use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::command_line::CommandHistoryMsg;
 
 /// True when the live `SPACE` binding resolves to something other than
 /// `COMMANDSPACE`. The view's key-dispatch closure must stay a non-capturing fn
@@ -622,11 +623,11 @@ impl OpenCADStudio {
             "BACKSPACE" => Message::CommandBackspace,
             "DYNTAB" => Message::DynTabNext,
             "DYNTABPREV" => Message::DynTabPrev,
-            "HISTORYPREV" => Message::CommandHistoryPrev,
-            "HISTORYNEXT" => Message::CommandHistoryNext,
+            "HISTORYPREV" => Message::CommandHistory(CommandHistoryMsg::Prev),
+            "HISTORYNEXT" => Message::CommandHistory(CommandHistoryMsg::Next),
             "CARETLEFT" => Message::MTextCaretMove(-1),
             "CARETRIGHT" => Message::MTextCaretMove(1),
-            "COMMANDHISTORY" => Message::CommandHistoryToggle,
+            "COMMANDHISTORY" => Message::CommandHistory(CommandHistoryMsg::Toggle),
             "TOGGLEOSNAP" => Message::ToggleSnapEnabled,
             "TOGGLE3DOSNAP" => Message::ToggleSnap3dEnabled,
             "TOGGLEDUCS" => Message::ToggleDynamicUcs,

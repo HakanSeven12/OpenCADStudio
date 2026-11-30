@@ -43,6 +43,7 @@ pub(crate) use self::grip_edit::*;
 pub(crate) use self::clipboard::*;
 pub(crate) use self::qselect_cmd::*;
 pub(crate) use self::properties::*;
+use crate::app::update::qselect::QSelectMsg;
 
 impl OpenCADStudio {
     pub(super) fn on_command_append_char(&mut self, s: String) -> Task<Message> {
@@ -739,7 +740,7 @@ impl OpenCADStudio {
         // Quick Select and FILTER close as their Cancel does: the preview
         // goes and a parked 'QSELECT / 'FILTER command comes back.
         if self.qselect.is_some() {
-            return self.update(Message::QSelectClose);
+            return self.update(Message::QSelect(QSelectMsg::Close));
         }
         if self.filter_dialog.is_some() {
             return self.on_filter_message(crate::app::filter_dialog::FilterMsg::Close);

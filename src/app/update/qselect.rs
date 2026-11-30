@@ -1,5 +1,6 @@
 //! Read-only object sampling for the selection-filter dialog.
 
+use crate::app::{QSelectMode, QSelectOp, QSelectPropertyChoice, QSelectResult, QSelectScope};
 use crate::app::{OpenCADStudio, QSelectCondition, QSelectState};
 use crate::command::{CadCommand, CmdResult};
 use document::Handle;
@@ -239,6 +240,53 @@ use crate::app::SAMPLE_TICKED_FIELDS;
 /// How many distinct values the value list offers.
 const QSELECT_VALUE_LIMIT: usize = 50;
 
+
+/// The Quick Select dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum QSelectMsg {
+    /// Open the Quick Select panel. Initialises filters from the current
+    /// selection's first entity (type + layer) when one is selected.
+    Open,
+    /// Close the Quick Select panel without applying.
+    Close,
+    /// Candidate scope: active space or the current selection.
+    SetScope(QSelectScope),
+    /// Type filter — `None` means "any type".
+    SetType(Option<String>),
+    /// Property to compare. `None` means "no property filter — just type
+    /// filter applies"; the operator and value fields are ignored in
+    /// that case.
+    SetProperty(Option<QSelectPropertyChoice>),
+    /// Comparison operator.
+    SetOperator(QSelectOp),
+    /// Compare-against value (free-text input).
+    SetValue(String),
+    /// Include or exclude objects matching the filter.
+    SetMode(QSelectMode),
+    SetResult(QSelectResult),
+    /// Highlight the matches in the drawing.
+    SetShow(bool),
+    /// Tick or untick a picked object's property.
+    SampleToggle(usize),
+    /// Add the ticked properties as conditions.
+    SampleAdd,
+    SampleCancel,
+    /// Apply the current filter and close the panel.
+    AddCondition,
+    /// Hide the filter and sample an object's filterable properties.
+    PickObject,
+    /// Window…: step aside, pick the objects to search in, come back with
+    /// them as the selection.
+    Window,
+    EditCondition(usize),
+    RemoveCondition(usize),
+    ClearConditions,
+    CancelEdit,
+    Apply,
+    /// Quick Select's conditions, scope and result, carried over to FILTER.
+    Advanced,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,9 +466,9 @@ mod tests {
             .add_entity(document::EntityType::Circle(Circle::new()));
         app.tabs[i].scene.select_entity(circle, false);
 
-        let _ = app.update(Message::QSelectOpen);
-        let _ = app.update(Message::QSelectSetScope(QSelectScope::CurrentSpace));
-        let _ = app.update(Message::QSelectSetType(Some("Line".into())));
+        let _ = app.update(Message::QSelect(QSelectMsg::Open));
+        let _ = app.update(Message::QSelect(QSelectMsg::SetScope(QSelectScope::CurrentSpace)));
+        let _ = app.update(Message::QSelect(QSelectMsg::SetType(Some("Line".into()))));
         let state = app.qselect.as_ref().unwrap();
         assert_eq!(
             state.live_count, 2,
@@ -430,7 +478,7 @@ mod tests {
         assert!(!state.show, "highlighting starts off");
         assert!(app.tabs[i].scene.hover_highlight_handles().is_empty());
 
-        let _ = app.update(Message::QSelectSetShow(true));
+        let _ = app.update(Message::QSelect(QSelectMsg::SetShow(true)));
         let shown = app.tabs[i].scene.hover_highlight_handles();
         assert!(shown.contains(&first) && shown.contains(&second) && !shown.contains(&circle));
         assert_eq!(
@@ -439,8 +487,8 @@ mod tests {
             "showing doesn't select"
         );
 
-        let _ = app.update(Message::QSelectSetResult(QSelectResult::Add));
-        let _ = app.update(Message::QSelectApply);
+        let _ = app.update(Message::QSelect(QSelectMsg::SetResult(QSelectResult::Add)));
+        let _ = app.update(Message::QSelect(QSelectMsg::Apply));
         assert!(app.qselect.is_none());
         assert_eq!(
             app.tabs[i].scene.selected.len(),
@@ -452,17 +500,17 @@ mod tests {
             "the highlight goes with the dialog"
         );
 
-        let _ = app.update(Message::QSelectOpen);
+        let _ = app.update(Message::QSelect(QSelectMsg::Open));
         let state = app.qselect.as_ref().unwrap();
         assert!(state.show, "Show is remembered");
         assert_eq!(state.result, QSelectResult::Add, "so is the result");
-        let _ = app.update(Message::QSelectSetResult(QSelectResult::Remove));
-        let _ = app.update(Message::QSelectApply);
+        let _ = app.update(Message::QSelect(QSelectMsg::SetResult(QSelectResult::Remove)));
+        let _ = app.update(Message::QSelect(QSelectMsg::Apply));
         assert_eq!(app.tabs[i].scene.selected.len(), 1);
         assert!(app.tabs[i].scene.selected.contains(&circle));
 
-        let _ = app.update(Message::QSelectOpen);
-        let _ = app.update(Message::QSelectClose);
+        let _ = app.update(Message::QSelect(QSelectMsg::Open));
+        let _ = app.update(Message::QSelect(QSelectMsg::Close));
         assert!(app.tabs[i].scene.hover_highlight_handles().is_empty());
     }
 }

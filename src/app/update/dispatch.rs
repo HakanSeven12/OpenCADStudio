@@ -17,6 +17,9 @@ use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 use crate::ui::window::missing_fonts::MissingFontsMsg;
 use crate::ui::window::named_parameters::NamedParametersMsg;
 use crate::ui::style::style_manager::StyleImportMsg;
+use crate::ui::command_line::CommandLineMsg;
+use crate::ui::command_line::CommandHistoryMsg;
+use crate::app::update::qselect::QSelectMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -1147,123 +1150,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-
-            Message::MissingFonts(MissingFontsMsg::SourceChanged(url)) => {
-                self.font_source_input = url;
-                Task::none()
-            }
-            Message::MissingFonts(MissingFontsMsg::Download) => {
-                if self.missing_fonts_downloading {
-                    return Task::none();
-                }
-                // Remember the source across sessions — and across drawings.
-                let source = self.font_source_input.trim().to_string();
-                if self.font_source_url != source {
-                    self.font_source_url = source.clone();
-                    self.save_config();
-                }
-                let fonts = self.missing_fonts.clone().unwrap_or_default();
-                if fonts.is_empty() {
-                    return Task::none();
-                }
-                self.missing_fonts_downloading = true;
-                Task::perform(
-                    async move {
-                        let source = crate::io::font_repo::FontSource::from_url(&source);
-                        crate::io::font_repo::download_fonts(&fonts, &source)
-                    },
-                    |v0| Message::MissingFonts(MissingFontsMsg::Result(v0)),
-                )
-            }
-            Message::MissingFonts(MissingFontsMsg::Dismiss) => {
-                if self.missing_fonts_downloading {
-                    return Task::none();
-                }
-                for name in self.missing_fonts.take().unwrap_or_default() {
-                    self.suppressed_missing_fonts
-                        .insert(crate::io::font_repo::font_key(&name));
-                }
-                self.missing_fonts_path = None;
-                self.close_active_modal();
-                // Later drawings list their missing fonts on the command line.
-                if std::mem::take(&mut self.missing_fonts_silence) {
-                    self.check_missing_fonts = false;
-                    self.persist_settings_if_changed();
-                }
-                Task::none()
-            }
-            Message::MissingFonts(MissingFontsMsg::Silence(on)) => {
-                self.missing_fonts_silence = on;
-                Task::none()
-            }
-            Message::MissingFonts(MissingFontsMsg::Result(result)) => {
-                self.missing_fonts_downloading = false;
-                match result {
-                    Ok(pairs) if pairs.is_empty() => {
-                        let unavailable = self.missing_fonts.take().unwrap_or_default();
-                        for name in &unavailable {
-                            self.suppressed_missing_fonts
-                                .insert(crate::io::font_repo::font_key(name));
-                        }
-                        self.missing_fonts_path = None;
-                        self.close_active_modal();
-                        self.command_line.push_warning(crate::t!(
-                            "None of the requested fonts are available from the selected source. Substitute fonts remain active; this notice will not repeat during this session."
-                        ).as_ref());
-                    }
-                    Ok(pairs) => {
-                        let requested = self.missing_fonts.take().unwrap_or_default();
-                        let downloaded: rustc_hash::FxHashSet<String> = pairs
-                            .iter()
-                            .map(|(name, _)| crate::io::font_repo::font_key(name))
-                            .collect();
-                        let unavailable: Vec<String> = requested
-                            .into_iter()
-                            .filter(|name| {
-                                !downloaded.contains(&crate::io::font_repo::font_key(name))
-                            })
-                            .collect();
-                        for name in &unavailable {
-                            self.suppressed_missing_fonts
-                                .insert(crate::io::font_repo::font_key(name));
-                        }
-                        for (name, path) in &pairs {
-                            self.command_line.push_output(
-                                crate::tf!(
-                                    "FONT  Downloaded {name} → {path}",
-                                    path = path.display()
-                                )
-                                .as_ref(),
-                            );
-                        }
-                        if !unavailable.is_empty() {
-                            self.command_line.push_info(crate::tf!(
-                                "FONT  Not available from the selected source: {fonts}. Substitute fonts remain active.",
-                                fonts = unavailable.join(", ")
-                            ).as_ref());
-                        }
-                        // The downloaded files change glyph resolution for the
-                        // whole drawing — reload it through the standard open
-                        // pipeline so every wire is rebuilt with the real fonts.
-                        let path = self.missing_fonts_path.take();
-                        self.close_active_modal();
-                        if let Some(path) = path {
-                            return Task::done(Message::OpenExternal(path));
-                        }
-                        self.command_line.push_info(
-                            crate::t!("Save and reopen the drawing to apply the new fonts.")
-                                .as_ref(),
-                        );
-                    }
-                    Err(e) => {
-                        // Keep the prompt open: the user can correct a custom
-                        // source or retry a transient network failure.
-                        self.command_line
-                            .push_error(crate::tf!("Font download failed: {e}").as_ref());
-                    }
-                }
-                Task::none()
-            }
+            Message::MissingFonts(msg) => self.update_missing_fonts(msg),
             Message::PdfAttachPick => Task::perform(
                 async {
                     let handle = crate::sys::file_dialog()
@@ -2679,7 +2566,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::CommandHistoryPrev => {
+            Message::CommandHistory(CommandHistoryMsg::Prev) => {
                 if self.tabs[self.active_tab]
                     .properties
                     .hatch_pattern_picker_open
@@ -2713,7 +2600,7 @@ impl OpenCADStudio {
                 ))
             }
 
-            Message::CommandHistoryNext => {
+            Message::CommandHistory(CommandHistoryMsg::Next) => {
                 if self.tabs[self.active_tab]
                     .properties
                     .hatch_pattern_picker_open
@@ -2741,99 +2628,7 @@ impl OpenCADStudio {
                     crate::ui::command_line::CMD_INPUT_ID,
                 ))
             }
-
-            Message::CommandLineSpaceProbe => iced::widget::operation::is_focused(
-                iced::widget::Id::new(crate::ui::command_line::CMD_INPUT_ID),
-            )
-            .map(|focused| {
-                if focused {
-                    Message::CommandLineSpaceResolved
-                } else {
-                    Message::Noop
-                }
-            }),
-
-            Message::CommandLineSpaceResolved => {
-                if self.command_line.input.ends_with(' ') {
-                    self.command_line.input.pop();
-                }
-                self.update(Message::Shortcut(ShortcutMsg::Pressed("SPACE".to_string())))
-            }
-
-            Message::CommandLineArrowProbe {
-                direction,
-                extend_selection,
-            } => iced::widget::operation::is_focused(iced::widget::Id::new(
-                crate::ui::command_line::CMD_INPUT_ID,
-            ))
-            .map(move |focused| Message::CommandLineArrowResolved {
-                direction,
-                focused,
-                extend_selection,
-            }),
-
-            Message::CommandLineArrowResolved {
-                direction,
-                focused,
-                extend_selection,
-            } => {
-                if !focused {
-                    // Not the command line: the walk list keeps the arrows while
-                    // a row has the selection, so ↑/↓ step through layers.
-                    if self.layer_walk_owns_arrows() {
-                        match direction {
-                            ArrowKey::Up => {
-                                return self.on_layer_walk(
-                                    crate::ui::window::layer_walk::LayerWalkMsg::KeyNav {
-                                        up: true,
-                                    },
-                                )
-                            }
-                            ArrowKey::Down => {
-                                return self.on_layer_walk(
-                                    crate::ui::window::layer_walk::LayerWalkMsg::KeyNav {
-                                        up: false,
-                                    },
-                                )
-                            }
-                            ArrowKey::Left | ArrowKey::Right => {}
-                        }
-                    }
-                    // …or maybe the QuickCalc input, whose ↑/↓ step through
-                    // its history.
-                    let up = matches!(direction, ArrowKey::Up);
-                    if !self.quick_calc.show || !matches!(direction, ArrowKey::Up | ArrowKey::Down)
-                    {
-                        return Task::none();
-                    }
-                    return iced::widget::operation::is_focused(iced::widget::Id::new(
-                        crate::ui::window::quick_calc::INPUT_ID,
-                    ))
-                    .then(move |focused| {
-                        if focused {
-                            Task::done(Message::QuickCalc(
-                                crate::ui::window::quick_calc::QuickCalcMsg::HistoryStep(up),
-                            ))
-                        } else {
-                            Task::none()
-                        }
-                    });
-                }
-                // The editor inherits arrows captured by the focused command line.
-                if self.mtext_editor.is_some() {
-                    match direction {
-                        ArrowKey::Up => self.mtext_caret_move_vertical(1, extend_selection),
-                        ArrowKey::Down => self.mtext_caret_move_vertical(-1, extend_selection),
-                        ArrowKey::Left | ArrowKey::Right => {}
-                    }
-                    return Task::none();
-                }
-                match direction {
-                    ArrowKey::Up => self.update(Message::CommandHistoryPrev),
-                    ArrowKey::Down => self.update(Message::CommandHistoryNext),
-                    ArrowKey::Left | ArrowKey::Right => Task::none(),
-                }
-            }
+            Message::CommandLine(msg) => self.update_command_line(msg),
 
             Message::ArrowKeyPressed {
                 direction,
@@ -2872,8 +2667,8 @@ impl OpenCADStudio {
                     Task::none()
                 } else {
                     match direction {
-                        ArrowKey::Up => self.update(Message::CommandHistoryPrev),
-                        ArrowKey::Down => self.update(Message::CommandHistoryNext),
+                        ArrowKey::Up => self.update(Message::CommandHistory(CommandHistoryMsg::Prev)),
+                        ArrowKey::Down => self.update(Message::CommandHistory(CommandHistoryMsg::Next)),
                         ArrowKey::Left | ArrowKey::Right => self.run_shortcut(&shortcut),
                     }
                 }
@@ -2885,12 +2680,12 @@ impl OpenCADStudio {
                 self.focus_cmd_input()
             }
 
-            Message::CommandHistoryHover(hovered) => {
+            Message::CommandHistory(CommandHistoryMsg::Hover(hovered)) => {
                 self.command_line.set_history_hover(hovered);
                 Task::none()
             }
 
-            Message::CommandHistoryToggle => {
+            Message::CommandHistory(CommandHistoryMsg::Toggle) => {
                 self.command_line.toggle_history();
                 if !self.command_line.history_open {
                     self.command_history_resizing = false;
@@ -2900,36 +2695,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::CommandLineMoveGrab => {
-                self.command_line_moving = true;
-                self.command_history_drag_last = None;
-                Task::none()
-            }
-
-            Message::CommandLineMoveMove(point) => {
-                if self.command_line_moving {
-                    if let Some(last) = self.command_history_drag_last {
-                        self.command_line.float_offset =
-                            self.command_line.float_offset + (point - last);
-                    }
-                    self.command_history_drag_last = Some(point);
-                }
-                Task::none()
-            }
-
-            Message::CommandLineMoveRelease => {
-                self.command_line_moving = false;
-                self.command_history_drag_last = None;
-                Task::none()
-            }
-
-            Message::CommandLineDock => {
-                self.command_line_moving = false;
-                self.command_line.float_offset = iced::Vector::ZERO;
-                Task::none()
-            }
-
-            Message::CommandHistoryResizeGrab => {
+            Message::CommandHistory(CommandHistoryMsg::ResizeGrab) => {
                 if self.command_line.history_open {
                     self.command_history_resizing = true;
                     self.command_history_drag_last = None;
@@ -2937,7 +2703,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::CommandHistoryResizeMove(point) => {
+            Message::CommandHistory(CommandHistoryMsg::ResizeMove(point)) => {
                 if self.command_history_resizing {
                     if let Some(last) = self.command_history_drag_last {
                         let dy = point.y - last.y;
@@ -2951,7 +2717,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::CommandHistoryResizeRelease => {
+            Message::CommandHistory(CommandHistoryMsg::ResizeRelease) => {
                 let changed = self.command_history_resizing;
                 self.command_history_resizing = false;
                 self.command_history_drag_last = None;
@@ -2961,13 +2727,13 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::CommandHistoryHeightReset => {
+            Message::CommandHistory(CommandHistoryMsg::HeightReset) => {
                 self.command_line.history_height = crate::ui::command_line::HISTORY_HEIGHT_DEFAULT;
                 self.save_config();
                 Task::none()
             }
 
-            Message::CommandHistoryCopy => {
+            Message::CommandHistory(CommandHistoryMsg::Copy) => {
                 let text = self.command_line.history_plain_text();
                 if text.is_empty() {
                     return Task::none();
@@ -2987,7 +2753,7 @@ impl OpenCADStudio {
                                 .and_then(|value| value.as_bool())
                                 .unwrap_or(false)
                         },
-                        Message::CommandHistoryCopied,
+                        |v0| Message::CommandHistory(CommandHistoryMsg::Copied(v0)),
                     )
                 }
                 #[cfg(not(target_arch = "wasm32"))]
@@ -2995,7 +2761,7 @@ impl OpenCADStudio {
             }
 
             #[cfg(target_arch = "wasm32")]
-            Message::CommandHistoryCopied(copied) => {
+            Message::CommandHistory(CommandHistoryMsg::Copied(copied)) => {
                 if copied {
                     self.command_line.push_info(crate::t!("Copied").as_ref());
                 } else {
@@ -3004,7 +2770,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::CommandHistoryClear => {
+            Message::CommandHistory(CommandHistoryMsg::Clear) => {
                 self.command_line.clear_history();
                 self.history_content = iced::widget::text_editor::Content::new();
                 Task::none()
@@ -3024,7 +2790,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::CommandHistoryEdit(action) => {
+            Message::CommandHistory(CommandHistoryMsg::Edit(action)) => {
                 // Read-only: drop edits, keep selection/cursor actions, and
                 // route wheel input to the outer scrollbar. The text editor
                 // remains one selectable buffer while the scrollbar stays
@@ -4721,114 +4487,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::ScaleManager(msg) => self.update_scale_manager(msg),
-            Message::AnnoObject(AnnoObjectMsg::ScaleOpen) => {
-                // The dialog edits the selected objects' per-scale memberships.
-                let i = self.active_tab;
-                let handles: Vec<_> = self
-                    .property_target_handles(i)
-                    .into_iter()
-                    .filter(|handle| {
-                        self.tabs[i]
-                            .scene
-                            .document
-                            .get_entity(*handle)
-                            .is_some_and(crate::scene::annotative::supports_annotation_context)
-                    })
-                    .collect();
-                if handles.is_empty() {
-                    self.command_line.push_info(
-                        crate::t!("The selected object does not support annotation scales.")
-                            .as_ref(),
-                    );
-                } else {
-                    self.anno_object_scale_target = Some(handles[0]);
-                    self.anno_object_scale_extra = handles[1..].to_vec();
-                    let document = &self.tabs[i].scene.document;
-                    self.anno_object_scale = crate::ui::style::anno_object_scale::State {
-                        staged: handles
-                            .iter()
-                            .map(|handle| {
-                                let names = crate::scene::annotative::object_scale_memberships(
-                                    document, *handle,
-                                )
-                                .into_iter()
-                                .map(|(name, _)| name)
-                                .collect();
-                                (*handle, names)
-                            })
-                            .collect(),
-                        order: self.tabs[i].scene.scale_names_in_list_order(),
-                        ..Default::default()
-                    };
-                    self.active_modal = Some(crate::app::ModalKind::AnnoObjectScale);
-                }
-                Task::none()
-            }
-            Message::AnnoObject(AnnoObjectMsg::ScaleCommon(common)) => {
-                self.anno_object_scale.common_only = common;
-                // The shared list opens on its first scale when none of the
-                // selected ones is in it.
-                if common && self.anno_object_scale.selected_listed().is_empty() {
-                    self.anno_object_scale.selected = self
-                        .anno_object_scale
-                        .listed()
-                        .into_iter()
-                        .take(1)
-                        .collect();
-                }
-                Task::none()
-            }
-            Message::AnnoObject(AnnoObjectMsg::ScaleSelect(name)) => {
-                let (ctrl, shift) = (self.ctrl_down, self.shift_down);
-                self.anno_object_scale.click(name, ctrl, shift);
-                Task::none()
-            }
-            Message::AnnoObject(AnnoObjectMsg::ScaleAdd) => {
-                self.anno_object_scale.adding = Some(Vec::new());
-                Task::none()
-            }
-            Message::AnnoObject(AnnoObjectMsg::ScaleAddToggle(name)) => {
-                if let Some(ticked) = self.anno_object_scale.adding.as_mut() {
-                    if let Some(at) = ticked.iter().position(|t| t.eq_ignore_ascii_case(&name)) {
-                        ticked.remove(at);
-                    } else {
-                        ticked.push(name);
-                    }
-                }
-                Task::none()
-            }
-            Message::AnnoObject(AnnoObjectMsg::ScaleAddCancel) => {
-                self.anno_object_scale.adding = None;
-                Task::none()
-            }
-            Message::AnnoObject(AnnoObjectMsg::ScaleAddOk) => {
-                // The ticked scales go to every edited object lacking them,
-                // in the drawing's list order.
-                let ticked = self.anno_object_scale.adding.take().unwrap_or_default();
-                let order = self.tabs[self.active_tab].scene.scale_names_in_list_order();
-                for name in order
-                    .iter()
-                    .filter(|name| ticked.iter().any(|t| t.eq_ignore_ascii_case(name)))
-                {
-                    for (_, scales) in &mut self.anno_object_scale.staged {
-                        if !scales.iter().any(|s| s.eq_ignore_ascii_case(name)) {
-                            scales.push(name.clone());
-                        }
-                    }
-                }
-                Task::none()
-            }
-            Message::AnnoObject(AnnoObjectMsg::ScaleDelete) => {
-                if self.anno_object_scale.can_delete() {
-                    self.anno_object_scale.delete_picked();
-                }
-                Task::none()
-            }
-            Message::AnnoObject(AnnoObjectMsg::ScaleOk) => {
-                self.apply_anno_object_scale();
-                self.close_active_modal();
-                Task::none()
-            }
+            Message::AnnoObject(msg) => self.update_anno_object(msg),
             Message::Prop(msg) => self.update_prop(msg),
             Message::HyperlinkUrlChanged(value) => {
                 self.hyperlink_editor_url = value;
@@ -4908,61 +4567,6 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 self.close_active_modal();
-                Task::none()
-            }
-            Message::AnnoObject(AnnoObjectMsg::ScaleToggle(name)) => {
-                let i = self.active_tab;
-                let Some(entity) = self.anno_object_scale_target else {
-                    self.command_line.push_info(
-                        crate::t!("Select one object first, then run OBJECTSCALE.").as_ref(),
-                    );
-                    return Task::none();
-                };
-                if self.tabs[i].scene.is_layer_locked(entity) {
-                    self.command_line
-                        .push_info(crate::t!("The object is on a locked layer.").as_ref());
-                    return Task::none();
-                }
-                if let Some(sh) = self.tabs[i].scene.scale_handle_ensuring(&name) {
-                    self.push_undo_snapshot(i, "OBJECTSCALE");
-                    let mut targets = vec![entity];
-                    targets.extend(self.anno_object_scale_extra.iter().copied());
-                    targets.retain(|handle| !self.tabs[i].scene.is_layer_locked(*handle));
-                    let doc = &mut self.tabs[i].scene.document;
-                    let has = |doc: &document::Document, handle| {
-                        crate::scene::annotative::object_scale_memberships(doc, handle)
-                            .iter()
-                            .any(|(_, h)| *h == sh)
-                    };
-                    // A scale every object has is taken off them all (none
-                    // loses its last scale); otherwise the others get it.
-                    let all = targets.iter().all(|handle| has(doc, *handle));
-                    for handle in &targets {
-                        if all {
-                            if crate::scene::annotative::object_scale_memberships(doc, *handle)
-                                .len()
-                                > 1
-                            {
-                                crate::scene::annotative::remove_annotation_context_for_scale(
-                                    doc, *handle, sh,
-                                );
-                            }
-                        } else if !has(doc, *handle) {
-                            crate::scene::annotative::create_annotation_context(doc, *handle, sh);
-                        }
-                    }
-                    self.tabs[i].dirty = true;
-                    let changes: Vec<_> = targets
-                        .iter()
-                        .map(|handle| (*handle, crate::scene::ChangeKind::Modified))
-                        .collect();
-                    self.tabs[i].scene.bump_entities(&changes);
-                    self.invalidate_property_targets(i, &targets);
-                    self.refresh_properties();
-                } else {
-                    self.command_line
-                        .push_info(crate::tf!("Unknown annotation scale '{name}'.").as_ref());
-                }
                 Task::none()
             }
             Message::ScaleRenameStart(name) => {
@@ -6722,292 +6326,9 @@ impl OpenCADStudio {
                 self.refresh_properties();
                 Task::none()
             }
-
-            Message::QSelectOpen => self.on_qselect_open(),
-
-            Message::QSelectAdvanced => self.qselect_advanced(),
+            Message::QSelect(msg) => self.update_quick_select(msg),
 
             Message::FilterDialog(msg) => self.on_filter_message(msg),
-
-            Message::QSelectClose => {
-                self.qselect_clear_preview();
-                if self.transparent_select.is_some() {
-                    if let Some(state) = self.qselect.take() {
-                        self.qselect_settings = Some((&state).into());
-                    }
-                    self.reset_modal_geometry();
-                    return self.finish_transparent_select(None);
-                }
-                if let Some(state) = self.qselect.take() {
-                    self.qselect_settings = Some((&state).into());
-                }
-                self.reset_modal_geometry();
-                self.return_to_block_dialog(false);
-                Task::none()
-            }
-
-            Message::QSelectSetScope(scope) => {
-                let i = self.active_tab;
-                let available_types = self.tabs[i].scene.qselect_type_counts(scope);
-                let type_filter = self.qselect.as_ref().and_then(|state| {
-                    state
-                        .type_filter
-                        .as_ref()
-                        .filter(|selected| {
-                            available_types.iter().any(|(item, _)| item == *selected)
-                        })
-                        .cloned()
-                });
-                let available_properties = self.tabs[i]
-                    .scene
-                    .qselect_properties(type_filter.as_deref(), scope);
-                let candidate_count = self.tabs[i].scene.qselect_candidate_count(scope);
-                if let Some(state) = self.qselect.as_mut() {
-                    state.scope = scope;
-                    state.available_types = available_types;
-                    state.available_properties = available_properties;
-                    state.candidate_count = candidate_count;
-                    state.type_filter = type_filter;
-                    state.property = state.property.as_ref().and_then(|selected| {
-                        state
-                            .available_properties
-                            .iter()
-                            .find(|available| available.field == selected.field)
-                            .cloned()
-                    });
-                    state.value.clear();
-                    state.error = None;
-                    state.normalize_operator();
-                }
-                self.qselect_refresh_values();
-                self.qselect_refresh_live();
-                Task::none()
-            }
-
-            Message::QSelectSetType(t) => {
-                let i = self.active_tab;
-                let scope = self
-                    .qselect
-                    .as_ref()
-                    .map_or(crate::app::QSelectScope::CurrentSpace, |state| state.scope);
-                let properties = self.tabs[i].scene.qselect_properties(t.as_deref(), scope);
-                if let Some(state) = self.qselect.as_mut() {
-                    let kept_property = state.property.as_ref().and_then(|selected| {
-                        properties
-                            .iter()
-                            .find(|available| available.field == selected.field)
-                            .cloned()
-                    });
-                    state.type_filter = t;
-                    state.available_properties = properties;
-                    state.property = kept_property;
-                    state.value.clear();
-                    state.error = None;
-                    state.normalize_operator();
-                }
-                self.qselect_refresh_values();
-                self.qselect_refresh_live();
-                Task::none()
-            }
-
-            Message::QSelectSetProperty(p) => {
-                if let Some(state) = self.qselect.as_mut() {
-                    state.property = p;
-                    state.value.clear();
-                    state.error = None;
-                    state.normalize_operator();
-                }
-                self.qselect_refresh_values();
-                self.qselect_refresh_live();
-                Task::none()
-            }
-
-            Message::QSelectSetOperator(op) => {
-                if let Some(state) = self.qselect.as_mut() {
-                    state.operator = op;
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-
-            Message::QSelectSetValue(v) => {
-                if let Some(state) = self.qselect.as_mut() {
-                    state.value = v;
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-
-            Message::QSelectSetMode(mode) => {
-                if let Some(state) = self.qselect.as_mut() {
-                    state.mode = mode;
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-
-            Message::QSelectSetResult(result) => {
-                if let Some(state) = self.qselect.as_mut() {
-                    state.result = result;
-                }
-                Task::none()
-            }
-
-            Message::QSelectSetShow(show) => {
-                if let Some(state) = self.qselect.as_mut() {
-                    state.show = show;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-
-            Message::QSelectSampleToggle(index) => {
-                if let Some(row) = self
-                    .qselect
-                    .as_mut()
-                    .and_then(|state| state.sample.as_mut())
-                    .and_then(|sample| sample.rows.get_mut(index))
-                {
-                    row.1 = !row.1;
-                }
-                Task::none()
-            }
-
-            Message::QSelectSampleAdd => {
-                self.on_qselect_sample_add();
-                Task::none()
-            }
-
-            Message::QSelectSampleCancel => {
-                if let Some(state) = self.qselect.as_mut() {
-                    state.sample = None;
-                }
-                Task::none()
-            }
-
-            Message::QSelectPickObject => self.on_qselect_pick_object(),
-            Message::QSelectWindow => self.scope_window_pick(true),
-            Message::QSelectAddCondition => {
-                if let Some(state) = self.qselect.as_mut() {
-                    let condition = state.draft_condition();
-                    if let Some(error) = condition.validation_error() {
-                        state.error = Some(error);
-                        return Task::none();
-                    }
-                    if let Some(index) = state.editing_condition.take() {
-                        if let Some(existing) = state.conditions.get_mut(index) {
-                            *existing = condition;
-                        }
-                    } else {
-                        state.conditions.push(condition);
-                    }
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-            Message::QSelectEditCondition(index) => {
-                let condition = self
-                    .qselect
-                    .as_ref()
-                    .and_then(|state| state.conditions.get(index).cloned());
-                if let Some(condition) = condition {
-                    let scope = self.qselect.as_ref().unwrap().scope;
-                    let properties = self.tabs[self.active_tab]
-                        .scene
-                        .qselect_properties(condition.type_filter.as_deref(), scope);
-                    if let Some(state) = self.qselect.as_mut() {
-                        state.available_properties = properties;
-                        state.type_filter = condition.type_filter;
-                        state.property = condition.property;
-                        state.operator = condition.operator;
-                        state.value = condition.value;
-                        state.editing_condition = Some(index);
-                        state.error = None;
-                    }
-                    self.qselect_refresh_values();
-                }
-                Task::none()
-            }
-            Message::QSelectRemoveCondition(index) => {
-                if let Some(state) = self.qselect.as_mut() {
-                    if index < state.conditions.len() {
-                        state.conditions.remove(index);
-                        state.editing_condition = match state.editing_condition {
-                            Some(editing) if editing == index => None,
-                            Some(editing) if editing > index => Some(editing - 1),
-                            other => other,
-                        };
-                    }
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-            Message::QSelectClearConditions => {
-                if let Some(state) = self.qselect.as_mut() {
-                    state.conditions.clear();
-                    state.editing_condition = None;
-                    state.error = None;
-                }
-                self.qselect_refresh_live();
-                Task::none()
-            }
-            Message::QSelectCancelEdit => {
-                if let Some(state) = self.qselect.as_mut() {
-                    state.editing_condition = None;
-                    state.error = None;
-                }
-                Task::none()
-            }
-            Message::QSelectApply => {
-                let validation_error = self.qselect.as_ref().and_then(|state| {
-                    let candidate_count = self.tabs[self.active_tab]
-                        .scene
-                        .qselect_candidate_count(state.scope);
-                    state.validation_error(candidate_count)
-                });
-                if let Some(error) = validation_error {
-                    if let Some(state) = self.qselect.as_mut() {
-                        state.error = Some(error);
-                    }
-                    return Task::none();
-                }
-                self.qselect_clear_preview();
-                let Some(state) = self.qselect.take() else {
-                    return Task::none();
-                };
-                self.qselect_settings = Some((&state).into());
-                self.reset_modal_geometry();
-                let i = self.active_tab;
-                let conditions = if state.conditions.is_empty() {
-                    vec![state.draft_condition()]
-                } else {
-                    state.conditions.clone()
-                };
-                let matched = self.tabs[i].scene.qselect_conditions(
-                    state.scope,
-                    &conditions,
-                    state.mode,
-                    state.result,
-                );
-                if self.transparent_select.is_some() {
-                    return self.finish_transparent_select(Some(matched));
-                }
-                self.command_line
-                    .push_output(crate::tf!("QSELECT: {} object(s) selected.", matched).as_ref());
-                self.refresh_properties();
-                if self.return_to_block_dialog(true) {
-                    return Task::none();
-                }
-                // FILTER may be opened from a still-focused command input.
-                // Release text focus so Delete and clipboard shortcuts act
-                // on the resulting pick-first selection, not on that input.
-                self.unfocus_widgets()
-            }
 
             // ── Properties panel messages ─────────────────────────────────
 
@@ -7219,20 +6540,7 @@ impl OpenCADStudio {
             }
 
             // ── Named Parameters (PARAMETERS) ─────────────────────────────────
-            Message::NamedParameters(NamedParametersMsg::Open) => {
-                let i = self.active_tab;
-                self.named_parameter_editor_rows = self.tabs[i]
-                    .scene
-                    .named_parameters()
-                    .iter()
-                    .map(|p| crate::ui::window::named_parameters::ParamEditorRow {
-                        name: p.name.clone(),
-                        formula: p.source.clone(),
-                    })
-                    .collect();
-                self.active_modal = Some(super::super::ModalKind::NamedParameters);
-                Task::none()
-            }
+            Message::NamedParameters(msg) => self.update_named_parameters(msg),
             Message::BlockCycleSelect(index) => {
                 if let Some(state) = self.block_cycle_order.as_mut() {
                     if index < state.rows.len() {
@@ -7380,31 +6688,6 @@ impl OpenCADStudio {
                         self.close_active_modal();
                     }
                 }
-                Task::none()
-            }
-            Message::NamedParameters(NamedParametersMsg::Input { idx, field, value }) => {
-                use crate::ui::window::named_parameters::ParamField;
-                if let Some(row) = self.named_parameter_editor_rows.get_mut(idx) {
-                    match field {
-                        ParamField::Name => row.name = value,
-                        ParamField::Formula => row.formula = value,
-                    }
-                }
-                Task::none()
-            }
-            Message::NamedParameters(NamedParametersMsg::Add) => {
-                self.named_parameter_editor_rows
-                    .push(crate::ui::window::named_parameters::ParamEditorRow::default());
-                Task::none()
-            }
-            Message::NamedParameters(NamedParametersMsg::Remove(idx)) => {
-                if idx < self.named_parameter_editor_rows.len() {
-                    self.named_parameter_editor_rows.remove(idx);
-                }
-                Task::none()
-            }
-            Message::NamedParameters(NamedParametersMsg::Apply) => {
-                self.apply_named_parameter_editor_rows();
                 Task::none()
             }
 
@@ -7812,32 +7095,6 @@ impl OpenCADStudio {
                 self.cliprompt_lines = lines;
                 self.command_line
                     .set_cliprompt_lines(lines.clamp(0, 50) as u8);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-
-            Message::CommandLineOpacityChanged(percent) => {
-                self.command_line.set_opacity_percent(percent);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            Message::CommandLineFontChanged(family) => {
-                let size = self.command_line.font_size();
-                self.command_line.set_font(&family, size);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            Message::CommandLineFontSizeChanged(size) => {
-                let family = self.command_line.font_family().to_owned();
-                self.command_line.set_font(&family, size);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-
-            Message::CommandLineFadeChanged(ms) => {
-                let ms = crate::app::settings::clamp_commandline_fade_ms(ms);
-                self.commandline_fade_ms = ms;
-                self.command_line.set_commandline_fade_ms(ms.max(0) as u32);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -10383,25 +9640,7 @@ impl OpenCADStudio {
 
             // ── TextStyle Font Browser ────────────────────────────────────────
             Message::TextStyle(TextStyleMsg::DialogOpen) => self.on_text_style_dialog_open(),
-            Message::StyleImport(StyleImportMsg::Pick(kind)) => self.style_import_pick(kind),
-            Message::StyleImport(StyleImportMsg::File(kind, path)) => self.style_import_file(kind, path),
-            Message::StyleImport(StyleImportMsg::Loaded(kind, result)) => self.style_import_loaded(kind, result),
-            Message::StyleImport(StyleImportMsg::Toggle(name)) => {
-                self.style_import_toggle(&name);
-                Task::none()
-            }
-            Message::StyleImport(StyleImportMsg::Apply) => {
-                self.style_import_apply();
-                Task::none()
-            }
-            Message::StyleImport(StyleImportMsg::Confirm(overwrite)) => {
-                self.style_import_confirm(overwrite);
-                Task::none()
-            }
-            Message::StyleImport(StyleImportMsg::Cancel) => {
-                self.style_import_cancel();
-                Task::none()
-            }
+            Message::StyleImport(msg) => self.update_style_imports(msg),
             Message::TextStyle(TextStyleMsg::DialogClose) => {
                 self.close_active_modal();
                 Task::none()

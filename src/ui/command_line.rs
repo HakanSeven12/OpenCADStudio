@@ -1014,7 +1014,7 @@ impl CommandLine {
         use crate::ui::kit;
         use crate::ui::style::{chrome, kit_metrics as km};
         let log = text_editor(history_content)
-            .on_action(Message::CommandHistoryEdit)
+            .on_action(|v0| Message::CommandHistory(CommandHistoryMsg::Edit(v0)))
             .size(crate::ui::style::text::UI)
             .line_height(crate::ui::style::text::line())
             .padding(0)
@@ -1049,13 +1049,13 @@ impl CommandLine {
             kit::tool_button(
                 kit::tool_icon(crate::ui::icons::COPY),
                 t!("Copy").into_owned(),
-                Some(Message::CommandHistoryCopy),
+                Some(Message::CommandHistory(CommandHistoryMsg::Copy)),
                 false,
             ),
             kit::tool_button(
                 kit::tool_icon(crate::ui::icons::TRASH),
                 t!("Clear").into_owned(),
-                Some(Message::CommandHistoryClear),
+                Some(Message::CommandHistory(CommandHistoryMsg::Clear)),
                 false,
             ),
         ]);
@@ -1409,7 +1409,7 @@ impl CommandLine {
             crate::ui::icons::themed_arrow_right(11.0)
         };
         let dropdown_btn = button(dropdown_icon)
-            .on_press(Message::CommandHistoryToggle)
+            .on_press(Message::CommandHistory(CommandHistoryMsg::Toggle))
             .style(button::text)
             .padding(LIST_PAD);
         let input_with_history = stack![
@@ -1488,8 +1488,8 @@ impl CommandLine {
                 container(crate::ui::icons::themed(crate::ui::icons::MOVE, km::BAR_ICON))
                     .padding([km::LINE * 2.0, km::TOOL_GAP]),
             )
-            .on_press(Message::CommandLineMoveGrab)
-            .on_double_click(Message::CommandLineDock)
+            .on_press(Message::CommandLine(CommandLineMsg::MoveGrab))
+            .on_double_click(Message::CommandLine(CommandLineMsg::Dock))
             .interaction(iced::mouse::Interaction::Grab),
             t!("Drag to move; double-click to dock"),
             crate::ui::kit::TipPosition::Top,
@@ -1517,7 +1517,7 @@ impl CommandLine {
                 .history_height
                 .clamp(HISTORY_HEIGHT_MIN, history_max_height(window_height));
             let log = text_editor(history_content)
-                .on_action(Message::CommandHistoryEdit)
+                .on_action(|v0| Message::CommandHistory(CommandHistoryMsg::Edit(v0)))
                 .size(ui_text::UI)
                 .padding(ROW_PAD)
                 .height(Length::Shrink)
@@ -1550,7 +1550,7 @@ impl CommandLine {
                 .spacing(km::TOOL_GAP)
                 .align_y(iced::Center),
             )
-            .on_press(Message::CommandHistoryCopy)
+            .on_press(Message::CommandHistory(CommandHistoryMsg::Copy))
             .style(header_btn_style)
             .padding(BUTTON_PAD);
             let clear_btn = button(
@@ -1561,12 +1561,12 @@ impl CommandLine {
                 .spacing(km::TOOL_GAP)
                 .align_y(iced::Center),
             )
-            .on_press(Message::CommandHistoryClear)
+            .on_press(Message::CommandHistory(CommandHistoryMsg::Clear))
             .style(header_btn_style)
             .padding(BUTTON_PAD);
             // Collapses the console back to the single input line (#1094).
             let collapse_btn = button(crate::ui::icons::themed_arrow_down(11.0))
-                .on_press(Message::CommandHistoryToggle)
+                .on_press(Message::CommandHistory(CommandHistoryMsg::Toggle))
                 .style(header_btn_style)
                 .padding(BUTTON_PAD);
             let header = container(
@@ -1596,8 +1596,8 @@ impl CommandLine {
                 ))
                 .padding([0, 2]),
             )
-            .on_press(Message::CommandHistoryResizeGrab)
-            .on_double_click(Message::CommandHistoryHeightReset)
+            .on_press(Message::CommandHistory(CommandHistoryMsg::ResizeGrab))
+            .on_double_click(Message::CommandHistory(CommandHistoryMsg::HeightReset))
             .interaction(iced::mouse::Interaction::ResizingVertically);
             let panel = stack![
                 panel,
@@ -1630,8 +1630,8 @@ impl CommandLine {
                     .width(Length::Fill)
                     .padding([2.0 * km::LINE, 0.0]),
             )
-            .on_enter(Message::CommandHistoryHover(true))
-            .on_exit(Message::CommandHistoryHover(false))
+            .on_enter(Message::CommandHistory(CommandHistoryMsg::Hover(true)))
+            .on_exit(Message::CommandHistory(CommandHistoryMsg::Hover(false)))
             .into()
         };
         let history_divider: Element<'a, Message> = if self.history_open {
@@ -1913,6 +1913,75 @@ fn history_highlight_format(
             _ => None,
         },
     }
+}
+
+
+/// The command line's display options: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum CommandLineMsg {
+    /// Change how long command-line history lines stay visible (COMMANDLINEFADETIME).
+    FadeChanged(i32),
+    /// Change the command line's panel opacity (COMMANDLINEOPACITY).
+    OpacityChanged(u8),
+    /// Options › Display: the command line font family ("" = interface font).
+    FontChanged(String),
+    FontSizeChanged(u16),
+    /// A text field captured SPACE while it is rebound away from
+    /// COMMANDSPACE; run the binding only if the command input has focus.
+    SpaceProbe,
+    /// The command input has focus: drop the space it just typed and run the
+    /// SPACE binding.
+    SpaceResolved,
+    /// A widget captured Up/Down; resolve it only if the command input owns
+    /// keyboard focus.
+    ArrowProbe {
+        direction: crate::ui::messages::ArrowKey,
+        extend_selection: bool,
+    },
+    /// Result of the command-input focus query for a captured Up/Down key.
+    ArrowResolved {
+        direction: crate::ui::messages::ArrowKey,
+        focused: bool,
+        extend_selection: bool,
+    },
+    /// Drag the command line by its grip (floating mode).
+    MoveGrab,
+    MoveMove(iced::Point),
+    MoveRelease,
+    /// Put a floating command line back at the bottom of the drawing area.
+    Dock,
+}
+
+
+/// The command line's history: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum CommandHistoryMsg {
+    /// Recall previous command in history (↑ arrow key).
+    Prev,
+    /// Recall next command in history (↓ arrow key).
+    Next,
+    /// Toggle the dropdown listing the full command-line history.
+    Toggle,
+    /// Grab/move/release the expanded history panel's top resize edge.
+    ResizeGrab,
+    ResizeMove(iced::Point),
+    ResizeRelease,
+    /// Restore the expanded history panel to its default height.
+    HeightReset,
+    /// Copy the full command-line history (every line) to the system
+    /// clipboard as plain text — issue #232, so output can be pasted for
+    /// debugging instead of screenshotted.
+    Copy,
+    #[cfg(target_arch = "wasm32")]
+    Copied(bool),
+    /// Clear every line from the command-line history.
+    Clear,
+    /// Text-editor action from the read-only history dropdown. Only
+    /// non-editing actions (cursor moves, selection, scroll) are applied so
+    /// the log stays read-only while remaining drag-selectable and copyable.
+    Edit(iced::widget::text_editor::Action),
+    /// The pointer entered (true) or left the command line's overlay history.
+    Hover(bool),
 }
 
 #[cfg(test)]

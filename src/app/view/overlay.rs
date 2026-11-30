@@ -23,6 +23,7 @@ use iced::widget::{
 use iced::{
     Background, Border, Color, Element, Event, Fill, Length, Rectangle, Size, Theme, Vector,
 };
+use crate::app::update::qselect::QSelectMsg;
 
 pub(super) fn position_canvas_overlay<'a>(
     anchor: iced::Point,
@@ -2504,7 +2505,7 @@ pub(super) fn qselect_overlay<'a>(
             None => t!("Quick Select"),
         },
         content,
-        Message::QSelectClose,
+        Message::QSelect(QSelectMsg::Close),
         modal_offset,
         crate::ui::modal::ModalOptions::STANDARD,
     )
@@ -2587,7 +2588,7 @@ fn qselect_content<'a>(
                 .iter()
                 .map(|scope| {
                     (
-                        Message::QSelectSetScope(*scope),
+                        Message::QSelect(QSelectMsg::SetScope(*scope)),
                         match scope {
                             QSelectScope::CurrentSelection => t!("Selection"),
                             _ => std::borrow::Cow::Owned(scope.to_string()),
@@ -2597,7 +2598,7 @@ fn qselect_content<'a>(
                 })
                 // Window…: pick the objects to search in (#2611 mockup).
                 .chain(std::iter::once((
-                    Message::QSelectWindow,
+                    Message::QSelect(QSelectMsg::Window),
                     t!("Window…"),
                     false,
                 )))
@@ -2606,7 +2607,7 @@ fn qselect_content<'a>(
         if state.scope == QSelectScope::CurrentSelection {
             crate::ui::live_result::selection_note(
                 candidate_count,
-                Message::QSelectSetScope(QSelectScope::CurrentSpace),
+                Message::QSelect(QSelectMsg::SetScope(QSelectScope::CurrentSpace)),
             )
         } else {
             Element::from(Space::new().height(0))
@@ -2634,9 +2635,9 @@ fn qselect_content<'a>(
         })
         .on_select(|s: String| {
             if s == QSELECT_ANY_TYPE {
-                Message::QSelectSetType(None)
+                Message::QSelect(QSelectMsg::SetType(None))
             } else {
-                Message::QSelectSetType(Some(s))
+                Message::QSelect(QSelectMsg::SetType(Some(s)))
             }
         })
         .text_size(12)
@@ -2656,9 +2657,9 @@ fn qselect_content<'a>(
         })
         .on_select(|p: crate::app::QSelectPropertyChoice| {
             if p.field.is_empty() {
-                Message::QSelectSetProperty(None)
+                Message::QSelect(QSelectMsg::SetProperty(None))
             } else {
-                Message::QSelectSetProperty(Some(p))
+                Message::QSelect(QSelectMsg::SetProperty(Some(p)))
             }
         })
         .text_size(12)
@@ -2677,7 +2678,7 @@ fn qselect_content<'a>(
         crate::ui::dropdown_list::pick_list(Some(state.operator), op_options, |value| {
             value.to_string()
         })
-        .on_select(Message::QSelectSetOperator)
+        .on_select(|v0| Message::QSelect(QSelectMsg::SetOperator(v0)))
         .text_size(12)
         .width(iced::Length::Fixed(120.0));
 
@@ -2692,7 +2693,7 @@ fn qselect_content<'a>(
                     })
                     .width(field_width);
                 if value_enabled {
-                    picker.on_select(Message::QSelectSetValue).into()
+                    picker.on_select(|v0| Message::QSelect(QSelectMsg::SetValue(v0))).into()
                 } else {
                     picker.into()
                 }
@@ -2706,7 +2707,7 @@ fn qselect_content<'a>(
                 };
                 let mut input = text_input("", &state.value).size(12).width(width);
                 if value_enabled {
-                    input = input.on_input(Message::QSelectSetValue);
+                    input = input.on_input(|v0| Message::QSelect(QSelectMsg::SetValue(v0)));
                 }
                 input.into()
             }
@@ -2726,7 +2727,7 @@ fn qselect_content<'a>(
         for (value, count) in state.value_counts.iter().take(3) {
             shortcuts = shortcuts.push(
                 button(text(format!("{value}  ({count})")).size(11))
-                    .on_press(Message::QSelectSetValue(value.clone()))
+                    .on_press(Message::QSelect(QSelectMsg::SetValue(value.clone())))
                     .style(button_style(state.value == *value))
                     .padding([2, 8]),
             );
@@ -2738,7 +2739,7 @@ fn qselect_content<'a>(
         button(crate::ui::icons::themed(crate::ui::icons::EYEDROPPER, 13.0))
             .on_press_maybe(
                 (state.editing_condition.is_none() && state.sample.is_none())
-                    .then_some(Message::QSelectPickObject),
+                    .then_some(Message::QSelect(QSelectMsg::PickObject)),
             )
             .style(button::secondary)
             .padding([5, 7]),
@@ -2764,7 +2765,7 @@ fn qselect_content<'a>(
                 &state.value,
             )
             .is_none())
-        .then_some(Message::QSelectAddCondition),
+        .then_some(Message::QSelect(QSelectMsg::AddCondition)),
     )
     .style(button::secondary)
     .padding([5, 10]);
@@ -2826,7 +2827,7 @@ fn qselect_content<'a>(
                     .label(qselect_condition_summary(condition))
                     .text_size(12)
                     .size(14)
-                    .on_toggle(move |_| Message::QSelectSampleToggle(index)),
+                    .on_toggle(move |_| Message::QSelect(QSelectMsg::SampleToggle(index))),
             );
         }
         column![
@@ -2840,8 +2841,8 @@ fn qselect_content<'a>(
                 .width(sizing.width),
             Space::new().height(6),
             row![
-                dialog_button(t!("Add ticked conditions"), Message::QSelectSampleAdd, true),
-                dialog_button(t!("Cancel"), Message::QSelectSampleCancel, false),
+                dialog_button(t!("Add ticked conditions"), Message::QSelect(QSelectMsg::SampleAdd), true),
+                dialog_button(t!("Cancel"), Message::QSelect(QSelectMsg::SampleCancel), false),
             ]
             .spacing(6),
         ]
@@ -2909,11 +2910,11 @@ fn qselect_content<'a>(
                                 color: editing.then_some(theme.palette().primary.base.color),
                             }),
                         button(text(t!("Edit")).size(11))
-                            .on_press(Message::QSelectEditCondition(index))
+                            .on_press(Message::QSelect(QSelectMsg::EditCondition(index)))
                             .style(button::text)
                             .padding([2, 6]),
                         button(crate::ui::icons::themed(crate::ui::icons::TRASH, 12.0))
-                            .on_press(Message::QSelectRemoveCondition(index))
+                            .on_press(Message::QSelect(QSelectMsg::RemoveCondition(index)))
                             .style(button::text)
                             .padding([2, 6]),
                     ]
@@ -2928,7 +2929,7 @@ fn qselect_content<'a>(
         if state.editing_condition.is_some() {
             heading_row = heading_row.push(
                 button(text(t!("Cancel edit")).size(11))
-                    .on_press(Message::QSelectCancelEdit)
+                    .on_press(Message::QSelect(QSelectMsg::CancelEdit))
                     .style(button::text)
                     .padding([2, 6]),
             );
@@ -2936,7 +2937,7 @@ fn qselect_content<'a>(
         if !state.conditions.is_empty() {
             heading_row = heading_row.push(
                 button(text(t!("Clear")).size(11))
-                    .on_press(Message::QSelectClearConditions)
+                    .on_press(Message::QSelect(QSelectMsg::ClearConditions))
                     .style(button::text)
                     .padding([2, 6]),
             );
@@ -2992,7 +2993,7 @@ fn qselect_content<'a>(
             crate::ui::live_result::show_toggle(
                 state.show,
                 t!("Show").into_owned(),
-                Message::QSelectSetShow(!state.show),
+                Message::QSelect(QSelectMsg::SetShow(!state.show)),
             ),
         ]
         .align_y(iced::Alignment::Center)
@@ -3028,7 +3029,7 @@ fn qselect_content<'a>(
                 .into_iter()
                 .map(|(value, caption)| {
                     (
-                        Message::QSelectSetResult(value),
+                        Message::QSelect(QSelectMsg::SetResult(value)),
                         caption,
                         state.result == value,
                     )
@@ -3041,11 +3042,11 @@ fn qselect_content<'a>(
             .text_size(12)
             .size(14)
             .on_toggle(|on| {
-                Message::QSelectSetMode(if on {
+                Message::QSelect(QSelectMsg::SetMode(if on {
                     QSelectMode::Exclude
                 } else {
                     QSelectMode::Include
-                })
+                }))
             }),
     ];
 
@@ -3083,7 +3084,7 @@ fn qselect_content<'a>(
             Some(command) => crate::tf!("Use {} in {}", state.live_count, command),
             None => crate::tf!("Select {}", state.live_count),
         },
-        can_select.then_some(Message::QSelectApply),
+        can_select.then_some(Message::QSelect(QSelectMsg::Apply)),
         button::primary,
     );
     // The same conditions in FILTER, with groups and NOT (#2611).
@@ -3095,13 +3096,13 @@ fn qselect_content<'a>(
         .spacing(5)
         .align_y(iced::Alignment::Center),
     )
-    .on_press_maybe(state.sample.is_none().then_some(Message::QSelectAdvanced))
+    .on_press_maybe(state.sample.is_none().then_some(Message::QSelect(QSelectMsg::Advanced)))
     .style(button::secondary)
     .padding([6, 12]);
     let footer = row![
         advanced,
         Space::new().width(flex_width),
-        dialog_button(t!("Cancel"), Message::QSelectClose, false),
+        dialog_button(t!("Cancel"), Message::QSelect(QSelectMsg::Close), false),
         Space::new().width(8),
         select,
     ]

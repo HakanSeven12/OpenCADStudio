@@ -10,6 +10,7 @@ use crate::filter::{Condition, Filter, Group, Item, Match, Op};
 use document::Handle;
 use iced::Task;
 use std::borrow::Cow;
+use crate::app::update::qselect::QSelectMsg;
 
 /// A change to one row.
 #[derive(Clone, Debug, PartialEq)]
@@ -1790,13 +1791,13 @@ mod tests {
             let result = command.on_enter();
             let _ = app.apply_cmd_result(result);
         };
-        let _ = app.update(Message::QSelectOpen);
-        let _ = app.update(Message::QSelectWindow);
+        let _ = app.update(Message::QSelect(QSelectMsg::Open));
+        let _ = app.update(Message::QSelect(QSelectMsg::Window));
         assert!(app.qselect.is_none(), "Quick Select steps aside");
         pick(&mut app, &handles[..2]);
         let state = app.qselect.as_ref().expect("back");
         assert_eq!(state.scope, QSelectScope::CurrentSelection);
-        let _ = app.update(Message::QSelectClose);
+        let _ = app.update(Message::QSelect(QSelectMsg::Close));
         // FILTER: Esc leaves the scope alone.
         app.tabs[i].scene.deselect_all();
         filter(&mut app, FilterMsg::Open(None));
@@ -1896,19 +1897,19 @@ mod tests {
     #[test]
     fn advanced_carries_quick_select_over() {
         let (mut app, _) = app_with_objects();
-        let _ = app.update(Message::QSelectOpen);
-        let _ = app.update(Message::QSelectSetScope(QSelectScope::CurrentSpace));
-        let _ = app.update(Message::QSelectSetType(Some("Line".into())));
-        let _ = app.update(Message::QSelectAddCondition);
-        let _ = app.update(Message::QSelectSetType(Some("Circle".into())));
-        let _ = app.update(Message::QSelectAddCondition);
-        let _ = app.update(Message::QSelectSetMode(QSelectMode::Include));
+        let _ = app.update(Message::QSelect(QSelectMsg::Open));
+        let _ = app.update(Message::QSelect(QSelectMsg::SetScope(QSelectScope::CurrentSpace)));
+        let _ = app.update(Message::QSelect(QSelectMsg::SetType(Some("Line".into()))));
+        let _ = app.update(Message::QSelect(QSelectMsg::AddCondition));
+        let _ = app.update(Message::QSelect(QSelectMsg::SetType(Some("Circle".into()))));
+        let _ = app.update(Message::QSelect(QSelectMsg::AddCondition));
+        let _ = app.update(Message::QSelect(QSelectMsg::SetMode(QSelectMode::Include)));
         let quick = app.qselect.as_ref().unwrap().live_count;
         // Quick Select's live line counts each type (#2611 mockup).
         let by_type = &app.qselect.as_ref().unwrap().live_by_type;
         assert_eq!(by_type.len(), 2);
         assert_eq!(by_type.iter().map(|(_, n)| n).sum::<usize>(), quick);
-        let _ = app.update(Message::QSelectAdvanced);
+        let _ = app.update(Message::QSelect(QSelectMsg::Advanced));
         assert!(app.qselect.is_none());
         let state = app.filter_dialog.as_ref().unwrap();
         assert_eq!(state.filter.root, Match::Any);

@@ -43,6 +43,8 @@ use iced::{Point, Task};
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::options::OptionsMsg;
 use crate::ui::properties::PropMsg;
+use crate::ui::command_line::CommandLineMsg;
+use crate::app::update::qselect::QSelectMsg;
 
 impl OpenCADStudio {
     /// True while the viewport context menu is open on the active tab.
@@ -366,7 +368,7 @@ impl OpenCADStudio {
                 self.refresh_properties();
                 Task::none()
             }
-            MenuAction::QuickSelect => self.update(Message::QSelectOpen),
+            MenuAction::QuickSelect => self.update(Message::QSelect(QSelectMsg::Open)),
             MenuAction::Properties => self.update(Message::ToggleProperties),
             MenuAction::Options => self.update(Message::Options(OptionsMsg::Open)),
             MenuAction::Undo => self.update(Message::Undo),
@@ -515,7 +517,7 @@ impl OpenCADStudio {
     ) -> Option<Task<Message>> {
         match msg {
             Message::ArrowKeyPressed { direction, .. }
-            | Message::CommandLineArrowProbe { direction, .. } => match direction {
+            | Message::CommandLine(CommandLineMsg::ArrowProbe { direction, .. }) => match direction {
                 ArrowKey::Up => Some(self.on_context_menu_navigate(ContextMenuNav::Up)),
                 ArrowKey::Down => Some(self.on_context_menu_navigate(ContextMenuNav::Down)),
                 ArrowKey::Left | ArrowKey::Right => {
@@ -597,8 +599,8 @@ impl OpenCADStudio {
             || matches!(
                 msg,
                 Message::ArrowKeyPressed { .. }
-                    | Message::CommandLineArrowProbe { .. }
-                    | Message::CommandLineSpaceProbe
+                    | Message::CommandLine(CommandLineMsg::ArrowProbe { .. })
+                    | Message::CommandLine(CommandLineMsg::SpaceProbe)
                     | Message::CommandFinalize
                     | Message::CommandSubmit
                     | Message::CommandSpace

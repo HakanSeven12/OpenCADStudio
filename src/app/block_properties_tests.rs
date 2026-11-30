@@ -6,6 +6,7 @@ use document::{Document, EntityType};
 use std::io::Cursor;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::properties::PropMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 fn fixture() -> OpenCADStudio {
     fixture_with_entities(vec![EntityType::Line(Line::from_points(
@@ -907,10 +908,10 @@ fn open_dynamic_value_list_swallows_escape_enter_and_the_arrows() {
             shortcut: "UP".into(),
             extend_selection: false,
         },
-        Message::CommandLineArrowProbe {
+        Message::CommandLine(CommandLineMsg::ArrowProbe {
             direction: ArrowKey::Down,
             extend_selection: false,
-        },
+        }),
         Message::CommandFinalize,
         Message::CommandSubmit,
         Message::CommandSpace,

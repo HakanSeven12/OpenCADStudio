@@ -42,7 +42,7 @@ impl OpenCADStudio {
             "BLOCKEDITOR" => u8::from(tab.active_block_edit_session().is_some()),
             "BLOCKTESTWINDOW" => u8::from(tab.block_test.is_some()),
             "BLOCKEDITLOCK" => u8::from(self.block_editor_preferences.locked),
-            "BCONSTATUSMODE" => u8::from(tab.scene.block_constraint_status_mode),
+            "BCONSTATUSMODE" => u8::from(tab.scene.block_edit.block_constraint_status_mode),
             _ => return None,
         })
     }

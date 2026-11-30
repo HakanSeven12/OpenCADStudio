@@ -427,7 +427,7 @@ fn command_line_error(text: &str) -> String {
 }
 
 fn bedit_open(app: &OpenCADStudio) -> bool {
-    app.tabs[tab(app)].scene.block_edit_block.is_some()
+    app.tabs[tab(app)].scene.block_edit.block_edit_block.is_some()
 }
 
 // ── command line: RENAME ─────────────────────────────────────────────────

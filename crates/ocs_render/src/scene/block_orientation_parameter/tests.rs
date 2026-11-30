@@ -271,10 +271,10 @@ fn orientation_parameter_reframe_and_editor_extents_preserve_native_points() {
             .flatten()
             .all(|p| p.x.is_finite() && p.y.is_finite() && p.z.is_finite()));
     }
-    scene.block_edit_block = Some(definition);
+    scene.block_edit.block_edit_block = Some(definition);
     let (_, max) = scene.visible_block_bounds(definition).unwrap();
     assert!(max.x >= 13.0 && max.y >= 23.0);
-    scene.block_edit_block = None;
+    scene.block_edit.block_edit_block = None;
     let (_, max) = scene.visible_block_bounds(definition).unwrap();
     assert!(max.x <= 1.0 && max.y < 1.0);
 }

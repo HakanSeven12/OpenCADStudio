@@ -35,28 +35,28 @@ fn block_constraint_display_variable_is_transient_validated_and_resets_on_entry(
     let doc = app.tabs[i].scene.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let dirty = app.tabs[i].dirty;
-    assert!(!app.tabs[i].scene.block_constraint_status_mode);
+    assert!(!app.tabs[i].scene.block_edit.block_constraint_status_mode);
     let _ = app.dispatch_command("BCONSTATUSMODE 1");
-    assert!(app.tabs[i].scene.block_constraint_status_mode);
+    assert!(app.tabs[i].scene.block_edit.block_constraint_status_mode);
     for input in ["2", "-1", "1.5", "invalid"] {
         let _ = app.dispatch_command(&format!("SETVAR BCONSTATUSMODE {input}"));
-        assert!(app.tabs[i].scene.block_constraint_status_mode);
+        assert!(app.tabs[i].scene.block_edit.block_constraint_status_mode);
     }
     let _ = app.dispatch_command("SETVAR BCONSTATUSMODE");
     feed(&mut app, "0");
-    assert!(!app.tabs[i].scene.block_constraint_status_mode);
+    assert!(!app.tabs[i].scene.block_edit.block_constraint_status_mode);
     let _ = app.update(Message::ToggleBlockConstraintStatus);
-    assert!(app.tabs[i].scene.block_constraint_status_mode);
+    assert!(app.tabs[i].scene.block_edit.block_constraint_status_mode);
     assert_eq!(app.tabs[i].scene.document, doc);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert_eq!(app.tabs[i].dirty, dirty);
     let _ = app.open_block_test(i);
-    assert!(!app.tabs[app.active_tab].scene.block_constraint_status_mode);
+    assert!(!app.tabs[app.active_tab].scene.block_edit.block_constraint_status_mode);
     let _ = app.dispatch_command("BCLOSETESTBLOCK");
-    assert!(app.tabs[i].scene.block_constraint_status_mode);
+    assert!(app.tabs[i].scene.block_edit.block_constraint_status_mode);
     let _ = app.dispatch_command("BCLOSE");
     begin(&mut app, reference);
-    assert!(!app.tabs[i].scene.block_constraint_status_mode);
+    assert!(!app.tabs[i].scene.block_edit.block_constraint_status_mode);
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn block_constraint_colors_are_staged_validated_and_do_not_write_drawing_history
         .iter()
         .filter(|wire| wire.name == handle.value().to_string())
         .any(|wire| wire.color == [10. / 255., 20. / 255., 30. / 255., 1.]));
-    assert!(app.tabs[i].scene.block_constraint_status_mode);
+    assert!(app.tabs[i].scene.block_edit.block_constraint_status_mode);
     assert_eq!(app.tabs[i].scene.document, doc);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     let json = serde_json::to_value(&app.block_editor_preferences).unwrap();
@@ -332,7 +332,7 @@ fn block_construction_save_discard_test_block_and_reopen_preserve_membership() {
         let _ = app.open_block_test(i);
         let test = app.active_tab;
         assert!(app.tabs[test].block_test.is_some());
-        assert!(app.tabs[test].scene.block_edit_block.is_none());
+        assert!(app.tabs[test].scene.block_edit.block_edit_block.is_none());
         assert!(app.tabs[test].scene.display_entity_invisible(
             app.tabs[test]
                 .scene

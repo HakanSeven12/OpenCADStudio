@@ -755,7 +755,7 @@ impl OpenCADStudio {
         let edit_revision = tab.edit_revision;
         let original_camera_gen = tab.scene.epochs.camera_generation;
         let original_layout = tab.scene.current_layout.clone();
-        let original_block_edit = tab.scene.block_edit_block;
+        let original_block_edit = tab.scene.block_edit.block_edit_block;
         let original_camera = tab.scene.view_state.camera.borrow().clone();
         let live_vp_size = tab.scene.selection.borrow().view.vp_size;
         let doc_unit = crate::app::properties::insunits_name(

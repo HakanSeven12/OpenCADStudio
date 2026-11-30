@@ -3245,7 +3245,7 @@ impl Scene {
         if grip_id == crate::entities::table::CELL_GRIP_FILL
             && matches!(self.document.get_entity(handle), Some(EntityType::Table(_)))
         {
-            self.table_fill_fields =
+            self.table_edit.table_fill_fields =
                 crate::entities::table::apply_fill_grip(&mut self.document, handle, apply)
                     .map(|pairs| (handle, pairs));
             return;

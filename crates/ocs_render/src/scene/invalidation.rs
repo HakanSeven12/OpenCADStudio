@@ -448,10 +448,10 @@ impl Scene {
                     || crate::scene::centermark::entity_has_center_association(entity)
             })
         }) {
-            self.has_associative_centers.set(Some(true));
+            self.content_hints.has_associative_centers.set(Some(true));
             return true;
         }
-        if let Some(known) = self.has_associative_centers.get() {
+        if let Some(known) = self.content_hints.has_associative_centers.get() {
             return known;
         }
         // Undetermined: settle it with one pass over the drawing, then never
@@ -460,75 +460,75 @@ impl Scene {
             crate::scene::centerline::entity_has_center_association(entity)
                 || crate::scene::centermark::entity_has_center_association(entity)
         });
-        self.has_associative_centers.set(Some(any));
+        self.content_hints.has_associative_centers.set(Some(any));
         any
     }
 
     /// Fast check for whether any OLE2FRAME entities exist in the document.
     pub fn has_ole_frames(&self) -> bool {
-        if let Some(known) = self.has_ole_frames.get() {
+        if let Some(known) = self.content_hints.has_ole_frames.get() {
             return known;
         }
         let any = self
             .document
             .entities()
             .any(|e| matches!(e, EntityType::Ole2Frame(_)));
-        self.has_ole_frames.set(Some(any));
+        self.content_hints.has_ole_frames.set(Some(any));
         any
     }
 
     /// Fast check for whether any Underlay entities exist in the document.
     pub fn has_underlays(&self) -> bool {
-        if let Some(known) = self.has_underlays.get() {
+        if let Some(known) = self.content_hints.has_underlays.get() {
             return known;
         }
         let any = self
             .document
             .entities()
             .any(|e| matches!(e, EntityType::Underlay(_)));
-        self.has_underlays.set(Some(any));
+        self.content_hints.has_underlays.set(Some(any));
         any
     }
 
     /// Fast check for whether any section object exists in the document.
     pub fn has_section_objects(&self) -> bool {
-        if let Some(known) = self.has_section_objects.get() {
+        if let Some(known) = self.content_hints.has_section_objects.get() {
             return known;
         }
         let any = self.document.entities().any(is_section_object);
-        self.has_section_objects.set(Some(any));
+        self.content_hints.has_section_objects.set(Some(any));
         any
     }
 
     /// Fast check for whether any table exists in the document.
     pub fn has_tables(&self) -> bool {
-        if let Some(known) = self.has_tables.get() {
+        if let Some(known) = self.content_hints.has_tables.get() {
             return known;
         }
         let any = self
             .document
             .entities()
             .any(|e| matches!(e, EntityType::Table(_)));
-        self.has_tables.set(Some(any));
+        self.content_hints.has_tables.set(Some(any));
         any
     }
 
     /// Fast check for whether any Face3D entities exist in the document.
     pub fn has_face3d(&self) -> bool {
-        if let Some(known) = self.has_face3d.get() {
+        if let Some(known) = self.content_hints.has_face3d.get() {
             return known;
         }
         let any = self
             .document
             .entities()
             .any(|e| matches!(e, EntityType::Face3D(_)));
-        self.has_face3d.set(Some(any));
+        self.content_hints.has_face3d.set(Some(any));
         any
     }
 
     /// Whether a table changed since the drawing was opened or last saved.
     pub fn table_modified_since_save(&self, handle: Handle) -> bool {
-        self.tables_modified.contains(&handle)
+        self.table_edit.tables_modified.contains(&handle)
     }
 
     /// After a save: the tables it marked out of date keep up-to-date cell
@@ -536,7 +536,7 @@ impl Scene {
     /// first save after a change writes 7, the next ones 3; a table no save
     /// has touched keeps the flag it was read with).
     pub fn note_tables_saved(&mut self) {
-        for handle in std::mem::take(&mut self.tables_modified) {
+        for handle in std::mem::take(&mut self.table_edit.tables_modified) {
             if let Some(EntityType::Table(table)) = self.document.get_entity_mut(handle) {
                 for cell in table.rows.iter_mut().flat_map(|row| row.cells.iter_mut()) {
                     cell.geometry_data_flag = 3;
@@ -1071,7 +1071,7 @@ impl Scene {
                     Some(EntityType::Table(_))
                 )
             {
-                self.tables_modified.insert(*handle);
+                self.table_edit.tables_modified.insert(*handle);
             }
         }
         if changes.iter().any(|(handle, kind)| {
@@ -1300,7 +1300,7 @@ impl Scene {
         // display adjustments and clip live on the entity, not the image.
         for (handle, kind) in &changes {
             // A raster a worker just drew (`apply_reseed`) is not drawn again.
-            if !matches!(kind, ChangeKind::Modified) || self.fresh_images.contains(handle) {
+            if !matches!(kind, ChangeKind::Modified) || self.raster_refresh.fresh_images.contains(handle) {
                 continue;
             }
             let seed = match self.document.get_entity(*handle) {
@@ -1347,74 +1347,74 @@ impl Scene {
             }
             self.caches.lighting_cache.borrow_mut().clear();
         }
-        if let Some(true) = self.has_face3d.get() {
+        if let Some(true) = self.content_hints.has_face3d.get() {
             if changes
                 .iter()
                 .any(|(_, k)| matches!(k, ChangeKind::Removed))
             {
-                self.has_face3d.set(None);
+                self.content_hints.has_face3d.set(None);
             }
         } else if changes.iter().any(|(h, _)| {
             self.document
                 .get_entity(*h)
                 .is_some_and(|e| matches!(e, EntityType::Face3D(_)))
         }) {
-            self.has_face3d.set(Some(true));
+            self.content_hints.has_face3d.set(Some(true));
         }
-        if let Some(true) = self.has_section_objects.get() {
+        if let Some(true) = self.content_hints.has_section_objects.get() {
             if changes
                 .iter()
                 .any(|(_, k)| matches!(k, ChangeKind::Removed))
             {
-                self.has_section_objects.set(None);
+                self.content_hints.has_section_objects.set(None);
             }
         } else if changes
             .iter()
             .any(|(h, _)| self.document.get_entity(*h).is_some_and(is_section_object))
         {
-            self.has_section_objects.set(Some(true));
+            self.content_hints.has_section_objects.set(Some(true));
         }
-        if let Some(true) = self.has_tables.get() {
+        if let Some(true) = self.content_hints.has_tables.get() {
             if changes
                 .iter()
                 .any(|(_, k)| matches!(k, ChangeKind::Removed))
             {
-                self.has_tables.set(None);
+                self.content_hints.has_tables.set(None);
             }
         } else if changes.iter().any(|(h, _)| {
             self.document
                 .get_entity(*h)
                 .is_some_and(|e| matches!(e, EntityType::Table(_)))
         }) {
-            self.has_tables.set(Some(true));
+            self.content_hints.has_tables.set(Some(true));
         }
-        if let Some(true) = self.has_underlays.get() {
+        if let Some(true) = self.content_hints.has_underlays.get() {
             if changes
                 .iter()
                 .any(|(_, k)| matches!(k, ChangeKind::Removed))
             {
-                self.has_underlays.set(None);
+                self.content_hints.has_underlays.set(None);
             }
         } else if changes.iter().any(|(h, _)| {
             self.document
                 .get_entity(*h)
                 .is_some_and(|e| matches!(e, EntityType::Underlay(_)))
         }) {
-            self.has_underlays.set(Some(true));
+            self.content_hints.has_underlays.set(Some(true));
         }
-        if let Some(true) = self.has_ole_frames.get() {
+        if let Some(true) = self.content_hints.has_ole_frames.get() {
             if changes
                 .iter()
                 .any(|(_, k)| matches!(k, ChangeKind::Removed))
             {
-                self.has_ole_frames.set(None);
+                self.content_hints.has_ole_frames.set(None);
             }
         } else if changes.iter().any(|(h, _)| {
             self.document
                 .get_entity(*h)
                 .is_some_and(|e| matches!(e, EntityType::Ole2Frame(_)))
         }) {
-            self.has_ole_frames.set(Some(true));
+            self.content_hints.has_ole_frames.set(Some(true));
         }
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         self.epochs.geometry_epoch = epoch;
@@ -1621,7 +1621,7 @@ impl Scene {
                 }
             }
         }
-        if let Some(edited_handle) = self.block_edit_block {
+        if let Some(edited_handle) = self.block_edit.block_edit_block {
             if let Some(record) = self
                 .document
                 .block_records
@@ -1720,18 +1720,18 @@ impl Scene {
         self.caches.lighting_cache.borrow_mut().clear();
         *self.caches.document_render_env_cache.borrow_mut() = None;
         self.background_image_cache.borrow_mut().clear();
-        self.has_underlays.set(None);
-        self.has_ole_frames.set(None);
-        self.has_face3d.set(None);
-        self.has_section_objects.set(None);
-        self.has_tables.set(None);
+        self.content_hints.has_underlays.set(None);
+        self.content_hints.has_ole_frames.set(None);
+        self.content_hints.has_face3d.set(None);
+        self.content_hints.has_section_objects.set(None);
+        self.content_hints.has_tables.set(None);
         // Default: also invalidate block definitions. Safe for every caller;
         // operations that know blocks are untouched use `bump_geometry_no_blocks`.
         self.epochs.block_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         // A change this coarse can carry a new document; re-determine whether
         // it holds associative centerlines or center marks.
-        self.has_associative_centers.set(None);
-        self.has_dimension_associations.set(None);
+        self.content_hints.has_associative_centers.set(None);
+        self.content_hints.has_dimension_associations.set(None);
         // Structural change — drop both per-entity tessellation memos.
         self.tessellation.tess_memo.borrow_mut().clear();
         self.tessellation.resident_tess_memo.borrow_mut().clear();
@@ -1860,11 +1860,11 @@ impl Scene {
         self.caches.lighting_cache.borrow_mut().clear();
         *self.caches.document_render_env_cache.borrow_mut() = None;
         self.background_image_cache.borrow_mut().clear();
-        self.has_underlays.set(None);
-        self.has_ole_frames.set(None);
-        self.has_face3d.set(None);
-        self.has_section_objects.set(None);
-        self.has_tables.set(None);
+        self.content_hints.has_underlays.set(None);
+        self.content_hints.has_ole_frames.set(None);
+        self.content_hints.has_face3d.set(None);
+        self.content_hints.has_section_objects.set(None);
+        self.content_hints.has_tables.set(None);
         self.invalidate_dependency_index();
         self.push_geometry_delta(epoch, Vec::new(), full);
     }

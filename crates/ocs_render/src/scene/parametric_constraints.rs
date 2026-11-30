@@ -2845,7 +2845,7 @@ impl super::Scene {
                 **stored = table;
             }
         }
-        for name in &self.unopened_layouts {
+        for name in &self.layout_setup.unopened_layouts {
             crate::scene::write_layout_unopened(&mut document, name);
         }
         // EXTMIN / EXTMAX: the model's extents as it is saved (an empty

@@ -229,7 +229,7 @@ fn sysvar_reads_a_block_definitions_constraint_status_while_editing_it() {
         .get("STATUS_DEF")
         .expect("new definition")
         .handle;
-    app.tabs[i].scene.block_edit_block = Some(definition);
+    app.tabs[i].scene.block_edit.block_edit_block = Some(definition);
     {
         let set = app.tabs[i]
             .scene
@@ -253,7 +253,7 @@ fn sysvar_reads_a_block_definitions_constraint_status_while_editing_it() {
     assert_eq!(status["dof"], 2);
 
     // Leaving the editor reads model space, whose own set is untouched.
-    app.tabs[i].scene.block_edit_block = None;
+    app.tabs[i].scene.block_edit.block_edit_block = None;
     let r = app.automation_op(&format!(
         r#"{{"protocol":1,"op":"sysvar","request_id":"csb1","document_id":{doc},"get":["constraintstatus"]}}"#
     ));

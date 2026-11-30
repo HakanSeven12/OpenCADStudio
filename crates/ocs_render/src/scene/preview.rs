@@ -404,7 +404,7 @@ impl Scene {
     pub fn shown_rubber_band(&self) -> (Option<&WireModel>, &[WireModel]) {
         if self.drawing_feedback_shown() {
             (self.previews.interim_wire.as_ref(), &self.previews.preview_wires[..])
-        } else if self.table_cell_editing.is_some() {
+        } else if self.table_edit.table_cell_editing.is_some() {
             // The table being edited is drawn from these wires (its own
             // lines stand in for the hidden table), not a rubber band: they
             // stay while the view is dragged.
@@ -886,10 +886,10 @@ impl Scene {
             // A fill drag hides the table behind its grip preview; the
             // range it reaches is the cue, so it stays drawn.
             let fill_drag =
-                self.table_fill_drag == Some(handle) && self.previews.preview_hidden.contains(&handle);
+                self.table_edit.table_fill_drag == Some(handle) && self.previews.preview_hidden.contains(&handle);
             // The cell editor hides the table behind its own picture; the
             // labels stay so the edited cell can be placed.
-            let cell_edit = self.table_cell_editing == Some(handle)
+            let cell_edit = self.table_edit.table_cell_editing == Some(handle)
                 && self.previews.command_preview_hidden.contains(&handle);
             if self.entity_temporarily_hidden(handle) && !fill_drag && !cell_edit {
                 continue;
@@ -1149,7 +1149,7 @@ mod table_fill_cue_tests {
         scene.previews.preview_hidden.insert(handle);
         assert_eq!(picked(&scene), 0, "a hidden table draws no range");
 
-        scene.table_fill_drag = Some(handle);
+        scene.table_edit.table_fill_drag = Some(handle);
         assert!(picked(&scene) > 0, "the fill drag keeps the range drawn");
         assert_eq!(span(&scene), 1, "and lays a see-through span over it");
 
@@ -1185,11 +1185,11 @@ mod table_fill_cue_tests {
         scene.set_command_preview_hidden(&[handle]);
         assert_eq!(picked(&scene), 0, "a command preview hides the labels");
 
-        scene.table_cell_editing = Some(handle);
+        scene.table_edit.table_cell_editing = Some(handle);
         assert!(picked(&scene) > 0, "the cell editor keeps them");
 
         scene.set_command_preview_hidden(&[]);
-        scene.table_cell_editing = None;
+        scene.table_edit.table_cell_editing = None;
         assert!(picked(&scene) > 0, "a shown table keeps them");
     }
 }

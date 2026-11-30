@@ -280,7 +280,7 @@ impl OpenCADStudio {
             scene.reseed_derived_caches(handle);
         }
         if delta_changes.is_empty() && touched_blocks.is_empty() {
-            if let Some(edited) = scene.block_edit_block {
+            if let Some(edited) = scene.block_edit.block_edit_block {
                 scene.bump_block_definition(edited);
             }
             return;
@@ -2017,7 +2017,7 @@ impl BlockBenchHarness {
             entities_per_block,
         );
         let _ = scene.entity_wires();
-        scene.block_edit_block = Some(def);
+        scene.block_edit.block_edit_block = Some(def);
         let _ = scene.entity_wires();
         let mut app = Self::new_app();
         let i = app.active_tab;
@@ -2057,7 +2057,7 @@ impl BlockBenchHarness {
             "0",
         )
         .expect("mark construction geometry");
-        app.tabs[i].scene.block_edit_block = Some(def);
+        app.tabs[i].scene.block_edit.block_edit_block = Some(def);
         let _ = app.tabs[i].scene.entity_wires();
         (Self(app), def)
     }

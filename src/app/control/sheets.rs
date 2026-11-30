@@ -574,7 +574,7 @@ impl OpenCADStudio {
         }
         // Only a layout that was never opened gets its first viewport; one
         // whose viewports the user erased stays as it is.
-        if layout != "Model" && self.tabs[i].scene.unopened_layouts.remove(&layout) {
+        if layout != "Model" && self.tabs[i].scene.layout_setup.unopened_layouts.remove(&layout) {
             self.tabs[i].scene.initialize_layout_default_viewport(&layout);
         }
         self.tabs[i].dirty = true;
@@ -629,7 +629,7 @@ impl OpenCADStudio {
             // New geometry lands in the space the target is editing: its block
             // editor session, a paper layout with no active viewport, or model.
             let layout = scene.current_layout.clone();
-            let space = match scene.block_edit_block {
+            let space = match scene.block_edit.block_edit_block {
                 Some(block) => PasteSpace::Block(block),
                 None if layout != "Model" && scene.active_viewport.is_none() => {
                     PasteSpace::Layout(&layout)
@@ -964,13 +964,13 @@ fn read_sysvar(scene: &crate::scene::Scene, name: &str) -> Option<Value> {
         // Constraint state per active space: the scope the solver is working
         // in and how much of it is constrained. `dof` is the solver's own
         // derived figure, so it is null until a solve has run.
-        // `scene.block_edit_block` is the scene-side record that
+        // `scene.block_edit.block_edit_block` is the scene-side record that
         // `DocumentTab::current_parametric_scope()` resolves its BEDIT
         // session to; this read only has the scene, so it follows that field.
         "constraintstatus" => {
             use crate::scene::parametric_constraints::ParametricScope;
             let scope = scene
-                .block_edit_block
+                .block_edit.block_edit_block
                 .map(ParametricScope::Block)
                 .unwrap_or(ParametricScope::ModelSpace);
             let set = scene.parametric_constraint_set(scope);

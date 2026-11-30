@@ -1156,7 +1156,7 @@ impl OpenCADStudio {
         if self.tabs[i].scene.current_layout != "Model" {
             self.tabs[i].scene.set_current_layout("Model".to_string());
         }
-        self.tabs[i].scene.block_edit_block = Some(br_handle);
+        self.tabs[i].scene.block_edit.block_edit_block = Some(br_handle);
         self.reset_block_constraint_display(i);
         self.tabs[i].block_edits.push(BlockEditSession {
             block_name: block_name.clone(),
@@ -1212,7 +1212,7 @@ impl OpenCADStudio {
         return_camera: &crate::scene::view::camera::Camera,
         saved: bool,
     ) {
-        self.tabs[i].scene.block_edit_block = None;
+        self.tabs[i].scene.block_edit.block_edit_block = None;
         self.tabs[i].scene.deselect_all();
         self.tabs[i].active_grip = None;
         self.grip_hover = None;
@@ -1232,7 +1232,7 @@ impl OpenCADStudio {
                 (parent.br_handle, parent.editor_camera.clone())
             };
             self.tabs[i].scene.set_current_layout("Model".to_string());
-            self.tabs[i].scene.block_edit_block = Some(br_handle);
+            self.tabs[i].scene.block_edit.block_edit_block = Some(br_handle);
             self.reset_block_constraint_display(i);
             self.tabs[i].active_block_edit = Some(parent_index);
             *self.tabs[i].scene.view_state.camera.borrow_mut() = editor_camera;

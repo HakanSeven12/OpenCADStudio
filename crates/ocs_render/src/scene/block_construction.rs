@@ -33,7 +33,7 @@ pub fn style_wires(wires: &mut [super::WireModel]) {
 
 impl super::Scene {
     pub fn construction_revealed(&self, handle: Handle) -> bool {
-        self.block_edit_block.is_some_and(|definition| {
+        self.block_edit.block_edit_block.is_some_and(|definition| {
             !self.visibility.block_construction_hidden.contains(&definition)
                 && self.document.get_entity(handle).is_some_and(|entity| {
                     entity.common().owner_handle == definition && is_construction(entity.common())

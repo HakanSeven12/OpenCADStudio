@@ -441,7 +441,7 @@ pub fn finish_paste_in_scene(
                 if !owner.is_null() {
                     extra_block_handles.push(owner);
                 }
-            } else if let Some(edited) = scene.block_edit_block {
+            } else if let Some(edited) = scene.block_edit.block_edit_block {
                 if entity.common().owner_handle == edited {
                     extra_block_handles.push(edited);
                 }

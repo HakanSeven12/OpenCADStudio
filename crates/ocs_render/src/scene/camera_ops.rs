@@ -1657,7 +1657,7 @@ impl Scene {
             // opened yet. Its page setup is initialized and, with
             // LAYOUTCREATEVIEWPORT, it gets its first viewport.
             if initialize_layout {
-                let unopened = self.unopened_layouts.remove(&layout);
+                let unopened = self.layout_setup.unopened_layouts.remove(&layout);
                 let initialized = self.initialize_layout_page_setup(&layout);
                 if unopened && !initialized {
                     self.fit_layout_sheet(&layout);
@@ -1867,7 +1867,7 @@ impl Scene {
         // Authoring graphics belong to the editor view, never INSERT geometry.
         // Include them when framing/reopening an edited definition, even if
         // the block contains parameters only.
-        if self.block_edit_block == Some(block) {
+        if self.block_edit.block_edit_block == Some(block) {
             for (_, parameter) in super::block_point_parameter::parameters(&self.document, block) {
                 for point in [
                     parameter.parameter.definition_point,

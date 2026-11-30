@@ -1328,7 +1328,7 @@ fn locked_redefine_block_raw_refuses_open_block() {
         .unwrap()
         .entity_handles
         .clone();
-    scene.block_edit_block = Some(open_record);
+    scene.block_edit.block_edit_block = Some(open_record);
 
     let res = scene.redefine_block_raw(
         open_name,

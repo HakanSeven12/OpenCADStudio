@@ -419,7 +419,7 @@ impl OpenCADStudio {
                     );
                     crate::scene::creation_style::apply_dim_overrides(
                         &self.tabs[i].scene.document,
-                        self.tabs[i].scene.dim_overrides.as_ref(),
+                        self.tabs[i].scene.annotation_edits.dim_overrides.as_ref(),
                         &mut entity,
                     );
                 }
@@ -1275,7 +1275,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         // When active space is a block editor session (BEDIT), refuse inserting
         // any block that would create a circular nesting dependency.
-        if let Some(edit_handle) = self.tabs[i].scene.block_edit_block {
+        if let Some(edit_handle) = self.tabs[i].scene.block_edit.block_edit_block {
             let container_name = self.tabs[i]
                 .scene
                 .document

@@ -1120,9 +1120,9 @@ fn the_cell_editor_marks_its_table_for_the_labels() {
     let (mut app, handle) = fixture("x");
     start(&mut app, handle);
     let i = app.active_tab;
-    assert_eq!(app.tabs[i].scene.table_cell_editing, Some(handle));
+    assert_eq!(app.tabs[i].scene.table_edit.table_cell_editing, Some(handle));
     app.close_table_cell_editor();
-    assert_eq!(app.tabs[i].scene.table_cell_editing, None);
+    assert_eq!(app.tabs[i].scene.table_edit.table_cell_editing, None);
 }
 
 /// Opening a formula cell again shows the formula, not its

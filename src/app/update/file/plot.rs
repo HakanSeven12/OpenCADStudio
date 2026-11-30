@@ -4183,7 +4183,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn geopdf_eligibility(&self) -> Result<Option<crate::io::crs::CrsDefinition>, String> {
         let scene = &self.tabs[self.active_tab].scene;
         if scene.current_layout != "Model"
-            || scene.block_edit_block.is_some()
+            || scene.block_edit.block_edit_block.is_some()
             || self.plot_dialog.area == "Layout"
         {
             return Err(

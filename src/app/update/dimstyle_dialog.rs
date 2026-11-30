@@ -448,7 +448,7 @@ impl OpenCADStudio {
     /// The current style's overrides, when they belong to it.
     fn ds_overrides(&self) -> Vec<(i16, document::xdata::XDataValue)> {
         let current = self.ds_current();
-        match &self.tabs[self.active_tab].scene.dim_overrides {
+        match &self.tabs[self.active_tab].scene.annotation_edits.dim_overrides {
             Some((owner, values)) if owner.eq_ignore_ascii_case(&current) => values.clone(),
             _ => Vec::new(),
         }
@@ -493,11 +493,11 @@ impl OpenCADStudio {
         // Overrides belong to the style they were made for.
         if self.tabs[i]
             .scene
-            .dim_overrides
+            .annotation_edits.dim_overrides
             .as_ref()
             .is_some_and(|(owner, _)| !owner.eq_ignore_ascii_case(name))
         {
-            self.tabs[i].scene.dim_overrides = None;
+            self.tabs[i].scene.annotation_edits.dim_overrides = None;
         }
         self.after_style_change(StyleKind::Dim);
     }
@@ -922,7 +922,7 @@ impl OpenCADStudio {
                             let handle = style.handle;
                             let _ = doc.dim_styles.add(style);
                             set_dim_style_extras(doc, handle, extras);
-                            self.tabs[i].scene.dim_overrides = None;
+                            self.tabs[i].scene.annotation_edits.dim_overrides = None;
                             self.dimstyle_selected = new;
                             self.dsd.overrides_selected = false;
                             self.dsd.rename = None;
@@ -940,11 +940,11 @@ impl OpenCADStudio {
                         self.rename_style_storage(StyleKind::Dim, &old, &new);
                         if self.tabs[i]
                             .scene
-                            .dim_overrides
+                            .annotation_edits.dim_overrides
                             .as_ref()
                             .is_some_and(|(owner, _)| owner.eq_ignore_ascii_case(&old))
                         {
-                            if let Some((owner, _)) = self.tabs[i].scene.dim_overrides.as_mut() {
+                            if let Some((owner, _)) = self.tabs[i].scene.annotation_edits.dim_overrides.as_mut() {
                                 *owner = new.clone();
                             }
                         }
@@ -971,7 +971,7 @@ impl OpenCADStudio {
             DsMsg::DiscardAnswer(yes) => {
                 if let Some(name) = self.dsd.discard_ask.take() {
                     if yes {
-                        self.tabs[i].scene.dim_overrides = None;
+                        self.tabs[i].scene.annotation_edits.dim_overrides = None;
                         self.ds_set_current(&name);
                     }
                 }
@@ -983,7 +983,7 @@ impl OpenCADStudio {
                     let (handle, name) = (style.handle, style.name.clone());
                     doc.dim_styles.add_or_replace(style);
                     set_dim_style_extras(doc, handle, extras);
-                    self.tabs[i].scene.dim_overrides = None;
+                    self.tabs[i].scene.annotation_edits.dim_overrides = None;
                     self.ds_refresh_dimensions(&name);
                     self.dimstyle_selected = name;
                     self.dsd.overrides_selected = false;
@@ -1134,7 +1134,7 @@ impl OpenCADStudio {
             DsMsg::DeleteAnswer(yes) => {
                 if let Some(name) = self.dsd.delete_ask.take() {
                     if yes && name == ui::OVERRIDES {
-                        self.tabs[i].scene.dim_overrides = None;
+                        self.tabs[i].scene.annotation_edits.dim_overrides = None;
                         self.dsd.overrides_selected = false;
                         self.dimstyle_selected = self.ds_current();
                     } else if yes && self.remove_style_storage(StyleKind::Dim, &name) {
@@ -1583,10 +1583,10 @@ impl OpenCADStudio {
                             document::xdata::XDataValue::Integer16(extras.dimtaln),
                         ));
                     }
-                    self.tabs[i].scene.dim_overrides =
+                    self.tabs[i].scene.annotation_edits.dim_overrides =
                         (!pairs.is_empty()).then_some((current.clone(), pairs));
                     self.dimstyle_selected = current;
-                    self.dsd.overrides_selected = self.tabs[i].scene.dim_overrides.is_some();
+                    self.dsd.overrides_selected = self.tabs[i].scene.annotation_edits.dim_overrides.is_some();
                 }
             }
         }

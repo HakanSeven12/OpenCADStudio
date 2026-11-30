@@ -388,11 +388,11 @@ mod tests {
             Vector3::new(60.0, 70.0, 0.0),
         )
         .unwrap();
-        scene.block_edit_block = Some(definition);
+        scene.block_edit.block_edit_block = Some(definition);
         scene.bump_geometry();
         let (_, max) = scene.visible_block_bounds(definition).unwrap();
         assert!(max.x >= 60.0 && max.y >= 70.0);
-        scene.block_edit_block = None;
+        scene.block_edit.block_edit_block = None;
         scene.bump_geometry();
         let (_, max) = scene.visible_block_bounds(definition).unwrap();
         assert!(

@@ -53,15 +53,15 @@ impl Drop for Suppress<'_> {
 
 impl Scene {
     pub fn constraint_shading_active(&self) -> bool {
-        self.block_constraint_status_mode
-            && self.block_edit_block.is_some()
-            && !self.constraint_status_suppressed.get()
+        self.block_edit.block_constraint_status_mode
+            && self.block_edit.block_edit_block.is_some()
+            && !self.block_edit.constraint_status_suppressed.get()
     }
 
     pub(in crate::scene) fn suppress_constraint_shading(&self) -> Suppress<'_> {
         Suppress(
-            &self.constraint_status_suppressed,
-            self.constraint_status_suppressed.replace(true),
+            &self.block_edit.constraint_status_suppressed,
+            self.block_edit.constraint_status_suppressed.replace(true),
         )
     }
 
@@ -77,11 +77,11 @@ impl Scene {
     }
 
     pub fn set_block_constraint_display(&mut self, enabled: bool, colors: [String; 4]) {
-        if self.block_constraint_status_mode != enabled
-            || self.block_constraint_status_colors != colors
+        if self.block_edit.block_constraint_status_mode != enabled
+            || self.block_edit.block_constraint_status_colors != colors
         {
-            self.block_constraint_status_mode = enabled;
-            self.block_constraint_status_colors = colors;
+            self.block_edit.block_constraint_status_mode = enabled;
+            self.block_edit.block_constraint_status_colors = colors;
             self.invalidate_constraint_display();
         }
     }
@@ -142,7 +142,7 @@ impl Scene {
         };
         std::array::from_fn(|index| {
             let color = display_color(
-                &self.block_constraint_status_colors[index],
+                &self.block_edit.block_constraint_status_colors[index],
                 foreground,
                 foreground,
             );
@@ -156,7 +156,7 @@ impl Scene {
         handle: Handle,
         palette: &[[f32; 4]; 4],
     ) -> Option<[f32; 4]> {
-        let definition = self.block_edit_block?;
+        let definition = self.block_edit.block_edit_block?;
         if !self.constraint_shading_active()
             || self.document.get_entity(handle)?.common().owner_handle != definition
         {
@@ -170,7 +170,7 @@ impl Scene {
         block: Handle,
         wires: &mut [super::super::WireModel],
     ) {
-        if !self.constraint_shading_active() || self.block_edit_block != Some(block) {
+        if !self.constraint_shading_active() || self.block_edit.block_edit_block != Some(block) {
             return;
         }
         let report = self.block_constraint_report(block);
@@ -202,7 +202,7 @@ impl Scene {
         block: Handle,
         models: &mut [super::super::MeshLodSet],
     ) {
-        if !self.constraint_shading_active() || self.block_edit_block != Some(block) {
+        if !self.constraint_shading_active() || self.block_edit.block_edit_block != Some(block) {
             return;
         }
         let report = self.block_constraint_report(block);

@@ -168,7 +168,7 @@ fn geopdf_missing_crs_or_units_falls_back_but_unsupported_scenes_are_errors() {
         .contains("root model-space"));
     app.tabs[app.active_tab].scene.current_layout = "Model".into();
     let block = app.tabs[app.active_tab].scene.model_space_block_handle();
-    app.tabs[app.active_tab].scene.block_edit_block = Some(block);
+    app.tabs[app.active_tab].scene.block_edit.block_edit_block = Some(block);
     assert!(app
         .geopdf_frame_for_window(window)
         .unwrap_err()

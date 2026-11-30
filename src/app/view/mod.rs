@@ -3933,7 +3933,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             lineweight_display: tab.scene.document.header.lineweight_display,
                             constraint_status: tab
                                 .active_block_edit_session()
-                                .map(|_| tab.scene.block_constraint_status_mode),
+                                .map(|_| tab.scene.block_edit.block_constraint_status_mode),
                             geo_system: tab
                                 .scene
                                 .geo_data()

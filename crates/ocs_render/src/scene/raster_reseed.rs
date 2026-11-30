@@ -104,7 +104,7 @@ impl Scene {
                 // Pictures of the layout in view follow its scale; others
                 // keep the size used when the view is unknown.
                 let in_view = ole.common.owner_handle == self.current_layout_block_handle();
-                let scale = &self.ole_scale;
+                let scale = &self.raster_refresh.ole_scale;
                 let (world_per_pixel, view) = if in_view {
                     (scale.world_per_pixel, scale.view)
                 } else {
@@ -135,9 +135,9 @@ impl Scene {
                     // size used when the view is unknown. Anywhere else it
                     // follows the view the model is seen in.
                     let scale = match self.underlay_sheet(u) {
-                        None => Some(&self.underlay_scale),
+                        None => Some(&self.raster_refresh.underlay_scale),
                         Some(sheet) if sheet == self.current_layout_block_handle() => {
-                            Some(&self.ole_scale)
+                            Some(&self.raster_refresh.ole_scale)
                         }
                         Some(_) => None,
                     };
@@ -197,11 +197,11 @@ impl Scene {
 
     fn mark_region_used(&self, input: &RasterInput) {
         match input {
-            RasterInput::Ole { .. } => self.ole_scale.region_used.set(true),
+            RasterInput::Ole { .. } => self.raster_refresh.ole_scale.region_used.set(true),
             RasterInput::Underlay { underlay, .. } if self.underlay_sheet(underlay).is_some() => {
-                self.ole_scale.region_used.set(true)
+                self.raster_refresh.ole_scale.region_used.set(true)
             }
-            RasterInput::Underlay { .. } => self.underlay_scale.region_used.set(true),
+            RasterInput::Underlay { .. } => self.raster_refresh.underlay_scale.region_used.set(true),
         }
     }
 
@@ -215,7 +215,7 @@ impl Scene {
             .filter(|entity| matches(entity))
             .filter_map(|entity| Some((entity.common().handle, self.raster_input_for(entity)?)))
             .collect();
-        let job = self.pending_reseed.get_or_insert_with(ReseedJob::default);
+        let job = self.raster_refresh.pending_reseed.get_or_insert_with(ReseedJob::default);
         for (handle, input) in items {
             job.items.retain(|(queued, _)| *queued != handle);
             job.items.push((handle, input));
@@ -224,7 +224,7 @@ impl Scene {
 
     /// The job that waits for a worker, if a zoom step made one.
     pub fn take_reseed_job(&mut self) -> Option<ReseedJob> {
-        self.pending_reseed.take().filter(|job| job.len() > 0)
+        self.raster_refresh.pending_reseed.take().filter(|job| job.len() > 0)
     }
 
     /// Takes the rasters of a finished job: each one whose input is still
@@ -247,7 +247,7 @@ impl Scene {
                 }
                 self.models.images.insert(handle, model);
             }
-            self.fresh_images.insert(handle);
+            self.raster_refresh.fresh_images.insert(handle);
             changes.push((handle, ChangeKind::Modified));
         }
         let taken = changes.len();
@@ -262,7 +262,7 @@ impl Scene {
             let handles: Vec<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
             self.patch_image_caches(self.epochs.geometry_epoch, &handles);
         }
-        self.fresh_images.clear();
+        self.raster_refresh.fresh_images.clear();
         taken
     }
 }
@@ -518,11 +518,11 @@ mod tests {
     fn a_zoomed_in_region_is_marked_when_taken() {
         let (mut scene, _) = model_with_underlays("region");
         rest_at(&mut scene, 0.4, 0.4, 0.6, 0.6);
-        assert!(!scene.underlay_scale.region_used.get(), "nothing drawn yet");
+        assert!(!scene.raster_refresh.underlay_scale.region_used.get(), "nothing drawn yet");
         let done = scene.take_reseed_job().expect("a job").render();
         scene.apply_reseed(done);
         assert!(
-            scene.underlay_scale.region_used.get(),
+            scene.raster_refresh.underlay_scale.region_used.get(),
             "the region is marked"
         );
         scene.zoom_to_window(

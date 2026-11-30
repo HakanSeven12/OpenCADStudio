@@ -285,7 +285,7 @@ impl Scene {
         let mut handles = Vec::with_capacity(entities.len());
         let mut changes = Vec::with_capacity(entities.len());
         let mut block_owners = Vec::new();
-        let in_bedit = self.block_edit_block.is_some();
+        let in_bedit = self.block_edit.block_edit_block.is_some();
 
         for entity in entities {
             let affects_blocks = matches!(&entity, EntityType::Block(_) | EntityType::BlockEnd(_));
@@ -460,7 +460,7 @@ impl Scene {
         // the block cache. A top-level INSERT merely references an existing
         // definition, so adding it can patch just that new render handle.
         let affects_blocks = matches!(&entity, EntityType::Block(_) | EntityType::BlockEnd(_));
-        let explicit_block_owner = if !affects_blocks && self.block_edit_block.is_none() {
+        let explicit_block_owner = if !affects_blocks && self.block_edit.block_edit_block.is_none() {
             self.block_def_owner_if_not_model(entity.common().owner_handle)
         } else {
             None
@@ -543,7 +543,7 @@ impl Scene {
         //     so it becomes part of the block definition (issue #261).
         //   - PSPACE (paper layout, no active viewport): paper-space layout block.
         //   - MSPACE or model layout: model space (document default).
-        let handle = if let Some(br) = self.block_edit_block {
+        let handle = if let Some(br) = self.block_edit.block_edit_block {
             entity.common_mut().owner_handle = br;
             let authored_definition = matches!(&entity, EntityType::AttributeDefinition(_));
             let handle = self.document.add_entity(entity).unwrap_or(Handle::NULL);
@@ -2040,7 +2040,7 @@ impl Scene {
             .get(name)
             .map(|br| br.block_end_handle)
             .filter(|handle| !handle.is_null());
-        if self.block_edit_block == Some(br_handle) {
+        if self.block_edit.block_edit_block == Some(br_handle) {
             return Err(format!(
                 "block \"{name}\" is open in the Block Editor; close it before redefining"
             ));
@@ -2315,7 +2315,7 @@ impl Scene {
         };
         let depth_map = self.draw_depth_map();
         let constraint_display = (self.constraint_shading_active()
-            && self.block_edit_block == Some(target_block))
+            && self.block_edit.block_edit_block == Some(target_block))
         .then(|| {
             (
                 self.block_constraint_report(target_block),
@@ -2617,7 +2617,7 @@ impl Scene {
         }
         let constraint_display = (!plot_only
             && self.constraint_shading_active()
-            && self.block_edit_block == Some(layout_block))
+            && self.block_edit.block_edit_block == Some(layout_block))
         .then(|| {
             (
                 self.block_constraint_report(layout_block),
@@ -3727,7 +3727,7 @@ impl Scene {
         if let EntityType::Ole2Frame(ole) = entity {
             // Only a metafile drawn for the view in sight differs from its
             // own size; anything else plots the raster already shown.
-            let sized_to_view = self.ole_scale.world_per_pixel.is_some()
+            let sized_to_view = self.raster_refresh.ole_scale.world_per_pixel.is_some()
                 && ole.common.owner_handle == self.current_layout_block_handle();
             if !sized_to_view {
                 return None;
@@ -4269,7 +4269,7 @@ impl Scene {
             match obj {
                 document::objects::ObjectType::Layout(l) if l.name != "Model" => {
                     crate::scene::apply_default_page_setup(l, "");
-                    self.unopened_layouts.insert(l.name.clone());
+                    self.layout_setup.unopened_layouts.insert(l.name.clone());
                 }
                 // The codec's Standard multileader style is sized in inches;
                 // the metric template's is in millimetres. Left as-is, a new

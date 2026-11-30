@@ -177,7 +177,7 @@ fn block_construction_display_is_editor_only_and_properties_are_protected() {
         .owner_handle;
     set(&mut scene.document, def, &[handles[0]], true, "0").unwrap();
     assert!(!visible(&scene, model, false).contains(&handles[0]));
-    scene.block_edit_block = Some(def);
+    scene.block_edit.block_edit_block = Some(def);
     assert!(visible(&scene, def, true).contains(&handles[0]));
     assert!(
         !visible(&scene, model, false).contains(&handles[0]),
@@ -305,7 +305,7 @@ fn block_construction_compound_geometry_overrides_child_styles_without_editing_c
         .entity_handles[0];
     let before = scene.document.get_entity(child).unwrap().clone();
     set(&mut scene.document, definition, &[handle], true, "0").unwrap();
-    scene.block_edit_block = Some(definition);
+    scene.block_edit.block_edit_block = Some(definition);
     let wires = scene.wire_models_for(&[handle]);
     assert!(!wires.is_empty());
     for wire in wires {

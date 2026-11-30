@@ -546,7 +546,7 @@ pub(super) fn geo_context(
     (enabled
         && kind == document::entities::UnderlayType::Pdf
         && scene.current_layout == "Model"
-        && scene.block_edit_block.is_none())
+        && scene.block_edit.block_edit_block.is_none())
     .then(|| {
         let crs = crate::io::crs::document_crs(&scene.document).ok()??;
         // Drawing XY for a geographic CRS are already longitude/latitude.
@@ -1293,13 +1293,13 @@ mod geo_attach_tests {
         );
         scene.current_layout = "Model".to_string();
         let block = scene.model_space_block_handle();
-        scene.block_edit_block = Some(block);
+        scene.block_edit.block_edit_block = Some(block);
         assert!(
             auto_pdf_placements(scene, UnderlayType::Pdf, path, &sample, true)
                 .iter()
                 .all(Option::is_none)
         );
-        scene.block_edit_block = None;
+        scene.block_edit.block_edit_block = None;
         let mut tilted = sample;
         let document::EntityType::Underlay(underlay) = &mut tilted[0].1 else {
             unreachable!()

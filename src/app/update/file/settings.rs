@@ -730,7 +730,7 @@ impl OpenCADStudio {
         };
         // Header dimension variables that differ from the current style are
         // its overrides.
-        self.tabs[i].scene.dim_overrides =
+        self.tabs[i].scene.annotation_edits.dim_overrides =
             crate::scene::creation_style::header_dim_overrides(&self.tabs[i].scene.document);
         self.ortho_mode = ortho;
         // Ortho and Polar are mutually exclusive (ToggleOrtho clears Polar).
@@ -767,7 +767,7 @@ impl OpenCADStudio {
         let scene = &mut self.tabs[i].scene;
         crate::scene::creation_style::stamp_header_dim_overrides(
             &mut scene.document,
-            scene.dim_overrides.as_ref(),
+            scene.annotation_edits.dim_overrides.as_ref(),
         );
     }
 

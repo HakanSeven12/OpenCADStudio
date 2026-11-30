@@ -595,7 +595,7 @@ fn recursive_tool_import_is_refused_before_creating_dependencies() {
     let _ = app.update(Message::TabNew);
     let j = app.active_tab;
     define_block(&mut app, "CONTAINER");
-    app.tabs[j].scene.block_edit_block = Some(
+    app.tabs[j].scene.block_edit.block_edit_block = Some(
         app.tabs[j]
             .scene
             .document

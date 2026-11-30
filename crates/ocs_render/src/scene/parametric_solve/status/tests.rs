@@ -219,7 +219,7 @@ fn display_fixture() -> (Scene, Handle, Vec<Handle>) {
     );
     let record = scene.document.block_records.get("STATUS_DISPLAY").unwrap();
     let (definition, handles) = (record.handle, record.entity_handles.clone());
-    scene.block_edit_block = Some(definition);
+    scene.block_edit.block_edit_block = Some(definition);
     let set = scene.parametric_constraint_set_mut(ParametricScope::Block(definition));
     set.add(
         ConstraintKind::Fixed,
@@ -340,7 +340,7 @@ fn block_constraint_shading_never_changes_reference_or_plot_colors() {
         wire_color(&scene.entity_wires(), handles[0]),
         wire_color(&baseline, handles[0])
     );
-    assert_eq!(scene.block_edit_block, Some(definition));
+    assert_eq!(scene.block_edit.block_edit_block, Some(definition));
     assert_eq!(scene.document, source);
 }
 

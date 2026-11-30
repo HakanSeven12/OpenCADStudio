@@ -2580,6 +2580,18 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
+    /// How layouts made in this session are set up on first opening (`LayoutSetup`).
+    pub layout_setup: LayoutSetup,
+    /// What this session's annotation edits carry between commands (`AnnotationEdits`).
+    pub annotation_edits: AnnotationEdits,
+    /// The block editor, BEDIT (`BlockEdit`).
+    pub block_edit: BlockEdit,
+    /// The tables being edited (`TableEdit`).
+    pub table_edit: TableEdit,
+    /// The view scales the rasters are made for and their pending redraw (`RasterRefresh`).
+    pub raster_refresh: RasterRefresh,
+    /// Conservative hints of what the drawing holds (`ContentHints`).
+    pub content_hints: ContentHints,
     /// How the scene turns the drawing into wires frame to frame (`Tessellation`).
     pub tessellation: Tessellation,
     /// The counters the caches key on (`Epochs`).
@@ -2617,21 +2629,6 @@ pub struct Scene {
     pub selection: std::sync::Arc<std::cell::RefCell<SelectionState>>,
     /// The CAD document — single source of truth for all entities.
     pub document: Document,
-    /// Last chain-compatible dimension created this session.
-    /// Never reconstructed from loaded file handles.
-    pub last_created_dimension: Option<Handle>,
-    pub block_constraint_status_mode: bool,
-    block_constraint_status_colors: [String; 4],
-    constraint_status_suppressed: std::cell::Cell<bool>,
-    /// The table whose fill grip is being dragged: its picked range stays
-    /// drawn over the grip preview that hides it.
-    pub table_fill_drag: Option<Handle>,
-    /// The cells the table fill being dragged copied from field cells, made
-    /// fields again when the drag is committed.
-    pub table_fill_fields: Option<(Handle, Vec<crate::entities::table::FillPair>)>,
-    /// The table whose cell is open in the in-place editor: the editor's
-    /// picture hides it, but its row and column labels stay drawn.
-    pub table_cell_editing: Option<Handle>,
     /// Set when an entity creation or update automatically registers a novel
     /// layer into the document layer table, signalling the UI to refresh.
     pub layer_table_dirty: bool,
@@ -2649,42 +2646,168 @@ pub struct Scene {
         RefCell<HashMap<(String, String), Option<Arc<crate::catalog::plot_style::PlotStyleTable>>>>,
     /// Active layout name — "Model" or a paper space layout name.
     pub current_layout: String,
-    /// When `Some`, the active space is a BEDIT block editor (issue #261):
-    /// rendering, picking and new-entity ownership are scoped to this block
-    /// record's handle instead of the layout's, so only the block's own
-    /// (block-local) entities are drawn and edited. `current_layout` stays
-    /// "Model" so the rest of the Model-vs-paper code keeps model behaviour.
-    pub block_edit_block: Option<Handle>,
     /// The viewport that is currently "entered" (MSPACE mode).
     /// `None` = paper space editing (PSPACE).  Only meaningful when
     /// `current_layout != "Model"`.
     pub active_viewport: Option<Handle>,
-    /// Dimension variables typed at the command line (DIMSCALE, DIMDEC, …):
-    /// overrides of the named current dimension style that new dimensions
-    /// take. Dropped once another style is current.
-    pub dim_overrides: Option<(String, Vec<(i16, document::xdata::XDataValue)>)>,
     /// Cached per-epoch: does annotation scale actually change wire geometry?
     /// PSLTSCALE is handled by a per-viewport GPU uniform, so only real
     /// annotative entities require a scale-specific resident set.
     annotation_affects_wires: std::cell::Cell<Option<(u64, bool)>>,
+    /// Centre-line source → carrier lines. Built on first use and dropped
+    /// whenever an entity or an association may have changed, so an ordinary
+    /// edit neither walks every line nor parses its xdata.
+    associative_centerline_source_cache:
+        RefCell<Option<crate::scene::centerline::CenterLineSourceIndex>>,
+    /// Memoized background image resolution to avoid repeated filesystem probes on each render frame.
+    background_image_cache:
+        RefCell<HashMap<String, Option<crate::scene::model::image_model::DecodedImage>>>,
+    /// Active delta-undo recording, or `None` when no entity-only command is
+    /// capturing. Populated by the five mutation primitives via
+    /// [`Scene::record_undo_before`]; consumed by the app (`take_undo_recording`)
+    /// to build a cheap history delta instead of a full document clone. See
+    /// [`UndoRecording`].
+    undo_recording: Option<UndoRecording>,
+}
+
+/// How layouts made in this session are set up on first opening: which have
+/// not been opened yet, and the plot style table their page setup takes.
+pub struct LayoutSetup {
     /// Layouts created in this session and not opened yet: the first time
     /// one opens it gets the LAYOUTCREATEVIEWPORT viewport.
     pub unopened_layouts: std::collections::HashSet<String>,
     /// The plot style table a layout's page setup takes when it is
     /// initialized on first opening.
     pub new_layout_plot_style: String,
+}
+
+impl LayoutSetup {
+    fn new() -> Self {
+        Self {
+            unopened_layouts: Default::default(),
+            new_layout_plot_style: String::new(),
+        }
+    }
+}
+
+
+/// What this session's annotation edits carry between commands: the last
+/// dimension a chain may continue, the dimension variables typed at the
+/// command line, and the notices about centre objects an edit detached.
+pub struct AnnotationEdits {
+    /// Last chain-compatible dimension created this session.
+    /// Never reconstructed from loaded file handles.
+    pub last_created_dimension: Option<Handle>,
+    /// Dimension variables typed at the command line (DIMSCALE, DIMDEC, …):
+    /// overrides of the named current dimension style that new dimensions
+    /// take. Dropped once another style is current.
+    pub dim_overrides: Option<(String, Vec<(i16, document::xdata::XDataValue)>)>,
+    /// Messages for the command line about centre objects an edit just
+    /// detached from their sources; the app prints and clears them.
+    pub center_notices: Vec<String>,
+}
+
+impl AnnotationEdits {
+    fn new() -> Self {
+        Self {
+            last_created_dimension: None,
+            dim_overrides: None,
+            center_notices: Vec::new(),
+        }
+    }
+}
+
+
+/// The block editor (BEDIT): the block record being edited, if any, and how
+/// its constraint status is shown.
+pub struct BlockEdit {
+    pub block_constraint_status_mode: bool,
+    block_constraint_status_colors: [String; 4],
+    constraint_status_suppressed: std::cell::Cell<bool>,
+    /// When `Some`, the active space is a BEDIT block editor (issue #261):
+    /// rendering, picking and new-entity ownership are scoped to this block
+    /// record's handle instead of the layout's, so only the block's own
+    /// (block-local) entities are drawn and edited. `current_layout` stays
+    /// "Model" so the rest of the Model-vs-paper code keeps model behaviour.
+    pub block_edit_block: Option<Handle>,
+}
+
+impl BlockEdit {
+    fn new() -> Self {
+        Self {
+            block_edit_block: None,
+            block_constraint_status_mode: false,
+            block_constraint_status_colors: ["8".into(), "2".into(), "3".into(), "1".into()],
+            constraint_status_suppressed: std::cell::Cell::new(false),
+        }
+    }
+}
+
+
+/// The tables being edited: the fill grip being dragged, the cells it copied
+/// from fields, the cell open in the in-place editor, and the tables whose
+/// stored cell geometry the next save marks out of date.
+pub struct TableEdit {
+    /// The table whose fill grip is being dragged: its picked range stays
+    /// drawn over the grip preview that hides it.
+    pub table_fill_drag: Option<Handle>,
+    /// The cells the table fill being dragged copied from field cells, made
+    /// fields again when the drag is committed.
+    pub table_fill_fields: Option<(Handle, Vec<crate::entities::table::FillPair>)>,
+    /// The table whose cell is open in the in-place editor: the editor's
+    /// picture hides it, but its row and column labels stay drawn.
+    pub table_cell_editing: Option<Handle>,
     /// Tables added or changed since the drawing was opened or last saved:
     /// their stored cell geometry is marked out of date (flag 7) in the
     /// next save.
     tables_modified: HashSet<Handle>,
-    /// Centre-line source → carrier lines. Built on first use and dropped
-    /// whenever an entity or an association may have changed, so an ordinary
-    /// edit neither walks every line nor parses its xdata.
-    associative_centerline_source_cache:
-        RefCell<Option<crate::scene::centerline::CenterLineSourceIndex>>,
-    /// Messages for the command line about centre objects an edit just
-    /// detached from their sources; the app prints and clears them.
-    pub center_notices: Vec<String>,
+}
+
+impl TableEdit {
+    fn new() -> Self {
+        Self {
+            table_fill_drag: None,
+            table_fill_fields: None,
+            table_cell_editing: None,
+            tables_modified: HashSet::default(),
+        }
+    }
+}
+
+
+/// The view scales the underlay and OLE rasters are made for, and the raster
+/// redraw a zoom step hands to a worker (`raster_reseed`).
+pub struct RasterRefresh {
+    /// The view scale the rasters of the underlays of model space are made
+    /// for: the model view's, or with a sheet in view that of its viewports
+    /// (`sheet_model_view`).
+    underlay_scale: raster_scale::RasterScale,
+    /// The view scale of the current layout, which its OLE pictures and the
+    /// underlays on its sheet are made for.
+    ole_scale: raster_scale::RasterScale,
+    /// The rasters a zoom step asks a worker to draw (`raster_reseed`).
+    pending_reseed: Option<raster_reseed::ReseedJob>,
+    /// Rasters `apply_reseed` just took: the bump it makes does not draw them
+    /// again.
+    fresh_images: HashSet<Handle>,
+}
+
+impl RasterRefresh {
+    fn new() -> Self {
+        Self {
+            underlay_scale: raster_scale::RasterScale::default(),
+            ole_scale: raster_scale::RasterScale::default(),
+            pending_reseed: None,
+            fresh_images: HashSet::default(),
+        }
+    }
+}
+
+
+/// Conservative hints of what the drawing holds (associative centres, dimension
+/// associations, underlays, OLE frames, 3D faces, section objects, tables):
+/// unknown until scanned, so the passes that need one skip most drawings.
+pub struct ContentHints {
     /// Conservative association hint: unknown until scanned, then updated from
     /// changed entities. Retaining `true` after deletion only costs an extra scan.
     has_associative_centers: std::cell::Cell<Option<bool>>,
@@ -2705,28 +2828,22 @@ pub struct Scene {
     /// Conservative hint for whether any table exists in the document. The
     /// table-cell pick runs on every click.
     has_tables: std::cell::Cell<Option<bool>>,
-    /// Memoized background image resolution to avoid repeated filesystem probes on each render frame.
-    background_image_cache:
-        RefCell<HashMap<String, Option<crate::scene::model::image_model::DecodedImage>>>,
-    /// The view scale the rasters of the underlays of model space are made
-    /// for: the model view's, or with a sheet in view that of its viewports
-    /// (`sheet_model_view`).
-    underlay_scale: raster_scale::RasterScale,
-    /// The view scale of the current layout, which its OLE pictures and the
-    /// underlays on its sheet are made for.
-    ole_scale: raster_scale::RasterScale,
-    /// The rasters a zoom step asks a worker to draw (`raster_reseed`).
-    pending_reseed: Option<raster_reseed::ReseedJob>,
-    /// Rasters `apply_reseed` just took: the bump it makes does not draw them
-    /// again.
-    fresh_images: HashSet<Handle>,
-    /// Active delta-undo recording, or `None` when no entity-only command is
-    /// capturing. Populated by the five mutation primitives via
-    /// [`Scene::record_undo_before`]; consumed by the app (`take_undo_recording`)
-    /// to build a cheap history delta instead of a full document clone. See
-    /// [`UndoRecording`].
-    undo_recording: Option<UndoRecording>,
 }
+
+impl ContentHints {
+    fn new() -> Self {
+        Self {
+            has_associative_centers: std::cell::Cell::new(None),
+            has_dimension_associations: std::cell::Cell::new(None),
+            has_underlays: std::cell::Cell::new(None),
+            has_ole_frames: std::cell::Cell::new(None),
+            has_face3d: std::cell::Cell::new(None),
+            has_section_objects: std::cell::Cell::new(None),
+            has_tables: std::cell::Cell::new(None),
+        }
+    }
+}
+
 
 /// How the scene turns the drawing into wires frame to frame: the resident
 /// wire sets and their memo, the complex-linetype atlases, the geometry
@@ -3968,6 +4085,12 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            layout_setup: LayoutSetup::new(),
+            annotation_edits: AnnotationEdits::new(),
+            block_edit: BlockEdit::new(),
+            table_edit: TableEdit::new(),
+            raster_refresh: RasterRefresh::new(),
+            content_hints: ContentHints::new(),
             tessellation: Tessellation::new(),
             epochs: Epochs::new(),
             models: EntityModels::new(),
@@ -3982,38 +4105,14 @@ impl Scene {
             sdf_text_cache: RefCell::new(HashMap::default()),
             selection: std::sync::Arc::new(std::cell::RefCell::new(SelectionState::default())),
             document: Document::new(),
-            last_created_dimension: None,
-            table_fill_drag: None,
-            table_fill_fields: None,
-            table_cell_editing: None,
             layer_table_dirty: false,
             block_visibility_edits: None,
             hatch_hosts: RefCell::new(HashMap::default()),
             display_plot_style_cache: RefCell::new(HashMap::default()),
             current_layout: "Model".to_string(),
-            block_edit_block: None,
-            block_constraint_status_mode: false,
-            block_constraint_status_colors: ["8".into(), "2".into(), "3".into(), "1".into()],
-            constraint_status_suppressed: std::cell::Cell::new(false),
             active_viewport: None,
-            dim_overrides: None,
             annotation_affects_wires: std::cell::Cell::new(None),
-            unopened_layouts: Default::default(),
-            new_layout_plot_style: String::new(),
-            tables_modified: HashSet::default(),
             associative_centerline_source_cache: RefCell::new(None),
-            center_notices: Vec::new(),
-            underlay_scale: raster_scale::RasterScale::default(),
-            ole_scale: raster_scale::RasterScale::default(),
-            pending_reseed: None,
-            fresh_images: HashSet::default(),
-            has_associative_centers: std::cell::Cell::new(None),
-            has_dimension_associations: std::cell::Cell::new(None),
-            has_underlays: std::cell::Cell::new(None),
-            has_ole_frames: std::cell::Cell::new(None),
-            has_face3d: std::cell::Cell::new(None),
-            has_section_objects: std::cell::Cell::new(None),
-            has_tables: std::cell::Cell::new(None),
             background_image_cache: RefCell::new(HashMap::default()),
             undo_recording: None,
         }
@@ -4043,7 +4142,7 @@ impl Scene {
         if let Some((wpp, view)) = self.model_view_scale() {
             let layout = self.current_layout.clone();
             if self
-                .underlay_scale
+                .raster_refresh.underlay_scale
                 .settle(wpp, view, &layout, generation, now)
                 && self
                     .document
@@ -4072,7 +4171,7 @@ impl Scene {
             let view = self.layout_plan_view_rect();
             let layout = self.current_layout.clone();
             let sheet_underlays = self.sheet_may_hold_underlays();
-            if self.ole_scale.settle(wpp, view, &layout, generation, now)
+            if self.raster_refresh.ole_scale.settle(wpp, view, &layout, generation, now)
                 && (self.has_ole_frames() || sheet_underlays)
             {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -4105,12 +4204,12 @@ impl Scene {
     pub fn underlay_resolution_stale(&self) -> bool {
         let underlays = self.has_underlays()
             && self.model_view_scale().is_some_and(|(wpp, view)| {
-                self.underlay_scale.stale(wpp, view, &self.current_layout)
+                self.raster_refresh.underlay_scale.stale(wpp, view, &self.current_layout)
             });
         underlays
             || ((self.has_ole_frames() || self.sheet_may_hold_underlays())
                 && self.layout_world_per_pixel().is_some_and(|wpp| {
-                    self.ole_scale
+                    self.raster_refresh.ole_scale
                         .stale(wpp, self.layout_plan_view_rect(), &self.current_layout)
                 }))
     }
@@ -5425,7 +5524,7 @@ impl Scene {
     /// owned by the space count: inside block definitions (and in the block
     /// editor) the flag drives dynamic-block visibility states.
     pub fn persisted_hidden_objects(&self) -> Vec<Handle> {
-        if self.block_edit_block.is_some() {
+        if self.block_edit.block_edit_block.is_some() {
             return Vec::new();
         }
         let space = self.interaction_block_handle();
@@ -5451,7 +5550,7 @@ impl Scene {
         if self.visibility.object_isolation.is_active() {
             return true;
         }
-        let space = if self.block_edit_block.is_some() {
+        let space = if self.block_edit.block_edit_block.is_some() {
             Handle::NULL
         } else {
             self.interaction_block_handle()
@@ -6038,7 +6137,7 @@ impl Scene {
         // In a BEDIT block editor the resident set is the edited block's own
         // (block-local) entities; otherwise model space. (#261)
         let block = self
-            .block_edit_block
+            .block_edit.block_edit_block
             .unwrap_or_else(|| self.model_space_block_handle());
         let scale = crate::scene::annotative::scale_handle_by_name(
             &self.document,
@@ -6671,7 +6770,7 @@ impl Scene {
 
     fn hatch_models_arc_for_view(&self, requested_tint_selected: bool) -> Arc<Vec<HatchModel>> {
         if self.constraint_shading_active() {
-            let _ = self.block_constraint_report(self.block_edit_block.unwrap());
+            let _ = self.block_constraint_report(self.block_edit.block_edit_block.unwrap());
         }
         // Model-space selection is rendered as a tiny overlay. Keep the
         // resident model set stable across select/deselect so its expensive
@@ -6818,7 +6917,7 @@ impl Scene {
         let dependencies = self.caches.dependency_index_cache.borrow();
         let mask_hosts = dependencies
             .as_ref()
-            .filter(|_| cached_empty && self.block_edit_block.is_none())
+            .filter(|_| cached_empty && self.block_edit.block_edit_block.is_none())
             .map(|index| &index.wipeout_hosts);
         self.category_cache_valid_with_kind(
             cached_epoch,
@@ -7217,7 +7316,7 @@ impl Scene {
         .with_viewport(viewport);
         let mut models = Vec::new();
         let mut image_sources = rustc_hash::FxHashMap::default();
-        let root = if self.block_edit_block.is_none() {
+        let root = if self.block_edit.block_edit_block.is_none() {
             viewport.map(|viewport| render_graph::SceneRoot::Viewport {
                 paper_block: self.current_layout_block_handle(),
                 viewport,
@@ -7448,7 +7547,7 @@ impl Scene {
 
     pub fn meshes_arc(&self) -> Arc<Vec<MeshLodSet>> {
         if self.constraint_shading_active() {
-            let _ = self.block_constraint_report(self.block_edit_block.unwrap());
+            let _ = self.block_constraint_report(self.block_edit.block_edit_block.unwrap());
         }
         let target_block = self.content_render_block_handle();
         let key = (
@@ -7550,13 +7649,13 @@ impl Scene {
     /// only to the sheet viewport; floating paper viewports always show model
     /// space. BEDIT is the sole exception and renders the edited block itself.
     fn content_render_block_handle(&self) -> Handle {
-        self.block_edit_block
+        self.block_edit.block_edit_block
             .filter(|block| !block.is_null())
             .unwrap_or_else(|| self.model_space_block_handle())
     }
 
     fn render_scene_root(&self, block: Handle) -> render_graph::SceneRoot {
-        let role = if self.block_edit_block == Some(block) {
+        let role = if self.block_edit.block_edit_block == Some(block) {
             render_graph::BlockRootRole::DefinitionEdit
         } else if block == self.model_space_block_handle() {
             render_graph::BlockRootRole::ModelSpace
@@ -7570,7 +7669,7 @@ impl Scene {
     }
 
     pub fn interaction_block_handle(&self) -> Handle {
-        if self.block_edit_block.is_none() && self.active_viewport.is_some() {
+        if self.block_edit.block_edit_block.is_none() && self.active_viewport.is_some() {
             self.model_space_block_handle()
         } else {
             self.current_layout_block_handle()
@@ -7578,7 +7677,7 @@ impl Scene {
     }
 
     fn interaction_viewport_frozen_layers(&self) -> Option<&[Handle]> {
-        if self.block_edit_block.is_some() {
+        if self.block_edit.block_edit_block.is_some() {
             return None;
         }
         let handle = self.active_viewport?;
@@ -7605,7 +7704,7 @@ impl Scene {
         let block = self.interaction_block_handle().value();
         let viewport = self
             .active_viewport
-            .filter(|_| self.block_edit_block.is_none())
+            .filter(|_| self.block_edit.block_edit_block.is_none())
             .map_or(0, |handle| handle.value());
         let frozen = self
             .interaction_viewport_frozen_layers()
@@ -7659,7 +7758,7 @@ impl Scene {
         let walk = self.interaction_layer_walk()?;
         let interaction_viewport = self
             .active_viewport
-            .filter(|_| self.block_edit_block.is_none());
+            .filter(|_| self.block_edit.block_edit_block.is_none());
         if viewport.filter(|handle| !handle.is_null()) != interaction_viewport {
             return None;
         }
@@ -7763,7 +7862,7 @@ impl Scene {
 
     fn interaction_meshes_arc(&self) -> Arc<Vec<MeshLodSet>> {
         let block = self.interaction_block_handle();
-        if self.block_edit_block.is_none() && block == self.model_space_block_handle() {
+        if self.block_edit.block_edit_block.is_none() && block == self.model_space_block_handle() {
             let Some(frozen) = self.interaction_viewport_frozen_layers() else {
                 return self.meshes_arc();
             };
@@ -13355,7 +13454,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // Objects (and so DIMASSOC associations) may have appeared or gone;
         // the direction that matters is undo/redo and plugin edits that
         // bypass `store_dimension_association_full`.
-        self.has_dimension_associations.set(None);
+        self.content_hints.has_dimension_associations.set(None);
         // Entity additions, erasures, in-place restores (undo/redo replays
         // entity images) and plugin edits can add, drop or re-point a centre
         // association without naming a line as modified.

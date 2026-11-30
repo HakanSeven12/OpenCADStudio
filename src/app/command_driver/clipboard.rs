@@ -328,7 +328,7 @@ impl OpenCADStudio {
         let clipboard_handles = std::cell::OnceCell::<rustc_hash::FxHashSet<Handle>>::new();
         self.clipboard_source_tab == Some(tab.id)
             && tab.active_block_edit.is_none()
-            && tab.scene.block_edit_block.is_none()
+            && tab.scene.block_edit.block_edit_block.is_none()
             && deps.ext_objects.is_empty()
             && deps.groups.is_empty()
             && deps.dim_blocks.is_empty()
@@ -462,7 +462,7 @@ impl OpenCADStudio {
         // paper space (no viewport active), or model space.
         let scene = &self.tabs[i].scene;
         let layout = scene.current_layout.clone();
-        let space = match scene.block_edit_block {
+        let space = match scene.block_edit.block_edit_block {
             Some(block) => PasteSpace::Block(block),
             None if layout != "Model" && scene.active_viewport.is_none() => {
                 PasteSpace::Layout(&layout)

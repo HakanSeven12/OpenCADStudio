@@ -130,7 +130,7 @@ impl Alignment {
 
 impl Scene {
     pub fn alignment_grips(&self, insert: Handle) -> Vec<Alignment> {
-        if self.block_edit_block.is_some() {
+        if self.block_edit.block_edit_block.is_some() {
             return vec![];
         }
         let Some(EntityType::Insert(reference)) = self.document.get_entity(insert) else {

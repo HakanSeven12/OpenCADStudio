@@ -778,7 +778,7 @@ impl<'a> HostSession<'a> {
                             .to_owned(),
                     );
                 }
-                if self.app.tabs[self.tab].scene.block_edit_block.is_some() {
+                if self.app.tabs[self.tab].scene.block_edit.block_edit_block.is_some() {
                     return Err(
                         "finish the open block editor before adding entities to a block".to_owned(),
                     );
@@ -812,9 +812,9 @@ impl<'a> HostSession<'a> {
                 entity.common_mut().owner_handle = record_handle;
                 // The scene routes an add into the block being edited; reuse that
                 // path so the entity gets the same preparation as any new entity.
-                self.app.tabs[self.tab].scene.block_edit_block = Some(record_handle);
+                self.app.tabs[self.tab].scene.block_edit.block_edit_block = Some(record_handle);
                 let handle = self.add_entity(entity);
-                self.app.tabs[self.tab].scene.block_edit_block = None;
+                self.app.tabs[self.tab].scene.block_edit.block_edit_block = None;
                 if handle.is_null() {
                     return Err(format!("the entity could not be added to block {name:?}"));
                 }

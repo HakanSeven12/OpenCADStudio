@@ -205,7 +205,7 @@ impl OpenCADStudio {
         // interactive insert path refuses the same cycle.
         {
             let scene = &self.tabs[self.active_tab].scene;
-            if let Some(container) = scene.block_edit_block.and_then(|definition| {
+            if let Some(container) = scene.block_edit.block_edit_block.and_then(|definition| {
                 scene
                     .document
                     .block_records

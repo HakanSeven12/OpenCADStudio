@@ -54,7 +54,7 @@ impl OpenCADStudio {
     fn recent_dimension(&self, i: usize) -> Option<document::EntityType> {
         let scene = &self.tabs[i].scene;
         scene
-            .last_created_dimension
+            .annotation_edits.last_created_dimension
             .filter(|handle| scene.entity_belongs_to_active_space(*handle))
             .and_then(|handle| scene.document.get_entity(handle))
             .cloned()

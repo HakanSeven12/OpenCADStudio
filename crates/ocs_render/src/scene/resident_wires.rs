@@ -71,7 +71,7 @@ impl Scene {
         frozen_layers: Option<&HashSet<Handle>>,
         style_viewport: Option<Handle>,
     ) -> Arc<Vec<WireModel>> {
-        if self.constraint_shading_active() && self.block_edit_block == Some(block) {
+        if self.constraint_shading_active() && self.block_edit.block_edit_block == Some(block) {
             let _ = self.block_constraint_report(block);
         }
         // Normalize an inert anno override away so distinct viewport scales

@@ -33,7 +33,7 @@ fn live_section_follows_added_and_erased_section_objects() {
         Vector3::new(1.0, 0.0, 0.0),
     )));
     assert!(scene.active_live_section(model).is_none());
-    assert_eq!(scene.has_section_objects.get(), Some(false));
+    assert_eq!(scene.content_hints.has_section_objects.get(), Some(false));
 
     let section = scene.add_entity(live_section());
     assert!(scene.active_live_section(model).is_some());
@@ -49,7 +49,7 @@ fn table_cell_pick_follows_added_and_erased_tables() {
     let mut scene = Scene::new();
     let inside = glam::DVec3::new(10.0, -5.0, 0.0);
     assert!(scene.table_cell_pick(inside, 0.0).is_none());
-    assert_eq!(scene.has_tables.get(), Some(false));
+    assert_eq!(scene.content_hints.has_tables.get(), Some(false));
 
     let mut table = document::entities::Table::new(Vector3::ZERO, 3, 4);
     for column in &mut table.columns {

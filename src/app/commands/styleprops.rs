@@ -18,14 +18,14 @@ impl OpenCADStudio {
             .find(|style| style.name.eq_ignore_ascii_case(&style_name))
             .cloned();
         if scene
-            .dim_overrides
+            .annotation_edits.dim_overrides
             .as_ref()
             .is_some_and(|(owner, _)| !owner.eq_ignore_ascii_case(&style_name))
         {
-            scene.dim_overrides = None;
+            scene.annotation_edits.dim_overrides = None;
         }
         let overridden = scene
-            .dim_overrides
+            .annotation_edits.dim_overrides
             .as_ref()
             .and_then(|(_, values)| values.iter().find(|(c, _)| *c == code))
             .map(|(_, value)| value.clone());
@@ -53,7 +53,7 @@ impl OpenCADStudio {
         };
         let scene = &mut self.tabs[i].scene;
         let (_, values) = scene
-            .dim_overrides
+            .annotation_edits.dim_overrides
             .get_or_insert_with(|| (style_name, Vec::new()));
         values.retain(|(c, _)| *c != code);
         let style_value = style

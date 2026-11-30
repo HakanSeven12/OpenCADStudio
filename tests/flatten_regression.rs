@@ -156,7 +156,7 @@ fn collect_excludes_entities_outside_active_space() {
     let (mut scene, [a, b, c]) = scene_with_three_lines();
     // Enter block editor scoping on block b: entities whose owner block
     // differs from the active space must be excluded.
-    scene.block_edit_block = Some(b);
+    scene.block_edit.block_edit_block = Some(b);
     scene
         .document
         .get_entity_mut(a)

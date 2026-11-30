@@ -345,7 +345,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        if let Some(container) = self.tabs[i].scene.block_edit_block.and_then(|handle| {
+        if let Some(container) = self.tabs[i].scene.block_edit.block_edit_block.and_then(|handle| {
             self.tabs[i]
                 .scene
                 .document
@@ -421,7 +421,7 @@ impl OpenCADStudio {
             return Task::none();
         };
 
-        if let Some(edit_handle) = self.tabs[i].scene.block_edit_block {
+        if let Some(edit_handle) = self.tabs[i].scene.block_edit.block_edit_block {
             let container_name = self.tabs[i]
                 .scene
                 .document

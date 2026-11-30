@@ -1018,7 +1018,7 @@ impl Scene {
         let association_handle = self.document.allocate_handle();
         let mut object = AssociativeObject::new("DIMASSOC", "AcDbDimAssoc");
         object.handle = association_handle;
-        self.has_dimension_associations.set(Some(true));
+        self.content_hints.has_dimension_associations.set(Some(true));
         // The association lives in the dimension's extension dictionary,
         // under ACAD_DIMASSOC and owned by it, as the file format keeps it.
         let existing = self.document.extension_dictionary_handle(dimension);
@@ -1846,7 +1846,7 @@ impl Scene {
     /// (`Scene::bump_geometry`) re-opens the question. Most drawings have
     /// none, so their per-edit refreshes stop scanning the object graph.
     fn dimension_associations_possible(&self) -> bool {
-        if let Some(known) = self.has_dimension_associations.get() {
+        if let Some(known) = self.content_hints.has_dimension_associations.get() {
             return known;
         }
         let any = self.document.objects.values().any(|object| {
@@ -1856,7 +1856,7 @@ impl Scene {
                     if matches!(associative.data, AssociativeData::DimensionAssociation(_))
             )
         });
-        self.has_dimension_associations.set(Some(any));
+        self.content_hints.has_dimension_associations.set(Some(any));
         any
     }
 

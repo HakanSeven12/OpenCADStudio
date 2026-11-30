@@ -732,7 +732,7 @@ impl OpenCADStudio {
         }
         self.refresh_layer_counts();
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-            let notices = std::mem::take(&mut tab.scene.center_notices);
+            let notices = std::mem::take(&mut tab.scene.annotation_edits.center_notices);
             for notice in notices {
                 self.command_line.push_output(&notice);
             }

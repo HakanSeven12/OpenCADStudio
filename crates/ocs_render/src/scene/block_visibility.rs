@@ -33,7 +33,7 @@ impl Scene {
             return self.construction_revealed(handle);
         }
         self.visibility.block_visibility_reveal
-            && self.block_edit_block.is_some_and(|definition| {
+            && self.block_edit.block_edit_block.is_some_and(|definition| {
                 self.document.get_entity(handle).is_some_and(|entity| {
                     entity.common().owner_handle == definition && entity.common().invisible
                 }) && parameter(&self.document, definition)
@@ -43,7 +43,7 @@ impl Scene {
 
     pub fn visibility_reveal_handles(&self) -> rustc_hash::FxHashSet<Handle> {
         let mut handles: rustc_hash::FxHashSet<Handle> = self
-            .block_edit_block
+            .block_edit.block_edit_block
             .and_then(|definition| parameter(&self.document, definition))
             .filter(|_| self.visibility.block_visibility_reveal)
             .map(|parameter| {
@@ -55,7 +55,7 @@ impl Scene {
                     .collect()
             })
             .unwrap_or_default();
-        if let Some(definition) = self.block_edit_block {
+        if let Some(definition) = self.block_edit.block_edit_block {
             if let Some(record) = self
                 .document
                 .block_records
@@ -85,7 +85,7 @@ impl Scene {
     }
 
     fn visibility_reveal_member_handles(&self) -> Vec<Handle> {
-        let Some(definition) = self.block_edit_block else {
+        let Some(definition) = self.block_edit.block_edit_block else {
             return Vec::new();
         };
         let Some(param) = parameter(&self.document, definition) else {
@@ -911,7 +911,7 @@ mod tests {
         let parameter = create(&mut scene.document, definition, Vector3::ZERO).unwrap();
         set_visible(&mut scene.document, parameter, 0, &[controlled], false);
         apply_state(&mut scene.document, parameter, 0);
-        scene.block_edit_block = Some(definition);
+        scene.block_edit.block_edit_block = Some(definition);
         let before = scene.document.clone();
         scene.set_block_visibility_reveal(true);
         let wires = scene.entity_wires();
@@ -1125,7 +1125,7 @@ mod tests {
         let definition = scene.document.block_records.get("shutter").unwrap().handle;
         let handle = create(&mut scene.document, definition, Vector3::ZERO).unwrap();
         let second = add_state(&mut scene.document, handle, "Open", 0).unwrap();
-        scene.block_edit_block = Some(definition);
+        scene.block_edit.block_edit_block = Some(definition);
         scene.visibility.visibility_states.insert(definition, second);
         let drawn = scene.add_entity(EntityType::Circle(Circle::from_center_radius(
             Vector3::new(1.0, 1.0, 0.0),

@@ -172,7 +172,7 @@ mod tests {
             .get("STATE")
             .unwrap()
             .handle;
-        app.tabs[i].scene.block_edit_block = Some(block);
+        app.tabs[i].scene.block_edit.block_edit_block = Some(block);
         assert!(app.tabs[i].scene.persisted_hidden_objects().is_empty());
         assert!(!app.tabs[i].scene.has_hidden_objects());
     }

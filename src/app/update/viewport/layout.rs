@@ -55,7 +55,7 @@ impl OpenCADStudio {
         self.layout_rename_state = None;
         self.tabs[i].scene.active_viewport = None;
         self.tabs[i].scene.set_current_layout("Model".to_string());
-        self.tabs[i].scene.block_edit_block = Some(br_handle);
+        self.tabs[i].scene.block_edit.block_edit_block = Some(br_handle);
         self.reset_block_constraint_display(i);
         self.tabs[i].active_block_edit = Some(target_index);
         *self.tabs[i].scene.view_state.camera.borrow_mut() = editor_camera;
@@ -139,7 +139,7 @@ impl OpenCADStudio {
             } else {
                 "Model".to_string()
             };
-            self.tabs[i].scene.block_edit_block = None;
+            self.tabs[i].scene.block_edit.block_edit_block = None;
             self.tabs[i].scene.set_current_layout(return_layout);
             *self.tabs[i].scene.view_state.camera.borrow_mut() = return_camera;
             self.tabs[i].scene.epochs.camera_generation += 1;
@@ -263,7 +263,7 @@ impl OpenCADStudio {
                     .as_ref()
                     .map(|style| style.name.clone())
                     .unwrap_or_default();
-                self.tabs[i].scene.new_layout_plot_style = plot_style.clone();
+                self.tabs[i].scene.layout_setup.new_layout_plot_style = plot_style.clone();
                 for obj in self.tabs[i].scene.document.objects.values_mut() {
                     if let document::objects::ObjectType::Layout(l) = obj {
                         if l.name == new_name {
@@ -650,7 +650,7 @@ impl OpenCADStudio {
                 }
                 // A fill copies formulas and fields as fields, inside the
                 // same history entry.
-                if let Some((table, pairs)) = self.tabs[i].scene.table_fill_fields.take() {
+                if let Some((table, pairs)) = self.tabs[i].scene.table_edit.table_fill_fields.take() {
                     let filled = grip.targets.iter().any(|target| {
                         target.handle == table
                             && target.grip_id == crate::entities::table::CELL_GRIP_FILL

@@ -129,7 +129,7 @@ impl Scene {
     /// and no media name, as the reference leaves a layout until it is first
     /// opened) the default page setup; true when it did.
     pub fn initialize_layout_page_setup(&mut self, layout_name: &str) -> bool {
-        let plot_style = self.new_layout_plot_style.clone();
+        let plot_style = self.layout_setup.new_layout_plot_style.clone();
         for object in self.document.objects.values_mut() {
             if let ObjectType::Layout(layout) = object {
                 if layout.name == layout_name {
@@ -312,7 +312,7 @@ impl Scene {
 
                 self.scene.current_layout = std::mem::take(&mut self.original_layout);
                 self.scene.active_viewport = self.original_viewport;
-                self.scene.block_edit_block = self.original_block_edit;
+                self.scene.block_edit.block_edit_block = self.original_block_edit;
                 *self.scene.view_state.camera.borrow_mut() = self.original_camera.clone();
                 self.scene.epochs.camera_generation = self.original_camera_generation;
                 self.scene
@@ -333,7 +333,7 @@ impl Scene {
 
         let original_layout = self.current_layout.clone();
         let original_viewport = self.active_viewport;
-        let original_block_edit = self.block_edit_block;
+        let original_block_edit = self.block_edit.block_edit_block;
         let layout_changed = original_layout != layout;
         let mode_disengaged = original_viewport.is_some() || original_block_edit.is_some();
         let restore_wire_cache = layout_changed || mode_disengaged;
@@ -399,7 +399,7 @@ impl Scene {
         }
         if mode_disengaged {
             guard.scene.active_viewport = None;
-            guard.scene.block_edit_block = None;
+            guard.scene.block_edit.block_edit_block = None;
         }
         if crossing_space {
             guard.scene.recolor_meshes();
@@ -431,7 +431,7 @@ impl Scene {
         let Some(entity) = self.document.get_entity(handle) else {
             return false;
         };
-        let block = if let Some(block) = self.block_edit_block {
+        let block = if let Some(block) = self.block_edit.block_edit_block {
             block
         } else if self.current_layout != "Model" && self.active_viewport.is_none() {
             self.current_layout_block_handle()
@@ -456,7 +456,7 @@ impl Scene {
     pub fn current_layout_block_handle(&self) -> Handle {
         // BEDIT block editor: the active space IS a block record — draw / pick /
         // own only its own (block-local) entities (issue #261).
-        if let Some(h) = self.block_edit_block {
+        if let Some(h) = self.block_edit.block_edit_block {
             if !h.is_null() {
                 return h;
             }

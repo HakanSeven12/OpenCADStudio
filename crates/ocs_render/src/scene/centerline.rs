@@ -536,7 +536,7 @@ impl Scene {
                 });
             }
         }
-        self.center_notices.extend(notices);
+        self.annotation_edits.center_notices.extend(notices);
     }
 }
 

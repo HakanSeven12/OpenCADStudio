@@ -912,7 +912,7 @@ impl OpenCADStudio {
             active_table: self.ribbon.active_table_style.clone(),
             active_mleader: self.ribbon.active_mleader_style.clone(),
             tab_active_mleader: self.tabs[i].active_mleader_style.clone(),
-            dim_overrides: self.tabs[i].scene.dim_overrides.clone(),
+            dim_overrides: self.tabs[i].scene.annotation_edits.dim_overrides.clone(),
             dim_style_xdata: doc
                 .dim_styles
                 .iter()
@@ -974,7 +974,7 @@ impl OpenCADStudio {
             self.ribbon.active_mleader_style = snap.active_mleader.clone();
         }
         self.tabs[i].active_mleader_style = snap.tab_active_mleader.clone();
-        self.tabs[i].scene.dim_overrides = snap.dim_overrides.clone();
+        self.tabs[i].scene.annotation_edits.dim_overrides = snap.dim_overrides.clone();
         // The extended data of the dimension styles (break size, jog
         // height, DIMTALN) goes back with them.
         let doc = &mut self.tabs[i].scene.document;

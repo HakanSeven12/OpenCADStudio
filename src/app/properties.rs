@@ -4968,7 +4968,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             }
         }
         if tracks_dimension_chain {
-            self.tabs[i].scene.last_created_dimension = new_handle;
+            self.tabs[i].scene.annotation_edits.last_created_dimension = new_handle;
         }
         // An OLE object placed now is at 100 % of the size it is given and
         // takes OLEQUALITY (automatic: high graphics for a picture).

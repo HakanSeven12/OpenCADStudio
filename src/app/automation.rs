@@ -1396,7 +1396,7 @@ impl OpenCADStudio {
                 // child whose stored owner is null is still recognised, and
                 // every other definition's children stay out of reach.
                 let editing: std::collections::HashSet<document::Handle> = scene
-                    .block_edit_block
+                    .block_edit.block_edit_block
                     .map_or_else(Default::default, |definition| {
                         scene
                             .document

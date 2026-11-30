@@ -1071,10 +1071,10 @@ mod tests {
             }
             assert_eq!(new.grips[0].0, Vector3::new(16.0, 27.0, 0.0));
         }
-        scene.block_edit_block = Some(definition);
+        scene.block_edit.block_edit_block = Some(definition);
         let (_, max) = scene.visible_block_bounds(definition).unwrap();
         assert!(max.x >= 16.0 && max.y >= 28.0);
-        scene.block_edit_block = None;
+        scene.block_edit.block_edit_block = None;
         let (_, max) = scene.visible_block_bounds(definition).unwrap();
         assert!(max.x <= 1.0 && max.y < 1.0);
     }

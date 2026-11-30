@@ -1253,6 +1253,9 @@ impl OpenCADStudio {
                 }
             }
             "EXPORT" => {
+                // An image device left in the Plot dialog is not an export
+                // format: EXPORT offers PDF, SVG and DWF (#3901).
+                self.plot_dialog.file_image = false;
                 return Some(Task::done(Message::Plot(PlotMsg::Export)));
             }
             // PNGOUT / JPGOUT / BMPOUT / TIFOUT — the selected objects as an

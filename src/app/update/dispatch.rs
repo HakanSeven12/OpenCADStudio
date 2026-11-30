@@ -7259,12 +7259,20 @@ impl OpenCADStudio {
             Message::Panels(PanelsMsg::ShowUcsIconChanged(show)) => {
                 self.show_ucs_icon = show;
                 self.ribbon.set_ucs_icon(show);
+                let i = self.active_tab;
+                self.tabs[i]
+                    .scene
+                    .set_active_vport_ucs_icon(show, self.ucs_icon_at_origin);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
             Message::UcsIconAtOriginChanged(at_origin) => {
                 self.ucs_icon_at_origin = at_origin;
+                let i = self.active_tab;
+                self.tabs[i]
+                    .scene
+                    .set_active_vport_ucs_icon(self.show_ucs_icon, at_origin);
                 self.persist_settings_if_changed();
                 Task::none()
             }

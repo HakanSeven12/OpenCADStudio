@@ -439,6 +439,9 @@ impl OpenCADStudio {
                         if sub == "NOORIGIN" || sub == "ORIGIN" {
                             self.ucs_icon_at_origin = at_origin;
                         }
+                        self.tabs[i]
+                            .scene
+                            .set_active_vport_ucs_icon(self.show_ucs_icon, self.ucs_icon_at_origin);
                         let mut count = 0usize;
                         for entity in self.tabs[i].scene.session.document.entities_mut() {
                             if let document::EntityType::Viewport(vp) = entity {
@@ -462,6 +465,9 @@ impl OpenCADStudio {
                         let visible = !self.show_ucs_icon;
                         self.show_ucs_icon = visible;
                         self.ribbon.set_ucs_icon(visible);
+                        self.tabs[i]
+                            .scene
+                            .set_active_vport_ucs_icon(visible, self.ucs_icon_at_origin);
                         for entity in self.tabs[i].scene.session.document.entities_mut() {
                             if let document::EntityType::Viewport(vp) = entity {
                                 vp.status.ucs_icon_visible = visible;
@@ -3403,8 +3409,20 @@ mod tests {
         app
     }
 
-    // The drawing's `*Active` VPORT is the source of truth for the icon, as in
-    // Opening a drawing adopts its on / at-origin bits.
+    fn active_vport_icon_bits(app: &OpenCADStudio) -> Vec<(bool, bool)> {
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .vports
+            .iter()
+            .filter(|v| v.name.trim_start_matches('*').eq_ignore_ascii_case("active"))
+            .map(|v| (v.ucsicon_lower, v.ucsicon_origin))
+            .collect()
+    }
+
+    // The drawing's `*Active` VPORT is the source of truth for the icon:
+    // opening a drawing adopts its on / at-origin bits.
     #[test]
     fn opening_a_drawing_adopts_the_ucs_icon_bits_of_its_active_vport() {
         let mut app = fresh_app();
@@ -3423,6 +3441,22 @@ mod tests {
             assert_eq!(app.ucs_icon_at_origin, origin);
             assert_eq!(app.ribbon.show_ucs_icon, on);
         }
+    }
+
+    // UCSICON and the ribbon button write the new state into `*Active`, so a
+    // save keeps what the user set.
+    #[test]
+    fn ucsicon_command_and_ribbon_toggle_write_the_active_vport() {
+        let mut app = fresh_app();
+        assert_eq!(active_vport_icon_bits(&app), vec![(true, true)]);
+        let _ = app.dispatch_ribbon_command("UCSICON NOORIGIN");
+        assert_eq!(active_vport_icon_bits(&app), vec![(true, false)]);
+        let _ = app.dispatch_ribbon_command("UCSICON ORIGIN");
+        assert_eq!(active_vport_icon_bits(&app), vec![(true, true)]);
+        let _ = app.dispatch_ribbon_command("UCSICON OFF");
+        assert_eq!(active_vport_icon_bits(&app), vec![(false, true)]);
+        let _ = app.dispatch_ribbon_command("UCSICON TOGGLE");
+        assert_eq!(active_vport_icon_bits(&app), vec![(true, true)]);
     }
 
     // The UCS Icon ribbon button flips the icon on each click (and its

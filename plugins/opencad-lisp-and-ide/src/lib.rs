@@ -808,6 +808,76 @@ mod tests {
         // Closing the tab cleans up the environment as expected
         plugin.on_notification(None, HostNotification::DocumentTabClosed { tab_id });
     }
+
+    #[test]
+    fn test_issue_16_followup_host_bridge_dicts_tblobjname_registry_getfiled() {
+        let mut host = MockHost::new();
+
+        // tblobjname + entget on host Layer table
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(cdr (assoc 2 (entget (tblobjname \"LAYER\" \"0\"))))",
+            &mut host
+        ));
+        assert_eq!(host.outputs.last().unwrap().trim(), "\"0\"");
+
+        // namedobjdict + entmakex XRECORD + dictadd + dictsearch + entmod + dictnext
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(progn \
+               (setq _r (namedobjdict)) \
+               (setq _d (entmakex '((0 . \"DICTIONARY\") (100 . \"AcDbDictionary\")))) \
+               (dictadd _r \"OCS_TEST_DICT\" _d) \
+               (setq _x1 (entmakex '((0 . \"XRECORD\") (100 . \"AcDbXrecord\") (1 . \"One\") (40 . 10.0)))) \
+               (setq _x2 (entmakex '((0 . \"XRECORD\") (100 . \"AcDbXrecord\") (1 . \"Two\") (40 . 20.0)))) \
+               (dictadd _d \"K1\" _x1) \
+               (dictadd _d \"K2\" _x2) \
+               (setq _e1 (dictsearch _d \"k1\" T)) \
+               (entmod (subst '(1 . \"OneMod\") (assoc 1 _e1) _e1)) \
+               (strcat (cdr (assoc 1 (dictsearch _d \"K1\"))) \"|\" (cdr (assoc 1 (dictnext _d)))))",
+            &mut host
+        ));
+        assert_eq!(host.outputs.last().unwrap().trim(), "\"OneMod|Two\"");
+
+        // Emulated cross-platform vl-registry-* (never touches OS registry; in-memory in tests)
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(progn \
+               (vl-registry-write \"HKEY_CURRENT_USER\\\\Software\\\\OCSTest\" \"Val\" \"ok\") \
+               (vl-registry-write \"HKEY_CURRENT_USER/Software/OCSTest/Sub\" \"N\" 7) \
+               (list (vl-registry-read \"hkey_current_user/software/ocstest\" \"val\") \
+                     (car (vl-registry-descendents \"HKEY_CURRENT_USER\\\\Software\\\\OCSTest\")) \
+                     (vl-registry-delete \"HKEY_CURRENT_USER\\\\Software\\\\OCSTest\\\\Sub\") \
+                     (vl-registry-read \"HKEY_CURRENT_USER\\\\Software\\\\OCSTest\\\\Sub\" \"N\")))",
+            &mut host
+        ));
+        assert_eq!(host.outputs.last().unwrap().trim(), "(\"ok\" \"Sub\" T nil)");
+
+        // getfiled safely returns nil in headless test mode without hanging
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(getfiled \"Pick\" \"\" \"dwg\" 0)",
+            &mut host
+        ));
+        assert_eq!(host.outputs.last().unwrap().trim(), "nil");
+
+        // dictrename + dictremove + osnap on host bridge
+        host.outputs.clear();
+        assert!(rust_lisp::eval_lisp_expr(
+            "(progn \
+               (entmake '((0 . \"LINE\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))) \
+               (list (dictrename _d \"K2\" \"K2_REN\") \
+                     (not (null (dictremove _d \"K2_REN\"))) \
+                     (dictsearch _d \"K2_REN\") \
+                     (osnap '(4.8 1.0 0.0) \"MID\") \
+                     (cvunit 1.0 \"inch\" \"mm\")))",
+            &mut host
+        ));
+        assert_eq!(
+            host.outputs.last().unwrap().trim(),
+            "(\"K2_REN\" T nil (5.0 0.0 0.0) 25.4)"
+        );
+    }
 }
 
 

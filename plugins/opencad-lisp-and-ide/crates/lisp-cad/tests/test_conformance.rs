@@ -737,3 +737,348 @@ fn test_issue_16_and_19_missing_builtins_and_activex() {
         Value::from_slice(&[Value::Int(0), Value::Int(0), Value::Int(10), Value::Int(0)])
     );
 }
+
+#[test]
+fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
+    let mock = Arc::new(Mutex::new(MockCadBridge::new()));
+    mock.lock().unwrap().mock_getfiled = Some("C:/drawings/demo.dwg".to_string());
+    let mut env = create_cad_env(mock.clone());
+
+    // ── Group 1: Strings / lists / text ────────────────────────────────────────
+    assert_eq!(eval_str("(vl-string-position (ascii \"a\") \"abracadabra\")", &mut env).unwrap(), Value::Int(0));
+    assert_eq!(eval_str("(vl-string-position (ascii \"a\") \"abracadabra\" 1)", &mut env).unwrap(), Value::Int(3));
+    assert_eq!(eval_str("(vl-string-position (ascii \"a\") \"abracadabra\" nil T)", &mut env).unwrap(), Value::Int(10));
+    assert_eq!(eval_str("(vl-string-position (ascii \"a\") \"abracadabra\" 4 T)", &mut env).unwrap(), Value::Int(3));
+    assert_eq!(eval_str("(vl-string-position (ascii \"z\") \"abracadabra\")", &mut env).unwrap(), Value::Nil);
+
+    assert_eq!(eval_str("(vl-string-elt \"ABC\" 0)", &mut env).unwrap(), Value::Int(65));
+    assert_eq!(eval_str("(vl-string-elt \"ABC\" 2)", &mut env).unwrap(), Value::Int(67));
+    assert!(eval_str("(vl-string-elt \"ABC\" 3)", &mut env).is_err());
+
+    assert_eq!(eval_str("(vl-string-mismatch \"vl-fun\" \"vl-var\")", &mut env).unwrap(), Value::Int(3));
+    assert_eq!(eval_str("(vl-string-mismatch \"VL-FUN\" \"vl-var\" 0 0 T)", &mut env).unwrap(), Value::Int(3));
+    assert_eq!(eval_str("(vl-string-mismatch \"xxabc\" \"yyabz\" 2 2)", &mut env).unwrap(), Value::Int(2));
+    assert_eq!(eval_str("(vl-string-mismatch \"same\" \"same\")", &mut env).unwrap(), Value::Int(4));
+
+    assert_eq!(eval_str("(snvalid \"Layer_01\")", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(snvalid \"Bad*Name\")", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(snvalid \"Xref|Layer\")", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(snvalid \"Xref|Layer\" 1)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(snvalid \"|LeadingBar\" 1)", &mut env).unwrap(), Value::Nil);
+
+    assert_eq!(
+        eval_str("(acad_strlsort '(\"c\" \"a\" \"b\"))", &mut env).unwrap(),
+        Value::from_slice(&[
+            Value::Str("a".into()),
+            Value::Str("b".into()),
+            Value::Str("c".into()),
+        ])
+    );
+    assert_eq!(eval_str("(acad_strlsort nil)", &mut env).unwrap(), Value::Nil);
+
+    eval_str("(setq tb (textbox '((1 . \"HELLO\") (40 . 2.0) (41 . 1.0))))", &mut env).unwrap();
+    assert_eq!(
+        eval_str("(car tb)", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(0.0), Value::Real(0.0), Value::Real(0.0)])
+    );
+    let tb_w = match eval_str("(car (cadr tb))", &mut env).unwrap() {
+        Value::Real(r) => r,
+        other => panic!("expected Real textbox width, got {other}"),
+    };
+    let tb_h = match eval_str("(cadr (cadr tb))", &mut env).unwrap() {
+        Value::Real(r) => r,
+        other => panic!("expected Real textbox height, got {other}"),
+    };
+    assert!(tb_w > 5.0 && tb_w < 10.0, "unexpected textbox width {tb_w}");
+    assert!((tb_h - 2.0).abs() < 1e-9);
+
+    // ── Group 2: Files / system / safety net ───────────────────────────────────
+    assert_eq!(eval_str("(terpri)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(textpage)", &mut env).unwrap(), Value::Nil);
+
+    let tmp_dir = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+    assert_eq!(
+        eval_str(&format!("(vl-file-directory-p \"{tmp_dir}\")"), &mut env).unwrap(),
+        Value::T
+    );
+    assert_eq!(
+        eval_str("(vl-file-directory-p \"Z:/nonexistent_dir_xyz_987654\")", &mut env).unwrap(),
+        Value::Nil
+    );
+    let tmp_file = match eval_str("(vl-filename-mktemp \"ocs\" nil \".tmp\")", &mut env).unwrap() {
+        Value::Str(s) => s,
+        other => panic!("expected temp filename string, got {other}"),
+    };
+    assert!(tmp_file.ends_with(".tmp"), "expected .tmp suffix, got {tmp_file}");
+
+    assert_eq!(
+        eval_str("(getfiled \"Select Drawing\" \"\" \"dwg\" 0)", &mut env).unwrap(),
+        Value::Str("C:/drawings/demo.dwg".into())
+    );
+
+    assert_eq!(
+        eval_str("(vl-registry-write \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\" \"SettingA\" \"hello\")", &mut env).unwrap(),
+        Value::Str("hello".into())
+    );
+    // Forward/backslash equivalence & case-insensitive key/value lookup
+    assert_eq!(
+        eval_str("(vl-registry-read \"hkey_current_user/software/opencadtest\" \"settinga\")", &mut env).unwrap(),
+        Value::Str("hello".into())
+    );
+    eval_str("(vl-registry-write \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\" \"Count\" 42)", &mut env).unwrap();
+    eval_str("(vl-registry-write \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\\\\ChildA\" \"Val\" 1)", &mut env).unwrap();
+    eval_str("(vl-registry-write \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\\\\ChildB\")", &mut env).unwrap();
+    assert_eq!(
+        eval_str("(vl-registry-read \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\" \"Count\")", &mut env).unwrap(),
+        Value::Int(42)
+    );
+    assert_eq!(
+        eval_str("(vl-registry-read \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\" \"Missing\")", &mut env).unwrap(),
+        Value::Nil
+    );
+    assert_eq!(
+        eval_str("(vl-registry-descendents \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\")", &mut env).unwrap(),
+        Value::from_slice(&[Value::Str("ChildA".into()), Value::Str("ChildB".into())])
+    );
+    assert_eq!(
+        eval_str("(vl-registry-descendents \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\" T)", &mut env).unwrap(),
+        Value::from_slice(&[Value::Str("Count".into()), Value::Str("SettingA".into())])
+    );
+    // Deleting parent key with subkeys returns nil; deleting leaf keys and values returns T
+    assert_eq!(
+        eval_str("(vl-registry-delete \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\")", &mut env).unwrap(),
+        Value::Nil
+    );
+    assert_eq!(
+        eval_str("(vl-registry-delete \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\" \"Count\")", &mut env).unwrap(),
+        Value::T
+    );
+    assert_eq!(
+        eval_str("(vl-registry-read \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\" \"Count\")", &mut env).unwrap(),
+        Value::Nil
+    );
+    assert_eq!(
+        eval_str("(vl-registry-delete \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\\\\ChildA\")", &mut env).unwrap(),
+        Value::T
+    );
+    assert_eq!(
+        eval_str("(vl-registry-delete \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\\\\ChildB\")", &mut env).unwrap(),
+        Value::T
+    );
+    assert_eq!(
+        eval_str("(vl-registry-delete \"HKEY_CURRENT_USER\\\\Software\\\\OpenCADTest\")", &mut env).unwrap(),
+        Value::T
+    );
+    // Portable JSON save/load round-trip
+    let tmp_reg = std::env::temp_dir().join(format!("ocs_reg_test_{}.json", std::process::id()));
+    {
+        let mut store = lisp_cad::registry::RegistryStore::default();
+        store.write("HKEY_CURRENT_USER\\Software\\Portable", Some("Theme"), Some(lisp_cad::DxfValue::Str("dark".into()))).unwrap();
+        store.save_to_file(&tmp_reg).unwrap();
+        let loaded = lisp_cad::registry::RegistryStore::load_from_file(&tmp_reg);
+        assert_eq!(
+            loaded.read("HKEY_CURRENT_USER/Software/Portable", Some("theme")),
+            Some(lisp_cad::DxfValue::Str("dark".into()))
+        );
+    }
+    let _ = std::fs::remove_file(&tmp_reg);
+
+    assert_eq!(
+        eval_str("(acet-ui-message \"Hello\" \"Title\" 0)", &mut env).unwrap(),
+        Value::Int(1)
+    );
+    assert_eq!(eval_str("(acet-sys-shift-down)", &mut env).unwrap(), Value::Nil);
+
+    // ── Group 3: ActiveX helpers ───────────────────────────────────────────────
+    eval_str("(setq ms (vla-get-modelspace (vla-get-activedocument (vlax-get-acad-object))))", &mut env).unwrap();
+    eval_str("(setq ln (vla-addline ms '(0 0 0) '(10 0 0)))", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-erased-p ln)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-object-released-p ln)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-write-enabled-p ln)", &mut env).unwrap(), Value::T);
+
+    // Locking the entity's layer makes vlax-write-enabled-p return nil
+    eval_str("(setq lyr0 (vla-item (vla-get-layers (vla-get-activedocument (vlax-get-acad-object))) \"0\"))", &mut env).unwrap();
+    eval_str("(vla-put-lock lyr0 :vlax-true)", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-write-enabled-p ln)", &mut env).unwrap(), Value::Nil);
+    eval_str("(vla-put-lock lyr0 :vlax-false)", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-write-enabled-p ln)", &mut env).unwrap(), Value::T);
+
+    // Release & erase tracking
+    eval_str("(setq ln_rel (vla-copy ln))", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-release-object ln_rel)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-object-released-p ln_rel)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vlax-write-enabled-p ln_rel)", &mut env).unwrap(), Value::Nil);
+    eval_str("(vla-delete ln)", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-erased-p ln)", &mut env).unwrap(), Value::T);
+
+    // Variant type & tmatrix
+    assert_eq!(eval_str("(vlax-variant-type (vlax-make-variant 42))", &mut env).unwrap(), Value::Int(3));
+    assert_eq!(eval_str("(vlax-variant-type (vlax-make-variant 3.5))", &mut env).unwrap(), Value::Int(5));
+    assert_eq!(eval_str("(vlax-variant-type (vlax-make-variant \"hi\"))", &mut env).unwrap(), Value::Int(8));
+    assert_eq!(eval_str("(vlax-variant-type ms)", &mut env).unwrap(), Value::Int(9));
+    assert_eq!(eval_str("(vlax-variant-type :vlax-true)", &mut env).unwrap(), Value::Int(11));
+    eval_str("(setq tm (vlax-tmatrix '((1 0 0 5) (0 1 0 6) (0 0 1 0) (0 0 0 1))))", &mut env).unwrap();
+    assert_eq!(eval_str("(nth 3 (car tm))", &mut env).unwrap(), Value::Real(5.0));
+
+    // ── Group 4: Symbol-table objects & Dictionaries ───────────────────────────
+    eval_str("(setq l0obj (tblobjname \"LAYER\" \"0\"))", &mut env).unwrap();
+    assert!(matches!(eval_str("l0obj", &mut env).unwrap(), Value::Ename(_)));
+    assert_eq!(eval_str("(tblobjname \"LAYER\" \"NO_SUCH_LAYER\")", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(cdr (assoc 2 (entget l0obj)))", &mut env).unwrap(), Value::Str("0".into()));
+    assert_eq!(eval_str("(cdr (assoc -1 (entget l0obj)))", &mut env).unwrap(), eval_str("l0obj", &mut env).unwrap());
+
+    eval_str("(setq root (namedobjdict))", &mut env).unwrap();
+    assert_eq!(eval_str("(cdr (assoc 0 (entget root)))", &mut env).unwrap(), Value::Str("DICTIONARY".into()));
+
+    eval_str("(setq sub (entmakex '((0 . \"DICTIONARY\") (100 . \"AcDbDictionary\"))))", &mut env).unwrap();
+    eval_str("(dictadd root \"MY_APP_DICT\" sub)", &mut env).unwrap();
+    assert_eq!(
+        eval_str("(cdr (assoc 0 (dictsearch root \"my_app_dict\")))", &mut env).unwrap(),
+        Value::Str("DICTIONARY".into())
+    );
+
+    eval_str("(setq xr1 (entmakex '((0 . \"XRECORD\") (100 . \"AcDbXrecord\") (1 . \"Alpha\") (40 . 1.25))))", &mut env).unwrap();
+    eval_str("(setq xr2 (entmakex '((0 . \"XRECORD\") (100 . \"AcDbXrecord\") (1 . \"Beta\") (40 . 2.5))))", &mut env).unwrap();
+    eval_str("(dictadd sub \"FIRST\" xr1)", &mut env).unwrap();
+    eval_str("(dictadd sub \"SECOND\" xr2)", &mut env).unwrap();
+
+    assert_eq!(
+        eval_str("(cdr (assoc 1 (dictsearch sub \"FIRST\")))", &mut env).unwrap(),
+        Value::Str("Alpha".into())
+    );
+    // entmod on XRECORD updates stored data
+    eval_str("(setq xdata (dictsearch sub \"FIRST\"))", &mut env).unwrap();
+    eval_str("(entmod (subst '(1 . \"AlphaUpdated\") (assoc 1 xdata) xdata))", &mut env).unwrap();
+    assert_eq!(
+        eval_str("(cdr (assoc 1 (dictsearch sub \"FIRST\")))", &mut env).unwrap(),
+        Value::Str("AlphaUpdated".into())
+    );
+
+    // dictnext iteration with rewind and dictsearch setnext=T
+    assert_eq!(
+        eval_str("(cdr (assoc 1 (dictnext sub T)))", &mut env).unwrap(),
+        Value::Str("AlphaUpdated".into())
+    );
+    assert_eq!(
+        eval_str("(cdr (assoc 1 (dictnext sub)))", &mut env).unwrap(),
+        Value::Str("Beta".into())
+    );
+    assert_eq!(eval_str("(dictnext sub)", &mut env).unwrap(), Value::Nil);
+
+    // dictsearch with setnext=T advances dictnext cursor to the following entry
+    assert_eq!(
+        eval_str("(cdr (assoc 1 (dictsearch sub \"FIRST\" T)))", &mut env).unwrap(),
+        Value::Str("AlphaUpdated".into())
+    );
+    assert_eq!(
+        eval_str("(cdr (assoc 1 (dictnext sub)))", &mut env).unwrap(),
+        Value::Str("Beta".into())
+    );
+
+    // ── Companion Builtins: dictrename/dictremove, vl-symbol-*, vl-mkdir, cvunit, osnap, gr*, vlax-read-enabled-p ──
+    assert_eq!(
+        eval_str("(dictrename sub \"FIRST\" \"PRIMARY\")", &mut env).unwrap(),
+        Value::Str("PRIMARY".into())
+    );
+    assert_eq!(eval_str("(dictsearch sub \"FIRST\")", &mut env).unwrap(), Value::Nil);
+    assert_eq!(
+        eval_str("(cdr (assoc 1 (dictsearch sub \"PRIMARY\")))", &mut env).unwrap(),
+        Value::Str("AlphaUpdated".into())
+    );
+    // Refuses collision with existing key
+    assert_eq!(eval_str("(dictrename sub \"PRIMARY\" \"SECOND\")", &mut env).unwrap(), Value::Nil);
+    // dictremove returns removed ename and removes entry
+    assert_eq!(
+        eval_str("(dictremove sub \"PRIMARY\")", &mut env).unwrap(),
+        eval_str("xr1", &mut env).unwrap()
+    );
+    assert_eq!(eval_str("(dictsearch sub \"PRIMARY\")", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(dictremove sub \"PRIMARY\")", &mut env).unwrap(), Value::Nil);
+
+    // vl-symbolp / vl-symbol-value
+    eval_str("(setq _my_sym_val 99)", &mut env).unwrap();
+    assert_eq!(eval_str("(vl-symbolp '_my_sym_val)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vl-symbolp nil)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vl-symbolp T)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vl-symbolp 99)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vl-symbol-value '_my_sym_val)", &mut env).unwrap(), Value::Int(99));
+    assert_eq!(eval_str("(vl-symbol-value '_unbound_sym_xyz)", &mut env).unwrap(), Value::Nil);
+
+    // vl-mkdir
+    let mk_dir = std::env::temp_dir().join(format!("ocs_vl_mkdir_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir(&mk_dir);
+    let mk_str = mk_dir.to_string_lossy().replace('\\', "/");
+    assert_eq!(eval_str(&format!("(vl-mkdir \"{mk_str}\")"), &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str(&format!("(vl-file-directory-p \"{mk_str}\")"), &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str(&format!("(vl-mkdir \"{mk_str}\")"), &mut env).unwrap(), Value::Nil);
+    let _ = std::fs::remove_dir(&mk_dir);
+
+    // textscr / graphscr / grclear / grtext
+    assert_eq!(eval_str("(textscr)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(graphscr)", &mut env).unwrap(), Value::Nil);
+    eval_str("(grdraw '(0 0) '(1 1) 1)", &mut env).unwrap();
+    assert_eq!(mock.lock().unwrap().gr_vectors.len(), 1);
+    assert_eq!(eval_str("(grclear)", &mut env).unwrap(), Value::Nil);
+    assert!(mock.lock().unwrap().gr_vectors.is_empty());
+    assert_eq!(eval_str("(grtext -1 \"Status Ready\")", &mut env).unwrap(), Value::Str("Status Ready".into()));
+    assert_eq!(eval_str("(grtext)", &mut env).unwrap(), Value::Nil);
+
+    // cvunit (length, point list, angle, temperature, incompatible)
+    match eval_str("(cvunit 1.0 \"inch\" \"mm\")", &mut env).unwrap() {
+        Value::Real(r) => assert!((r - 25.4).abs() < 1e-9),
+        other => panic!("expected Real, got {other}"),
+    }
+    match eval_str("(cvunit 180.0 \"degrees\" \"radians\")", &mut env).unwrap() {
+        Value::Real(r) => assert!((r - std::f64::consts::PI).abs() < 1e-9),
+        other => panic!("expected Real, got {other}"),
+    }
+    match eval_str("(cvunit 100.0 \"celsius\" \"fahrenheit\")", &mut env).unwrap() {
+        Value::Real(r) => assert!((r - 212.0).abs() < 1e-9),
+        other => panic!("expected Real, got {other}"),
+    }
+    assert_eq!(
+        eval_str("(cvunit '(1.0 2.0) \"feet\" \"inches\")", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(12.0), Value::Real(24.0)])
+    );
+    assert_eq!(eval_str("(cvunit 1.0 \"inch\" \"kilogram\")", &mut env).unwrap(), Value::Nil);
+
+    // vlax-read-enabled-p
+    eval_str("(setq ln_ro (vla-addline ms '(0 0 0) '(20 0 0)))", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-read-enabled-p ln_ro)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(vlax-read-enabled-p ms)", &mut env).unwrap(), Value::T);
+    eval_str("(vlax-release-object ln_ro)", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-read-enabled-p ln_ro)", &mut env).unwrap(), Value::Nil);
+
+    // osnap (END, MID, CEN, QUA, PER, NOD, INS)
+    eval_str("(entmake '((0 . \"CIRCLE\") (10 100.0 0.0 0.0) (40 . 10.0)))", &mut env).unwrap();
+    eval_str("(entmake '((0 . \"POINT\") (10 50.0 50.0 0.0)))", &mut env).unwrap();
+    eval_str("(entmake '((0 . \"TEXT\") (1 . \"T\") (10 -20.0 -30.0 0.0) (40 . 2.0)))", &mut env).unwrap();
+    assert_eq!(
+        eval_str("(osnap '(19.0 1.0 0.0) \"END\")", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(20.0), Value::Real(0.0), Value::Real(0.0)])
+    );
+    assert_eq!(
+        eval_str("(osnap '(9.5 1.0 0.0) \"MID\")", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(10.0), Value::Real(0.0), Value::Real(0.0)])
+    );
+    assert_eq!(
+        eval_str("(osnap '(101.0 1.0 0.0) \"CEN\")", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(100.0), Value::Real(0.0), Value::Real(0.0)])
+    );
+    assert_eq!(
+        eval_str("(osnap '(111.0 0.5 0.0) \"QUA\")", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(110.0), Value::Real(0.0), Value::Real(0.0)])
+    );
+    assert_eq!(
+        eval_str("(osnap '(51.0 49.0 0.0) \"NOD\")", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(50.0), Value::Real(50.0), Value::Real(0.0)])
+    );
+    assert_eq!(
+        eval_str("(osnap '(-19.0 -31.0 0.0) \"INS\")", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(-20.0), Value::Real(-30.0), Value::Real(0.0)])
+    );
+    assert_eq!(
+        eval_str("(osnap '(7.0 5.0 0.0) \"PER\")", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(7.0), Value::Real(0.0), Value::Real(0.0)])
+    );
+}

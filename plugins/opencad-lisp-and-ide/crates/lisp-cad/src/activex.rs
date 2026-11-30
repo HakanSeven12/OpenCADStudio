@@ -11,7 +11,75 @@ use crate::curve;
 
 pub const VLA_SYNTHETIC_PREFIX: u64 = 0xFF00_0000_0000_0000;
 pub const VLA_TABLE_ITEM_PREFIX: u64 = 0xFE00_0000_0000_0000;
+pub const DICT_ROOT_HANDLE: u64 = 0xFD00_0000_0000_0001;
+pub const TABLE_OBJ_PREFIX: u64 = 0xFC00_0000_0000_0000;
+pub const DICT_OBJ_PREFIX: u64 = 0xFB00_0000_0000_0000;
 const VLA_SYNTHETIC_MASK: u64 = 0xFE00_0000_0000_0000;
+
+static RELEASED_VLA_HANDLES: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
+
+fn released_vla_set() -> &'static Mutex<std::collections::HashSet<u64>> {
+    RELEASED_VLA_HANDLES.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+}
+
+pub fn mark_vla_alive(handle: u64) {
+    released_vla_set()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&handle);
+}
+
+pub fn mark_vla_released(handle: u64) {
+    released_vla_set()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(handle);
+}
+
+pub fn is_vla_released(handle: u64) -> bool {
+    released_vla_set()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&handle)
+}
+
+pub fn is_vla_erased(br: &dyn CadBridge, handle: u64) -> bool {
+    if is_synthetic_vla_handle(handle) {
+        return false;
+    }
+    br.ent_get(handle, None).is_err()
+}
+
+pub fn is_vla_read_enabled(br: &dyn CadBridge, handle: u64) -> bool {
+    if is_vla_released(handle) {
+        return false;
+    }
+    if is_synthetic_vla_handle(handle) {
+        return true;
+    }
+    br.ent_get(handle, None).is_ok()
+}
+
+pub fn is_vla_write_enabled(br: &dyn CadBridge, handle: u64) -> bool {
+    if is_vla_released(handle) {
+        return false;
+    }
+    if is_synthetic_vla_handle(handle) {
+        return matches!(handle, VLA_DOC | VLA_MODELSPACE | VLA_PAPERSPACE | VLA_LAYERS)
+            || lookup_table_item(handle).is_some_and(|it| it.kind == TableItemKind::Layer);
+    }
+    let Ok(recs) = br.ent_get(handle, None) else {
+        return false;
+    };
+    let layer_name = dxf_str(&recs, 8).unwrap_or("0");
+    if let Some(layer_rec) = br.tbl_search("LAYER", layer_name) {
+        let flags = dxf_i64(&layer_rec, 70).unwrap_or(0);
+        if (flags & 4) != 0 {
+            return false;
+        }
+    }
+    true
+}
 
 pub const VLA_APP: u64 = VLA_SYNTHETIC_PREFIX | 1;
 pub const VLA_DOC: u64 = VLA_SYNTHETIC_PREFIX | 2;

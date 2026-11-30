@@ -4,6 +4,7 @@ pub mod cad_builtins;
 pub mod curve;
 pub mod dxf;
 pub mod mock;
+pub mod registry;
 pub mod ui_builtins;
 pub mod ui_types;
 

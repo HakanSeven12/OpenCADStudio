@@ -1007,7 +1007,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     env.def_subr("VLAX-ENAME->VLA-OBJECT", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
         match &args[0] {
-            Value::Ename(h) => Ok(Value::VlaObject(*h)),
+            Value::Ename(h) => {
+                crate::activex::mark_vla_alive(*h);
+                Ok(Value::VlaObject(*h))
+            }
             other => Err(LispError::TypeError { expected: "ename", actual: other.to_string() }),
         }
     });
@@ -2076,7 +2079,833 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
     });
 
+    let b = bridge.clone();
+    env.def_subr("VLAX-ERASED-P", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (vla-object)", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::VlaObject(h) | Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
+        };
+        let br = b.lock().unwrap();
+        Ok(if crate::activex::is_vla_erased(&*br, handle) { Value::T } else { Value::Nil })
+    });
+
+    env.def_subr("VLAX-RELEASE-OBJECT", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (vla-object)", actual: args.len() });
+        }
+        match &args[0] {
+            Value::VlaObject(h) => {
+                crate::activex::mark_vla_released(*h);
+                Ok(Value::Nil)
+            }
+            other => Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
+        }
+    });
+
+    env.def_subr("VLAX-OBJECT-RELEASED-P", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (vla-object)", actual: args.len() });
+        }
+        match &args[0] {
+            Value::VlaObject(h) => Ok(if crate::activex::is_vla_released(*h) { Value::T } else { Value::Nil }),
+            other => Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-WRITE-ENABLED-P", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (vla-object)", actual: args.len() });
+        }
+        let handle = match &args[0] {
+            Value::VlaObject(h) | Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "vla-object", actual: other.to_string() }),
+        };
+        let br = b.lock().unwrap();
+        Ok(if crate::activex::is_vla_write_enabled(&*br, handle) { Value::T } else { Value::Nil })
+    });
+
+    env.def_subr("VLAX-VARIANT-TYPE", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (var)", actual: args.len() });
+        }
+        let code = match &args[0] {
+            Value::Nil => 0, // vlax-vbEmpty
+            Value::Int(_) => 3, // vlax-vbLong
+            Value::Real(_) => 5, // vlax-vbDouble
+            Value::Str(_) => 8, // vlax-vbString
+            Value::VlaObject(_) | Value::Ename(_) => 9, // vlax-vbObject
+            Value::T => 11, // vlax-vbBoolean
+            Value::Sym(s) if s.as_str() == ":VLAX-TRUE" || s.as_str() == ":VLAX-FALSE" => 11,
+            Value::Cons(_) => {
+                if let Some(items) = args[0].to_vec() {
+                    if items.iter().all(|v| matches!(v, Value::Real(_) | Value::Int(_))) {
+                        8192 + 5 // vlax-vbArray + vlax-vbDouble
+                    } else if items.iter().all(|v| matches!(v, Value::Str(_))) {
+                        8192 + 8 // vlax-vbArray + vlax-vbString
+                    } else {
+                        8192 + 12 // vlax-vbArray + vlax-vbVariant
+                    }
+                } else {
+                    8192 + 12
+                }
+            }
+            _ => 12, // vlax-vbVariant
+        };
+        Ok(Value::Int(code))
+    });
+
+    env.def_subr("VLAX-TMATRIX", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (4x4-list)", actual: args.len() });
+        }
+        let mat = parse_4x4_matrix(&args[0])?;
+        let rows: Vec<Value> = mat
+            .iter()
+            .map(|r| {
+                Value::from_slice(&[
+                    Value::Real(r[0]),
+                    Value::Real(r[1]),
+                    Value::Real(r[2]),
+                    Value::Real(r[3]),
+                ])
+            })
+            .collect();
+        Ok(Value::from_slice(&rows))
+    });
+
+    // ── 12. Textbox, File Dialog, Registry, Express Helpers & Dictionaries ─────
+
+    let b = bridge.clone();
+    env.def_subr("TEXTBOX", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1 (text-elist)", actual: args.len() });
+        }
+        let records = lisp_to_dxf(&args[0])?;
+        let text = records
+            .iter()
+            .find(|(c, _)| *c == 1)
+            .and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .unwrap_or("");
+        let default_h = {
+            let br = b.lock().unwrap();
+            match br.get_var("TEXTSIZE") {
+                Ok(DxfValue::Real(r)) if r > 0.0 => r,
+                Ok(DxfValue::Int(n)) if n > 0 => n as f64,
+                _ => 2.5,
+            }
+        };
+        let height = records
+            .iter()
+            .find(|(c, _)| *c == 40)
+            .and_then(|(_, v)| match v {
+                DxfValue::Real(r) if *r > 0.0 => Some(*r),
+                DxfValue::Int(n) if *n > 0 => Some(*n as f64),
+                _ => None,
+            })
+            .unwrap_or(default_h);
+        let width_factor = records
+            .iter()
+            .find(|(c, _)| *c == 41)
+            .and_then(|(_, v)| match v {
+                DxfValue::Real(r) if *r > 0.0 => Some(*r),
+                DxfValue::Int(n) if *n > 0 => Some(*n as f64),
+                _ => None,
+            })
+            .unwrap_or(1.0);
+        let char_count = text.chars().count() as f64;
+        let width = char_count * height * 0.65 * width_factor;
+        let min_pt = Value::from_slice(&[Value::Real(0.0), Value::Real(0.0), Value::Real(0.0)]);
+        let max_pt = Value::from_slice(&[Value::Real(width), Value::Real(height), Value::Real(0.0)]);
+        Ok(Value::from_slice(&[min_pt, max_pt]))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("GETFILED", move |args, _| {
+        if args.len() != 4 {
+            return Err(LispError::WrongArgCount {
+                expected: "4 (title default ext flags)",
+                actual: args.len(),
+            });
+        }
+        let title = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            Value::Nil => "",
+            other => return Err(LispError::TypeError { expected: "title string", actual: other.to_string() }),
+        };
+        let default = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            Value::Nil => "",
+            other => return Err(LispError::TypeError { expected: "default path string", actual: other.to_string() }),
+        };
+        let ext = match &args[2] {
+            Value::Str(s) => s.as_str(),
+            Value::Nil => "",
+            other => return Err(LispError::TypeError { expected: "extension string", actual: other.to_string() }),
+        };
+        let flags = match &args[3] {
+            Value::Int(n) => *n as i32,
+            other => return Err(LispError::TypeError { expected: "integer flags", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        match br.get_filed(title, default, ext, flags).map_err(LispError::Cad)? {
+            Some(path) => Ok(Value::Str(path)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VL-REGISTRY-READ", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (reg-key [val-name])",
+                actual: args.len(),
+            });
+        }
+        let key = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "registry key string", actual: other.to_string() }),
+        };
+        let val_name = match args.get(1) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) => Some(s.as_str()),
+            Some(other) => return Err(LispError::TypeError { expected: "value name string", actual: other.to_string() }),
+        };
+        let br = b.lock().unwrap();
+        match br.registry_read(key, val_name) {
+            Some(DxfValue::Str(s)) => Ok(Value::Str(s)),
+            Some(DxfValue::Int(n)) => Ok(Value::Int(n)),
+            Some(DxfValue::Real(r)) => Ok(Value::Real(r)),
+            _ => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VL-REGISTRY-WRITE", move |args, _| {
+        if args.is_empty() || args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 to 3 (reg-key [val-name [val-data]])",
+                actual: args.len(),
+            });
+        }
+        let key = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "registry key string", actual: other.to_string() }),
+        };
+        let val_name = match args.get(1) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) => Some(s.as_str()),
+            Some(other) => return Err(LispError::TypeError { expected: "value name string", actual: other.to_string() }),
+        };
+        let val_data = match args.get(2) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) => Some(DxfValue::Str(s.clone())),
+            Some(Value::Int(n)) => Some(DxfValue::Int(*n)),
+            Some(Value::Real(r)) => Some(DxfValue::Real(*r)),
+            Some(other) => Some(DxfValue::Str(other.to_string())),
+        };
+        let mut br = b.lock().unwrap();
+        br.registry_write(key, val_name, val_data).map_err(LispError::Cad)?;
+        if let Some(v) = args.get(2) {
+            Ok(v.clone())
+        } else if args.len() == 2 {
+            Ok(Value::Str(String::new()))
+        } else {
+            Ok(args[0].clone())
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VL-REGISTRY-DELETE", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (reg-key [val-name])",
+                actual: args.len(),
+            });
+        }
+        let key = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "registry key string", actual: other.to_string() }),
+        };
+        let val_name = match args.get(1) {
+            None | Some(Value::Nil) => None,
+            Some(Value::Str(s)) => Some(s.as_str()),
+            Some(other) => return Err(LispError::TypeError { expected: "value name string", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        Ok(if br.registry_delete(key, val_name) {
+            Value::T
+        } else {
+            Value::Nil
+        })
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VL-REGISTRY-DESCENDENTS", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (reg-key [val-names])",
+                actual: args.len(),
+            });
+        }
+        let key = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "registry key string", actual: other.to_string() }),
+        };
+        let list_values = args.get(1).is_some_and(|v| v.is_truthy());
+        let br = b.lock().unwrap();
+        match br.registry_descendents(key, list_values) {
+            Some(names) if !names.is_empty() => {
+                let items: Vec<Value> = names.into_iter().map(Value::Str).collect();
+                Ok(Value::from_slice(&items))
+            }
+            _ => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("ACET-UI-MESSAGE", move |args, _| {
+        if args.is_empty() || args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 to 3 (message [caption [type]])",
+                actual: args.len(),
+            });
+        }
+        let msg = match &args[0] {
+            Value::Str(s) => s.clone(),
+            other => other.to_string(),
+        };
+        let caption = match args.get(1) {
+            Some(Value::Str(s)) => Some(s.as_str()),
+            _ => None,
+        };
+        let flags = match args.get(2) {
+            Some(Value::Int(n)) => *n as i32,
+            _ => 0,
+        };
+        let mut br = b.lock().unwrap();
+        let res = br.msg_box(&msg, caption, flags).map_err(LispError::Cad)?;
+        Ok(Value::Int(res as i64))
+    });
+
+    env.def_subr("ACET-SYS-SHIFT-DOWN", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+
+    let b = bridge.clone();
+    env.def_subr("TBLOBJNAME", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (table-name symbol)",
+                actual: args.len(),
+            });
+        }
+        let table = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "table name string", actual: other.to_string() }),
+        };
+        let symbol = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "symbol name string", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        match br.tbl_obj_name(table, symbol) {
+            Some(h) => Ok(Value::Ename(h)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("NAMEDOBJDICT", move |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        let br = b.lock().unwrap();
+        Ok(Value::Ename(br.named_obj_dict()))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("DICTSEARCH", move |args, _| {
+        if args.len() < 2 || args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 or 3 (dict-ename key [setnext])",
+                actual: args.len(),
+            });
+        }
+        let dict_h = match &args[0] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "dictionary ename", actual: other.to_string() }),
+        };
+        let key = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "key string", actual: other.to_string() }),
+        };
+        let set_next = args.get(2).is_some_and(|v| v.is_truthy());
+        let mut br = b.lock().unwrap();
+        match br.dict_search(dict_h, key, set_next) {
+            Some(records) => Ok(dxf_to_lisp(&records)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("DICTADD", move |args, _| {
+        if args.len() != 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "3 (dict-ename key new-obj-ename)",
+                actual: args.len(),
+            });
+        }
+        let dict_h = match &args[0] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "dictionary ename", actual: other.to_string() }),
+        };
+        let key = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "key string", actual: other.to_string() }),
+        };
+        let new_obj = match &args[2] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "object ename", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        let added = br.dict_add(dict_h, key, new_obj).map_err(LispError::Cad)?;
+        Ok(Value::Ename(added))
+    });
+
+    let b = bridge.clone();
+    env.def_subr("DICTNEXT", move |args, _| {
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (dict-ename [rewind])",
+                actual: args.len(),
+            });
+        }
+        let dict_h = match &args[0] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "dictionary ename", actual: other.to_string() }),
+        };
+        let rewind = args.get(1).is_some_and(|v| v.is_truthy());
+        let mut br = b.lock().unwrap();
+        match br.dict_next(dict_h, rewind) {
+            Some(records) => Ok(dxf_to_lisp(&records)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("DICTREMOVE", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (dict-ename key)",
+                actual: args.len(),
+            });
+        }
+        let dict_h = match &args[0] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "dictionary ename", actual: other.to_string() }),
+        };
+        let key = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "key string", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        match br.dict_remove(dict_h, key) {
+            Some(removed_h) => Ok(Value::Ename(removed_h)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("DICTRENAME", move |args, _| {
+        if args.len() != 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "3 (dict-ename old-key new-key)",
+                actual: args.len(),
+            });
+        }
+        let dict_h = match &args[0] {
+            Value::Ename(h) => *h,
+            other => return Err(LispError::TypeError { expected: "dictionary ename", actual: other.to_string() }),
+        };
+        let old_key = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "old key string", actual: other.to_string() }),
+        };
+        let new_key = match &args[2] {
+            Value::Str(s) => s.as_str(),
+            other => return Err(LispError::TypeError { expected: "new key string", actual: other.to_string() }),
+        };
+        let mut br = b.lock().unwrap();
+        match br.dict_rename(dict_h, old_key, new_key) {
+            Some(renamed) => Ok(Value::Str(renamed)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("VLAX-READ-ENABLED-P", move |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 (vla-object)",
+                actual: args.len(),
+            });
+        }
+        let handle = match &args[0] {
+            Value::VlaObject(h) | Value::Ename(h) => *h,
+            _ => return Ok(Value::Nil),
+        };
+        let br = b.lock().unwrap();
+        Ok(if crate::activex::is_vla_read_enabled(&*br, handle) {
+            Value::T
+        } else {
+            Value::Nil
+        })
+    });
+
+    let b = bridge.clone();
+    env.def_subr("GRCLEAR", move |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount {
+                expected: "0",
+                actual: args.len(),
+            });
+        }
+        let mut br = b.lock().unwrap();
+        br.redraw(None, None).map_err(LispError::Cad)?;
+        Ok(Value::Nil)
+    });
+
+    env.def_subr("GRTEXT", |args, _| {
+        if args.len() > 3 {
+            return Err(LispError::WrongArgCount {
+                expected: "0 to 3 ([box text [highlight]])",
+                actual: args.len(),
+            });
+        }
+        if args.is_empty() {
+            return Ok(Value::Nil);
+        }
+        if args.len() < 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "0, 2, or 3 ([box text [highlight]])",
+                actual: args.len(),
+            });
+        }
+        match &args[1] {
+            Value::Str(s) => Ok(Value::Str(s.clone())),
+            Value::Nil => Ok(Value::Nil),
+            other => Err(LispError::TypeError {
+                expected: "text string",
+                actual: other.to_string(),
+            }),
+        }
+    });
+
+    let b = bridge.clone();
+    env.def_subr("OSNAP", move |args, _| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (pt mode-string)",
+                actual: args.len(),
+            });
+        }
+        let query_pt = parse_point(&args[0]).ok_or_else(|| LispError::TypeError {
+            expected: "2D or 3D point",
+            actual: args[0].to_string(),
+        })?;
+        let mode_str = match &args[1] {
+            Value::Str(s) => s.as_str(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "osnap mode string",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        let modes = parse_osnap_modes(mode_str);
+        if modes.is_empty() {
+            return Ok(Value::Nil);
+        }
+
+        let br = b.lock().unwrap();
+        let mut best: Option<([f64; 3], f64)> = None;
+        let mut cur = br.ent_next(None);
+        let mut visited = 0usize;
+        while let Some(h) = cur {
+            visited += 1;
+            if visited > 100_000 {
+                break;
+            }
+            if let Ok(recs) = br.ent_get(h, None) {
+                for cand in collect_osnap_candidates(&recs, query_pt, &modes) {
+                    let dx = cand[0] - query_pt[0];
+                    let dy = cand[1] - query_pt[1];
+                    let dz = cand[2] - query_pt[2];
+                    let d2 = dx * dx + dy * dy + dz * dz;
+                    if best.is_none_or(|(_, best_d2)| d2 < best_d2) {
+                        best = Some((cand, d2));
+                    }
+                }
+            }
+            cur = br.ent_next(Some(h));
+        }
+
+        match best {
+            Some((pt, _)) => Ok(Value::from_slice(&[
+                Value::Real(pt[0]),
+                Value::Real(pt[1]),
+                Value::Real(pt[2]),
+            ])),
+            None => Ok(Value::Nil),
+        }
+    });
+
     crate::ui_builtins::register_ui_builtins(env, bridge);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OsnapMode {
+    End,
+    Mid,
+    Center,
+    Quadrant,
+    Node,
+    Insert,
+    Nearest,
+    Perpendicular,
+}
+
+fn parse_osnap_modes(mode_str: &str) -> Vec<OsnapMode> {
+    let mut out = Vec::new();
+    for raw in mode_str.split(',') {
+        let tok = raw.trim().trim_start_matches('_').to_ascii_uppercase();
+        if tok.is_empty() || tok == "NON" || tok == "NONE" {
+            continue;
+        }
+        let mode = if tok.starts_with("END") {
+            Some(OsnapMode::End)
+        } else if tok.starts_with("MID") {
+            Some(OsnapMode::Mid)
+        } else if tok.starts_with("CEN") {
+            Some(OsnapMode::Center)
+        } else if tok.starts_with("QUA") {
+            Some(OsnapMode::Quadrant)
+        } else if tok.starts_with("NOD") {
+            Some(OsnapMode::Node)
+        } else if tok.starts_with("INS") {
+            Some(OsnapMode::Insert)
+        } else if tok.starts_with("NEA") {
+            Some(OsnapMode::Nearest)
+        } else if tok.starts_with("PER") {
+            Some(OsnapMode::Perpendicular)
+        } else {
+            None
+        };
+        if let Some(m) = mode {
+            if !out.contains(&m) {
+                out.push(m);
+            }
+        }
+    }
+    out
+}
+
+fn collect_osnap_candidates(
+    recs: &[(i16, DxfValue)],
+    query: [f64; 3],
+    modes: &[OsnapMode],
+) -> Vec<[f64; 3]> {
+    let etype = recs
+        .iter()
+        .find(|(c, _)| *c == 0)
+        .and_then(|(_, v)| match v {
+            DxfValue::Str(s) => Some(s.to_ascii_uppercase()),
+            _ => None,
+        })
+        .unwrap_or_default();
+
+    let mut pts = Vec::new();
+    let has = |m: OsnapMode| modes.contains(&m);
+
+    match etype.as_str() {
+        "POINT" => {
+            if has(OsnapMode::Node) || has(OsnapMode::Nearest) {
+                if let Some((_, DxfValue::Point(p))) = recs.iter().find(|(c, _)| *c == 10) {
+                    pts.push(*p);
+                }
+            }
+        }
+        "TEXT" | "MTEXT" | "INSERT" => {
+            if has(OsnapMode::Insert) {
+                if let Some((_, DxfValue::Point(p))) = recs.iter().find(|(c, _)| *c == 10) {
+                    pts.push(*p);
+                }
+            }
+        }
+        "LINE" | "ARC" | "CIRCLE" | "LWPOLYLINE" | "POLYLINE" => {
+            let info = crate::curve::extract_curve_info(recs);
+            match &info.geometry {
+                crate::curve::CurveGeometry::Line { start, end, .. } => {
+                    if has(OsnapMode::End) {
+                        pts.push(*start);
+                        pts.push(*end);
+                    }
+                    if has(OsnapMode::Mid) {
+                        pts.push([
+                            0.5 * (start[0] + end[0]),
+                            0.5 * (start[1] + end[1]),
+                            0.5 * (start[2] + end[2]),
+                        ]);
+                    }
+                    if has(OsnapMode::Nearest) {
+                        pts.push(crate::curve::curve_closest_point_to(&info, query));
+                    }
+                    if has(OsnapMode::Perpendicular) {
+                        let dx = end[0] - start[0];
+                        let dy = end[1] - start[1];
+                        let dz = end[2] - start[2];
+                        let len2 = dx * dx + dy * dy + dz * dz;
+                        if len2 > 1e-12 {
+                            let t = ((query[0] - start[0]) * dx
+                                + (query[1] - start[1]) * dy
+                                + (query[2] - start[2]) * dz)
+                                / len2;
+                            pts.push([
+                                start[0] + t * dx,
+                                start[1] + t * dy,
+                                start[2] + t * dz,
+                            ]);
+                        }
+                    }
+                }
+                crate::curve::CurveGeometry::Circle { center, radius } => {
+                    if has(OsnapMode::Center) {
+                        pts.push(*center);
+                    }
+                    if has(OsnapMode::Quadrant) {
+                        for ang in [
+                            0.0,
+                            std::f64::consts::FRAC_PI_2,
+                            std::f64::consts::PI,
+                            3.0 * std::f64::consts::FRAC_PI_2,
+                        ] {
+                            pts.push([
+                                center[0] + radius * ang.cos(),
+                                center[1] + radius * ang.sin(),
+                                center[2],
+                            ]);
+                        }
+                    }
+                    if has(OsnapMode::Nearest) || has(OsnapMode::Perpendicular) {
+                        pts.push(crate::curve::curve_closest_point_to(&info, query));
+                    }
+                }
+                crate::curve::CurveGeometry::Arc {
+                    center,
+                    radius,
+                    start_angle,
+                    sweep,
+                } => {
+                    if has(OsnapMode::End) {
+                        pts.push(crate::curve::curve_start_point(&info));
+                        pts.push(crate::curve::curve_end_point(&info));
+                    }
+                    if has(OsnapMode::Mid) {
+                        let mid = start_angle + 0.5 * sweep;
+                        pts.push([
+                            center[0] + radius * mid.cos(),
+                            center[1] + radius * mid.sin(),
+                            center[2],
+                        ]);
+                    }
+                    if has(OsnapMode::Center) {
+                        pts.push(*center);
+                    }
+                    if has(OsnapMode::Quadrant) {
+                        for q in [
+                            0.0,
+                            std::f64::consts::FRAC_PI_2,
+                            std::f64::consts::PI,
+                            3.0 * std::f64::consts::FRAC_PI_2,
+                        ] {
+                            let rel = (q - start_angle).rem_euclid(std::f64::consts::TAU);
+                            if rel <= *sweep + 1e-6 {
+                                pts.push([
+                                    center[0] + radius * q.cos(),
+                                    center[1] + radius * q.sin(),
+                                    center[2],
+                                ]);
+                            }
+                        }
+                    }
+                    if has(OsnapMode::Nearest) || has(OsnapMode::Perpendicular) {
+                        pts.push(crate::curve::curve_closest_point_to(&info, query));
+                    }
+                }
+                crate::curve::CurveGeometry::Polyline { segments, .. } => {
+                    for seg in segments {
+                        match seg {
+                            crate::curve::PolySegment::Line { p1, p2, .. } => {
+                                if has(OsnapMode::End) {
+                                    pts.push(*p1);
+                                    pts.push(*p2);
+                                }
+                                if has(OsnapMode::Mid) {
+                                    pts.push([
+                                        0.5 * (p1[0] + p2[0]),
+                                        0.5 * (p1[1] + p2[1]),
+                                        0.5 * (p1[2] + p2[2]),
+                                    ]);
+                                }
+                            }
+                            crate::curve::PolySegment::Arc {
+                                p1,
+                                p2,
+                                center,
+                                radius,
+                                start_angle,
+                                sweep,
+                                ..
+                            } => {
+                                if has(OsnapMode::End) {
+                                    pts.push(*p1);
+                                    pts.push(*p2);
+                                }
+                                if has(OsnapMode::Mid) {
+                                    let mid = start_angle + 0.5 * sweep;
+                                    pts.push([
+                                        center[0] + radius * mid.cos(),
+                                        center[1] + radius * mid.sin(),
+                                        center[2],
+                                    ]);
+                                }
+                                if has(OsnapMode::Center) {
+                                    pts.push(*center);
+                                }
+                            }
+                        }
+                    }
+                    if has(OsnapMode::Nearest) || has(OsnapMode::Perpendicular) {
+                        pts.push(crate::curve::curve_closest_point_to(&info, query));
+                    }
+                }
+                crate::curve::CurveGeometry::Empty => {}
+            }
+        }
+        _ => {}
+    }
+
+    pts
 }
 
 #[derive(Clone, Copy)]

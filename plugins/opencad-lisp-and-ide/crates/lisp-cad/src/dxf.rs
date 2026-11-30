@@ -30,7 +30,11 @@ pub fn dxf_to_lisp(records: &[(i16, DxfValue)]) -> Value {
                 pairs.push(Value::cons(code_val, Value::Real(*r)));
             }
             DxfValue::Handle(h) => {
-                pairs.push(Value::cons(code_val, Value::Str(format!("{:X}", h))));
+                if matches!(*code, -1 | 330 | 340 | 350 | 360) {
+                    pairs.push(Value::cons(code_val, Value::Ename(*h)));
+                } else {
+                    pairs.push(Value::cons(code_val, Value::Str(format!("{:X}", h))));
+                }
             }
             DxfValue::XData(apps) => {
                 let mut app_entries = Vec::with_capacity(apps.len() + 1);
@@ -189,6 +193,7 @@ pub fn lisp_to_dxf(val: &Value) -> Result<Vec<(i16, DxfValue)>, LispError> {
                     Value::Str(s) => DxfValue::Str(s),
                     Value::Int(n) => DxfValue::Int(n),
                     Value::Real(r) => DxfValue::Real(r),
+                    Value::Ename(h) => DxfValue::Handle(h),
                     other => DxfValue::Str(other.to_string()),
                 };
 

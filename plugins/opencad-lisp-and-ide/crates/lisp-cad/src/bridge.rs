@@ -193,4 +193,85 @@ pub trait CadBridge: Send + Sync {
     fn gr_read(&mut self, _track: bool, _all_keys: i32, _cur_type: i32) -> Result<Option<GrReadEvent>, String> {
         Ok(None)
     }
+
+    // File picker dialog (getfiled)
+    fn get_filed(
+        &mut self,
+        _title: &str,
+        _default: &str,
+        _ext: &str,
+        _flags: i32,
+    ) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    // Cross-platform emulated registry (vl-registry-read / write / delete / descendents)
+    fn registry_read(&self, _key: &str, _val_name: Option<&str>) -> Option<DxfValue> {
+        None
+    }
+
+    fn registry_write(
+        &mut self,
+        _key: &str,
+        _val_name: Option<&str>,
+        _val_data: Option<DxfValue>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn registry_delete(&mut self, _key: &str, _val_name: Option<&str>) -> bool {
+        false
+    }
+
+    fn registry_descendents(&self, _key: &str, _list_values: bool) -> Option<Vec<String>> {
+        None
+    }
+
+    // Symbol-table objects & dictionaries (tblobjname / namedobjdict / dict*)
+    fn tbl_obj_name(&mut self, _table: &str, _symbol: &str) -> Option<u64> {
+        None
+    }
+
+    fn named_obj_dict(&self) -> u64 {
+        0xFD00_0000_0000_0001
+    }
+
+    fn dict_search(
+        &mut self,
+        _dict_handle: u64,
+        _key: &str,
+        _set_next: bool,
+    ) -> Option<Vec<(i16, DxfValue)>> {
+        None
+    }
+
+    fn dict_add(
+        &mut self,
+        _dict_handle: u64,
+        _key: &str,
+        _new_obj: u64,
+    ) -> Result<u64, String> {
+        Err("Dictionaries not supported by this CAD host".to_string())
+    }
+
+    fn dict_next(
+        &mut self,
+        _dict_handle: u64,
+        _rewind: bool,
+    ) -> Option<Vec<(i16, DxfValue)>> {
+        None
+    }
+
+    fn dict_remove(&mut self, _dict_handle: u64, _key: &str) -> Option<u64> {
+        None
+    }
+
+    fn dict_rename(
+        &mut self,
+        _dict_handle: u64,
+        _old_key: &str,
+        _new_key: &str,
+    ) -> Option<String> {
+        None
+    }
 }

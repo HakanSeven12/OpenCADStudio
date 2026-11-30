@@ -2901,6 +2901,10 @@ pub(crate) fn typed_bare(name: &str) -> bool {
             || command_var(name).is_some())
 }
 
+/// Rows that answer a command rather than a variable: LOGFILEON and
+/// LOGFILEOFF switch LOGFILEMODE and have command pages of their own.
+const COMMAND_FORMS: &[&str] = &["LOGFILEON", "LOGFILEOFF"];
+
 /// Every variable name the tables answer: the application's and command
 /// rows', the header variables', the dimension and mesh variables'.
 pub(crate) fn names() -> Vec<&'static str> {
@@ -2913,8 +2917,13 @@ pub(crate) fn names() -> Vec<&'static str> {
         .iter()
         .map(|var| var.name)
         .chain(["SURFTAB1", "SURFTAB2"]);
-    let mut names: Vec<&str> =
-        header.chain(app).chain(command).chain(dimension).chain(mesh).collect();
+    let mut names: Vec<&str> = header
+        .chain(app)
+        .chain(command)
+        .chain(dimension)
+        .chain(mesh)
+        .filter(|name| !COMMAND_FORMS.contains(name))
+        .collect();
     names.sort_unstable();
     names.dedup();
     names

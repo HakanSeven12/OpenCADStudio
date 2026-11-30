@@ -1609,6 +1609,60 @@ mod tests {
         assert!(app.tabs[i].scene.selection_set.selected.contains(&handles[0]));
     }
 
+    /// The From object tick list fills the editor's width up to the Live
+    /// result panel, and no row shows outside its scroll area.
+    #[test]
+    fn from_object_tick_list_fills_the_editor_width() {
+        let (mut app, handles) = app_with_objects();
+        let i = app.active_tab;
+        filter(&mut app, FilterMsg::Open(None));
+        filter(&mut app, FilterMsg::PickObject);
+        let result = app.tabs[i]
+            .active_cmd
+            .as_mut()
+            .expect("picking")
+            .on_entity_pick(handles[0], glam::DVec3::ZERO);
+        let _ = app.apply_cmd_result(result);
+        let labels: Vec<String> = {
+            let sample = app.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
+            sample
+                .rows
+                .iter()
+                .filter_map(|(c, _)| {
+                    c.property
+                        .as_ref()
+                        .map(|p| format!("{} = {}", p.label, c.value))
+                })
+                .collect()
+        };
+        assert!(!labels.is_empty());
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1600.0, 900.0),
+            app.view_main(),
+        );
+        let list = ui
+            .find(iced::widget::Id::new(view::SAMPLE_LIST_ID))
+            .expect("the tick list")
+            .bounds();
+        let live = ui.find("Live result").expect("the Live result panel").bounds();
+        let gap = live.x - (list.x + list.width);
+        assert!(
+            gap < 40.0,
+            "the tick list ends {gap} px before the Live result panel ({list:?}, {live:?})"
+        );
+        for label in &labels {
+            if let Ok(target) = ui.find(label.as_str()) {
+                if let Some(seen) = target.visible_bounds() {
+                    assert!(
+                        seen.y >= list.y - 0.5 && seen.y + seen.height <= list.y + list.height + 0.5,
+                        "{label} shows outside the list ({seen:?} vs {list:?})"
+                    );
+                }
+            }
+        }
+    }
+
     /// #2611: From object hides the dialog for a pick; the object's ticked
     /// properties become rows, and a second type goes into its own group.
     #[test]
@@ -2299,6 +2353,9 @@ mod view {
             .into()
     }
 
+    /// The From object tick list, found by id in the layout test.
+    pub(in crate::app) const SAMPLE_LIST_ID: &str = "FILTER_SAMPLE_LIST";
+
     pub(in crate::app) fn content<'a>(
         state: &'a FilterDialogState,
         sizing: crate::ui::modal::ModalSizing,
@@ -2578,7 +2635,20 @@ mod view {
                         type_label(&sample.type_name)
                     ))
                     .size(12),
-                    scrollable(ticks).height(Length::Fixed(240.0)),
+                    // The list fills the editor's width, the scroll bar at
+                    // its right edge with room kept for it (it sat in a
+                    // narrow column beside empty space).
+                    scrollable(ticks.width(Fill).padding(iced::Padding {
+                        right: 12.0,
+                        ..Default::default()
+                    }))
+                    .id(iced::widget::Id::new(SAMPLE_LIST_ID))
+                    .width(Fill)
+                    .height(if sizing.height == Length::Fill {
+                        Length::Fill
+                    } else {
+                        Length::Fixed(240.0)
+                    }),
                     row![
                         dialog_button(t!("Add ticked conditions"), msg(FilterMsg::SampleAdd), true),
                         dialog_button(t!("Cancel"), msg(FilterMsg::SampleCancel), false),
@@ -2586,6 +2656,7 @@ mod view {
                     .spacing(6),
                 ]
                 .spacing(8)
+                .width(Fill)
                 .into()
             }
             // As tall as the rows (B3: the dialog fits its content), up to a
@@ -2689,6 +2760,11 @@ mod view {
             // A long list scrolls: at its natural size the dialog keeps a
             // modest height, and a dialog made taller gives the list the room
             // (it filled the screen and could not be made smaller).
+            // Room for the scroll bar: it covered the end of each row.
+            let names = names.width(Fill).padding(iced::Padding {
+                right: 12.0,
+                ..Default::default()
+            });
             live = live.push(scrollable(names).height(if sizing.height == Length::Fill {
                 Length::Fill
             } else {

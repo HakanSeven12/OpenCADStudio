@@ -118,6 +118,20 @@
               Name='.dxf'
               Type='string'
               Value='' />
+            <!-- Offer the ProgId (with its icon) in "Open with" instead of the bare exe. -->
+            <RegistryValue
+              Root='HKLM'
+              Key='SOFTWARE\Classes\.dwg\OpenWithProgids'
+              Name='OpenCADStudio.DWG'
+              Type='string'
+              Value='' />
+            <!-- Offer the ProgId (with its icon) in "Open with" instead of the bare exe. -->
+            <RegistryValue
+              Root='HKLM'
+              Key='SOFTWARE\Classes\.dxf\OpenWithProgids'
+              Name='OpenCADStudio.DXF'
+              Type='string'
+              Value='' />
             <RegistryValue
               Root='HKLM'
               Key='Software\Open CAD Studio\Capabilities'

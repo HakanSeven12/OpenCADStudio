@@ -1513,3 +1513,139 @@ fn the_table_lines_stay_drawn_while_the_view_is_panned_in_a_cell_edit() {
     let _ = app.update(Message::Viewport(ViewportMsg::MiddleRelease));
     assert_eq!(lines(&app), shown);
 }
+
+/// A formula cell stored with a field inside its formula (the 455 of
+/// `=(B7*455)/1000`, as a saved drawing stores one) opens with the formula text, the
+/// field written as its value, not with the bare result.
+#[test]
+fn a_formula_cell_holding_a_field_opens_with_its_formula() {
+    let (mut app, handle) = fixture("x");
+    {
+        let i = app.active_tab;
+        let document = &mut app.tabs[i].scene.session.document;
+        document.summary_info.custom_properties = vec![("Power".into(), "455".into())];
+        let Some(EntityType::Table(table)) = document.get_entity_mut(handle) else {
+            panic!("table")
+        };
+        table.cell_mut(1, 1).unwrap().set_text("10");
+        document
+            .set_table_cell_field(
+                handle,
+                0,
+                0,
+                r"%<\_FldIdx 0>%",
+                vec![document::fields::NewField::new(
+                    r"\AcExpr ((B2*%<\AcVar CustomDP.Power>%)/1000)",
+                    "4.55",
+                )],
+            )
+            .expect("field");
+    }
+    start(&mut app, handle);
+    assert_eq!(
+        app.mtext_editor.as_ref().unwrap().content.text(),
+        "=(B2*455)/1000"
+    );
+    // Nothing typed: closing the editor leaves the cell's fields alone.
+    assert!(app.commit_table_cell_editor());
+    let i = app.active_tab;
+    let document = &app.tabs[i].scene.session.document;
+    let Some(EntityType::Table(table)) = document.get_entity(handle) else {
+        panic!("table")
+    };
+    assert!(
+        crate::entities::table::cell_formula_shown(document, table, 0, 0).is_some(),
+        "the formula field is still there"
+    );
+}
+
+/// A cell A1 holding `=(B2*<power field>)/1000`, the way a saved drawing stores it.
+fn formula_cell_with_a_field(app: &mut OpenCADStudio, handle: Handle) {
+    let i = app.active_tab;
+    let document = &mut app.tabs[i].scene.session.document;
+    document.summary_info.custom_properties = vec![("Power".into(), "455".into())];
+    let Some(EntityType::Table(table)) = document.get_entity_mut(handle) else {
+        panic!("table")
+    };
+    table.cell_mut(1, 1).unwrap().set_text("10");
+    document
+        .set_table_cell_field(
+            handle,
+            0,
+            0,
+            r"%<\_FldIdx 0>%",
+            vec![document::fields::NewField::new(
+                r"\AcExpr ((B2*%<\AcVar CustomDP.Power>%)/1000)",
+                "4.55",
+            )],
+        )
+        .expect("field");
+}
+
+fn cell_field_handle(app: &OpenCADStudio, handle: Handle) -> Option<Handle> {
+    let Some(EntityType::Table(table)) = app.tabs[app.active_tab].scene.session.document.get_entity(handle)
+    else {
+        panic!("table")
+    };
+    table.cell(0, 0)?.contents.first()?.field_handle
+}
+
+/// A field inside the shown formula is shaded like a field in a text (the
+/// 455 of `=(B2*455)/1000`), and the shading follows the text when it is
+/// edited around the field.
+#[test]
+fn a_field_inside_a_shown_formula_is_shaded() {
+    let (mut app, handle) = fixture("x");
+    formula_cell_with_a_field(&mut app, handle);
+    start(&mut app, handle);
+    let ed = app.mtext_editor.as_ref().unwrap();
+    assert_eq!(ed.field_shading(), vec![(5, 8)]);
+    // Typing after the field keeps it shaded where it is.
+    app.mtext_type("+1");
+    let ed = app.mtext_editor.as_ref().unwrap();
+    assert_eq!(ed.content.text(), "=(B2*455)/1000+1");
+    assert_eq!(ed.field_shading(), vec![(5, 8)]);
+}
+
+/// The spans follow an edit before them and drop when it touches them.
+#[test]
+fn operand_ranges_follow_the_edited_text() {
+    use crate::app::mtext_editor::operand_ranges;
+    let old = "=(B2*455)/1000";
+    let spans = [5..8];
+    assert_eq!(operand_ranges(old, "=(B2*455)/1000+1", &spans), vec![Some(5..8)]);
+    assert_eq!(operand_ranges(old, "=(B22*455)/1000", &spans), vec![Some(6..9)]);
+    assert_eq!(operand_ranges(old, "=(B2*4)/1000", &spans), vec![None]);
+    // Typed at the end of the field, the character is outside it.
+    assert_eq!(operand_ranges(old, "=(B2*4555)/1000", &spans), vec![Some(5..8)]);
+    assert_eq!(operand_ranges(old, "=(B2*45)/1000", &spans), vec![None]);
+}
+
+/// Double-clicking the shaded field opens the Field window on it; a
+/// double-click elsewhere does not, and closing it leaves the cell alone.
+#[test]
+fn double_clicking_a_field_in_a_shown_formula_opens_the_field_window() {
+    use crate::ui::window::field_dialog::FieldTarget;
+    let (mut app, handle) = fixture("x");
+    formula_cell_with_a_field(&mut app, handle);
+    let field = cell_field_handle(&app, handle);
+    start(&mut app, handle);
+    app.mtext_select_word(2);
+    assert!(app.field_dialog.is_none(), "B2 is not a field");
+    app.mtext_select_word(6);
+    let dialog = app.field_dialog.as_ref().expect("the Field window");
+    assert_eq!(dialog.target, FieldTarget::CellOperand(handle));
+    assert!(
+        dialog.code().0.contains("Power"),
+        "the window shows the field: {:?}",
+        dialog.code().0
+    );
+    app.close_field_dialog();
+    assert!(app.mtext_editor.is_some(), "back in the cell editor");
+    assert_eq!(
+        app.mtext_editor.as_ref().unwrap().content.text(),
+        "=(B2*455)/1000"
+    );
+    assert!(app.commit_table_cell_editor());
+    assert_eq!(cell_field_handle(&app, handle), field, "the field tree stays");
+}

@@ -106,6 +106,19 @@ impl OpenCADStudio {
         let initial = formula
             .clone()
             .unwrap_or_else(|| picture.text.value.clone());
+        // The fields inside a shown formula, as char ranges of `initial`.
+        let operands: Vec<_> = crate::entities::table::cell_formula_operands(
+            &scene.session.document,
+            table,
+            row,
+            column,
+        )
+        .into_iter()
+        .map(|op| {
+            let at = |b: usize| initial.get(..b).map_or(0, |s| s.chars().count());
+            (Some(at(op.range.start)..at(op.range.end)), op)
+        })
+        .collect();
         let p = picture.text.insertion_point;
         let pos = DVec3::new(p.x, p.y, p.z);
         let template = picture.text.clone();
@@ -115,6 +128,10 @@ impl OpenCADStudio {
         // The table is an existing field host; committing is routed below.
         if let Some(ed) = self.mtext_editor.as_mut() {
             ed.editing = Some(handle);
+            if formula.is_some() {
+                ed.cell_operands = operands;
+                ed.cell_operands_text = ed.content.text();
+            }
         }
         // A formula is edited as text and stored again as a formula field
         // on commit, not through the field host.

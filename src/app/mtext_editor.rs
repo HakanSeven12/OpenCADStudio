@@ -41,7 +41,7 @@ mod raw_stack;
 mod raw_style;
 mod style_from;
 pub(in crate::app) use raw_edit::FormatState;
-pub(in crate::app) use raw_field::locates_fields;
+pub(in crate::app) use raw_field::{locates_fields, operand_ranges};
 pub(in crate::app) use raw_list::ListKind;
 pub(in crate::app) use raw_stack::{FractionPart, Script};
 pub(in crate::app) use raw_style::{sets_whole_text, ValueOrigin};
@@ -185,6 +185,14 @@ pub struct MTextEditorState {
     /// The native FIELDs of the edited MTEXT, located in its value: the
     /// text around them is edited, their own text is not.
     pub(super) field_host: Option<raw_field::FieldHost>,
+    /// The fields inside a table formula cell's shown formula, as editor
+    /// cell ranges (`None` once an edit touched one), with the text they
+    /// were placed in.
+    pub(super) cell_operands: Vec<(
+        Option<std::ops::Range<usize>>,
+        crate::entities::table::FormulaOperand,
+    )>,
+    pub(super) cell_operands_text: String,
     /// The Fraction panel's parts while it is open.
     pub fraction: Option<raw_stack::FractionDraft>,
     /// The name typed for a new style from the selection.
@@ -278,6 +286,8 @@ impl MTextEditorState {
             fraction: None,
             new_style_name: String::new(),
             field_host: None,
+            cell_operands: Vec::new(),
+            cell_operands_text: String::new(),
             mask_draft: None,
             direction: None,
             typing_format: Default::default(),

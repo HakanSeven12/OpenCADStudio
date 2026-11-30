@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::io::{Cursor, Write};
 #[cfg(not(target_arch = "wasm32"))]
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Return the safe trailing filename of a stored resource reference.
 ///

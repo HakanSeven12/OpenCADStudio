@@ -751,6 +751,7 @@ pub(super) struct OpenCADStudio {
     surface_list: Option<crate::ui::window::surface_list::SurfaceList>,
     /// The windows of the Create Points tools.
     point_tools: commands::point_tools::PointTools,
+    surface_dialogs: commands::surfaces::SurfaceDialogs,
     /// The Paragraph, Column Settings, Background Mask or Find and Replace
     /// window the Text Editor tab opened.
     mtext_dialog: Option<crate::ui::window::mtext_dialogs::MTextDialog>,
@@ -2577,6 +2578,14 @@ pub enum ModalKind {
     SurfaceList,
     PointGroup,
     CorridorPoints,
+    /// Create Surface (also the second step of Create Surface from Grading).
+    CreateSurface,
+    /// Select Grading Group of Create Surface from Grading.
+    GradingGroupSelect,
+    /// Create Corridor Surfaces of Create Surface from Corridor.
+    CorridorSurfaces,
+    /// Create Cropped Surface.
+    CropSurface,
     PointBlocks,
     BlockDuplicate,
     DuplicatePoint,
@@ -2878,6 +2887,7 @@ impl OpenCADStudio {
             anno_scale_prompt: None,
             surface_list: None,
             point_tools: Default::default(),
+            surface_dialogs: Default::default(),
             mtext_dialog: None,
             table_cell_warning: None,
             table_cell_entry: None,

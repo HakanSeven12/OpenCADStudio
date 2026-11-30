@@ -1,16 +1,16 @@
 ---
-summary: Creates a TIN surface from COGO points or points.
-related: CREATEPOINTS, CREATEPOINTGROUP
+summary: Creates an empty surface from the Create Surface window; -CREATESURFACE builds a TIN surface from points on the command line.
+related: CREATEPOINTS, CREATEPOINTGROUP, CORRIDOREXTRACTSURFACES, CREATEDETACHEDGRADINGSURF
 ---
 
 ## Usage
-1. Select COGO points or point objects, then press Enter.
-2. Select lines or polylines to use as breaklines, or press Enter for none.
-3. Select a closed polyline as the outer boundary, or press Enter for none.
+1. Run the command (Civil > Create Ground Data > Surfaces > Create Surface).
+2. Choose the type, the surface layer (the layer button opens Object Layer: a base layer from the drawing's layers or a new one, and a prefix or suffix modifier), the name template (the button opens Name Template), the description, the style and the render material.
+3. Press **OK**.
 
 ## Notes
-- Needs three or more points apart in plan; of points at the same plan position the first is used.
-- The surface is a native TIN surface triangulated from the points. Its definition lists the points, the breaklines and the boundary, each kept as a reference to the objects they came from.
-- Breaklines become triangle edges, their vertices joining the surface; a breakline through another vertex is left as the triangulation has it.
-- Triangles outside the outer boundary are hidden.
-- Lines, polylines and 3D polylines can be breaklines and boundaries.
+- A TIN surface is made empty, on C-TOPO by default; a grid type takes C-TOPO-GRID.
+- The name template's Next Counter field takes the lowest number from its starting number, in steps of its increment, that names no surface yet: Surface1, Surface2…
+- An asterisk in the layer modifier stands for the surface's name; a layer that does not exist is made.
+- Grid and volume surfaces are listed but cannot be written yet. A volume surface asks for a base and a different comparison surface.
+- **-CREATESURFACE** builds a TIN surface on the command line: select COGO points or point objects, then breaklines, then a closed polyline as the outer boundary (each may be skipped with Enter except the points). It needs three or more points apart in plan; triangles outside the boundary are hidden.

@@ -967,16 +967,19 @@ fn small_button<'a>(
                     .any(|(cmd, _, _)| active_tool.as_deref() == Some(*cmd));
             let dd_open = open_dd.as_deref() == Some(*id);
             let last = last_cmd.get(id).copied().unwrap_or(*default);
+            // No default: the face opens the list and keeps its own icon.
+            let follows = !default.is_empty();
             let cur_icon = last_cmd
                 .get(id)
                 .copied()
+                .filter(|_| follows)
                 .and_then(|cmd| {
                     items
                         .iter()
                         .find(|(candidate, _, _)| *candidate == cmd)
                         .map(|(_, _, item_icon)| *item_icon)
                 })
-                .or_else(|| items.first().map(|(_, _, item_icon)| *item_icon))
+                .or_else(|| items.first().filter(|_| follows).map(|(_, _, item_icon)| *item_icon))
                 .unwrap_or(*icon);
             let localized_label = if label.is_empty() {
                 items
@@ -1000,7 +1003,7 @@ fn small_button<'a>(
             .align_y(iced::Center);
             // A state that is only shown (not chosen) opens the list instead.
             let face_btn = button(face)
-                .on_press(if is_disabled_item(last) {
+                .on_press(if !follows || is_disabled_item(last) {
                     Message::ToggleRibbonDropdown(id.to_string())
                 } else {
                     Message::Ribbon(RibbonMsg::ToolClick {
@@ -1029,7 +1032,7 @@ fn small_button<'a>(
             .width(Length::Fixed(ARROW_W))
             .height(ROW_H)
             .padding(0);
-            let face_tip = tool_tip_text(&localized_label, last);
+            let face_tip = if follows { tool_tip_text(&localized_label, last) } else { localized_label.clone() };
             let arrow_tip = format!("{} {}", localized_label, t!("options"));
             let parts = row![
                 crate::ui::kit::tooltip_gap(
@@ -1124,7 +1127,9 @@ pub(super) fn render_large_dropdown<'a>(
         explicit_label.filter(|label| *label != ocs_plugin_api::ribbon::FOLLOW_CHOSEN);
     // An empty label: the face keeps its own icon and names the chosen item.
     let names_item = explicit_label == Some("");
-    let cur_icon = if names_item { icon } else { cur_icon };
+    // No default: the face opens the list and keeps its own icon.
+    let follows = !default.is_empty();
+    let cur_icon = if names_item || !follows { icon } else { cur_icon };
     let explicit_label = explicit_label.filter(|label| !label.is_empty());
     let label = t!(explicit_label.unwrap_or(cur_label)).into_owned();
     let tip_text = tool_tip_text(&t!(cur_label), last);
@@ -1140,10 +1145,14 @@ pub(super) fn render_large_dropdown<'a>(
             .align_x(iced::Center)
             .align_y(iced::Bottom),
     )
-    .on_press(Message::Ribbon(RibbonMsg::ToolClick {
-        tool_id: last.to_string(),
-        event: ModuleEvent::Command(last.to_string()),
-    }))
+    .on_press(if follows {
+        Message::Ribbon(RibbonMsg::ToolClick {
+            tool_id: last.to_string(),
+            event: ModuleEvent::Command(last.to_string()),
+        })
+    } else {
+        Message::ToggleRibbonDropdown(id.to_string())
+    })
     .style(move |theme: &Theme, status| split_part_style(theme, active, status))
     .width(Fill)
     // The face lights to a pixel above the arrow part.

@@ -79,6 +79,10 @@ impl OpenCADStudio {
             Some(K::AnnotationScalePrompt) => crate::tr!("anno-scale-prompt", "title"),
             Some(K::SurfaceList) => crate::t!("Select a Surface").into_owned(),
             Some(K::CorridorPoints) => crate::t!("Create COGO Points").into_owned(),
+            Some(K::CreateSurface) => crate::t!("Create Surface").into_owned(),
+            Some(K::GradingGroupSelect) => crate::t!("Select Grading Group").into_owned(),
+            Some(K::CorridorSurfaces) => crate::t!("Create Corridor Surfaces").into_owned(),
+            Some(K::CropSurface) => crate::t!("Create Cropped Surface").into_owned(),
             Some(K::PointBlocks) => crate::t!("Create Blocks from COGO Points").into_owned(),
             Some(K::BlockDuplicate) => crate::t!("Point Blocks with Duplicate Point Numbers Found").into_owned(),
             Some(K::DuplicatePoint) => crate::t!("Duplicate Point Number").into_owned(),
@@ -733,6 +737,22 @@ impl OpenCADStudio {
                     D::AutoStack(d) => sized_flow(ex, 450, 330, |_| t::view_autostack(d)),
                     D::ListsToggle(d) => sized_flow(ex, 470, 220, |_| t::view_lists_toggle(d)),
                 }
+            }
+            super::super::ModalKind::CreateSurface => {
+                let state = self.surface_dialogs.create.as_ref()?;
+                sized_flow(ex, 560, 640, |flow| crate::ui::window::surface_dialogs::view_create(state, flow))
+            }
+            super::super::ModalKind::GradingGroupSelect => {
+                let state = self.surface_dialogs.grading.as_ref()?;
+                sized_flow(ex, 420, 360, |flow| crate::ui::window::surface_dialogs::view_grading(state, flow))
+            }
+            super::super::ModalKind::CorridorSurfaces => {
+                let state = self.surface_dialogs.corridor.as_ref()?;
+                sized_flow(ex, 520, 380, |flow| crate::ui::window::surface_dialogs::view_corridor(state, flow))
+            }
+            super::super::ModalKind::CropSurface => {
+                let state = self.surface_dialogs.crop.as_ref()?;
+                sized_flow(ex, 560, 560, |flow| crate::ui::window::surface_dialogs::view_crop(state, flow))
             }
             super::super::ModalKind::CorridorPoints => {
                 let state = self.point_tools.corridor.as_ref()?;

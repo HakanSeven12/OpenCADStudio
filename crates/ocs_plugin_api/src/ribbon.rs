@@ -95,7 +95,9 @@ pub enum RibbonItem {
         items: Vec<(&'static str, &'static str, IconKind)>,
         default: &'static str,
     },
-    /// 1-row split dropdown — icon and fixed label, plus a menu arrow.
+    /// 1-row split dropdown — icon and fixed label, plus a menu arrow. With an
+    /// empty `default` the face opens the list too and keeps its own icon: it
+    /// does not follow the item chosen.
     LabeledDropdown {
         id: &'static str,
         label: &'static str,

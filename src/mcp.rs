@@ -67,6 +67,7 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// `ocs_capture` / `ocs_render` gained `layout`, `aspect_fit`, and `renderer` (`document_id` on `ocs_capture`) for headless off-screen capture.
 /// The surface list of the Create Points > Surface commands: `surface_list_dialog`.
 /// The windows of the Create Points tools: `points_tool_dialog`.
+/// The windows of the Surfaces menu: `surface_dialog`.
 /// `wblock` refuses an existing target unless it is given `overwrite`.
 #[cfg(test)]
 const TOOL_SCHEMA_DIGEST: &str = "c4ba69b89feb46d545a0f1a94f99552a304d24c0ff45ef376ee93f523bb92434";

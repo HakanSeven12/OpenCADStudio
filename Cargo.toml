@@ -662,3 +662,8 @@ path = "tests/zoom_extents_xline.rs"
 name = "entity_roundtrip"
 path = "tests/entity_roundtrip.rs"
 
+
+# The surface writer's description, style and copy (hakanaktt/acadrust PR
+# pending); drop when the document pin carries it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "16e0ee60d5d273322840fbbedd080630080e9ced" }

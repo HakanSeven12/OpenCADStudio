@@ -2677,6 +2677,13 @@ impl OpenCADStudio {
             crate::ui::points_menu::OPEN_COMMAND => self.points_menu.open = !self.points_menu.open,
             "CREATEPOINTGROUP" => self.open_point_group_window(),
             "CREATEPOINTSFROMCORRIDOR" => self.start_corridor_points(),
+            "CREATESURFACE" => self.open_create_surface(crate::ui::window::surface_dialogs::Purpose::Create),
+            "CREATEDETACHEDGRADINGSURF" => self.start_detached_grading_surface(),
+            "CORRIDOREXTRACTSURFACES" => self.start_corridor_extract(),
+            "CREATECROPSURFACE" => self.start_crop_surface(),
+            cmd if cmd.starts_with(crate::modules::civil::surface_pick::CROP_AREA_PICKED) => {
+                self.crop_area_picked(&cmd[crate::modules::civil::surface_pick::CROP_AREA_PICKED.len()..]);
+            }
             cmd if cmd.starts_with(crate::modules::civil::point_pick::CORRIDOR_PICKED) => {
                 if let Ok(h) = u64::from_str_radix(cmd[crate::modules::civil::point_pick::CORRIDOR_PICKED.len()..].trim(), 16) {
                     self.open_corridor_points(document::Handle::new(h));

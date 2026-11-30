@@ -379,7 +379,7 @@ impl OpenCADStudio {
                 changes.push((alignment, ChangeKind::Modified));
                 crate::tf!("Superelevation added to {} curve(s).", curves.len()).into_owned()
             }
-            "CREATESURFACE" => {
+            "-CREATESURFACE" => {
                 let doc = &self.tabs[i].scene.document;
                 let cogo = c3d::cogo_points(doc);
                 let mut points: Vec<Vector3> = Vec::new();

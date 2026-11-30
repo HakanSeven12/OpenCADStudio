@@ -600,6 +600,22 @@ impl Scene {
         glow
     }
 
+    /// The fill an edited copy of hatch `handle` would draw, standing in for
+    /// the original while an edit is previewed (HATCHEDIT's panel).
+    pub fn edited_hatch_preview(&self, handle: Handle, edited: &EntityType) -> Vec<HatchModel> {
+        let EntityType::Hatch(dxf) = edited else {
+            return Vec::new();
+        };
+        let color = self.render_style(edited).0;
+        Self::hatch_model_from_dxf(dxf, color)
+            .map(|mut model| {
+                model.entity = Some(handle);
+                model
+            })
+            .into_iter()
+            .collect()
+    }
+
     /// Build a non-mutating MATCHPROP target preview using the same property
     /// kernel as the eventual apply, including the fill style for hatches.
     pub fn matchprop_target_preview(

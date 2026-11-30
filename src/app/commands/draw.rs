@@ -3530,6 +3530,7 @@ impl OpenCADStudio {
             command.set_hatch_settings(settings);
         }
         self.refresh_area_preview(i);
+        self.refresh_hatch_panel_preview(i);
         Task::none()
     }
 }

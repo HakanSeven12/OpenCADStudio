@@ -792,6 +792,35 @@ impl OpenCADStudio {
 
     /// OK on the Hatch panel during HATCHEDIT: what changed on the panel
     /// goes onto the hatch as one undo step, and HATCHEDIT ends.
+    /// HATCHEDIT's panel shows its edit on the hatch while it is open: the
+    /// edited fill stands in for the original until OK or Cancel (#3904).
+    pub(in crate::app) fn refresh_hatch_panel_preview(&mut self, i: usize) {
+        let edit = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.hatch_panel_edit());
+        // HATCH's own panel has no edit: its preview is the new fill.
+        let Some((handle, before, after)) = edit else {
+            return;
+        };
+        if before == after {
+            self.tabs[i].scene.set_command_preview_hidden(&[]);
+            self.tabs[i].scene.set_command_preview_hatches(Vec::new());
+            return;
+        }
+        let Some(document::EntityType::Hatch(mut hatch)) =
+            self.tabs[i].scene.session.document.get_entity(handle).cloned()
+        else {
+            return;
+        };
+        apply_hatch_panel_props(&mut hatch, &before, &after);
+        let models = self.tabs[i]
+            .scene
+            .edited_hatch_preview(handle, &document::EntityType::Hatch(hatch));
+        self.tabs[i].scene.set_command_preview_hidden(&[handle]);
+        self.tabs[i].scene.set_command_preview_hatches(models);
+    }
+
     pub(in crate::app) fn apply_hatch_panel_edit(
         &mut self,
         handle: document::Handle,
@@ -832,23 +861,7 @@ impl OpenCADStudio {
             return;
         }
         self.push_undo_snapshot(i, "HATCHEDIT");
-        crate::entities::hatch::apply_panel_settings(&mut hatch, before, after);
-        if after.color != before.color {
-            hatch.common.color = after.color.unwrap_or(document::types::Color::ByLayer);
-            hatch.common.color_name = None;
-            hatch.common.color_book_handle = None;
-        }
-        if let Some(name) = layer {
-            hatch.common.layer = name;
-        }
-        if after.transparency != before.transparency {
-            hatch.common.transparency = match after.transparency {
-                Some(percent) => {
-                    document::types::Transparency::from_percent(f64::from(percent) / 100.0)
-                }
-                None => document::types::Transparency::ByLayer,
-            };
-        }
+        apply_hatch_panel_props(&mut hatch, before, after);
         self.tabs[i]
             .scene
             .update_entity(document::EntityType::Hatch(hatch));
@@ -1105,5 +1118,29 @@ impl OpenCADStudio {
             self.command_line.push_info(&prompt);
         }
         Task::none()
+    }
+}
+
+/// The Hatch panel's edits on `hatch`: fill settings, colour, layer and
+/// transparency (annotative and draw order live outside the entity).
+fn apply_hatch_panel_props(
+    hatch: &mut document::entities::Hatch,
+    before: &crate::modules::draw::draw::hatch::HatchSettings,
+    after: &crate::modules::draw::draw::hatch::HatchSettings,
+) {
+    crate::entities::hatch::apply_panel_settings(hatch, before, after);
+    if after.color != before.color {
+        hatch.common.color = after.color.unwrap_or(document::types::Color::ByLayer);
+        hatch.common.color_name = None;
+        hatch.common.color_book_handle = None;
+    }
+    if let Some(name) = after.layer.as_ref().filter(|name| before.layer.as_ref() != Some(*name)) {
+        hatch.common.layer = name.clone();
+    }
+    if after.transparency != before.transparency {
+        hatch.common.transparency = match after.transparency {
+            Some(percent) => document::types::Transparency::from_percent(f64::from(percent) / 100.0),
+            None => document::types::Transparency::ByLayer,
+        };
     }
 }

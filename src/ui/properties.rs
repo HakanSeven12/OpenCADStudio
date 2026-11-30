@@ -2840,7 +2840,7 @@ mod tests {
         use iced_test::core::{renderer::Headless, shell, window};
         use iced_test::runtime::user_interface::{Cache, UserInterface};
 
-        let _guard = crate::headless_ui_lock();
+        let _guard = crate::ui::headless_ui_lock();
         let mut renderer = block_on(iced::Renderer::new(
             iced_test::core::renderer::Settings::default(),
             Some("tiny-skia"),
@@ -2892,7 +2892,7 @@ mod tests {
         use iced_test::core::{renderer::Headless, shell, window};
         use iced_test::runtime::user_interface::{Cache, State, UserInterface};
 
-        let _guard = crate::headless_ui_lock();
+        let _guard = crate::ui::headless_ui_lock();
         let mut renderer = block_on(iced::Renderer::new(
             iced_test::core::renderer::Settings::default(),
             Some("tiny-skia"),
@@ -3043,7 +3043,7 @@ mod tests {
         use iced_test::core::{renderer::Headless, shell, window};
         use iced_test::runtime::user_interface::{Cache, UserInterface};
 
-        let _guard = crate::headless_ui_lock();
+        let _guard = crate::ui::headless_ui_lock();
         let mut renderer = block_on(iced::Renderer::new(
             iced_test::core::renderer::Settings::default(),
             Some("tiny-skia"),

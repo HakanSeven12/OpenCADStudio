@@ -3544,7 +3544,7 @@ mod attach_auto_tests {
     use super::*;
 
     fn click_text(state: &PdfAttachState, label: &'static str) -> Vec<Message> {
-        let _lock = crate::headless_ui_lock();
+        let _lock = crate::ui::headless_ui_lock();
         let mut ui = iced_test::simulator::Simulator::with_size(
             iced::Settings::default(),
             (1100.0, 700.0),

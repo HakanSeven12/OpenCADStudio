@@ -525,7 +525,7 @@ mod tests {
         enabled: bool,
         events: Vec<Event>,
     ) -> Vec<mouse::ScrollDelta> {
-        let _one = crate::headless_ui_lock();
+        let _one = crate::ui::headless_ui_lock();
         let element: Element<'static, Message> =
             WheelTabs::new(container(content).width(Fill).height(Fill), enabled).into();
         let mut ui = iced_test::simulator::Simulator::with_size(
@@ -653,7 +653,7 @@ mod view_tests {
 
     #[test]
     fn the_centered_tabs_sit_in_the_middle_of_the_whole_ribbon_at_once() {
-        crate::with_headless_ui(|| {
+        crate::ui::with_headless_ui(|| {
             let middle = tabs_middle(&ribbon(true), false, "ribbon-centered-first-view");
             assert!(
                 (middle - WIDTH / 2.0).abs() < MIDDLE_SLACK,
@@ -665,7 +665,7 @@ mod view_tests {
 
     #[test]
     fn the_centered_tabs_hold_still_as_the_search_box_collapses_or_opens() {
-        crate::with_headless_ui(|| {
+        crate::ui::with_headless_ui(|| {
             let mut open = ribbon(true);
             let mut layout = open.layout().clone();
             layout.search_expanded = true;
@@ -690,7 +690,7 @@ mod view_tests {
 
     #[test]
     fn with_the_menu_row_the_centered_tabs_sit_in_the_middle_too() {
-        crate::with_headless_ui(|| {
+        crate::ui::with_headless_ui(|| {
             let middle = tabs_middle(&ribbon(true), true, "ribbon-centered-menu-row");
             assert!(
                 (middle - WIDTH / 2.0).abs() < MIDDLE_SLACK,
@@ -702,7 +702,7 @@ mod view_tests {
 
     #[test]
     fn centering_moves_the_tabs_toward_the_middle_of_a_wide_ribbon() {
-        crate::with_headless_ui(|| {
+        crate::ui::with_headless_ui(|| {
             let left_ribbon = ribbon(false);
             let mut ui = Simulator::with_size(
                 iced::Settings::default(),
@@ -733,7 +733,7 @@ mod view_tests {
 
     #[test]
     fn a_wheel_turn_over_the_rendered_ribbon_is_sent_on() {
-        crate::with_headless_ui(|| {
+        crate::ui::with_headless_ui(|| {
             let ribbon = ribbon(false);
             let mut ui = Simulator::with_size(
                 iced::Settings::default(),

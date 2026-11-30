@@ -1622,7 +1622,7 @@ mod tests {
 
     #[test]
     fn a_toolbar_that_grows_without_a_resize_asks_for_a_fresh_view() {
-        crate::with_headless_ui(|| {
+        crate::ui::with_headless_ui(|| {
             let mut ribbon = Ribbon::new();
             ribbon.set_window_size((1400.0, 900.0));
             lay_out(&ribbon, 1400.0);
@@ -1662,7 +1662,7 @@ mod tests {
 
     #[test]
     fn in_the_menu_row_the_box_stays_whatever_the_tab_row_needs() {
-        crate::with_headless_ui(|| {
+        crate::ui::with_headless_ui(|| {
             let mut ribbon = Ribbon::new();
             long_toolbar(&mut ribbon);
             ribbon.set_window_size((1200.0, 900.0));
@@ -1690,7 +1690,7 @@ mod tests {
 
     #[test]
     fn a_closed_ribbon_with_the_toolbar_below_keeps_the_box_where_it_fits() {
-        crate::with_headless_ui(|| {
+        crate::ui::with_headless_ui(|| {
             let mut ribbon = Ribbon::new();
             let mut layout = ribbon.layout.clone();
             layout.qat_position = crate::ui::ribbon::QatPosition::BelowRibbon;
@@ -1709,7 +1709,7 @@ mod tests {
 
     #[test]
     fn the_box_collapses_before_the_tab_row_wraps() {
-        crate::with_headless_ui(|| {
+        crate::ui::with_headless_ui(|| {
             // A long quick-access toolbar: with the box the tab row no
             // longer fits in a window that is not narrow.
             let mut ribbon = Ribbon::new();
@@ -1750,7 +1750,7 @@ mod tests {
 
     #[test]
     fn with_the_toolbar_below_the_box_stays_while_the_tab_row_has_room() {
-        crate::with_headless_ui(|| {
+        crate::ui::with_headless_ui(|| {
             let mut ribbon = Ribbon::new();
             let mut layout = ribbon.layout.clone();
             layout.qat_position = crate::ui::ribbon::QatPosition::BelowRibbon;
@@ -1780,7 +1780,7 @@ mod tests {
 
     #[test]
     fn a_resize_keeps_the_search_while_the_box_keeps_its_room() {
-        crate::with_headless_ui(|| {
+        crate::ui::with_headless_ui(|| {
             // With the toolbar below, the box fits in a window narrower
             // than `NARROW`; resizing it must not empty the search.
             let mut ribbon = Ribbon::new();

@@ -1493,7 +1493,7 @@ mod dgn_dialog_view_tests {
             mapping_tab: 0,
             mapping: Default::default(),
         };
-        let _lock = crate::headless_ui_lock();
+        let _lock = crate::ui::headless_ui_lock();
         let mut renderer = iced::futures::executor::block_on(
             <iced::Renderer as iced_test::core::renderer::Headless>::new(
                 iced_test::core::renderer::Settings::default(),

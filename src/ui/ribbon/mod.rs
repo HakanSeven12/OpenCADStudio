@@ -43,7 +43,7 @@ mod layout;
 mod locate;
 mod minimize;
 mod panel_frame;
-mod qat;
+pub(crate) mod qat;
 mod ribbon_menu;
 mod search;
 mod stretch_column;
@@ -3417,7 +3417,7 @@ mod tests {
     #[test]
     fn collapsed_panel_button_is_as_wide_as_its_one_line_title() {
         use iced::advanced::{layout::Limits, widget::Tree};
-        let _one = crate::headless_ui_lock();
+        let _one = crate::ui::headless_ui_lock();
         let renderer = iced_test::futures::futures::executor::block_on(
             <iced::Renderer as iced_test::core::renderer::Headless>::new(
                 iced_test::core::renderer::Settings::default(),

@@ -1995,7 +1995,7 @@ mod tests {
 
     #[test]
     fn nested_row_label_does_not_claim_geometry_is_hidden() {
-        let _guard = crate::headless_ui_lock();
+        let _guard = crate::ui::headless_ui_lock();
         let entry = entry(1, "Detail", "detail.ifccad");
         let element = xref_row(
             DisplayRow {

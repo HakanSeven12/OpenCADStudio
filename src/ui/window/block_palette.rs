@@ -1566,7 +1566,7 @@ mod tests {
         use iced_test::Selector;
         use iced_test::core::widget;
         use iced_test::runtime::user_interface::{Cache, UserInterface};
-        let _one = crate::headless_ui_lock();
+        let _one = crate::ui::headless_ui_lock();
         let mut renderer = iced_test::futures::futures::executor::block_on(
             <iced::Renderer as iced_test::core::renderer::Headless>::new(
                 iced_test::core::renderer::Settings::default(),
@@ -1679,7 +1679,7 @@ mod tests {
 
     #[test]
     fn gallery_and_palette_thumbnails_keep_their_own_drawing() {
-        let _one = crate::headless_ui_lock();
+        let _one = crate::ui::headless_ui_lock();
         let renderer = iced_test::futures::futures::executor::block_on(
             <iced::Renderer as iced_test::core::renderer::Headless>::new(
                 iced_test::core::renderer::Settings::default(),

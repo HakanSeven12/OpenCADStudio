@@ -1545,7 +1545,7 @@ mod centering_tests {
 
     /// Lays `element` out `width` wide and returns its children's bounds.
     fn layout_of(mut element: Element<'static, Message>, width: f32) -> Vec<Rectangle> {
-        let _one = crate::headless_ui_lock();
+        let _one = crate::ui::headless_ui_lock();
         let renderer = iced_test::futures::futures::executor::block_on(
             <Renderer as iced_test::core::renderer::Headless>::new(
                 iced_test::core::renderer::Settings::default(),
@@ -1613,7 +1613,7 @@ mod centering_tests {
         ]
         .spacing(6.0);
         let mut element: Element<'static, Message> = row.into();
-        let _one = crate::headless_ui_lock();
+        let _one = crate::ui::headless_ui_lock();
         let renderer = iced_test::futures::futures::executor::block_on(
             <Renderer as iced_test::core::renderer::Headless>::new(
                 iced_test::core::renderer::Settings::default(),

@@ -372,7 +372,7 @@ fn base_max_floor(base: Duration, kind: &'static str) -> Duration {
         return base.max(Duration::from_secs(secs));
     }
     let floor = match kind {
-        "GetManifest" | "GetRibbon" | "GetRibbonTabs" => Duration::from_secs(5),
+        "GetManifest" | "GetRibbon" | "GetRibbonTabs" | "GetRibbonTitle" => Duration::from_secs(5),
         "Dispatch" | "CustomGripSettle" => Duration::from_secs(10),
         "InteractiveEvent" | "GetPrompt" | "NeedsEntityPick" | "CustomGripBegin"
         | "CustomGripCancel" => Duration::from_secs(2),
@@ -424,6 +424,7 @@ pub(crate) fn request_kind(req: &HostRequest) -> &'static str {
         HostRequest::GetManifest => "GetManifest",
         HostRequest::GetRibbon => "GetRibbon",
         HostRequest::GetRibbonTabs => "GetRibbonTabs",
+        HostRequest::GetRibbonTitle => "GetRibbonTitle",
         HostRequest::Dispatch { .. } => "Dispatch",
         HostRequest::InteractiveEvent { .. } => "InteractiveEvent",
         HostRequest::GetPrompt { .. } => "GetPrompt",
@@ -488,6 +489,9 @@ pub struct PluginProcess {
     ribbon: Vec<OwnedRibbonGroupAlias>,
     /// Extra ribbon tabs (API v31); empty for older plugins.
     ribbon_tabs: Vec<crate::ribbon::owned::OwnedRibbonTab>,
+    /// The main tab's title from the ribbon module (API v34); `None` for
+    /// older plugins, whose tab carries the manifest's name.
+    ribbon_title: Option<String>,
     io_lines: Mutex<Option<mpsc::Receiver<PluginIoLine>>>,
     /// Command-line messages the plugin sent during calls that had no host
     /// surface, in order. `replay_held_messages` shows them.
@@ -668,6 +672,7 @@ impl PluginProcess {
         let manifest;
         let ribbon;
         let mut ribbon_tabs = Vec::new();
+        let mut ribbon_title = None;
         let v4: Option<V4Connection>;
         if is_v4 {
             // V4 path: split the stream into reader/writer halves and start
@@ -718,6 +723,13 @@ impl PluginProcess {
             if manifest.api_version >= 31 {
                 ribbon_tabs = match v4_conn.call(host, HostRequest::GetRibbonTabs, no_op)? {
                     HostResponse::RibbonTabs(tabs) => tabs,
+                    other => return Err(PluginError::UnexpectedResponse(Box::new(other))),
+                };
+            }
+            // A runner older than v34 cannot decode the request.
+            if manifest.api_version >= 34 {
+                ribbon_title = match v4_conn.call(host, HostRequest::GetRibbonTitle, no_op)? {
+                    HostResponse::Text(title) => Some(title).filter(|t| !t.trim().is_empty()),
                     other => return Err(PluginError::UnexpectedResponse(Box::new(other))),
                 };
             }
@@ -774,6 +786,7 @@ impl PluginProcess {
             manifest,
             ribbon,
             ribbon_tabs,
+            ribbon_title,
             io_lines: Mutex::new(Some(io_rx)),
             held_messages: Mutex::new(Vec::new()),
         })
@@ -794,6 +807,12 @@ impl PluginProcess {
     /// The plugin's extra ribbon tabs (API v31).
     pub fn ribbon_tabs(&self) -> &[crate::ribbon::owned::OwnedRibbonTab] {
         &self.ribbon_tabs
+    }
+
+    /// The title of the plugin's main ribbon tab: its ribbon module's title
+    /// for plugins declaring v34, the manifest's name otherwise.
+    pub fn tab_title(&self) -> &str {
+        self.ribbon_title.as_deref().unwrap_or(&self.manifest.name)
     }
 
     /// Drain any stdout/stderr lines that have accumulated from the plugin
@@ -2029,6 +2048,7 @@ impl PluginProcess {
             manifest,
             ribbon: vec![],
             ribbon_tabs: vec![],
+            ribbon_title: None,
             io_lines: Mutex::new(None),
             held_messages: Mutex::new(Vec::new()),
         }
@@ -2287,6 +2307,7 @@ mod timeout_tests {
             manifest: fake_manifest(),
             ribbon: vec![],
             ribbon_tabs: vec![],
+            ribbon_title: None,
             io_lines: Mutex::new(None),
             held_messages: Mutex::new(Vec::new()),
         };

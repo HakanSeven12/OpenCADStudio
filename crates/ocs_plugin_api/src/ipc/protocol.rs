@@ -160,6 +160,10 @@ pub enum HostRequest {
     /// V31 (additive): the plugin's extra ribbon tabs. The runner answers
     /// with [`HostResponse::RibbonTabs`]; sent only to plugins declaring v31.
     GetRibbonTabs,
+    /// V34 (additive): the title of the plugin's main ribbon tab, its ribbon
+    /// module's `CadModule::title`. The runner answers with
+    /// [`HostResponse::Text`]; sent only to plugins declaring v34.
+    GetRibbonTitle,
 }
 
 /// Responses the plugin runner sends back for `HostRequest`.

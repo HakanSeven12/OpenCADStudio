@@ -222,8 +222,11 @@ impl PluginManager {
                     "a plugin with id `{id}` is already loaded; refusing duplicate registration"
                 )));
             }
-            let name = process.manifest().name.clone();
-            let module = to_shared_module(id.clone(), name, process.ribbon().to_vec());
+            let module = to_shared_module(
+                id.clone(),
+                process.tab_title().to_string(),
+                process.ribbon().to_vec(),
+            );
             let tabs = process
                 .ribbon_tabs()
                 .iter()
@@ -947,6 +950,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_plugin_tab_takes_its_ribbon_module_title_or_else_the_name() {
+        let mut titled = PluginProcess::fake(plain_manifest("test.titled"));
+        titled.ribbon_title = Some("Hola".to_string());
+        assert_eq!(titled.tab_title(), "Hola");
+        // A plugin declaring v33 or older sends no title.
+        let older = PluginProcess::fake(plain_manifest("test.older"));
+        assert_eq!(older.tab_title(), "test.older name");
+    }
+
     fn plain_manifest(id: &str) -> crate::ribbon::owned::OwnedPluginManifest {
         crate::ribbon::owned::OwnedPluginManifest {
             id: id.to_string(),
@@ -1123,6 +1136,7 @@ mod tests {
             manifest,
             ribbon: vec![],
             ribbon_tabs: vec![],
+            ribbon_title: None,
             io_lines: std::sync::Mutex::new(None),
             held_messages: std::sync::Mutex::new(Vec::new()),
         };

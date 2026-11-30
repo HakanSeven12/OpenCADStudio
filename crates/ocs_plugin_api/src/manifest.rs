@@ -224,7 +224,12 @@
 /// v33 appends `DialogControl::Date`: a text field with a calendar button
 /// that writes the picked day in the plugin's format, in dialogs and dock
 /// panels. A v32 host cannot decode it, so a plugin that sends it declares v33.
-pub const API_VERSION: u32 = 33;
+/// v34 appends `HostRequest::GetRibbonTitle`: the plugin's main ribbon tab
+/// carries its ribbon module's `CadModule::title`, as its extra tabs do, so a
+/// plugin can name it in the UI language. Older runners cannot decode the
+/// request, so the host asks only plugins declaring v34; older plugins keep
+/// the manifest's name on the tab.
+pub const API_VERSION: u32 = 34;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

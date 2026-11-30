@@ -978,6 +978,9 @@ impl OpenCADStudio {
                     Message::Shortcut(ShortcutMsg::Pressed(key)) if key.len() == 1 => {
                         key.chars().next()
                     }
+                    // Enter takes the default answer, Save.
+                    Message::CommandSubmit => Some('S'),
+                    Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ENTER" => Some('S'),
                     _ => None,
                 };
                 let answer = match letter {

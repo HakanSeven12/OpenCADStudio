@@ -342,7 +342,7 @@ impl OpenCADStudio {
     fn field_preview_host(&self) -> Option<document::Handle> {
         let target = |state: &FieldDialogState| match state.target {
             FieldTarget::TableCell(table, ..) => Some(table),
-            FieldTarget::EditText(host) => Some(host),
+            FieldTarget::EditText(host) | FieldTarget::CellOperand(host) => Some(host),
             _ => None,
         };
         let state = self.field_dialog.as_ref()?;
@@ -692,6 +692,9 @@ impl OpenCADStudio {
             FieldTarget::AttrEditor => {
                 self.field_dialog = None;
                 self.attr_editor_field_back(field, value);
+            }
+            FieldTarget::CellOperand(_) => {
+                self.close_active_modal();
             }
             FieldTarget::EditorInsert => {
                 self.close_active_modal();

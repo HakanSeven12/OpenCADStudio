@@ -1081,6 +1081,112 @@ fn cell_formula_parts(
     row: usize,
     column: usize,
 ) -> Option<(String, String)> {
+    cell_formula_parts_with(document, table, row, column, false)
+        .map(|(formula, tail, _)| (formula, tail))
+}
+
+/// A formula cell's formula as the editor shows it, a field inside the
+/// formula (the 455 of `=(B7*455)/1000`, as a saved drawing stores one) written as
+/// its value. `None` for a cell that is not a formula field. Editing such a
+/// text and saving it stores the values, not the fields.
+pub fn cell_formula_shown(
+    document: &document::Document,
+    table: &Table,
+    row: usize,
+    column: usize,
+) -> Option<String> {
+    cell_formula_parts_with(document, table, row, column, true).map(|(formula, ..)| formula)
+}
+
+/// A field inside a shown formula: where its value sits in the formula text
+/// (byte range, the leading `=` counted) and the field's code, with the
+/// objects its object ids refer to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FormulaOperand {
+    pub range: std::ops::Range<usize>,
+    pub code: String,
+    pub objects: Vec<document::Handle>,
+}
+
+/// The fields inside the formula `cell_formula_shown` returns, in order.
+pub fn cell_formula_operands(
+    document: &document::Document,
+    table: &Table,
+    row: usize,
+    column: usize,
+) -> Vec<FormulaOperand> {
+    cell_formula_parts_with(document, table, row, column, true)
+        .map(|(.., operands)| operands)
+        .unwrap_or_default()
+}
+
+/// The number format after a formula cell's formula, for a formula holding
+/// fields too (see `cell_formula_shown`).
+pub fn cell_formula_shown_format(
+    document: &document::Document,
+    table: &Table,
+    row: usize,
+    column: usize,
+) -> Option<String> {
+    cell_formula_parts_with(document, table, row, column, true)
+        .map(|(_, format, _)| format)
+        .filter(|format| !format.is_empty())
+}
+
+/// `code` with each `%<field>%` operand replaced by the field's value.
+fn expand_operands(
+    document: &document::Document,
+    table: &Table,
+    code: &str,
+    objects: &[document::Handle],
+    operands: &mut Vec<FormulaOperand>,
+) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = code;
+    while let Some(start) = rest.find("%<") {
+        out.push_str(&rest[..start]);
+        let inner = &rest[start + 2..];
+        // An operand may hold operands of its own.
+        let (mut depth, mut end, mut at) = (1usize, None, 0usize);
+        while at < inner.len() {
+            if inner[at..].starts_with("%<") {
+                depth += 1;
+                at += 2;
+            } else if inner[at..].starts_with(">%") {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(at);
+                    break;
+                }
+                at += 2;
+            } else {
+                at += inner[at..].chars().next().map_or(1, char::len_utf8);
+            }
+        }
+        let end = end?;
+        let host = Some(table.common.handle);
+        let value = crate::entities::field::evaluate(document, &inner[..end], objects, host)?;
+        // The `=` the formula text starts with is one byte.
+        let from = out.len() + 1;
+        out.push_str(&value);
+        operands.push(FormulaOperand {
+            range: from..out.len() + 1,
+            code: inner[..end].to_string(),
+            objects: objects.to_vec(),
+        });
+        rest = &inner[end + 2..];
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
+fn cell_formula_parts_with(
+    document: &document::Document,
+    table: &Table,
+    row: usize,
+    column: usize,
+    expand: bool,
+) -> Option<(String, String, Vec<FormulaOperand>)> {
     let [content] = table.cell(row, column)?.contents.as_slice() else {
         return None;
     };
@@ -1099,6 +1205,20 @@ fn cell_formula_parts(
         };
         current = field(*child)?;
     }
+    let inlined = if expand && !current.child_fields.is_empty() {
+        document::fields::inline_code(document, current.handle)
+    } else {
+        None
+    };
+    if let Some((code, objects)) = inlined {
+        let (body, tail) = split_expression_code(&code)?;
+        let mut operands = Vec::new();
+        let body = expand_operands(document, table, body, &objects, &mut operands)?;
+        if body.is_empty() || !(tail.is_empty() || tail.starts_with("\\f")) {
+            return None;
+        }
+        return Some((format!("={body}"), tail.to_string(), operands));
+    }
     let (body, tail) = split_expression_code(&current.code)?;
     // After the formula only a number format may follow (`\f "%lu2%pr3"`,
     // as the reference and the Field dialog write it).
@@ -1109,7 +1229,7 @@ fn cell_formula_parts(
     {
         return None;
     }
-    Some((format!("={body}"), tail.to_string()))
+    Some((format!("={body}"), tail.to_string(), Vec::new()))
 }
 
 /// The formula a formula-field cell holds, as typed ("=A1+C1"): the cell's

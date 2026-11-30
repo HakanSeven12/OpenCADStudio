@@ -28,6 +28,9 @@ pub enum FieldTarget {
     TableCell(document::Handle, usize, usize),
     /// An operand of the formula of the Field dialog beneath this one.
     FormulaOperand,
+    /// A field inside the formula a table cell editor shows (the table).
+    /// The editor keeps the formula as it is, so OK only closes the window.
+    CellOperand(document::Handle),
     /// The caret of the open text editor.
     EditorInsert,
     /// The selected value of the enhanced attribute editor.

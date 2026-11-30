@@ -3403,6 +3403,28 @@ mod tests {
         app
     }
 
+    // The drawing's `*Active` VPORT is the source of truth for the icon, as in
+    // Opening a drawing adopts its on / at-origin bits.
+    #[test]
+    fn opening_a_drawing_adopts_the_ucs_icon_bits_of_its_active_vport() {
+        let mut app = fresh_app();
+        let i = app.active_tab;
+        for (on, origin) in [(true, false), (false, true), (true, true)] {
+            for v in app.tabs[i].scene.session.document.vports.iter_mut() {
+                if v.name.trim_start_matches('*').eq_ignore_ascii_case("active") {
+                    v.ucsicon_lower = on;
+                    v.ucsicon_origin = origin;
+                }
+            }
+            app.show_ucs_icon = !on;
+            app.ucs_icon_at_origin = !origin;
+            app.adopt_view_display(i);
+            assert_eq!(app.show_ucs_icon, on);
+            assert_eq!(app.ucs_icon_at_origin, origin);
+            assert_eq!(app.ribbon.show_ucs_icon, on);
+        }
+    }
+
     // The UCS Icon ribbon button flips the icon on each click (and its
     // highlight follows) instead of opening the UCSICON prompt.
     #[test]

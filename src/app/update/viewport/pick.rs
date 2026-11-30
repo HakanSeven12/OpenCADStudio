@@ -445,6 +445,11 @@ impl OpenCADStudio {
         if let Some((grid_on, _snap_on)) = self.tabs[i].scene.active_tile_grid_snap() {
             self.show_grid = grid_on;
         }
+        if let Some((on, at_origin)) = self.tabs[i].scene.active_vport_ucs_icon() {
+            self.show_ucs_icon = on;
+            self.ribbon.set_ucs_icon(on);
+            self.ucs_icon_at_origin = at_origin;
+        }
         let ortho =
             self.tabs[i].scene.active_camera_projection() == crate::scene::Projection::Orthographic;
         self.ribbon.set_ortho(ortho);

@@ -170,7 +170,7 @@ fn model_extents_reuse_resident_geometry_in_every_layout() {
         );
         let source = s.resident_wires_for(
             s.model_space_block_handle(),
-            Some(s.annotation_scale),
+            Some(s.display_settings.annotation_scale),
             scale,
             None,
             None,
@@ -651,7 +651,7 @@ fn standard_viewport_scales_use_physical_paper_units_without_double_conversion()
                 // whatever the units: DIMTXT and text heights are in
                 // drawing units (#2354).
                 assert!(scene.set_annotation_scale_named(name).is_some());
-                assert!(((scene.annotation_scale as f64) - drawing_units).abs() < 1.0e-5);
+                assert!(((scene.display_settings.annotation_scale as f64) - drawing_units).abs() < 1.0e-5);
             }
         }
     }

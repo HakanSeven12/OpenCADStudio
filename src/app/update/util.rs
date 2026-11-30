@@ -7,7 +7,7 @@ use crate::scene::Scene;
 /// Sync the model-space annotation scale into its named drawing variable and
 /// numeric header mirror before a save.
 pub(in crate::app) fn sync_annotation_scale_header(scene: &mut Scene) {
-    let anno = scene.annotation_scale;
+    let anno = scene.display_settings.annotation_scale;
     let value = if anno.abs() > 1e-9 {
         1.0 / anno as f64
     } else {

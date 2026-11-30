@@ -120,11 +120,11 @@ impl OpenCADStudio {
             parameters: tab.scene.parametrics.named_parameters.clone(),
             dirty: tab.dirty,
             active_layer: tab.active_layer.clone(),
-            hatches: tab.scene.hatches.clone(),
-            images: tab.scene.images.clone(),
-            meshes: tab.scene.meshes.clone(),
-            block_meshes: tab.scene.block_meshes.clone(),
-            solid_models: tab.scene.solid_models.clone(),
+            hatches: tab.scene.models.hatches.clone(),
+            images: tab.scene.models.images.clone(),
+            meshes: tab.scene.models.meshes.clone(),
+            block_meshes: tab.scene.models.block_meshes.clone(),
+            solid_models: tab.scene.models.solid_models.clone(),
         }
     }
 
@@ -134,7 +134,7 @@ impl OpenCADStudio {
         self.finish_pending_history(i);
         let checkpoint = self.block_edit_checkpoint(i);
         let main = std::mem::take(&mut self.tabs[i].history);
-        let return_isolation = self.tabs[i].scene.object_isolation.clone();
+        let return_isolation = self.tabs[i].scene.visibility.object_isolation.clone();
         self.tabs[i].block_edit_history = Some(BlockEditHistory {
             main,
             id: NEXT_SESSION.fetch_add(1, Ordering::Relaxed),
@@ -826,7 +826,7 @@ impl OpenCADStudio {
                     return false;
                 }
             }
-            self.tabs[i].scene.visibility_states.remove(&definition);
+            self.tabs[i].scene.visibility.visibility_states.remove(&definition);
         }
         // The saved definition advertises attributes because its body holds
         // them, so an attribute authored here marks the record and erasing the
@@ -881,14 +881,14 @@ impl OpenCADStudio {
                 self.tabs[i].scene.parametrics.named_parameters = history.checkpoint.parameters;
                 self.tabs[i].active_layer = history.checkpoint.active_layer;
                 self.tabs[i].dirty = history.checkpoint.dirty;
-                self.tabs[i].scene.hatches = history.checkpoint.hatches;
-                self.tabs[i].scene.images = history.checkpoint.images;
-                self.tabs[i].scene.meshes = history.checkpoint.meshes;
-                self.tabs[i].scene.block_meshes = history.checkpoint.block_meshes;
-                self.tabs[i].scene.solid_models = history.checkpoint.solid_models;
+                self.tabs[i].scene.models.hatches = history.checkpoint.hatches;
+                self.tabs[i].scene.models.images = history.checkpoint.images;
+                self.tabs[i].scene.models.meshes = history.checkpoint.meshes;
+                self.tabs[i].scene.models.block_meshes = history.checkpoint.block_meshes;
+                self.tabs[i].scene.models.solid_models = history.checkpoint.solid_models;
             }
             self.tabs[i].history = history.main;
-            self.tabs[i].scene.object_isolation = history.return_isolation;
+            self.tabs[i].scene.visibility.object_isolation = history.return_isolation;
         }
         self.tabs[i].active_block_edit = None;
         // An open Parameters Manager cell belongs to the session that ended.

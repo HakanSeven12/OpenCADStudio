@@ -351,6 +351,38 @@ impl OpenCADStudio {
                         // The stored picture no longer shows the cells: draw
                         // from them, and redraw the picture.
                         table.block_record_handle = None;
+                        // The table's formulas follow their cells, as in a
+                        // spreadsheet.
+                        use crate::entities::table::TableLineEdit;
+                        let line_edit = match &action {
+                            TableAction::InsertRow(row) => {
+                                Some(TableLineEdit::InsertRows { at: *row, count: 1 })
+                            }
+                            TableAction::DeleteRow(row) => Some(TableLineEdit::DeleteRows {
+                                first: *row,
+                                last: *row,
+                            }),
+                            TableAction::InsertColumn(column) => {
+                                Some(TableLineEdit::InsertColumns {
+                                    at: *column,
+                                    count: 1,
+                                })
+                            }
+                            TableAction::DeleteColumn(column) => {
+                                Some(TableLineEdit::DeleteColumns {
+                                    first: *column,
+                                    last: *column,
+                                })
+                            }
+                            _ => None,
+                        };
+                        if let Some(edit) = line_edit {
+                            crate::entities::table::remap_table_formulas(
+                                &mut self.tabs[i].scene.document,
+                                *handle,
+                                edit,
+                            );
+                        }
                     }
                     changed |= changed_before;
                 }
@@ -3469,13 +3501,13 @@ mod tests {
         let i = app.active_tab;
 
         let stale = document::Handle::new(0xDEAD);
-        app.tabs[i].scene.meshes.insert(stale, stale_mesh());
+        app.tabs[i].scene.models.meshes.insert(stale, stale_mesh());
         let epoch_before = app.tabs[i].scene.geometry_epoch;
 
         let _ = app.run_command_line("REGEN");
 
         assert!(
-            !app.tabs[i].scene.meshes.contains_key(&stale),
+            !app.tabs[i].scene.models.meshes.contains_key(&stale),
             "REGEN left a stale mesh",
         );
         assert_ne!(
@@ -3494,7 +3526,7 @@ mod tests {
 
         let seed = |app: &mut OpenCADStudio, i: usize| {
             let stale = document::Handle::new(0xBEEF);
-            app.tabs[i].scene.meshes.insert(stale, stale_mesh());
+            app.tabs[i].scene.models.meshes.insert(stale, stale_mesh());
             stale
         };
         let stale = seed(&mut app, i);
@@ -3503,14 +3535,14 @@ mod tests {
             let _ = app.update(Message::IsolinesChanged(value));
         }
         assert!(
-            app.tabs[i].scene.meshes.contains_key(&stale),
+            app.tabs[i].scene.models.meshes.contains_key(&stale),
             "the drag itself must not rebuild the meshes",
         );
         assert_eq!(app.tabs[i].scene.document.header.isolines, 0);
 
         let _ = app.update(Message::IsolinesReleased);
         assert!(
-            !app.tabs[i].scene.meshes.contains_key(&stale),
+            !app.tabs[i].scene.models.meshes.contains_key(&stale),
             "releasing after a change rebuilds them",
         );
 
@@ -3518,7 +3550,7 @@ mod tests {
         let _ = app.update(Message::IsolinesChanged(0));
         let _ = app.update(Message::IsolinesReleased);
         assert!(
-            app.tabs[i].scene.meshes.contains_key(&stale),
+            app.tabs[i].scene.models.meshes.contains_key(&stale),
             "releasing without a change must rebuild nothing",
         );
     }

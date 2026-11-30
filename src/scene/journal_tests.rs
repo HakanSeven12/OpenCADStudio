@@ -587,8 +587,8 @@ fn prepared_open_geometry_keeps_layout_for_the_first_edit_patch() {
 
     let mut scene = Scene::new();
     scene.document = document;
-    scene.local_extent_max = caches.local_extent_max;
-    scene.local_center = caches.local_center;
+    scene.display_settings.local_extent_max = caches.local_extent_max;
+    scene.display_settings.local_center = caches.local_center;
     scene.view_state.bg_color = model_bg;
     scene.current_layout = "Model".to_string();
     scene.sync_annotation_scale_from_header();
@@ -990,7 +990,7 @@ fn category_gate_keeps_unrelated_caches_warm() {
     s.bump_entities(&[(h(40), ChangeKind::Modified)]);
     assert!(
         s.category_cache_valid(e0, CACHE_CATEGORY_HATCH, |hh| {
-            s.hatches.contains_key(&hh)
+            s.models.hatches.contains_key(&hh)
         }),
         "an edit outside the category must keep it warm"
     );
@@ -999,7 +999,7 @@ fn category_gate_keeps_unrelated_caches_warm() {
     s.bump_entities(&[(h(41), ChangeKind::Removed)]);
     assert!(
         !s.category_cache_valid(e0, CACHE_CATEGORY_HATCH, |hh| {
-            s.hatches.contains_key(&hh)
+            s.models.hatches.contains_key(&hh)
         }),
         "an unclassified removal must invalidate"
     );
@@ -1262,17 +1262,17 @@ fn plain_line_erase_keeps_unrelated_category_and_text_caches_warm() {
 
     assert!(
         s.category_cache_valid(cached_epoch, CACHE_CATEGORY_HATCH, |h| {
-            s.hatches.contains_key(&h)
+            s.models.hatches.contains_key(&h)
         })
     );
     assert!(
         s.category_cache_valid(cached_epoch, CACHE_CATEGORY_IMAGE, |h| {
-            s.images.contains_key(&h)
+            s.models.images.contains_key(&h)
         })
     );
     assert!(
         s.category_cache_valid(cached_epoch, CACHE_CATEGORY_MESH, |h| {
-            s.meshes.contains_key(&h)
+            s.models.meshes.contains_key(&h)
         })
     );
     assert!(s.text_unchanged(cached_epoch));

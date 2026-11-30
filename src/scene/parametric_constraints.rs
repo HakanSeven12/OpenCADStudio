@@ -3565,7 +3565,7 @@ impl super::Scene {
             let Some((anchor, outward)) = crate::entities::dimension::dynamic_dimension_lock_anchor(
                 &self.document,
                 entity,
-                self.annotation_scale as f64,
+                self.display_settings.annotation_scale as f64,
             ) else {
                 continue;
             };
@@ -3724,7 +3724,7 @@ impl super::Scene {
             // with this scale — a CANNOSCALE change moves them, so it is keyed
             // (bitwise: NaN never occurs here, and distinct bit patterns must
             // miss rather than alias).
-            annotation_scale: self.annotation_scale.to_bits(),
+            annotation_scale: self.display_settings.annotation_scale.to_bits(),
         };
         if let Some((cached_key, cached_arc)) = self.caches.glyph_cache.borrow().as_ref() {
             if *cached_key == key {

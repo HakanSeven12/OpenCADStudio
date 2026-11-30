@@ -286,6 +286,12 @@ fn save_and_open(extension: &str) {
     let mut app = new_app();
     let lines = add_lines(&mut app, 2);
     let _ = app.dispatch_command(&format!("NAMEDSEL SAVE FRAME {}", hex(&lines)));
+    let reopened = saved_and_opened(&mut app, extension);
+    assert_eq!(set(&reopened, "FRAME"), Some(("FRAME".to_string(), lines)));
+}
+
+/// Save the drawing to a file and open the file in a new app.
+fn saved_and_opened(app: &mut OpenCADStudio, extension: &str) -> OpenCADStudio {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let path = dir.path().join(format!("named-selections.{extension}"));
     let path = path.to_string_lossy().to_string();
@@ -295,7 +301,7 @@ fn save_and_open(extension: &str) {
     let mut reopened = OpenCADStudio::new_for_test();
     let opened = reopened.automation_op(&serde_json::json!({"op":"open","path":path}).to_string());
     assert_eq!(opened["ok"], true, "the open reported success: {opened}");
-    assert_eq!(set(&reopened, "FRAME"), Some(("FRAME".to_string(), lines)));
+    reopened
 }
 
 #[test]
@@ -509,4 +515,242 @@ fn the_question_mark_lists_named() {
     start_move_with_frame(&mut app, &lines);
     let _ = app.feed_command(StepInput::Text("?".into()));
     assert!(out(&app).contains("/Group/Named/"), "{}", out(&app));
+}
+
+/// The kind of the last history line that holds `text`.
+fn kind_of(app: &OpenCADStudio, text: &str) -> crate::ui::command_line::EntryKind {
+    app.command_line
+        .history
+        .iter()
+        .rev()
+        .find(|entry| entry.text.contains(text))
+        .map(|entry| entry.kind.clone())
+        .expect(text)
+}
+
+fn undo_steps(app: &OpenCADStudio) -> usize {
+    app.tabs[app.active_tab].history.undo_stack.len()
+}
+
+#[test]
+fn add_and_remove_change_the_members() {
+    let mut app = new_app();
+    let lines = add_lines(&mut app, 4);
+    let _ = app.dispatch_command(&format!("NAMEDSEL SAVE Frame {}", hex(&lines[..2])));
+    let _ = app.dispatch_command(&format!("NAMEDSEL ADD frame {}", hex(&lines[2..])));
+    assert_eq!(
+        set(&app, "FRAME"),
+        Some(("Frame".to_string(), lines.clone()))
+    );
+    assert!(
+        out(&app).contains("2 objects added to selection set \"Frame\"."),
+        "{}",
+        out(&app)
+    );
+    let _ = app.dispatch_command(&format!("NAMEDSEL REMOVE FRAME {}", hex(&lines[..1])));
+    assert_eq!(set(&app, "Frame").unwrap().1, lines[1..].to_vec());
+    assert!(
+        out(&app).contains("1 objects removed from selection set \"Frame\"."),
+        "{}",
+        out(&app)
+    );
+    use crate::ui::command_line::EntryKind;
+    assert_eq!(kind_of(&app, "objects added to"), EntryKind::Output);
+    assert_eq!(kind_of(&app, "objects removed from"), EntryKind::Output);
+}
+
+#[test]
+fn add_and_remove_each_undo_in_one_step() {
+    let mut app = new_app();
+    let lines = add_lines(&mut app, 4);
+    let _ = app.dispatch_command(&format!("NAMEDSEL SAVE Frame {}", hex(&lines[..2])));
+    let _ = app.dispatch_command(&format!("NAMEDSEL ADD Frame {}", hex(&lines[2..])));
+    let _ = app.dispatch_command(&format!("NAMEDSEL REMOVE Frame {}", hex(&lines[..1])));
+
+    let _ = app.update(Message::Undo);
+    assert_eq!(set(&app, "Frame").unwrap().1, lines, "undo of REMOVE");
+    let _ = app.update(Message::Undo);
+    assert_eq!(
+        set(&app, "Frame").unwrap().1,
+        lines[..2].to_vec(),
+        "undo of ADD"
+    );
+    let _ = app.update(Message::Redo);
+    let _ = app.update(Message::Redo);
+    assert_eq!(
+        set(&app, "Frame").unwrap().1,
+        lines[1..].to_vec(),
+        "redo of both"
+    );
+}
+
+#[test]
+fn an_add_or_remove_that_changes_nothing_takes_no_undo_step() {
+    let mut app = new_app();
+    let lines = add_lines(&mut app, 2);
+    let _ = app.dispatch_command(&format!("NAMEDSEL SAVE Frame {}", hex(&lines[..1])));
+    app.tabs[app.active_tab].dirty = false;
+    let steps = undo_steps(&app);
+
+    let _ = app.dispatch_command(&format!("NAMEDSEL ADD Frame {}", hex(&lines[..1])));
+    let _ = app.dispatch_command(&format!("NAMEDSEL REMOVE Frame {}", hex(&lines[1..])));
+    assert!(
+        !app.tabs[app.active_tab].dirty,
+        "the drawing is not changed"
+    );
+    assert_eq!(undo_steps(&app), steps, "no undo step");
+    let text = out(&app);
+    assert!(
+        text.contains("NAMEDSEL: no objects added to 'Frame'."),
+        "{text}"
+    );
+    assert!(
+        text.contains("NAMEDSEL: no objects removed from 'Frame'."),
+        "{text}"
+    );
+    use crate::ui::command_line::EntryKind;
+    assert_eq!(kind_of(&app, "no objects added"), EntryKind::Info);
+    assert_eq!(kind_of(&app, "no objects removed"), EntryKind::Info);
+}
+
+#[test]
+fn add_ignores_erased_and_unknown_handles() {
+    let mut app = new_app();
+    let lines = add_lines(&mut app, 3);
+    let _ = app.dispatch_command(&format!("NAMEDSEL SAVE Frame {}", hex(&lines[..1])));
+    app.tabs[app.active_tab]
+        .scene
+        .select_entity(lines[1], false);
+    let _ = app.run_command_line("ERASE");
+
+    let _ = app.dispatch_command(&format!(
+        "NAMEDSEL ADD Frame {} FFFFFF {}",
+        hex(&lines[1..2]),
+        hex(&lines[2..])
+    ));
+    assert!(
+        out(&app).contains("1 objects added to selection set \"Frame\"."),
+        "{}",
+        out(&app)
+    );
+    assert_eq!(set(&app, "Frame").unwrap().1, vec![lines[0], lines[2]]);
+}
+
+#[test]
+fn add_and_remove_of_an_unknown_set_are_refused() {
+    let mut app = new_app();
+    let lines = add_lines(&mut app, 1);
+    let _ = app.dispatch_command(&format!("NAMEDSEL ADD NOPE {}", hex(&lines)));
+    let _ = app.dispatch_command(&format!("NAMEDSEL REMOVE NOPE {}", hex(&lines)));
+    let text = out(&app);
+    assert_eq!(
+        text.matches("NAMEDSEL: no selection set named 'NOPE'.")
+            .count(),
+        2,
+        "{text}"
+    );
+    assert!(app.tabs[app.active_tab].scene.named_selections().is_empty());
+}
+
+#[test]
+fn an_emptied_set_is_kept_and_survives_a_dxf_save() {
+    let mut app = new_app();
+    let lines = add_lines(&mut app, 2);
+    let _ = app.dispatch_command(&format!("NAMEDSEL SAVE Frame {}", hex(&lines)));
+    let _ = app.dispatch_command(&format!("NAMEDSEL REMOVE Frame {}", hex(&lines)));
+    let _ = app.dispatch_command("NAMEDSEL ?");
+    assert!(out(&app).contains("Frame (0 objects)"), "{}", out(&app));
+    let _ = app.dispatch_command("NAMEDSEL RECALL Frame");
+    assert!(out(&app).contains("0 found"), "{}", out(&app));
+
+    let reopened = saved_and_opened(&mut app, "dxf");
+    assert_eq!(
+        set(&reopened, "Frame"),
+        Some(("Frame".to_string(), Vec::new()))
+    );
+}
+
+#[test]
+fn the_usage_line_names_add_and_remove() {
+    let mut app = new_app();
+    let _ = app.dispatch_command("NAMEDSEL BOGUS");
+    assert!(
+        out(&app).contains(
+            "Usage: NAMEDSEL [SAVE <name> <handle>... | RECALL <name> | ADD <name> <handle>... | REMOVE <name> <handle>... | RENAME <old> <new> | DELETE <name> | ?]"
+        ),
+        "{}",
+        out(&app)
+    );
+}
+
+#[test]
+fn namedsel_adds_and_removes_the_pickfirst_selection() {
+    use crate::command::StepInput;
+    let mut app = new_app();
+    let lines = add_lines(&mut app, 3);
+    let i = app.active_tab;
+    let _ = app.dispatch_command(&format!("NAMEDSEL SAVE FRAME {}", hex(&lines[..2])));
+    app.tabs[i].scene.select_entity(lines[2], false);
+    let _ = app.dispatch_command("NAMEDSEL");
+    let _ = app.feed_command(StepInput::Text("A".into()));
+    let _ = app.feed_command(StepInput::Text("FRAME".into()));
+    assert_eq!(set(&app, "FRAME").unwrap().1, lines);
+    assert!(
+        app.tabs[i].active_cmd.is_none(),
+        "the command ends after the add"
+    );
+
+    app.tabs[i].scene.deselect_all();
+    app.tabs[i].scene.select_entity(lines[0], false);
+    let _ = app.dispatch_command("NAMEDSEL");
+    let _ = app.feed_command(StepInput::Text("REM".into()));
+    let _ = app.feed_command(StepInput::Text("FRAME".into()));
+    assert_eq!(set(&app, "FRAME").unwrap().1, lines[1..].to_vec());
+}
+
+#[test]
+fn an_add_that_changes_nothing_in_the_block_editor_takes_no_undo_step() {
+    let mut app = new_app();
+    let lines = add_lines(&mut app, 1);
+    let i = app.active_tab;
+    let _ = app.dispatch_command(&format!("NAMEDSEL SAVE Frame {}", hex(&lines)));
+    app.tabs[i].scene.define_block_raw(
+        "PART",
+        Vector3::ZERO,
+        vec![EntityType::Line(Line::from_points(
+            Vector3::ZERO,
+            Vector3::new(1.0, 0.0, 0.0),
+        ))],
+    );
+    let reference = app.tabs[i]
+        .scene
+        .document
+        .add_entity(EntityType::Insert(document::entities::Insert::new(
+            "PART",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+    let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
+    assert!(
+        app.tabs[i].active_block_edit.is_some(),
+        "the block editor is open"
+    );
+    let steps = undo_steps(&app);
+
+    let _ = app.dispatch_command(&format!("NAMEDSEL ADD Frame {}", hex(&lines)));
+    let _ = app.dispatch_command(&format!("NAMEDSEL REMOVE Frame {}", hex(&[reference])));
+    assert_eq!(undo_steps(&app), steps, "no undo step in the block editor");
+}
+
+#[test]
+fn an_emptied_set_survives_a_dwg_save() {
+    let mut app = new_app();
+    let lines = add_lines(&mut app, 2);
+    let _ = app.dispatch_command(&format!("NAMEDSEL SAVE Frame {}", hex(&lines)));
+    let _ = app.dispatch_command(&format!("NAMEDSEL REMOVE Frame {}", hex(&lines)));
+    let reopened = saved_and_opened(&mut app, "dwg");
+    assert_eq!(
+        set(&reopened, "Frame"),
+        Some(("Frame".to_string(), Vec::new()))
+    );
 }

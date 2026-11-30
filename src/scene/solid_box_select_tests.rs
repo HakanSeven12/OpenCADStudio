@@ -50,7 +50,7 @@ fn references_of_a_sphere() -> Fixture {
         .collect();
     scene.populate_meshes_from_document();
     let vertices = scene
-        .block_meshes
+        .models.block_meshes
         .values()
         .next()
         .and_then(|set| set.geometry_lods().first())
@@ -197,8 +197,8 @@ fn solids_every_which_way() -> Scene {
         scene.add_entity(solid(&body));
     }
     scene.populate_meshes_from_document();
-    assert_eq!(scene.block_meshes.len(), 2, "a mesh for each block's solid");
-    assert_eq!(scene.meshes.len(), 8, "a mesh for each solid of its own");
+    assert_eq!(scene.models.block_meshes.len(), 2, "a mesh for each block's solid");
+    assert_eq!(scene.models.meshes.len(), 8, "a mesh for each solid of its own");
     scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     scene.fit_all();
     scene

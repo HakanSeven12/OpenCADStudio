@@ -108,12 +108,12 @@ fn a_model_underlay_follows_the_zoom_of_the_sheet_it_shows_on() {
     let (mut scene, handle) =
         sheet_over_a_page("follows", &[([50.0, 50.0], 100.0, [50.0, 50.0], 100.0)]);
     look_at(&mut scene, 0.0, 0.0, 100.0, 100.0);
-    let whole = scene.images[&handle].clone();
+    let whole = scene.models.images[&handle].clone();
 
     // Zoomed in on a hundredth of the viewport: that part of the model again,
     // at the scale it shows at.
     look_at(&mut scene, 40.0, 40.0, 50.0, 50.0);
-    let zoomed = &scene.images[&handle];
+    let zoomed = &scene.models.images[&handle];
     assert!(
         !std::sync::Arc::ptr_eq(&whole.pixels, &zoomed.pixels),
         "the zoom step drew the page again"
@@ -182,7 +182,7 @@ fn a_viewport_out_of_sight_has_no_say() {
         &[([50.0, 50.0], 100.0, [50.0, 50.0], 100.0)],
     );
     look_at(&mut scene, 0.0, 0.0, 100.0, 100.0);
-    let before = std::sync::Arc::clone(&scene.images[&handle].pixels);
+    let before = std::sync::Arc::clone(&scene.models.images[&handle].pixels);
 
     rest_at(&mut scene, 300.0, 300.0, 310.0, 310.0);
     assert!(
@@ -191,7 +191,7 @@ fn a_viewport_out_of_sight_has_no_say() {
     );
     assert!(std::sync::Arc::ptr_eq(
         &before,
-        &scene.images[&handle].pixels
+        &scene.models.images[&handle].pixels
     ));
 }
 
@@ -219,7 +219,7 @@ fn a_detail_beside_the_whole_plan_takes_the_rectangle() {
     // of it around.
     assert_eq!(view, Some([18.4375, 18.4375, 21.5625, 21.5625]));
     assert!(
-        scene.images[&handle].verts.len() > 6,
+        scene.models.images[&handle].verts.len() > 6,
         "the detail's part is cut out of the page"
     );
 }

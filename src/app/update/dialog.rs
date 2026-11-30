@@ -817,7 +817,7 @@ impl OpenCADStudio {
             })
             .collect();
         for handle in hidden_images {
-            self.tabs[i].scene.images.remove(&handle);
+            self.tabs[i].scene.models.images.remove(&handle);
         }
         self.tabs[i].scene.populate_meshes_from_document();
         // A reload re-links dimensions to the freshly merged xref copies;

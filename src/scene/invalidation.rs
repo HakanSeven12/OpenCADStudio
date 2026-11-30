@@ -136,13 +136,13 @@ impl Scene {
         if crate::scene::annotative::is_annotative(&self.document, entity) {
             bits |= CACHE_CATEGORY_ANNOTATIVE;
         }
-        if self.hatches.contains_key(&handle) {
+        if self.models.hatches.contains_key(&handle) {
             bits |= CACHE_CATEGORY_HATCH | CACHE_CATEGORY_INTERACTION;
         }
         if matches!(entity, EntityType::Wipeout(_)) {
             bits |= CACHE_CATEGORY_WIPEOUT;
         }
-        if self.images.contains_key(&handle) {
+        if self.models.images.contains_key(&handle) {
             bits |= CACHE_CATEGORY_IMAGE;
         }
         let is_insert = matches!(entity, EntityType::Insert(_));
@@ -153,8 +153,8 @@ impl Scene {
                 document::entities::ExtendedEntityData::SectionObject(_)
             )
         );
-        if self.meshes.contains_key(&handle)
-            || self.block_meshes.contains_key(&handle)
+        if self.models.meshes.contains_key(&handle)
+            || self.models.block_meshes.contains_key(&handle)
             || is_insert
             || is_section
         {
@@ -180,7 +180,7 @@ impl Scene {
     /// dropped (an underlay turned off) is still one: the cached image list
     /// that holds it must be rebuilt (#2839).
     pub(crate) fn is_image_entity(&self, handle: Handle) -> bool {
-        self.images.contains_key(&handle)
+        self.models.images.contains_key(&handle)
             || matches!(
                 self.document.get_entity(handle),
                 Some(
@@ -361,7 +361,7 @@ impl Scene {
                 .iter()
                 .any(|(recorded, _)| *recorded == handle)
             {
-                let before = self.reference_only.is_marked(handle);
+                let before = self.visibility.reference_only.is_marked(handle);
                 recording
                     .reference_designations_before
                     .push((handle, before));
@@ -430,8 +430,8 @@ impl Scene {
         // predate (an "added" side rolled back). Sweep so the set never keeps
         // an entry for an absent entity; exact designations come right after
         // this from the delta's own channel.
-        if !self.reference_only.is_empty() {
-            self.reference_only.retain_present(&self.document);
+        if !self.visibility.reference_only.is_empty() {
+            self.visibility.reference_only.retain_present(&self.document);
         }
         if !changes.is_empty() {
             self.invalidate_dependency_index();
@@ -1312,9 +1312,9 @@ impl Scene {
                 _ => None,
             };
             if let Some(seed) = seed {
-                self.images.remove(handle);
+                self.models.images.remove(handle);
                 if let Some(model) = seed {
-                    self.images.insert(*handle, model);
+                    self.models.images.insert(*handle, model);
                 }
             }
         }

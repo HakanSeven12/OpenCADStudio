@@ -252,7 +252,7 @@ impl OpenCADStudio {
             };
             let body = self.tabs[i]
                 .scene
-                .solid_models
+                .models.solid_models
                 .get(&handle)
                 .cloned()
                 .or_else(|| crate::scene::convert::solid3d_tess::surface_record(surface));

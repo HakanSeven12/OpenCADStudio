@@ -792,7 +792,7 @@ impl OpenCADStudio {
         self.tabs[i].current_path = Some(path.clone());
         #[cfg(not(target_arch = "wasm32"))]
         self.install_native_edit_guard(i, &path, opened_fingerprint);
-        self.tabs[i].scene.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
+        self.tabs[i].scene.models.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
         self.tabs[i].scene.document = doc;
         self.tabs[i].xref_unloaded =
             crate::io::xref_model::UnloadSet::from_document(&self.tabs[i].scene.document);
@@ -869,12 +869,12 @@ impl OpenCADStudio {
         );
 
         // Caches were built on the background thread inside open_path().
-        self.tabs[i].scene.local_extent_max = caches.local_extent_max;
-        self.tabs[i].scene.local_center = caches.local_center;
-        self.tabs[i].scene.hatches = caches.hatches;
-        self.tabs[i].scene.images = caches.images;
-        self.tabs[i].scene.meshes = caches.meshes;
-        self.tabs[i].scene.block_meshes = caches.block_meshes;
+        self.tabs[i].scene.display_settings.local_extent_max = caches.local_extent_max;
+        self.tabs[i].scene.display_settings.local_center = caches.local_center;
+        self.tabs[i].scene.models.hatches = caches.hatches;
+        self.tabs[i].scene.models.images = caches.images;
+        self.tabs[i].scene.models.meshes = caches.meshes;
+        self.tabs[i].scene.models.block_meshes = caches.block_meshes;
         self.tabs[i].scene.caches.object_data_cache = caches.object_data;
         let prepared_geometry = caches.prepared_geometry.take();
         // Invalidate the wire cache so the new document is tessellated.

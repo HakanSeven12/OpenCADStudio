@@ -629,7 +629,7 @@ impl Scene {
                 [xmax as f64, ymax as f64],
                 [xmin as f64, ymax as f64],
             ]];
-            if !self.images.is_empty() && crate::entities::viewport::is_clipped(viewport) {
+            if !self.models.images.is_empty() && crate::entities::viewport::is_clipped(viewport) {
                 let boundary = self
                     .clip_boundary_polygon(viewport.clip_boundary_handle, viewport.center.z as f32);
                 if boundary.len() >= 3 {

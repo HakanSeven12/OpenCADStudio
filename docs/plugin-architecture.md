@@ -359,12 +359,17 @@ shown only while the selection holds an entity with an XDATA record of
 forward; when the selection stops matching, the ribbon returns to the tab
 that was active before. Only plugins declaring v31 or newer are asked.
 
+The main tab's title is the ribbon module's `title()` for plugins declaring
+v34 or newer, as for the extra tabs; older plugins' main tab carries the
+manifest's `name`.
+
 ### Translations
 
 The host starts every plugin runner with `OCS_LANGUAGE` set to its UI
 language (`de-DE`, `tr-TR`, ...); `ocs_plugin_api::host_language()` reads
 it. A plugin that ships its own `.ftl` files picks its labels from it when
-it builds its manifest, ribbon and dialogs. When the user changes the UI
+it builds its manifest, ribbon and dialogs; from v34 that includes the main
+tab's title, its ribbon module's `title()`. When the user changes the UI
 language, the host starts every loaded plugin again with the new
 `OCS_LANGUAGE` and rebuilds their ribbon tabs; nothing else is needed from
 the plugin. The restart waits while a plugin command or plugin dialog is

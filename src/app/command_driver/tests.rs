@@ -1462,7 +1462,7 @@ mod hatch_panel_edit_tests {
             .add_entity(document::EntityType::Hatch(Box::new(hatch)));
         app.tabs[i].scene.refresh_fill_model(handle);
         assert_eq!(
-            app.tabs[i].scene.hatches.get(&handle).map(|m| m.name.clone()),
+            app.tabs[i].scene.models.hatches.get(&handle).map(|m| m.name.clone()),
             Some("SOLID".to_string())
         );
 
@@ -1472,7 +1472,7 @@ mod hatch_panel_edit_tests {
 
         let model = app.tabs[i]
             .scene
-            .hatches
+            .models.hatches
             .get(&handle)
             .expect("the fill model was rebuilt");
         assert_eq!(model.name, "ANSI31");

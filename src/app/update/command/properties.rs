@@ -343,7 +343,7 @@ impl OpenCADStudio {
                         dxf.pattern_type = document::entities::HatchPatternType::Predefined;
                         dxf.gradient_color.enabled = false;
                     }
-                    if let Some(model) = self.tabs[i].scene.hatches.get_mut(&handle) {
+                    if let Some(model) = self.tabs[i].scene.models.hatches.get_mut(&handle) {
                         model.pattern = entry.gpu.clone();
                         model.name = name.clone();
                     }

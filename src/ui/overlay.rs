@@ -4997,14 +4997,14 @@ pub fn fit_ucs_icon_to_canvas(
     (fitted, origin)
 }
 
-static LAST_WINDOW_CLOSE: std::sync::Mutex<Option<std::time::Instant>> =
+static LAST_WINDOW_CLOSE: std::sync::Mutex<Option<iced::time::Instant>> =
     std::sync::Mutex::new(None);
 
 /// A window or dialog closed: for two seconds the UCS icon logs each frame
 /// when `OCS_DEBUG_UCSICON=1`.
 pub fn note_window_close() {
     if let Ok(mut at) = LAST_WINDOW_CLOSE.lock() {
-        *at = Some(std::time::Instant::now());
+        *at = Some(iced::time::Instant::now());
     }
 }
 

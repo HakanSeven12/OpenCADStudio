@@ -800,7 +800,7 @@ impl OpenCADStudio {
                     );
                 } else {
                     let n = self.tabs[i].scene.selection_set.selected.len();
-                    let before = self.tabs[i].scene.object_isolation.clone();
+                    let before = self.tabs[i].scene.visibility.object_isolation.clone();
                     let selected_before = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
                     self.tabs[i].scene.isolate_selected();
                     self.push_object_visibility_history(
@@ -823,7 +823,7 @@ impl OpenCADStudio {
                     );
                 } else {
                     let n = self.tabs[i].scene.selection_set.selected.len();
-                    let before = self.tabs[i].scene.object_isolation.clone();
+                    let before = self.tabs[i].scene.visibility.object_isolation.clone();
                     let selected_before = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
                     self.tabs[i].scene.hide_selected();
                     self.push_object_visibility_history(i, "HIDEOBJECTS", before, selected_before);
@@ -840,7 +840,7 @@ impl OpenCADStudio {
             "UNISOLATEOBJECTS" => {
                 let session = self.tabs[i].scene.is_isolation_active();
                 if session {
-                    let before = self.tabs[i].scene.object_isolation.clone();
+                    let before = self.tabs[i].scene.visibility.object_isolation.clone();
                     let selected_before = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
                     self.tabs[i].scene.end_isolation();
                     self.push_object_visibility_history(
@@ -1919,8 +1919,8 @@ impl OpenCADStudio {
         // Keep the active model-space annotation scale in sync as well.
         // annotation_scale is drawing/paper, while CANNOSCALEVALUE stores
         // the reciprocal paper/drawing factor.
-        if self.tabs[i].scene.annotation_scale.abs() > 1.0e-12 {
-            self.tabs[i].scene.annotation_scale *= factor as f32;
+        if self.tabs[i].scene.display_settings.annotation_scale.abs() > 1.0e-12 {
+            self.tabs[i].scene.display_settings.annotation_scale *= factor as f32;
         }
 
         if self.tabs[i]

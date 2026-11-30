@@ -19,7 +19,7 @@ fn embedded_scene() -> Scene {
         include_bytes!("fixtures/embedded-image-print.dxf").to_vec(),
     )
     .expect("synthetic embedded bitmap DXF");
-    scene.images =
+    scene.models.images =
         OpenCADStudio::scene::build_derived_caches_with_progress(&scene.document, &|_| {}, None)
             .images;
     scene.set_current_layout("Layout1".into());
@@ -162,7 +162,7 @@ fn embedded_ole_inside_insert_reaches_rendered_pdf() {
     assert_eq!(images.len(), 1);
     assert_eq!((images[0].image.width, images[0].image.height), (64, 32));
     assert!(scene
-        .images
+        .models.images
         .values()
         .any(|source| Arc::ptr_eq(&source.pixels, &images[0].image.pixels)));
     let mut input = page(images);
@@ -385,7 +385,7 @@ fn linked_image_uses_decoded_pixels_and_its_image_clip_without_reopening() {
     assert_eq!(images.len(), 1);
     assert!(Arc::ptr_eq(
         &images[0].image.pixels,
-        &scene.images[&handle].pixels
+        &scene.models.images[&handle].pixels
     ));
     let rendered = Raster::from_pdf(&export(&[page(images)]), 0);
     rendered.assert_color(20.0, 40.0, [255, 0, 0]);

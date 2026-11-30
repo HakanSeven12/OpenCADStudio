@@ -117,7 +117,7 @@ fn solid_edge_sources(
         .filter_map(|handle| {
             app.tabs[tab]
                 .scene
-                .solid_models
+                .models.solid_models
                 .get(&handle)
                 .cloned()
                 .map(|body| (handle, body))

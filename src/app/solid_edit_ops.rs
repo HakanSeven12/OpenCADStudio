@@ -355,7 +355,7 @@ impl super::OpenCADStudio {
         }
         let faces = picks.and_then(|(handle, picks)| {
             tab.scene.restore_solid_models(&[handle]);
-            let body = tab.scene.solid_models.get(&handle)?;
+            let body = tab.scene.models.solid_models.get(&handle)?;
             Some((handle, picked_faces(body, picks).unwrap_or_default()))
         });
         tab.scene
@@ -378,7 +378,7 @@ impl super::OpenCADStudio {
         }
         let solid = acis_of(&source).and_then(painted).or_else(|| {
             self.tabs[i].scene.restore_solid_models(&[handle]);
-            let body = self.tabs[i].scene.solid_models.get(&handle)?.clone();
+            let body = self.tabs[i].scene.models.solid_models.get(&handle)?.clone();
             Some(Painted { body, faces: HashMap::new(), edges: HashMap::new() })
         });
         let Some(Painted { body, mut faces, mut edges }) = solid else {
@@ -739,7 +739,7 @@ impl super::OpenCADStudio {
             let common = fresh_common(entity.common());
             let solid = acis_of(entity).and_then(painted).or_else(|| {
                 self.tabs[i].scene.restore_solid_models(&[*handle]);
-                let body = self.tabs[i].scene.solid_models.get(handle)?.clone();
+                let body = self.tabs[i].scene.models.solid_models.get(handle)?.clone();
                 Some(Painted { body, faces: HashMap::new(), edges: HashMap::new() })
             });
             let Some(solid) = solid else {

@@ -1,5 +1,5 @@
 //! NAMEDSEL: selection sets saved by name in the drawing. The typed form
-//! `NAMEDSEL <SAVE|RECALL|RENAME|DELETE|?> ...` makes each change; the
+//! `NAMEDSEL <SAVE|RECALL|ADD|REMOVE|RENAME|DELETE|?> ...` makes each change; the
 //! interactive command collects its input and dispatches that form.
 
 use super::*;
@@ -11,6 +11,13 @@ use document::Handle;
 pub(in crate::app) enum NamedSelectionSaveError {
     InvalidName,
     NothingToSave,
+}
+
+/// A change of the members of a set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) enum NamedSelectionChange {
+    Add,
+    Remove,
 }
 
 /// A name a set may take: a symbol name (as a block name) of at most 255
@@ -51,6 +58,37 @@ impl OpenCADStudio {
             .named_selection(name)
             .map_or(0, |(_, members)| members.len());
         Ok((replaced, count))
+    }
+
+    /// Add objects to a set or remove them, in one undo step. Returns `None`
+    /// when no set has that name, else how many members changed; nothing
+    /// changed takes no undo step and leaves the drawing unmodified.
+    pub(in crate::app) fn change_named_selection_step(
+        &mut self,
+        i: usize,
+        name: &str,
+        handles: &[Handle],
+        change: NamedSelectionChange,
+    ) -> Option<usize> {
+        self.tabs[i].scene.named_selection(name)?;
+        let pending = self.begin_undo(i, "NAMEDSEL", 0, true);
+        let scene = &mut self.tabs[i].scene;
+        let count = match change {
+            NamedSelectionChange::Add => scene.add_to_named_selection(name, handles),
+            NamedSelectionChange::Remove => scene.remove_from_named_selection(name, handles),
+        };
+        if count.is_some_and(|count| count > 0) {
+            self.tabs[i].dirty = true;
+            if let Some(pending) = pending {
+                self.commit_undo_delta(i, pending);
+            }
+        } else if pending.is_some() {
+            // Nothing changed: end the recording with no undo step. The
+            // block editor's delta keeps a structure image, so a commit of
+            // an empty recording would still push a step there.
+            let _ = self.tabs[i].scene.take_undo_recording();
+        }
+        count
     }
 
     /// Run a rename or delete of a set in one undo step.
@@ -160,6 +198,48 @@ impl OpenCADStudio {
                 self.refresh_selected_grips();
                 self.report_named_selection_recall(&recall);
             }
+            sub @ ("ADD" | "REMOVE") => {
+                let change = if sub == "ADD" {
+                    NamedSelectionChange::Add
+                } else {
+                    NamedSelectionChange::Remove
+                };
+                let Some((name, _)) = self.tabs[i].scene.named_selection(arg(1)) else {
+                    let name = arg(1);
+                    self.command_line.push_error(
+                        crate::tf!("NAMEDSEL: no selection set named '{name}'.").as_ref(),
+                    );
+                    return Some(Task::none());
+                };
+                let handles: Vec<Handle> = words
+                    .iter()
+                    .skip(2)
+                    .filter_map(|word| u64::from_str_radix(word, 16).ok())
+                    .map(Handle::new)
+                    .collect();
+                let count = self
+                    .change_named_selection_step(i, &name, &handles, change)
+                    .unwrap_or(0);
+                let text = match (change, count) {
+                    (NamedSelectionChange::Add, 0) => {
+                        crate::tf!("NAMEDSEL: no objects added to '{name}'.")
+                    }
+                    (NamedSelectionChange::Remove, 0) => {
+                        crate::tf!("NAMEDSEL: no objects removed from '{name}'.")
+                    }
+                    (NamedSelectionChange::Add, _) => {
+                        crate::tf!("{count} objects added to selection set \"{name}\".")
+                    }
+                    (NamedSelectionChange::Remove, _) => {
+                        crate::tf!("{count} objects removed from selection set \"{name}\".")
+                    }
+                };
+                if count == 0 {
+                    self.command_line.push_info(text.as_ref());
+                } else {
+                    self.command_line.push_output(text.as_ref());
+                }
+            }
             "RENAME" => {
                 let (old, new) = (arg(1), arg(2));
                 let scene = &self.tabs[i].scene;
@@ -222,7 +302,7 @@ impl OpenCADStudio {
             }
             _ => self.command_line.push_error(
                 crate::t!(
-                    "Usage: NAMEDSEL [SAVE <name> <handle>... | RECALL <name> | RENAME <old> <new> | DELETE <name> | ?]"
+                    "Usage: NAMEDSEL [SAVE <name> <handle>... | RECALL <name> | ADD <name> <handle>... | REMOVE <name> <handle>... | RENAME <old> <new> | DELETE <name> | ?]"
                 )
                 .as_ref(),
             ),

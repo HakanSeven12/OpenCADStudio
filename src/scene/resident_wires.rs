@@ -455,8 +455,8 @@ impl Scene {
     /// recolours or replaces them after tessellation.
     pub(crate) fn resident_runs_match_memo(&self, block: Handle) -> bool {
         self.highlights.count_display.is_none()
-            && self.refedit_keep.is_none()
-            && !self.block_visibility_reveal
+            && self.visibility.refedit_keep.is_none()
+            && !self.visibility.block_visibility_reveal
             && self.active_live_section(block).is_none()
     }
 
@@ -678,7 +678,7 @@ impl Scene {
         let anno = if let Some(a) = anno_scale_override {
             a
         } else if self.current_layout == "Model" {
-            self.annotation_scale
+            self.display_settings.annotation_scale
         } else {
             1.0
         };
@@ -701,7 +701,7 @@ impl Scene {
             let selection = &empty_sel;
             let block_cache: &cache::block_cache::BlockCache = &blk;
             let viewport_lt = self.viewport_lt_for(anno_scale_override);
-            let reference_only = self.reference_only.handles();
+            let reference_only = self.visibility.reference_only.handles();
             move |e: &EntityType| {
                 tessellate_entity(
                     document,

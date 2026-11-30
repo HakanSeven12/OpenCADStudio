@@ -4363,11 +4363,10 @@ fn emit_wire(
                     let v = accum_xform.apply(Vector3::new(p[0], p[1], p[2]));
                     key_vertices.push([v.x, v.y, v.z]);
                 }
-                let local_depth = if d_range != (0.0, 1.0) {
-                    Some(d_range.0)
-                } else {
-                    None
-                };
+                // The member's own block-local rank, as for every other
+                // member below: a fill before it in the block (or in its sort
+                // table) is then drawn under it, one after it over it.
+                let local_depth = Some(d_range.0 + lw.local_rank * d_range.1);
 
                 // A wide or tapered polyline arc keeps its band: the
                 // analytical arc pipeline draws both (`circle_gpu`).
@@ -5867,6 +5866,25 @@ mod stroke_run_tests {
         // The band is drawn over the first two lines and under the last two.
         assert_eq!(strokes, vec![(2, rank(5, 0)), (2, rank(5, 3))]);
         assert!(rank(5, 0) < rank(5, 2) && rank(5, 2) < rank(5, 3));
+    }
+
+    #[test]
+    fn circles_and_arcs_in_a_block_keep_their_own_ranks() {
+        // A circle and an arc are drawn by the analytic curve pipeline; they
+        // order against their block siblings (a solid fill before them, say)
+        // by their own rank, as a line does, not at the insert's bare depth.
+        use document::entities::{Arc, Circle};
+        let members = vec![
+            line(0, RED),
+            EntityType::Circle(Circle::from_coords(5.0, 5.0, 0.0, 3.0)),
+            EntityType::Arc(Arc::from_coords(5.0, 5.0, 0.0, 2.0, 0.0, 1.5)),
+        ];
+        let strokes = expand(members, ranks);
+        assert_eq!(
+            strokes,
+            vec![(1, rank(3, 0)), (1, rank(3, 1)), (1, rank(3, 2))],
+            "each member at its own rank, the curves included"
+        );
     }
 
     #[test]

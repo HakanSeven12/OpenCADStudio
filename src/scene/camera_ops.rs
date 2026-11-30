@@ -750,7 +750,7 @@ impl Scene {
         let mut bounds = rendered_wire_bounds(&wires, fallback_z);
 
         for handle in handles {
-            let Some(mesh) = self.meshes.get(handle) else {
+            let Some(mesh) = self.models.meshes.get(handle) else {
                 continue;
             };
             let [x0, y0, x1, y1] = mesh.world_aabb;
@@ -885,7 +885,7 @@ impl Scene {
                 &insert_entity.block_name,
                 entity,
                 &mut visited,
-                self.annotation_scale,
+                self.display_settings.annotation_scale,
             ) else {
                 return false;
             };
@@ -894,7 +894,7 @@ impl Scene {
                 inner.then(&crate::scene::render_graph::insert_transform_at_scale(
                     &self.document,
                     insert_entity,
-                    self.annotation_scale,
+                    self.display_settings.annotation_scale,
                 )),
             )
         };
@@ -1978,7 +1978,7 @@ impl Scene {
 
         // 3D solids render as meshes, not wires: a drawing of only solids has
         // no wire to fit.
-        for (&handle, set) in &self.meshes {
+        for (&handle, set) in &self.models.meshes {
             let Some(entity) = self.document.get_entity(handle) else {
                 continue;
             };
@@ -2017,7 +2017,7 @@ impl Scene {
 
         // Raster images, OLE frames and underlays draw as GPU quads; with
         // their frames hidden they carry no wire outline at all.
-        for (&handle, image) in &self.images {
+        for (&handle, image) in &self.models.images {
             let Some(entity) = self.document.get_entity(handle) else {
                 continue;
             };

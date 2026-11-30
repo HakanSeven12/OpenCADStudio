@@ -145,7 +145,7 @@ impl super::OpenCADStudio {
                 owner.and_then(|handle| results.iter().position(|result| result.0 == Some(handle)));
             let current = previous
                 .map(|index| &results[index].2)
-                .or_else(|| owner.and_then(|handle| scene.solid_models.get(&handle)));
+                .or_else(|| owner.and_then(|handle| scene.models.solid_models.get(&handle)));
             let (body, history, mut entity) = match &target.kind {
                 PresspullTargetKind::Profile { entity, .. } => {
                     let (plane, loops, closed) = presspull_model::profile_geometry(entity)

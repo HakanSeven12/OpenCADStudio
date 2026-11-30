@@ -534,15 +534,15 @@ impl Connection {
             },
         )?;
         connection.write_checked(c"commands.activeSet", Value::string(c"Default"))?;
-        if !connection._commands.images.is_empty() {
+        if !connection._commands.models.images.is_empty() {
             connection.write_checked(
                 c"images",
                 Value {
                     kind: 14,
                     data: Data {
                         array: Array {
-                            data: connection._commands.images.as_ptr().cast(),
-                            len: connection._commands.images.len(),
+                            data: connection._commands.models.images.as_ptr().cast(),
+                            len: connection._commands.models.images.len(),
                         },
                     },
                 },

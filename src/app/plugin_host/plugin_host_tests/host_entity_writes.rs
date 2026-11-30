@@ -418,8 +418,8 @@ fn remove_entity_deletes_and_clears_caches() {
 
     assert!(host.remove_entity(h));
     assert!(host.document().get_entity(h).is_none());
-    assert!(!host.app.tabs[0].scene.hatches.contains_key(&h));
-    assert!(!host.app.tabs[0].scene.meshes.contains_key(&h));
+    assert!(!host.app.tabs[0].scene.models.hatches.contains_key(&h));
+    assert!(!host.app.tabs[0].scene.models.meshes.contains_key(&h));
 
     // Removing an already-gone handle reports false.
     assert!(!host.remove_entity(h));

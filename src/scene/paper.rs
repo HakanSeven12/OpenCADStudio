@@ -333,7 +333,7 @@ impl Scene {
                     && self.category_cache_valid(
                         cache.epoch,
                         super::CACHE_CATEGORY_HATCH,
-                        |handle| self.hatches.contains_key(&handle),
+                        |handle| self.models.hatches.contains_key(&handle),
                     )
                     && self.category_cache_valid(
                         cache.epoch,
@@ -513,7 +513,7 @@ impl Scene {
         let mut models: Vec<HatchModel> = Vec::new();
         let annotation_scale_handle = self.paper_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
-        for (&handle, model) in self.hatches.iter() {
+        for (&handle, model) in self.models.hatches.iter() {
             let Some(source) = self.document.get_entity(handle) else {
                 continue;
             };
@@ -649,7 +649,7 @@ impl Scene {
         // or below lines by chance instead of where DRAWORDER put it. (#1345)
         let depth_map = self.draw_depth_map();
         let mut models = Vec::new();
-        for (&handle, model) in self.hatches.iter() {
+        for (&handle, model) in self.models.hatches.iter() {
             let Some(source) = self.document.get_entity(handle) else {
                 continue;
             };
@@ -961,7 +961,7 @@ impl Scene {
         // the whole-cluster fit and rendering the content at the wrong zoom.
         let saved_h = vp.view_height.abs();
         let aspect_d = (vp.width / vp.height.max(1.0)).max(1e-9);
-        let cluster_half = self.local_extent_max.max(1.0) as f64;
+        let cluster_half = self.display_settings.local_extent_max.max(1.0) as f64;
         // Full model-space bounds. The overlap test below accepts the saved view
         // when its frame touches ANY drawn geometry — not just the dense median
         // cluster (`local_center ± cluster_half`). A drawing with a second,
@@ -984,8 +984,8 @@ impl Scene {
         // has an extents centre in the empty gap, which would reject a valid
         // saved view and then auto-fit onto blank space. Fall back to the extents
         // centre only when no cluster centre was computed.
-        let (cx, cy) = if self.local_center != [0.0, 0.0] {
-            (self.local_center[0], self.local_center[1])
+        let (cx, cy) = if self.display_settings.local_center != [0.0, 0.0] {
+            (self.display_settings.local_center[0], self.display_settings.local_center[1])
         } else {
             self.model_space_extents()
                 .map(|(mn, mx)| (((mn.x + mx.x) * 0.5) as f64, ((mn.y + mx.y) * 0.5) as f64))

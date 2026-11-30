@@ -331,9 +331,9 @@ impl Scene {
         }
         let mut out = Vec::new();
         if let Some(set) = self
-            .meshes
+            .models.meshes
             .get(&handle)
-            .or_else(|| self.block_meshes.get(&handle))
+            .or_else(|| self.models.block_meshes.get(&handle))
         {
             let (edges, lows) = set.geometry_edges();
             let mut seen = HashSet::default();
@@ -348,7 +348,7 @@ impl Scene {
             }
         }
         out.extend(
-            Self::solid_face_centers(entity, self.solid_models.get(&handle))
+            Self::solid_face_centers(entity, self.models.solid_models.get(&handle))
                 .into_iter()
                 .map(|p| (p, SnapHint::FaceCenter)),
         );
@@ -522,7 +522,7 @@ impl Scene {
             eye,
             bounds,
         );
-        for (handle, set) in self.meshes.iter() {
+        for (handle, set) in self.models.meshes.iter() {
             let Some(lod) = set.geometry_lods().first() else {
                 continue;
             };
@@ -1966,10 +1966,10 @@ pub fn prepare_open_geometry(
     scene.document = doc;
     // Solid meshes give solid wires their corner snaps; lent to the scene
     // for the build and handed back below.
-    scene.meshes = std::mem::take(&mut caches.meshes);
-    scene.block_meshes = std::mem::take(&mut caches.block_meshes);
-    scene.local_extent_max = caches.local_extent_max;
-    scene.local_center = caches.local_center;
+    scene.models.meshes = std::mem::take(&mut caches.meshes);
+    scene.models.block_meshes = std::mem::take(&mut caches.block_meshes);
+    scene.display_settings.local_extent_max = caches.local_extent_max;
+    scene.display_settings.local_center = caches.local_center;
     scene.view_state.bg_color = model_bg;
     scene.sync_annotation_scale_from_header();
     scene.current_layout = "Model".to_string();
@@ -2018,9 +2018,9 @@ pub fn prepare_open_geometry(
     // freezes the UI thread right after the open; the models are lent to the
     // scene for this one build and handed back untouched.
     let t_handles = perf.then(iced::time::Instant::now);
-    scene.hatches = std::mem::take(&mut caches.hatches);
+    scene.models.hatches = std::mem::take(&mut caches.hatches);
     let _ = scene.interaction_handle_index();
-    caches.hatches = std::mem::take(&mut scene.hatches);
+    caches.hatches = std::mem::take(&mut scene.models.hatches);
     let handle_index = scene
         .caches.interaction_handle_index_cache
         .borrow_mut()
@@ -2067,8 +2067,8 @@ pub fn prepare_open_geometry(
         .take()
         .unwrap_or_else(|| Arc::new(scene.rebuild_dependency_index()));
     let doc = std::mem::replace(&mut scene.document, Document::new());
-    caches.meshes = std::mem::take(&mut scene.meshes);
-    caches.block_meshes = std::mem::take(&mut scene.block_meshes);
+    caches.meshes = std::mem::take(&mut scene.models.meshes);
+    caches.block_meshes = std::mem::take(&mut scene.models.block_meshes);
     (
         doc,
         PreparedOpenGeometry {
@@ -2584,6 +2584,12 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
+    /// What the scene builds for each entity it draws beyond wires (`EntityModels`).
+    pub models: EntityModels,
+    /// How the scene draws what it shows (`DisplaySettings`).
+    pub(crate) display_settings: DisplaySettings,
+    /// What the session hides or shows beyond the drawing's own layers (`Visibility`).
+    pub(crate) visibility: Visibility,
     /// The drawing's parametric state as the session keeps it (`Parametrics`).
     pub(crate) parametrics: Parametrics,
     /// What is selected in the drawing (`SelectionSet`).
@@ -2636,26 +2642,9 @@ pub struct Scene {
     /// Last chain-compatible dimension created this session.
     /// Never reconstructed from loaded file handles.
     pub last_created_dimension: Option<Handle>,
-    /// The visibility state each dynamic block shows in the Block Editor,
-    /// by block record.
-    pub visibility_states: HashMap<Handle, usize>,
-    pub(crate) block_visibility_reveal: bool,
-    pub(crate) block_construction_hidden: rustc_hash::FxHashSet<Handle>,
     pub(crate) block_constraint_status_mode: bool,
     block_constraint_status_colors: [String; 4],
     constraint_status_suppressed: std::cell::Cell<bool>,
-    /// Session-only ISOLATEOBJECTS / HIDEOBJECTS state. Never written to DWG/DXF.
-    pub object_isolation: ObjectIsolationState,
-    /// Session-only LAYWALK per-space visible-layer sets. In-memory only;
-    /// never serialized and never touches the layer table, so undo is
-    /// unaffected and a document replace drops it with the rest of the
-    /// transient visibility.
-    pub layer_walk: LayerWalkState,
-    /// Scene-scoped reference-only designations (API v9): plugin-owned
-    /// display geometry the built-in edit paths refuse. In-memory only,
-    /// keyed by handle, lives and dies with this scene — never written to
-    /// DWG/DXF (see `scene::reference_only`).
-    pub(crate) reference_only: reference_only::ReferenceOnlyDesignation,
     /// The table whose fill grip is being dragged: its picked range stays
     /// drawn over the grip preview that hides it.
     pub table_fill_drag: Option<Handle>,
@@ -2665,30 +2654,6 @@ pub struct Scene {
     /// The table whose cell is open in the in-place editor: the editor's
     /// picture hides it, but its row and column labels stay drawn.
     pub table_cell_editing: Option<Handle>,
-    /// Existing MTEXT replaced by an in-place editor draft.
-    mtext_editor_hidden: Option<Handle>,
-    /// During in-place block edit (REFEDIT), the handles of the entities being
-    /// edited. Everything else is rendered faded toward the background so the
-    /// edited geometry stands out while the surrounding drawing stays visible
-    /// for context. `None` = not editing. (#136)
-    pub refedit_keep: Option<HashSet<Handle>>,
-    /// REFEDIT locks the objects outside the working set (`refedit_keep`).
-    pub refedit_lock: bool,
-    /// Color used to draw the selection highlight overlay wires (SELECTIONEFFECTCOLOR).
-    pub selection_color: [f32; 4],
-    /// Whether selection visual effect (glow/highlight) is enabled (SELECTIONEFFECT).
-    pub selection_effect: bool,
-    /// Extra screen pixels the selection highlight is drawn wider.
-    pub selection_widen: f32,
-    /// VSEDGECOLOR: edge colour of the shaded-with-edges modes (`None`: black).
-    pub edge_color: Option<[u8; 3]>,
-    /// VSOCCLUDEDEDGES: HiddenLine draws the edges behind faces dashed.
-    pub occluded_edges: bool,
-    /// Whether entity transparency is honoured on screen. When false the
-    /// wire shader forces every line opaque (a uniform toggle, no retessellate).
-    pub transparency_display: bool,
-    /// User-adjustable model-space lineweight preview multiplier.
-    pub model_lineweight_scale: f32,
     /// Set when an entity creation or update automatically registers a novel
     /// layer into the document layer table, signalling the UI to refresh.
     pub layer_table_dirty: bool,
@@ -2785,36 +2750,10 @@ pub struct Scene {
     /// (block-local) entities are drawn and edited. `current_layout` stays
     /// "Model" so the rest of the Model-vs-paper code keeps model behaviour.
     pub block_edit_block: Option<Handle>,
-    /// GPU render data for hatch fills, keyed by the DXF entity Handle.
-    pub hatches: HashMap<Handle, HatchModel>,
-    /// GPU render data for solid meshes (the kernel Shell/Solid tessellation).
-    /// Top-level (layout-owned) solids only, stored in the offset-relative
-    /// render frame and drawn flat.
-    pub meshes: HashMap<Handle, MeshLodSet>,
-    /// Directory of the opened drawing, used to resolve relative AcDbMaterial
-    /// bitmap maps. `None` for unsaved drawings and browser uploads.
-    pub material_base_dir: Option<std::path::PathBuf>,
-    /// Meshes of block-definition solids, kept in *block-local* coordinates
-    /// (no world_offset). They are not drawn directly; each INSERT of the
-    /// owning block emits a transformed instance so a block placed at an
-    /// INSERT scale renders at the right size. (#123)
-    pub block_meshes: HashMap<Handle, MeshLodSet>,
-    /// Kernel B-reps used by solid operations and exact-geometry saves.
-    pub solid_models: HashMap<Handle, ocs_solid::model::Brep>,
-    /// GPU render data for raster images (RasterImage entities), keyed by handle.
-    pub images: HashMap<Handle, ImageModel>,
     /// The viewport that is currently "entered" (MSPACE mode).
     /// `None` = paper space editing (PSPACE).  Only meaningful when
     /// `current_layout != "Model"`.
     pub active_viewport: Option<Handle>,
-    /// Dense model-space cluster half-span used for viewport recovery.
-    pub local_extent_max: f32,
-    /// Dense model-space cluster median used for viewport recovery.
-    pub local_center: [f64; 2],
-    /// Current annotation scale (CANNOSCALE equivalent).
-    /// Multiplier applied to Text/MText/Dimension sizes during tessellation.
-    /// 1.0 = no scaling. 50.0 = "1:50" drawing scale.
-    pub annotation_scale: f32,
     /// Dimension variables typed at the command line (DIMSCALE, DIMDEC, …):
     /// overrides of the named current dimension style that new dimensions
     /// take. Dropped once another style is current.
@@ -3002,6 +2941,141 @@ pub struct Scene {
     /// [`UndoRecording`].
     undo_recording: Option<UndoRecording>,
 }
+
+/// What the scene builds for each entity it draws beyond wires: the hatch
+/// fills, the meshes of solids and surfaces (in model space and in blocks),
+/// the solid B-reps, the raster images, and where materials are read from.
+pub struct EntityModels {
+    /// GPU render data for hatch fills, keyed by the DXF entity Handle.
+    pub hatches: HashMap<Handle, HatchModel>,
+    /// GPU render data for solid meshes (the kernel Shell/Solid tessellation).
+    /// Top-level (layout-owned) solids only, stored in the offset-relative
+    /// render frame and drawn flat.
+    pub meshes: HashMap<Handle, MeshLodSet>,
+    /// Directory of the opened drawing, used to resolve relative AcDbMaterial
+    /// bitmap maps. `None` for unsaved drawings and browser uploads.
+    pub material_base_dir: Option<std::path::PathBuf>,
+    /// Meshes of block-definition solids, kept in *block-local* coordinates
+    /// (no world_offset). They are not drawn directly; each INSERT of the
+    /// owning block emits a transformed instance so a block placed at an
+    /// INSERT scale renders at the right size. (#123)
+    pub block_meshes: HashMap<Handle, MeshLodSet>,
+    /// Kernel B-reps used by solid operations and exact-geometry saves.
+    pub solid_models: HashMap<Handle, ocs_solid::model::Brep>,
+    /// GPU render data for raster images (RasterImage entities), keyed by handle.
+    pub images: HashMap<Handle, ImageModel>,
+}
+
+impl EntityModels {
+    fn new() -> Self {
+        Self {
+            hatches: HashMap::default(),
+            meshes: HashMap::default(),
+            material_base_dir: None,
+            block_meshes: HashMap::default(),
+            solid_models: HashMap::default(),
+            images: HashMap::default(),
+        }
+    }
+}
+
+
+/// How the scene draws what it shows: the selection colour, effect and
+/// widening, edge colour and occluded edges, transparency, the model
+/// lineweight scale, the annotation scale and the local extent and centre.
+pub(crate) struct DisplaySettings {
+    /// Color used to draw the selection highlight overlay wires (SELECTIONEFFECTCOLOR).
+    pub selection_color: [f32; 4],
+    /// Whether selection visual effect (glow/highlight) is enabled (SELECTIONEFFECT).
+    pub selection_effect: bool,
+    /// Extra screen pixels the selection highlight is drawn wider.
+    pub selection_widen: f32,
+    /// VSEDGECOLOR: edge colour of the shaded-with-edges modes (`None`: black).
+    pub edge_color: Option<[u8; 3]>,
+    /// VSOCCLUDEDEDGES: HiddenLine draws the edges behind faces dashed.
+    pub occluded_edges: bool,
+    /// Whether entity transparency is honoured on screen. When false the
+    /// wire shader forces every line opaque (a uniform toggle, no retessellate).
+    pub transparency_display: bool,
+    /// User-adjustable model-space lineweight preview multiplier.
+    pub model_lineweight_scale: f32,
+    /// Dense model-space cluster half-span used for viewport recovery.
+    pub local_extent_max: f32,
+    /// Dense model-space cluster median used for viewport recovery.
+    pub local_center: [f64; 2],
+    /// Current annotation scale (CANNOSCALE equivalent).
+    /// Multiplier applied to Text/MText/Dimension sizes during tessellation.
+    /// 1.0 = no scaling. 50.0 = "1:50" drawing scale.
+    pub annotation_scale: f32,
+}
+
+impl DisplaySettings {
+    fn new() -> Self {
+        Self {
+            selection_color: crate::scene::model::wire_model::WireModel::SELECTED,
+            selection_widen: 0.0,
+            edge_color: None,
+            occluded_edges: false,
+            selection_effect: true,
+            transparency_display: true,
+            model_lineweight_scale: 1.0,
+            local_extent_max: 1e9,
+            local_center: [0.0, 0.0],
+            annotation_scale: 1.0,
+        }
+    }
+}
+
+
+/// What the session hides or shows beyond the drawing's own layers: block
+/// visibility states and construction geometry, object isolation, LAYWALK,
+/// reference-only designations, the MText editor's hidden entity and the
+/// entities REFEDIT keeps.
+pub(crate) struct Visibility {
+    /// The visibility state each dynamic block shows in the Block Editor,
+    /// by block record.
+    pub visibility_states: HashMap<Handle, usize>,
+    pub(crate) block_visibility_reveal: bool,
+    pub(crate) block_construction_hidden: rustc_hash::FxHashSet<Handle>,
+    /// Session-only ISOLATEOBJECTS / HIDEOBJECTS state. Never written to DWG/DXF.
+    pub object_isolation: ObjectIsolationState,
+    /// Session-only LAYWALK per-space visible-layer sets. In-memory only;
+    /// never serialized and never touches the layer table, so undo is
+    /// unaffected and a document replace drops it with the rest of the
+    /// transient visibility.
+    pub layer_walk: LayerWalkState,
+    /// Scene-scoped reference-only designations (API v9): plugin-owned
+    /// display geometry the built-in edit paths refuse. In-memory only,
+    /// keyed by handle, lives and dies with this scene — never written to
+    /// DWG/DXF (see `scene::reference_only`).
+    pub(crate) reference_only: reference_only::ReferenceOnlyDesignation,
+    /// Existing MTEXT replaced by an in-place editor draft.
+    mtext_editor_hidden: Option<Handle>,
+    /// During in-place block edit (REFEDIT), the handles of the entities being
+    /// edited. Everything else is rendered faded toward the background so the
+    /// edited geometry stands out while the surrounding drawing stays visible
+    /// for context. `None` = not editing. (#136)
+    pub refedit_keep: Option<HashSet<Handle>>,
+    /// REFEDIT locks the objects outside the working set (`refedit_keep`).
+    pub refedit_lock: bool,
+}
+
+impl Visibility {
+    fn new() -> Self {
+        Self {
+            visibility_states: HashMap::default(),
+            object_isolation: ObjectIsolationState::default(),
+            layer_walk: LayerWalkState::default(),
+            reference_only: Default::default(),
+            mtext_editor_hidden: None,
+            refedit_keep: None,
+            refedit_lock: false,
+            block_visibility_reveal: false,
+            block_construction_hidden: Default::default(),
+        }
+    }
+}
+
 
 /// The drawing's parametric state as the session keeps it: the constraint
 /// sets and what a solve moved, how constraints and dynamic dimensions are
@@ -3820,6 +3894,9 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            models: EntityModels::new(),
+            display_settings: DisplaySettings::new(),
+            visibility: Visibility::new(),
             parametrics: Parametrics::new(),
             selection_set: SelectionSet::new(),
             highlights: Highlights::new(),
@@ -3832,23 +3909,9 @@ impl Scene {
             selection: std::sync::Arc::new(std::cell::RefCell::new(SelectionState::default())),
             document: Document::new(),
             last_created_dimension: None,
-            visibility_states: HashMap::default(),
-            object_isolation: ObjectIsolationState::default(),
-            layer_walk: LayerWalkState::default(),
-            reference_only: Default::default(),
             table_fill_drag: None,
             table_fill_fields: None,
             table_cell_editing: None,
-            mtext_editor_hidden: None,
-            refedit_keep: None,
-            refedit_lock: false,
-            selection_color: crate::scene::model::wire_model::WireModel::SELECTED,
-            selection_widen: 0.0,
-            edge_color: None,
-            occluded_edges: false,
-            selection_effect: true,
-            transparency_display: true,
-            model_lineweight_scale: 1.0,
             layer_table_dirty: false,
             camera_generation: 0,
             geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
@@ -3869,21 +3932,10 @@ impl Scene {
             display_plot_style_cache: RefCell::new(HashMap::default()),
             current_layout: "Model".to_string(),
             block_edit_block: None,
-            block_visibility_reveal: false,
-            block_construction_hidden: Default::default(),
             block_constraint_status_mode: false,
             block_constraint_status_colors: ["8".into(), "2".into(), "3".into(), "1".into()],
             constraint_status_suppressed: std::cell::Cell::new(false),
-            hatches: HashMap::default(),
-            meshes: HashMap::default(),
-            material_base_dir: None,
-            block_meshes: HashMap::default(),
-            solid_models: HashMap::default(),
-            images: HashMap::default(),
             active_viewport: None,
-            local_extent_max: 1e9,
-            local_center: [0.0, 0.0],
-            annotation_scale: 1.0,
             dim_overrides: None,
             annotation_affects_wires: std::cell::Cell::new(None),
             layout_epoch: 0,
@@ -4251,7 +4303,7 @@ impl Scene {
             }
         }
         let snaps: Arc<BlockSolidSnaps> = Arc::new(
-            self.block_meshes
+            self.models.block_meshes
                 .keys()
                 .map(|handle| (*handle, self.solid_snap_points(*handle)))
                 .filter(|(_, points)| !points.is_empty())
@@ -4402,12 +4454,12 @@ impl Scene {
                 entity,
                 color,
                 None,
-                self.material_base_dir.as_deref(),
+                self.models.material_base_dir.as_deref(),
             )
             .apply_to_with_face_overrides(
                 &mut set,
                 &self.document,
-                self.material_base_dir.as_deref(),
+                self.models.material_base_dir.as_deref(),
             );
             crate::scene::model::visual_style_model::apply_mesh_visual_style(
                 &mut set,
@@ -4439,12 +4491,12 @@ impl Scene {
                 entity,
                 color,
                 None,
-                self.material_base_dir.as_deref(),
+                self.models.material_base_dir.as_deref(),
             )
             .apply_to_with_face_overrides(
                 &mut set,
                 &self.document,
-                self.material_base_dir.as_deref(),
+                self.models.material_base_dir.as_deref(),
             );
             crate::scene::model::visual_style_model::apply_mesh_visual_style(
                 &mut set,
@@ -4468,8 +4520,8 @@ impl Scene {
                 _ => {}
             }
         }
-        self.meshes.insert(handle, set);
-        self.solid_models.insert(handle, solid);
+        self.models.meshes.insert(handle, set);
+        self.models.solid_models.insert(handle, solid);
         self.sync_solid_reference_point(handle);
         self.bump_entities(&[(handle, ChangeKind::Modified)]);
         true
@@ -4503,9 +4555,9 @@ impl Scene {
         // During REFEDIT, solids outside the edited set render faded.
         let bg = self.view_state.bg_color;
         let materials: HashMap<Handle, crate::scene::model::material_model::MeshMaterial> = self
-            .meshes
+            .models.meshes
             .keys()
-            .chain(self.block_meshes.keys())
+            .chain(self.models.block_meshes.keys())
             .filter_map(|&h| {
                 self.document.get_entity(h).map(|e| {
                     let color = self.render_style(e).0;
@@ -4515,9 +4567,9 @@ impl Scene {
                             e,
                             color,
                             None,
-                            self.material_base_dir.as_deref(),
+                            self.models.material_base_dir.as_deref(),
                         );
-                    if let Some(keep) = &self.refedit_keep {
+                    if let Some(keep) = &self.visibility.refedit_keep {
                         if !keep.contains(&h) {
                             material.diffuse = crate::scene::cache::block_cache::refedit_fade(
                                 material.diffuse,
@@ -4525,19 +4577,19 @@ impl Scene {
                             );
                         }
                     }
-                    if self.meshes.contains_key(&h) {
+                    if self.models.meshes.contains_key(&h) {
                         material.diffuse = self.count_color(h, material.diffuse, bg);
                     }
                     (h, material)
                 })
             })
             .collect();
-        for (h, set) in self.meshes.iter_mut().chain(self.block_meshes.iter_mut()) {
+        for (h, set) in self.models.meshes.iter_mut().chain(self.models.block_meshes.iter_mut()) {
             if let Some(material) = materials.get(h) {
                 material.apply_to_with_face_overrides(
                     set,
                     &self.document,
-                    self.material_base_dir.as_deref(),
+                    self.models.material_base_dir.as_deref(),
                 );
             }
             if let Some(entity) = self.document.get_entity(*h) {
@@ -4599,7 +4651,7 @@ impl Scene {
         let materials: HashMap<Handle, crate::scene::model::material_model::MeshMaterial> = handles
             .iter()
             .filter(|handle| {
-                self.meshes.contains_key(handle) || self.block_meshes.contains_key(handle)
+                self.models.meshes.contains_key(handle) || self.models.block_meshes.contains_key(handle)
             })
             .filter_map(|&handle| {
                 self.document.get_entity(handle).map(|entity| {
@@ -4610,17 +4662,17 @@ impl Scene {
                             entity,
                             color,
                             None,
-                            self.material_base_dir.as_deref(),
+                            self.models.material_base_dir.as_deref(),
                         );
                     if self
-                        .refedit_keep
+                        .visibility.refedit_keep
                         .as_ref()
                         .is_some_and(|keep| !keep.contains(&handle))
                     {
                         material.diffuse =
                             crate::scene::cache::block_cache::refedit_fade(material.diffuse, bg);
                     }
-                    if self.meshes.contains_key(&handle) {
+                    if self.models.meshes.contains_key(&handle) {
                         material.diffuse = self.count_color(handle, material.diffuse, bg);
                     }
                     (handle, material)
@@ -4631,11 +4683,11 @@ impl Scene {
             let Some(material) = materials.get(handle) else {
                 continue;
             };
-            if let Some(set) = self.meshes.get_mut(handle) {
+            if let Some(set) = self.models.meshes.get_mut(handle) {
                 material.apply_to_with_face_overrides(
                     set,
                     &self.document,
-                    self.material_base_dir.as_deref(),
+                    self.models.material_base_dir.as_deref(),
                 );
                 if let Some(entity) = self.document.get_entity(*handle) {
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
@@ -4645,11 +4697,11 @@ impl Scene {
                     );
                 }
                 crate::scene::analysis::apply(set);
-            } else if let Some(set) = self.block_meshes.get_mut(handle) {
+            } else if let Some(set) = self.models.block_meshes.get_mut(handle) {
                 material.apply_to_with_face_overrides(
                     set,
                     &self.document,
-                    self.material_base_dir.as_deref(),
+                    self.models.material_base_dir.as_deref(),
                 );
                 if let Some(entity) = self.document.get_entity(*handle) {
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
@@ -4666,7 +4718,7 @@ impl Scene {
     /// bright); everything else renders faded. Re-tessellates wires and
     /// recolours solids so the change shows immediately. (#136)
     pub fn set_refedit_keep(&mut self, keep: Option<HashSet<Handle>>) {
-        self.refedit_keep = keep;
+        self.visibility.refedit_keep = keep;
         self.recolor_meshes();
         // Fading is applied after the raw per-entity tessellation memo is read;
         // keep those expensive wires and only rebuild the resident assembly.
@@ -4738,8 +4790,8 @@ impl Scene {
         // Block copies kept as stubs draw in their prototype's colour; while
         // copies are recoloured one by one they are expanded instead.
         if (self.highlights.count_display.is_some()
-            || self.refedit_keep.is_some()
-            || self.block_visibility_reveal)
+            || self.visibility.refedit_keep.is_some()
+            || self.visibility.block_visibility_reveal)
             && wires.iter().any(|wire| wire.stub.is_some())
         {
             *wires = crate::scene::model::instance_model::expand_stubs(wires).into_owned();
@@ -4764,7 +4816,7 @@ impl Scene {
                 }
             }
         }
-        if self.block_visibility_reveal {
+        if self.visibility.block_visibility_reveal {
             for wire in wires.iter_mut() {
                 if Self::handle_from_wire_name(&wire.name)
                     .is_some_and(|handle| self.visibility_revealed(handle))
@@ -4777,7 +4829,7 @@ impl Scene {
                 }
             }
         }
-        let Some(keep) = &self.refedit_keep else {
+        let Some(keep) = &self.visibility.refedit_keep else {
             return;
         };
         for w in wires.iter_mut() {
@@ -4964,10 +5016,10 @@ impl Scene {
     /// True when a top-level entity must be omitted for a session-only object
     /// visibility command or an interactive replacement preview.
     pub(crate) fn entity_temporarily_hidden(&self, handle: Handle) -> bool {
-        self.object_isolation.hides(handle)
+        self.visibility.object_isolation.hides(handle)
             || self.previews.preview_hidden.contains(&handle)
             || self.previews.command_preview_hidden.contains(&handle)
-            || self.mtext_editor_hidden == Some(handle)
+            || self.visibility.mtext_editor_hidden == Some(handle)
             || self.parametrics.hidden_dynamic_dimensions.contains(&handle)
     }
 
@@ -5007,16 +5059,16 @@ impl Scene {
 
     /// The MTEXT the in-place editor replaces while it is open.
     pub(crate) fn mtext_editor_hidden(&self) -> Option<Handle> {
-        self.mtext_editor_hidden
+        self.visibility.mtext_editor_hidden
     }
 
     /// Hide only the source replaced by the MTEXT editor, independently from
     /// command previews and table-cell previews.
     pub(crate) fn set_mtext_editor_hidden(&mut self, handle: Option<Handle>) {
-        if self.mtext_editor_hidden == handle {
+        if self.visibility.mtext_editor_hidden == handle {
             return;
         }
-        let old = std::mem::replace(&mut self.mtext_editor_hidden, handle);
+        let old = std::mem::replace(&mut self.visibility.mtext_editor_hidden, handle);
         let changes: Vec<_> = old
             .into_iter()
             .chain(handle)
@@ -5278,8 +5330,8 @@ impl Scene {
             .copied()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
-        self.object_isolation.hidden.extend(hide);
-        self.object_isolation.keep = Some(keep);
+        self.visibility.object_isolation.hidden.extend(hide);
+        self.visibility.object_isolation.keep = Some(keep);
         // Isolation hides entities the memoised glyph placements read
         // (`entity_temporarily_hidden`), so invalidate them too.
         self.bump_constraints_epoch();
@@ -5300,7 +5352,7 @@ impl Scene {
             .copied()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
-        self.object_isolation
+        self.visibility.object_isolation
             .hidden
             .extend(self.selection_set.selected.iter().copied());
         self.selection_set.selected.clear();
@@ -5314,17 +5366,17 @@ impl Scene {
 
     /// Clear every session-only object visibility filter.
     pub fn end_isolation(&mut self) {
-        if !self.object_isolation.is_active() {
+        if !self.visibility.object_isolation.is_active() {
             return;
         }
         let changes: Vec<_> = self
-            .object_isolation
+            .visibility.object_isolation
             .hidden
             .iter()
             .copied()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
-        self.object_isolation = ObjectIsolationState::default();
+        self.visibility.object_isolation = ObjectIsolationState::default();
         // Restoring isolated entities changes `entity_temporarily_hidden`,
         // which the memoised glyph placements read — invalidate them too.
         // (`reset_transient_visibility` needs no bump: it only runs on
@@ -5365,7 +5417,7 @@ impl Scene {
     /// from ISOLATEOBJECTS / HIDEOBJECTS, or objects saved as invisible in
     /// the current space.
     pub fn has_hidden_objects(&self) -> bool {
-        if self.object_isolation.is_active() {
+        if self.visibility.object_isolation.is_active() {
             return true;
         }
         let space = if self.block_edit_block.is_some() {
@@ -5440,12 +5492,12 @@ impl Scene {
     /// to serve file/dynamic-block visibility. Covers LAYWALK too: the walk
     /// is a session override, never a drawing property.
     pub fn reset_transient_visibility(&mut self) {
-        self.block_visibility_reveal = false;
-        self.object_isolation = ObjectIsolationState::default();
-        self.layer_walk = LayerWalkState::default();
+        self.visibility.block_visibility_reveal = false;
+        self.visibility.object_isolation = ObjectIsolationState::default();
+        self.visibility.layer_walk = LayerWalkState::default();
         self.previews.preview_hidden.clear();
         self.previews.command_preview_hidden.clear();
-        self.mtext_editor_hidden = None;
+        self.visibility.mtext_editor_hidden = None;
     }
 
     /// True if any currently selected entity is a Viewport.
@@ -5564,7 +5616,7 @@ impl Scene {
                 Some(ObjectType::Scale(scale)) => Some(scale.inverse_factor() as f32),
                 _ => None,
             })
-            .unwrap_or(self.annotation_scale)
+            .unwrap_or(self.display_settings.annotation_scale)
     }
 
     pub fn displayed_annotation_scale_name(&self) -> String {
@@ -6407,7 +6459,7 @@ impl Scene {
         let Some(entity @ EntityType::Insert(_)) = self.document.get_entity(handle) else {
             return false;
         };
-        render_graph::entity_render_block_uses(&self.document, entity, self.annotation_scale)
+        render_graph::entity_render_block_uses(&self.document, entity, self.display_settings.annotation_scale)
             .into_iter()
             .filter(|block_use| block_use.active)
             .any(|block_use| {
@@ -6462,7 +6514,7 @@ impl Scene {
         let mut rebuilt_inserts: rustc_hash::FxHashSet<Handle> = rustc_hash::FxHashSet::default();
         let mut rebuilt_direct = Vec::new();
         for (handle, _) in &changes {
-            if self.hatches.contains_key(handle) {
+            if self.models.hatches.contains_key(handle) {
                 // Direct hatches can be updated by handle. A hatch inside a
                 // block can affect many placements and still needs the full
                 // path.
@@ -6498,7 +6550,7 @@ impl Scene {
                         || render_graph::entity_render_block_uses(
                             &self.document,
                             entity,
-                            self.annotation_scale,
+                            self.display_settings.annotation_scale,
                         )
                         .into_iter()
                         .filter(|block_use| block_use.active)
@@ -6548,7 +6600,7 @@ impl Scene {
                 }
                 let (backdrop, fill) = self.synced_hatch_model(
                     handle,
-                    &self.hatches[&handle],
+                    &self.models.hatches[&handle],
                     scale,
                     None,
                     bg,
@@ -6626,7 +6678,7 @@ impl Scene {
                                 *cached_epoch,
                                 CACHE_CATEGORY_HATCH | CACHE_CATEGORY_INSERT_HATCH,
                                 |h| {
-                                    self.hatches.contains_key(&h)
+                                    self.models.hatches.contains_key(&h)
                                         || self.insert_may_place_hatches(h, &hatch_memo)
                                         // An INSERT that drew fills before
                                         // the edit (repointed to a plain
@@ -6679,7 +6731,7 @@ impl Scene {
             crate::perf_record!(
                 "[perf] hatch-models rebuild={build_ms:.1}ms models={} source_hatches={} selected={} tint_selected={tint_selected}",
                 arc.len(),
-                self.hatches.len(),
+                self.models.hatches.len(),
                 self.selection_set.selected.len(),
             );
         }
@@ -6704,7 +6756,7 @@ impl Scene {
         let mut sig = 0u64;
         let mut count = 0u64;
         for &h in &self.selection_set.selected {
-            if !self.hatches.contains_key(&h)
+            if !self.models.hatches.contains_key(&h)
                 && !matches!(self.document.get_entity(h), Some(EntityType::Insert(_)))
             {
                 continue;
@@ -6982,7 +7034,7 @@ impl Scene {
         list.iter().any(|model| {
             model.render_instance.is_some()
                 && model.entity.is_some_and(|entity| handles.contains(&entity))
-                && model.entity.and_then(|entity| self.images.get(&entity)).is_some_and(
+                && model.entity.and_then(|entity| self.models.images.get(&entity)).is_some_and(
                     |fresh| image_clone_placement(fresh, model).is_none(),
                 )
         })
@@ -7000,7 +7052,7 @@ impl Scene {
             if !handles.contains(&entity) {
                 return true;
             }
-            match self.images.get(&entity) {
+            match self.models.images.get(&entity) {
                 Some(fresh) => {
                     if !Arc::ptr_eq(&model.pixels, &fresh.pixels) {
                         model.file_path = fresh.file_path.clone();
@@ -7107,7 +7159,7 @@ impl Scene {
         plotting: bool,
         mut collect: impl FnMut(ImageModel, &render_graph::InstanceContext) -> T,
     ) -> Vec<T> {
-        if self.images.is_empty() {
+        if self.models.images.is_empty() {
             return Vec::new();
         }
         let depth_map = self.draw_depth_map();
@@ -7130,7 +7182,7 @@ impl Scene {
         )
         .with_visibility_reveal(&visibility_reveal)
         .with_layer_walk(layer_walk)
-        .with_annotation_scale(self.annotation_scale)
+        .with_annotation_scale(self.display_settings.annotation_scale)
         .with_viewport(viewport);
         let mut models = Vec::new();
         let mut image_sources = rustc_hash::FxHashMap::default();
@@ -7145,7 +7197,7 @@ impl Scene {
         }
         .unwrap_or_else(|| self.render_scene_root(target_block));
         let mut image_block_memo = std::collections::HashMap::new();
-        let is_image = |entity: &EntityType| self.images.contains_key(&entity.common().handle);
+        let is_image = |entity: &EntityType| self.models.images.contains_key(&entity.common().handle);
         graph.walk_root(
             root,
             |entity, context| {
@@ -7183,7 +7235,7 @@ impl Scene {
             },
             |entity, context| {
                 let handle = entity.common().handle;
-                let Some(model) = self.images.get(&handle) else {
+                let Some(model) = self.models.images.get(&handle) else {
                     return;
                 };
                 // A plot draws a PDF underlay's page at print resolution, not
@@ -7298,7 +7350,7 @@ impl Scene {
         let mut redo: HashSet<Handle> = HashSet::default();
         let mut inserts: HashSet<Handle> = HashSet::default();
         for (handle, _) in &changes {
-            if self.meshes.contains_key(handle) || self.block_meshes.contains_key(handle) {
+            if self.models.meshes.contains_key(handle) || self.models.block_meshes.contains_key(handle) {
                 return None;
             }
             match self.document.get_entity(*handle) {
@@ -7381,7 +7433,7 @@ impl Scene {
                 let mesh_memo = RefCell::new(std::collections::HashMap::new());
                 let cache = self.caches.mesh_cache.borrow();
                 match cache.get(&key) {
-                    // Top-level solids seed self.meshes; the instanced_block part
+                    // Top-level solids seed self.models.meshes; the instanced_block part
                     // is driven by INSERTs, so an INSERT edit (e.g. a move) must
                     // also invalidate. Block-definition edits route through
                     // bump_geometry (a full delta) and invalidate regardless.
@@ -7390,17 +7442,17 @@ impl Scene {
                     // geometry keeps this warm.
                     Some((cached_epoch, arc))
                         if self.category_cache_valid(*cached_epoch, CACHE_CATEGORY_MESH, |h| {
-                            self.meshes.contains_key(&h)
+                            self.models.meshes.contains_key(&h)
                                 // An INSERT that placed solids before the
                                 // edit (repointed to a plain block).
                                 || arc.iter().any(|set| set.instance_handle == Some(h))
                                 || match self.document.get_entity(h) {
                                     Some(entity @ EntityType::Insert(_)) => {
-                                        !self.block_meshes.is_empty()
+                                        !self.models.block_meshes.is_empty()
                                             && render_graph::entity_render_block_uses(
                                                 &self.document,
                                                 entity,
-                                                self.annotation_scale,
+                                                self.display_settings.annotation_scale,
                                             )
                                             .into_iter()
                                             .filter(|block_use| block_use.active)
@@ -7509,7 +7561,7 @@ impl Scene {
         let base = self.interaction_space_base_key();
         // Fold the session LAYWALK set in like the viewport freeze fold:
         // render caches keyed here must never reuse an un-walked build.
-        let walk = Self::layer_walk_sig(self.layer_walk.visible.get(&base));
+        let walk = Self::layer_walk_sig(self.visibility.layer_walk.visible.get(&base));
         base ^ walk.rotate_left(11)
     }
 
@@ -7556,10 +7608,10 @@ impl Scene {
     fn interaction_layer_walk(&self) -> Option<&HashSet<Handle>> {
         // Asked once per entity by every visibility gate: without any walk,
         // skip the space key, whose layout lookup scans every object.
-        if self.layer_walk.visible.is_empty() {
+        if self.visibility.layer_walk.visible.is_empty() {
             return None;
         }
-        self.layer_walk
+        self.visibility.layer_walk
             .visible
             .get(&self.interaction_space_base_key())
     }
@@ -7592,7 +7644,7 @@ impl Scene {
 
     /// The visible-layer set walked in space `space`, if that space is walked.
     pub fn space_layer_walk(&self, space: u64) -> Option<&HashSet<Handle>> {
-        self.layer_walk.visible.get(&space)
+        self.visibility.layer_walk.visible.get(&space)
     }
 
     /// Install or remove (`None`) the walk set for space `space`. Pure state:
@@ -7600,10 +7652,10 @@ impl Scene {
     pub fn set_space_layer_walk(&mut self, space: u64, visible: Option<HashSet<Handle>>) {
         match visible {
             Some(visible) => {
-                self.layer_walk.visible.insert(space, visible);
+                self.visibility.layer_walk.visible.insert(space, visible);
             }
             None => {
-                self.layer_walk.visible.remove(&space);
+                self.visibility.layer_walk.visible.remove(&space);
             }
         }
     }
@@ -7611,13 +7663,13 @@ impl Scene {
     /// Drop walks for every space but `keep` — the app guarantees only the
     /// interactively walked space is ever hidden.
     pub fn clear_other_space_layer_walks(&mut self, keep: u64) {
-        self.layer_walk.visible.retain(|space, _| *space == keep);
+        self.visibility.layer_walk.visible.retain(|space, _| *space == keep);
     }
 
     /// Drop every walk set. The pallet's cleanup path calls this on every
     /// close, so a drawing can never be left half-hidden.
     pub fn clear_all_layer_walks(&mut self) {
-        self.layer_walk.visible.clear();
+        self.visibility.layer_walk.visible.clear();
     }
 
     /// The entity handles of the block record being interacted with: model
@@ -7636,12 +7688,12 @@ impl Scene {
 
     /// Whether any space currently has a walk set.
     pub fn layer_walk_active(&self) -> bool {
-        !self.layer_walk.visible.is_empty()
+        !self.visibility.layer_walk.visible.is_empty()
     }
 
     /// Whether the current interaction space is walked.
     pub fn layer_walk_active_for_current_space(&self) -> bool {
-        self.layer_walk
+        self.visibility.layer_walk
             .visible
             .contains_key(&self.interaction_space_base_key())
     }
@@ -7803,7 +7855,7 @@ impl Scene {
         // flagged invisible / isolated-hidden, mirroring the 2D wire path, plus
         // any whose layer is frozen in the requesting viewport.
         let mut all: Vec<MeshLodSet> = self
-            .meshes
+            .models.meshes
             .iter()
             .filter(|(&h, _)| {
                 self.mesh_entity_visible(h)
@@ -8011,7 +8063,7 @@ impl Scene {
         &self,
         handle: Handle,
     ) -> Option<std::borrow::Cow<'_, ocs_solid::model::Brep>> {
-        if let Some(body) = self.solid_models.get(&handle) {
+        if let Some(body) = self.models.solid_models.get(&handle) {
             return Some(std::borrow::Cow::Borrowed(body));
         }
         let body = match self.document.get_entity(handle) {
@@ -8657,9 +8709,9 @@ impl Scene {
                 .is_some_and(|l| l.is_locked())
             // REFEDIT with "Lock objects not in working set": only the
             // working set can be edited.
-            || (self.refedit_lock
+            || (self.visibility.refedit_lock
                 && self
-                    .refedit_keep
+                    .visibility.refedit_keep
                     .as_ref()
                     .is_some_and(|keep| !keep.contains(&handle)))
     }
@@ -8669,7 +8721,7 @@ impl Scene {
     /// locked-layer entity while its owning plugin keeps write access through
     /// the plugin host API. Absent entities are never reference-only.
     pub fn is_reference_only(&self, handle: Handle) -> bool {
-        self.reference_only.is_marked(handle) && self.document.get_entity(handle).is_some()
+        self.visibility.reference_only.is_marked(handle) && self.document.get_entity(handle).is_some()
     }
 
     /// API v18 selectable-custom owner-stamp flag. Unlike reference-only,
@@ -8685,7 +8737,7 @@ impl Scene {
     /// undo bookkeeping — those belong to the callers (the plugin host API
     /// mutation and the history channels).
     pub(crate) fn set_reference_only_membership(&mut self, handle: Handle, on: bool) -> bool {
-        self.reference_only.set(handle, on)
+        self.visibility.reference_only.set(handle, on)
     }
 
     /// The name of the locked layer `handle` sits on, if any (for messages).
@@ -8743,7 +8795,7 @@ impl Scene {
         // cached list after they changed.
         targets: Option<&HashSet<Handle>>,
     ) -> Vec<MeshLodSet> {
-        if self.block_meshes.is_empty() {
+        if self.models.block_meshes.is_empty() {
             return Vec::new();
         }
         let depth_map = self.draw_depth_map();
@@ -8758,7 +8810,7 @@ impl Scene {
         )
         .with_visibility_reveal(&visibility_reveal)
         .with_layer_walk(layer_walk)
-        .with_annotation_scale(self.annotation_scale)
+        .with_annotation_scale(self.display_settings.annotation_scale)
         .with_viewport(viewport);
         let mut out = Vec::new();
         // Skip block subtrees that hold no mesh at all, the way the instanced
@@ -8782,14 +8834,14 @@ impl Scene {
                 }) {
                     return false;
                 }
-                // The graph walks at `self.annotation_scale`, so the presence
+                // The graph walks at `self.display_settings.annotation_scale`, so the presence
                 // test has to resolve representations at that same scale: at
                 // a different one an annotative INSERT can resolve to another
                 // block, and skipping on that answer would hide real meshes.
                 let block_uses: Vec<_> = render_graph::entity_render_block_uses(
                     &self.document,
                     entity,
-                    self.annotation_scale,
+                    self.display_settings.annotation_scale,
                 )
                 .into_iter()
                 .filter(|block_use| block_use.active)
@@ -8808,7 +8860,7 @@ impl Scene {
                     return;
                 }
                 let handle = entity.common().handle;
-                let Some(original) = self.block_meshes.get(&handle) else {
+                let Some(original) = self.models.block_meshes.get(&handle) else {
                     return;
                 };
                 let sectioned;
@@ -8865,7 +8917,7 @@ impl Scene {
                     material.apply_to_with_face_overrides(
                         &mut transformed,
                         &self.document,
-                        self.material_base_dir.as_deref(),
+                        self.models.material_base_dir.as_deref(),
                     );
                 }
                 if self.highlights.count_display.is_some() || self.visibility_revealed(context.root_handle) {
@@ -8914,13 +8966,13 @@ impl Scene {
                 &entity,
                 insert_color,
                 None,
-                self.material_base_dir.as_deref(),
+                self.models.material_base_dir.as_deref(),
             ),
             layer0_material: crate::scene::model::material_model::resolve_layer_material_with_base(
                 &self.document,
                 &first.common.layer,
                 layer0_color,
-                self.material_base_dir.as_deref(),
+                self.models.material_base_dir.as_deref(),
             ),
         };
         for insert in &path[1..] {
@@ -8986,7 +9038,7 @@ impl Scene {
                 &insert_entity,
                 child_ins_color,
                 Some(&parent.insert_material),
-                self.material_base_dir.as_deref(),
+                self.models.material_base_dir.as_deref(),
             )
         };
         let child_l0_material = if on_l0 {
@@ -8996,7 +9048,7 @@ impl Scene {
                 &self.document,
                 &ins.common.layer,
                 child_l0,
-                self.material_base_dir.as_deref(),
+                self.models.material_base_dir.as_deref(),
             )
         };
         BlockMeshInherit {
@@ -9037,7 +9089,7 @@ impl Scene {
         } else {
             return None;
         };
-        if let Some(keep) = &self.refedit_keep {
+        if let Some(keep) = &self.visibility.refedit_keep {
             if !keep.contains(&h) {
                 c = crate::scene::cache::block_cache::refedit_fade(c, self.current_bg());
             }
@@ -9091,7 +9143,7 @@ impl Scene {
     /// Unlike visible_hatches_for_click this never clones GPU hatch models.
     pub fn visible_hatch_handles_for_edit(&self) -> Vec<Handle> {
         let interactive = self.hatch_interaction_filter();
-        self.hatches
+        self.models.hatches
             .keys()
             .copied()
             .filter(|handle| {
@@ -9107,7 +9159,7 @@ impl Scene {
 
     /// Hatches eligible for click / box / lasso hit-testing in the current
     /// layout. Filters out block-internal source hatches (stored in
-    /// `self.hatches` at block-local coords for the block-defn position,
+    /// `self.models.hatches` at block-local coords for the block-defn position,
     /// which doesn't project correctly through the offset-rel view_proj
     /// and was causing the wrong hatch to be selected on click).
     pub fn visible_hatches_for_click(
@@ -9120,13 +9172,13 @@ impl Scene {
             handles
                 .iter()
                 .filter_map(|&handle| {
-                    self.hatches
+                    self.models.hatches
                         .get(&handle)
                         .and_then(|hatch| visible(handle, hatch))
                 })
                 .collect()
         } else {
-            self.hatches
+            self.models.hatches
                 .iter()
                 .filter_map(|(&handle, hatch)| visible(handle, hatch))
                 .collect()
@@ -9181,7 +9233,7 @@ impl Scene {
                             render_graph::entity_render_block_uses(
                                 &self.document,
                                 entity,
-                                self.annotation_scale,
+                                self.display_settings.annotation_scale,
                             )
                             .into_iter()
                             .any(|block_use| block_use.active)
@@ -9273,7 +9325,7 @@ impl Scene {
         // The cache is keyed on `interaction_space_key`, already walk-folded,
         // so this build always serves the walked interaction space.
         .with_layer_walk(self.interaction_layer_walk())
-        .with_annotation_scale(self.annotation_scale);
+        .with_annotation_scale(self.display_settings.annotation_scale);
         for entity in entities {
             let contextual = crate::scene::annotative::entity_for_annotation_context(
                 &self.document,
@@ -9286,7 +9338,7 @@ impl Scene {
             // holds a hatch, and the visibility tests below are far costlier
             // per entity than this lookup.
             let block_uses: Vec<_> =
-                render_graph::entity_render_block_uses(&self.document, host, self.annotation_scale)
+                render_graph::entity_render_block_uses(&self.document, host, self.display_settings.annotation_scale)
                     .into_iter()
                     .filter(|block_use| {
                         block_use.active
@@ -9474,17 +9526,17 @@ impl Scene {
             // A slot can stand for a whole block. Keep aperture queries
             // indexed even when the number of resident slots is small.
             || wires.iter().any(|wire| wire.stub.is_some())
-            || self.hatches.len() >= Self::INTERACTION_INDEX_MIN_WIRES
-            || self.meshes.len().saturating_add(self.block_meshes.len())
+            || self.models.hatches.len() >= Self::INTERACTION_INDEX_MIN_WIRES
+            || self.models.meshes.len().saturating_add(self.models.block_meshes.len())
                 >= Self::INTERACTION_INDEX_MIN_WIRES
             || self
-                .hatches
+                .models.hatches
                 .values()
                 .any(|hatch| hatch.boundary.len() >= Self::INTERACTION_INDEX_MIN_WORK)
             || self
-                .meshes
+                .models.meshes
                 .values()
-                .chain(self.block_meshes.values())
+                .chain(self.models.block_meshes.values())
                 .any(|set| {
                     set.lods
                         .first()
@@ -10257,9 +10309,9 @@ impl Scene {
                                 *epoch,
                                 CACHE_CATEGORY_INTERACTION,
                                 |handle| {
-                                    self.hatches.contains_key(&handle)
-                                        || self.meshes.contains_key(&handle)
-                                        || self.block_meshes.contains_key(&handle)
+                                    self.models.hatches.contains_key(&handle)
+                                        || self.models.meshes.contains_key(&handle)
+                                        || self.models.block_meshes.contains_key(&handle)
                                         || matches!(
                                             self.document.get_entity(handle),
                                             Some(EntityType::Insert(_))
@@ -10284,7 +10336,7 @@ impl Scene {
         let rebuild_started = crate::perf::enabled().then(iced::time::Instant::now);
         let mut entries: Vec<(u64, [f64; 6])> = Vec::new();
         let interactive = self.hatch_interaction_filter();
-        for (&handle, hatch) in &self.hatches {
+        for (&handle, hatch) in &self.models.hatches {
             if !interactive(handle) {
                 continue;
             }
@@ -10573,7 +10625,7 @@ impl Scene {
     /// Recheck them conservatively instead of assuming their wire bounds
     /// describe every filled/instanced part of an entity.
     pub(crate) fn box_preview_non_wire_handles(&self) -> HashSet<Handle> {
-        let mut handles: HashSet<Handle> = self.hatches.keys().copied().collect();
+        let mut handles: HashSet<Handle> = self.models.hatches.keys().copied().collect();
         handles.extend(self.insert_hatches_for_click().keys().copied());
         handles.extend(
             self.interaction_meshes_arc()
@@ -11134,7 +11186,7 @@ impl Scene {
         pick: glam::DVec3,
     ) -> Option<glam::DVec3> {
         self.restore_solid_models(&[handle]);
-        let body = self.solid_models.get(&handle)?;
+        let body = self.models.solid_models.get(&handle)?;
         let face = model::solid_model::nearest_planar_face(body, pick.to_array())?;
         model::solid_model::planar_face_normal(body, face).map(glam::DVec3::from_array)
     }
@@ -11159,7 +11211,7 @@ impl Scene {
         drop(camera);
         let (handle, pick) = self.solid_click_hit_point(local, view_rot, eye, bounds)?;
         self.restore_solid_models(&[handle]);
-        let body = self.solid_models.get(&handle)?;
+        let body = self.models.solid_models.get(&handle)?;
         let face = crate::scene::model::solid_model::nearest_planar_face(body, pick.to_array())?;
         crate::scene::model::solid_model::planar_face_ucs(body, face, pick.to_array())
             .map(|ucs| (ucs, pick))
@@ -11179,7 +11231,7 @@ impl Scene {
         self.highlights.picked_face_wires = faces
             .and_then(|(handle, faces)| {
                 self.restore_solid_models(&[handle]);
-                let body = self.solid_models.get(&handle)?;
+                let body = self.models.solid_models.get(&handle)?;
                 Some(
                     faces
                         .iter()
@@ -11211,7 +11263,7 @@ impl Scene {
             drop(camera);
             let (handle, pick) = self.solid_click_hit_point(local, view_rot, eye, bounds)?;
             self.restore_solid_models(&[handle]);
-            let body = self.solid_models.get(&handle)?;
+            let body = self.models.solid_models.get(&handle)?;
             let face =
                 crate::scene::model::solid_model::nearest_planar_face(body, pick.to_array())?;
             Some((handle, face))
@@ -11222,7 +11274,7 @@ impl Scene {
         self.highlights.ducs_face = face;
         self.highlights.ducs_face_wires = face
             .and_then(|(handle, face)| {
-                let body = self.solid_models.get(&handle)?;
+                let body = self.models.solid_models.get(&handle)?;
                 Some(
                     crate::scene::model::solid_model::face_outline(body, face)
                         .into_iter()
@@ -11356,7 +11408,7 @@ impl Scene {
         bounds: iced::Rectangle,
         _candidate_handles: Option<&HashSet<Handle>>,
     ) -> Vec<Handle> {
-        if self.block_meshes.is_empty() {
+        if self.models.block_meshes.is_empty() {
             return Vec::new();
         }
         let meshes = self.interaction_meshes_arc();
@@ -11434,7 +11486,7 @@ impl Scene {
         bounds: iced::Rectangle,
         _candidate_handles: Option<&HashSet<Handle>>,
     ) -> Vec<Handle> {
-        if self.block_meshes.is_empty() {
+        if self.models.block_meshes.is_empty() {
             return Vec::new();
         }
         let meshes = self.interaction_meshes_arc();
@@ -11591,7 +11643,7 @@ impl Scene {
         frozen_layers: Option<&HashSet<Handle>>,
         // Paper-space content viewports compute their own annotation
         // scale from `vp_effective_scale`; the Model-space and paper-
-        // sheet paths use `self.annotation_scale` / 1.0 respectively.
+        // sheet paths use `self.display_settings.annotation_scale` / 1.0 respectively.
         // `None` selects the default branch on `current_layout`.
         anno_scale_override: Option<f32>,
         annotation_scale_handle: Option<Handle>,
@@ -11652,7 +11704,7 @@ impl Scene {
                     *slot.insert(self.document.layers.get(e.common().layer.as_str()))
                 }
             };
-        let has_temporary_hidden = self.object_isolation.is_active()
+        let has_temporary_hidden = self.visibility.object_isolation.is_active()
             || !self.previews.preview_hidden.is_empty()
             || !self.previews.command_preview_hidden.is_empty()
             || !self.parametrics.hidden_dynamic_dimensions.is_empty();
@@ -11919,7 +11971,7 @@ impl Scene {
         let is_model_block = block_handle == self.model_space_block_handle();
         // The reference-only designation set drives the wire stamp; captured
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
-        let reference_only_set = self.reference_only.handles();
+        let reference_only_set = self.visibility.reference_only.handles();
         let bg = if self.current_layout == "Model" {
             self.view_state.bg_color
         } else {
@@ -11928,7 +11980,7 @@ impl Scene {
         let anno = if let Some(a) = anno_scale_override {
             a
         } else if self.current_layout == "Model" {
-            self.annotation_scale
+            self.display_settings.annotation_scale
         } else {
             1.0
         };
@@ -12186,7 +12238,7 @@ impl Scene {
         // only the displayed wire run with one tessellated from that same
         // temporary body so every visual style shows the identical live cut.
         if let Some(section) = self.active_live_section(block_handle) {
-            let handles: Vec<Handle> = self.meshes.keys().copied().collect();
+            let handles: Vec<Handle> = self.models.meshes.keys().copied().collect();
             let mut replaced_names: HashSet<String> = HashSet::default();
             let mut replacements: Vec<WireModel> = Vec::new();
             for handle in handles {
@@ -13454,7 +13506,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             self.view_state.paper_bg_color
         };
         let anno = if is_model {
-            self.annotation_scale
+            self.display_settings.annotation_scale
         } else if let Some(viewport) = self.active_viewport {
             self.viewport_annotation_multiplier(viewport)
         } else {
@@ -13504,7 +13556,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             None,
             None,
             paper.then_some(1.0),
-            self.reference_only.handles(),
+            self.visibility.reference_only.handles(),
         );
         // Same solid-corner snaps as the resident paths, so one-off consumers
         // (overlay changed-wires, edit previews) agree with hit-test/snap.

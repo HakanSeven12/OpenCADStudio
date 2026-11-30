@@ -169,7 +169,7 @@ impl<'a> HostSession<'a> {
             // before-image pending-scoped the way set_reference_only does.
             let before = self.app.tabs[self.tab]
                 .scene
-                .reference_only
+                .visibility.reference_only
                 .is_marked(*handle);
             self.app
                 .record_reference_designation_before_pending(self.tab, *handle, before);

@@ -17,7 +17,7 @@ fn reverting_construction_uses_current_visibility_state_and_history() {
         visibility::set_visible(document, parameter, 0, &[member], initially_visible);
         visibility::set_visible(document, parameter, 1, &[member], !initially_visible);
         visibility::apply_state(document, parameter, 0);
-        app.tabs[i].scene.visibility_states.insert(definition, 0);
+        app.tabs[i].scene.visibility.visibility_states.insert(definition, 0);
         let edit = |app: &mut OpenCADStudio, operation| {
             let _ = app.set_block_construction(CmdResult::SetBlockConstruction {
                 document: app.tabs[i].id,
@@ -36,7 +36,7 @@ fn reverting_construction_uses_current_visibility_state_and_history() {
         assert!(construction::is_construction(common));
         assert!(common.invisible);
         visibility::apply_state(&mut app.tabs[i].scene.document, parameter, 1);
-        app.tabs[i].scene.visibility_states.insert(definition, 1);
+        app.tabs[i].scene.visibility.visibility_states.insert(definition, 1);
         let depth = app.tabs[i].history.undo_stack.len();
         edit(&mut app, Operation::Revert);
         let check = |app: &OpenCADStudio, converted, hidden| {

@@ -34,7 +34,7 @@ pub(crate) fn style_wires(wires: &mut [super::WireModel]) {
 impl super::Scene {
     pub(crate) fn construction_revealed(&self, handle: Handle) -> bool {
         self.block_edit_block.is_some_and(|definition| {
-            !self.block_construction_hidden.contains(&definition)
+            !self.visibility.block_construction_hidden.contains(&definition)
                 && self.document.get_entity(handle).is_some_and(|entity| {
                     entity.common().owner_handle == definition && is_construction(entity.common())
                 })
@@ -73,9 +73,9 @@ impl super::Scene {
 
     pub(crate) fn set_construction_shown(&mut self, definition: Handle, shown: bool) {
         let changed = if shown {
-            self.block_construction_hidden.remove(&definition)
+            self.visibility.block_construction_hidden.remove(&definition)
         } else {
-            self.block_construction_hidden.insert(definition)
+            self.visibility.block_construction_hidden.insert(definition)
         };
         if changed {
             self.deselect_all();

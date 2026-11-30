@@ -55,13 +55,13 @@ fn look_at(scene: &mut Scene, x0: f32, y0: f32, x1: f32, y1: f32) {
 fn an_ole_picture_on_a_sheet_follows_the_sheet_zoom() {
     let (mut scene, handle) = sheet_with_ole();
     assert_eq!(
-        scene.images[&handle].width, 1600,
+        scene.models.images[&handle].width, 1600,
         "before the view is known, the picture keeps its default size"
     );
 
     // The whole picture in view: drawn near the size it shows, never larger.
     look_at(&mut scene, 0.0, 0.0, 100.0, 100.0);
-    let whole = &scene.images[&handle];
+    let whole = &scene.models.images[&handle];
     assert!(
         (400..=1000).contains(&whole.width),
         "drawn at the size it shows on the sheet, got {}",
@@ -70,7 +70,7 @@ fn an_ole_picture_on_a_sheet_follows_the_sheet_zoom() {
 
     // Zoomed in on a tenth of it: that part again at screen resolution.
     look_at(&mut scene, 40.0, 40.0, 50.0, 50.0);
-    let zoomed = &scene.images[&handle];
+    let zoomed = &scene.models.images[&handle];
     assert!(
         zoomed.height > 1600 + 2 + 400,
         "the part in view is drawn sharper below the whole picture, got {}×{}",
@@ -129,11 +129,11 @@ fn the_sheet_shows_the_raster_a_zoom_step_draws_again() {
     // The frame on screen while the worker draws. The renderer keeps the
     // lists of the frame it drew, as `shown` does here.
     let (shown, before) = sheet_frame(&scene);
-    let old = std::sync::Arc::clone(&scene.images[&handle].pixels);
+    let old = std::sync::Arc::clone(&scene.models.images[&handle].pixels);
 
     let job = scene.take_reseed_job().expect("a job for the worker");
     assert_eq!(scene.apply_reseed(job.render()), 1);
-    let fresh = scene.images[&handle].clone();
+    let fresh = scene.models.images[&handle].clone();
     assert!(
         !std::sync::Arc::ptr_eq(&old, &fresh.pixels),
         "the zoom step drew the picture again"
@@ -228,7 +228,7 @@ fn sheet_with_ole_pictures() -> (Scene, Vec<Handle>) {
 fn a_zoom_step_draws_each_underlay_once() {
     let (mut scene, handles) = model_with_underlays();
     assert!(
-        handles.iter().all(|h| scene.images.contains_key(h)),
+        handles.iter().all(|h| scene.models.images.contains_key(h)),
         "the underlays are drawn"
     );
     let before = seeds();
@@ -239,7 +239,7 @@ fn a_zoom_step_draws_each_underlay_once() {
         "one render of each underlay"
     );
     assert!(
-        handles.iter().all(|h| scene.images.contains_key(h)),
+        handles.iter().all(|h| scene.models.images.contains_key(h)),
         "still drawn"
     );
 }
@@ -255,7 +255,7 @@ fn a_zoom_step_draws_each_ole_picture_once() {
         "one render of each picture"
     );
     assert!(
-        handles.iter().all(|h| scene.images.contains_key(h)),
+        handles.iter().all(|h| scene.models.images.contains_key(h)),
         "still drawn"
     );
 }

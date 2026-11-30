@@ -1338,7 +1338,7 @@ impl Scene {
                 // The designation set is scene state, not document state: a
                 // designated entity's set entry joins the same first-touch
                 // recording so undo restores entity and designation together.
-                if self.reference_only.is_marked(h) {
+                if self.visibility.reference_only.is_marked(h) {
                     self.record_undo_reference_designation_before(h);
                 }
             }
@@ -1383,7 +1383,7 @@ impl Scene {
             self.document.remove_entity_arc(h);
             // The set entry dies with its entity (an absent entity is never
             // reference-only). Undo restores it through the recorded channel.
-            self.reference_only.remove(h);
+            self.visibility.reference_only.remove(h);
             selection_changed |= self.selection_set.selected.remove(&h);
             if self.highlights.hover_highlight == Some(h) {
                 self.highlights.hover_highlight = None;

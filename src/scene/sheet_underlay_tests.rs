@@ -87,12 +87,12 @@ fn an_underlay_on_a_sheet_follows_the_sheet_zoom() {
 
     // The whole page in view.
     look_at(&mut scene, 0.0, 0.0, 100.0, 100.0);
-    let whole = scene.images[&handle].clone();
+    let whole = scene.models.images[&handle].clone();
 
     // Zoomed in on a hundredth of it: that part again, at the scale of the
     // view, in the raster with the whole page.
     look_at(&mut scene, 40.0, 40.0, 50.0, 50.0);
-    let zoomed = &scene.images[&handle];
+    let zoomed = &scene.models.images[&handle];
     assert!(
         !std::sync::Arc::ptr_eq(&whole.pixels, &zoomed.pixels),
         "the zoom step drew the page again"
@@ -128,7 +128,7 @@ fn the_model_view_has_no_say_in_a_sheet_underlay() {
 
     scene.set_current_layout("Sheet".to_string());
     look_at(&mut scene, 0.0, 0.0, 100.0, 100.0);
-    let shown = &scene.images[&handle];
+    let shown = &scene.models.images[&handle];
     assert!(
         shown.width >= 400,
         "drawn for the size it shows on the sheet, got {} pixels",
@@ -152,14 +152,14 @@ fn a_sheet_zoom_leaves_a_model_underlay_alone() {
     let in_model = scene.add_entity(EntityType::Underlay(underlay));
     scene.set_current_layout("Sheet".to_string());
     look_at(&mut scene, 0.0, 0.0, 100.0, 100.0);
-    let before = std::sync::Arc::clone(&scene.images[&in_model].pixels);
+    let before = std::sync::Arc::clone(&scene.models.images[&in_model].pixels);
 
     rest_at(&mut scene, 40.0, 40.0, 50.0, 50.0);
     let job = scene.take_reseed_job().expect("a job for the worker");
     assert_eq!(job.len(), 1, "the page on the sheet alone");
     scene.apply_reseed(job.render());
     assert!(
-        std::sync::Arc::ptr_eq(&before, &scene.images[&in_model].pixels),
+        std::sync::Arc::ptr_eq(&before, &scene.models.images[&in_model].pixels),
         "the page in model space keeps its raster"
     );
 }

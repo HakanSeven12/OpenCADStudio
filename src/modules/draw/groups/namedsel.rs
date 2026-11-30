@@ -1,6 +1,7 @@
-// NAMEDSEL: save the selection under a name, recall it, rename or delete a
-// set, or list the sets. Each choice runs the typed `NAMEDSEL SAVE | RECALL |
-// RENAME | DELETE | ?` form, so a change is undone the same way.
+// NAMEDSEL: save the selection under a name, recall it, add objects to a
+// set or remove them, rename or delete a set, or list the sets. Each choice
+// runs the typed `NAMEDSEL SAVE | RECALL | ADD | REMOVE | RENAME | DELETE | ?`
+// form, so a change is undone the same way.
 
 use document::Handle;
 use glam::DVec3;
@@ -8,15 +9,27 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult, CommandSuggestion, InputKind};
 use crate::scene::model::wire_model::WireModel;
 
+/// What the objects selected at the command's own prompt are for.
+#[derive(Clone, Copy)]
+enum Gather {
+    Save,
+    Add,
+    Remove,
+}
+
 enum Step {
-    /// Save / Recall / Rename / Delete / ?
+    /// Save / Recall / Add / Remove / Rename / Delete / ?
     Option,
-    /// Select the objects to save (Save with nothing selected).
-    Select,
+    /// Select the objects to save, add or remove (with nothing selected).
+    Select(Gather),
     /// Type the name to save the selection under.
     SaveName,
     /// Type the name of the set to recall.
     RecallName,
+    /// Type the name of the set to add the objects to.
+    AddName,
+    /// Type the name of the set to remove the objects from.
+    RemoveName,
     /// Type the name of the set to rename.
     RenameOld,
     /// Type the new name.
@@ -26,8 +39,8 @@ enum Step {
 }
 
 pub struct NamedSelCommand {
-    /// The objects Save takes: the selection when the command started, or
-    /// the objects selected at its own prompt.
+    /// The objects Save, Add and Remove take: the selection when the command
+    /// started, or the objects selected at its own prompt.
     selection: Vec<Handle>,
     /// The drawing's set names, offered at the name steps.
     names: Vec<String>,
@@ -43,12 +56,27 @@ impl NamedSelCommand {
         }
     }
 
-    fn save(&self, name: &str) -> String {
-        let mut text = format!("NAMEDSEL SAVE {name}");
+    /// The typed form `NAMEDSEL <sub> <name> <handle>...` for the selection.
+    fn typed(&self, sub: &str, name: &str) -> String {
+        use std::fmt::Write;
+        let mut text = format!("NAMEDSEL {sub} {name}");
         for handle in &self.selection {
-            text.push_str(&format!(" {:X}", handle.value()));
+            let _ = write!(text, " {:X}", handle.value());
         }
         text
+    }
+
+    /// The step after the option that takes the selection: its name step,
+    /// or the command's own "Select objects:" first.
+    fn gather(&self, gather: Gather) -> Step {
+        if self.selection.is_empty() {
+            return Step::Select(gather);
+        }
+        match gather {
+            Gather::Save => Step::SaveName,
+            Gather::Add => Step::AddName,
+            Gather::Remove => Step::RemoveName,
+        }
     }
 }
 
@@ -60,15 +88,18 @@ impl CadCommand for NamedSelCommand {
     fn prompt(&self) -> String {
         match &self.step {
             Step::Option => {
-                crate::t!("NAMEDSEL  Enter an option [Save/Recall/Rename/Delete/?]:").into_owned()
+                crate::t!("NAMEDSEL  Enter an option [Save/Recall/Add/Remove/Rename/Delete/?]:")
+                    .into_owned()
             }
-            Step::Select => crate::t!("NAMEDSEL  Select objects:").into_owned(),
+            Step::Select(_) => crate::t!("NAMEDSEL  Select objects:").into_owned(),
             Step::SaveName => {
                 crate::t!("NAMEDSEL  Enter a name for the selection set:").into_owned()
             }
-            Step::RecallName | Step::RenameOld | Step::DeleteName => {
-                crate::t!("NAMEDSEL  Enter the selection set name:").into_owned()
-            }
+            Step::RecallName
+            | Step::AddName
+            | Step::RemoveName
+            | Step::RenameOld
+            | Step::DeleteName => crate::t!("NAMEDSEL  Enter the selection set name:").into_owned(),
             Step::RenameNew { old } => crate::t!(
                 "NAMEDSEL  Enter a new name for \"%{old}\":",
                 old = old.as_str()
@@ -82,6 +113,8 @@ impl CadCommand for NamedSelCommand {
             Step::Option => vec![
                 CmdOption::new(crate::t!("Save").as_ref(), "S"),
                 CmdOption::new(crate::t!("Recall").as_ref(), "R"),
+                CmdOption::new(crate::t!("Add").as_ref(), "A"),
+                CmdOption::new(crate::t!("Remove").as_ref(), "REM"),
                 CmdOption::new(crate::t!("Rename").as_ref(), "REN"),
                 CmdOption::new(crate::t!("Delete").as_ref(), "D"),
                 CmdOption::new("?", "?"),
@@ -92,19 +125,23 @@ impl CadCommand for NamedSelCommand {
 
     fn input_kind(&self) -> InputKind {
         match self.step {
-            Step::Option | Step::Select => InputKind::default(),
+            Step::Option | Step::Select(_) => InputKind::default(),
             _ => InputKind::FreeText,
         }
     }
 
     fn wants_text_input(&self) -> bool {
-        !matches!(self.step, Step::Select)
+        !matches!(self.step, Step::Select(_))
     }
 
     fn text_suggestions(&self, input: &str) -> Vec<CommandSuggestion> {
         if !matches!(
             self.step,
-            Step::RecallName | Step::RenameOld | Step::DeleteName
+            Step::RecallName
+                | Step::AddName
+                | Step::RemoveName
+                | Step::RenameOld
+                | Step::DeleteName
         ) {
             return Vec::new();
         }
@@ -123,9 +160,10 @@ impl CadCommand for NamedSelCommand {
         }
         if let Step::Option = self.step {
             self.step = match text.to_ascii_uppercase().as_str() {
-                "S" | "SAVE" if self.selection.is_empty() => Step::Select,
-                "S" | "SAVE" => Step::SaveName,
+                "S" | "SAVE" => self.gather(Gather::Save),
                 "R" | "RECALL" => Step::RecallName,
+                "A" | "ADD" => self.gather(Gather::Add),
+                "REM" | "REMOVE" => self.gather(Gather::Remove),
                 "REN" | "RENAME" => Step::RenameOld,
                 "D" | "DELETE" => Step::DeleteName,
                 "?" | "LIST" => return Some(CmdResult::Dispatch("NAMEDSEL ?".to_string())),
@@ -139,7 +177,9 @@ impl CadCommand for NamedSelCommand {
             ));
         }
         Some(match &self.step {
-            Step::SaveName => CmdResult::Dispatch(self.save(text)),
+            Step::SaveName => CmdResult::Dispatch(self.typed("SAVE", text)),
+            Step::AddName => CmdResult::Dispatch(self.typed("ADD", text)),
+            Step::RemoveName => CmdResult::Dispatch(self.typed("REMOVE", text)),
             Step::RecallName => CmdResult::Dispatch(format!("NAMEDSEL RECALL {text}")),
             Step::RenameOld => {
                 self.step = Step::RenameNew {
@@ -149,23 +189,23 @@ impl CadCommand for NamedSelCommand {
             }
             Step::RenameNew { old } => CmdResult::Dispatch(format!("NAMEDSEL RENAME {old} {text}")),
             Step::DeleteName => CmdResult::Dispatch(format!("NAMEDSEL DELETE {text}")),
-            Step::Option | Step::Select => CmdResult::NeedPoint,
+            Step::Option | Step::Select(_) => CmdResult::NeedPoint,
         })
     }
 
     fn is_selection_gathering(&self) -> bool {
-        matches!(self.step, Step::Select)
+        matches!(self.step, Step::Select(_))
     }
 
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if !matches!(self.step, Step::Select) {
+        let Step::Select(gather) = self.step else {
             return CmdResult::NeedPoint;
-        }
+        };
         if handles.is_empty() {
             return CmdResult::Cancel;
         }
         self.selection = handles;
-        self.step = Step::SaveName;
+        self.step = self.gather(gather);
         CmdResult::NeedPoint
     }
 
@@ -239,6 +279,20 @@ mod tests {
             "NAMEDSEL DELETE FRAME"
         );
 
+        let mut add = command(&[0x2A, 0x31]);
+        let _ = add.on_text_input("A");
+        assert_eq!(
+            dispatched(add.on_text_input("FRAME")),
+            "NAMEDSEL ADD FRAME 2A 31"
+        );
+
+        let mut remove = command(&[0x2A, 0x31]);
+        let _ = remove.on_text_input("REM");
+        assert_eq!(
+            dispatched(remove.on_text_input("FRAME")),
+            "NAMEDSEL REMOVE FRAME 2A 31"
+        );
+
         let mut list = command(&[]);
         assert_eq!(dispatched(list.on_text_input("?")), "NAMEDSEL ?");
     }
@@ -251,7 +305,7 @@ mod tests {
             .into_iter()
             .map(|option| option.keyword)
             .collect();
-        assert_eq!(keys, ["S", "R", "REN", "D", "?"]);
+        assert_eq!(keys, ["S", "R", "A", "REM", "REN", "D", "?"]);
         let _ = command.on_text_input("R");
         assert!(command.options().is_empty());
     }
@@ -272,6 +326,28 @@ mod tests {
         let _ = save.on_selection_complete(vec![Handle::new(0x2A)]);
         assert!(!save.is_selection_gathering());
         assert_eq!(dispatched(save.on_text_input("A")), "NAMEDSEL SAVE A 2A");
+    }
+
+    #[test]
+    fn add_and_remove_with_no_selection_gather_objects_first() {
+        for (option, sub) in [("ADD", "ADD"), ("REMOVE", "REMOVE")] {
+            let mut change = command(&[]);
+            let _ = change.on_text_input(option);
+            assert!(change.is_selection_gathering(), "{option}");
+            assert!(matches!(
+                change.on_selection_complete(Vec::new()),
+                CmdResult::Cancel
+            ));
+
+            let mut change = command(&[]);
+            let _ = change.on_text_input(option);
+            let _ = change.on_selection_complete(vec![Handle::new(0x2A)]);
+            assert!(!change.is_selection_gathering(), "{option}");
+            assert_eq!(
+                dispatched(change.on_text_input("FRAME")),
+                format!("NAMEDSEL {sub} FRAME 2A")
+            );
+        }
     }
 
     #[test]
@@ -302,5 +378,16 @@ mod tests {
             .map(|suggestion| suggestion.value)
             .collect();
         assert_eq!(names, ["FRAME"]);
+
+        for option in ["A", "REM"] {
+            let mut change = command(&[0x2A]);
+            let _ = change.on_text_input(option);
+            let names: Vec<String> = change
+                .text_suggestions("f")
+                .into_iter()
+                .map(|suggestion| suggestion.value)
+                .collect();
+            assert_eq!(names, ["FRAME"], "{option}");
+        }
     }
 }

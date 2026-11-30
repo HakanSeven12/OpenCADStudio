@@ -646,7 +646,7 @@ impl OpenCADStudio {
                 self.capture_grip_history_originals(i, &edited_handles);
                 init_mark("history-originals");
                 for &handle in &preview_handles {
-                    if !self.tabs[i].scene.meshes.contains_key(&handle) {
+                    if !self.tabs[i].scene.models.meshes.contains_key(&handle) {
                         self.tabs[i].scene.previews.preview_hidden.insert(handle);
                     }
                 }
@@ -1252,7 +1252,7 @@ impl OpenCADStudio {
                 .grip_preview_handles
                 .iter()
                 .copied()
-                .filter(|handle| self.tabs[i].scene.meshes.contains_key(handle))
+                .filter(|handle| self.tabs[i].scene.models.meshes.contains_key(handle))
                 .map(|handle| (handle, crate::scene::ChangeKind::Modified))
                 .collect();
             if !mesh_changes.is_empty() {

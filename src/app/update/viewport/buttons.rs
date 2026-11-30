@@ -1582,9 +1582,9 @@ impl OpenCADStudio {
                     if inject_first {
                         let surface_area = self.tabs[i]
                             .scene
-                            .meshes
+                            .models.meshes
                             .get(&handle)
-                            .or_else(|| self.tabs[i].scene.block_meshes.get(&handle))
+                            .or_else(|| self.tabs[i].scene.models.block_meshes.get(&handle))
                             .map(|mesh| mesh.metrics.surface_area);
                         if let Some(entity) = nested
                             .map(|(entity, _)| entity)
@@ -1620,7 +1620,7 @@ impl OpenCADStudio {
                         .map(|c| c.name() == "HATCHEDIT")
                         .unwrap_or(false)
                     {
-                        if let Some(model) = self.tabs[i].scene.hatches.get(&handle).cloned() {
+                        if let Some(model) = self.tabs[i].scene.models.hatches.get(&handle).cloned() {
                             let entity = self.tabs[i].scene.document.get_entity(handle);
                             let annotative = entity.is_some_and(|entity| {
                                 crate::scene::annotative::is_annotative(

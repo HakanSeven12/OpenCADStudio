@@ -561,7 +561,7 @@ impl Scene {
                 }
             }
             if !handle.is_null() {
-                let current = match self.visibility_states.get(&br) {
+                let current = match self.visibility.visibility_states.get(&br) {
                     Some(&index) => index,
                     None => super::block_visibility::parameter(&self.document, br).map_or(
                         0,
@@ -604,16 +604,16 @@ impl Scene {
 
         if !handle.is_null() {
             Self::adopt_attributes(&mut self.document, handle);
-            if let Some(keep) = self.refedit_keep.as_mut() {
+            if let Some(keep) = self.visibility.refedit_keep.as_mut() {
                 keep.insert(handle);
             }
             self.invalidate_dependency_index();
             if let Some(mut model) = hatch_seed {
                 model.entity = Some(handle);
-                self.hatches.insert(handle, model);
+                self.models.hatches.insert(handle, model);
             }
             if let Some(model) = image_seed {
-                self.images.insert(handle, model);
+                self.models.images.insert(handle, model);
             }
             if let Some(mut model) = mesh_seed {
                 // Tessellated before the document assigned the handle, so the
@@ -629,12 +629,12 @@ impl Scene {
                         entity,
                         color,
                         None,
-                        self.material_base_dir.as_deref(),
+                        self.models.material_base_dir.as_deref(),
                     );
                     material.apply_to_with_face_overrides(
                         &mut model,
                         &self.document,
-                        self.material_base_dir.as_deref(),
+                        self.models.material_base_dir.as_deref(),
                     );
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
                         &mut model,
@@ -642,7 +642,7 @@ impl Scene {
                         entity,
                     );
                 }
-                self.meshes.insert(handle, model);
+                self.models.meshes.insert(handle, model);
             }
             if bump {
                 if affects_blocks {
@@ -937,16 +937,16 @@ impl Scene {
 
         // Drop stale derived caches for this handle, then reseed for the new
         // entity's type (which may differ from the old one).
-        self.hatches.remove(&handle);
-        self.images.remove(&handle);
-        self.meshes.remove(&handle);
-        self.solid_models.remove(&handle);
+        self.models.hatches.remove(&handle);
+        self.models.images.remove(&handle);
+        self.models.meshes.remove(&handle);
+        self.models.solid_models.remove(&handle);
         if let Some(mut model) = hatch_seed {
             model.entity = Some(handle);
-            self.hatches.insert(handle, model);
+            self.models.hatches.insert(handle, model);
         }
         if let Some(model) = image_seed {
-            self.images.insert(handle, model);
+            self.models.images.insert(handle, model);
         }
         if let Some(mut model) = mesh_seed {
             if let Some(entity) = self.document.get_entity(handle) {
@@ -956,12 +956,12 @@ impl Scene {
                     entity,
                     color,
                     None,
-                    self.material_base_dir.as_deref(),
+                    self.models.material_base_dir.as_deref(),
                 );
                 material.apply_to_with_face_overrides(
                     &mut model,
                     &self.document,
-                    self.material_base_dir.as_deref(),
+                    self.models.material_base_dir.as_deref(),
                 );
                 crate::scene::model::visual_style_model::apply_mesh_visual_style(
                     &mut model,
@@ -969,7 +969,7 @@ impl Scene {
                     entity,
                 );
             }
-            self.meshes.insert(handle, model);
+            self.models.meshes.insert(handle, model);
         }
 
         if affects_blocks {
@@ -1043,16 +1043,16 @@ impl Scene {
                 (hatch_seed, image_seed)
             }
         };
-        self.hatches.remove(&handle);
-        self.images.remove(&handle);
-        self.meshes.remove(&handle);
-        self.solid_models.remove(&handle);
+        self.models.hatches.remove(&handle);
+        self.models.images.remove(&handle);
+        self.models.meshes.remove(&handle);
+        self.models.solid_models.remove(&handle);
         if let Some(mut model) = hatch_seed {
             model.entity = Some(handle);
-            self.hatches.insert(handle, model);
+            self.models.hatches.insert(handle, model);
         }
         if let Some(model) = image_seed {
-            self.images.insert(handle, model);
+            self.models.images.insert(handle, model);
         }
         self.refresh_meshes_for_handles(&[handle]);
         self.restore_solid_models(&[handle]);
@@ -1087,7 +1087,7 @@ impl Scene {
 
         let bodies: Vec<(Handle, ocs_solid::model::Brep)> = handles
             .iter()
-            .filter(|handle| !self.solid_models.contains_key(handle))
+            .filter(|handle| !self.models.solid_models.contains_key(handle))
             .filter_map(|&handle| {
                 let tree = self.document.solid_history_tree(handle);
                 let rebuilt = || {
@@ -1124,7 +1124,7 @@ impl Scene {
                 Some((handle, body))
             })
             .collect();
-        self.solid_models.extend(bodies);
+        self.models.solid_models.extend(bodies);
     }
 
     /// Re-tessellate only the named ACIS entities. The former edit path
@@ -1152,9 +1152,9 @@ impl Scene {
             })
             .collect();
         for handle in handles {
-            self.meshes.remove(handle);
-            self.block_meshes.remove(handle);
-            self.solid_models.remove(handle);
+            self.models.meshes.remove(handle);
+            self.models.block_meshes.remove(handle);
+            self.models.solid_models.remove(handle);
         }
         // The overwhelmingly common Undo/Redo target is 2-D geometry. Return
         // before scanning every Layout object just to discover there is no mesh
@@ -1203,12 +1203,12 @@ impl Scene {
                         entity.as_ref(),
                         color,
                         None,
-                        self.material_base_dir.as_deref(),
+                        self.models.material_base_dir.as_deref(),
                     )
                     .apply_to_with_face_overrides(
                         &mut mesh,
                         &self.document,
-                        self.material_base_dir.as_deref(),
+                        self.models.material_base_dir.as_deref(),
                     );
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
                         &mut mesh,
@@ -1226,10 +1226,10 @@ impl Scene {
             .collect();
         for (handle, mut mesh, top_level) in built {
             if top_level {
-                self.meshes.insert(handle, mesh);
+                self.models.meshes.insert(handle, mesh);
             } else {
                 mesh.prepare_instance_source(handle);
-                self.block_meshes.insert(handle, mesh);
+                self.models.block_meshes.insert(handle, mesh);
             }
         }
     }
@@ -1802,11 +1802,11 @@ impl Scene {
     }
 
     pub(crate) fn clear_derived_caches_for(&mut self, handle: Handle) {
-        self.hatches.remove(&handle);
-        self.images.remove(&handle);
-        self.meshes.remove(&handle);
-        self.block_meshes.remove(&handle);
-        self.solid_models.remove(&handle);
+        self.models.hatches.remove(&handle);
+        self.models.images.remove(&handle);
+        self.models.meshes.remove(&handle);
+        self.models.block_meshes.remove(&handle);
+        self.models.solid_models.remove(&handle);
     }
 
     /// Create a block definition from already-owned entities (no source
@@ -2323,7 +2323,7 @@ impl Scene {
             )
         });
         let (mut models, mut hosts): (Vec<_>, Vec<_>) = self
-            .hatches
+            .models.hatches
             .iter()
             .filter(|(&handle, _)| {
                 self.hatch_fill_shown(
@@ -2645,7 +2645,7 @@ impl Scene {
         )
         .with_visibility_reveal(&visibility_reveal)
         .with_layer_walk(layer_walk)
-        .with_annotation_scale(self.annotation_scale)
+        .with_annotation_scale(self.display_settings.annotation_scale)
         .with_viewport(viewport);
         let mut hatch_block_memo = std::collections::HashMap::new();
         let mut models = Vec::new();
@@ -2663,7 +2663,7 @@ impl Scene {
                 if context.is_instanced() {
                     return true;
                 }
-                if self.object_isolation.hides(common.handle)
+                if self.visibility.object_isolation.hides(common.handle)
                     || (!include_preview_hidden && self.previews.preview_hidden.contains(&common.handle))
                     || self.parametrics.hidden_dynamic_dimensions.contains(&common.handle)
                     // A dynamic dimension never plots.
@@ -2891,7 +2891,7 @@ impl Scene {
         )
         .with_visibility_reveal(&visibility_reveal)
         .with_layer_walk(layer_walk)
-        .with_annotation_scale(self.annotation_scale);
+        .with_annotation_scale(self.display_settings.annotation_scale);
         let mut models = Vec::new();
         let mut wipeout_sources = rustc_hash::FxHashMap::default();
         let mut wipeout_block_memo = std::collections::HashMap::new();
@@ -3593,7 +3593,7 @@ impl Scene {
         };
         let unresolved = self.document.entities().any(|entity| match entity {
             EntityType::RasterImage(img) => {
-                matches_name(img) && !self.images.contains_key(&img.common.handle)
+                matches_name(img) && !self.models.images.contains_key(&img.common.handle)
             }
             _ => false,
         });
@@ -3604,7 +3604,7 @@ impl Scene {
     }
 
     fn populate_images_from_document_unbumped(&mut self) {
-        self.images.clear();
+        self.models.images.clear();
         let entries: Vec<(Handle, document::entities::EntityType)> = self
             .document
             .entities()
@@ -3618,7 +3618,7 @@ impl Scene {
             .collect();
         for (handle, entity) in entries {
             if let Some(model) = self.image_seed_for(&entity) {
-                self.images.insert(handle, model);
+                self.models.images.insert(handle, model);
             }
         }
     }
@@ -3648,7 +3648,7 @@ impl Scene {
         };
         if let Some(mut model) = new_model {
             model.entity = Some(handle);
-            self.hatches.insert(handle, model);
+            self.models.hatches.insert(handle, model);
         }
     }
 
@@ -3658,7 +3658,7 @@ impl Scene {
     }
 
     fn populate_hatches_from_document_unbumped(&mut self) {
-        self.hatches.clear();
+        self.models.hatches.clear();
 
         let entries: Vec<(Handle, EntityType)> = self
             .document
@@ -3679,7 +3679,7 @@ impl Scene {
             .collect();
 
         use crate::par::prelude::*;
-        self.hatches = entries
+        self.models.hatches = entries
             .into_par_iter()
             .filter_map(|(handle, kind)| {
                 // Paper-space entities live in sheet coordinates — world_offset must not
@@ -3736,7 +3736,7 @@ impl Scene {
             if !picture.is_metafile() {
                 return None;
             }
-            let shown = self.images.get(&ole.common.handle)?;
+            let shown = self.models.images.get(&ole.common.handle)?;
             return ImageModel::from_ole2frame(ole).map(|model| ImageModel {
                 render_instance: shown.render_instance.clone(),
                 draw_depth: shown.draw_depth,
@@ -3783,12 +3783,12 @@ impl Scene {
 
     fn populate_meshes_impl(&mut self, incremental: bool, bump: bool) {
         if !incremental {
-            self.meshes.clear();
-            self.block_meshes.clear();
+            self.models.meshes.clear();
+            self.models.block_meshes.clear();
             // The B-rep cache follows the entities too: an undo that rebuilds
             // everything left the undone fillet's body here, and the next
             // edge operation brought it back (#1107). Restored on demand.
-            self.solid_models.clear();
+            self.models.solid_models.clear();
         }
         // BLOCK-entity handles of the layout (model + paper) blocks. A solid
         // owned by one of these is top-level; anything else lives in a block
@@ -3823,8 +3823,8 @@ impl Scene {
                     // Incremental (post-xref) pass: leave already-tessellated
                     // host solids untouched, only build the newly merged ones.
                     if incremental
-                        && (self.meshes.contains_key(&handle)
-                            || self.block_meshes.contains_key(&handle))
+                        && (self.models.meshes.contains_key(&handle)
+                            || self.models.block_meshes.contains_key(&handle))
                     {
                         return None;
                     }
@@ -3861,12 +3861,12 @@ impl Scene {
                         &entity,
                         color,
                         None,
-                        self.material_base_dir.as_deref(),
+                        self.models.material_base_dir.as_deref(),
                     );
                     material.apply_to_with_face_overrides(
                         &mut mesh,
                         &self.document,
-                        self.material_base_dir.as_deref(),
+                        self.models.material_base_dir.as_deref(),
                     );
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
                         &mut mesh,
@@ -3887,10 +3887,10 @@ impl Scene {
         let changed = !incremental || !built.is_empty();
         for (handle, mut m, top_level) in built {
             if top_level {
-                self.meshes.insert(handle, m);
+                self.models.meshes.insert(handle, m);
             } else {
                 m.prepare_instance_source(handle);
-                self.block_meshes.insert(handle, m);
+                self.models.block_meshes.insert(handle, m);
             }
         }
 
@@ -4204,12 +4204,12 @@ impl Scene {
         self.previews.preview_wires = vec![];
         self.previews.preview_text = vec![];
         self.current_layout = "Model".to_string();
-        self.hatches = HashMap::default();
+        self.models.hatches = HashMap::default();
         self.caches.associative_hatch_source_cache.borrow_mut().take();
-        self.images = HashMap::default();
-        self.meshes = HashMap::default();
-        self.block_meshes = HashMap::default();
-        self.solid_models = HashMap::default();
+        self.models.images = HashMap::default();
+        self.models.meshes = HashMap::default();
+        self.models.block_meshes = HashMap::default();
+        self.models.solid_models = HashMap::default();
         *self.view_state.camera.borrow_mut() = Camera::default();
         self.camera_generation += 1;
         // A brand-new/replaced document has none of these yet — without

@@ -138,7 +138,7 @@ fn live_section_rebuilds_an_uncached_persisted_solid() {
     solid.set_sat_document(&sat);
     let mut scene = Scene::new();
     let handle = scene.add_entity(EntityType::Solid3D(solid));
-    assert!(!scene.solid_models.contains_key(&handle));
+    assert!(!scene.models.solid_models.contains_key(&handle));
 
     let clipped = scene
         .sectioned_body(

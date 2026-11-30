@@ -37,6 +37,8 @@ pub const QAT_PICKER_ID: &str = "QAT_MORE_COMMANDS";
 pub const QAT_PICKER_INPUT: &str = "qat_more_commands_input";
 /// A bar with a ▾ under it.
 const CUSTOMIZE_ICON: &str = "M6 7h12 M8.5 11.5L12 15l3.5-3.5";
+/// The customize button while some items have no room: a ».
+const OVERFLOW_ICON: &str = "M6 7l5 5-5 5 M13 7l5 5-5 5";
 /// Starts the dropdown id of a split item's list.
 const SPLIT_PREFIX: &str = "qat:";
 /// Two overlapping windows.
@@ -425,18 +427,118 @@ impl Ribbon {
         items
             .enumerate()
             .map(|(index, item)| RightPress::for_target(MenuTarget::Qat(index), item).into())
-            .chain(std::iter::once(self.customize_button()))
             .collect()
     }
 
-    /// The button at the end of the toolbar that opens its customize menu.
-    fn customize_button(&self) -> Element<'_, Message> {
+    /// About how wide the toolbar's `item` is, until it is laid out.
+    fn qat_item_estimate(item: &QatItem) -> f32 {
+        let combo = |w: f32| w + 2.0 * metrics::QAT_COMBO_MARGIN;
+        match item {
+            QatItem::Separator => 2.0 * metrics::QAT_SEPARATOR_MARGIN + 1.0,
+            QatItem::Builtin(QatBuiltin::LayerCombo) => combo(metrics::QAT_COMBO_W),
+            QatItem::Builtin(
+                QatBuiltin::Color | QatBuiltin::Linetype | QatBuiltin::Lineweight,
+            ) => combo(metrics::QAT_PROP_COMBO_W),
+            QatItem::Builtin(
+                QatBuiltin::SwitchWindows
+                | QatBuiltin::UserInterface
+                | QatBuiltin::Undo
+                | QatBuiltin::Redo,
+            ) => metrics::QAT_MENU_BUTTON_W,
+            QatItem::Builtin(_) => combo(metrics::QAT_STYLE_COMBO_W),
+            QatItem::Command(_) => metrics::QAT_BUTTON,
+        }
+    }
+
+    /// How many of the toolbar's items the title bar holds in front of its
+    /// overflow button, beside the logo, the window buttons, the search
+    /// magnifier and a little of the drawing's name, and the width all of
+    /// them take there (NaN while one was never laid out). `None` when not
+    /// even the overflow button fits: the toolbar leaves the bar.
+    pub(super) fn title_qat_fit(&self) -> (Option<usize>, f32) {
+        let mut cells = self.qat_item_w.borrow_mut();
+        cells.resize_with(self.layout.qat.len(), || {
+            std::sync::Arc::new(std::sync::atomic::AtomicU32::new(f32::NAN.to_bits()))
+        });
+        let measured: Vec<f32> = cells
+            .iter()
+            .map(|w| f32::from_bits(w.load(std::sync::atomic::Ordering::Relaxed)))
+            .collect();
+        let widths: Vec<f32> = measured
+            .iter()
+            .zip(&self.layout.qat)
+            .map(|(w, item)| if w.is_nan() { Self::qat_item_estimate(item) } else { *w })
+            .collect();
+        // Each item and the customize button keep a gap before the next.
+        let row = |k: usize| {
+            widths[..k].iter().sum::<f32>() + k as f32 * TOP_HIST_GAP + metrics::QAT_CUSTOMIZE_W
+        };
+        let all = widths.len();
+        let natural = if measured.iter().any(|w| w.is_nan()) {
+            f32::NAN
+        } else {
+            row(all)
+        };
+        let room = crate::ui::title_bar::start_room(self.win_w, super::search::MAGNIFIER_W)
+            - super::app_menu::COMPACT_W
+            - super::TAB_ROW_GAP;
+        if !room.is_finite() || row(all) <= room {
+            return (Some(all), natural);
+        }
+        let shown = (0..all).rev().find(|&k| row(k) <= room);
+        (shown, natural)
+    }
+
+    /// The toolbar in the title bar: its first `shown` items, each
+    /// measured, and the customize button, which also holds the rest.
+    pub(super) fn qat_title_row(
+        &self,
+        is_start: bool,
+        undo_count: usize,
+        redo_count: usize,
+        shown: usize,
+    ) -> Element<'_, Message> {
+        let cells = self.qat_item_w.borrow();
+        let mut items: Vec<Element<'_, Message>> = self
+            .qat_items(undo_count, redo_count)
+            .into_iter()
+            .zip(cells.iter())
+            .take(shown)
+            .enumerate()
+            .map(|(i, (item, cell))| {
+                PosReport::owned(format!("QAT_ITEM_{i}"), item)
+                    .report_width(cell.clone(), 0.0)
+                    .into()
+            })
+            .collect();
+        let overflow = shown < self.layout.qat.len();
+        *self.title_qat_overflow.borrow_mut() =
+            overflow.then_some((shown, undo_count, redo_count));
+        items.push(self.customize_button(overflow));
+        let row: Element<'_, Message> = iced::widget::Row::with_children(items)
+            .spacing(TOP_HIST_GAP)
+            .align_y(iced::Center)
+            .into();
+        if is_start {
+            iced::widget::stack![row, super::start_shield(chrome::bar)].into()
+        } else {
+            row
+        }
+    }
+
+    /// The button at the end of the toolbar that opens its customize menu;
+    /// with an `overflow` it shows a » and its menu also holds the items
+    /// the toolbar has no room for.
+    fn customize_button(&self, overflow: bool) -> Element<'_, Message> {
         let open = matches!(
             self.open_dropdown.as_deref(),
             Some(QAT_CUSTOMIZE_ID | QAT_PICKER_ID)
         );
         let btn = button(
-            container(icons::line_icon(CUSTOMIZE_ICON, metrics::STRIP_ICON))
+            container(icons::line_icon(
+                if overflow { OVERFLOW_ICON } else { CUSTOMIZE_ICON },
+                metrics::STRIP_ICON,
+            ))
                 .center_x(Fill)
                 .center_y(Fill),
         )
@@ -491,8 +593,23 @@ impl Ribbon {
             place.as_str(),
         ]));
         use crate::ui::dropdown_list::{DropdownList, DropdownRow};
-        let mut items: Vec<DropdownRow<'_, Message>> =
-            vec![DropdownRow::header(menu_header(title))];
+        let mut items: Vec<DropdownRow<'_, Message>> = Vec::new();
+        // The items the title bar has no room for, as a toolbar of their own.
+        if let Some((shown, undo, redo)) = *self.title_qat_overflow.borrow() {
+            let rest: Vec<Element<'_, Message>> =
+                self.qat_items(undo, redo).into_iter().skip(shown).collect();
+            items.push(DropdownRow::header(
+                container(
+                    iced::widget::Row::with_children(rest)
+                        .spacing(TOP_HIST_GAP)
+                        .align_y(iced::Center)
+                        .wrap(),
+                )
+                .padding(metrics::QAT_ROW_PAD),
+            ));
+            items.push(DropdownRow::header(menu_separator()));
+        }
+        items.push(DropdownRow::header(menu_header(title)));
         items.extend(standard.into_iter().map(|(label, item)| {
             let checked = self.layout.qat_has(&item);
             let on_press = self
@@ -629,8 +746,12 @@ impl Ribbon {
         redo_count: usize,
     ) -> Element<'_, Message> {
         let row: Element<'_, Message> =
-            iced::widget::Row::with_children(self.qat_items(undo_count, redo_count))
-                .spacing(TOP_HIST_GAP)
+            iced::widget::Row::with_children(
+                self.qat_items(undo_count, redo_count)
+                    .into_iter()
+                    .chain(std::iter::once(self.customize_button(false))),
+            )
+            .spacing(TOP_HIST_GAP)
                 .align_y(iced::Center)
                 .wrap()
                 .vertical_spacing(0.0)

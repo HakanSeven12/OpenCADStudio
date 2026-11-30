@@ -279,6 +279,14 @@ pub fn name_room(window_w: f32, start: f32, search: f32) -> f32 {
     window_w - 2.0 * ends(start, search)
 }
 
+/// The widest start (logo and toolbar or menus) beside which a bar
+/// `window_w` wide still holds a `search` box this wide and the least of
+/// the drawing's name, which then sits between the two.
+pub fn start_room(window_w: f32, search: f32) -> f32 {
+    let (left, right) = sides(0.0, search);
+    window_w - left - right - metrics::TITLE_NAME_MIN
+}
+
 /// Which end of the bar a group of window buttons sits at.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Side {

@@ -457,6 +457,13 @@ pub struct Ribbon {
     /// included (`f32` bits): 0 while it shows elsewhere, NaN before the
     /// first layout. The pull-down menus go beside it only if both fit.
     title_qat_w: Arc<AtomicU32>,
+    /// Each Quick Access item's width in the title bar (`f32` bits), as last
+    /// laid out; NaN for one never laid out there.
+    qat_item_w: std::cell::RefCell<Vec<Arc<AtomicU32>>>,
+    /// The toolbar in the title bar has no room for all its items: how many
+    /// it shows, and the undo and redo counts the rest are drawn with in
+    /// the customize menu.
+    title_qat_overflow: std::cell::RefCell<Option<(usize, usize, usize)>>,
     /// The app draws the main window's title bar, which holds the logo, the
     /// Quick Access Toolbar and the search box; the tab row holds the tabs.
     in_title_bar: bool,
@@ -675,6 +682,8 @@ impl Ribbon {
             title_start_w: Arc::new(AtomicU32::new(f32::NAN.to_bits())),
             title_start_used: AtomicU32::new(0f32.to_bits()),
             title_qat_w: Arc::new(AtomicU32::new(f32::NAN.to_bits())),
+            qat_item_w: Default::default(),
+            title_qat_overflow: Default::default(),
             narrow_shown: AtomicBool::new(false),
             tool_bar_h: Arc::new(AtomicU32::new(TOOL_BAR_H.to_bits())),
             collapse_mode: CollapseMode::default(),
@@ -1835,11 +1844,20 @@ impl Ribbon {
     ) -> Element<'a, Message> {
         let logo = PosReport::new(TAB_ROW_LOGO_ID, self.logo_button(false));
         let mut own = row![logo].spacing(TAB_ROW_GAP).align_y(iced::Center);
+        *self.title_qat_overflow.borrow_mut() = None;
         if self.qat_placement(closed) == Some(QatPosition::TitleBar) {
-            own = own.push(
-                PosReport::new(TITLE_QAT_ID, self.qat_row(is_start, undo_count, redo_count))
-                    .report_width(self.title_qat_w.clone(), TAB_ROW_GAP),
-            );
+            // Short of room the last items go behind an overflow button,
+            // and with no room even for that the toolbar leaves the bar.
+            // The menus beside it ask for its full width.
+            let (shown, natural) = self.title_qat_fit();
+            self.title_qat_w
+                .store((natural + TAB_ROW_GAP).to_bits(), Ordering::Relaxed);
+            if let Some(shown) = shown {
+                own = own.push(PosReport::new(
+                    TITLE_QAT_ID,
+                    self.qat_title_row(is_start, undo_count, redo_count, shown),
+                ));
+            }
         } else {
             // Not there: unmeasured again for when it comes back.
             self.title_qat_w

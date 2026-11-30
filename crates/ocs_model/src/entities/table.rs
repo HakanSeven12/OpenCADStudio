@@ -5823,6 +5823,22 @@ mod tests {
             Some(r#"\AcExpr (D6*515/1000) \f "%lu2%pr2""#)
         );
         assert_eq!(remap_expression_code(r"\AcVar Date", above), None);
+        // A field nested in the formula stays a field; only the cell moves.
+        assert_eq!(
+            remap_expression_code(
+                r"\AcExpr ((B5*%<\_FldIdx 0>%)/1000)",
+                InsertColumns { at: 1, count: 1 }
+            )
+            .as_deref(),
+            Some(r"\AcExpr ((C5*%<\_FldIdx 0>%)/1000)")
+        );
+        assert_eq!(
+            remap(
+                r"=(B5*%<\AcVar CustomDP.P_W1>%)/1000",
+                InsertColumns { at: 1, count: 1 }
+            ),
+            r"=(C5*%<\AcVar CustomDP.P_W1>%)/1000"
+        );
     }
 
     #[test]

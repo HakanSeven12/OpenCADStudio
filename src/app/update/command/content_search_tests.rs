@@ -6,6 +6,7 @@ use crate::command::StepInput;
 use crate::ui::command_line::ContentKind;
 use glam::DVec3;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 fn fresh_app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -181,7 +182,7 @@ fn undo_takes_back_a_layer_made_current_from_the_suggestions() {
         "Kitchen walls"
     );
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(app.tabs[i].scene.session.document.header.current_layer_name, "0");
 }
 
@@ -389,11 +390,11 @@ fn undo_takes_back_a_text_or_dimension_style_made_current_from_the_suggestions()
     assert_eq!(header.current_text_style_name, "Room labels");
     assert_eq!(header.current_dimstyle_name, "Site plan 1-100");
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     let header = &app.tabs[i].scene.session.document.header;
     assert_eq!(header.current_text_style_name, "Room labels");
     assert_eq!(header.current_dimstyle_name, dim_before);
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     let header = &app.tabs[i].scene.session.document.header;
     assert_eq!(header.current_text_style_name, text_before);
 }

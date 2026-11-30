@@ -7,6 +7,7 @@ use crate::ui::window::plot::{PageSetupImportDraft, PageSetupImportMsg, PlotDlgM
 use iced::Task;
 use std::path::{Path, PathBuf};
 use crate::ui::window::plot::PlotMsg;
+use crate::ui::messages::FileImportMsg;
 
 /// Read the named page setups of the drawing at `path` off the UI thread.
 /// The result names the file the way the chooser shows it.
@@ -41,7 +42,7 @@ impl OpenCADStudio {
                     handle.map(|h| crate::sys::handle_path(&h))
                 },
                 |picked| match picked {
-                    Some(path) => Message::PageSetupImportFile(path),
+                    Some(path) => Message::FileImport(FileImportMsg::PageSetupImportFile(path)),
                     None => Message::Noop,
                 },
             ),
@@ -295,7 +296,7 @@ mod tests {
         );
         assert!(app.tabs[i].dirty);
         // Undo takes the whole import back.
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
         let names = app.tabs[i].scene.page_setup_names();
         assert_eq!(names, ["Site"]);
         assert_ne!(

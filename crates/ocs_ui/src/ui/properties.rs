@@ -36,6 +36,7 @@ use crate::ui::message::Message;
 use crate::scene::model::object::{PropSection, PropValue};
 use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 use crate::ui::window::options::OptionsMsg;
+use crate::ui::messages::ColorWindowMsg;
 
 const VARIES_LABEL: &str = "*VARIES*";
 
@@ -1274,7 +1275,7 @@ impl PropertiesPanel {
                 // "More Colors…" opens the full palette window targeting the
                 // background colour — this used to just close the picker
                 // (#415).
-                Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::PropertiesBg, color),
+                Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::ui::messages::ColorPickTarget::PropertiesBg, color)),
             );
             return prop_row_widget(label, selector);
         }
@@ -1329,10 +1330,10 @@ impl PropertiesPanel {
                     color: c,
                 }),
                 Message::Prop(PropMsg::ColorFieldToggle(field.to_string())),
-                Message::OpenColorWindow(
+                Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
                     crate::ui::messages::ColorPickTarget::PropertiesField(full_palette_field),
                     color,
-                ),
+                )),
             );
             return prop_row_widget(label, selector);
         }
@@ -1347,7 +1348,7 @@ impl PropertiesPanel {
             },
             |v0| Message::Prop(PropMsg::ColorChanged(v0)),
             Message::Prop(PropMsg::ColorPickerToggle),
-            Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Properties, color),
+            Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::ui::messages::ColorPickTarget::Properties, color)),
         );
         prop_row_widget(label, selector)
     }
@@ -1362,7 +1363,7 @@ impl PropertiesPanel {
             },
             |v0| Message::Prop(PropMsg::ColorChanged(v0)),
             Message::Prop(PropMsg::ColorPickerToggle),
-            Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Properties, AcadColor::ByLayer),
+            Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::ui::messages::ColorPickTarget::Properties, AcadColor::ByLayer)),
         );
         prop_row_widget(label, selector)
     }

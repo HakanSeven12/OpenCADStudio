@@ -2,6 +2,7 @@ use crate::ui::message::Message;
 use crate::scene::WireModel;
 use iced::widget::{Space, button, column, container, pick_list, row, text, text_input};
 use iced::{Element, Fill};
+use crate::ui::messages::BlockSaveAsMsg;
 
 pub struct State {
     pub document_id: u64,
@@ -14,15 +15,15 @@ pub struct State {
 
 pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_, Message> {
     let field = text_input(crate::t!("Block name").as_ref(), &state.name)
-        .on_input(Message::BlockSaveAsName)
-        .on_submit_maybe(state.error.is_none().then_some(Message::BlockSaveAsApply))
+        .on_input(|v0| Message::BlockSaveAs(BlockSaveAsMsg::Name(v0)))
+        .on_submit_maybe(state.error.is_none().then_some(Message::BlockSaveAs(BlockSaveAsMsg::Apply)))
         .style(crate::ui::style::form::field_style);
     let names = pick_list(
         None::<String>,
         state.existing_names.as_slice(),
         |name: &String| name.clone(),
     )
-    .on_select(Message::BlockSaveAsName)
+    .on_select(|v0| Message::BlockSaveAs(BlockSaveAsMsg::Name(v0)))
     .placeholder(crate::t!("Existing blocks").into_owned())
     .width(Fill);
     container(
@@ -37,7 +38,7 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
             row![
                 Space::new().width(Fill),
                 button(text(crate::t!("OK").into_owned()))
-                    .on_press_maybe(state.error.is_none().then_some(Message::BlockSaveAsApply))
+                    .on_press_maybe(state.error.is_none().then_some(Message::BlockSaveAs(BlockSaveAsMsg::Apply)))
                     .style(button::primary),
                 button(text(crate::t!("Cancel").into_owned())).on_press(Message::CloseModal),
             ]

@@ -5,6 +5,7 @@
 use super::*;
 use document::Handle;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 fn opened(name: &str) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -93,7 +94,7 @@ fn each_run_is_one_undo_step_and_a_refusal_changes_nothing() {
     let start = app.tabs[i].scene.session.document.clone();
     visibility_states(&mut app, "P1", "S1", "A", &[1, 2]);
     assert_ne!(app.tabs[i].scene.session.document, start);
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(
         crate::scene::bricscad_parameters::parameter_states(
             &app.tabs[i].scene.session.document,
@@ -102,7 +103,7 @@ fn each_run_is_one_undo_step_and_a_refusal_changes_nothing() {
         .is_empty(),
         "undo takes the parameter away"
     );
-    let _ = app.update(Message::Redo);
+    let _ = app.update(Message::History(HistoryMsg::Redo));
     assert_eq!(
         crate::scene::bricscad_parameters::parameter_states(
             &app.tabs[i].scene.session.document,
@@ -111,7 +112,7 @@ fn each_run_is_one_undo_step_and_a_refusal_changes_nothing() {
         [("P1".to_string(), vec!["S1".to_string()])],
         "redo brings it back"
     );
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     // A state to select that does not exist is refused, the drawing unchanged.
     let before = app.tabs[i].scene.session.document.clone();
     let undo = app.tabs[i].history.undo_stack.len();
@@ -233,7 +234,7 @@ mod palette {
             states(&app)[0],
             ("P1".into(), s(&["S1", "S2", "S4", "S3"]), 0)
         );
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(HistoryMsg::Undo));
         assert_eq!(states(&app)[0].1, s(&["S1", "S2", "S3", "S4"]));
 
         // A new state opens its page; a tick shows an object in it.
@@ -267,7 +268,7 @@ mod palette {
         // Removed from the parameter: no state rules it any more.
         send(&mut app, VisMsg::Remove(Handle::from(LINES[4])));
         assert_eq!(shown_in(&app, "P1", "Leer"), vec![LINES[0]]);
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(HistoryMsg::Undo));
         assert_eq!(shown_in(&app, "P1", "Leer"), vec![LINES[0], LINES[4]]);
     }
 

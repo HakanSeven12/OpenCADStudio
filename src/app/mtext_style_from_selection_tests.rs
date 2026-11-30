@@ -12,6 +12,7 @@ use document::tables::TextStyle;
 use document::types::Vector3;
 use glam::DVec3;
 use crate::ui::messages::MTextMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// A drawing whose style "Notes" has a fixed height of 2.5, width 0.8 and a
 /// 15° oblique angle, with one TEXT in it that follows all three; the editor
@@ -131,7 +132,7 @@ fn updating_the_style_reaches_its_texts_in_one_undo_step() {
     assert_eq!(ed(&app).oblique, "20");
 
     app.mtext_cancel();
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(close(
         style(&app, "Notes").unwrap().oblique_angle.to_degrees(),
         15.0

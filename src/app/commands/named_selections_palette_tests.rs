@@ -7,6 +7,7 @@ use document::entities::Line;
 use document::types::Vector3;
 use document::{EntityType, Handle};
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 fn new_app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -128,7 +129,7 @@ fn the_rows_follow_a_set_change_an_undo_and_a_tab_switch() {
     let _ = app.dispatch_command(&format!("NAMEDSEL REMOVE A {}", hex(&lines[..1])));
     let _ = app.update(Message::Noop);
     assert_eq!(rows(&app), vec![("A".to_string(), 1, 0)]);
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(rows(&app), vec![("A".to_string(), 2, 0)]);
 
     let first = app.active_tab;
@@ -342,7 +343,7 @@ fn add_and_remove_change_the_picked_set_in_one_undo_step() {
     app.tabs[i].scene.select_entity(lines[0], false);
     send(&mut app, Msg::Remove);
     assert_eq!(members(&app, "A"), Some(vec![lines[1], lines[3]]));
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(members(&app, "A"), Some(vec![lines[0], lines[1], lines[3]]));
 }
 
@@ -429,7 +430,7 @@ fn the_pick_goes_when_an_undo_removes_its_set() {
     send(&mut app, Msg::SaveName("C".into()));
     send(&mut app, Msg::SaveSubmit);
     assert_eq!(app.named_selections.picked.as_deref(), Some("C"));
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(app.named_selections.picked, None);
 }
 

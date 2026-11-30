@@ -13,6 +13,7 @@ use crate::modules::insert::xref_cmd::display_path;
 use crate::ui::window::xref_attach::{XrefAttachMsg, XrefAttachState};
 use crate::ui::window::xref_manager::XrefMsg;
 use crate::ui::messages::ImageMsg;
+use crate::ui::messages::AttachFileMsg;
 
 /// ATTACH's file types, in the reference order (the picker counts from 1).
 const ATTACH_FILTERS: &[(&str, &[&str])] = &[
@@ -86,7 +87,7 @@ impl OpenCADStudio {
         // FILEDIA 0 sends the picking commands to their command-line forms.
         let dialog = crate::sys::file_dia();
         match (verb.as_str(), rest.is_empty()) {
-            ("ATTACH", true) if dialog => Some(Task::done(Message::AttachPick)),
+            ("ATTACH", true) if dialog => Some(Task::done(Message::AttachFile(AttachFileMsg::AttachPick))),
             ("ATTACH", true) | ("-ATTACH", _) => {
                 use crate::command::CadCommand;
                 let command = crate::modules::insert::xref_cmd::AttachCommand::new();
@@ -99,12 +100,12 @@ impl OpenCADStudio {
                 }
                 Some(Task::none())
             }
-            ("DWFATTACH", true) if dialog => Some(Task::done(Message::UnderlayAttachPick(
+            ("DWFATTACH", true) if dialog => Some(Task::done(Message::AttachFile(AttachFileMsg::UnderlayAttachPick(
                 document::entities::UnderlayType::Dwf,
-            ))),
-            ("DGNATTACH", true) if dialog => Some(Task::done(Message::UnderlayAttachPick(
+            )))),
+            ("DGNATTACH", true) if dialog => Some(Task::done(Message::AttachFile(AttachFileMsg::UnderlayAttachPick(
                 document::entities::UnderlayType::Dgn,
-            ))),
+            )))),
             // A file after DWFATTACH / DGNATTACH, or the - forms, go on the
             // command line.
             ("DWFATTACH" | "-DWFATTACH", _) => {
@@ -117,7 +118,7 @@ impl OpenCADStudio {
             }
             // POINTCLOUDATTACH picks the file; with a file, or as
             // -POINTCLOUDATTACH, it asks on the command line.
-            ("POINTCLOUDATTACH", true) if dialog => Some(Task::done(Message::PointCloudAttachPick)),
+            ("POINTCLOUDATTACH", true) if dialog => Some(Task::done(Message::AttachFile(AttachFileMsg::PointCloudAttachPick))),
             ("POINTCLOUDATTACH" | "-POINTCLOUDATTACH", _) => {
                 use crate::command::CadCommand;
                 let command = crate::modules::insert::pc_attach::PointCloudAttachCommand::new();
@@ -130,7 +131,7 @@ impl OpenCADStudio {
                 }
                 Some(Task::none())
             }
-            ("XATTACH", true) if dialog => Some(Task::done(Message::XAttachPick)),
+            ("XATTACH", true) if dialog => Some(Task::done(Message::AttachFile(AttachFileMsg::XAttachPick))),
             ("XATTACH", true) => {
                 let command =
                     crate::modules::insert::xref_cmd::XrefCommand::attach(self.saved_xref_paths(i));
@@ -141,9 +142,9 @@ impl OpenCADStudio {
             // A file named on the command line skips the picker.
             // Handled at once, so the placement it starts belongs to this
             // command line (automation included).
-            ("ATTACH", false) => Some(self.update(Message::AttachPickResult(Ok(
+            ("ATTACH", false) => Some(self.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(
                 std::path::PathBuf::from(rest.trim_matches('"')),
-            )))),
+            ))))),
             ("XATTACH", false) => {
                 Some(self.open_xref_attach_dialog(std::path::PathBuf::from(rest.trim_matches('"'))))
             }
@@ -708,7 +709,7 @@ impl OpenCADStudio {
     /// Messages of the ATTACH picker and the dialog.
     pub(in crate::app) fn update_xref_attach(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::UnderlayAttachPick(kind) => Task::perform(
+            Message::AttachFile(AttachFileMsg::UnderlayAttachPick(kind)) => Task::perform(
                 async move {
                     let (title, filter, extensions): (&str, &str, &[&str]) = match kind {
                         document::entities::UnderlayType::Dgn => {
@@ -726,9 +727,9 @@ impl OpenCADStudio {
                         None => Err("Cancelled".to_string()),
                     }
                 },
-                Message::AttachPickResult,
+                |v0| Message::AttachFile(AttachFileMsg::AttachPickResult(v0)),
             ),
-            Message::PointCloudAttachPick => Task::perform(
+            Message::AttachFile(AttachFileMsg::PointCloudAttachPick) => Task::perform(
                 async {
                     let handle = crate::sys::file_dialog()
                         .set_title(crate::t!("Select Point Cloud File").as_ref())
@@ -741,9 +742,9 @@ impl OpenCADStudio {
                         None => Err("Cancelled".to_string()),
                     }
                 },
-                Message::AttachPickResult,
+                |v0| Message::AttachFile(AttachFileMsg::AttachPickResult(v0)),
             ),
-            Message::AttachPick => {
+            Message::AttachFile(AttachFileMsg::AttachPick) => {
                 let filters = ATTACH_FILTERS
                     .iter()
                     .map(|(label, extensions)| (crate::t!(label).to_string(), *extensions))
@@ -760,10 +761,10 @@ impl OpenCADStudio {
                             None => Err("Cancelled".to_string()),
                         }
                     },
-                    Message::AttachPickResult,
+                    |v0| Message::AttachFile(AttachFileMsg::AttachPickResult(v0)),
                 )
             }
-            Message::AttachPickResult(Ok(path)) => {
+            Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(path))) => {
                 // The file type the picker was left on is a profile setting.
                 self.save_config();
                 let mut ext = path
@@ -804,7 +805,7 @@ impl OpenCADStudio {
                     _ => self.open_xref_attach_dialog(path),
                 }
             }
-            Message::AttachPickResult(Err(e)) => {
+            Message::AttachFile(AttachFileMsg::AttachPickResult(Err(e))) => {
                 if e != "Cancelled" {
                     self.command_line
                         .push_error(format!("ATTACH: {e}").as_ref());
@@ -1282,9 +1283,9 @@ mod xref_attach_read_tests {
 
         app.xref_attach = None;
         app.active_modal = None;
-        let picked = app.update(Message::AttachPickResult(Ok(std::path::PathBuf::from(
+        let picked = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(std::path::PathBuf::from(
             &path,
-        ))));
+        )))));
         app.drive_headless_task(picked).expect("the read's task");
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::XrefAttach));
         assert_eq!(

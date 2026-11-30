@@ -30,57 +30,19 @@ pub enum Message {
     TrackpadPinch(f32),
     /// The automation bridge: requests, steps, captures and its setup.
     Control(crate::ui::messages::ControlMsg),
-    PollWebControl,
+    /// Polls and reports from the platform: the web host, fonts, plugin requests.
+    Platform(crate::ui::messages::PlatformMsg),
     /// Node graph overlay interaction.
     Graph(crate::ui::node_graph::GraphMsg),
-    /// The end of a read of a file that a node graph node reads.
-    GraphFileRead(Box<crate::ui::messages::FileRead>),
-    /// The end of the automation `node_graph` `load` read: the drawing it
-    /// was read for, that document's generation, and the file's bytes or
-    /// the failure.
-    GraphLoadRead(
-        u64,
-        u64,
-        Result<crate::ui::node_graph::LoadedGraph, serde_json::Value>,
-    ),
+    /// The end of work done off the UI thread.
+    Background(crate::ui::messages::BackgroundMsg),
     Tick(Instant),
-    /// Periodic drain of plugin-to-host requests that arrived outside a host
-    /// call (e.g. mutations from the Python REPL).
-    #[cfg(not(target_arch = "wasm32"))]
-    DrainPluginRequests,
     /// Plugins: their dialogs, panels, frames and runs, and the plugin manager.
     Plugin(crate::ui::messages::PluginMsg),
-    /// Web: periodic check for per-script fonts a drawing needs but hasn't
-    /// fetched yet (#141). Native: never emitted.
-    PollWebFonts,
     /// The web build's browser events: fonts, files, clipboard, recent files, links and autosaves.
     Web(crate::ui::messages::WebMsg),
-    /// Register a font already held by the shared web store with the UI renderer.
-    ApplyWebFont(crate::scene::text::web_font::Script),
-    /// The desktop reported (or a poll may have found) a UI-font change.
-    UiFontSettingsChanged,
-    /// A re-read of the desktop UI font finished.
-    UiFontDetected(Option<crate::sys::ui_font::SystemUiFont>),
-    /// Ctrl+V. Routed by `update` into an open text editor, the drawing-object
-    /// clipboard, or the system text clipboard.
-    PasteShortcut,
-    /// Which text input held focus when `PasteShortcut` arrived.
-    PasteShortcutResolved(PasteFocus),
-    /// Completion of the system clipboard read PASTESPEC starts: its text,
-    /// its picture and the source a copied range of cells links to.
-    PasteSpecial(
-        Option<String>,
-        Option<crate::io::ole_embed::EmbeddedImage>,
-        Option<crate::sys::clipboard_link::SourceLink>,
-    ),
-    /// Completion of the system text clipboard read PASTEASHYPERLINK starts.
-    PasteAsHyperlink(Option<String>),
-    /// Completion of a system text clipboard read requested by PASTECLIP.
-    SystemClipboardPaste(SystemClipboardText),
-    /// Completion of the clipboard-image read the paste fallback starts when
-    /// no text was found — `Some((name, bytes))` attaches the image, `None`
-    /// reports the usual unsupported-content error.
-    SystemClipboardPasteImage(Option<(String, Vec<u8>)>),
+    /// Pasting: the Ctrl+V routing and the system clipboard reads PASTECLIP, PASTESPEC and PASTEASHYPERLINK start.
+    Clipboard(crate::ui::messages::ClipboardMsg),
     /// Ctrl/Cmd+A — select all layer rows when the Layer Manager is open, or all
     /// drawing objects otherwise (#236).
     SelectAllShortcut,
@@ -91,8 +53,8 @@ pub enum Message {
     Overkill(crate::ui::window::overkill::OverkillMsg),
     /// The in-place MText editor.
     MText(crate::ui::messages::MTextMsg),
-    /// System-clipboard text read for the single-line TEXT editor.
-    TextInlinePasteClip(Option<String>),
+    /// The single-line TEXT editor.
+    TextInline(crate::ui::messages::TextInlineMsg),
     /// Opening drawings: the file dialog, recent files, links and folders.
     FileOpen(crate::ui::messages::FileOpenMsg),
     /// A file was dragged from the desktop and dropped on the window (#344).
@@ -125,8 +87,8 @@ pub enum Message {
     Selection(crate::ui::messages::SelectionMsg),
     /// The grip options and the grip menu.
     Grip(crate::ui::messages::GripMsg),
-    /// A drawing was picked to import page setups from (`PSETUPIN`).
-    PageSetupImportFile(std::path::PathBuf),
+    /// The end of an import or export file pick or read.
+    FileImport(crate::ui::messages::FileImportMsg),
     /// The command line's display options.
     CommandLine(crate::ui::command_line::CommandLineMsg),
     /// The status bar: its drafting aids, popups and the units, scales and angles it sets.
@@ -143,9 +105,8 @@ pub enum Message {
     LayerTranslator(crate::ui::window::layer_translator::LayerTranslatorMsg),
     /// The Layer Properties Manager and the layer controls.
     Layer(crate::ui::window::layers::LayerMsg),
-    /// The end of a CUIIMPORT read: the file, and its shortcuts or why it
-    /// cannot be read.
-    ShortcutsFileRead(String, Result<Vec<(String, String)>, String>),
+    /// The keyboard shortcuts panel and its list exports.
+    ShortcutsPanel(crate::ui::messages::ShortcutsPanelMsg),
     /// Set the active tab's render mode — one of the seven visual styles, and
     /// the only way a style is ever set.
     SetRenderMode(document::entities::ViewportRenderMode),
@@ -238,8 +199,8 @@ pub enum Message {
     UnsavedDialog(crate::ui::messages::UnsavedDialogMsg),
     /// The block editor: switching blocks, its picker, its settings and leaving it.
     BlockEdit(crate::ui::messages::BlockEditMsg),
-    BlockSaveAsName(String),
-    BlockSaveAsApply,
+    /// Saving the Block Editor's block under another name.
+    BlockSaveAs(crate::ui::messages::BlockSaveAsMsg),
     BlockVisibility(crate::ui::window::block_visibility::Action),
     BlockLookup(crate::ui::window::block_lookup::Action),
     BlockPropertiesTable(crate::ui::window::block_properties_table::Action),
@@ -250,9 +211,8 @@ pub enum Message {
     Purge(crate::ui::window::purge::PurgeMsg),
     DwgProps(crate::ui::window::drawing_properties::DwgPropsMsg),
     GeographicLocation(crate::ui::window::geographic_location::GeographicLocationMsg),
-    /// Select Similar settings: flip one SELECTSIMILARMODE bit.
-    SelectSimilarSettingsToggle(u16),
-    SelectSimilarSettingsOk,
+    /// The Select Similar settings (SELECTSIMILARMODE).
+    SelectSimilarSettings(crate::ui::messages::SelectSimilarSettingsMsg),
     /// The warnings a save can stop at: objects the target format drops, conversion losses.
     SaveWarning(crate::ui::messages::SaveWarningMsg),
     /// Periodic autosave tick — write `.sv$` recovery files for dirty tabs.
@@ -274,10 +234,6 @@ pub enum Message {
     /// browser dialog was cancelled.
     #[cfg(target_arch = "wasm32")]
     ScriptFilePicked(Option<(String, String)>),
-    /// Web CENTERLTYPEFILE: the picked .lin/.dnl file's name and text.
-    /// `None` = cancelled.
-    #[cfg(target_arch = "wasm32")]
-    CenterlineLinetypeFilePicked(Option<(String, String)>),
     /// The Data Link Manager.
     DataLink(crate::ui::window::annotation_data::DataLinkMsg),
     /// Split the active Model viewport in two. `true` → horizontal divider
@@ -295,10 +251,8 @@ pub enum Message {
         shortcut: String,
         extend_selection: bool,
     },
-    /// Copy every line currently retained by the PERF panel.
-    PerfCopy,
-    /// Clear the PERF panel's retained trace.
-    PerfClear,
+    /// The PERF panel.
+    Perf(crate::ui::messages::PerfMsg),
     /// The External References palette and the attach dialog.
     Xref(crate::ui::window::xref_manager::XrefMsg),
     /// Import layers from another drawing.
@@ -329,36 +283,16 @@ pub enum Message {
     TestLookupPick(usize),
     /// The layout tabs: switching, ordering, creating, renaming and plotting layouts.
     Layout(crate::ui::messages::LayoutMsg),
-    /// Timer pulse while a rollover hit-test is queued; fires when the
-    /// cursor has been still long enough to safely run the pick.
-    HoverDwellTick,
-    /// Frame pulse while a coalesced pointer move is owed an answer; runs the
-    /// full pass at the position the gate withheld.
-    MoveCoalesceTick,
-    BoxPreviewTick,
-    /// Frame pulse while a huge selection's Properties rebuild is queued, so
-    /// the click / box release that committed the selection is not blocked by
-    /// the (potentially hundred-millisecond) panel build.
-    PropertiesRefreshTick,
-    /// Large projected interaction index finished preparing off the UI thread.
-    InteractionIndexReady {
-        tab_id: u64,
-        epoch: u64,
-        source: usize,
-        wires: std::sync::Weak<Vec<crate::scene::WireModel>>,
-        index: std::sync::Arc<crate::scene::pick::interaction_index::InteractionIndex>,
-        build_ms: f64,
-    },
+    /// Frame and timer pulses while deferred pointer, hover and Properties work is owed.
+    FramePulse(crate::ui::messages::FramePulseMsg),
     WindowResized(f32, f32),
     /// A window opened at this size; the main window's sets the layout as
     /// a resize does.
     WindowOpened(window::Id, f32, f32),
     /// Reset SNAPANG and return the active drafting coordinate system to World.
     ResetDraftingRotation,
-    /// Live text edit of the polar picker's custom-angle field.
-    PolarCustomInput(String),
-    /// Apply the typed custom polar angle (Enter in the picker's field).
-    SubmitPolarCustom,
+    /// The polar picker's custom angle.
+    PolarCustom(crate::ui::messages::PolarCustomMsg),
     SyncViewportAnnotationScale,
     /// The Edit Drawing Scales manager.
     ScaleManager(crate::ui::style::scale_manager::ScaleManagerMsg),
@@ -398,10 +332,8 @@ pub enum Message {
     },
     /// Delete key — erase all currently selected entities.
     DeleteSelected,
-    Undo,
-    Redo,
-    UndoMany(usize),
-    RedoMany(usize),
+    /// Undo and redo.
+    History(crate::ui::messages::HistoryMsg),
 
 
     /// Enter the model-space editing mode inside the given viewport (MSPACE).
@@ -416,25 +348,16 @@ pub enum Message {
     LayoutManager(crate::ui::window::layout_manager::LayoutManagerMsg),
     /// Switch the UI color scheme.
     SetTheme(Theme),
-    // ── Keyboard Shortcut Editor ────────────────────────────────────────
-    ShortcutsPanelOpen,
-    #[allow(dead_code)]
-    ShortcutsPanelClose,
     /// The keyboard shortcut editor.
     Shortcut(crate::ui::window::shortcuts::ShortcutMsg),
     /// The command alias editor.
     Alias(crate::ui::window::alias_editor::AliasMsg),
-    /// Export the shortcut (`false`) or alias (`true`) list to a spreadsheet.
-    KeyListExport(bool),
     /// An edit of the right-click menu in its in-place editor.
     ContextMenuEdit(ContextMenuEditMsg),
     /// An edit in Customize User Interface.
     RibbonCustomize(crate::ui::window::ribbon_customize::Msg),
     /// An edit in the Hatch panel shown while HATCH runs.
     HatchPanel(crate::ui::window::hatch_panel::HatchPanelMsg),
-    /// The file the export goes to (none when the picker was cancelled),
-    /// with the rows to write.
-    KeyListExportTo(Option<std::path::PathBuf>, Vec<Vec<String>>),
     /// The named parameters palette.
     NamedParameters(crate::ui::window::named_parameters::NamedParametersMsg),
     /// The Block Editor Settings dialog.
@@ -445,21 +368,14 @@ pub enum Message {
     BlockCycle(crate::ui::messages::BlockCycleMsg),
     /// The block editor's action bars.
     BlockActionBar(crate::ui::messages::BlockActionBarMsg),
-    // ── About window ────────────────────────────────────────────────────
-    AboutOpen,
-    // ── Graphics warning ────────────────────────────────────────────────
-    /// The status bar's ⚠ pill: reopen the graphics warning.
-    GpuWarningOpen,
-    /// "Don't show again for this device": close the warning and remember
-    /// the verdict it described, so only a different one prompts again.
-    GpuWarningSilence,
+    /// The About window, the graphics warning and the donation prompt.
+    About(crate::ui::window::about::AboutMsg),
     /// Close whatever in-canvas modal dialog is open (Plan B).
     CloseModal,
     /// The enhanced attribute editor.
     Attr(crate::ui::window::attribute_editor::AttrMsg),
     /// Dragging, resizing and measuring the modal windows.
     Modal(crate::ui::messages::ModalMsg),
-    AboutCopyInfo,
     /// Enable (`true`) or disable (`false`) the plugin with this id.
     SetPluginEnabled(String, bool),
     /// The point style dialog.
@@ -478,11 +394,6 @@ pub enum Message {
         ctrl: bool,
         alt: bool,
     },
-    // ── In-place single-line TEXT editor ────────────────────────────────
-    /// Text-field input changed.
-    TextInlineInput(String),
-    /// Commit the editor: create or update the TEXT entity.
-    TextInlineOk,
     // ── Viewport right-click context menu ───────────────────────────────
     /// A context-menu row was picked (mouse or keyboard). Closes the menu and
     /// runs the row's action through the same message the equivalent typed
@@ -520,14 +431,8 @@ pub enum Message {
     /// What a task a tool dialog's message started answers with: it runs
     /// with that tool swapped in again while the tool is open.
     ToolWindowTask(ModalKind, Box<Message>),
-    /// A tool dialog's title bar was pressed: start moving it.
-    ToolWindowGrab(ModalKind),
-    /// A tool dialog's resize grip was pressed.
-    ToolWindowResizeGrab(ModalKind),
-    ToolWindowDragMove(iced::Point),
-    ToolWindowDragRelease,
-    /// A press on a tool dialog's frame: bring it to the front.
-    ToolWindowRaise(ModalKind),
+    /// Moving, resizing and raising a tool dialog's frame.
+    ToolWindowFrame(crate::ui::messages::ToolWindowFrameMsg),
     /// Suppress menu-root tooltips between clicking the root and leaving it.
     StatusMenuTooltipHidden(bool),
     /// The update check and its notice.
@@ -535,35 +440,10 @@ pub enum Message {
     /// The process was asked to stop (SIGTERM).
     #[cfg(not(target_arch = "wasm32"))]
     Terminate,
-    DonationPromptDonate,
     /// The first-launch prompt to open .dwg and .dxf files, and its result.
     FileAssociation(crate::ui::messages::FileAssociationMsg),
     /// Plotting, the plot style panel and the drawing exports.
     Plot(crate::ui::window::plot::PlotMsg),
-    /// Completion of a PDF/preview/print job performed outside the UI thread.
-    /// The boolean restores the Plot dialog after a preview.
-    BackgroundIoFinished(Result<String, String>, bool),
-    /// A background worker thread panicked or stopped without reporting a
-    /// result. Surfaced on the command line instead of taking the whole
-    /// process down with it.
-    /// A point cloud read that the drawing started ended: its clouds draw
-    /// again with the points.
-    /// The end of the worker that drew a zoom step's underlay and OLE
-    /// rasters: the drawing it was started for, that document's generation,
-    /// and the rasters.
-    UnderlayRastersDrawn(u64, u64, Box<crate::scene::ReseedDone>),
-    PointCloudRead(crate::scene::model::point_cloud::ReadDone),
-    /// The end of the worker that read an automation `embed_image` picture:
-    /// the drawing it was started for, that document's generation, and the
-    /// read.
-    #[cfg(not(target_arch = "wasm32"))]
-    EmbedImageRead(u64, u64, Box<crate::ui::messages::EmbedImageRead>),
-    BackgroundTaskFailed {
-        /// Which operation the worker was running (e.g. "STL export").
-        context: String,
-        /// Panic message (or channel-failure description) from the worker.
-        detail: String,
-    },
     /// Printing to a printer and the Print All dialog.
     Print(crate::ui::window::print_all::PrintMsg),
     /// The answer to the outdated extraction table window.
@@ -601,43 +481,16 @@ pub enum Message {
     DimStyleDialogOpen,
     /// Interaction in the dimension style window.
     DimStyleDlg(crate::ui::style::dimstyle::DsMsg),
-    /// Open the shared CAD colour picker for a field and its current colour.
-    OpenColorWindow(ColorPickTarget, AcadColor),
+    /// The shared colour picker window and its colour books.
+    ColorWindow(crate::ui::messages::ColorWindowMsg),
     /// Interaction inside the Select Color panel.
     ColorPicker(crate::ui::color_select::ColorPickerMsg),
-    /// Close the colour picker without choosing.
-    CloseColorPicker,
-    /// Commit the colour chosen in the shared picker, with its `BOOK$NAME`
-    /// when it comes from a colour book.
-    ColorWindowPick(document::types::Color, Option<String>),
-    /// An `.acb` file was read (and, on desktop, copied into the first
-    /// colour book folder).
-    ColorBookLoaded(Result<crate::ui::color_select::book::ColorBook, String>),
     /// Picking a raster image to attach or embed.
     Image(crate::ui::messages::ImageMsg),
-    /// INSERTOBJ: the picture chosen in the Insert Object window.
-    InsertObjectResult(Result<crate::io::ole_embed::EmbeddedImage, String>),
-    /// Look for embedded documents saved in their own program.
-    OleEditPoll,
-    /// An embedded document drawn again after a save: tab id, object.
-    OleEditRendered(
-        u64,
-        document::Handle,
-        Result<crate::io::ole_embed::EmbeddedImage, String>,
-    ),
     /// The missing fonts dialog.
     MissingFonts(crate::ui::window::missing_fonts::MissingFontsMsg),
     /// Picking a PDF to attach or import.
     Pdf(crate::ui::messages::PdfMsg),
-    #[cfg(not(target_arch = "wasm32"))]
-    DocxImportPicked(u64, u64, Option<std::path::PathBuf>),
-    #[cfg(not(target_arch = "wasm32"))]
-    DocxImportReady(
-        u64,
-        u64,
-        crate::ui::window::import_dialogs::ReadTicket,
-        Result<(std::path::PathBuf, std::sync::Arc<Vec<u8>>), String>,
-    ),
     /// An edit in one of the PDF dialogs.
     PdfDialog(crate::ui::window::pdf_dialogs::PdfDialogMsg),
     HatchDialog(crate::ui::window::hatch_dialogs::HatchDialogMsg),
@@ -685,59 +538,12 @@ pub enum Message {
     SheetSet(crate::ui::window::sheet_set::SheetSetMsg),
     ToolPalettes(crate::ui::window::tool_palettes::ToolPalettesMsg),
 
-    // ── XREF ──────────────────────────────────────────────────────────────
-    /// Open file-picker dialog for XATTACH command (async).
-    XAttachPick,
-    /// Result of the XATTACH file picker.
-    XAttachPickResult(Result<std::path::PathBuf, String>),
-    /// ATTACH: pick a drawing, image or PDF to reference.
-    AttachPick,
-    /// DWFATTACH / DGNATTACH: pick the file (the result goes the ATTACH way).
-    UnderlayAttachPick(document::entities::UnderlayType),
-    /// POINTCLOUDATTACH: pick the scan or project (the result goes the
-    /// ATTACH way).
-    PointCloudAttachPick,
-    /// Result of the ATTACH file picker.
-    AttachPickResult(Result<std::path::PathBuf, String>),
+    /// Picking the file ATTACH, XATTACH and the underlay and point cloud attach commands reference.
+    AttachFile(crate::ui::messages::AttachFileMsg),
     /// The Data Extraction wizard.
     DataExtraction(crate::ui::window::annotation_data::DataExtractionMsg),
-    /// ATTOUT text and the picked output file.
-    AttOutSave(String, Option<std::path::PathBuf>),
-    /// ATTIN file contents, `None` when the picker was cancelled.
-    AttInPicked(Option<String>),
-    /// Import from File (alignment points): the picked file's text.
-    AlignmentPointFilePicked(Option<String>),
     /// STL, STEP and FBX export and OBJ import: the file picked and the job's end.
     ModelExchange(crate::ui::messages::ModelExchangeMsg),
-    // ── Model import (ACIS/STEP/IGES) ─────────────────────────────────────
-    /// Completion of a model import read off the UI thread: the tab it was
-    /// started for, that document's generation (the id survives a document
-    /// replacement; the generation does not), the file, its format, and the
-    /// reader's result.
-    ModelImportFinished(
-        u64,
-        u64,
-        String,
-        crate::io::model_import::ModelFormat,
-        Result<crate::io::model_import::Imported, crate::io::model_import::ImportFailure>,
-    ),
-    /// Completion of a LANDXMLIMPORT read off the UI thread: the tab it
-    /// was started for, that document's generation, the file, and its
-    /// survey points or why it cannot be read.
-    LandXmlImportFinished(u64, u64, String, Result<Vec<[f64; 3]>, String>),
-    // ── Picture import (WMF/SVG) ──────────────────────────────────────────
-    /// Completion of a WMF or SVG import read off the UI thread: the tab it
-    /// was started for, that document's generation, the file (none for SVG
-    /// pasted from the clipboard), its format, whether the insertion prompts
-    /// place it, and the reader's result.
-    PictureImportFinished(
-        u64,
-        u64,
-        Option<String>,
-        crate::io::picture_import::PictureFormat,
-        bool,
-        crate::io::picture_import::PictureRead,
-    ),
     /// An edit in the Import File or DGN Import window.
     ImportDialog(crate::ui::window::import_dialogs::ImportDialogMsg),
 }

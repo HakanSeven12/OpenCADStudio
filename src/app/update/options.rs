@@ -589,8 +589,8 @@ impl OpenCADStudio {
                                 &crate::i18n::active_language_tag(),
                             );
                             return Task::batch([
-                                Task::done(Message::PollWebFonts),
-                                Task::done(Message::ApplyWebFont(script)),
+                                Task::done(Message::Platform(crate::ui::messages::PlatformMsg::PollWebFonts)),
+                                Task::done(Message::Platform(crate::ui::messages::PlatformMsg::ApplyWebFont(script))),
                             ]);
                         }
                     }

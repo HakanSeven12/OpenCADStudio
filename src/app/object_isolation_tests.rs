@@ -1,6 +1,7 @@
 //! App-level UNISOLATEOBJECTS tests for objects a drawing was saved with as
 //! invisible (e.g. hidden by another CAD program's HIDEOBJECTS).
 
+
 #[cfg(test)]
 mod tests {
     use crate::app::{Message, OpenCADStudio};
@@ -84,7 +85,7 @@ mod tests {
         assert!(!app.tabs[i].scene.has_hidden_objects());
         assert!(app.tabs[i].dirty);
 
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
         assert!(invisible(&app, hidden));
         assert!(app.tabs[i].scene.has_hidden_objects());
     }

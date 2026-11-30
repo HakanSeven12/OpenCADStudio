@@ -1,5 +1,6 @@
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::ShortcutsPanelMsg;
 
 fn text_bounds(app: &OpenCADStudio, size: iced::Size, label: &str) -> iced::Rectangle {
     let mut ui = iced_test::Simulator::with_size(
@@ -41,7 +42,7 @@ const SIZES: [iced::Size; 3] = [
 #[test]
 fn the_shortcuts_footer_is_one_row_at_the_default_and_the_smallest_size() {
     let mut app = OpenCADStudio::new_for_test();
-    let _ = app.update(Message::ShortcutsPanelOpen);
+    let _ = app.update(Message::ShortcutsPanel(ShortcutsPanelMsg::Open));
     for size in SIZES {
         assert_one_row(
             &app,

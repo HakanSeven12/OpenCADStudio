@@ -1,6 +1,7 @@
 use super::*;
 use super::super::util::*;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::BackgroundMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn arm_hover_after_navigation(&mut self, i: usize) {
@@ -1023,14 +1024,14 @@ impl OpenCADStudio {
                 if projected {
                     index.prepare_screen_in_background();
                 }
-                Message::InteractionIndexReady {
+                Message::Background(BackgroundMsg::InteractionIndexReady {
                     tab_id,
                     epoch,
                     source,
                     wires: weak,
                     index,
                     build_ms: started.elapsed().as_secs_f64() * 1000.0,
-                }
+                })
             },
             |message| message,
         ))

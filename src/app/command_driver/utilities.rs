@@ -1669,7 +1669,7 @@ impl OpenCADStudio {
             }
         }
         if !editor_was_open && self.text_inline.is_some() && consumed < tokens.len() {
-            // Fill the editor the same way `Message::TextInlineInput` does, then
+            // Fill the editor the same way `|v0| Message::TextInline(TextInlineMsg::Input(v0))` does, then
             // commit *synchronously* so the outcome is observable: dispatching
             // `TextInlineOk` as a task would hide whether the entity was really
             // created, and the tail token would be counted as consumed either

@@ -22,6 +22,8 @@ use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::window::drawing_units::DrawingUnitsMsg;
+use crate::ui::messages::ColorWindowMsg;
+use crate::ui::messages::ShortcutsPanelMsg;
 
 /// Width of the vertical tab rail. Wide enough for the longest translated
 /// page name; German and Russian are the ones that set it.
@@ -259,10 +261,10 @@ fn color_swatch<'a>(target: crate::ui::messages::UiColor, [r, g, b]: [u8; 3]) ->
             ..Default::default()
         });
     button(swatch)
-        .on_press(Message::OpenColorWindow(
+        .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
             crate::ui::messages::ColorPickTarget::Interface(target),
             document::types::Color::Rgb { r, g, b },
-        ))
+        )))
         .padding(0)
         .style(button::text)
         .into()
@@ -448,7 +450,7 @@ pub fn view_window<'a>(
         row![
             text(crate::t!("Keyboard shortcuts")).size(12).width(Fill),
             button(text(crate::t!("Keyboard Shortcuts…")).size(11))
-                .on_press(Message::ShortcutsPanelOpen)
+                .on_press(Message::ShortcutsPanel(ShortcutsPanelMsg::Open))
                 .padding([4, 10])
                 .style(button::secondary),
         ]

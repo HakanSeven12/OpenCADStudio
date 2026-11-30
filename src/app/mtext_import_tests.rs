@@ -3,6 +3,7 @@
 use super::*;
 use glam::DVec3;
 use crate::ui::messages::MTextMsg;
+use crate::ui::messages::BackgroundMsg;
 
 /// An app with the MTEXT editor open on an empty new text.
 fn editing() -> OpenCADStudio {
@@ -78,7 +79,7 @@ fn an_import_reader_panic_keeps_the_editor() {
     let task = app.mtext_import_with("notes.txt".into(), |_| panic!("a reader bug"));
     let message = OpenCADStudio::first_task_message(task);
     assert!(
-        matches!(message, Message::BackgroundTaskFailed { .. }),
+        matches!(message, Message::Background(BackgroundMsg::BackgroundTaskFailed { .. })),
         "{message:?}"
     );
     let _ = app.update(message);

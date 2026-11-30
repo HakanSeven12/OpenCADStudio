@@ -15,6 +15,7 @@ use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::messages::MTextMsg;
+use crate::ui::messages::TextInlineMsg;
 
 /// The drawing every command starts from: lines (one crossing another, one
 /// continuing another), a circle, an arc, a polyline, a text and an insert
@@ -294,8 +295,8 @@ fn editor_cases() -> Vec<Case> {
             name: "TEXT in the in-place editor".to_string(),
             steps: vec![
                 Step::Open("TEXT 0,60 2 0".to_string(), "text_editor"),
-                Step::Send(Box::new(Message::TextInlineInput("Hello".to_string()))),
-                Step::Send(Box::new(Message::TextInlineOk)),
+                Step::Send(Box::new(Message::TextInline(TextInlineMsg::Input("Hello".to_string())))),
+                Step::Send(Box::new(Message::TextInline(TextInlineMsg::Ok))),
             ],
         },
     ]

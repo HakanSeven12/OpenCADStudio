@@ -7,6 +7,7 @@ use std::sync::Arc;
 use super::{Message, OpenCADStudio};
 use crate::io::office::{convert_docx_to_pdf, soffice};
 use iced::Task;
+use crate::ui::messages::FileImportMsg;
 
 inventory::submit!(crate::command::CommandRegistration {
     names: &["DOCXIMPORT"]
@@ -35,7 +36,7 @@ impl OpenCADStudio {
                     .await
                     .map(|handle| crate::sys::handle_path(&handle))
             },
-            move |path| Message::DocxImportPicked(id, generation, path),
+            move |path| Message::FileImport(FileImportMsg::DocxImportPicked(id, generation, path)),
         )
     }
 
@@ -52,7 +53,7 @@ impl OpenCADStudio {
         crate::app::update::background_task(
             "DOCXIMPORT",
             move || convert_docx_to_pdf(executable, &path).map(|bytes| (path, Arc::new(bytes))),
-            move |result| Message::DocxImportReady(id, generation, ticket, result),
+            move |result| Message::FileImport(FileImportMsg::DocxImportReady(id, generation, ticket, result)),
         )
     }
 }

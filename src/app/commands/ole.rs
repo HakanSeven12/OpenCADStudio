@@ -7,6 +7,8 @@ use crate::app::{Message, OpenCADStudio};
 use crate::entities::ole2frame::{self, FrameState};
 use document::{EntityType, Handle};
 use iced::Task;
+use crate::ui::messages::FileImportMsg;
+use crate::ui::messages::BackgroundMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -68,11 +70,11 @@ impl OpenCADStudio {
                 let _ = tx.send(crate::io::ole_embed::EmbeddedImage::from_document(&path));
             });
             tasks.push(Task::perform(rx, move |result| {
-                Message::OleEditRendered(
+                Message::Background(BackgroundMsg::OleEditRendered(
                     tab,
                     handle,
                     result.unwrap_or_else(|_| Err("Cancelled".into())),
-                )
+                ))
             }));
         }
         Task::batch(tasks)
@@ -150,7 +152,7 @@ impl OpenCADStudio {
         match verb.as_str() {
             "INSERTOBJ" => Some(Task::perform(
                 crate::io::pick_insert_object(),
-                Message::InsertObjectResult,
+                |v0| Message::FileImport(FileImportMsg::InsertObjectResult(v0)),
             )),
             // Linked OLE objects and their sources; nothing when there are none.
             "OLELINKS" => {

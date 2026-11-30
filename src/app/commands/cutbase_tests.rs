@@ -6,6 +6,7 @@ use document::entities::Line;
 use document::types::Vector3;
 use document::{EntityType, Handle};
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 fn new_app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -175,14 +176,14 @@ fn one_undo_puts_back_every_cut_object() {
     type_line(&mut app, "3.5,-2.25");
     assert!(!exists(&app, lines[0]) && !exists(&app, lines[1]));
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(
         exists(&app, lines[0]) && exists(&app, lines[1]),
         "one undo step restores both"
     );
     assert_eq!(app.clipboard.len(), 2, "the clipboard keeps the copy");
 
-    let _ = app.update(Message::Redo);
+    let _ = app.update(Message::History(HistoryMsg::Redo));
     assert!(!exists(&app, lines[0]) && !exists(&app, lines[1]));
 }
 
@@ -315,7 +316,7 @@ fn cutclip_still_cuts_from_the_lower_left_corner_in_one_undo_step() {
         out(&app)
     );
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(exists(&app, lines[0]) && exists(&app, lines[1]));
 }
 

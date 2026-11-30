@@ -5,6 +5,7 @@ use crate::ui::messages::WebMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::FileOpenMsg;
+use crate::ui::messages::HistoryMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -216,7 +217,7 @@ impl OpenCADStudio {
                 let arg = cmd["UNDO ".len()..].trim();
                 match arg.parse::<usize>() {
                     Ok(0) => return Some(Task::none()),
-                    Ok(n) => return Some(Task::done(Message::UndoMany(n))),
+                    Ok(n) => return Some(Task::done(Message::History(HistoryMsg::UndoMany(n)))),
                     Err(_) => {
                         self.command_line
                             .push_error(crate::t!("Usage: UNDO [number of steps]").as_ref());
@@ -224,7 +225,7 @@ impl OpenCADStudio {
                     }
                 }
             }
-            "UNDO" => return Some(Task::done(Message::Undo)),
+            "UNDO" => return Some(Task::done(Message::History(HistoryMsg::Undo))),
             // MULTIPLE — repeat the next command until it is cancelled.
             "MULTIPLE" => {
                 let c = crate::command::ValuePromptCommand::new(
@@ -243,7 +244,7 @@ impl OpenCADStudio {
                 self.tabs[i].multiple_cmd = Some(name.clone());
                 return Some(self.dispatch_command(&name));
             }
-            "REDO" => return Some(Task::done(Message::Redo)),
+            "REDO" => return Some(Task::done(Message::History(HistoryMsg::Redo))),
             // OOPS — restore the objects removed by the most recent ERASE,
             // without undoing any work done since.
             "OOPS" => {

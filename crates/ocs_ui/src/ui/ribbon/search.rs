@@ -29,6 +29,7 @@ use crate::ui::style::{chrome, ribbon_metrics as metrics};
 use crate::ui::wrap_bar::{recent_bounds, PosReport};
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// The search field, in the box or in the narrow window's overlay.
 pub const SEARCH_INPUT_ID: &str = "ribbon_search_input";
@@ -194,8 +195,8 @@ pub(super) struct QatCandidate {
 fn qat_item_of(run: &Message) -> Option<QatItem> {
     let command = |line: &str| Some(QatItem::Command(line.trim().to_string()));
     match run {
-        Message::Undo => Some(QatItem::Builtin(QatBuiltin::Undo)),
-        Message::Redo => Some(QatItem::Builtin(QatBuiltin::Redo)),
+        Message::History(HistoryMsg::Undo) => Some(QatItem::Builtin(QatBuiltin::Undo)),
+        Message::History(HistoryMsg::Redo) => Some(QatItem::Builtin(QatBuiltin::Redo)),
         Message::MenuCommand(line) | Message::Command(line) => command(line),
         Message::DropdownSelectItem { cmd, .. } => command(cmd),
         Message::Ribbon(RibbonMsg::ToolClick {
@@ -244,13 +245,13 @@ impl Ribbon {
                     crate::t!("Undo").into_owned(),
                     "UNDO".to_string(),
                     crate::modules::registry::command_icon("UNDO").map(IconKind::Svg),
-                    Message::Undo,
+                    Message::History(HistoryMsg::Undo),
                 ),
                 QatItem::Builtin(QatBuiltin::Redo) => (
                     crate::t!("Redo").into_owned(),
                     "REDO".to_string(),
                     crate::modules::registry::command_icon("REDO").map(IconKind::Svg),
-                    Message::Redo,
+                    Message::History(HistoryMsg::Redo),
                 ),
                 QatItem::Builtin(_) | QatItem::Separator => continue,
             };
@@ -1471,7 +1472,7 @@ mod tests {
             path: String::new(),
             command: command.map(str::to_string),
             icon: None,
-            run: Message::Undo,
+            run: Message::History(HistoryMsg::Undo),
             place: None,
         }
     }

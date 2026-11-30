@@ -16,6 +16,7 @@ use document::EntityType;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 fn define_block(app: &mut crate::app::OpenCADStudio, name: &str) {
     let i = app.active_tab;
@@ -438,7 +439,7 @@ fn undo_redo_tool_palette_insertion() {
     assert_eq!(count_after_insert, 1, "inserted entity exists");
 
     // UNDO
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     let count_after_undo = app.tabs[i]
         .scene
         .session.document
@@ -448,7 +449,7 @@ fn undo_redo_tool_palette_insertion() {
     assert_eq!(count_after_undo, 0, "undo removes inserted entity");
 
     // REDO
-    let _ = app.update(Message::Redo);
+    let _ = app.update(Message::History(HistoryMsg::Redo));
     let count_after_redo = app.tabs[i]
         .scene
         .session.document

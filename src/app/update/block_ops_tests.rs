@@ -28,6 +28,7 @@ use document::tables::{BlockRecord, DimStyle};
 use document::types::{Handle, Vector3};
 use document::EntityType;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 fn app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -167,7 +168,7 @@ fn undo_entry_count(app: &OpenCADStudio) -> usize {
 }
 
 fn undo(app: &mut OpenCADStudio) {
-    let _ = app.update(crate::app::Message::Undo);
+    let _ = app.update(crate::app::Message::History(HistoryMsg::Undo));
 }
 
 // ── scenario fixtures ────────────────────────────────────────────────────

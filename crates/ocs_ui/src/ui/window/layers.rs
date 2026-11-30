@@ -353,6 +353,7 @@ pub fn layer_is_protected(name: &str, current: &str) -> bool {
 
 // ── Row-height-derived constants ─────────────────────────────────────────
 use crate::ui::style::text::line as ui_line;
+use crate::ui::messages::ColorWindowMsg;
 /// SVG icon size inside a layer-table cell.
 /// Height of a layer-table row, the grid's row (also the step that
 /// scrolls a new layer into view).
@@ -2207,10 +2208,10 @@ fn layer_row<'a>(
             },
             |v0| Message::Layer(LayerMsg::ColorSet(v0)),
             Message::Layer(LayerMsg::ColorPickerToggle(lname.clone())),
-            Message::OpenColorWindow(
+            Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
                 crate::ui::messages::ColorPickTarget::Layer(lname.clone()),
                 layer.color,
-            ),
+            )),
         ))
         .width(w(LayerSortCol::Color))
         .into();
@@ -2389,10 +2390,10 @@ fn layer_row<'a>(
         let vp_color_btn = button(crate::ui::color_select::swatch(iced_color_from_acad(
             &shown,
         )))
-        .on_press(Message::OpenColorWindow(
+        .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
             crate::ui::messages::ColorPickTarget::LayerViewport(lname.clone(), vp_col.handle),
             shown,
-        ))
+        )))
         .padding(km::LINE * 2.0)
         .style(button::text);
         row_content = row_content.push(

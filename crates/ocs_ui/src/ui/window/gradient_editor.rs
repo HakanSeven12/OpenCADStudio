@@ -10,6 +10,7 @@ use iced::widget::{
     Space, button, checkbox, column, container, image, mouse_area, row, slider, text, text_input,
 };
 use iced::{Background, Color, Element, Fill, Length, Theme};
+use crate::ui::messages::ColorWindowMsg;
 
 // Layout of the editor, built on the UI kit (`kit`, `km`, `chrome`,
 // `ui_text`). Every row has a fixed height, so the flyout's height is known
@@ -357,10 +358,10 @@ pub fn view(state: &GradientEditorState, dimmed: bool) -> Element<'_, Message> {
             .spacing(km::TOOL_GAP)
             .align_y(iced::Center),
         )
-        .on_press(Message::OpenColorWindow(
+        .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
             crate::ui::messages::ColorPickTarget::Gradient(index),
             color,
-        ))
+        )))
         .style(kit::box_button_style(false))
         .height(ROW_H)
         .padding([0.0, km::CELL_PAD_X])

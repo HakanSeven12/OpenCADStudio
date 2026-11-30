@@ -348,6 +348,11 @@ use crate::ui::messages::TabMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::ThumbnailCaptureMsg;
 use crate::ui::messages::StartPageMsg;
+use crate::ui::messages::PerfMsg;
+use crate::ui::messages::FramePulseMsg;
+use crate::ui::messages::ColorWindowMsg;
+use crate::ui::messages::BackgroundMsg;
+use crate::ui::messages::PlatformMsg;
 
 // Re-export the text-input element ids so sibling modules can address them at
 // the `view::` path as before the split.
@@ -414,10 +419,10 @@ fn every(period: std::time::Duration) -> Subscription<()> {
 fn ui_font_changes() -> Subscription<Message> {
     #[cfg(target_os = "linux")]
     return Subscription::run(crate::sys::ui_font::change_signals)
-        .map(|()| Message::UiFontSettingsChanged);
+        .map(|()| Message::Platform(PlatformMsg::UiFontSettingsChanged));
     #[cfg(target_os = "windows")]
     return every(std::time::Duration::from_secs(2))
-        .map(|_| Message::UiFontSettingsChanged);
+        .map(|_| Message::Platform(PlatformMsg::UiFontSettingsChanged));
     #[allow(unreachable_code)]
     Subscription::none()
 }
@@ -3434,7 +3439,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     .spacing(4)
                     .align_y(iced::Center),
                 )
-                .on_press(Message::PerfCopy)
+                .on_press(Message::Perf(PerfMsg::Copy))
                 .style(perf_button_style)
                 .padding([2, 6]);
                 let clear_btn = button(
@@ -3445,7 +3450,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     .spacing(4)
                     .align_y(iced::Center),
                 )
-                .on_press(Message::PerfClear)
+                .on_press(Message::Perf(PerfMsg::Clear))
                 .style(perf_button_style)
                 .padding([2, 6]);
                 let header = row![
@@ -4351,7 +4356,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     base,
                     t!("Select Color"),
                     picker.view(),
-                    Message::CloseColorPicker,
+                    Message::ColorWindow(ColorWindowMsg::CloseColorPicker),
                     self.modal_offset,
                     crate::ui::modal::ModalOptions::NOTICE,
                 )
@@ -4487,19 +4492,19 @@ impl OpenCADStudio {
         // moment the cursor has been still for the dwell window — without
         // this `ViewportMove` alone never re-fires once the user stops.
         let hover_dwell = if self.hover_dwell.is_some() {
-            crate::app::tool_windows::main_window_frames().map(|_| Message::HoverDwellTick)
+            crate::app::tool_windows::main_window_frames().map(|_| Message::FramePulse(FramePulseMsg::HoverDwellTick))
         } else {
             Subscription::none()
         };
         // A withheld move may be the last one: the pointer can stop, and then
         // no further move arrives to answer it. Drive frames until it is.
         let move_coalesce = if self.move_owed.is_some() {
-            crate::app::tool_windows::main_window_frames().map(|_| Message::MoveCoalesceTick)
+            crate::app::tool_windows::main_window_frames().map(|_| Message::FramePulse(FramePulseMsg::MoveCoalesceTick))
         } else {
             Subscription::none()
         };
         let box_preview = if self.box_preview_pending.is_some() {
-            crate::app::tool_windows::main_window_frames().map(|_| Message::BoxPreviewTick)
+            crate::app::tool_windows::main_window_frames().map(|_| Message::FramePulse(FramePulseMsg::BoxPreviewTick))
         } else {
             Subscription::none()
         };
@@ -4521,7 +4526,7 @@ impl OpenCADStudio {
         // A deferred Properties rebuild (huge selection commit) runs on the
         // next frame instead of blocking the click that committed it.
         let properties_refresh = if self.properties_refresh_pending.is_some() {
-            crate::app::tool_windows::main_window_frames().map(|_| Message::PropertiesRefreshTick)
+            crate::app::tool_windows::main_window_frames().map(|_| Message::FramePulse(FramePulseMsg::PropertiesRefreshTick))
         } else {
             Subscription::none()
         };
@@ -4606,7 +4611,7 @@ impl OpenCADStudio {
         let ole_edits = if self.ole_edits.is_empty() {
             Subscription::none()
         } else {
-            every(std::time::Duration::from_secs(1)).map(|_| Message::OleEditPoll)
+            every(std::time::Duration::from_secs(1)).map(|_| Message::Background(BackgroundMsg::OleEditPoll))
         };
         let quick_calc_flash = if self.quick_calc.flash.is_some() {
             every(crate::ui::window::quick_calc::QuickCalcPalette::flash_interval())
@@ -4635,7 +4640,7 @@ impl OpenCADStudio {
         // pending. Native has system fonts, so no polling. (#141)
         #[cfg(target_arch = "wasm32")]
         let web_fonts =
-            every(std::time::Duration::from_millis(300)).map(|_| Message::PollWebFonts);
+            every(std::time::Duration::from_millis(300)).map(|_| Message::Platform(PlatformMsg::PollWebFonts));
         #[cfg(not(target_arch = "wasm32"))]
         let web_fonts = Subscription::none();
         // Periodic autosave (SAVETIME): a `.sv$` recovery copy beside the file
@@ -4668,7 +4673,7 @@ impl OpenCADStudio {
                 std::time::Duration::from_millis(100)
             };
             every(interval)
-                .map(|_| Message::DrainPluginRequests)
+                .map(|_| Message::Platform(PlatformMsg::DrainPluginRequests))
         } else {
             Subscription::none()
         };
@@ -4733,12 +4738,12 @@ impl OpenCADStudio {
         ]);
         #[cfg(target_arch = "wasm32")]
         let control = every(std::time::Duration::from_millis(50))
-            .map(|_| Message::PollWebControl);
+            .map(|_| Message::Platform(PlatformMsg::PollWebControl));
         // The ends of the point cloud reads that the drawing starts (the
         // web build reads in place).
         #[cfg(not(target_arch = "wasm32"))]
         let point_cloud_reads = Subscription::run(crate::scene::model::point_cloud::read_results)
-            .map(Message::PointCloudRead);
+            .map(|v0| Message::Background(BackgroundMsg::PointCloudRead(v0)));
         #[cfg(target_arch = "wasm32")]
         let point_cloud_reads = Subscription::none();
         iced::Subscription::batch([

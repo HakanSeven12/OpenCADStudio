@@ -7,6 +7,7 @@ use document::types::Vector2;
 use document::{EntityType, Handle};
 use glam::DVec3;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::HistoryMsg;
 
 fn app_with_polyline() -> (OpenCADStudio, usize, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -111,7 +112,7 @@ fn the_click_after_ctrl_removes_the_vertex_as_one_undo_step() {
     assert!(app.tabs[i].active_grip.is_none());
     assert!(app.grip_ctrl_cycle.is_none());
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(polyline(&app, i, handle).vertices.len(), 3);
 }
 

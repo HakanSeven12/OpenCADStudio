@@ -36,6 +36,8 @@ use sha2::{Digest, Sha256};
 use super::OpenCADStudio;
 use super::control::{layout_listing, page_setup_read};
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::PlatformMsg;
 
 /// Run the headless JSON server. Default transport is stdin/stdout; with
 /// `--port <N>` it instead listens on `127.0.0.1:<N>` and serves one client at
@@ -1020,7 +1022,7 @@ impl OpenCADStudio {
     pub(crate) fn pump_plugin_requests(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = self.update(super::Message::DrainPluginRequests);
+            let _ = self.update(super::Message::Platform(PlatformMsg::DrainPluginRequests));
         }
     }
 
@@ -1361,11 +1363,11 @@ impl OpenCADStudio {
                 })
             }
             "undo" => {
-                let _ = self.update(super::Message::Undo);
+                let _ = self.update(super::Message::History(HistoryMsg::Undo));
                 self.entity_summary()
             }
             "redo" => {
-                let _ = self.update(super::Message::Redo);
+                let _ = self.update(super::Message::History(HistoryMsg::Redo));
                 self.entity_summary()
             }
             "select" => {
@@ -3742,8 +3744,8 @@ DEAD
         assert_eq!(counts["total"], 0, "{counts}");
 
         // The same editor can be finished through the control-surface messages.
-        let _ = app.update(crate::app::Message::TextInlineInput("hello".into()));
-        let _ = app.update(crate::app::Message::TextInlineOk);
+        let _ = app.update(crate::app::Message::TextInline(crate::ui::messages::TextInlineMsg::Input("hello".into())));
+        let _ = app.update(crate::app::Message::TextInline(crate::ui::messages::TextInlineMsg::Ok));
         let counts = app.automation_op(r#"{"op":"entities"}"#);
         assert_eq!(counts["by_type"]["Text"], 1, "{counts}");
     }

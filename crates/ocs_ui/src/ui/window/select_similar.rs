@@ -3,6 +3,7 @@
 use crate::ui::message::Message;
 use iced::widget::{Space, button, checkbox, column, container, row, text};
 use iced::{Element, Fill};
+use crate::ui::messages::SelectSimilarSettingsMsg;
 
 pub fn view_window(mode: u16) -> Element<'static, Message> {
     let labels = [
@@ -20,13 +21,13 @@ pub fn view_window(mode: u16) -> Element<'static, Message> {
         boxes = boxes.push(
             checkbox(mode & bit != 0)
                 .label(label)
-                .on_toggle(move |_| Message::SelectSimilarSettingsToggle(bit)),
+                .on_toggle(move |_| Message::SelectSimilarSettings(SelectSimilarSettingsMsg::Toggle(bit))),
         );
     }
     let buttons = row![
         Space::new().width(Fill),
         button(text(crate::t!("OK").into_owned()))
-            .on_press(Message::SelectSimilarSettingsOk)
+            .on_press(Message::SelectSimilarSettings(SelectSimilarSettingsMsg::Ok))
             .style(button::primary),
         button(text(crate::t!("Cancel").into_owned())).on_press(Message::CloseModal),
     ]

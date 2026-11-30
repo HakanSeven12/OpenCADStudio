@@ -68,6 +68,22 @@ use crate::ui::messages::ModelExchangeMsg;
 use crate::ui::messages::ThumbnailCaptureMsg;
 use crate::ui::messages::FileAssociationMsg;
 use crate::ui::messages::StartPageMsg;
+use crate::ui::messages::ClipboardMsg;
+use crate::ui::messages::TextInlineMsg;
+use crate::ui::messages::BlockSaveAsMsg;
+use crate::ui::messages::SelectSimilarSettingsMsg;
+use crate::ui::messages::PerfMsg;
+use crate::ui::messages::FramePulseMsg;
+use crate::ui::messages::PolarCustomMsg;
+use crate::ui::messages::HistoryMsg;
+use crate::ui::window::about::AboutMsg;
+use crate::ui::messages::ToolWindowFrameMsg;
+use crate::ui::messages::ColorWindowMsg;
+use crate::ui::messages::AttachFileMsg;
+use crate::ui::messages::FileImportMsg;
+use crate::ui::messages::BackgroundMsg;
+use crate::ui::messages::PlatformMsg;
+use crate::ui::messages::ShortcutsPanelMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -176,7 +192,7 @@ impl OpenCADStudio {
                 task
             }
             #[cfg(target_arch = "wasm32")]
-            Message::PollWebControl => {
+            Message::Platform(PlatformMsg::PollWebControl) => {
                 let control = if let Some(request) = super::super::control::web_request() {
                     self.update(Message::Control(ControlMsg::Request(request)))
                 } else {
@@ -270,7 +286,7 @@ impl OpenCADStudio {
                 Task::batch([control, dropped, embed_task])
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Message::PollWebControl => Task::none(),
+            Message::Platform(PlatformMsg::PollWebControl) => Task::none(),
             Message::Control(ControlMsg::Step(id, message)) => self.control_step(id, *message),
             Message::Control(ControlMsg::TaskDone(id)) => {
                 self.control_task_done(&id);
@@ -286,8 +302,8 @@ impl OpenCADStudio {
             }
             Message::Control(ControlMsg::CaptureFrame { redrew }) => self.on_control_capture_frame(redrew),
             Message::Graph(message) => self.on_graph(message),
-            Message::GraphFileRead(read) => self.finish_graph_file_read(*read),
-            Message::GraphLoadRead(tab_id, generation, read) => {
+            Message::Background(BackgroundMsg::GraphFileRead(read)) => self.finish_graph_file_read(*read),
+            Message::Background(BackgroundMsg::GraphLoadRead(tab_id, generation, read)) => {
                 self.finish_control_graph_load(tab_id, generation, read)
             }
 
@@ -311,7 +327,7 @@ impl OpenCADStudio {
             // as the Python REPL can mutate the document without requiring a
             // user-generated message. Desktop only.
             #[cfg(not(target_arch = "wasm32"))]
-            Message::DrainPluginRequests => {
+            Message::Platform(PlatformMsg::DrainPluginRequests) => {
                 for tab in 0..self.tabs.len() {
                     let mut host = crate::app::plugin_host::HostSession::new(self, tab);
                     crate::plugin::external::with_manager(|mgr| {
@@ -353,7 +369,7 @@ impl OpenCADStudio {
 
             // Web: fetch every script queued by startup language selection or
             // drawing text discovery. Each script has one shared store entry.
-            Message::PollWebFonts => {
+            Message::Platform(PlatformMsg::PollWebFonts) => {
                 #[cfg(target_arch = "wasm32")]
                 let autosave =
                     if !crate::io::host_bridge::is_embed_mode() && web_autosave_due(self.savetime_min) {
@@ -386,7 +402,7 @@ impl OpenCADStudio {
                         for tab in self.tabs.iter_mut() {
                             tab.scene.invalidate_text_geometry_dependencies();
                         }
-                        return Task::done(Message::ApplyWebFont(script));
+                        return Task::done(Message::Platform(PlatformMsg::ApplyWebFont(script)));
                     }
                     Err(e) => {
                         crate::scene::text::web_font::insert(script, None);
@@ -397,7 +413,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ApplyWebFont(script) => {
+            Message::Platform(PlatformMsg::ApplyWebFont(script)) => {
                 let Some(bytes) = crate::scene::text::web_font::loaded(script) else {
                     return Task::none();
                 };
@@ -420,17 +436,17 @@ impl OpenCADStudio {
             }
 
             #[cfg(not(target_arch = "wasm32"))]
-            Message::UiFontSettingsChanged => Task::perform(
+            Message::Platform(PlatformMsg::UiFontSettingsChanged) => Task::perform(
                 async { crate::sys::ui_font::detect() },
-                Message::UiFontDetected,
+                |v0| Message::Platform(PlatformMsg::UiFontDetected(v0)),
             ),
             #[cfg(target_arch = "wasm32")]
-            Message::UiFontSettingsChanged => Task::none(),
+            Message::Platform(PlatformMsg::UiFontSettingsChanged) => Task::none(),
 
             // Re-setting the defaults recreates the renderers and lays out
             // every window again with the remapped sans-serif family.
             #[cfg(not(target_arch = "wasm32"))]
-            Message::UiFontDetected(system) => {
+            Message::Platform(PlatformMsg::UiFontDetected(system)) => {
                 if crate::sys::ui_font::apply(system.as_ref()) {
                     iced::font::set_defaults(iced::Font::DEFAULT, 16.0)
                 } else {
@@ -438,7 +454,7 @@ impl OpenCADStudio {
                 }
             }
             #[cfg(target_arch = "wasm32")]
-            Message::UiFontDetected(_) => Task::none(),
+            Message::Platform(PlatformMsg::UiFontDetected(_)) => Task::none(),
 
             Message::Tick(t) => self.on_tick(t),
 
@@ -1178,7 +1194,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::InsertObjectResult(Ok(image)) => {
+            Message::FileImport(FileImportMsg::InsertObjectResult(Ok(image))) => {
                 use crate::command::CadCommand;
                 let cmd =
                     crate::modules::draw::draw::raster_image::ImageCommand::new_embedded(image);
@@ -1188,14 +1204,14 @@ impl OpenCADStudio {
                 Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Message::OleEditPoll => self.poll_ole_edits(),
+            Message::Background(BackgroundMsg::OleEditPoll) => self.poll_ole_edits(),
             #[cfg(not(target_arch = "wasm32"))]
-            Message::OleEditRendered(tab, handle, result) => {
+            Message::Background(BackgroundMsg::OleEditRendered(tab, handle, result)) => {
                 self.on_ole_edit_rendered(tab, handle, result)
             }
             #[cfg(target_arch = "wasm32")]
-            Message::OleEditPoll | Message::OleEditRendered(..) => Task::none(),
-            Message::InsertObjectResult(Err(e)) => {
+            Message::Background(BackgroundMsg::OleEditPoll) | Message::Background(BackgroundMsg::OleEditRendered(..)) => Task::none(),
+            Message::FileImport(FileImportMsg::InsertObjectResult(Err(e))) => {
                 if e != "Cancelled" {
                     self.command_line.push_error(&format!("INSERTOBJ: {e}"));
                 }
@@ -1268,7 +1284,7 @@ impl OpenCADStudio {
             }
             Message::Pdf(PdfMsg::ImportPickResult(Err(_))) => Task::none(),
             #[cfg(not(target_arch = "wasm32"))]
-            Message::DocxImportPicked(id, generation, path) => {
+            Message::FileImport(FileImportMsg::DocxImportPicked(id, generation, path)) => {
                 if self.import_target(id, generation) == Some(self.active_tab) {
                     if let Some(path) = path {
                         return self.start_docx_import(path);
@@ -1277,7 +1293,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Message::DocxImportReady(id, generation, ticket, result) => {
+            Message::FileImport(FileImportMsg::DocxImportReady(id, generation, ticket, result)) => {
                 if self.import_target(id, generation) != Some(self.active_tab)
                     || !self.window_read_current(ticket, crate::app::ModalKind::PdfImportFile)
                 {
@@ -1299,7 +1315,7 @@ impl OpenCADStudio {
 
                 Task::none()
             }
-            Message::XAttachPick => {
+            Message::AttachFile(AttachFileMsg::XAttachPick) => {
                 // Web: the browser hands back bytes, not a path — read them,
                 // register them name-keyed (so reloads and re-opens of the
                 // host drawing re-resolve the xref in-session) and pre-parse
@@ -1309,7 +1325,7 @@ impl OpenCADStudio {
                 {
                     Task::perform(
                         crate::io::pick_and_register_xref_web(),
-                        Message::XAttachPickResult,
+                        |v0| Message::AttachFile(AttachFileMsg::XAttachPickResult(v0)),
                     )
                 }
                 #[cfg(not(target_arch = "wasm32"))]
@@ -1333,20 +1349,20 @@ impl OpenCADStudio {
                                 None => Err("Cancelled".to_string()),
                             }
                         },
-                        Message::XAttachPickResult,
+                        |v0| Message::AttachFile(AttachFileMsg::XAttachPickResult(v0)),
                     )
                 }
             }
 
-            Message::XAttachPickResult(Ok(path)) => self.open_xref_attach_dialog(path),
-            message @ (Message::AttachPick
-            | Message::UnderlayAttachPick(_)
-            | Message::PointCloudAttachPick
-            | Message::AttachPickResult(_)
+            Message::AttachFile(AttachFileMsg::XAttachPickResult(Ok(path))) => self.open_xref_attach_dialog(path),
+            message @ (Message::AttachFile(AttachFileMsg::AttachPick)
+            | Message::AttachFile(AttachFileMsg::UnderlayAttachPick(_))
+            | Message::AttachFile(AttachFileMsg::PointCloudAttachPick)
+            | Message::AttachFile(AttachFileMsg::AttachPickResult(_))
             | Message::Xref(XrefMsg::Attach(_))
             | Message::Xref(XrefMsg::AttachBrowseResult(_))) => self.update_xref_attach(message),
 
-            Message::XAttachPickResult(Err(e)) => {
+            Message::AttachFile(AttachFileMsg::XAttachPickResult(Err(e))) => {
                 if e != "Cancelled" {
                     self.command_line
                         .push_error(crate::tf!("XATTACH: {e}").as_ref());
@@ -1410,12 +1426,12 @@ impl OpenCADStudio {
             Message::DataLink(DataLinkMsg::Close) => self.on_data_link_close(),
             Message::DataExtraction(msg) => self.update_data_extraction(msg),
 
-            Message::AttOutSave(text, Some(path)) => {
+            Message::FileImport(FileImportMsg::AttOutSave(text, Some(path))) => {
                 self.on_attout_save(text, path);
                 Task::none()
             }
-            Message::AlignmentPointFilePicked(None) => Task::none(),
-            Message::AlignmentPointFilePicked(Some(text)) => {
+            Message::FileImport(FileImportMsg::AlignmentPointFilePicked(None)) => Task::none(),
+            Message::FileImport(FileImportMsg::AlignmentPointFilePicked(Some(text))) => {
                 use crate::command::CadCommand;
                 let i = self.active_tab;
                 let c = crate::modules::civil::point_alignment::AlignmentPointCommand::import(text);
@@ -1426,14 +1442,14 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(c));
                 Task::none()
             }
-            Message::AttOutSave(_, None) | Message::AttInPicked(None) => Task::none(),
+            Message::FileImport(FileImportMsg::AttOutSave(_, None)) | Message::FileImport(FileImportMsg::AttInPicked(None)) => Task::none(),
             Message::Table(TableMsg::CellsPaste(text)) => {
                 if let Some(text) = text {
                     self.paste_into_table_cells(&text);
                 }
                 Task::none()
             }
-            Message::AttInPicked(Some(text)) => {
+            Message::FileImport(FileImportMsg::AttInPicked(Some(text))) => {
                 self.on_attin_text(text);
                 Task::none()
             }
@@ -1694,16 +1710,16 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ModelImportFinished(tab_id, generation, path, format, result) => {
+            Message::FileImport(FileImportMsg::ModelImportFinished(tab_id, generation, path, format, result)) => {
                 self.finish_model_import(tab_id, generation, &path, format, result)
             }
 
-            Message::LandXmlImportFinished(tab_id, generation, path, result) => {
+            Message::FileImport(FileImportMsg::LandXmlImportFinished(tab_id, generation, path, result)) => {
                 self.finish_landxml_import(tab_id, generation, &path, result);
                 Task::none()
             }
 
-            Message::PictureImportFinished(tab_id, generation, path, format, prompt, read) => self
+            Message::FileImport(FileImportMsg::PictureImportFinished(tab_id, generation, path, format, prompt, read)) => self
                 .finish_picture_import(tab_id, generation, path.as_deref(), format, prompt, read),
 
             Message::Save(SaveMsg::File) => self.on_save_file(),
@@ -2800,7 +2816,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PerfCopy => {
+            Message::Perf(PerfMsg::Copy) => {
                 let text = crate::perf::snapshot_text();
                 if text.is_empty() {
                     Task::none()
@@ -2809,7 +2825,7 @@ impl OpenCADStudio {
                 }
             }
 
-            Message::PerfClear => {
+            Message::Perf(PerfMsg::Clear) => {
                 crate::perf::clear();
                 Task::none()
             }
@@ -2882,7 +2898,7 @@ impl OpenCADStudio {
             // name (the native command reads the typed path inside
             // `set_centerline_setting` instead).
             #[cfg(target_arch = "wasm32")]
-            Message::CenterlineLinetypeFilePicked(Some((name, source))) => {
+            Message::FileImport(FileImportMsg::CenterlineLinetypeFilePicked(Some((name, source)))) => {
                 let i = self.active_tab;
                 crate::io::linetypes::populate_document_from_source(
                     &mut self.tabs[i].scene.session.document,
@@ -2896,7 +2912,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             #[cfg(target_arch = "wasm32")]
-            Message::CenterlineLinetypeFilePicked(None) => Task::none(),
+            Message::FileImport(FileImportMsg::CenterlineLinetypeFilePicked(None)) => Task::none(),
 
             Message::Panels(PanelsMsg::ToggleLayers) => {
                 if self.show_layers {
@@ -3130,7 +3146,7 @@ impl OpenCADStudio {
                     self.xref_manager.right_click_select(&id);
                     self.xref_manager.row_change_path_open = false;
                     self.command_line.push_output(crate::t!("XATTACH").as_ref());
-                    return self.update(Message::XAttachPick);
+                    return self.update(Message::AttachFile(AttachFileMsg::XAttachPick));
                 }
                 // Row-scoped op: select the row first, then run the op.
                 self.xref_manager.right_click_select(&id);
@@ -3251,7 +3267,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ShortcutsFileRead(path, rows) => {
+            Message::ShortcutsPanel(ShortcutsPanelMsg::ShortcutsFileRead(path, rows)) => {
                 self.finish_shortcuts_import(&path, rows);
                 Task::none()
             }
@@ -3979,21 +3995,21 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::HoverDwellTick => self.on_hover_dwell_tick(),
-            Message::MoveCoalesceTick => self.on_move_coalesce_tick(),
-            Message::BoxPreviewTick => self.on_box_preview_tick(),
-            Message::PropertiesRefreshTick => self.on_properties_refresh_tick(),
+            Message::FramePulse(FramePulseMsg::HoverDwellTick) => self.on_hover_dwell_tick(),
+            Message::FramePulse(FramePulseMsg::MoveCoalesceTick) => self.on_move_coalesce_tick(),
+            Message::FramePulse(FramePulseMsg::BoxPreviewTick) => self.on_box_preview_tick(),
+            Message::FramePulse(FramePulseMsg::PropertiesRefreshTick) => self.on_properties_refresh_tick(),
 
             Message::Snap(SnapMsg::DwellTick) => self.on_snap_dwell_tick(),
 
-            Message::InteractionIndexReady {
+            Message::Background(BackgroundMsg::InteractionIndexReady {
                 tab_id,
                 epoch,
                 source,
                 wires,
                 index,
                 build_ms,
-            } => {
+            }) => {
                 if self.active_interaction_index == Some((tab_id, epoch, source)) {
                     self.active_interaction_index = None;
                 }
@@ -4303,11 +4319,11 @@ impl OpenCADStudio {
                 self.polar_popup_open = false;
                 Task::none()
             }
-            Message::PolarCustomInput(s) => {
+            Message::PolarCustom(PolarCustomMsg::Input(s)) => {
                 self.polar_custom_input = s;
                 Task::none()
             }
-            Message::SubmitPolarCustom => {
+            Message::PolarCustom(PolarCustomMsg::SubmitPolarCustom) => {
                 // Accept any positive angle up to a full turn; ignore garbage.
                 if let Ok(v) = self.polar_custom_input.trim().parse::<f32>() {
                     if v > 0.0 && v <= 360.0 {
@@ -5920,7 +5936,7 @@ impl OpenCADStudio {
                 self.post_editor_closed(false)
             }
 
-            Message::TextInlineInput(s) => {
+            Message::TextInline(TextInlineMsg::Input(s)) => {
                 if let Some(ed) = self.text_inline.as_mut() {
                     ed.value = s;
                 }
@@ -5932,7 +5948,7 @@ impl OpenCADStudio {
             // in the browser, where the synchronous clipboard the iced
             // text_input expects is empty. With no editor open, drawing objects
             // take priority and system text is used when that clipboard is empty.
-            Message::PasteShortcut => self.on_paste_shortcut(),
+            Message::Clipboard(ClipboardMsg::PasteShortcut) => self.on_paste_shortcut(),
 
             // A focused text input pastes text natively: another field keeps
             // Ctrl+V to itself, and the command line must not get the text a
@@ -5940,7 +5956,7 @@ impl OpenCADStudio {
             // The paste shortcut already places the drawing's own copy; only
             // markup from another program is read back to come in as a picture.
 
-            Message::PasteShortcutResolved(focus) => {
+            Message::Clipboard(ClipboardMsg::PasteShortcutResolved(focus)) => {
                 use super::super::PasteFocus;
                 if focus == PasteFocus::Field {
                     Task::none()
@@ -5977,9 +5993,9 @@ impl OpenCADStudio {
                 }
             }
 
-            Message::PasteAsHyperlink(text) => self.paste_as_hyperlink(text),
+            Message::Clipboard(ClipboardMsg::PasteAsHyperlink(text)) => self.paste_as_hyperlink(text),
 
-            Message::PasteSpecial(text, picture, link) => {
+            Message::Clipboard(ClipboardMsg::PasteSpecial(text, picture, link)) => {
                 let i = self.active_tab;
                 let waiting = self.tabs[i]
                     .active_cmd
@@ -6005,7 +6021,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SystemClipboardPaste(result) => {
+            Message::Clipboard(ClipboardMsg::SystemClipboardPaste(result)) => {
                 use super::super::SystemClipboardText as Text;
 
                 match result {
@@ -6052,7 +6068,7 @@ impl OpenCADStudio {
             // The clipboard-image fallback of a text-less paste either
             // attaches the image or falls back to the same error the text
             // path reports when nothing readable was on the clipboard.
-            Message::SystemClipboardPasteImage(image) => match image {
+            Message::Clipboard(ClipboardMsg::SystemClipboardPasteImage(image)) => match image {
                 Some((name, bytes)) => self.paste_clipboard_image(name, bytes),
                 None => {
                     self.command_line
@@ -6116,7 +6132,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::TextInlinePasteClip(text) => {
+            Message::TextInline(TextInlineMsg::PasteClip(text)) => {
                 if let Some(text) = text.filter(|t| !t.is_empty()) {
                     // Single-line field: collapse newlines, append at the end.
                     let flat = text.replace(['\r', '\n'], " ");
@@ -6126,7 +6142,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::TextInlineOk => {
+            Message::TextInline(TextInlineMsg::Ok) => {
                 let committed = self.text_inline_commit();
                 self.post_editor_closed(committed)
             }
@@ -6305,7 +6321,7 @@ impl OpenCADStudio {
             }
 
             // ── Keyboard Shortcuts Panel ──────────────────────────────────────
-            Message::ShortcutsPanelOpen => {
+            Message::ShortcutsPanel(ShortcutsPanelMsg::Open) => {
                 let mut rows: Vec<(String, String)> = self
                     .shortcut_bindings
                     .iter()
@@ -6323,7 +6339,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::Shortcut(msg) => self.update_shortcut(msg),
-            Message::ShortcutsPanelClose => {
+            Message::ShortcutsPanel(ShortcutsPanelMsg::Close) => {
                 if !self.shortcut_close_confirm && self.shortcut_editor_dirty() {
                     self.shortcut_close_confirm = true;
                     return Task::none();
@@ -6338,7 +6354,7 @@ impl OpenCADStudio {
             Message::HatchPanel(msg) => self.on_hatch_panel(msg),
             Message::RibbonCustomize(msg) => self.on_ribbon_customize(msg),
             Message::ContextMenuEdit(msg) => self.on_context_menu_edit(msg),
-            Message::KeyListExport(aliases) => {
+            Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExport(aliases)) => {
                 let (header, rows, name) = if aliases {
                     (
                         [crate::t!("Alias"), crate::t!("Command")],
@@ -6360,7 +6376,7 @@ impl OpenCADStudio {
                 {
                     // The web build downloads it as a workbook.
                     let path = std::path::PathBuf::from(format!("{name}.xlsx"));
-                    return Task::done(Message::KeyListExportTo(Some(path), table));
+                    return Task::done(Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExportTo(Some(path), table)));
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 Task::perform(
@@ -6375,10 +6391,10 @@ impl OpenCADStudio {
                             .map(|handle| crate::sys::handle_path(&handle));
                         (path, table)
                     },
-                    |(path, table)| Message::KeyListExportTo(path, table),
+                    |(path, table)| Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExportTo(path, table)),
                 )
             }
-            Message::KeyListExportTo(path, table) => {
+            Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExportTo(path, table)) => {
                 if let Some(path) = path {
                     match crate::app::annotation_data::write_extraction_file(&path, &table) {
                         Ok(()) => self
@@ -6724,7 +6740,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PageSetupImportFile(path) => self.on_page_setup_import_file(path),
+            Message::FileImport(FileImportMsg::PageSetupImportFile(path)) => self.on_page_setup_import_file(path),
 
 
 
@@ -6845,16 +6861,16 @@ impl OpenCADStudio {
 
 
 
-            Message::AboutOpen => {
+            Message::About(AboutMsg::Open) => {
                 self.active_modal = Some(super::super::ModalKind::About);
                 Task::none()
             }
 
-            Message::GpuWarningOpen => {
+            Message::About(AboutMsg::GpuWarningOpen) => {
                 self.active_modal = Some(super::super::ModalKind::GpuWarning);
                 Task::none()
             }
-            Message::GpuWarningSilence => {
+            Message::About(AboutMsg::GpuWarningSilence) => {
                 self.gpu_warning_silenced = self.gpu_status.identity().unwrap_or_default();
                 self.close_active_modal();
                 Task::none()
@@ -7324,10 +7340,10 @@ impl OpenCADStudio {
                         .get(self.attr_editor_selected)
                         .map(|r| r.color)
                         .unwrap_or(document::types::Color::ByLayer);
-                    return self.update(Message::OpenColorWindow(
+                    return self.update(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
                         crate::app::ColorPickTarget::AttrEditor,
                         current,
-                    ));
+                    )));
                 }
                 if let Some(c) = crate::ui::window::attribute_editor::color_from_label(&label) {
                     if let Some(r) = self.attr_row_selected_mut() {
@@ -7365,14 +7381,14 @@ impl OpenCADStudio {
                 self.on_tool_window_msg(kind, *inner)
             }
             Message::ToolWindowTask(kind, inner) => self.on_tool_window_task(kind, *inner),
-            Message::ToolWindowGrab(kind) => {
+            Message::ToolWindowFrame(ToolWindowFrameMsg::Grab(kind)) => {
                 self.keyboard_tool = Some(kind);
                 self.on_tool_grab(kind, false)
             }
-            Message::ToolWindowResizeGrab(kind) => self.on_tool_grab(kind, true),
-            Message::ToolWindowDragMove(point) => self.on_tool_drag_move(point),
-            Message::ToolWindowDragRelease => self.on_tool_drag_release(),
-            Message::ToolWindowRaise(kind) => {
+            Message::ToolWindowFrame(ToolWindowFrameMsg::ResizeGrab(kind)) => self.on_tool_grab(kind, true),
+            Message::ToolWindowFrame(ToolWindowFrameMsg::DragMove(point)) => self.on_tool_drag_move(point),
+            Message::ToolWindowFrame(ToolWindowFrameMsg::DragRelease) => self.on_tool_drag_release(),
+            Message::ToolWindowFrame(ToolWindowFrameMsg::Raise(kind)) => {
                 self.keyboard_tool = Some(kind);
                 self.raise_tool(kind)
             }
@@ -7507,7 +7523,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::AboutCopyInfo => {
+            Message::About(AboutMsg::CopyInfo) => {
                 let info = crate::ui::window::about::report(&crate::BUILD_INFO);
                 crate::sys::clipboard_write(info)
             }
@@ -8117,7 +8133,7 @@ impl OpenCADStudio {
 
             Message::PspaceCommand => Task::done(Message::ExitViewport),
 
-            Message::Undo => {
+            Message::History(HistoryMsg::Undo) => {
                 if self.table_cell_editor.is_some() {
                     self.mtext_undo();
                     return Task::none();
@@ -8139,7 +8155,7 @@ impl OpenCADStudio {
                 self.undo_active_tab();
                 Task::none()
             }
-            Message::Redo => {
+            Message::History(HistoryMsg::Redo) => {
                 if self.table_cell_editor.is_some() {
                     self.mtext_redo();
                     return Task::none();
@@ -8151,7 +8167,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::UndoMany(steps) => {
+            Message::History(HistoryMsg::UndoMany(steps)) => {
                 if self.mtext_editor.is_some() {
                     self.mtext_cancel();
                 }
@@ -8160,7 +8176,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::RedoMany(steps) => {
+            Message::History(HistoryMsg::RedoMany(steps)) => {
                 if self.mtext_editor.is_some() {
                     self.mtext_cancel();
                 }
@@ -8189,7 +8205,7 @@ impl OpenCADStudio {
 
             Message::UnsavedDialog(UnsavedDialogMsg::Save) => self.on_unsaved_dialog_save(),
             Message::BlockEdit(BlockEditMsg::ChangesSave) => self.resolve_block_edit_close(true),
-            Message::BlockSaveAsName(name) => {
+            Message::BlockSaveAs(BlockSaveAsMsg::Name(name)) => {
                 let i = self.active_tab;
                 let error = self.validate_block_save_as_name(i, &name).err();
                 if let Some(state) = self.block_save_as.as_mut() {
@@ -8198,7 +8214,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::BlockSaveAsApply => self.apply_block_save_as_dialog(),
+            Message::BlockSaveAs(BlockSaveAsMsg::Apply) => self.apply_block_save_as_dialog(),
             Message::BlockVisibility(action) => self.handle_block_visibility(action),
             Message::BlockLookup(action) => self.handle_block_lookup(action),
             Message::BlockPropertiesTable(action) => self.handle_block_properties_table(action),
@@ -8267,13 +8283,13 @@ impl OpenCADStudio {
             Message::Purge(msg) => self.on_purge_dialog(msg),
             Message::DwgProps(msg) => self.on_drawing_properties(msg),
             Message::GeographicLocation(msg) => self.on_geographic_location(msg),
-            Message::SelectSimilarSettingsToggle(bit) => {
+            Message::SelectSimilarSettings(SelectSimilarSettingsMsg::Toggle(bit)) => {
                 if let Some(mode) = self.select_similar_settings.as_mut() {
                     *mode ^= bit;
                 }
                 Task::none()
             }
-            Message::SelectSimilarSettingsOk => {
+            Message::SelectSimilarSettings(SelectSimilarSettingsMsg::Ok) => {
                 if let Some(mode) = self.select_similar_settings {
                     self.select_similar_mode = mode;
                     self.persist_settings_if_changed();
@@ -8466,7 +8482,7 @@ impl OpenCADStudio {
                 self.reset_modal_geometry();
                 Task::none()
             }
-            Message::DonationPromptDonate => {
+            Message::About(AboutMsg::DonationPromptDonate) => {
                 self.close_active_modal();
                 self.dispatch_view("DONATE", self.active_tab)
                     .unwrap_or_else(Task::none)
@@ -8626,14 +8642,14 @@ impl OpenCADStudio {
                 self.on_plot_window_export_path_some(path)
             }
 
-            Message::BackgroundIoFinished(result, reopen_plot) => {
+            Message::Background(BackgroundMsg::BackgroundIoFinished(result, reopen_plot)) => {
                 // Same reporting as a foreground plot, so a background preview
                 // opens its Plot Preview window too.
                 self.report_plot_result(result, reopen_plot);
                 Task::none()
             }
 
-            Message::BackgroundTaskFailed { context, detail } => {
+            Message::Background(BackgroundMsg::BackgroundTaskFailed { context, detail }) => {
                 self.command_line
                     .push_error(crate::tf!("{context} failed: {detail}").as_ref());
                 if context == crate::app::commands::GEOMETRY_CLEANUP_SCAN_TASK {
@@ -8641,16 +8657,16 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::UnderlayRastersDrawn(tab_id, generation, done) => {
+            Message::Background(BackgroundMsg::UnderlayRastersDrawn(tab_id, generation, done)) => {
                 self.finish_underlay_reseed(tab_id, generation, *done);
                 Task::none()
             }
-            Message::PointCloudRead(done) => {
+            Message::Background(BackgroundMsg::PointCloudRead(done)) => {
                 self.finish_point_cloud_display_read(&done);
                 Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Message::EmbedImageRead(tab_id, generation, read) => {
+            Message::Background(BackgroundMsg::EmbedImageRead(tab_id, generation, read)) => {
                 self.finish_control_embed_image(tab_id, generation, *read);
                 Task::none()
             }
@@ -9204,7 +9220,7 @@ impl OpenCADStudio {
             // ── DimStyle Dialog ───────────────────────────────────────────────
             Message::DimStyleDialogOpen => self.on_dim_style_dialog_open(),
             Message::DimStyleDlg(message) => self.on_dim_style_dlg(message),
-            Message::OpenColorWindow(target, color) => {
+            Message::ColorWindow(ColorWindowMsg::OpenColorWindow(target, color)) => {
                 if matches!(
                     target,
                     crate::app::ColorPickTarget::GraphicAttributesLine
@@ -9247,11 +9263,11 @@ impl OpenCADStudio {
                 };
                 match picker.update(msg) {
                     Some(crate::ui::color_select::Outcome::Commit(color, name)) => {
-                        self.update(Message::ColorWindowPick(color, name))
+                        self.update(Message::ColorWindow(ColorWindowMsg::ColorWindowPick(color, name)))
                     }
                     Some(crate::ui::color_select::Outcome::LoadBook) => Task::perform(
                         crate::ui::color_select::book::load_from_dialog(),
-                        Message::ColorBookLoaded,
+                        |v0| Message::ColorWindow(ColorWindowMsg::ColorBookLoaded(v0)),
                     ),
                     Some(crate::ui::color_select::Outcome::Cancel) => {
                         self.color_picker = None;
@@ -9273,12 +9289,12 @@ impl OpenCADStudio {
                     None => Task::none(),
                 }
             }
-            Message::CloseColorPicker => {
+            Message::ColorWindow(ColorWindowMsg::CloseColorPicker) => {
                 self.color_picker = None;
                 Task::none()
             }
 
-            Message::ColorWindowPick(color, name) => {
+            Message::ColorWindow(ColorWindowMsg::ColorWindowPick(color, name)) => {
                 // Interface colours are not drawing colours: keep them out of
                 // the recent list.
                 if !matches!(
@@ -9289,7 +9305,7 @@ impl OpenCADStudio {
                 }
                 self.on_color_window_pick(color, name)
             }
-            Message::ColorBookLoaded(Ok(book)) => {
+            Message::ColorWindow(ColorWindowMsg::ColorBookLoaded(Ok(book))) => {
                 // A book loaded again replaces the earlier copy.
                 let index = crate::ui::color_select::book::add_or_replace(
                     std::sync::Arc::make_mut(&mut self.color_books),
@@ -9300,7 +9316,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ColorBookLoaded(Err(error)) => {
+            Message::ColorWindow(ColorWindowMsg::ColorBookLoaded(Err(error))) => {
                 if let Some(picker) = self.color_picker.as_mut().filter(|_| error != "Cancelled") {
                     picker.set_status(error);
                 }

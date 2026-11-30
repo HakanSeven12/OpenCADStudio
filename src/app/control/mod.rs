@@ -1471,8 +1471,8 @@ impl OpenCADStudio {
                 }
             }
             "cancel" => self.control_cancel(),
-            "undo" => self.update(Message::Undo),
-            "redo" => self.update(Message::Redo),
+            "undo" => self.update(Message::History(HistoryMsg::Undo)),
+            "redo" => self.update(Message::History(HistoryMsg::Redo)),
             "select" => {
                 if let Some(hs) = req["handles"].as_array() {
                     for v in hs {
@@ -1918,7 +1918,7 @@ impl OpenCADStudio {
                 | Message::Shortcut(ShortcutMsg::Pressed(_))
                 | Message::MText(MTextMsg::Ok)
                 | Message::MText(MTextMsg::Cancel)
-                | Message::TextInlineOk
+                | Message::TextInline(TextInlineMsg::Ok)
         ) {
             self.control.owner = None;
         }
@@ -2373,6 +2373,8 @@ use crate::ui::messages::ControlMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::TextInlineMsg;
+use crate::ui::messages::HistoryMsg;
 pub(crate) mod block_ops;
 pub(crate) mod spellcheck;
 pub(crate) mod text_ops;

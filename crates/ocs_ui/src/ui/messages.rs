@@ -2017,3 +2017,294 @@ pub enum StartPageMsg {
     /// GitHub Discussions fetched at boot for the Start page.
     DiscussionsFetched(Result<Vec<DiscussionEntry>, String>),
 }
+
+/// Pasting: the Ctrl+V routing and the system clipboard reads PASTECLIP, PASTESPEC and PASTEASHYPERLINK start: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ClipboardMsg {
+    /// Ctrl+V. Routed by `update` into an open text editor, the drawing-object
+    /// clipboard, or the system text clipboard.
+    PasteShortcut,
+    /// Which text input held focus when `PasteShortcut` arrived.
+    PasteShortcutResolved(PasteFocus),
+    /// Completion of the system clipboard read PASTESPEC starts: its text,
+    /// its picture and the source a copied range of cells links to.
+    PasteSpecial(
+        Option<String>,
+        Option<crate::io::ole_embed::EmbeddedImage>,
+        Option<crate::sys::clipboard_link::SourceLink>,
+    ),
+    /// Completion of the system text clipboard read PASTEASHYPERLINK starts.
+    PasteAsHyperlink(Option<String>),
+    /// Completion of a system text clipboard read requested by PASTECLIP.
+    SystemClipboardPaste(SystemClipboardText),
+    /// Completion of the clipboard-image read the paste fallback starts when
+    /// no text was found — `Some((name, bytes))` attaches the image, `None`
+    /// reports the usual unsupported-content error.
+    SystemClipboardPasteImage(Option<(String, Vec<u8>)>),
+}
+
+/// The single-line TEXT editor: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum TextInlineMsg {
+    /// System-clipboard text read for the single-line TEXT editor.
+    PasteClip(Option<String>),
+    // ── In-place single-line TEXT editor ────────────────────────────────
+    /// Text-field input changed.
+    Input(String),
+    /// Commit the editor: create or update the TEXT entity.
+    Ok,
+}
+
+/// Saving the Block Editor's block under another name: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum BlockSaveAsMsg {
+    Name(String),
+    Apply,
+}
+
+/// The Select Similar settings (SELECTSIMILARMODE): the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum SelectSimilarSettingsMsg {
+    /// Select Similar settings: flip one SELECTSIMILARMODE bit.
+    Toggle(u16),
+    Ok,
+}
+
+/// The PERF panel: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PerfMsg {
+    /// Copy every line currently retained by the PERF panel.
+    Copy,
+    /// Clear the PERF panel's retained trace.
+    Clear,
+}
+
+/// Frame and timer pulses while deferred pointer, hover and Properties work is owed: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum FramePulseMsg {
+    /// Timer pulse while a rollover hit-test is queued; fires when the
+    /// cursor has been still long enough to safely run the pick.
+    HoverDwellTick,
+    /// Frame pulse while a coalesced pointer move is owed an answer; runs the
+    /// full pass at the position the gate withheld.
+    MoveCoalesceTick,
+    BoxPreviewTick,
+    /// Frame pulse while a huge selection's Properties rebuild is queued, so
+    /// the click / box release that committed the selection is not blocked by
+    /// the (potentially hundred-millisecond) panel build.
+    PropertiesRefreshTick,
+}
+
+/// The polar picker's custom angle: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PolarCustomMsg {
+    /// Live text edit of the polar picker's custom-angle field.
+    Input(String),
+    /// Apply the typed custom polar angle (Enter in the picker's field).
+    SubmitPolarCustom,
+}
+
+/// Undo and redo: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum HistoryMsg {
+    Undo,
+    Redo,
+    UndoMany(usize),
+    RedoMany(usize),
+}
+
+/// Moving, resizing and raising a tool dialog's frame: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ToolWindowFrameMsg {
+    /// A tool dialog's title bar was pressed: start moving it.
+    Grab(ModalKind),
+    /// A tool dialog's resize grip was pressed.
+    ResizeGrab(ModalKind),
+    DragMove(iced::Point),
+    DragRelease,
+    /// A press on a tool dialog's frame: bring it to the front.
+    Raise(ModalKind),
+}
+
+/// The shared colour picker window and its colour books: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ColorWindowMsg {
+    /// Open the shared CAD colour picker for a field and its current colour.
+    OpenColorWindow(ColorPickTarget, document::types::Color),
+    /// Close the colour picker without choosing.
+    CloseColorPicker,
+    /// Commit the colour chosen in the shared picker, with its `BOOK$NAME`
+    /// when it comes from a colour book.
+    ColorWindowPick(document::types::Color, Option<String>),
+    /// An `.acb` file was read (and, on desktop, copied into the first
+    /// colour book folder).
+    ColorBookLoaded(Result<crate::ui::color_select::book::ColorBook, String>),
+}
+
+/// Picking the file ATTACH, XATTACH and the underlay and point cloud attach commands reference: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum AttachFileMsg {
+    // ── XREF ──────────────────────────────────────────────────────────────
+    /// Open file-picker dialog for XATTACH command (async).
+    XAttachPick,
+    /// Result of the XATTACH file picker.
+    XAttachPickResult(Result<std::path::PathBuf, String>),
+    /// ATTACH: pick a drawing, image or PDF to reference.
+    AttachPick,
+    /// DWFATTACH / DGNATTACH: pick the file (the result goes the ATTACH way).
+    UnderlayAttachPick(document::entities::UnderlayType),
+    /// POINTCLOUDATTACH: pick the scan or project (the result goes the
+    /// ATTACH way).
+    PointCloudAttachPick,
+    /// Result of the ATTACH file picker.
+    AttachPickResult(Result<std::path::PathBuf, String>),
+}
+
+/// The end of an import or export file pick or read: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum FileImportMsg {
+    /// A drawing was picked to import page setups from (`PSETUPIN`).
+    PageSetupImportFile(std::path::PathBuf),
+    /// Web CENTERLTYPEFILE: the picked .lin/.dnl file's name and text.
+    /// `None` = cancelled.
+    #[cfg(target_arch = "wasm32")]
+    CenterlineLinetypeFilePicked(Option<(String, String)>),
+    /// INSERTOBJ: the picture chosen in the Insert Object window.
+    InsertObjectResult(Result<crate::io::ole_embed::EmbeddedImage, String>),
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxImportPicked(u64, u64, Option<std::path::PathBuf>),
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxImportReady(
+        u64,
+        u64,
+        crate::ui::window::import_dialogs::ReadTicket,
+        Result<(std::path::PathBuf, std::sync::Arc<Vec<u8>>), String>,
+    ),
+    /// ATTOUT text and the picked output file.
+    AttOutSave(String, Option<std::path::PathBuf>),
+    /// ATTIN file contents, `None` when the picker was cancelled.
+    AttInPicked(Option<String>),
+    /// Import from File (alignment points): the picked file's text.
+    AlignmentPointFilePicked(Option<String>),
+    // ── Model import (ACIS/STEP/IGES) ─────────────────────────────────────
+    /// Completion of a model import read off the UI thread: the tab it was
+    /// started for, that document's generation (the id survives a document
+    /// replacement; the generation does not), the file, its format, and the
+    /// reader's result.
+    ModelImportFinished(
+        u64,
+        u64,
+        String,
+        crate::io::model_import::ModelFormat,
+        Result<crate::io::model_import::Imported, crate::io::model_import::ImportFailure>,
+    ),
+    /// Completion of a LANDXMLIMPORT read off the UI thread: the tab it
+    /// was started for, that document's generation, the file, and its
+    /// survey points or why it cannot be read.
+    LandXmlImportFinished(u64, u64, String, Result<Vec<[f64; 3]>, String>),
+    // ── Picture import (WMF/SVG) ──────────────────────────────────────────
+    /// Completion of a WMF or SVG import read off the UI thread: the tab it
+    /// was started for, that document's generation, the file (none for SVG
+    /// pasted from the clipboard), its format, whether the insertion prompts
+    /// place it, and the reader's result.
+    PictureImportFinished(
+        u64,
+        u64,
+        Option<String>,
+        crate::io::picture_import::PictureFormat,
+        bool,
+        crate::io::picture_import::PictureRead,
+    ),
+}
+
+/// The end of work done off the UI thread: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum BackgroundMsg {
+    /// The end of a read of a file that a node graph node reads.
+    GraphFileRead(Box<FileRead>),
+    /// The end of the automation `node_graph` `load` read: the drawing it
+    /// was read for, that document's generation, and the file's bytes or
+    /// the failure.
+    GraphLoadRead(
+        u64,
+        u64,
+        Result<crate::ui::node_graph::LoadedGraph, serde_json::Value>,
+    ),
+    /// Large projected interaction index finished preparing off the UI thread.
+    InteractionIndexReady {
+        tab_id: u64,
+        epoch: u64,
+        source: usize,
+        wires: std::sync::Weak<Vec<crate::scene::WireModel>>,
+        index: std::sync::Arc<crate::scene::pick::interaction_index::InteractionIndex>,
+        build_ms: f64,
+    },
+    /// Completion of a PDF/preview/print job performed outside the UI thread.
+    /// The boolean restores the Plot dialog after a preview.
+    BackgroundIoFinished(Result<String, String>, bool),
+    /// A background worker thread panicked or stopped without reporting a
+    /// result. Surfaced on the command line instead of taking the whole
+    /// process down with it.
+    /// A point cloud read that the drawing started ended: its clouds draw
+    /// again with the points.
+    /// The end of the worker that drew a zoom step's underlay and OLE
+    /// rasters: the drawing it was started for, that document's generation,
+    /// and the rasters.
+    UnderlayRastersDrawn(u64, u64, Box<crate::scene::ReseedDone>),
+    PointCloudRead(crate::scene::model::point_cloud::ReadDone),
+    /// The end of the worker that read an automation `embed_image` picture:
+    /// the drawing it was started for, that document's generation, and the
+    /// read.
+    #[cfg(not(target_arch = "wasm32"))]
+    EmbedImageRead(u64, u64, Box<EmbedImageRead>),
+    BackgroundTaskFailed {
+        /// Which operation the worker was running (e.g. "STL export").
+        context: String,
+        /// Panic message (or channel-failure description) from the worker.
+        detail: String,
+    },
+    /// Look for embedded documents saved in their own program.
+    OleEditPoll,
+    /// An embedded document drawn again after a save: tab id, object.
+    OleEditRendered(
+        u64,
+        document::Handle,
+        Result<crate::io::ole_embed::EmbeddedImage, String>,
+    ),
+}
+
+/// Polls and reports from the platform: the web host, fonts, plugin requests: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PlatformMsg {
+    PollWebControl,
+    /// Periodic drain of plugin-to-host requests that arrived outside a host
+    /// call (e.g. mutations from the Python REPL).
+    #[cfg(not(target_arch = "wasm32"))]
+    DrainPluginRequests,
+    /// Web: periodic check for per-script fonts a drawing needs but hasn't
+    /// fetched yet (#141). Native: never emitted.
+    PollWebFonts,
+    /// Register a font already held by the shared web store with the UI renderer.
+    ApplyWebFont(crate::scene::text::web_font::Script),
+    /// The desktop reported (or a poll may have found) a UI-font change.
+    UiFontSettingsChanged,
+    /// A re-read of the desktop UI font finished.
+    UiFontDetected(Option<crate::sys::ui_font::SystemUiFont>),
+}
+
+/// The keyboard shortcuts panel and its list exports: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ShortcutsPanelMsg {
+    /// The end of a CUIIMPORT read: the file, and its shortcuts or why it
+    /// cannot be read.
+    ShortcutsFileRead(String, Result<Vec<(String, String)>, String>),
+    // ── Keyboard Shortcut Editor ────────────────────────────────────────
+    Open,
+    #[allow(dead_code)]
+    Close,
+    /// Export the shortcut (`false`) or alias (`true`) list to a spreadsheet.
+    KeyListExport(bool),
+    /// The file the export goes to (none when the picker was cancelled),
+    /// with the rows to write.
+    KeyListExportTo(Option<std::path::PathBuf>, Vec<Vec<String>>),
+}

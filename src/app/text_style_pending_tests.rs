@@ -10,6 +10,7 @@ use document::tables::TextStyle;
 use document::types::{Handle, Vector3};
 use iced_test::Simulator;
 use crate::ui::style::textstyle::TextStyleMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// A clean drawing with the styles `names`, each height 2.5 and width 1.
 fn drawing(names: &[&str]) -> OpenCADStudio {
@@ -267,11 +268,11 @@ fn changes_to_several_styles_apply_and_undo_in_one_step() {
     assert_eq!(style(&app, "Notes").height, 3.5);
     assert_eq!(style(&app, "Titles").width_factor, 0.8);
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(style(&app, "Notes").height, 2.5);
     assert_eq!(style(&app, "Titles").width_factor, 1.0);
 
-    let _ = app.update(Message::Redo);
+    let _ = app.update(Message::History(HistoryMsg::Redo));
     assert_eq!(style(&app, "Notes").height, 3.5);
     assert_eq!(style(&app, "Titles").width_factor, 0.8);
 }

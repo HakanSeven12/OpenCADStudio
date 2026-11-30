@@ -9,6 +9,7 @@ use iced::{Background, Border, Element, Theme};
 use std::borrow::Cow;
 use std::fmt;
 use crate::ui::window::plot::PlotMsg;
+use crate::ui::messages::ColorWindowMsg;
 
 #[derive(Clone, Debug, PartialEq)]
 struct PlotLineweightItem {
@@ -365,10 +366,10 @@ pub fn view_window<'a>(
                     .padding([4, 8])
                     .width(iced::Length::Fill),
                     button(text(t!("Choose color…")).size(11))
-                        .on_press(Message::OpenColorWindow(
+                        .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
                             crate::ui::messages::ColorPickTarget::PlotStyle,
                             display_color,
-                        ))
+                        )))
                         .style(btn_s(false))
                         .padding([4, 10]),
                     button(text(t!("Reset")).size(11))

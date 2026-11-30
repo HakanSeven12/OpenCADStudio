@@ -8,6 +8,7 @@ use document::EntityType;
 use iced::Task;
 
 use super::super::{Message, OpenCADStudio};
+use crate::ui::messages::FileImportMsg;
 
 /// Cell of a tag the block does not carry; ATTIN leaves it alone.
 const MISSING: &str = "<>";
@@ -127,7 +128,7 @@ impl OpenCADStudio {
                         .await?;
                     Some(decode(&handle.read().await))
                 },
-                Message::AttInPicked,
+                |v0| Message::FileImport(FileImportMsg::AttInPicked(v0)),
             )),
             _ => None,
         }
@@ -168,7 +169,7 @@ impl OpenCADStudio {
                     .map(|h| crate::sys::handle_path(&h));
                 (text, path)
             },
-            |(text, path)| Message::AttOutSave(text, path),
+            |(text, path)| Message::FileImport(FileImportMsg::AttOutSave(text, path)),
         )
     }
 

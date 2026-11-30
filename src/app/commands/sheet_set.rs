@@ -3670,7 +3670,7 @@ mod place_view_read_tests {
         });
         let message = OpenCADStudio::first_task_message(task);
         assert!(
-            matches!(message, Message::BackgroundTaskFailed { .. }),
+            matches!(message, Message::Background(crate::ui::messages::BackgroundMsg::BackgroundTaskFailed { .. })),
             "{message:?}"
         );
         let _ = app.update(message);

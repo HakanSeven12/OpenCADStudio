@@ -36,6 +36,8 @@ use crate::app::{Message, OpenCADStudio};
 use crate::plugin::grip_points::{self, PluginGripHover};
 use crate::ui::messages::ViewportMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::PlatformMsg;
 
 fn app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -500,7 +502,7 @@ fn grip_drag_composes_one_undo_step_with_byte_exact_restore() {
     }
 
     // Byte-exact restore on undo.
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(undo_entry_count(&app), before_undo);
     assert_eq!(serialized(&app, handle), before);
 }
@@ -1087,7 +1089,7 @@ fn custom_grip_drag_settles_as_one_plugin_labeled_step() {
     assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
 
     // Undo restores the arc byte-exactly.
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(undo_entry_count(&app), before_undo);
     assert_eq!(serialized(&app, anchor), before);
 
@@ -1502,7 +1504,7 @@ fn live_geometry_moves_elements_during_the_drag() {
     assert!((radius_of(&app, anchor) - 5.0).abs() < 1e-12);
     assert_eq!(undo_entry_count(&app), before_undo + 1);
     assert_eq!(last_undo_label(&app).as_deref(), Some("PLUGIN: PI radius"));
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(serialized(&app, anchor), before, "undo restores byte-exact");
     grip_points::remove_in_process_sink(TEST_PLUGIN);
 }
@@ -1762,7 +1764,7 @@ mod notification_attach {
             for _ in 0..40 {
                 // The boundary tick processes the ChannelReady queue (the
                 // reader thread only enqueues; the main thread attaches).
-                let _ = app.update(crate::app::Message::DrainPluginRequests);
+                let _ = app.update(crate::app::Message::Platform(PlatformMsg::DrainPluginRequests));
                 // The probe goes through the process handle directly (the
                 // broadcast under test uses the manager; the probe is test
                 // instrumentation and keeps its load surface minimal).
@@ -1921,7 +1923,7 @@ fn constraint_create_bonds_without_echo_in_one_plugin_step() {
     assert_eq!(set.constraints.len(), 1);
 
     // Undo removes the bond byte-exactly, constraint included.
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(serialized(&app, a), before_a);
     assert_eq!(serialized(&app, b), before_b);
     assert!(app.tabs[i]
@@ -2574,8 +2576,8 @@ fn descriptor_begin_engages_and_moves_restage_in_place() {
     }
     // Two undos round-trip the original display set (the re-stage's step,
     // then the record row's step).
-    let _ = app.update(Message::Undo);
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(undo_entry_count(&app), undo_before);
     {
         let host = crate::app::plugin_host::HostSession::new(&mut app, i);

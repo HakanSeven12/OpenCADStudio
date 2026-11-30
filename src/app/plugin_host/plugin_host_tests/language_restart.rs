@@ -6,6 +6,7 @@
 use super::*;
 use crate::app::Message;
 use crate::ui::window::options::OptionsMsg;
+use crate::ui::messages::PlatformMsg;
 
 /// The test plugin named by `OCS_TEST_PLUGIN`, with the runner set up; `None`
 /// skips the test.
@@ -170,7 +171,7 @@ fn a_language_change_waits_for_an_open_plugin_dialog() {
     let during = runner(&id);
     app.plugin_dialog_state = None;
     app.active_modal = None;
-    let _ = app.update(Message::DrainPluginRequests);
+    let _ = app.update(Message::Platform(PlatformMsg::DrainPluginRequests));
     let after = runner(&id);
     let _ = app.update(Message::Options(OptionsMsg::LanguageChanged(crate::i18n::Language::System)));
     crate::plugin::external::remove_plugin_for_tests(&id);

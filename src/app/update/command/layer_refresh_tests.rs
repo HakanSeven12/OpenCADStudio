@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::OpenCADStudio;
+use crate::ui::messages::HistoryMsg;
 
 /// The tally is per thread, so tests running in parallel do not see each
 /// other's rebuilds.
@@ -278,7 +279,7 @@ fn a_filter_rewritten_after_undo_reloads_the_filters() {
     assert!(in_reds(&app, "L7"), "the row follows the colour-7 filter");
     let rewritten = filter_record_handles(&app, i);
     app.show_layers = false;
-    let _ = app.update(crate::app::Message::Undo);
+    let _ = app.update(crate::app::Message::History(HistoryMsg::Undo));
     set(&mut app, 8, "TEST FILTERS 8");
     assert_eq!(
         filter_record_handles(&app, i),

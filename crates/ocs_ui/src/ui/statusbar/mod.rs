@@ -33,6 +33,7 @@ use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::window::block_editor_settings::BlockEditorSettingsMsg;
+use crate::ui::window::about::AboutMsg;
 
 /// Height of one status-bar row. Matches the drawing-tab strip above it so the
 /// three horizontal strips — tabs, status bar, command line — line up, and it
@@ -405,7 +406,7 @@ impl StatusBar {
                 _ => crate::tr!("gpu", "pill-tip"),
             };
             pills.push(tip(
-                warning_pill(label, Message::GpuWarningOpen),
+                warning_pill(label, Message::About(AboutMsg::GpuWarningOpen)),
                 detail.into(),
             ));
         }

@@ -12,6 +12,7 @@ use crate::ui::style::common::muted_style;
 use crate::ui::style::editor_table::{EDITOR_TABLE_GUTTER, danger_input_style, danger_text_style};
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Background, Element, Length, Theme};
+use crate::ui::messages::ShortcutsPanelMsg;
 
 /// Which column of an alias row a text edit targets.
 #[derive(Clone, Copy, Debug)]
@@ -191,7 +192,7 @@ pub fn view_window<'a>(
                     .padding([4, 10])
                     .style(button::secondary),
                 button(text(t!("Export...")).size(12))
-                    .on_press(Message::KeyListExport(true))
+                    .on_press(Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExport(true)))
                     .padding([4, 10])
                     .style(button::secondary),
             ]

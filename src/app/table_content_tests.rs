@@ -7,6 +7,7 @@ use document::entities::Table;
 use document::objects::{Dictionary, ObjectType, XRecord, XRecordEntry};
 use document::types::Vector3;
 use document::{Document, EntityType, Handle};
+use crate::ui::messages::HistoryMsg;
 
 fn table(doc: &Document, handle: Handle) -> &Table {
     let Some(EntityType::Table(table)) = doc.get_entity(handle) else {
@@ -161,11 +162,11 @@ fn table_content_delta_edit_undo_restores_old_content() {
 fn check_undo(delta: bool) {
     let (mut app, handle) = fixture();
     edit_with(&mut app, handle, delta);
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     let doc = &app.tabs[app.active_tab].scene.session.document;
     assert_eq!(widths(table(doc, handle)), vec![20.0; 4]);
     assert_eq!(widths(content(doc, handle)), vec![20.0; 4]);
-    let _ = app.update(Message::Redo);
+    let _ = app.update(Message::History(HistoryMsg::Redo));
     let doc = &app.tabs[app.active_tab].scene.session.document;
     assert_eq!(widths(table(doc, handle)), vec![30.0; 4]);
     assert_content_matches(doc, handle);

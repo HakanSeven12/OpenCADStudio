@@ -5,6 +5,7 @@ use document::entities::Line;
 use document::types::Vector3;
 use document::{EntityType, Handle};
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 fn new_app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -94,14 +95,14 @@ fn save_rename_delete_each_undo_in_one_step() {
     let _ = app.dispatch_command("NAMEDSEL DELETE B");
     assert!(set(&app, "B").is_none());
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(set(&app, "B").is_some(), "undo of DELETE");
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(
         set(&app, "A").is_some() && set(&app, "B").is_none(),
         "undo of RENAME"
     );
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(
         app.tabs[app.active_tab].scene.named_selections().is_empty(),
         "undo of SAVE"
@@ -115,7 +116,7 @@ fn save_rename_delete_each_undo_in_one_step() {
         "the undo takes back the set, not the line"
     );
 
-    let _ = app.update(Message::Redo);
+    let _ = app.update(Message::History(HistoryMsg::Redo));
     assert_eq!(
         set(&app, "A"),
         Some(("A".to_string(), lines.clone())),
@@ -132,7 +133,7 @@ fn undo_of_a_replacing_save_gives_back_the_old_members() {
     assert_eq!(set(&app, "A").unwrap().1, lines[1..].to_vec());
     assert!(out(&app).contains("replaced"), "{}", out(&app));
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(set(&app, "A").unwrap().1, lines[..1].to_vec());
 }
 
@@ -151,7 +152,7 @@ fn an_erase_undone_puts_the_member_back_in_the_recall() {
         .unwrap();
     assert_eq!((recall.selectable, recall.erased), (lines[..1].to_vec(), 1));
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     let recall = app.tabs[app.active_tab]
         .scene
         .named_selection_recall("FRAME")
@@ -568,16 +569,16 @@ fn add_and_remove_each_undo_in_one_step() {
     let _ = app.dispatch_command(&format!("NAMEDSEL ADD Frame {}", hex(&lines[2..])));
     let _ = app.dispatch_command(&format!("NAMEDSEL REMOVE Frame {}", hex(&lines[..1])));
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(set(&app, "Frame").unwrap().1, lines, "undo of REMOVE");
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(
         set(&app, "Frame").unwrap().1,
         lines[..2].to_vec(),
         "undo of ADD"
     );
-    let _ = app.update(Message::Redo);
-    let _ = app.update(Message::Redo);
+    let _ = app.update(Message::History(HistoryMsg::Redo));
+    let _ = app.update(Message::History(HistoryMsg::Redo));
     assert_eq!(
         set(&app, "Frame").unwrap().1,
         lines[1..].to_vec(),
@@ -763,10 +764,10 @@ fn undo_and_redo_move_the_sets_epoch() {
     let _ = app.dispatch_command(&format!("NAMEDSEL SAVE A {}", hex(&lines)));
     let i = app.active_tab;
     let before = app.tabs[i].scene.epochs.named_selections_epoch;
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     let undone = app.tabs[i].scene.epochs.named_selections_epoch;
     assert_ne!(undone, before, "undo");
-    let _ = app.update(Message::Redo);
+    let _ = app.update(Message::History(HistoryMsg::Redo));
     assert_ne!(
         app.tabs[i].scene.epochs.named_selections_epoch, undone,
         "redo"

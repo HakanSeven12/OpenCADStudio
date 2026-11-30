@@ -8,6 +8,7 @@ use crate::ui::style::form::{dialog_button, hdivider};
 use crate::ui::style::{chrome, kit_metrics as km};
 use iced::widget::{Space, button, column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length, Theme};
+use crate::ui::messages::ShortcutsPanelMsg;
 
 #[derive(Clone, Copy, Debug)]
 pub enum ShortcutField {
@@ -373,7 +374,7 @@ pub fn view_window<'a>(
                 Message::Shortcut(ShortcutMsg::EditorResetAsk),
                 false
             ),
-            dialog_button(t!("Export..."), Message::KeyListExport(false), false),
+            dialog_button(t!("Export..."), Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExport(false)), false),
             // Import is greyed out while a draft row is pending.
             dialog_button(t!("Import..."), Message::Shortcut(ShortcutMsg::EditorImport), false)
                 .on_press_maybe((!pending_add).then_some(Message::Shortcut(ShortcutMsg::EditorImport))),

@@ -3973,8 +3973,8 @@ impl OpenCADStudio {
         let primary_font =
             crate::scene::text::web_font::preload_language(&crate::i18n::active_language_tag());
         let fonts = Task::batch([
-            Task::done(Message::PollWebFonts),
-            Task::done(Message::ApplyWebFont(primary_font)),
+            Task::done(Message::Platform(crate::ui::messages::PlatformMsg::PollWebFonts)),
+            Task::done(Message::Platform(crate::ui::messages::PlatformMsg::ApplyWebFont(primary_font))),
         ]);
         // Web can't reach the Patreon API directly (CORS); fetch the CI-built
         // supporters.json served on the same origin instead.

@@ -2,6 +2,8 @@ use super::*;
 use super::super::util::*;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
+use crate::ui::messages::FramePulseMsg;
+use crate::ui::messages::BackgroundMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_tick(&mut self, t: Instant) -> Task<Message> {
@@ -60,7 +62,7 @@ impl OpenCADStudio {
         crate::app::update::background_task(
             "Underlay raster",
             move || job.render(),
-            move |done| Message::UnderlayRastersDrawn(tab_id, generation, Box::new(done)),
+            move |done| Message::Background(BackgroundMsg::UnderlayRastersDrawn(tab_id, generation, Box::new(done))),
         )
     }
 
@@ -262,7 +264,7 @@ impl OpenCADStudio {
     /// then overwritten before any frame drew it.
     ///
     /// A withheld position is not lost, and nothing reads a cursor it did not
-    /// write. [`Message::MoveCoalesceTick`] answers it once the gap has
+    /// write. [`Message::FramePulse(FramePulseMsg::MoveCoalesceTick)`] answers it once the gap has
     /// passed; a newer move supersedes it, which only ever drops a position no
     /// frame showed; a press that carries its own position supersedes it in
     /// `set_cursor_for_press`; and anything else is preceded by
@@ -305,8 +307,8 @@ impl OpenCADStudio {
                 msg,
                 Message::Viewport(ViewportMsg::Move(_))
                     | Message::Pane(PaneMsg::Move(..))
-                    | Message::MoveCoalesceTick
-                    | Message::BoxPreviewTick
+                    | Message::FramePulse(FramePulseMsg::MoveCoalesceTick)
+                    | Message::FramePulse(FramePulseMsg::BoxPreviewTick)
             )
         {
             return Task::none();

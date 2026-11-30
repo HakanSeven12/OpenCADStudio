@@ -29,6 +29,7 @@ use super::LayerInfo;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::FileOpenMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// Live on/off state of every ribbon toggle button. Passed as a single value
 /// through the render path so adding a new toggle only touches `is_active_tool`
@@ -1933,9 +1934,9 @@ pub(super) fn render_history_control<'a>(
         .padding(0);
         let btn = if active {
             if dropdown_id == UNDO_HISTORY_ID {
-                btn.on_press(Message::Undo)
+                btn.on_press(Message::History(HistoryMsg::Undo))
             } else {
-                btn.on_press(Message::Redo)
+                btn.on_press(Message::History(HistoryMsg::Redo))
             }
         } else {
             btn

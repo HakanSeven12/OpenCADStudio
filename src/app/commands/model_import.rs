@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use crate::io::model_import::{self, ModelFormat};
 use crate::io::picture_import::{self, PictureFormat, PictureRead};
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::FileImportMsg;
 
 impl OpenCADStudio {
     /// ACISIN and WMFIN; `None` defers to the other families.
@@ -141,7 +142,7 @@ impl OpenCADStudio {
         crate::app::update::background_task(
             "IMPORT",
             move || model_import::load(format, &worker_path, drawing_mm),
-            move |result| Message::ModelImportFinished(tab_id, generation, path, format, result),
+            move |result| Message::FileImport(FileImportMsg::ModelImportFinished(tab_id, generation, path, format, result)),
         )
     }
 
@@ -322,7 +323,7 @@ impl OpenCADStudio {
             picture_command(path.is_none(), format, prompt),
             move || reader(format, source, fit),
             move |read| {
-                Message::PictureImportFinished(tab_id, generation, path, format, prompt, read)
+                Message::FileImport(FileImportMsg::PictureImportFinished(tab_id, generation, path, format, prompt, read))
             },
         )
     }
@@ -2065,9 +2066,9 @@ mod picture_import_tests {
         let mut app = app_with_new_drawing();
         let i = app.active_tab;
         let blocks = app.tabs[i].scene.session.document.block_records.len();
-        let task = app.update(Message::SystemClipboardPaste(
+        let task = app.update(Message::Clipboard(crate::ui::messages::ClipboardMsg::SystemClipboardPaste(
             crate::app::SystemClipboardText::Text("<svg this is not markup".to_string()),
-        ));
+        )));
         app.drive_headless_task(task).expect("the paste task");
         assert_eq!(app.tabs[i].scene.session.document.block_records.len(), blocks);
         assert_eq!(
@@ -2406,9 +2407,9 @@ mod svg_paste_tests {
             .expect("the line draws");
         let blocks = app.tabs[i].scene.session.document.block_records.len();
         // The markup is read on a worker; its result places the block.
-        let task = app.update(crate::app::Message::SystemClipboardPaste(
+        let task = app.update(crate::app::Message::Clipboard(crate::ui::messages::ClipboardMsg::SystemClipboardPaste(
             crate::app::SystemClipboardText::Text(svg),
-        ));
+        )));
         app.drive_headless_task(task).expect("the paste task");
         assert_eq!(app.tabs[i].scene.session.document.block_records.len(), blocks + 1);
         assert!(

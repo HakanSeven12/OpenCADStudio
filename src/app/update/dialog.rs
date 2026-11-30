@@ -25,6 +25,7 @@ use crate::ui::messages::PluginMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn open_save_dialog_window(&mut self, tab_idx: usize) -> Task<Message> {
@@ -1964,7 +1965,7 @@ mod tests {
         assert!(!has(&app, "PLAN"), "Delete detached PLAN");
         assert!(has(&app, "SITE"), "SITE was not selected");
 
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(HistoryMsg::Undo));
         assert!(has(&app, "PLAN"), "one undo step brings it back");
 
         // A click in the drawing gives Delete back to the drawing.

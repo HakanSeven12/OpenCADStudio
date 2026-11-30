@@ -8,6 +8,7 @@ use crate::modules::view::view_cmd::{self, DashViewCommand, ViewInfo, ViewNames}
 use document::objects::ObjectType;
 use document::types::{Handle, Vector3};
 use iced::Task;
+use crate::ui::messages::ColorWindowMsg;
 
 /// The xrecord in a view's extension dictionary holding its category and
 /// layer snapshot, as the reference keeps them.
@@ -637,10 +638,10 @@ impl OpenCADStudio {
                     2 => state.middle,
                     _ => state.bottom,
                 };
-                return Task::done(Message::OpenColorWindow(
+                return Task::done(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
                     crate::app::ColorPickTarget::ViewBackground(slot),
                     document::types::Color::Rgb { r, g, b },
-                ));
+                )));
             }
             M::BgBrowse => {
                 return Task::perform(

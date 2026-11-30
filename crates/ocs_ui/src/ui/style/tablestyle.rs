@@ -16,6 +16,7 @@ use iced::{mouse, Background, Border, Color, Element, Length, Point, Rectangle, 
 use std::borrow::Cow;
 use std::fmt;
 use crate::ui::messages::TableMsg;
+use crate::ui::messages::ColorWindowMsg;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct EnumChoice {
@@ -536,7 +537,7 @@ fn cell_color<'a>(
             value: crate::ui::color_select::color_to_aci_string(color),
         }),
         Message::Table(TableMsg::ColorMore(field)),
-        Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Table(field), current),
+        Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::ui::messages::ColorPickTarget::Table(field), current)),
     );
     iced::widget::container(selector).width(Length::Fill).into()
 }
@@ -1003,7 +1004,7 @@ fn line_card<'a>(v: &TableStyleView<'a>) -> Element<'a, Message> {
         },
         |color| cells(TsCellMsg::BorderColor(color)),
         Message::Table(TableMsg::ColorMore("edgecolor")),
-        Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Table("edgecolor"), color),
+        Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::ui::messages::ColorPickTarget::Table("edgecolor"), color)),
     );
     let mut spacing = text_input("", &border.spacing)
         .style(crate::ui::style::form::field_style)

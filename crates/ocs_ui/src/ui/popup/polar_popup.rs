@@ -7,6 +7,7 @@ use iced::{Element, Fill, Length};
 use crate::ui::message::Message;
 use crate::ui::statusbar::status_menu::Entry;
 use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::PolarCustomMsg;
 
 /// Angle increments offered in the picker, in degrees. Matches the common
 /// drafting set and adds the fine 1° step requested in #264.
@@ -32,8 +33,8 @@ pub fn menu_entries<'a>(current: f32, custom: &'a str) -> Vec<Entry<'a>> {
 
     // Free-entry custom angle: type a value and press Enter to apply.
     let custom_field = text_input(t!("Custom…").as_ref(), custom)
-        .on_input(Message::PolarCustomInput)
-        .on_submit(Message::SubmitPolarCustom)
+        .on_input(|v0| Message::PolarCustom(PolarCustomMsg::Input(v0)))
+        .on_submit(Message::PolarCustom(PolarCustomMsg::SubmitPolarCustom))
         .size(11)
         .padding([2, 6])
         .width(Length::Fixed(58.0));

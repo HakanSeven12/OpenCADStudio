@@ -10,6 +10,7 @@ use crate::app::mtext_editor::{
 use document::entities::mtext_format::StackingType;
 use iced::widget::column;
 use crate::ui::messages::MTextMsg;
+use crate::ui::messages::ColorWindowMsg;
 pub(super) mod popup;
 pub(super) mod context;
 
@@ -800,7 +801,7 @@ fn background_panel(ed: &MTextEditorState) -> Element<'static, Message> {
             scrollable(color_select::color_list(
                 color_select::ColorExtras::default(),
                 |color| Message::MText(MTextMsg::MaskColor(Some(color))),
-                Message::OpenColorWindow(crate::app::ColorPickTarget::MTextMask, mask.color),
+                Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::app::ColorPickTarget::MTextMask, mask.color)),
             ))
             .height(Length::Shrink.max(220.0))
             .into(),

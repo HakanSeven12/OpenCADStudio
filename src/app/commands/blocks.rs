@@ -4,6 +4,7 @@ use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::messages::PdfMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::command::result::DocumentEdit;
+use crate::ui::messages::AttachFileMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -593,7 +594,7 @@ impl OpenCADStudio {
 
             // PASTESPEC — offer the copied objects now; the system clipboard's
             // text and picture join the formats once read
-            // (Message::PasteSpecial), and the prompt that lists them is
+            // (|v0, v1, v2| Message::Clipboard(ClipboardMsg::PasteSpecial(v0, v1, v2))), and the prompt that lists them is
             // shown then.
             "PASTESPEC" => {
                 let command = crate::modules::draw::clipboard::pastespec::PasteSpecCommand::reading(
@@ -1069,7 +1070,7 @@ impl OpenCADStudio {
             }
             "XATTACH" => {
                 // Launch the file picker; XAttachPickResult will start the command.
-                return Some(Task::done(Message::XAttachPick));
+                return Some(Task::done(Message::AttachFile(AttachFileMsg::XAttachPick)));
             }
             "WBLOCK" | "WB" => {
                 if self.read_only {
@@ -2026,7 +2027,7 @@ impl OpenCADStudio {
                     // straight into placement as the pick result.
                     let after = rest.get(op.len()..).unwrap_or("").trim();
                     if after.is_empty() {
-                        return Some(Task::done(Message::XAttachPick));
+                        return Some(Task::done(Message::AttachFile(AttachFileMsg::XAttachPick)));
                     }
                     return Some(self.start_xref_attach(
                         i,

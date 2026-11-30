@@ -77,6 +77,7 @@ pub use search::{results_scroll_id, SearchMsg, SearchOutcome, SEARCH_INPUT_ID};
 use crate::ui::window::layer_state_manager::LayerStateMsg;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// A line over the items of a split button whose face names the chosen item.
 fn dropdown_header(id: &str) -> Option<&'static str> {
@@ -2194,9 +2195,9 @@ impl Ribbon {
                 .map(|(idx, label)| {
                     let step = idx + 1;
                     let msg = if is_undo {
-                        Message::UndoMany(step)
+                        Message::History(HistoryMsg::UndoMany(step))
                     } else {
-                        Message::RedoMany(step)
+                        Message::History(HistoryMsg::RedoMany(step))
                     };
                     let btn = button(text(label.clone()).size(ui_text::UI))
                         .on_press(msg.clone())
@@ -3381,7 +3382,7 @@ mod tests {
             ui.click(crate::t!("Select Color...").as_ref()).unwrap();
             assert!(ui.into_messages().any(|message| matches!(
                 message,
-                Message::OpenColorWindow(ColorPickTarget::RibbonLayer(name), AcadColor::Index(3))
+                Message::ColorWindow(crate::ui::messages::ColorWindowMsg::OpenColorWindow(ColorPickTarget::RibbonLayer(name), AcadColor::Index(3)))
                     if name == "Walls"
             )));
             assert_eq!(ribbon.active_layer, "0");

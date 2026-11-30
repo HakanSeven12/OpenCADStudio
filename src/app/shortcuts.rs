@@ -14,6 +14,8 @@ use crate::ui::messages::ViewCubeMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::ClipboardMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// True when the live `SPACE` binding resolves to something other than
 /// `COMMANDSPACE`. The view's key-dispatch closure must stay a non-capturing fn
@@ -676,7 +678,7 @@ impl OpenCADStudio {
                 None => return Task::none(),
             },
             "SELECTALL" => Message::SelectAllShortcut,
-            "PASTECLIP" => Message::PasteShortcut,
+            "PASTECLIP" => Message::Clipboard(ClipboardMsg::PasteShortcut),
 
             // The multiline text editor keeps its own history.
             "UNDO" if self.mtext_editor.is_some() => Message::MText(MTextMsg::Undo),
@@ -701,10 +703,10 @@ impl OpenCADStudio {
                     return self.apply_cmd_result(result);
                 }
 
-                Message::Undo
+                Message::History(HistoryMsg::Undo)
             }
 
-            "REDO" => Message::Redo,
+            "REDO" => Message::History(HistoryMsg::Redo),
 
             other => Message::Command(other.to_string()),
         };
@@ -730,7 +732,7 @@ mod suggestion_tests {
     /// of row `idx`.
     fn editor_with_typed(idx: usize, typed: &str) -> OpenCADStudio {
         let mut app = OpenCADStudio::new_for_test();
-        let _ = app.update(Message::ShortcutsPanelOpen);
+        let _ = app.update(Message::ShortcutsPanel(crate::ui::messages::ShortcutsPanelMsg::Open));
         app.shortcut_editor_rows = (0..ROWS).map(|row| (key(row), "CIRCLE".to_string())).collect();
         if !typed.is_empty() {
             let _ = app.update(Message::Shortcut(ShortcutMsg::EditorInput {

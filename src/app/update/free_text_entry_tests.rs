@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::ClipboardMsg;
 
 // The free-form text prompts (table cell content, TEXT / MTEXT bodies)
 // change what Space / Enter / typing mean at the command line. These
@@ -187,9 +188,9 @@ use crate::ui::command_line::CommandLineMsg;
         )];
 
         // A dialog field pasted natively: no command-line text, no PASTECLIP.
-        let _ = app.update(Message::PasteShortcutResolved(
+        let _ = app.update(Message::Clipboard(ClipboardMsg::PasteShortcutResolved(
             crate::app::PasteFocus::Field,
-        ));
+        )));
         assert_eq!(app.command_line.input, "EXISTING");
         assert!(app.tabs[0].active_cmd.is_none());
     }
@@ -201,7 +202,7 @@ use crate::ui::command_line::CommandLineMsg;
         app.automation_op(r#"{"op":"new"}"#);
 
         // Text only: the command line already pasted it natively.
-        let _ = app.update(Message::PasteShortcutResolved(PasteFocus::CommandLine));
+        let _ = app.update(Message::Clipboard(ClipboardMsg::PasteShortcutResolved(PasteFocus::CommandLine)));
         assert!(app.command_line.input.is_empty());
         assert!(app.tabs[0].active_cmd.is_none());
 
@@ -209,7 +210,7 @@ use crate::ui::command_line::CommandLineMsg;
         app.clipboard = vec![document::EntityType::Line(
             document::entities::Line::default(),
         )];
-        let _ = app.update(Message::PasteShortcutResolved(PasteFocus::CommandLine));
+        let _ = app.update(Message::Clipboard(ClipboardMsg::PasteShortcutResolved(PasteFocus::CommandLine)));
         assert!(app.tabs[0]
             .active_cmd
             .as_ref()

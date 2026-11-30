@@ -1,3 +1,4 @@
+
 #[cfg(test)]
 mod copy_and_viewport_commands {
     use crate::app::OpenCADStudio;
@@ -514,7 +515,7 @@ mod copy_and_viewport_commands {
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
         assert_eq!(members(&app), vec![("H".to_string(), vec![lines[1], lines[2]])]);
 
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
         assert_eq!(members(&app), vec![("G".to_string(), vec![lines[1], lines[2]])]);
     }
 

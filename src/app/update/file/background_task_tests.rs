@@ -4,6 +4,7 @@ use super::background_task;
 use crate::app::{Message, OpenCADStudio};
 use iced::futures::StreamExt;
 use iced::Task;
+use crate::ui::messages::BackgroundMsg;
 
 /// Pull the single message a finished background task produces, the same
 /// way the headless automation driver consumes task streams.
@@ -24,7 +25,7 @@ fn worker_panic_becomes_a_failure_message() {
         |()| Message::Noop,
     );
     match next_message(task) {
-        Message::BackgroundTaskFailed { context, detail } => {
+        Message::Background(BackgroundMsg::BackgroundTaskFailed { context, detail }) => {
             assert_eq!(context, "STL export");
             assert!(
                 detail.contains("worker exploded"),

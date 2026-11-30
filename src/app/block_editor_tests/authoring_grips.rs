@@ -3,6 +3,7 @@ use crate::ui::properties::PropMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::command::result::DocumentEdit;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 #[test]
 fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
@@ -912,7 +913,7 @@ fn the_chain_actions_row_toggles_the_parameter_and_undoes() {
         "only the bit moves"
     );
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(
         chained(&app, i, parameter),
         false,

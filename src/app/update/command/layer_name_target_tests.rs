@@ -10,6 +10,7 @@ use crate::ui::window::layers::LayerMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::ColorWindowMsg;
 
 #[test]
 fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
@@ -90,18 +91,18 @@ fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
         color: Color::ByLayer,
     }));
     assert_eq!(app.tabs[i].history.undo_stack.len(), history);
-    let _ = app.update(Message::OpenColorWindow(
+    let _ = app.update(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
         crate::app::ColorPickTarget::RibbonLayer("ZULU".into()),
         Color::Index(1),
-    ));
-    let _ = app.update(Message::ColorWindowPick(
+    )));
+    let _ = app.update(Message::ColorWindow(ColorWindowMsg::ColorWindowPick(
         Color::Rgb {
             r: 12,
             g: 34,
             b: 56,
         },
         Some("TEST$Color".into()),
-    ));
+    )));
     let layer = app.tabs[i].scene.session.document.layers.get("ZULU").unwrap();
     assert_eq!(
         layer.color,

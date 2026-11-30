@@ -138,7 +138,7 @@ mod tests {
             .world;
         assert!(moved.distance(cursor) < 1e-6, "{moved:?}");
 
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
         let document = &app.tabs[i].scene.session.document;
         let array = assoc_array::array_of_insert(document, insert).unwrap();
         let params = assoc_array::value_params(document, &array);

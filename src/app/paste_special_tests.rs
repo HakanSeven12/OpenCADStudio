@@ -6,6 +6,7 @@ use crate::sys::clipboard_link::SourceLink;
 use document::entities::{Line, Ole2Frame, OlePresentation, RasterImage, Table};
 use document::types::Vector3;
 use document::EntityType;
+use crate::ui::messages::ClipboardMsg;
 
 /// Three rows of two cells, as a spreadsheet puts a copied range on the
 /// clipboard as text: cells apart by tabs, rows by line ends.
@@ -38,11 +39,11 @@ fn started_with(
         app.tabs[i].scene.deselect_all();
     }
     let _ = app.dispatch_command("PASTESPEC");
-    let _ = app.update(Message::PasteSpecial(
+    let _ = app.update(Message::Clipboard(ClipboardMsg::PasteSpecial(
         text.map(str::to_string),
         picture,
         None,
-    ));
+    )));
     app
 }
 
@@ -421,7 +422,7 @@ fn with_nothing_to_paste_the_command_says_so_and_ends() {
     app.automation_op(r#"{"op":"new"}"#);
     let errors = app.command_line.error_revision;
     let _ = app.dispatch_command("PASTESPEC");
-    let _ = app.update(Message::PasteSpecial(None, None, None));
+    let _ = app.update(Message::Clipboard(ClipboardMsg::PasteSpecial(None, None, None)));
     let i = app.active_tab;
     assert!(app.tabs[i].active_cmd.is_none(), "no format, no command");
     assert!(
@@ -455,7 +456,7 @@ fn the_prompt_is_shown_once_when_the_clipboard_has_been_read() {
         Vec::<String>::new(),
         "there is nothing to ask while the clipboard is being read"
     );
-    let _ = app.update(Message::PasteSpecial(Some(RANGE.to_string()), None, None));
+    let _ = app.update(Message::Clipboard(ClipboardMsg::PasteSpecial(Some(RANGE.to_string()), None, None)));
     let shown = prompts_shown(&app);
     assert_eq!(shown.len(), 1, "one prompt, with every format: {shown:?}");
 }
@@ -481,7 +482,7 @@ fn copied_objects_can_be_asked_for_while_the_clipboard_is_read() {
         Vec::<String>::new(),
         "the prompt waits for the formats of the system clipboard"
     );
-    let _ = app.update(Message::PasteSpecial(Some(RANGE.to_string()), None, None));
+    let _ = app.update(Message::Clipboard(ClipboardMsg::PasteSpecial(Some(RANGE.to_string()), None, None)));
     assert_eq!(keywords(&app), ["O", "B", "T", "TA"]);
     let shown = prompts_shown(&app);
     assert_eq!(shown.len(), 1, "one prompt, with every format: {shown:?}");
@@ -509,11 +510,11 @@ fn started_with_a_link(text: &str, link: SourceLink) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let _ = app.dispatch_command("PASTESPEC");
-    let _ = app.update(Message::PasteSpecial(
+    let _ = app.update(Message::Clipboard(ClipboardMsg::PasteSpecial(
         Some(text.to_string()),
         None,
         Some(link),
-    ));
+    )));
     app
 }
 

@@ -1503,7 +1503,7 @@ mod tests {
         assert!(has_hatch(&app));
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before + 1);
 
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
         assert!(!is_closed(&app, boundary));
         assert!(!has_hatch(&app));
     }
@@ -1726,12 +1726,12 @@ mod tests {
 
         let _ = app.update(ga(GraphicAttributesMsg::Fill(GraphicAttribute::Solid)));
         let start = app.command_line.history.len();
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
         assert!(output_since(&app, start).contains("Undo: Fill change"));
 
         let _ = app.update(ga(GraphicAttributesMsg::LineLinetype("Continuous".into())));
         let start = app.command_line.history.len();
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
         assert!(output_since(&app, start).contains("Undo: Linetype"));
     }
 

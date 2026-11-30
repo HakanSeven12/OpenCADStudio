@@ -116,7 +116,7 @@ pub(in crate::app) fn raster_page(
 ///
 /// `context` names the operation for error reporting. A worker panic never
 /// reaches the UI thread: it is caught on the worker and re-surfaced as
-/// [`Message::BackgroundTaskFailed`] so a crashing export or import reports
+/// [`Message::Background(BackgroundMsg::BackgroundTaskFailed)`] so a crashing export or import reports
 /// on the command line instead of killing the application.
 pub(in crate::app) fn background_task<T, F, M>(
     context: impl Into<String>,
@@ -140,14 +140,14 @@ where
             async move {
                 match rx.await {
                     Ok(Ok(value)) => map(value),
-                    Ok(Err(payload)) => Message::BackgroundTaskFailed {
+                    Ok(Err(payload)) => Message::Background(BackgroundMsg::BackgroundTaskFailed {
                         context,
                         detail: panic_detail(payload),
-                    },
-                    Err(_) => Message::BackgroundTaskFailed {
+                    }),
+                    Err(_) => Message::Background(BackgroundMsg::BackgroundTaskFailed {
                         context,
                         detail: "worker stopped without reporting a result".to_string(),
-                    },
+                    }),
                 }
             },
             |message| message,
@@ -187,6 +187,7 @@ pub(crate) use self::save::*;
 pub(crate) use self::autosave::*;
 pub(crate) use self::plot::*;
 use crate::ui::messages::WebMsg;
+use crate::ui::messages::BackgroundMsg;
 
 #[cfg(test)]
 mod plot_owner_aci_tests;

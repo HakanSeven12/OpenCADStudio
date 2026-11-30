@@ -28,6 +28,8 @@ use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
 use crate::ui::messages::ModalMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::ToolWindowFrameMsg;
+use crate::ui::messages::ColorWindowMsg;
 
 /// One open tool dialog.
 #[derive(Debug, Clone)]
@@ -627,9 +629,9 @@ impl OpenCADStudio {
                 tool.offset,
                 crate::ui::modal::ToolFrameMessages {
                     close: Message::ToolWindow(kind, Box::new(Message::CloseModal)),
-                    grab: Message::ToolWindowGrab(kind),
-                    resize: Message::ToolWindowResizeGrab(kind),
-                    raise: Message::ToolWindowRaise(kind),
+                    grab: Message::ToolWindowFrame(ToolWindowFrameMsg::Grab(kind)),
+                    resize: Message::ToolWindowFrame(ToolWindowFrameMsg::ResizeGrab(kind)),
+                    raise: Message::ToolWindowFrame(ToolWindowFrameMsg::Raise(kind)),
                     measured: Box::new(move |size| {
                         Message::ToolWindow(kind, Box::new(Message::Modal(ModalMsg::ContentResized(size))))
                     }),
@@ -664,8 +666,8 @@ impl OpenCADStudio {
         if let Some(drag) = self.tool_drag {
             layers.push(
                 mouse_area(Space::new().width(Fill).height(Fill))
-                    .on_move(Message::ToolWindowDragMove)
-                    .on_release(Message::ToolWindowDragRelease)
+                    .on_move(|v0| Message::ToolWindowFrame(ToolWindowFrameMsg::DragMove(v0)))
+                    .on_release(Message::ToolWindowFrame(ToolWindowFrameMsg::DragRelease))
                     .interaction(if drag.resizing {
                         iced::mouse::Interaction::ResizingDiagonallyDown
                     } else {
@@ -1196,7 +1198,7 @@ impl OpenCADStudio {
                             body,
                             crate::t!("Select Color"),
                             picker.view(),
-                            Message::CloseColorPicker,
+                            Message::ColorWindow(ColorWindowMsg::CloseColorPicker),
                             Vector::ZERO,
                             crate::ui::modal::ModalOptions::NOTICE,
                         )
@@ -1697,7 +1699,7 @@ pub(in crate::app) mod tests {
         assert!(app.tool_open(ModalKind::BlockDefinition));
         // A press on its frame takes it again: Esc first dismisses its
         // warning, then closes it.
-        let _ = app.update_root(Message::ToolWindowRaise(ModalKind::BlockDefinition));
+        let _ = app.update_root(Message::ToolWindowFrame(ToolWindowFrameMsg::Raise(ModalKind::BlockDefinition)));
         key(&mut app, Key::Named(Named::Escape), "");
         assert!(app
             .block_definition
@@ -1793,7 +1795,7 @@ pub(in crate::app) mod tests {
                 assert!(app.tabs.iter().any(|tab| tab.id == id));
                 assert!(app.tool_open(ModalKind::Unsaved));
                 if !native {
-                    let _ = app.update_root(Message::ToolWindowRaise(ModalKind::Unsaved));
+                    let _ = app.update_root(Message::ToolWindowFrame(ToolWindowFrameMsg::Raise(ModalKind::Unsaved)));
                 }
                 send(
                     &mut app,
@@ -2458,7 +2460,7 @@ pub(in crate::app) mod tests {
             "Esc on the drawing leaves tools open"
         );
         // A press on a frame takes the keyboard; one on the drawing gives it back.
-        let _ = app.update_root(Message::ToolWindowRaise(ModalKind::About));
+        let _ = app.update_root(Message::ToolWindowFrame(ToolWindowFrameMsg::Raise(ModalKind::About)));
         assert_eq!(app.keyboard_tool, Some(ModalKind::About));
         let _ = app.update_root(Message::Viewport(ViewportMsg::LeftPress));
         assert_eq!(app.keyboard_tool, None);

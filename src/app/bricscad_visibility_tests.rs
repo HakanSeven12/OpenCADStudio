@@ -7,6 +7,7 @@ use super::*;
 use crate::scene::model::object::{BlockParameterComponent, BlockParameterKey, PropValue};
 use document::Handle;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// The BricsCAD drawing in `tests/fixtures/bricscad` (see its README), opened
 /// the way the application opens a file.
@@ -140,7 +141,7 @@ fn a_state_picked_in_properties_is_shown_and_undone_in_one_step() {
     pick(&mut app, "LABEL", "Hidden");
     assert_eq!(shown(&app), pairs(&[("LAMP", "On"), ("LABEL", "Hidden")]));
     assert!(app.tabs[i].dirty);
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     select(&mut app, &[0xEE]);
     assert_eq!(shown(&app), pairs(&[("LAMP", "On"), ("LABEL", "Shown")]));
     assert!(

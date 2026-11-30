@@ -22,6 +22,7 @@ use crate::app::update::qselect::QSelectMsg;
 pub use crate::ui::messages::QuadOptionMsg;
 use crate::ui::messages::SnapMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::HistoryMsg;
 
 impl OpenCADStudio {
     /// True while the viewport context menu is open on the active tab.
@@ -348,8 +349,8 @@ impl OpenCADStudio {
             MenuAction::QuickSelect => self.update(Message::QSelect(QSelectMsg::Open)),
             MenuAction::Properties => self.update(Message::Panels(PanelsMsg::ToggleProperties)),
             MenuAction::Options => self.update(Message::Options(OptionsMsg::Open)),
-            MenuAction::Undo => self.update(Message::Undo),
-            MenuAction::Redo => self.update(Message::Redo),
+            MenuAction::Undo => self.update(Message::History(HistoryMsg::Undo)),
+            MenuAction::Redo => self.update(Message::History(HistoryMsg::Redo)),
             MenuAction::DrawOrderPickRef(above) => self.update(Message::DrawOrderPickRef(above)),
             MenuAction::ConstraintDelete(id) => self.update(Message::Prop(PropMsg::ConstraintDelete(id))),
             MenuAction::Grip(cmd) => self.on_grip_context_pick(cmd),

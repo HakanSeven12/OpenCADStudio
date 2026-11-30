@@ -242,7 +242,7 @@ pub fn view_window(
     .spacing(6)
     .width(content_width);
 
-    let copy = dialog_button(t!("Copy Info"), Message::AboutCopyInfo, true);
+    let copy = dialog_button(t!("Copy Info"), Message::About(AboutMsg::CopyInfo), true);
 
     container(
         column![
@@ -266,4 +266,19 @@ pub fn view_window(
         ..Default::default()
     })
     .into()
+}
+
+/// The About window, the graphics warning and the donation prompt: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum AboutMsg {
+    // ── About window ────────────────────────────────────────────────────
+    Open,
+    // ── Graphics warning ────────────────────────────────────────────────
+    /// The status bar's ⚠ pill: reopen the graphics warning.
+    GpuWarningOpen,
+    /// "Don't show again for this device": close the warning and remember
+    /// the verdict it described, so only a different one prompts again.
+    GpuWarningSilence,
+    CopyInfo,
+    DonationPromptDonate,
 }

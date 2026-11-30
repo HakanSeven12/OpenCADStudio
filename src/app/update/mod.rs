@@ -23,6 +23,9 @@ use crate::ui::messages::TabMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::UnsavedDialogMsg;
+use crate::ui::messages::FramePulseMsg;
+use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::BackgroundMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -62,8 +65,8 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::FileOpen(FileOpenMsg::OpenFile)
             | Message::Save(SaveMsg::File)
             | Message::Save(SaveMsg::As)
-            | Message::Undo
-            | Message::Redo
+            | Message::History(HistoryMsg::Undo)
+            | Message::History(HistoryMsg::Redo)
             | Message::FindReplaceOpen
     )
 }
@@ -78,13 +81,13 @@ fn perf_message_label(msg: &Message) -> &'static str {
         Message::Viewport(ViewportMsg::Move(_)) | Message::Pane(PaneMsg::Move(_, _)) => "pointer-move",
         Message::CommandLine(CommandLineMsg::Finalize) => "command-finalize",
         Message::CommandLine(CommandLineMsg::Escape) => "command-escape",
-        Message::Undo | Message::UndoMany(_) => "undo",
-        Message::Redo | Message::RedoMany(_) => "redo",
+        Message::History(HistoryMsg::Undo) | Message::History(HistoryMsg::UndoMany(_)) => "undo",
+        Message::History(HistoryMsg::Redo) | Message::History(HistoryMsg::RedoMany(_)) => "redo",
         Message::DeleteSelected => "delete",
-        Message::HoverDwellTick => "hover-dwell",
+        Message::FramePulse(FramePulseMsg::HoverDwellTick) => "hover-dwell",
         Message::Snap(SnapMsg::DwellTick) => "snap-dwell",
-        Message::MoveCoalesceTick => "move-coalesce",
-        Message::InteractionIndexReady { .. } => "interaction-index-ready",
+        Message::FramePulse(FramePulseMsg::MoveCoalesceTick) => "move-coalesce",
+        Message::Background(BackgroundMsg::InteractionIndexReady { .. }) => "interaction-index-ready",
         _ => "other",
     }
 }

@@ -54,6 +54,7 @@ use ocs_plugin_api::host::DocumentDeltaSnapshot;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::HistoryMsg;
 
 fn app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -260,7 +261,7 @@ fn document_delta_undo_redo_flips_a_created_entity_between_deleted_and_added() {
     let _ = dispatch_log();
 
     // The real undo message path: undo of the creation = the handle leaves.
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     let deltas = boundary_deltas_drained();
     assert_eq!(
         deltas
@@ -272,7 +273,7 @@ fn document_delta_undo_redo_flips_a_created_entity_between_deleted_and_added() {
     );
 
     // Redo re-creates it: the same handle rides back as added.
-    let _ = app.update(Message::Redo);
+    let _ = app.update(Message::History(HistoryMsg::Redo));
     let deltas = boundary_deltas_drained();
     assert_eq!(
         deltas

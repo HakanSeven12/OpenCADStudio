@@ -836,10 +836,10 @@ mod display_read_tests {
         );
         test_wait_for_read(&path);
         let epoch = app.tabs[app.active_tab].scene.epochs.geometry_epoch;
-        let _ = app.update(Message::PointCloudRead(point_cloud::ReadDone {
+        let _ = app.update(Message::Background(crate::ui::messages::BackgroundMsg::PointCloudRead(point_cloud::ReadDone {
             path: path.clone(),
             failure: None,
-        }));
+        })));
         assert_ne!(
             app.tabs[app.active_tab].scene.epochs.geometry_epoch, epoch,
             "the drawing draws the cloud again"
@@ -889,10 +889,10 @@ mod display_read_tests {
         assert!(point_cloud::cached(&unused).is_none());
         test_wait_for_read(&unused);
         assert!(test_is_held(&unused));
-        let _ = app.update(Message::PointCloudRead(point_cloud::ReadDone {
+        let _ = app.update(Message::Background(crate::ui::messages::BackgroundMsg::PointCloudRead(point_cloud::ReadDone {
             path: unused.clone(),
             failure: None,
-        }));
+        })));
         assert!(!test_is_held(&unused));
         let _ = std::fs::remove_file(unused);
     }
@@ -903,10 +903,10 @@ mod display_read_tests {
         let _held = test_held_lock();
         let mut app = new_app();
         let path = std::path::PathBuf::from("display-panic.rcs");
-        let _ = app.update(Message::PointCloudRead(point_cloud::ReadDone {
+        let _ = app.update(Message::Background(crate::ui::messages::BackgroundMsg::PointCloudRead(point_cloud::ReadDone {
             path,
             failure: Some("a reader bug".into()),
-        }));
+        })));
         assert_eq!(
             app.command_line.last_error.as_deref(),
             Some("Point cloud display-panic.rcs cannot be read: a reader bug")

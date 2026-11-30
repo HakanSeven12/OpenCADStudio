@@ -16,6 +16,7 @@ use document::types::Color as AcadColor;
 use iced::widget::{button, column, container, row, text, Space};
 use iced::{Background, Border, Element, Length, Padding, Theme};
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::ColorWindowMsg;
 
 pub const PANEL_W: f32 = 202.0;
 const SWATCH_SIZE: f32 = 18.0;
@@ -196,10 +197,10 @@ fn logical_row<'a>(
 
 fn more_colors_row<'a>(active_color: AcadColor) -> Element<'a, Message> {
     button(row![text(t!("Select Color...")).size(ui_text::UI)].align_y(iced::Center))
-        .on_press(Message::OpenColorWindow(
+        .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
             crate::ui::messages::ColorPickTarget::Ribbon,
             active_color,
-        ))
+        )))
         .style(crate::ui::kit::dropdown_row_style)
         .padding([4, 4])
         .width(Length::Fill)
@@ -226,10 +227,10 @@ pub fn layer_color_dropdown_panel<'a>(
             layer: layer.clone(),
             color,
         }),
-        Message::OpenColorWindow(_, color) => Message::OpenColorWindow(
+        Message::ColorWindow(ColorWindowMsg::OpenColorWindow(_, color)) => Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
             crate::ui::messages::ColorPickTarget::RibbonLayer(layer.clone()),
             color,
-        ),
+        )),
         message => message,
     })
 }
@@ -335,7 +336,7 @@ mod tests {
         ui.click(t!("Select Color...").as_ref()).unwrap();
         assert!(ui.into_messages().any(|m| matches!(
             m,
-            Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::RibbonLayer(layer), _)
+            Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::ui::messages::ColorPickTarget::RibbonLayer(layer), _))
                 if layer == "Walls"
         )));
     }

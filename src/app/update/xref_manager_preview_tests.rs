@@ -2,6 +2,7 @@
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::window::xref_manager::{SelectExtend, XrefRowId};
 use crate::ui::window::xref_manager::XrefMsg;
+use crate::ui::messages::BackgroundMsg;
 
 /// An app whose drawing references an 8 x 8 PNG, the Xref Manager filled;
 /// the image row.
@@ -72,7 +73,7 @@ fn a_preview_decoder_panic_keeps_the_app() {
     let task = app.read_xref_manager_preview_with(request, |_| panic!("a decoder bug"));
     let message = OpenCADStudio::first_task_message(task);
     assert!(
-        matches!(message, Message::BackgroundTaskFailed { .. }),
+        matches!(message, Message::Background(BackgroundMsg::BackgroundTaskFailed { .. })),
         "{message:?}"
     );
     let _ = app.update(message);

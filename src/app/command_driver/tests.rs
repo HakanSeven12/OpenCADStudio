@@ -695,10 +695,10 @@ mod undo_view_tests {
         let _ = app.run_command_line("LINE 0,0 10,0 ");
         // Look somewhere far away.
         app.tabs[i].scene.view_state.camera.borrow_mut().target = glam::DVec3::new(1.0e6, 1.0e6, 0.0);
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
         assert!(app.tabs[i].scene.view_state.camera.borrow().target.distance(made_at) < 1e-9);
         app.tabs[i].scene.view_state.camera.borrow_mut().target = glam::DVec3::new(-5.0e5, 0.0, 0.0);
-        let _ = app.update(Message::Redo);
+        let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Redo));
         assert!(app.tabs[i].scene.view_state.camera.borrow().target.distance(made_at) < 1e-9);
     }
 }

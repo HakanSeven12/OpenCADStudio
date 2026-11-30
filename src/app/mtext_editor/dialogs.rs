@@ -10,6 +10,7 @@ use crate::ui::window::mtext_dialogs::{
 use document::entities::mtext_format::{MTextLineSpacing, MTextParagraphAlignment, TabStop};
 use iced::Task;
 use crate::ui::messages::MTextMsg;
+use crate::ui::messages::ColorWindowMsg;
 
 fn number(value: f64) -> String {
     raw_span::number(value)
@@ -226,10 +227,10 @@ impl OpenCADStudio {
                 M::MaskColor(color) => d.color = color,
                 M::MaskMoreColor => {
                     let color = d.color;
-                    return self.update(Message::OpenColorWindow(
+                    return self.update(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
                         crate::app::ColorPickTarget::MTextMask,
                         color,
-                    ));
+                    )));
                 }
                 _ => {}
             },

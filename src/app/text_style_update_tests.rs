@@ -7,6 +7,7 @@ use document::entities::{AttributeEntity, EntityType, Insert, MText, Text};
 use document::tables::{BlockRecord, TextStyle};
 use document::types::{Handle, Vector3};
 use crate::ui::style::textstyle::TextStyleMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// A clean drawing with the style "Notes" (height 2.5, width 1).
 fn app_with_notes() -> OpenCADStudio {
@@ -100,7 +101,7 @@ fn a_new_height_leaves_the_texts_and_one_undo_takes_the_style_back() {
     assert_eq!(attribute_height(&app), 2.5);
     assert_eq!(text(&app, own).0, 5.0);
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     let doc = &app.tabs[app.active_tab].scene.session.document;
     assert_eq!(doc.text_styles.get("Notes").unwrap().height, 2.5);
     for handle in [plain, mtext, in_block] {

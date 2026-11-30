@@ -66,6 +66,7 @@ pub(in crate::app) fn native_paths_match(left: &std::path::Path, right: &std::pa
 use crate::output::pdf_export::{PdfPageInput, PlotContent};
 use crate::ui::window::print_all::PrintMsg;
 use crate::ui::window::plot::PlotMsg;
+use crate::ui::messages::BackgroundMsg;
 
 /// The dialog's sheet orientation as a catalogue value.
 pub(crate) fn plot_dialog_orientation(
@@ -1866,7 +1867,7 @@ impl OpenCADStudio {
     {
         if background {
             background_task(crate::t!("Plot"), work, move |result| {
-                Message::BackgroundIoFinished(result, reopen_plot)
+                Message::Background(BackgroundMsg::BackgroundIoFinished(result, reopen_plot))
             })
         } else {
             let result = work();
@@ -1901,7 +1902,7 @@ impl OpenCADStudio {
                     write_export(&path, &bytes)?;
                     Ok(crate::tf!("Exported: {}", path.display()).into_owned())
                 },
-                |result| Message::BackgroundIoFinished(result, false),
+                |result| Message::Background(BackgroundMsg::BackgroundIoFinished(result, false)),
             )
         };
         let file_name = format!("{}.{ext}", self.active_stem(""));
@@ -2263,7 +2264,7 @@ impl OpenCADStudio {
                         .map(|_| crate::t!("Opened plot preview.").into_owned())
                         .map_err(|e| crate::tf!("Preview failed: {e}").into_owned())
                 },
-                |result| Message::BackgroundIoFinished(result, false),
+                |result| Message::Background(BackgroundMsg::BackgroundIoFinished(result, false)),
             )
         }
         #[cfg(not(target_arch = "wasm32"))]

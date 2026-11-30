@@ -11,6 +11,7 @@ use document::types::Vector3;
 use document::{EntityType, Handle};
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::LayoutMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// The size of the made drawing. The limits do not change with it: that is
 /// what the tests show.
@@ -251,7 +252,7 @@ fn an_erase_and_its_undo_are_patched_into_the_display() {
     assert_eq!(entities(&app), LINES - 1);
 
     within_limit(&mut app, "undo one erase", |app| {
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(HistoryMsg::Undo));
     });
     assert_eq!(entities(&app), LINES);
 }
@@ -555,7 +556,7 @@ fn a_copy_of_all_lines_and_its_undo_are_one_pass() {
     assert_eq!(entities(&app), 2 * LINES);
 
     within_limit(&mut app, "undo the copy of all lines", |app| {
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(HistoryMsg::Undo));
     });
     assert_eq!(entities(&app), LINES);
 }

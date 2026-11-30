@@ -27,6 +27,7 @@ use serde_json::{json, Value};
 
 use crate::ui::message::Message;
 use crate::t;
+use crate::ui::messages::ColorWindowMsg;
 
 pub const NODE_W: f32 = 280.0;
 const HEADER_H: f32 = 26.0;
@@ -2160,10 +2161,10 @@ impl Graph {
                     };
                     let open = self.menu.as_ref() == Some(&port);
                     let toggle = msg(GraphMsg::Menu(Some(port.clone())));
-                    let more = Message::OpenColorWindow(
+                    let more = Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
                         crate::ui::messages::ColorPickTarget::GraphPort(port),
                         color.unwrap_or(document::types::Color::ByLayer),
-                    );
+                    ));
                     match color {
                         Some(color) => crate::ui::color_select::color_selector(
                             color, open, extras, on_pick, toggle, more,

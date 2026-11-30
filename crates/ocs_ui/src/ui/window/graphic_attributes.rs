@@ -18,6 +18,7 @@ use iced::widget::{
 use iced::{Background, Border, Element, Fill, Length, Theme};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::RefCell;
+use crate::ui::messages::ColorWindowMsg;
 
 type DrawDepth = FxHashMap<u64, [f32; 2]>;
 
@@ -744,7 +745,7 @@ fn color_control<'a>(
     };
     let display = info.display;
     let swatch = button(label)
-        .on_press(Message::OpenColorWindow(target.clone(), info.color))
+        .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(target.clone(), info.color)))
         .width(Fill)
         .height(COMPACT_BUTTON_HEIGHT)
         .padding(0)
@@ -777,7 +778,7 @@ fn color_control<'a>(
             ("ByBlock".into(), msg(changed(AcadColor::ByBlock))),
             (
                 crate::t!("Custom…"),
-                Message::OpenColorWindow(target, info.color),
+                Message::ColorWindow(ColorWindowMsg::OpenColorWindow(target, info.color)),
             ),
         ],
     );

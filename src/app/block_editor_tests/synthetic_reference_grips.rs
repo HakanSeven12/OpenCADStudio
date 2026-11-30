@@ -10,6 +10,7 @@ use crate::scene::block_grips::{config, runtime};
 use document::entities::Arc;
 use glam::DVec3;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 const EPS: f64 = 1e-6;
 
@@ -440,14 +441,14 @@ fn synthetic_window_grip_edits_undo_and_redo_the_whole_drawing() {
             );
             let orig_name = "WINDOW";
             let changed_name = block_name(&app, insert);
-            let _ = app.update(Message::Undo);
+            let _ = app.update(Message::History(HistoryMsg::Undo));
             assert_eq!(block_name(&app, insert), orig_name, "undo {context}: name");
             assert_lines(
                 &geometry(&app.tabs[app.active_tab].scene.session.document, insert).0,
                 &WINDOW_AT_REST,
                 &context,
             );
-            let _ = app.update(Message::Redo);
+            let _ = app.update(Message::History(HistoryMsg::Redo));
             assert_eq!(
                 block_name(&app, insert),
                 changed_name,
@@ -662,12 +663,12 @@ fn synthetic_coupled_flip_workflow_and_linear_stretch_roundtrip() {
         let target = drag(&mut app, insert, lin_id, 1, 30.);
         assert_coupled_geometry(&app, insert, 130., true, true);
         let changed = app.tabs[i].scene.session.document.clone();
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(HistoryMsg::Undo));
         assert_eq!(
             geometry(&app.tabs[i].scene.session.document, insert),
             before_stretch
         );
-        let _ = app.update(Message::Redo);
+        let _ = app.update(Message::History(HistoryMsg::Redo));
         assert_coupled_geometry(&app, insert, 130., true, true);
         let def = changed.dynamic_definition_for_insert(insert).unwrap();
         app.tabs[i].scene.session.document =
@@ -734,7 +735,7 @@ fn synthetic_window_scale_grips_refresh_reload_reset_and_continue() {
         drag(&mut app, insert, id, 0, 20.);
         assert_window_arc(&app, insert, DVec3::new(52., 36., 0.), 24.);
         let edited = app.tabs[i].scene.session.document.clone();
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(HistoryMsg::Undo));
         assert_eq!(
             geometry(&app.tabs[i].scene.session.document, insert),
             geometry(&original, insert)
@@ -744,7 +745,7 @@ fn synthetic_window_scale_grips_refresh_reload_reset_and_continue() {
             actions::instance::load_action_bases(&app.tabs[i].scene.session.document, insert, def).unwrap(),
             actions::instance::load_action_bases(&original, insert, def).unwrap()
         );
-        let _ = app.update(Message::Redo);
+        let _ = app.update(Message::History(HistoryMsg::Redo));
         assert_eq!(
             geometry(&app.tabs[i].scene.session.document, insert),
             geometry(&edited, insert)

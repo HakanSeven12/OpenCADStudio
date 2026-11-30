@@ -11,6 +11,7 @@ use crate::scene::hyperlink::{self, Link};
 use crate::ui::window::hyperlink_dialog::{HyperlinkMsg, HyperlinkOptions};
 use document::Handle;
 use iced::Task;
+use crate::ui::messages::ClipboardMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -74,14 +75,14 @@ impl OpenCADStudio {
             }
             // PASTEASHYPERLINK: the system clipboard's text becomes the
             // hyperlink of the selected objects, once it has been read
-            // (Message::PasteAsHyperlink).
+            // (|v0| Message::Clipboard(ClipboardMsg::PasteAsHyperlink(v0))).
             "PASTEASHYPERLINK" => {
                 #[cfg(target_arch = "wasm32")]
                 let read =
-                    Task::perform(crate::sys::read_clipboard_text(), Message::PasteAsHyperlink);
+                    Task::perform(crate::sys::read_clipboard_text(), |v0| Message::Clipboard(ClipboardMsg::PasteAsHyperlink(v0)));
                 #[cfg(not(target_arch = "wasm32"))]
                 let read = iced::clipboard::read_text().map(|result| {
-                    Message::PasteAsHyperlink(result.ok().map(|text| (*text).clone()))
+                    Message::Clipboard(ClipboardMsg::PasteAsHyperlink(result.ok().map(|text| (*text).clone())))
                 });
                 Some(read)
             }

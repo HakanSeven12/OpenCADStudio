@@ -28,6 +28,8 @@ use crate::ui::messages::MTextMsg;
 use crate::ui::messages::SnapMsg;
 use crate::ui::messages::TableMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::TextInlineMsg;
+use crate::ui::messages::ColorWindowMsg;
 
 pub(super) fn position_canvas_overlay<'a>(
     anchor: iced::Point,
@@ -57,8 +59,8 @@ pub(super) fn text_inline_overlay(
     let field_w = (240.0 * ed.font_px / 13.0).min((cw - 20.0).max(240.0));
     let field = text_input(t!("Text").as_ref(), &ed.value)
         .id(iced::widget::Id::new(TEXT_INLINE_ID))
-        .on_input(Message::TextInlineInput)
-        .on_submit(Message::TextInlineOk)
+        .on_input(|v0| Message::TextInline(TextInlineMsg::Input(v0)))
+        .on_submit(Message::TextInline(TextInlineMsg::Ok))
         .padding(6)
         .size(ed.font_px)
         .width(iced::Length::Fixed(field_w));
@@ -1244,7 +1246,7 @@ fn mtext_editor_content<'a>(
         },
         |v0| Message::MText(MTextMsg::ColorChanged(v0)),
         Message::MText(MTextMsg::ColorPickerToggle),
-        Message::OpenColorWindow(crate::app::ColorPickTarget::MText, ed.whole_text_color()),
+        Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::app::ColorPickTarget::MText, ed.whole_text_color())),
     ))
     .width(iced::Length::Fixed(if toolbar_only {
         110.0

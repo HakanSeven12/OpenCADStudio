@@ -9,6 +9,7 @@ use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::window::drawing_units::DrawingUnitsMsg;
 use crate::ui::messages::ModelExchangeMsg;
+use crate::ui::messages::FileImportMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -2815,7 +2816,7 @@ impl OpenCADStudio {
                             .await?;
                         Some(String::from_utf8_lossy(&handle.read().await).into_owned())
                     },
-                    Message::AlignmentPointFilePicked,
+                    |v0| Message::FileImport(FileImportMsg::AlignmentPointFilePicked(v0)),
                 ));
             }
             cmd if crate::modules::civil::point_slope::Kind::of(cmd).is_some() => {
@@ -3085,7 +3086,7 @@ impl OpenCADStudio {
         crate::app::update::background_task(
             "LANDXMLIMPORT",
             move || reader(&worker_path),
-            move |result| Message::LandXmlImportFinished(tab_id, generation, path, result),
+            move |result| Message::FileImport(FileImportMsg::LandXmlImportFinished(tab_id, generation, path, result)),
         )
     }
 

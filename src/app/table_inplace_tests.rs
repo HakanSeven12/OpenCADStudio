@@ -11,6 +11,7 @@ use crate::ui::messages::SnapMsg;
 use crate::ui::messages::TableMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 pub(super) fn fixture(raw: &str) -> (OpenCADStudio, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -145,7 +146,7 @@ fn formula_character_edit_outside_commit_and_drawing_undo() {
     assert!(app.table_cell_editor.is_none());
     assert!(app.mtext_editor.is_none());
     assert!(app.tabs[app.active_tab].active_cmd.is_none());
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(source(&app, handle), "=SUM(A1:D1)");
     let _ = app.dispatch_command("LINE");
     assert_eq!(
@@ -232,7 +233,7 @@ fn find_inserts_a_native_cell_field_and_editor_undo_is_local() {
     start(&mut app, handle);
     let before = source(&app, handle);
     let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("x".into())));
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(app.mtext_editor.as_ref().unwrap().content.text(), before);
     assert_eq!(source(&app, handle), before);
     let _ = app.run_action("FIND");
@@ -1251,7 +1252,7 @@ fn a_formula_entered_on_the_command_line_is_stored_as_a_formula_field() {
         Some(r"\AcExpr (C1+D1)")
     );
     assert_eq!(source(&app, handle), "5");
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(formula_code(&app, handle), None);
     assert_eq!(source(&app, handle), "before");
 }

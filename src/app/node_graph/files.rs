@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 pub use crate::ui::messages::{FileContent, FileKind, FileRead};
 pub use crate::ui::messages::Stamp;
+use crate::ui::messages::BackgroundMsg;
 
 #[derive(Clone, Debug)]
 enum Entry {
@@ -155,14 +156,14 @@ impl OpenCADStudio {
                 }
             },
             move |content| {
-                Message::GraphFileRead(Box::new(FileRead {
+                Message::Background(BackgroundMsg::GraphFileRead(Box::new(FileRead {
                     tab_id,
                     generation,
                     kind,
                     path,
                     stamp,
                     content,
-                }))
+                })))
             },
         ));
         None

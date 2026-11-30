@@ -138,6 +138,7 @@ fn a_plot_leaves_out_the_revealed_hidden_members() {
 }
 
 use crate::ui::window::named_selections::NamedSelectionsMsg as Msg;
+use crate::ui::messages::HistoryMsg;
 
 fn send(app: &mut OpenCADStudio, msg: Msg) {
     let _ = app.update(Message::NamedSelections(msg));
@@ -294,7 +295,7 @@ fn the_reveal_ends_when_the_palette_closes_or_the_set_is_deleted() {
     save(&mut app, "B", &lines);
     pick(&mut app, "B");
     assert_eq!(revealed(&app), lines);
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(revealed(&app).is_empty(), "an undo removed the set");
     assert!(!drawn(&app, lines[0]));
 }
@@ -398,7 +399,7 @@ fn an_edited_member_hides_again_when_the_check_box_is_cleared() {
         "hidden again where the move left it"
     );
     assert_eq!(start_x(&app), 100.0);
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(start_x(&app), 0.0);
     assert!(revealed(&app).is_empty() && !drawn(&app, lines[0]));
 }

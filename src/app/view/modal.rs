@@ -13,6 +13,7 @@ use crate::ui::messages::ExternalChangeMsg;
 use crate::ui::messages::SaveWarningMsg;
 use crate::ui::messages::UnsavedDialogMsg;
 use crate::ui::messages::FileAssociationMsg;
+use crate::ui::window::about::AboutMsg;
 
 #[cfg(test)]
 #[path = "conversion_loss_tests.rs"]
@@ -2843,7 +2844,7 @@ fn gpu_warning_window(
                 Space::new().width(8),
                 dialog_button(
                     crate::tr!("gpu", "silence"),
-                    Message::GpuWarningSilence,
+                    Message::About(AboutMsg::GpuWarningSilence),
                     button::secondary
                 ),
             ],
@@ -2871,7 +2872,7 @@ fn donation_dialog_window(sizing: crate::ui::modal::ModalSizing) -> Element<'sta
                 Space::new().width(Fill),
                 dialog_button(
                     crate::tr!("start", "donate"),
-                    Message::DonationPromptDonate,
+                    Message::About(AboutMsg::DonationPromptDonate),
                     button::primary,
                 ),
                 dialog_button(

@@ -24,6 +24,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use crate::ui::messages::ImageMsg;
 use crate::ui::messages::PdfMsg;
+use crate::ui::messages::AttachFileMsg;
 
 /// `true` on web builds, where the filesystem and native file pickers do not
 /// exist. Mutating affordances stay compiled but render disabled; the
@@ -750,7 +751,7 @@ impl XrefManagerPanel {
         } else {
             split_button(
                 crate::t!("Attach").into_owned(),
-                Some(Message::XAttachPick),
+                Some(Message::AttachFile(AttachFileMsg::XAttachPick)),
                 self.attach_open,
                 Message::Xref(XrefMsg::ManagerAttachMenu),
                 vec![

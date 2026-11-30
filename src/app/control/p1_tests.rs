@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use crate::ui::window::wblock::WblockMsg;
 use crate::ui::properties::PropMsg;
 use crate::command::result::DocumentEdit;
+use crate::ui::messages::HistoryMsg;
 
 /// Envelope mutation against the active document: fills `{doc}` with the
 /// document_id read from state, like every external client must.
@@ -816,7 +817,7 @@ fn a_copy_to_another_document_undoes_in_the_target_only() {
 
     app.active_tab = 1;
     assert_eq!(count_type(&mut app, "Circle"), 1, "the copy landed");
-    let _ = app.update(crate::app::Message::Undo);
+    let _ = app.update(crate::app::Message::History(HistoryMsg::Undo));
     assert_eq!(
         count_type(&mut app, "Circle"),
         0,

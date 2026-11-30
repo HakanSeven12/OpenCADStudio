@@ -3,6 +3,8 @@ use super::super::util::*;
 use crate::ui::messages::MTextMsg;
 use crate::ui::messages::ImageMsg;
 use crate::command::result::DocumentEdit;
+use crate::ui::messages::ClipboardMsg;
+use crate::ui::messages::TextInlineMsg;
 
 /// Which text input, if any, holds focus when Ctrl+V arrives: a focused
 /// text input pastes natively, so the shortcut must not paste again.
@@ -115,7 +117,7 @@ impl OpenCADStudio {
             #[cfg(target_arch = "wasm32")]
             return Task::perform(
                 crate::sys::read_clipboard_text(),
-                Message::TextInlinePasteClip,
+                |v0| Message::TextInline(TextInlineMsg::PasteClip(v0)),
             );
             #[cfg(not(target_arch = "wasm32"))]
             return Task::none();
@@ -123,7 +125,7 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         {
             iced::advanced::widget::operate(PasteFocusProbe::default())
-                .map(Message::PasteShortcutResolved)
+                .map(|v0| Message::Clipboard(ClipboardMsg::PasteShortcutResolved(v0)))
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -139,10 +141,10 @@ impl OpenCADStudio {
         #[cfg(target_arch = "wasm32")]
         {
             Task::perform(crate::sys::read_clipboard_text(), |text| {
-                Message::SystemClipboardPaste(match text {
+                Message::Clipboard(ClipboardMsg::SystemClipboardPaste(match text {
                     Some(text) if !text.is_empty() => crate::app::SystemClipboardText::Text(text),
                     _ => crate::app::SystemClipboardText::EmptyOrUnsupported,
-                })
+                }))
             })
         }
 
@@ -161,7 +163,7 @@ impl OpenCADStudio {
                     Err(Error::ClipboardOccupied) => Text::Occupied,
                     Err(Error::ConversionFailure) => Text::ConversionFailed,
                 };
-                Message::SystemClipboardPaste(result)
+                Message::Clipboard(ClipboardMsg::SystemClipboardPaste(result))
             })
         }
     }
@@ -186,7 +188,7 @@ impl OpenCADStudio {
                         .and_then(|(name, bytes)| EmbeddedImage::from_bytes(name, bytes).ok());
                     (text, picture)
                 },
-                |(text, picture)| Message::PasteSpecial(text, picture, None),
+                |(text, picture)| Message::Clipboard(ClipboardMsg::PasteSpecial(text, picture, None)),
             )
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -204,7 +206,7 @@ impl OpenCADStudio {
                             source: None,
                         })
                     });
-                    Message::PasteSpecial(text.clone(), picture, crate::sys::clipboard_link::read())
+                    Message::Clipboard(ClipboardMsg::PasteSpecial(text.clone(), picture, crate::sys::clipboard_link::read()))
                 })
             })
         }
@@ -266,7 +268,7 @@ impl OpenCADStudio {
                     crate::scene::model::image_model::has_source,
                     crate::scene::model::image_model::register_source,
                 ),
-                Message::SystemClipboardPasteImage,
+                |v0| Message::Clipboard(ClipboardMsg::SystemClipboardPasteImage(v0)),
             )
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -278,7 +280,7 @@ impl OpenCADStudio {
                     let path = save_pasted_png(&folder, &pasted_image_stem(), &png).ok()?;
                     Some((path.to_string_lossy().into_owned(), png))
                 });
-                Message::SystemClipboardPasteImage(saved)
+                Message::Clipboard(ClipboardMsg::SystemClipboardPasteImage(saved))
             })
         }
     }

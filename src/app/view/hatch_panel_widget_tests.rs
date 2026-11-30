@@ -6,6 +6,7 @@ use iced_test::core::{renderer::Headless, shell, window};
 use iced_test::futures::subscription;
 use iced_test::runtime::user_interface::{Cache, UserInterface};
 use iced_test::simulator::Simulator;
+use crate::ui::messages::HistoryMsg;
 
 const SIZE: iced::Size = iced::Size::new(1600.0, 900.0);
 
@@ -211,7 +212,7 @@ fn hatchedit_panel_ok_changes_the_hatch_type() {
     // User-defined lines are built from angle + spacing when drawn.
     assert_eq!(hatch.pattern.name, "_USER");
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     let hatch = the_hatch(&app, handle);
     assert!(hatch.is_solid, "one undo brings the solid fill back");
 }

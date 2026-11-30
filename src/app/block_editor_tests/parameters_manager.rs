@@ -5,6 +5,7 @@ use crate::ui::window::parameters_manager::Cell;
 use crate::ui::window::parameters_manager::ParametersMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// A definition the manager is open on, left in the editor so a test can answer
 /// a cell the way the panel does.
@@ -122,7 +123,7 @@ fn typing_a_distance_in_the_manager_moves_the_parameter() {
         (end - glam::DVec3::new(20.0, 0.0, 0.0)).length() < 1e-9,
         "the endpoint moved along the parameter's own direction"
     );
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(
         printed(&app, tab, definition, "Distance1").expression,
         "10",
@@ -231,7 +232,7 @@ fn the_description_cell_writes_the_text_it_shows() {
         "the field opens on the text it replaces, as an in-place edit does"
     );
     let _ = app.update(Message::Parameters(ParametersMsg::ManagerCommit));
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(
         printed(&app, tab, definition, "Distance1").description,
         "",
@@ -337,7 +338,7 @@ fn an_emptied_description_cell_clears_the_text() {
         "",
         "an emptied cell writes the empty text"
     );
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(
         printed(&app, tab, definition, "Distance1").description,
         "Left edge",
@@ -407,7 +408,7 @@ fn a_description_undone_under_the_open_field_is_not_written_back() {
         "Distance1".to_owned(),
         Cell::Description,
     )));
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(
         printed(&app, tab, definition, "Distance1").description,
         "",
@@ -467,7 +468,7 @@ fn an_emptied_order_cell_clears_the_rank() {
         "",
         "an emptied cell clears the rank"
     );
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(
         printed(&app, tab, definition, "Distance1").order,
         "3",

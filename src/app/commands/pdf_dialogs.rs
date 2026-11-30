@@ -12,6 +12,7 @@ use crate::ui::window::pdf_dialogs::{
 use crate::ui::messages::PdfMsg;
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
+use crate::ui::messages::AttachFileMsg;
 
 /// "7.8740 × 3.9369" (inches) for a page.
 fn page_size_text(path: &str, page: &str) -> String {
@@ -964,7 +965,7 @@ impl OpenCADStudio {
                     state.remember();
                 }
                 if kind != document::entities::UnderlayType::Pdf {
-                    return Task::done(Message::UnderlayAttachPick(kind));
+                    return Task::done(Message::AttachFile(AttachFileMsg::UnderlayAttachPick(kind)));
                 }
                 return Task::done(Message::Pdf(PdfMsg::AttachPick));
             }
@@ -1079,7 +1080,7 @@ impl OpenCADStudio {
             PdfDialogMsg::AttachOk => return self.pdf_attach_ok(i),
 
             // ── Attach Point Cloud ────────────────────────────────────────
-            PdfDialogMsg::CloudBrowse => return Task::done(Message::PointCloudAttachPick),
+            PdfDialogMsg::CloudBrowse => return Task::done(Message::AttachFile(AttachFileMsg::PointCloudAttachPick)),
             PdfDialogMsg::CloudOk => return self.point_cloud_attach_ok(i),
             PdfDialogMsg::AttachRead(kind, path, read) => {
                 return self.finish_underlay_attach_read(kind, &path, &read);
@@ -1986,7 +1987,7 @@ mod point_cloud_attach_read_tests {
             .expect("write the project file");
         for path in [&scan, &project] {
             let mut app = new_app();
-            let task = app.update(Message::AttachPickResult(Ok(path.clone())));
+            let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(path.clone()))));
             assert_eq!(app.active_modal, None, "nothing opens during the read");
             assert!(
                 last_line(&app).starts_with("ⓘ Reading "),
@@ -2186,7 +2187,7 @@ mod underlay_attach_read_tests {
         );
         for (path, kind, pages) in [(&pdf, UnderlayType::Pdf, 2), (&dgn, UnderlayType::Dgn, 1)] {
             let mut app = new_app();
-            let task = app.update(Message::AttachPickResult(Ok(path.clone())));
+            let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(path.clone()))));
             assert_eq!(app.active_modal, None, "nothing opens during the read");
             assert!(
                 last_line(&app).starts_with("ⓘ Reading "),
@@ -2212,13 +2213,13 @@ mod underlay_attach_read_tests {
             "picked-again.dgn",
             &crate::modules::insert::dgn_import::test_files::minimal_v7_line(),
         );
-        let task = app.update(Message::AttachPickResult(Ok(dgn.clone())));
+        let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(dgn.clone()))));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, Some(ModalKind::PdfAttach));
         app.active_modal = None;
         app.pdf_attach = None;
         std::fs::write(&dgn, b"not a design file").expect("damage the file");
-        let task = app.update(Message::AttachPickResult(Ok(dgn.clone())));
+        let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(dgn.clone()))));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, None);
         assert_eq!(
@@ -2241,7 +2242,7 @@ mod underlay_attach_read_tests {
         let mut app = new_app();
         let mut bytes = crate::modules::insert::dgn_import::test_files::minimal_v7_line();
         let (_dgn_dir, dgn) = temp_file("changed-units.dgn", &bytes);
-        let task = app.update(Message::AttachPickResult(Ok(dgn.clone())));
+        let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(dgn.clone()))));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(
             app.pdf_attach.as_ref().map(|s| s.sub_per_master),
@@ -2252,7 +2253,7 @@ mod underlay_attach_read_tests {
         // Subunits per master unit: high word, then low word.
         bytes[1112..1116].copy_from_slice(&[0, 0, 0xf4, 0x01]);
         std::fs::write(&dgn, &bytes).expect("change the file");
-        let task = app.update(Message::AttachPickResult(Ok(dgn.clone())));
+        let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(dgn.clone()))));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(
             app.pdf_attach.as_ref().map(|s| s.sub_per_master),
@@ -2267,7 +2268,7 @@ mod underlay_attach_read_tests {
         let mut app = new_app();
         let dir = tempfile::tempdir().expect("a temporary directory");
         let missing = dir.path().join("ocs-underlay-missing.pdf");
-        let task = app.update(Message::AttachPickResult(Ok(missing)));
+        let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(missing))));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, None);
         let error = app.command_line.last_error.clone().unwrap_or_default();
@@ -2281,7 +2282,7 @@ mod underlay_attach_read_tests {
         let mut app = new_app();
         let dir = tempfile::tempdir().expect("a temporary directory");
         let missing = dir.path().join("ocs-underlay-missing.dgn");
-        let task = app.update(Message::AttachPickResult(Ok(missing.clone())));
+        let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(missing.clone()))));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.active_modal, None);
         assert_eq!(

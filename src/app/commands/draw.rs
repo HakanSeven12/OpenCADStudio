@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::messages::ImageMsg;
 use crate::command::result::DocumentEdit;
+use crate::ui::messages::ShortcutsPanelMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -3613,7 +3614,7 @@ impl OpenCADStudio {
                     }
                 }
             }
-            M::Shortcuts => return Task::done(Message::ShortcutsPanelOpen),
+            M::Shortcuts => return Task::done(Message::ShortcutsPanel(ShortcutsPanelMsg::Open)),
             M::Export => {
                 let text = crate::ui::window::ribbon_customize::panels_to_string(&panels);
                 #[cfg(target_arch = "wasm32")]

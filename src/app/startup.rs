@@ -202,7 +202,7 @@ mod tests {
     fn silencing_the_popup_is_per_verdict_and_survives_a_settings_round_trip() {
         let mut app = OpenCADStudio::new_for_test();
         app.gpu_status = GpuStatus::NoRenderer;
-        let _ = app.update(Message::GpuWarningSilence);
+        let _ = app.update(Message::About(crate::ui::window::about::AboutMsg::GpuWarningSilence));
         assert_eq!(app.gpu_warning_silenced, "no-renderer");
         assert!(app.active_modal.is_none());
 

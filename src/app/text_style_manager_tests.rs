@@ -10,6 +10,7 @@ use document::tables::{BlockRecord, TextStyle};
 use document::types::{Handle, Vector3};
 use crate::ui::style::textstyle::TextStyleMsg;
 use crate::ui::messages::StyleRenameMsg;
+use crate::ui::messages::HistoryMsg;
 
 fn exact_style(name: &str) -> TextStyle {
     let mut style = TextStyle::new(name);
@@ -127,7 +128,7 @@ fn rename_then_close_keeps_the_rename_and_undo_restores_the_texts() {
     assert_eq!(style_of(&app, mtext), "Notes");
     assert!(app.tabs[app.active_tab].dirty);
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(stored(&app, "Exact").is_some());
     assert!(stored(&app, "Notes").is_none());
     assert_eq!(style_of(&app, text), "Exact");
@@ -143,14 +144,14 @@ fn rename_apply_then_one_undo_restores_the_texts() {
     app.close_active_modal();
     assert_eq!(style_of(&app, mtext), "Notes");
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
 
     assert!(stored(&app, "Exact").is_some());
     assert!(stored(&app, "Notes").is_none());
     assert_eq!(style_of(&app, text), "Exact");
     assert_eq!(style_of(&app, mtext), "Exact");
 
-    let _ = app.update(Message::Redo);
+    let _ = app.update(Message::History(HistoryMsg::Redo));
     assert_eq!(style_of(&app, text), "Notes");
 }
 
@@ -373,7 +374,7 @@ fn rename_reaches_attributes_inserts_and_block_texts_and_undo_brings_them_back()
     assert_eq!(styles_of(&app, &all), vec!["Notes"; 5]);
     app.close_active_modal();
     assert_eq!(styles_of(&app, &all), vec!["Notes"; 5]);
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(styles_of(&app, &all), vec!["Exact"; 5], "one Undo restores");
 }
 

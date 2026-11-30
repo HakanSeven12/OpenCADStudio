@@ -28,6 +28,7 @@ use crate::ui::wrap_bar::{fresh_bounds, PosReport};
 use crate::ui::window::xref_manager::XrefMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// Key tip input, from the keyboard listener or automation.
 #[derive(Debug, Clone)]
@@ -940,11 +941,11 @@ impl Ribbon {
                     },
                     QatItem::Builtin(QatBuiltin::Undo) => (
                         super::widgets::UNDO_HISTORY_ID.into(),
-                        Action::Run(Message::Undo),
+                        Action::Run(Message::History(HistoryMsg::Undo)),
                     ),
                     QatItem::Builtin(QatBuiltin::Redo) => (
                         super::widgets::REDO_HISTORY_ID.into(),
-                        Action::Run(Message::Redo),
+                        Action::Run(Message::History(HistoryMsg::Redo)),
                     ),
                     QatItem::Builtin(QatBuiltin::SwitchWindows) => {
                         (QAT_SWITCH_ID.into(), open(QAT_SWITCH_ID))

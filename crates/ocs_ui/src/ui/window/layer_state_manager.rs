@@ -13,6 +13,7 @@ use iced::widget::{Space, button, checkbox, column, container, row, scrollable, 
 use iced::{Background, Border, Element, Fill, Length, Theme};
 use std::borrow::Cow;
 use std::fmt;
+use crate::ui::messages::ColorWindowMsg;
 
 #[derive(Clone, PartialEq, Debug)]
 struct TransparencyItem(Option<document::types::Transparency>);
@@ -430,7 +431,7 @@ fn editor_layer_row<'a>(
         },
         move |color| Message::LayerState(LayerStateMsg::EditorLayerColor(index, color)),
         Message::LayerState(LayerStateMsg::EditorLayerColorToggle(index)),
-        Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::LayerState(index), layer.color),
+        Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::ui::messages::ColorPickTarget::LayerState(index), layer.color)),
     );
 
     container(

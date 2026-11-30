@@ -7,6 +7,7 @@ use super::*;
 use crate::app::node_graph::ops;
 use crate::ui::node_graph::{GraphMsg, NodeRow, ObjectKind, PaletteItem};
 use graph::{Kind, NodeId, Port};
+use crate::ui::messages::BackgroundMsg;
 
 type Parsed<T> = Result<T, Value>;
 
@@ -239,7 +240,7 @@ impl OpenCADStudio {
         crate::app::update::background_task(
             "Node graph load",
             move || reader(&path),
-            move |read| Message::GraphLoadRead(tab_id, generation, read),
+            move |read| Message::Background(BackgroundMsg::GraphLoadRead(tab_id, generation, read)),
         )
     }
 

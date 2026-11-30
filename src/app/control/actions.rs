@@ -381,6 +381,9 @@ use crate::ui::style::scale_manager::ScaleRenameMsg;
 use crate::ui::messages::SaveWarningMsg;
 use crate::ui::messages::UnsavedDialogMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::TextInlineMsg;
+use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::BackgroundMsg;
 
 /// Read and decode an `embed_image` picture (run on a worker thread).
 #[cfg(not(target_arch = "wasm32"))]
@@ -419,7 +422,7 @@ impl OpenCADStudio {
                 let path = path.clone();
                 move || reader(&path)
             },
-            move |read| Message::EmbedImageRead(tab_id, generation, Box::new((req, path, read))),
+            move |read| Message::Background(BackgroundMsg::EmbedImageRead(tab_id, generation, Box::new((req, path, read)))),
         )
     }
 
@@ -5533,8 +5536,8 @@ impl OpenCADStudio {
             }
             "mtext_commit" => Message::MText(MTextMsg::Ok),
             "mtext_cancel" => Message::MText(MTextMsg::Cancel),
-            "text_input" => Message::TextInlineInput(string(req, "value")?.into()),
-            "text_commit" => Message::TextInlineOk,
+            "text_input" => Message::TextInline(TextInlineMsg::Input(string(req, "value")?.into())),
+            "text_commit" => Message::TextInline(TextInlineMsg::Ok),
             // One Esc key press, as the keyboard gives it: a command that
             // steps back on Esc (a sub-prompt) stays active.
             "command_escape" => Message::CommandLine(CommandLineMsg::Escape),
@@ -5579,8 +5582,8 @@ impl OpenCADStudio {
             }
             "view_home" => Message::ViewCube(ViewCubeMsg::Home),
             "zoom_extents" => return Ok(self.dispatch_command("ZOOM EXTENTS")),
-            "undo" => Message::Undo,
-            "redo" => Message::Redo,
+            "undo" => Message::History(HistoryMsg::Undo),
+            "redo" => Message::History(HistoryMsg::Redo),
             "layer_visible" | "layer_locked" | "layer_frozen" | "layer_current" => {
                 let layer = string(req, "layer")?.to_string();
                 // The Layer* messages carry the layer name and resolve it to

@@ -1,6 +1,7 @@
 //! The Node Graph window's Open parses its file on a worker.
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::node_graph::{GraphMsg, PaletteItem};
+use crate::ui::messages::BackgroundMsg;
 
 fn fresh_drawing() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -77,7 +78,7 @@ fn a_parser_panic_keeps_the_app() {
     let task = app.graph_parse_with(i, Vec::new(), |_| panic!("a parser bug"));
     let message = OpenCADStudio::first_task_message(task);
     assert!(
-        matches!(message, Message::BackgroundTaskFailed { .. }),
+        matches!(message, Message::Background(BackgroundMsg::BackgroundTaskFailed { .. })),
         "{message:?}"
     );
     let _ = app.update(message);

@@ -10,6 +10,8 @@ use ocs_geom::geom2d::cleanup::EndErrorKind;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::BackgroundMsg;
 
 fn app() -> (OpenCADStudio, usize) {
     let mut app = OpenCADStudio::new_for_test();
@@ -135,7 +137,7 @@ fn trim_cuts_an_overshoot_back_as_one_undo_step() {
             .any(|f| f.kind == ErrorType::Overshoot),
         "the list is scanned again after the fix"
     );
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(near(ends(&app, objects[1])[1], [10.4, 50.0]));
 }
 
@@ -177,7 +179,7 @@ fn extend_takes_both_ends_of_a_corner_gap_to_the_corner() {
     fix(&mut app, EndErrorKind::Gap, Fix::ExtendBoth);
     assert!(near(ends(&app, a)[1], [10.2, 0.0]));
     assert!(near(ends(&app, b)[0], [10.2, 0.0]));
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(near(ends(&app, a)[1], [10.0, 0.0]), "one undo step");
     assert!(near(ends(&app, b)[0], [10.2, 0.1]), "one undo step");
 }
@@ -337,7 +339,7 @@ fn the_open_palette_lists_an_error_again_after_its_repair_is_undone() {
     assert!(!findings(&app)
         .iter()
         .any(|f| f.kind == ErrorType::Overshoot));
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert!(findings(&app)
         .iter()
         .any(|f| f.kind == ErrorType::Overshoot));
@@ -1045,7 +1047,7 @@ fn rotate_at_start_turns_a_line_onto_its_angle_as_one_undo_step() {
     assert!((angle - 90.0).abs() < 1e-9, "{angle}");
     assert!((length - 12.4).abs() < 1e-9, "{length}");
     assert!(findings(&app).is_empty(), "{:?}", findings(&app));
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(ends(&app, leaning), before);
 }
 
@@ -1099,7 +1101,7 @@ fn rotate_shorter_and_longer_turn_one_line_about_the_meet_point() {
         assert!((direction(&app, lines[turned]).1 - length).abs() < 1e-9);
         let between = direction(&app, lines[1]).0 - direction(&app, lines[0]).0;
         assert!((between - 90.0).abs() < 1e-9, "{fix_with:?}: {between}");
-        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::History(HistoryMsg::Undo));
         let between = direction(&app, lines[1]).0 - direction(&app, lines[0]).0;
         assert!((between - 88.5).abs() < 1e-9, "{fix_with:?}: {between}");
     }
@@ -2870,10 +2872,10 @@ fn a_failed_background_scan_clears_the_list() {
     let objects = errors_drawing(&mut app);
     in_background(&mut app);
     open_and_scan(&mut app, &objects);
-    let _ = app.update(Message::BackgroundTaskFailed {
+    let _ = app.update(Message::Background(BackgroundMsg::BackgroundTaskFailed {
         context: super::GEOMETRY_CLEANUP_SCAN_TASK.to_string(),
         detail: "worker panicked".to_string(),
-    });
+    }));
     assert!(app.geometry_cleanup.job.is_none());
     assert!(app.geometry_cleanup.scan.is_none());
 }

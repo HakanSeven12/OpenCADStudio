@@ -6,6 +6,8 @@ use crate::ui::window::layout_manager::LayoutManagerMsg;
 use crate::ui::window::named_parameters::NamedParametersMsg;
 use crate::ui::messages::PluginMsg;
 use crate::ui::messages::UpdateMsg;
+use crate::ui::window::about::AboutMsg;
+use crate::ui::messages::ShortcutsPanelMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -66,7 +68,7 @@ impl OpenCADStudio {
         crate::app::update::background_task(
             "CUIIMPORT",
             move || reader(&worker_path),
-            move |rows| Message::ShortcutsFileRead(path, rows),
+            move |rows| Message::ShortcutsPanel(ShortcutsPanelMsg::ShortcutsFileRead(path, rows)),
         )
     }
 
@@ -387,7 +389,7 @@ impl OpenCADStudio {
             }
 
             "ABOUT" => {
-                return Some(Task::done(Message::AboutOpen));
+                return Some(Task::done(Message::About(AboutMsg::Open)));
             }
 
             // The user's own commands from the right-click menu, at the
@@ -549,7 +551,7 @@ impl OpenCADStudio {
                 let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
                 match sub.as_str() {
                     "" | "LIST" | "?" => {
-                        return Some(Task::done(Message::ShortcutsPanelOpen));
+                        return Some(Task::done(Message::ShortcutsPanel(ShortcutsPanelMsg::Open)));
                     }
                     "SET" | "S" => {
                         // SHORTCUTS SET <key> <command>
@@ -3156,7 +3158,7 @@ mod tests {
         assert!(table.entries().any(|e| e.entity_handle == h_hatch));
 
         // Perform UNDO.
-        let _ = app.update(crate::app::Message::Undo);
+        let _ = app.update(crate::app::Message::History(crate::ui::messages::HistoryMsg::Undo));
 
         let table_after_undo = app.tabs[i].scene.session.document.objects.values().find_map(|obj| {
             if let ObjectType::SortEntitiesTable(t) = obj {

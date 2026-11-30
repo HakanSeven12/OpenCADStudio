@@ -8,6 +8,7 @@ use document::entities::{Line, Point};
 use document::xdata::XDataValue;
 use ocs_plugin_api::host::DocumentReader;
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// Plugins get the service's rules: an attribute counts as a use, and a
 /// rename reaches it, as they do on the command line.
@@ -3455,7 +3456,7 @@ fn app_collecting_two_points(
 #[test]
 fn ctrl_z_steps_a_plugin_command_back_without_undoing_the_drawing() {
     let (mut app, points) = app_collecting_two_points(true);
-    let _ = app.update(crate::app::Message::Undo);
+    let _ = app.update(crate::app::Message::History(HistoryMsg::Undo));
     assert_eq!(*points.lock().unwrap(), vec![[1.0, 0.0, 0.0]]);
     assert_eq!(
         app.tabs[0].scene.session.document.entities().count(),
@@ -3471,7 +3472,7 @@ fn ctrl_z_steps_a_plugin_command_back_without_undoing_the_drawing() {
 #[test]
 fn ctrl_z_runs_the_document_undo_when_the_plugin_command_declines() {
     let (mut app, points) = app_collecting_two_points(false);
-    let _ = app.update(crate::app::Message::Undo);
+    let _ = app.update(crate::app::Message::History(HistoryMsg::Undo));
     assert_eq!(points.lock().unwrap().len(), 2);
     assert_eq!(app.tabs[0].scene.session.document.entities().count(), 0);
 }

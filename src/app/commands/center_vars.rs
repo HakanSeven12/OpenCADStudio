@@ -143,7 +143,7 @@ impl OpenCADStudio {
                 {
                     return Task::perform(
                         crate::io::pick_linetype_file_web(),
-                        Message::CenterlineLinetypeFilePicked,
+                        |v0| Message::FileImport(crate::ui::messages::FileImportMsg::CenterlineLinetypeFilePicked(v0)),
                     );
                 }
                 #[cfg(not(target_arch = "wasm32"))]

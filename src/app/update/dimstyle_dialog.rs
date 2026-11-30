@@ -20,6 +20,7 @@ use document::tables::DimStyle;
 use document::types::{Color as AcadColor, Vector3};
 use document::{Document, Handle};
 use iced::Task;
+use crate::ui::messages::ColorWindowMsg;
 
 /// The characters a style name may not hold.
 fn unsupported_name(name: &str) -> bool {
@@ -1231,10 +1232,10 @@ impl OpenCADStudio {
                         }
                     })
                     .unwrap_or(AcadColor::ByBlock);
-                return self.update(Message::OpenColorWindow(
+                return self.update(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
                     crate::app::ColorPickTarget::DimStyle(field),
                     current,
-                ));
+                )));
             }
             DsMsg::OpenList(field) => {
                 self.dsd.open_list = if self.dsd.open_list == Some(field) {

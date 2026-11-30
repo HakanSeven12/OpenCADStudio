@@ -6,6 +6,7 @@ use document::types::Vector2;
 use document::{EntityType, Handle};
 use crate::ui::messages::GripMsg;
 use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::HistoryMsg;
 
 /// A selected open polyline (1,2) → (11,3) → (9,14); its first segment is
 /// an arc.
@@ -128,7 +129,7 @@ fn extend_vertex_on_the_start_grip_adds_a_vertex_before_the_start() {
     assert_eq!(placed.vertices[1].bulge, 0.4, "the old first arc stays");
     assert!(app.tabs[i].active_grip.is_none());
 
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
     assert_eq!(
         locations(&polyline(&app, i, handle)),
         [(1.0, 2.0), (11.0, 3.0), (9.0, 14.0)],

@@ -24,6 +24,7 @@ use iced::{
     mouse, Background, Border, Color, Element, Fill, Length, Point, Rectangle, Size, Theme,
 };
 use std::fmt;
+use crate::ui::messages::ColorWindowMsg;
 
 /// The window's natural size, the same on every face so it does not jump.
 const WIDTH: f32 = 880.0;
@@ -1451,7 +1452,7 @@ fn color_row<'a>(
                 value: crate::ui::color_select::color_to_aci_string(color),
             }),
             Message::MLeader(MLeaderMsg::ColorMore(field)),
-            Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::MLeader(field), current),
+            Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::ui::messages::ColorPickTarget::MLeader(field), current)),
         )
     } else {
         crate::ui::read_only::field(

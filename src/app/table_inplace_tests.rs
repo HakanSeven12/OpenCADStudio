@@ -1173,6 +1173,58 @@ fn reopening_a_formula_cell_shows_the_formula() {
     assert_eq!(source(&app, handle), "6");
 }
 
+/// A formula with a number format after it (`\f "%lu2%pr3"`, as the
+/// reference and the Field dialog write it) opens with its formula too,
+/// not empty, and an edit of it keeps the format.
+#[test]
+fn a_formatted_formula_cell_opens_with_its_formula_and_keeps_its_format() {
+    use document::objects::ObjectType;
+    let (mut app, handle) = fixture("x");
+    {
+        let i = app.active_tab;
+        let Some(EntityType::Table(table)) = app.tabs[i].scene.document.get_entity_mut(handle)
+        else {
+            panic!("table")
+        };
+        table.cell_mut(0, 2).unwrap().set_text("2");
+        table.cell_mut(0, 3).unwrap().set_text("3");
+    }
+    let _ = app.run_command_line("TABLEDIT 10,-5 =C1+D1");
+    // The stored formula as the reference writes it: a function with
+    // parentheses of its own, then a number format.
+    {
+        let document = &mut app.tabs[app.active_tab].scene.document;
+        let Some(EntityType::Table(table)) = document.get_entity(handle) else {
+            panic!("table")
+        };
+        let container = table.cell(0, 0).unwrap().contents[0].field_handle.unwrap();
+        let Some(ObjectType::Field(container)) = document.objects.get(&container) else {
+            panic!("field")
+        };
+        let child = container.child_fields[0];
+        let Some(ObjectType::Field(child)) = document.objects.get_mut(&child) else {
+            panic!("child field")
+        };
+        child.code = r#"\AcExpr (Sum(C1:D1)) \f "%lu2%pr3""#.to_string();
+    }
+    start(&mut app, handle);
+    let shown = app.mtext_editor.as_ref().unwrap().content.text();
+    assert_eq!(shown, "=Sum(C1:D1)", "a formatted formula opens without its formula");
+    // Edited to =C1*D1: the new formula keeps the number format.
+    for _ in 0.."Sum(C1:D1)".len() {
+        let _ = app.update(Message::CommandBackspace);
+    }
+    let _ = app.update(Message::CommandAppendChar("C1*D1".into()));
+    let _ = app.update(Message::TableEditorClick(iced::Point::new(
+        -1000.0, -1000.0,
+    )));
+    assert_eq!(
+        formula_code(&app, handle).as_deref(),
+        Some(r#"\AcExpr (C1*D1) \f "%lu2%pr3""#)
+    );
+    assert_eq!(source(&app, handle), "6.000");
+}
+
 /// A formula entered on the command line (TABLEDIT, scripts) is stored as
 /// a formula field too, and undo brings back the cell as it was.
 #[test]

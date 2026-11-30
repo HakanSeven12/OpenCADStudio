@@ -296,13 +296,26 @@ impl OpenCADStudio {
                 .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
         } else {
             let document = &mut self.tabs[i].scene.document;
+            // An edited formula keeps the number format the old one had.
+            let format = match document.get_entity(handle) {
+                Some(EntityType::Table(table)) => {
+                    crate::entities::table::cell_formula_format(document, table, row, column)
+                }
+                _ => None,
+            };
             if let Some(target) = document.get_entity_mut(handle) {
                 *target = entity;
             }
             // The typed text replaced any old formula field: drop its objects,
             // then a typed formula is stored as a formula field.
             document.prune_table_fields(handle);
-            crate::entities::table::typed_formula_to_field(document, handle, row, column);
+            crate::entities::table::typed_formula_to_field_with_format(
+                document,
+                handle,
+                row,
+                column,
+                format.as_deref(),
+            );
             if let Some(EntityType::Table(table)) = document.get_entity_mut(handle) {
                 table.block_record_handle = None;
             }

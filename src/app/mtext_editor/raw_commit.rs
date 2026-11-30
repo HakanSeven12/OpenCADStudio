@@ -264,9 +264,32 @@ impl crate::app::OpenCADStudio {
             self.mtext_commit_error(&super::raw_adapter::EditError::FieldText.to_string());
             return false;
         }
-        let empty = ed.content.text().trim().is_empty();
+        // Empty is what the text shows: formatting codes alone (`{\H0.7x;}`)
+        // leave nothing to see.
+        let empty = super::raw_edit::editor_document(&ed.content.text())
+            .to_plain_text()
+            .trim()
+            .is_empty();
         let mut mt = ed.build_mtext();
         if empty {
+            let emptied_mtext = editing.filter(|h| {
+                matches!(
+                    self.tabs[i].scene.session.document.get_entity(*h),
+                    Some(EntityType::MText(_))
+                )
+            });
+            if let Some(h) = emptied_mtext.filter(|_| !keep_open) {
+                // Save & Close on an emptied MTEXT erases it, one undo step.
+                if self.tabs[i].scene.is_layer_locked(h) {
+                    self.mtext_commit_error(
+                        "MTEXT: the target layer is locked; the draft was not saved.",
+                    );
+                    return false;
+                }
+                self.close_mtext_editor();
+                self.erase_selected_handles(i, &[h]);
+                return true;
+            }
             if editing.is_some() {
                 self.mtext_commit_error(
                     "MTEXT: an existing entity cannot be emptied here; use the drawing's delete command.",

@@ -9,7 +9,7 @@ autotests = false
 
 [features]
 # Opt-in release audit helpers; has no effect in the application executable.
-performance-audit = []
+performance-audit = ["ocs_render/performance-audit"]
 
 [lints]
 workspace = true
@@ -19,6 +19,7 @@ members = [
     "crates/ocs_base",
     "crates/ocs_model",
     "crates/ocs_io",
+    "crates/ocs_render",
     "crates/ocs_solid",
     "crates/ocs_plugin_api",
     "crates/ocs_save",
@@ -42,6 +43,7 @@ winresource = "0.1"
 ocs_base = { path = "crates/ocs_base" }
 ocs_model = { path = "crates/ocs_model" }
 ocs_io = { path = "crates/ocs_io" }
+ocs_render = { path = "crates/ocs_render" }
 serde_json = "1"
 # Offline validation of the same contracts published to automation clients.
 jsonschema = { version = "0.63", default-features = false }
@@ -143,6 +145,7 @@ parry3d-f64 = "0.31"
 ocs_base = { path = "crates/ocs_base", features = ["test-isolation"] }
 ocs_model = { path = "crates/ocs_model", features = ["test-hooks"] }
 ocs_io = { path = "crates/ocs_io", features = ["test-hooks"] }
+ocs_render = { path = "crates/ocs_render", features = ["test-hooks"] }
 fluent-syntax = "0.12"
 iced_test = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39" }
 naga = { version = "29", features = ["wgsl-in"] }
@@ -326,6 +329,7 @@ OpenCADStudio = { opt-level = 0 }
 ocs_base = { opt-level = 0 }
 ocs_model = { opt-level = 0 }
 ocs_io = { opt-level = 0 }
+ocs_render = { opt-level = 0 }
 ocs_plugin_api = { opt-level = 0 }
 ocs_save = { opt-level = 0 }
 ocs_web_worker = { opt-level = 0 }

@@ -1784,25 +1784,6 @@ pub struct SolidEditRequest {
     pub action: SolidEditAction,
 }
 
-impl Default for LoftOptions {
-    fn default() -> Self {
-        Self {
-            normals: 1,
-            start_draft_angle: std::f64::consts::FRAC_PI_2,
-            end_draft_angle: std::f64::consts::FRAC_PI_2,
-            start_magnitude: 0.0,
-            end_magnitude: 0.0,
-            start_continuity: 1,
-            end_continuity: 1,
-            start_bulge: 0.5,
-            end_bulge: 0.5,
-            closed: false,
-            periodic: true,
-            align_direction: true,
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub enum DimensionEditOperation {
     Home,

@@ -1,6 +1,8 @@
 // Small platform shims for things the desktop build does natively but the web
 // (wasm) build must handle differently or skip.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod crash_log;
 pub mod clipboard_link;
 pub mod clipboard_svg;
 pub mod startup_times;

@@ -56,7 +56,7 @@ pub use ocs_model::entities;
 pub(crate) mod entity_creation;
 pub use ocs_model::filter;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod gpu_backend;
+pub use ocs_render::gpu_backend;
 pub use ocs_base::i18n;
 pub use ocs_base::icon_assets;
 pub use ocs_io::ifc_plan;
@@ -88,14 +88,10 @@ pub mod plugin;
 pub mod plugin_catalog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rest;
-pub mod scene;
+pub use ocs_render::scene;
 pub use ocs_base::schema_validation;
-pub mod snap;
-pub mod sys {
-    pub use ocs_base::sys::*;
-    #[cfg(not(target_arch = "wasm32"))]
-    pub mod crash_log;
-}
+pub use ocs_render::snap;
+pub use ocs_base::sys;
 pub use ocs_base::sysinfo;
 pub use ocs_base::text_match;
 pub use ocs_model::text;

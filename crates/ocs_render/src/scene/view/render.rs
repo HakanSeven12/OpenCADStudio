@@ -1,0 +1,6943 @@
+// GPU rendering primitives, shader::Program / shader::Primitive impls,
+// and entity render-style helpers for the Scene.
+
+use crate::catalog::plot_style::PlotStyleTableExt as _;
+use document::types::{Color as AcadColor, LineWeight};
+use document::{Document, EntityType, Handle};
+use glam::Mat4;
+use iced::mouse;
+use iced::widget::shader::{self, Viewport};
+use iced::{Rectangle, Size};
+
+use std::sync::Arc;
+
+use crate::scene::convert::tess_util;
+use crate::scene::model::visual_style_model::{resolve_visual_style_handle, MeshVisualStyle};
+use crate::scene::pipeline::viewcube::{hover_id, VIEWCUBE_PX};
+use crate::scene::pipeline::MultiPipeline;
+use crate::scene::{
+    vp_effective_scale, Camera, HatchModel, ImageModel, MeshLodSet, NavPerfSample, Scene,
+    SceneLight, Uniforms, ViewportInstance, WireModel,
+};
+pub use crate::display::linetype_style::{
+    layer_linetype_name_for_viewport, linetype_name_for_common_viewport, resolve_pattern,
+    viewport_override, viewport_override_for_layer,
+};
+
+/// Floor for the display plot style caches. Each entry is a styled copy of a
+/// whole wire set, so the cap follows what one frame draws: a floor of 24 kept
+/// a copy per layout visited until memory ran out (#3260).
+const DISPLAY_STYLE_CACHE_LIMIT: usize = 4;
+const MM_TO_PX: f32 = 96.0 / 25.4;
+
+// ── Camera hover state (shader::Program::State) ───────────────────────────
+
+#[derive(Clone, Default)]
+pub struct CameraState {
+    pub hover_region: Option<usize>,
+}
+
+#[derive(Clone, Copy)]
+struct ViewportLightingSettings {
+    force_default: bool,
+    default_type: i16,
+    ambient: [f32; 3],
+    sun_handle: Handle,
+}
+
+#[derive(Clone)]
+struct ViewportDisplaySettings {
+    visual_style: Option<MeshVisualStyle>,
+    brightness: f32,
+    contrast: f32,
+    background: ViewportBackgroundSettings,
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct CachedDocumentRenderEnvironment {
+    pub fog: Option<([f32; 4], [f32; 4], [f32; 4])>,
+    pub environment: Option<([f32; 4], crate::scene::model::image_model::DecodedImage)>,
+    pub preset_environment:
+        Option<([f32; 4], crate::scene::model::image_model::DecodedImage)>,
+}
+
+#[derive(Clone, Debug)]
+struct ViewportBackgroundSettings {
+    base: [f32; 4],
+    colors: [[f32; 4]; 5],
+    params: [f32; 4],
+    image_params: [f32; 4],
+    image_transform: [f32; 4],
+    environment_params: [f32; 4],
+    fog_color: [f32; 4],
+    fog_params: [f32; 4],
+    fog_distances: [f32; 4],
+    image: Option<crate::scene::model::image_model::DecodedImage>,
+    environment: Option<crate::scene::model::image_model::DecodedImage>,
+}
+
+impl ViewportBackgroundSettings {
+    fn canvas(color: [f32; 4]) -> Self {
+        Self {
+            base: color,
+            colors: [[0.0; 4]; 5],
+            params: [0.0; 4],
+            image_params: [0.0; 4],
+            image_transform: [0.0, 0.0, 1.0, 1.0],
+            environment_params: [0.0, 0.0, 0.25, 0.35],
+            fog_color: [0.0, 0.0, 0.0, 1.0],
+            fog_params: [0.0; 4],
+            fog_distances: [0.0, 1.0, 0.0, 0.0],
+            image: None,
+            environment: None,
+        }
+    }
+}
+
+impl Default for ViewportDisplaySettings {
+    fn default() -> Self {
+        Self {
+            visual_style: None,
+            brightness: 0.0,
+            contrast: 0.0,
+            background: ViewportBackgroundSettings::canvas([0.0; 4]),
+        }
+    }
+}
+
+impl Default for ViewportLightingSettings {
+    fn default() -> Self {
+        Self {
+            force_default: true,
+            default_type: 1,
+            ambient: [0.18; 3],
+            sun_handle: Handle::NULL,
+        }
+    }
+}
+
+// ── GPU primitive ─────────────────────────────────────────────────────────
+
+/// Everything needed to render one viewport: its geometry, camera, render
+/// mode, and the screen rectangle it occupies. The unified renderer carries
+/// a `Vec<ViewportData>` (one per tiled / floating viewport); each gets its
+/// own inner `Pipeline` instance drawn into its own rectangle.
+#[derive(Clone, Debug)]
+pub struct ViewportData {
+    /// Stable identity of the source viewport (its entity handle / tile index /
+    /// sheet role). The renderer addresses pipeline slots by list index but
+    /// drops off-canvas viewports, so this lets the slot detect when it has been
+    /// reused by a different viewport and reset its (index-addressed) caches.
+    pub(in crate::scene) instance_id: u64,
+    /// Weak resident source. Scene owns the strong Arc; retaining another one
+    /// in the previous shader Primitive prevented the next UI event from
+    /// splicing a changed entity in place and forced a full rebuild.
+    pub(in crate::scene) wires: std::sync::Weak<Vec<WireModel>>,
+    /// Keeps `wires` alive when they are a copy made for display (the set
+    /// without its 3D faces, recoloured by a plot style, the sheet's own)
+    /// and not the resident set. Only a bounded cache owns such a copy, and
+    /// it can let the copy go while the frame's other viewports are built:
+    /// the viewport was then left out of the frame and kept showing the
+    /// image it had.
+    pub(in crate::scene) _wires_copy: Option<Arc<Vec<WireModel>>>,
+    /// This content viewport's non-rectangular clip boundary (paper layouts
+    /// only), as a polygon already projected into the viewport's render-target
+    /// NDC. The GPU stamps it into the stencil so content is clipped to the
+    /// shape. Empty for rectangular viewports, the paper sheet, and Model space.
+    pub(in crate::scene) clip_boundary_ndc: Arc<Vec<[f32; 2]>>,
+    /// Live command-preview / interim / grip-drag overlay wires. Kept out of
+    /// the main `wires` buffer so a drag re-uploads only this small set each
+    /// frame, never the resident base buffer. Drawn on top in the wire pass.
+    pub(in crate::scene) preview_wires: Arc<Vec<WireModel>>,
+    /// Non-current scale representations of selected or hovered annotative
+    /// entities. Uploaded with the xray highlight instead of the resident set.
+    pub(in crate::scene) annotation_context_wires: Arc<Vec<WireModel>>,
+    pub(in crate::scene) selected_annotation_context_wires: Arc<Vec<WireModel>>,
+    /// One/few live hatch models for grip editing. Uploaded through a separate
+    /// tiny GPU batch so the resident hatch buffer remains untouched.
+    pub(in crate::scene) preview_hatches: Arc<Vec<HatchModel>>,
+    /// 3DFACE entity wires — separated so they are uploaded to the dedicated
+    /// face3d pipeline (fill + batched edges) instead of N individual WireGpu.
+    pub(in crate::scene) face3d_wires: Arc<Vec<WireModel>>,
+    /// SDF text-quad vertices (Phase 2b). Empty unless `OCS_TEXT_SDF` is set.
+    pub(in crate::scene) text_verts: Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>,
+    /// Live grip-drag / command-preview glyph quads. Kept out of the epoch-cached
+    /// `text_verts` and uploaded to a per-frame buffer, so text dragged by a grip
+    /// stays visible even though it's hidden from the base text set (issue #316).
+    pub(in crate::scene) preview_text_verts: Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>,
+    /// Per-entity normalized draw-order depth (handle.value() → (0,1)), used
+    /// by the wire / face3d pipelines as a clip-z bias. WireModels carry no
+    /// depth field (84 construction sites); the bias is looked up by handle
+    /// at GPU-upload time from this map instead.
+    /// See `Scene::draw_depth_generation`. Cached uploads that bake a depth are
+    /// only reusable while this is unchanged.
+    pub(in crate::scene) draw_depth_generation: u64,
+    pub(in crate::scene) draw_depths: std::sync::Weak<rustc_hash::FxHashMap<u64, [f32; 2]>>,
+    /// Keeps `draw_depths` alive for off-screen async captures even if the
+    /// live scene mutates or closes before the worker thread prepares.
+    pub(in crate::scene) _draw_depths_copy: Option<Arc<rustc_hash::FxHashMap<u64, [f32; 2]>>>,
+    pub(in crate::scene) hatches: Arc<Vec<HatchModel>>,
+    /// Wipeout fills — rendered in a separate pass AFTER wires.
+    pub(in crate::scene) wipeout_hatches: Arc<Vec<HatchModel>>,
+    pub(in crate::scene) images: Arc<Vec<ImageModel>>,
+    /// Point cloud sprites; empty on the paper sheet and in 2D wireframe.
+    pub(in crate::scene) point_clouds: Arc<crate::scene::model::point_cloud::PointCloudSet>,
+    /// Point cloud lighting and density for this view: `[mode, source,
+    /// drawn fraction, _, light direction x, y, z, _]`.
+    pub(in crate::scene) point_cloud_light: [f32; 12],
+    /// Live-section planes clipping the point clouds (`n·p + d >= 0` kept).
+    pub(in crate::scene) point_cloud_clip: Vec<[f64; 4]>,
+    pub(in crate::scene) meshes: Arc<Vec<MeshLodSet>>,
+    pub(in crate::scene) background_image: Option<crate::scene::model::image_model::DecodedImage>,
+    pub(in crate::scene) environment_image: Option<crate::scene::model::image_model::DecodedImage>,
+    pub(in crate::scene) uniforms: Uniforms,
+    /// World-space camera forward — the parallel view direction. DISPSILH
+    /// silhouettes use this alone (not the eye position), so the outline follows
+    /// the view angle and doesn't shift with pan / perspective foreshortening.
+    pub(in crate::scene) view_dir: glam::Vec3,
+    /// Camera rotation matrix derived from the quaternion.
+    /// Used by the ViewCube pipeline — no gimbal lock.
+    pub(in crate::scene) cam_rotation: Mat4,
+    /// Camera-only rotation (no UCS) for the world-fixed compass cardinals, so
+    /// N/E/S/W stay aligned to world even as the cube reorients with the UCS.
+    pub(in crate::scene) compass_rotation: Mat4,
+    pub(in crate::scene) hover_region: Option<usize>,
+    pub(in crate::scene) viewcube_opacity: f32,
+    pub(in crate::scene) show_viewcube: bool,
+    /// Set when REDRAW/REDRAWALL requested a forced re-rasterize of this
+    /// viewport this frame — bypasses the scene-render cache even if the
+    /// signature is unchanged. Consumed (reset) in `prepare`.
+    pub(in crate::scene) force_rasterize: bool,
+    /// Header.fill_mode (FILLMODE): when false, hatch / wipeout / face3d-fill
+    /// uploads short-circuit so the renderer draws only wireframe.
+    pub(in crate::scene) fill_mode: bool,
+    /// Per-view "Wireframe vs Solid" toggle. When `true`, 3D face fills
+    /// are dropped on the upload path so 3D faces draw as edges only.
+    /// Hatch / wipeout uploads are deliberately *not* gated by this flag —
+    /// the user toggle should only affect 3D solids, not 2D fills.
+    pub(in crate::scene) view_wireframe: bool,
+    /// Legacy planar SOLID interiors remain filled in the optimized 2-D
+    /// wireframe, but become outlines in the 3-D wireframe. HATCH uses its
+    /// own pipeline and is intentionally unaffected.
+    pub(in crate::scene) show_2d_solid_fills: bool,
+    /// Whether the active render mode wants 3D mesh fills uploaded. Off
+    /// in `Wireframe2D` / `Wireframe3D`; on for every shaded variant. Set
+    /// at the same point `view_wireframe` is computed so the two stay in
+    /// lock-step for the gating logic in `prepare()`.
+    pub(in crate::scene) mesh_fill: bool,
+    /// Whether the active render mode wants 3D mesh / face edges
+    /// rendered on top of fills. Most shaded modes turn this off; the
+    /// `*WithEdges` variants and the pure wireframes leave it on.
+    pub(in crate::scene) show_3d_edges: bool,
+    /// Draw view-dependent silhouette outlines on curved solid faces.
+    /// HiddenLine enables them as part of the visual style; wireframe modes
+    /// continue to follow the document's DISPSILH setting.
+    pub(in crate::scene) display_silhouette: bool,
+    /// HiddenLine routes 3D fills through a depth-only prepass so edges
+    /// occluded by closer geometry are culled by the LessEqual depth
+    /// test on the wire passes that follow.
+    pub(in crate::scene) hidden_line: bool,
+    /// HiddenLine draws the edges behind faces dashed.
+    pub(in crate::scene) occluded_edges: bool,
+    /// Interaction LOD: when true the (per-pixel, GPU-dominating) hatch pass is
+    /// skipped this frame because the view is actively being navigated. Folded
+    /// into the render signature so the settle frame re-renders hatches once and
+    /// the scene-render cache holds it. See [`Scene::navigating_lod`].
+    pub(in crate::scene) skip_hatch: bool,
+    /// True when this viewport must not paint a canvas of its own. A floating
+    /// viewport on a paper layout sits ON the sheet: anything it painted first
+    /// would cover the page it is supposed to be a window in.
+    pub(in crate::scene) skip_background: bool,
+    pub(in crate::scene) geometry_epoch: u64,
+    /// Camera generation captured when this Primitive was assembled. Paired
+    /// with `geometry_epoch` so the per-frame scissor / LOD recompute runs.
+    pub(in crate::scene) camera_generation: u64,
+    /// Content id of `wires`. Stable across camera moves (the Model wire set is
+    /// held static), so `prepare` skips re-uploading the world-space wire buffer
+    /// when only the camera moved. Non-tile and preview/interim frames carry a
+    /// fresh id each time → always re-upload.
+    pub(in crate::scene) wire_content_id: u64,
+    /// GPU wire-arena handoff (`OCS_WIRE_GPU_PATCH`): `(prev_gen, changed)` when
+    /// this Model set reached `wire_content_id` by an incremental resident patch,
+    /// so `prepare` can patch just those entities' slabs. `None` ⇒ full build.
+    pub(in crate::scene) wire_patch: Option<(u64, Arc<crate::scene::WireGpuPatch>)>,
+    /// Selected handles only (no hover) — solid meshes tint these blue.
+    pub(in crate::scene) selected_handles: Arc<rustc_hash::FxHashSet<document::Handle>>,
+    /// Currently hovered selectable unit — solid meshes tint it orange.
+    pub(in crate::scene) hover_handles: Arc<rustc_hash::FxHashSet<document::Handle>>,
+    /// Bumped on selection / hover change. Paired with `wire_content_id` to
+    /// decide when the xray overlay batch needs rebuilding.
+    pub(in crate::scene) selection_generation: u64,
+    /// Bumped on hover / box-preview / constraint / filter changes only. Lets
+    /// the xray overlay rebuild its (small) hover half on a rollover without
+    /// re-emitting the committed selection's GPU buffers.
+    pub(in crate::scene) hover_generation: u64,
+    separate_wire_highlights: bool,
+    /// Signature of the *selected set* only (not hover). Gates the static-buffer
+    /// re-upload (hatch tint, issue #71) so a hover doesn't re-upload every
+    /// hatch / face3d buffer on hatch-heavy drawings.
+    pub(in crate::scene) selected_sig: u64,
+    /// Screen rectangle this viewport fills, **normalized** to the widget
+    /// bounds (each component in 0..1). A single full-widget view is
+    /// `(0, 0, 1, 1)`; tiled / floating viewports are sub-rectangles.
+    /// Normalized form lets `render()` derive the physical sub-clip from
+    /// the surface clip without needing the scale factor.
+    pub(in crate::scene) screen_rect: Rectangle,
+}
+
+#[derive(Debug)]
+pub struct Primitive {
+    pub(in crate::scene) scene_owner: std::sync::Weak<()>,
+    /// One entry per viewport drawn this frame (≥1).
+    pub(in crate::scene) viewports: Vec<ViewportData>,
+    /// Background color used to clear each viewport's MSAA buffer.
+    pub(in crate::scene) bg_color: [f32; 4],
+    /// Active Iced theme text colour for GPU-rendered ViewCube labels.
+    pub(in crate::scene) viewcube_text_color: [f32; 4],
+    /// Color used to draw the selection highlight overlay wires.
+    pub(in crate::scene) selection_color: [f32; 4],
+    /// Whether selection visual effect (glow/highlight) is enabled.
+    pub(in crate::scene) selection_effect: bool,
+    /// Extra screen pixels the selection highlight is drawn wider.
+    pub(in crate::scene) selection_widen: f32,
+    /// One input-to-render sample, carried only when PERF tracing is enabled.
+    pub(in crate::scene) nav_perf: Option<NavPerfSample>,
+    /// The scene's `geometry_epoch` when the frame was built.
+    pub(in crate::scene) geometry_epoch: u64,
+}
+
+/// Flags the render pipeline consumes, derived from
+/// [`document::entities::ViewportRenderMode`]. Each shaded variant fills
+/// 3D faces and meshes; the pure wireframes drop the fill and keep only
+/// edges. The optimized 2-D wireframe retains planar SOLID interiors and
+/// entity draw order; the 3-D wireframe uses true depth and outlines them.
+/// `*WithEdges` variants render both. HiddenLine uses a depth
+/// prepass: face/mesh fills are uploaded but routed through depth-only
+/// pipelines so hidden edges drop out. `FlatShaded` vs `GouraudShaded`
+/// differ in shader uniform only and produce identical fill flags here.
+#[derive(Clone, Copy, Debug)]
+pub struct RenderModeFlags {
+    pub face3d_fill: bool,
+    pub mesh_fill: bool,
+    pub show_3d_edges: bool,
+    pub hidden_line: bool,
+    pub show_2d_solid_fills: bool,
+    /// `true` for FlatShaded / FlatShadedWithEdges. The mesh shader
+    /// reads `Uniforms.flat_shade` and replaces the smooth per-vertex
+    /// normal with a per-triangle face normal so each triangle reads
+    /// as a single tone.
+    pub flat_shade: bool,
+}
+
+pub fn render_mode_flags(mode: document::entities::ViewportRenderMode) -> RenderModeFlags {
+    use document::entities::ViewportRenderMode as M;
+    match mode {
+        M::Wireframe2D => RenderModeFlags {
+            face3d_fill: false,
+            mesh_fill: false,
+            show_3d_edges: true,
+            hidden_line: false,
+            show_2d_solid_fills: true,
+            flat_shade: false,
+        },
+        M::Wireframe3D => RenderModeFlags {
+            face3d_fill: false,
+            mesh_fill: false,
+            show_3d_edges: true,
+            hidden_line: false,
+            show_2d_solid_fills: false,
+            flat_shade: false,
+        },
+        M::HiddenLine => RenderModeFlags {
+            face3d_fill: true,
+            mesh_fill: true,
+            show_3d_edges: true,
+            hidden_line: true,
+            show_2d_solid_fills: true,
+            flat_shade: false,
+        },
+        M::FlatShaded => RenderModeFlags {
+            face3d_fill: true,
+            mesh_fill: true,
+            show_3d_edges: false,
+            hidden_line: false,
+            show_2d_solid_fills: true,
+            flat_shade: true,
+        },
+        M::GouraudShaded => RenderModeFlags {
+            face3d_fill: true,
+            mesh_fill: true,
+            show_3d_edges: false,
+            hidden_line: false,
+            show_2d_solid_fills: true,
+            flat_shade: false,
+        },
+        M::FlatShadedWithEdges => RenderModeFlags {
+            face3d_fill: true,
+            mesh_fill: true,
+            show_3d_edges: true,
+            hidden_line: false,
+            show_2d_solid_fills: true,
+            flat_shade: true,
+        },
+        M::GouraudShadedWithEdges => RenderModeFlags {
+            face3d_fill: true,
+            mesh_fill: true,
+            show_3d_edges: true,
+            hidden_line: false,
+            show_2d_solid_fills: true,
+            flat_shade: false,
+        },
+    }
+}
+
+// ── shader::Primitive impl ────────────────────────────────────────────────
+
+impl shader::Primitive for Primitive {
+    type Pipeline = MultiPipeline;
+
+    fn prepare(
+        &self,
+        pipeline: &mut MultiPipeline,
+        device: &iced::wgpu::Device,
+        queue: &iced::wgpu::Queue,
+        bounds: &Rectangle,
+        viewport: &Viewport,
+    ) {
+        let key = self.content_key();
+        if pipeline.draw_faults.has(key) {
+            return;
+        }
+        let panicked = super::draw_guard::panicked(|| {
+            self.prepare_inner(
+                pipeline,
+                device,
+                queue,
+                bounds,
+                viewport.physical_size(),
+                viewport.scale_factor(),
+                false,
+            );
+        });
+        if panicked {
+            pipeline.draw_faults.add(key);
+            pipeline.forget_after_draw_panic();
+        }
+    }
+
+    fn render(
+        &self,
+        pipeline: &MultiPipeline,
+        encoder: &mut iced::wgpu::CommandEncoder,
+        target: &iced::wgpu::TextureView,
+        clip: &Rectangle<u32>,
+    ) {
+        let key = self.content_key();
+        if pipeline.draw_faults.has(key) {
+            return;
+        }
+        if super::draw_guard::panicked(|| self.render_inner(pipeline, encoder, target, clip, false))
+        {
+            pipeline.draw_faults.add(key);
+        }
+    }
+}
+
+impl Primitive {
+    /// A key that changes when the scene's geometry or the set of viewports
+    /// changes, and not for a camera move or a preview. The draw guard does
+    /// not draw again the data of a frame whose draw panicked.
+    pub(in crate::scene) fn content_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = rustc_hash::FxHasher::default();
+        self.scene_owner.as_ptr().hash(&mut h);
+        self.geometry_epoch.hash(&mut h);
+        for vp in &self.viewports {
+            vp.instance_id.hash(&mut h);
+            vp.draw_depth_generation.hash(&mut h);
+        }
+        h.finish().max(1)
+    }
+
+    /// Headless off-screen equivalent of [`shader::Primitive::prepare`] that
+    /// leaves global GUI HiDPI scale and GPU status counters untouched.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn prepare_offscreen(
+        &self,
+        pipeline: &mut MultiPipeline,
+        device: &iced::wgpu::Device,
+        queue: &iced::wgpu::Queue,
+        bounds: &Rectangle,
+    ) {
+        let physical_size = iced::Size::new(
+            bounds.width.round().max(1.0) as u32,
+            bounds.height.round().max(1.0) as u32,
+        );
+        self.prepare_inner(pipeline, device, queue, bounds, physical_size, 1.0, true);
+    }
+
+    /// Headless off-screen equivalent of [`shader::Primitive::render`] that
+    /// skips GUI frame telemetry.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn render_offscreen(
+        &self,
+        pipeline: &MultiPipeline,
+        encoder: &mut iced::wgpu::CommandEncoder,
+        target: &iced::wgpu::TextureView,
+        clip: &Rectangle<u32>,
+    ) {
+        self.render_inner(pipeline, encoder, target, clip, true);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_inner(
+        &self,
+        pipeline: &mut MultiPipeline,
+        device: &iced::wgpu::Device,
+        queue: &iced::wgpu::Queue,
+        bounds: &Rectangle,
+        physical_size: iced::Size<u32>,
+        scale: f32,
+        headless: bool,
+    ) {
+        let closed = pipeline.release_closed_slots(device);
+        if self.viewports.is_empty() {
+            if !headless && closed > 0 {
+                report_gpu_live(pipeline);
+            }
+            return;
+        }
+        let nav_prepare_started = iced::time::Instant::now();
+        if !headless {
+            if let Some(gap_ms) = crate::perf::take_view_to_prepare_ms() {
+                if gap_ms >= 1.0 && crate::perf::has_pending_pointer_moves() {
+                    crate::perf_record!("[perf] view-to-prepare {:>7.1}ms", gap_ms);
+                }
+            }
+        }
+        let errors_at_entry = if headless {
+            0
+        } else {
+            crate::scene::pipeline::gpu_errors_seen()
+        };
+        let mut recovering = !headless && pipeline.gpu_error_epoch != errors_at_entry;
+        if !headless {
+            if recovering {
+                pipeline.gpu_error_streak = pipeline.gpu_error_streak.saturating_add(1);
+                pipeline.gpu_clean_frames = 0;
+            } else {
+                // Not every prepare is followed by a draw that can fail, so one
+                // clean prepare does not end a run of failing frames.
+                pipeline.gpu_clean_frames = pipeline.gpu_clean_frames.saturating_add(1);
+                if pipeline.gpu_clean_frames >= 8 {
+                    pipeline.gpu_error_streak = 0;
+                }
+            }
+        }
+        // Rebuilding the caches answers a rejected allocation. When the
+        // frame keeps failing after that, the fault is in the draw itself:
+        // rebuilding again only re-uploads the whole scene every frame, and
+        // that memory piles up until the system runs out (#3189). Keep the
+        // caches then, and retry the rebuild only now and then.
+        const REBUILD_TRIES: u32 = 4;
+        const RETRY_EVERY: u32 = 256;
+        let streak = pipeline.gpu_error_streak;
+        if !headless && streak > REBUILD_TRIES && streak % RETRY_EVERY != 0 {
+            static REPORTED: std::sync::Once = std::sync::Once::new();
+            REPORTED.call_once(|| {
+                eprintln!(
+                    "[gpu] every frame fails the same way; keeping GPU caches instead of rebuilding them each frame"
+                );
+            });
+            pipeline.gpu_error_epoch = errors_at_entry;
+            for inner in &mut pipeline.inners {
+                inner.absorb_gpu_errors(errors_at_entry);
+            }
+            recovering = false;
+        }
+        if recovering {
+            pipeline.wire_buffer_cache.clear();
+            pipeline.mesh_batch_cache.clear();
+            pipeline.block_geometry.clear();
+            pipeline.gpu_error_epoch = errors_at_entry;
+        }
+        if !headless {
+            DEVICE_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        }
+        let instance_ids: Vec<u64> = self.viewports.iter().map(|vp| vp.instance_id).collect();
+        let slots = pipeline.resolve_slots(device, queue, &instance_ids);
+        for (i, vp) in self.viewports.iter().enumerate() {
+            let inner = &mut pipeline.inners[slots[i]];
+            if !headless {
+                inner.sync_gpu_error_epoch();
+            }
+            // Do not latch rejected uploads as current content.
+            let slot_errors_before = if headless {
+                0
+            } else {
+                crate::scene::pipeline::gpu_errors_seen()
+            };
+            // Pipeline slots are addressed by list index, but off-canvas
+            // viewports are dropped from the list — so a slot can be reused by a
+            // DIFFERENT viewport across frames (e.g. the first viewport scrolls
+            // off the canvas and the second slides into its slot). When that
+            // happens every cache key below belongs to the previous occupant;
+            // reset them so wires, text, hatches, meshes and Face3D all
+            // re-upload for the new viewport instead of showing the previous
+            // one's (differently frustum-culled) content — which otherwise makes
+            // the surviving viewport's text/geometry vanish.
+            if inner.slot_id != vp.instance_id {
+                inner.slot_id = vp.instance_id;
+                inner.slot_owner = self.scene_owner.clone();
+                inner.forget_cached_keys();
+            }
+            // Round texture coverage, retaining fractional raster placement.
+            let placement = physical_viewport(
+                Rectangle {
+                    x: (bounds.x + vp.screen_rect.x * bounds.width) * scale,
+                    y: (bounds.y + vp.screen_rect.y * bounds.height) * scale,
+                    width: vp.screen_rect.width * bounds.width * scale,
+                    height: vp.screen_rect.height * bounds.height * scale,
+                },
+                physical_size,
+            );
+            let clip_size = placement.size;
+            inner.viewport = Some(placement);
+            inner.ensure_depth_texture(device, clip_size);
+            let viewcube_side = (crate::scene::VIEWCUBE_RENDER_PX.ceil() * scale)
+                .ceil()
+                .max(1.0) as u32;
+            inner
+                .viewcube
+                .ensure_depth_texture(device, Size::new(viewcube_side, viewcube_side));
+            inner.upload_blit_uv(queue, placement.uv_offset, placement.uv_scale);
+            inner.upload_background_images(
+                device,
+                queue,
+                vp.background_image.as_ref(),
+                vp.environment_image.as_ref(),
+            );
+            // The scene works in logical pixels; an image background keeps
+            // its size in device pixels.
+            let mut uniforms = vp.uniforms;
+            // The image's size and offset are in device pixels.
+            for value in &mut uniforms.background_image_transform {
+                *value /= scale.max(1e-3);
+            }
+            inner.upload_uniforms(device, queue, &uniforms);
+
+            // ── Scene-render cache ────────────────────────────────────────
+            // A pure cursor move — or any frame where the view, geometry,
+            // selection and live preview are all unchanged — produces a
+            // pixel-identical image. The resolve texture still holds it, so we
+            // skip every geometry pass + the MSAA resolve (in `Pipeline::render`
+            // via `skip_geometry`) and its per-frame O(N) scissor / LOD
+            // recompute below, letting the frame reduce to a single blit. This
+            // is the main fix for the per-mouse-move stall that scales with
+            // drawing size. The ViewCube is excluded from the signature and
+            // keeps updating in its own always-on pass, so cube hover still
+            // tracks while the scene is cached.
+            // Upload simple wire previews before checking the base-scene cache.
+            // Their dedicated overlay pass can then follow a cached resolve
+            // without making the resident geometry dirty on every cursor move.
+            let preview_wires_preuploaded = !vp.preview_wires.is_empty()
+                && vp.preview_hatches.is_empty()
+                && vp.preview_text_verts.is_empty()
+                && vp.clip_boundary_ndc.is_empty();
+            if preview_wires_preuploaded {
+                let Some(draw_depths) = vp.draw_depths.upgrade() else {
+                    inner.render_sig = u64::MAX;
+                    inner.skip_geometry = true;
+                    continue;
+                };
+                inner.upload_preview_wires(device, queue, &vp.preview_wires[..], &draw_depths);
+                // No preview text this frame; drop the last frame's glyphs.
+                inner.text_preview_gpu.clear();
+                // The direct pass draws straight into `surface_dest`, so it
+                // lines up with the cached scene only when that rectangle is
+                // the whole pixel-aligned raster (not cropped off the window).
+                // Instanced block previews cannot use the direct wire overlay.
+                inner.preview_overlay_direct = placement.surface_matches_raster()
+                    && inner
+                        .gpu_preview_block_wires
+                        .iter()
+                        .all(|wire| wire.instance_count == 0)
+                    && inner
+                        .gpu_preview_circles
+                        .iter()
+                        .all(|circle| circle.instance_count == 0)
+                    && inner
+                        .gpu_preview_ellipses
+                        .iter()
+                        .all(|ellipse| ellipse.instance_count == 0)
+                    && inner
+                        .gpu_preview_wires
+                        .iter()
+                        .any(|wire| wire.instance_count > 0);
+            } else {
+                inner.preview_overlay_direct = false;
+            }
+            // Mesh tint is drawn with the mesh passes even in 2D wireframe.
+            let hover_changes_base = !vp.separate_wire_highlights
+                || inner.has_hovered_mesh(&vp.meshes, &vp.hover_handles);
+            let sig = render_signature(
+                vp,
+                &placement,
+                inner.preview_overlay_direct,
+                hover_changes_base,
+            );
+            // REDRAW bypass: pin render_sig to force a full pass this frame
+            // even if the signature is otherwise unchanged. The request is
+            // one-shot per viewport (consumed by the builder that produced
+            // this `ViewportData`), so this frame only.
+            if vp.force_rasterize {
+                inner.render_sig = u64::MAX;
+            }
+            let skip = inner.render_sig != u64::MAX && sig == inner.render_sig;
+            inner.render_sig = sig;
+            inner.skip_geometry = skip;
+            if !skip && !vp.preview_wires.is_empty() && crate::perf::enabled() {
+                crate::perf_record!(
+                    "[perf] preview-render full-scene=1 direct-overlay={} wires={}",
+                    inner.preview_overlay_direct,
+                    vp.preview_wires.len(),
+                );
+            }
+            // Interaction LOD: skip the hatch draw this frame while navigating.
+            inner.skip_hatch_frame = vp.skip_hatch;
+            inner.skip_background = vp.skip_background;
+            inner.occluded_edges = vp.occluded_edges;
+            if skip {
+                if !hover_changes_base
+                    && inner.cached_hover_generation != Some(vp.hover_generation)
+                {
+                    if let (Some(wires), Some(depths)) =
+                        (vp.wires.upgrade(), vp.draw_depths.upgrade())
+                    {
+                        self.prepare_wire_highlights(inner, device, queue, vp, &wires, &depths);
+                        inner.prepare_wire_highlight_overlay(device, true, true);
+                    } else {
+                        inner.prepare_wire_highlight_overlay(device, false, false);
+                    }
+                } else {
+                    inner.prepare_wire_highlight_overlay(device, vp.separate_wire_highlights, false);
+                }
+                if vp.show_viewcube {
+                    inner.viewcube.upload(
+                        queue,
+                        vp.cam_rotation,
+                        vp.compass_rotation,
+                        vp.hover_region,
+                        vp.viewcube_opacity,
+                        self.viewcube_text_color,
+                    );
+                }
+                continue;
+            }
+            let Some(vp_wires) = vp.wires.upgrade() else {
+                inner.render_sig = u64::MAX;
+                inner.skip_geometry = true;
+                continue;
+            };
+            let Some(draw_depths) = vp.draw_depths.upgrade() else {
+                inner.render_sig = u64::MAX;
+                inner.skip_geometry = true;
+                continue;
+            };
+            // Third component is the *selected-set* signature (not
+            // selection_generation, which also bumps on hover) so a rollover
+            // doesn't re-upload the static hatch / face3d buffers.
+            let cur_key = (vp.geometry_epoch, vp.camera_generation, vp.selected_sig);
+            let fill_mode = vp.fill_mode;
+            // 3D face fill requires *both* the doc-level FILLMODE *and* the
+            // per-view Solid toggle. Hatches / wipeouts deliberately ignore
+            // the view toggle so 2D fills stay on even when the user picks
+            // the Wireframe overlay style.
+            let face3d_fill_active = fill_mode && !vp.view_wireframe;
+            let solid_fill_active = fill_mode && vp.show_2d_solid_fills;
+            let view_dir_key = [
+                vp.view_dir.x.to_bits(),
+                vp.view_dir.y.to_bits(),
+                vp.view_dir.z.to_bits(),
+            ];
+            let solid_visibility_key = if !solid_fill_active {
+                0
+            } else if inner.cached_solid_visibility.0 == vp.wire_content_id
+                && inner.cached_solid_visibility.1 == view_dir_key
+            {
+                inner.cached_solid_visibility.2
+            } else {
+                crate::scene::pipeline::face3d_gpu::planar_solid_visibility_key(
+                    &vp_wires,
+                    vp.view_dir,
+                )
+            };
+            inner.cached_solid_visibility =
+                (vp.wire_content_id, view_dir_key, solid_visibility_key);
+            let fill_changed = inner.cached_fill_mode != fill_mode;
+            let hatch_changed = inner
+                .cached_hatch_source
+                .as_ref()
+                .is_none_or(|source| !Arc::ptr_eq(source, &vp.hatches));
+            let wipeout_changed = inner
+                .cached_wipeout_source
+                .as_ref()
+                .is_none_or(|source| !Arc::ptr_eq(source, &vp.wipeout_hatches));
+            if hatch_changed || fill_changed {
+                inner.upload_hatches(device, queue, if fill_mode { &vp.hatches[..] } else { &[] });
+                inner.cached_hatch_source = Some(Arc::clone(&vp.hatches));
+            }
+            let preview_hatch_changed = inner
+                .cached_preview_hatch_source
+                .as_ref()
+                .is_none_or(|source| !Arc::ptr_eq(source, &vp.preview_hatches));
+            if preview_hatch_changed || fill_changed {
+                inner.upload_preview_hatches(device, queue, &vp.preview_hatches[..]);
+                inner.cached_preview_hatch_source = Some(Arc::clone(&vp.preview_hatches));
+            }
+            if wipeout_changed || fill_changed {
+                inner.upload_wipeouts(
+                    device,
+                    queue,
+                    if fill_mode {
+                        &vp.wipeout_hatches[..]
+                    } else {
+                        &[]
+                    },
+                );
+                inner.cached_wipeout_source = Some(Arc::clone(&vp.wipeout_hatches));
+            }
+            if inner
+                .cached_image_source
+                .as_ref()
+                .is_none_or(|source| !Arc::ptr_eq(source, &vp.images))
+            {
+                inner.upload_images(device, queue, &vp.images[..]);
+                inner.cached_image_source = Some(Arc::clone(&vp.images));
+            }
+            if inner
+                .cached_point_cloud_source
+                .as_ref()
+                .is_none_or(|source| !Arc::ptr_eq(source, &vp.point_clouds))
+            {
+                inner.upload_point_clouds(device, queue, &vp.point_clouds);
+                inner.cached_point_cloud_source = Some(Arc::clone(&vp.point_clouds));
+            }
+            // Relative to the eye, as the sprites are positioned.
+            let eye = glam::DVec3::new(
+                vp.uniforms.eye_high[0] as f64 + vp.uniforms.eye_low[0] as f64,
+                vp.uniforms.eye_high[1] as f64 + vp.uniforms.eye_low[1] as f64,
+                vp.uniforms.eye_high[2] as f64 + vp.uniforms.eye_low[2] as f64,
+            );
+            let clip: Vec<[f32; 4]> = vp
+                .point_cloud_clip
+                .iter()
+                .map(|&[x, y, z, d]| {
+                    let offset = glam::DVec3::new(x, y, z).dot(eye) + d;
+                    [x as f32, y as f32, z as f32, offset as f32]
+                })
+                .collect();
+            inner.set_point_cloud_view(queue, vp.point_cloud_light, &clip);
+            let text_source_changed = inner
+                .cached_text_source
+                .as_ref()
+                .is_none_or(|source| !Arc::ptr_eq(source, &vp.text_verts));
+            // A patch proves the text pass unchanged only when it applies to
+            // the wire set this slot last uploaded.
+            let text_wire_changed = vp.wire_content_id != inner.cached_wire_id
+                && vp.wire_patch.as_ref().is_none_or(|(base, patch)| {
+                    *base != inner.cached_wire_id || patch.text_pass_changed
+                });
+            if text_source_changed || text_wire_changed {
+                inner.upload_text(
+                    device,
+                    queue,
+                    &vp.text_verts[..],
+                    &vp_wires[..],
+                    &draw_depths,
+                );
+            }
+            // Advance the source key even when an ordinary wire patch leaves
+            // both document text and block-instance text unchanged.
+            inner.cached_text_source = Some(Arc::clone(&vp.text_verts));
+            inner.cached_fill_mode = fill_mode;
+            inner.cached_epoch = cur_key;
+            // Face3D edge/fill buffers are world-space and selection-independent
+            // (upload_face3d takes no selection input), so they only change with
+            // the geometry or the 3D-fill toggle — never on a pan/orbit. Gating
+            // on its category sources plus the stable wire content id avoids
+            // rebuilding it when another entity category alone changes. Never
+            // retain `vp.wires` here: Scene needs unique ownership to splice a
+            // one-entity edit into the resident set.
+            let face_pass_unchanged = vp.wire_patch.as_ref().is_some_and(|(base, patch)| {
+                *base == inner.cached_face3d_key.0 && !patch.face_pass_changed
+            });
+            let face_source_changed = inner
+                .cached_face3d_source
+                .as_ref()
+                .is_none_or(|source| !Arc::ptr_eq(source, &vp.face3d_wires));
+            let face_depth_changed = inner
+                .cached_face3d_depth_source
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade)
+                .is_none_or(|source| !Arc::ptr_eq(&source, &draw_depths));
+            let face_wire_changed =
+                inner.cached_face3d_key.0 != vp.wire_content_id && !face_pass_unchanged;
+            let face_fill_mode_changed = face3d_fill_active != inner.cached_face3d_key.1;
+            let solid_fill_mode_changed = solid_fill_active != inner.cached_face3d_key.2;
+            let solid_visibility_changed = solid_visibility_key != inner.cached_face3d_key.3;
+            if face_source_changed
+                || face_depth_changed
+                || face_wire_changed
+                || face_fill_mode_changed
+                || solid_fill_mode_changed
+                || solid_visibility_changed
+            {
+                if crate::perf::enabled() {
+                    crate::perf_record!(
+                        "[perf] face3d-upload-gate patch_present={} face_pass_changed={} source_changed={} depth_changed={} wire_id_changed={} fill_mode_changed={} solid_mode_changed={} visibility_changed={}",
+                        vp.wire_patch.is_some(),
+                        vp.wire_patch
+                            .as_ref()
+                            .is_none_or(|(_, patch)| patch.face_pass_changed),
+                        face_source_changed,
+                        face_depth_changed,
+                        face_wire_changed,
+                        face_fill_mode_changed,
+                        solid_fill_mode_changed,
+                        solid_visibility_changed,
+                    );
+                }
+                inner.upload_face3d(
+                    device,
+                    queue,
+                    &vp.face3d_wires[..],
+                    &vp_wires[..],
+                    !face3d_fill_active,
+                    solid_fill_active,
+                    vp.view_dir,
+                    &draw_depths,
+                );
+                inner.cached_face3d_source = Some(Arc::clone(&vp.face3d_wires));
+                inner.cached_face3d_depth_source = Some(Arc::downgrade(&draw_depths));
+            }
+            inner.cached_face3d_key = (
+                vp.wire_content_id,
+                face3d_fill_active,
+                solid_fill_active,
+                solid_visibility_key,
+            );
+            // Wire buffers are world-space, so a camera move alone doesn't
+            // change them — only the view_proj uniform (uploaded every frame).
+            // Gate the upload on the wire content id instead of the camera tick:
+            // the Model wire set is held static, so its id is unchanged across
+            // camera moves and the vertex re-pack + GPU write is skipped. Kept
+            // independent of the `cur_key` block so a preview/interim wire change
+            // still uploads even when the camera didn't move.
+            if vp.wire_content_id != inner.cached_wire_id {
+                // Persistent per-entity wire arena (OCS_WIRE_GPU_PATCH): patch
+                // just the changed entities' instance slabs instead of rebuilding
+                // the whole wire buffer. Only for the scissor-free, mesh-free
+                // (single-batch) Model set; scissored paper viewports and mixed
+                // 2D/3D sets fall through to the shared batched path below.
+                let mut arena_served = false;
+                let _perf = crate::perf::enabled();
+                let _t0 = iced::time::Instant::now();
+                let mut _patched = false;
+                // Storage arenas preserve the existing per-slot fast path.
+                // Packed arenas start only after the first edit (cold-open keeps
+                // the exact-sized shared buffer), and one slot owns each shared
+                // content id so split panes do not duplicate 1.5× headroom.
+                let packed_arena_owner = self.viewports[..i]
+                    .iter()
+                    .all(|other| other.wire_content_id != vp.wire_content_id);
+                let use_wire_arena = crate::scene::wire_gpu_patch_enabled()
+                    && (inner.wire_const_bgl.is_some()
+                        || ((vp.wire_patch.is_some() || inner.wire_arena_id != u64::MAX)
+                            && packed_arena_owner));
+                if use_wire_arena {
+                    use crate::scene::pipeline::wire_arena::{
+                        self, PersistentWireArena as WireArena,
+                    };
+                    let const_bgl = inner.wire_const_bgl.as_ref();
+                    // A full draw-depth rebuild moves every label, which a patch
+                    // of the changed entities alone would leave stale.
+                    let base_ok = inner.wire_arena_depth_generation == vp.draw_depth_generation
+                        && vp.wire_patch.as_ref().is_some_and(|(base, patch)| {
+                            inner.wire_arena_id == *base && !patch.changes.is_empty()
+                        });
+                    let patch = vp.wire_patch.as_ref().map(|(_, patch)| patch);
+                    if _perf {
+                        crate::perf_record!(
+                            "[perf] arena-base ok={} held={} patch={:?} changes={}",
+                            base_ok,
+                            inner.wire_arena_id,
+                            vp.wire_patch.as_ref().map(|(base, _)| *base),
+                            patch.map_or(0, |p| p.changes.len()),
+                        );
+                    }
+
+                    // Split only changed runs on a patch. The previous path
+                    // scanned/parses all resident wires repeatedly here even
+                    // though WireArena emits just one changed entity.
+                    let mut regular_changed: rustc_hash::FxHashMap<
+                        document::Handle,
+                        Vec<&crate::scene::WireModel>,
+                    > = rustc_hash::FxHashMap::default();
+                    let mut mesh_changed: rustc_hash::FxHashMap<
+                        document::Handle,
+                        Vec<&crate::scene::WireModel>,
+                    > = rustc_hash::FxHashMap::default();
+                    if let Some(patch) = patch {
+                        for &(handle, _) in patch.changes.iter() {
+                            let run = patch
+                                .runs
+                                .get(&handle)
+                                .map(|wires| wires.as_slice())
+                                .unwrap_or(&[]);
+                            let (regular, mesh) = wire_arena::split_wires(run);
+                            regular_changed.insert(handle, regular);
+                            mesh_changed.insert(handle, mesh);
+                        }
+                    }
+                    let fallback_touched = |mesh_edge: bool| {
+                        patch.is_none_or(|patch| {
+                            patch.changes.iter().any(|(handle, _)| {
+                                inner.wire_arena_fallback_handles.contains(handle)
+                                    || if mesh_edge {
+                                        mesh_changed.get(handle).is_some_and(|run| !run.is_empty())
+                                    } else {
+                                        regular_changed
+                                            .get(handle)
+                                            .is_some_and(|run| !run.is_empty())
+                                    }
+                            })
+                        })
+                    };
+                    // Snapshot before any arena allocation, so a rejected
+                    // upload cannot claim this content id below.
+                    let arena_errors_before = crate::scene::pipeline::gpu_errors_seen();
+                    // The retained ranges belong to this exact patch base and camera.
+                    // Limit validation to small edits so bulk changes take one scan.
+                    let mut reuse_cull = vp.wire_patch.as_ref().and_then(|(base, patch)| {
+                        if !base_ok
+                            || patch.changes.len() > 64
+                            || inner.wire_cull_key
+                                != (*base, vp.camera_generation, clip_size.width, clip_size.height)
+                        {
+                            return None;
+                        }
+                        // Refitting projection depth can leave the camera generation unchanged.
+                        let view = wire_arena::WireCullView::new(
+                            vp.uniforms.view_rot,
+                            eye,
+                            clip_size.width,
+                            clip_size.height,
+                        );
+                        (inner.wire_cull_view == Some(view)).then_some(view)
+                    });
+                    let reg_ok = base_ok
+                        && if let Some(arena) = inner.wire_arena.as_mut() {
+                            let patch = patch.unwrap();
+                            arena.patch(
+                                queue,
+                                &patch.changes,
+                                &regular_changed,
+                                patch.new_handles_are_suffix,
+                                &draw_depths,
+                                &mut reuse_cull,
+                            )
+                        } else {
+                            inner.wire_arena_fallback_kind == Some(false)
+                                && !fallback_touched(false)
+                        };
+                    let mesh_ok = base_ok
+                        && if let Some(arena) = inner.wire_arena_mesh.as_mut() {
+                            let patch = patch.unwrap();
+                            arena.patch(
+                                queue,
+                                &patch.changes,
+                                &mesh_changed,
+                                patch.new_handles_are_suffix,
+                                &draw_depths,
+                                &mut reuse_cull,
+                            )
+                        } else {
+                            inner.wire_arena_fallback_kind == Some(true) && !fallback_touched(true)
+                        };
+                    if !reg_ok || !mesh_ok {
+                        // Initial upload or a patch that outgrew arena capacity:
+                        // only then pay the full regular/mesh split.
+                        let (regular, mesh) = wire_arena::split_wires(&vp_wires);
+                        if !reg_ok {
+                            inner.wire_arena = WireArena::build(
+                                device,
+                                queue,
+                                &regular,
+                                &draw_depths,
+                                const_bgl,
+                                false,
+                            );
+                            if inner.wire_arena.is_none() && !regular.is_empty() {
+                                inner.wire_arena_fallback = std::sync::Arc::new(
+                                    crate::scene::pipeline::WireGpu::from_run_refs(
+                                        device,
+                                        queue,
+                                        &regular,
+                                        &draw_depths,
+                                        false,
+                                        const_bgl,
+                                    ),
+                                );
+                                inner.wire_arena_fallback_kind = Some(false);
+                                inner.wire_arena_fallback_handles = regular
+                                    .iter()
+                                    .filter_map(|wire| {
+                                        wire.name.parse::<u64>().ok().map(document::Handle::new)
+                                    })
+                                    .collect();
+                            } else if inner.wire_arena_fallback_kind == Some(false) {
+                                inner.wire_arena_fallback = std::sync::Arc::new(Vec::new());
+                                inner.wire_arena_fallback_kind = None;
+                                inner.wire_arena_fallback_handles.clear();
+                            }
+                        }
+                        if !mesh_ok {
+                            inner.wire_arena_mesh = WireArena::build(
+                                device,
+                                queue,
+                                &mesh,
+                                &draw_depths,
+                                const_bgl,
+                                true,
+                            );
+                            if inner.wire_arena_mesh.is_none() && !mesh.is_empty() {
+                                inner.wire_arena_fallback = std::sync::Arc::new(
+                                    crate::scene::pipeline::WireGpu::from_run_refs(
+                                        device,
+                                        queue,
+                                        &mesh,
+                                        &draw_depths,
+                                        true,
+                                        const_bgl,
+                                    ),
+                                );
+                                inner.wire_arena_fallback_kind = Some(true);
+                                inner.wire_arena_fallback_handles = mesh
+                                    .iter()
+                                    .filter_map(|wire| {
+                                        wire.name.parse::<u64>().ok().map(document::Handle::new)
+                                    })
+                                    .collect();
+                            } else if inner.wire_arena_fallback_kind == Some(true) {
+                                inner.wire_arena_fallback = std::sync::Arc::new(Vec::new());
+                                inner.wire_arena_fallback_kind = None;
+                                inner.wire_arena_fallback_handles.clear();
+                            }
+                        }
+                    }
+                    _patched = reg_ok && mesh_ok;
+
+                    let regular_ready =
+                        inner.wire_arena.is_some() || inner.wire_arena_fallback_kind == Some(false);
+                    let mesh_ready = inner.wire_arena_mesh.is_some()
+                        || inner.wire_arena_fallback_kind == Some(true);
+                    if regular_ready
+                        && mesh_ready
+                        && (inner.wire_arena.is_some() || inner.wire_arena_mesh.is_some())
+                    {
+                        if _patched
+                            && reuse_cull.is_some()
+                            && crate::scene::pipeline::gpu_errors_seen() == arena_errors_before
+                        {
+                            inner.wire_cull_key.0 = vp.wire_content_id;
+                            if _perf {
+                                crate::perf_record!("[perf] wire-cull reused after patch");
+                            }
+                        } else {
+                            let mut gpus = if inner.wire_arena_fallback_kind == Some(false) {
+                                inner.wire_arena_fallback.as_ref().clone()
+                            } else {
+                                inner
+                                    .wire_arena
+                                    .as_ref()
+                                    .map(WireArena::wire_gpus)
+                                    .unwrap_or_default()
+                            };
+                            if inner.wire_arena_fallback_kind == Some(true) {
+                                gpus.extend(inner.wire_arena_fallback.iter().cloned());
+                            } else if let Some(arena) = inner.wire_arena_mesh.as_ref() {
+                                gpus.extend(arena.wire_gpus());
+                            }
+                            inner.gpu_wires = std::sync::Arc::new(gpus);
+                        }
+                        // Retain analytical uploads when a patch changes neither
+                        // their contributors nor their baked draw depths.
+                        let analytical_untouched = _patched
+                            && inner.partition_depth_generation == vp.draw_depth_generation
+                            && patch.is_some_and(|patch| {
+                                patch.changes.iter().all(|(handle, _)| {
+                                    !inner.partition_contributors.contains(handle)
+                                        && !patch.runs.get(handle).is_some_and(|run| {
+                                            run.iter().any(wire_arena::feeds_analytical_uploads)
+                                        })
+                                })
+                            });
+                        // A move leaves how many analytical instances an object has
+                        // unchanged, only their values: write the new values over the
+                        // old ones instead of rebuilding every block, circle and ellipse
+                        // buffer. Anything else falls through to the full rebuild.
+                        let mut patched_in_place = false;
+                        if !analytical_untouched
+                            && _patched
+                            && crate::scene::pipeline::analytic_patch_enabled()
+                        {
+                            if let Some(patch) = patch {
+                                let t_in_place = _perf.then(iced::time::Instant::now);
+                                match inner.patch_analytic_in_place(
+                                    queue,
+                                    patch,
+                                    &draw_depths,
+                                    vp.draw_depth_generation,
+                                ) {
+                                    Ok(edits) => {
+                                        patched_in_place = true;
+                                        if let Some(started) = t_in_place {
+                                            crate::perf_record!(
+                                                "[perf] analytic-patch in-place edits={edits} {:.1}ms",
+                                                started.elapsed().as_secs_f64() * 1000.0
+                                            );
+                                        }
+                                    }
+                                    Err(reason) => {
+                                        if _perf {
+                                            crate::perf_record!(
+                                                "[perf] analytic-patch rebuild reason={reason}"
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        let analytical_untouched = analytical_untouched || patched_in_place;
+                        let t_part = _perf.then(iced::time::Instant::now);
+                        let partitioned = (!analytical_untouched)
+                            .then(|| wire_arena::partition_wires(&vp_wires, &draw_depths));
+                        let part_ms = t_part.map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
+                        let t_blk = _perf.then(iced::time::Instant::now);
+                        let mut blk_ms = 0.0f64;
+                        let mut curve_ms = 0.0f64;
+                        // `None` means the three uploads this slot holds are
+                        // still the answer, so they are left alone.
+                        if let Some(partitioned) = &partitioned {
+                            let track = crate::scene::pipeline::analytic_patch_enabled();
+                            let (block_gpus, block_tracking) = if track {
+                                inner.upload_block_wires_tracked(
+                                    device,
+                                    queue,
+                                    &partitioned.instanced,
+                                    &draw_depths,
+                                    &mut pipeline.block_geometry,
+                                )
+                            } else {
+                                (
+                                    inner.upload_block_wires(
+                                        device,
+                                        queue,
+                                        &partitioned.instanced,
+                                        &draw_depths,
+                                        &mut pipeline.block_geometry,
+                                    ),
+                                    None,
+                                )
+                            };
+                            inner.gpu_block_wires = std::sync::Arc::new(block_gpus);
+                            blk_ms = t_blk.map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
+                            let t_curve = _perf.then(iced::time::Instant::now);
+                            let (circle_gpus, circle_slots) = if track {
+                                inner.upload_circles_tracked(
+                                    device,
+                                    queue,
+                                    &partitioned.circle_instances,
+                                    &partitioned.circle_owners,
+                                )
+                            } else {
+                                (
+                                    inner.upload_circles_from_instances(
+                                        device,
+                                        queue,
+                                        &partitioned.circle_instances,
+                                    ),
+                                    Vec::new(),
+                                )
+                            };
+                            inner.gpu_circles = std::sync::Arc::new(circle_gpus);
+                            let (ellipse_gpus, ellipse_slots) = if track {
+                                inner.upload_ellipses_tracked(
+                                    device,
+                                    queue,
+                                    &partitioned.ellipse_instances,
+                                    &partitioned.ellipse_owners,
+                                )
+                            } else {
+                                (
+                                    inner.upload_ellipses_from_instances(
+                                        device,
+                                        queue,
+                                        &partitioned.ellipse_instances,
+                                    ),
+                                    Vec::new(),
+                                )
+                            };
+                            inner.gpu_ellipses = std::sync::Arc::new(ellipse_gpus);
+                            inner.record_analytic_slots(
+                                block_tracking,
+                                circle_slots,
+                                ellipse_slots,
+                                vp.draw_depth_generation,
+                            );
+                            inner
+                                .partition_contributors
+                                .clone_from(&partitioned.contributors);
+                            inner.partition_depth_generation = vp.draw_depth_generation;
+                            curve_ms = t_curve.map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
+                        }
+                        if _perf {
+                            // Report counts only when partitioning ran.
+                            match &partitioned {
+                                Some(partitioned) => crate::perf_record!(
+                                    "[perf] arena-post partition={part_ms:.1}ms \
+blocks={blk_ms:.1}ms curves={curve_ms:.1}ms skipped=false wires={} instanced={} \
+circles={} ellipses={}",
+                                    vp_wires.len(),
+                                    partitioned.instanced.len(),
+                                    partitioned.circle_instances.len(),
+                                    partitioned.ellipse_instances.len(),
+                                ),
+                                None => crate::perf_record!(
+                                    "[perf] arena-post skipped=true wires={} \
+retained_contributors={}",
+                                    vp_wires.len(),
+                                    inner.partition_contributors.len(),
+                                ),
+                            }
+                        }
+                        if _patched {
+                            wire_arena::patch_handle_index(
+                                &mut inner.wire_handle_index,
+                                &patch.unwrap().index_edits,
+                            );
+                        } else {
+                            inner.wire_handle_index = wire_arena::build_handle_index(&vp_wires[..]);
+                        }
+                        // Only claim the content id when the device accepted
+                        // the upload; otherwise the slot believes it holds this
+                        // content and never rebuilds it.
+                        inner.wire_arena_id =
+                            if crate::scene::pipeline::gpu_errors_seen() == arena_errors_before {
+                                vp.wire_content_id
+                            } else {
+                                u64::MAX
+                            };
+                        inner.wire_arena_depth_generation = vp.draw_depth_generation;
+                        arena_served = true;
+                    } else {
+                        inner.wire_arena = None;
+                        inner.wire_arena_mesh = None;
+                        inner.wire_arena_fallback = std::sync::Arc::new(Vec::new());
+                        inner.wire_arena_fallback_kind = None;
+                        inner.wire_arena_fallback_handles.clear();
+                        inner.wire_arena_id = u64::MAX;
+                    }
+                } else if inner.wire_const_bgl.is_none() {
+                    // This packed slot is no longer the owner of its shared
+                    // content. Drop stale arena state before the shared-cache
+                    // buffer is installed; otherwise the camera-cull refresh
+                    // below could resurrect its old draw ranges.
+                    inner.wire_arena = None;
+                    inner.wire_arena_mesh = None;
+                    inner.wire_arena_fallback = std::sync::Arc::new(Vec::new());
+                    inner.wire_arena_fallback_kind = None;
+                    inner.wire_arena_fallback_handles.clear();
+                    inner.wire_arena_id = u64::MAX;
+                }
+                // Share one copy of the resident wire buffers across every slot
+                // (and every pane — one MultiPipeline backs them all) rendering
+                // this content id: build on a cache miss, then hand out Arc
+                // clones. Two paper viewports showing the same model, or four
+                // Model tiles, upload the wire vertices once between them.
+                // `.cloned()` releases the immutable cache borrow before the
+                // miss branch takes a mutable one.
+                if !arena_served {
+                    let cached = pipeline.wire_buffer_cache.get(&vp.wire_content_id).cloned();
+                    let built = match cached {
+                        Some(entry) => entry,
+                        None => {
+                            // Release superseded buffers before allocating replacements.
+                            // Other panes retain their own references to shared geometry.
+                            inner.gpu_wires = std::sync::Arc::new(Vec::new());
+                            inner.gpu_block_wires = std::sync::Arc::new(Vec::new());
+                            inner.gpu_circles = std::sync::Arc::new(Vec::new());
+                            inner.gpu_ellipses = std::sync::Arc::new(Vec::new());
+                            let held_before = pipeline.wire_buffer_cache.len();
+                            pipeline.wire_buffer_cache.retain(|_, (w, b, _, c, e)| {
+                                std::sync::Arc::strong_count(w) > 1
+                                    || std::sync::Arc::strong_count(b) > 1
+                                    || std::sync::Arc::strong_count(c) > 1
+                                    || std::sync::Arc::strong_count(e) > 1
+                            });
+                            if _perf {
+                                crate::perf_record!(
+                                    "[perf] wire-cache evicted={} held={}",
+                                    held_before - pipeline.wire_buffer_cache.len(),
+                                    pipeline.wire_buffer_cache.len(),
+                                );
+                            }
+                            let t_upload = _perf.then(iced::time::Instant::now);
+                            let errors_before = crate::scene::pipeline::gpu_errors_seen();
+                            let entry = inner.build_wire_buffers(
+                                device,
+                                queue,
+                                &vp_wires[..],
+                                &draw_depths,
+                                &mut pipeline.block_geometry,
+                            );
+                            if let Some(start) = t_upload {
+                                crate::perf_record!(
+                                    "[perf] wire-upload {:.1}ms wires={} content_id={}",
+                                    start.elapsed().as_secs_f64() * 1000.0,
+                                    vp_wires.len(),
+                                    vp.wire_content_id,
+                                );
+                            }
+
+                            // Buffers the device rejected are still `Buffer`s.
+                            // Cached under a content id that keeps matching,
+                            // they render nothing for the rest of the session
+                            // and nothing ever rebuilds them. Draw the degraded
+                            // frame, but let the next one try again.
+                            if crate::scene::pipeline::gpu_errors_seen() == errors_before {
+                                pipeline
+                                    .wire_buffer_cache
+                                    .insert(vp.wire_content_id, entry.clone());
+                            }
+                            entry
+                        }
+                    };
+                    inner.gpu_wires = built.0;
+                    inner.gpu_block_wires = built.1;
+                    inner.wire_handle_index = built.2;
+                    inner.gpu_circles = built.3;
+                    inner.gpu_ellipses = built.4;
+                } // end !arena_served
+                inner.cached_wire_id = vp.wire_content_id;
+                if _perf {
+                    let gi: u32 = inner.gpu_wires.iter().map(|w| w.instance_count).sum();
+                    let bi: u32 = inner.gpu_block_wires.iter().map(|w| w.instance_count).sum();
+                    let outcome = if !arena_served {
+                        "shared-fullupload"
+                    } else if _patched {
+                        "arena-patch"
+                    } else if inner.wire_arena_fallback_kind.is_some() {
+                        "arena-hybrid"
+                    } else {
+                        "arena-build"
+                    };
+                    crate::perf_record!(
+                        "[perf] wire {:>7.1}ms  {:<18} wires={} gpu_instances={} block_instances={}",
+                        _t0.elapsed().as_secs_f64() * 1000.0,
+                        outcome,
+                        vp_wires.len(),
+                        gi,
+                        bi,
+                    );
+                }
+            }
+            let (selected_annotation_changed, annotation_context_changed) =
+                self.prepare_wire_highlights(inner, device, queue, vp, &vp_wires, &draw_depths);
+            inner.prepare_wire_highlight_overlay(device, vp.separate_wire_highlights, true);
+            // Batched solid meshes stay resident while unrelated entity
+            // categories change.
+            if inner
+                .cached_mesh_source
+                .as_ref()
+                .is_none_or(|source| !Arc::ptr_eq(source, &vp.meshes))
+            {
+                let patched = vp.wire_patch.as_ref().is_some_and(|(previous, patch)| {
+                    *previous == inner.cached_mesh_content_id
+                        && inner.patch_mesh_batch(device, queue, &vp.meshes[..], &patch.changes)
+                });
+                if !patched {
+                    inner.upload_mesh_batch(
+                        device,
+                        queue,
+                        &vp.meshes,
+                        &mut pipeline.mesh_batch_cache,
+                    );
+                }
+                inner.cached_mesh_source = Some(Arc::clone(&vp.meshes));
+            }
+            inner.cached_mesh_content_id = vp.wire_content_id;
+            inner.select_mesh_lods();
+            // Selection / hover highlight overlay — tinted copies of just the
+            // picked solids, rebuilt only when the highlight set (or geometry)
+            // changes. Drawn over the static batch so the base never re-packs.
+            let hl_key = (
+                Arc::as_ptr(&vp.meshes) as usize as u64,
+                vp.selection_generation,
+            );
+            if hl_key != inner.cached_highlight_key
+                || inner.cached_mesh_hover_generation != Some(vp.hover_generation)
+                || selected_annotation_changed
+                || annotation_context_changed
+            {
+                inner.update_mesh_highlight(
+                    &vp.selected_handles,
+                    &vp.hover_handles,
+                    &vp.annotation_context_wires,
+                    &vp.selected_annotation_context_wires,
+                );
+                inner.cached_highlight_key = hl_key;
+                inner.cached_mesh_hover_generation = Some(vp.hover_generation);
+            }
+            // Live overlay (command preview / interim / grip drag) — small and
+            // refreshed every frame it's present, so a drag never re-uploads
+            // the resident base wire buffer.
+            if !preview_wires_preuploaded {
+                inner.upload_preview_wires(device, queue, &vp.preview_wires[..], &draw_depths);
+                inner.upload_preview_text(device, queue, &vp.preview_text_verts[..]);
+            }
+            // Cull / scissor / LOD project AABBs relative-to-eye (matching the
+            // GPU's RTE path) so the math stays precise at UTM-scale coords.
+            let view_rot = vp.uniforms.view_rot;
+            let eye = glam::DVec3::new(
+                vp.uniforms.eye_high[0] as f64 + vp.uniforms.eye_low[0] as f64,
+                vp.uniforms.eye_high[1] as f64 + vp.uniforms.eye_low[1] as f64,
+                vp.uniforms.eye_high[2] as f64 + vp.uniforms.eye_low[2] as f64,
+            );
+            let silhouette_enabled =
+                vp.display_silhouette && (vp.view_wireframe || vp.show_3d_edges);
+            let silhouette_key = (
+                Arc::as_ptr(&vp.meshes) as usize,
+                vp.wire_content_id,
+                vp.view_dir.to_array().map(f32::to_bits),
+                silhouette_enabled,
+            );
+            if inner.silhouette_key != silhouette_key {
+                inner.upload_silhouettes(
+                    device,
+                    queue,
+                    if silhouette_enabled {
+                        &vp.meshes[..]
+                    } else {
+                        &[]
+                    },
+                    vp.wire_content_id,
+                    vp.view_dir,
+                );
+                inner.silhouette_key = silhouette_key;
+            }
+            inner.upload_clip_boundary(device, queue, &vp.clip_boundary_ndc);
+            let hatch_lod_key = (
+                Arc::as_ptr(&vp.hatches) as usize,
+                vp.camera_generation,
+                clip_size.width,
+                clip_size.height,
+                fill_mode,
+            );
+            if inner.hatch_lod_key != hatch_lod_key {
+                inner.compute_hatch_lod(queue, view_rot, eye, clip_size.width, clip_size.height);
+                inner.hatch_lod_key = hatch_lod_key;
+            }
+            let wipeout_lod_key = (
+                Arc::as_ptr(&vp.wipeout_hatches) as usize,
+                vp.camera_generation,
+                clip_size.width,
+                clip_size.height,
+                fill_mode,
+            );
+            if inner.wipeout_lod_key != wipeout_lod_key {
+                inner.compute_wipeout_lod(view_rot, eye, clip_size.width, clip_size.height);
+                inner.wipeout_lod_key = wipeout_lod_key;
+            }
+            let cull_key = (
+                vp.wire_content_id,
+                vp.camera_generation,
+                clip_size.width,
+                clip_size.height,
+            );
+            if inner.wire_arena_id == vp.wire_content_id && inner.wire_cull_key != cull_key {
+                let t_cull = iced::time::Instant::now();
+                let mut visible = if inner.wire_arena_fallback_kind == Some(false) {
+                    inner.wire_arena_fallback.as_ref().clone()
+                } else {
+                    inner
+                        .wire_arena
+                        .as_ref()
+                        .map(|arena| {
+                            arena.wire_gpus_visible(
+                                view_rot,
+                                eye,
+                                clip_size.width,
+                                clip_size.height,
+                            )
+                        })
+                        .unwrap_or_default()
+                };
+                if inner.wire_arena_fallback_kind == Some(true) {
+                    visible.extend(inner.wire_arena_fallback.iter().cloned());
+                } else if let Some(arena) = inner.wire_arena_mesh.as_ref() {
+                    visible.extend(arena.wire_gpus_visible(
+                        view_rot,
+                        eye,
+                        clip_size.width,
+                        clip_size.height,
+                    ));
+                }
+                let cull_ms = t_cull.elapsed().as_secs_f64() * 1000.0;
+                if crate::perf::enabled() {
+                    crate::perf_record!(
+                        "[perf] wire-cull {:>7.2}ms items={}",
+                        cull_ms,
+                        visible.len()
+                    );
+                }
+                inner.gpu_wires = std::sync::Arc::new(visible);
+                inner.wire_cull_key = cull_key;
+                inner.wire_cull_view = Some(crate::scene::pipeline::wire_arena::WireCullView::new(
+                    view_rot,
+                    eye,
+                    clip_size.width,
+                    clip_size.height,
+                ));
+            }
+            if vp.show_viewcube {
+                inner.viewcube.upload(
+                    queue,
+                    vp.cam_rotation,
+                    vp.compass_rotation,
+                    vp.hover_region,
+                    vp.viewcube_opacity,
+                    self.viewcube_text_color,
+                );
+            }
+
+            // A rejected allocation leaves buffers that are invalid but
+            // indistinguishable from good ones at every cache key. Forget
+            // them all, so the next frame rebuilds this slot instead of
+            // drawing nothing for the rest of the session — which is what
+            // sent a user to REGENALL to get the model back.
+            if !headless && crate::scene::pipeline::gpu_errors_seen() != slot_errors_before {
+                inner.forget_cached_keys();
+            }
+        }
+        if !headless {
+            let prepare_ms = nav_prepare_started.elapsed().as_secs_f64() * 1000.0;
+            if let Some(sample) = self.nav_perf {
+                crate::perf::record(format_args!(
+                    "[perf] nav-prepare op={} cause={} space={} mode={} input={:.2}ms build={:.2}ms prepare={:.2}ms elapsed={:.2}ms viewports={}",
+                    sample.op.label(),
+                    sample.cause,
+                    sample.space,
+                    sample.mode,
+                    sample.input_ms,
+                    sample.build_ms,
+                    prepare_ms,
+                    sample.started.elapsed().as_secs_f64() * 1000.0,
+                    self.viewports.len(),
+                ));
+            } else if crate::perf::enabled() {
+                crate::perf_record!(
+                    "[perf] frame-prepare {:>7.2}ms viewports={}",
+                    prepare_ms,
+                    self.viewports.len(),
+                );
+            }
+            // Memory pressure shortens cold-slot retention without evicting siblings.
+            let errors_now = crate::scene::pipeline::gpu_errors_seen();
+            let urgent = recovering || errors_now != errors_at_entry;
+            let released = pipeline.release_idle_slots(device, &slots, urgent);
+            if released > 0 && crate::perf::enabled() {
+                crate::perf_record!(
+                    "[perf] slots-released n={released} urgent={urgent} slots={}",
+                    pipeline.inners.len(),
+                );
+            }
+            report_gpu_live(pipeline);
+        }
+    }
+
+    fn render_inner(
+        &self,
+        pipeline: &MultiPipeline,
+        encoder: &mut iced::wgpu::CommandEncoder,
+        target: &iced::wgpu::TextureView,
+        clip: &Rectangle<u32>,
+        headless: bool,
+    ) {
+        if self.viewports.is_empty() {
+            return;
+        }
+        let nav_render_started = iced::time::Instant::now();
+        if !headless {
+            pipeline
+                .frame_rendered
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let clip_right = clip.x + clip.width;
+        let clip_bottom = clip.y + clip.height;
+        for vp in &self.viewports {
+            let Some(slot) = pipeline.slot_by_instance.get(&vp.instance_id) else {
+                continue;
+            };
+            let Some(inner) = pipeline.inners.get(*slot) else {
+                continue;
+            };
+            let Some(placement) = inner.viewport else {
+                continue;
+            };
+            let surface_dest = placement.surface;
+            let left = surface_dest.x.max(clip.x);
+            let top = surface_dest.y.max(clip.y);
+            let surface_clip = Rectangle {
+                x: left,
+                y: top,
+                width: (surface_dest.x + surface_dest.width)
+                    .min(clip_right)
+                    .saturating_sub(left),
+                height: (surface_dest.y + surface_dest.height)
+                    .min(clip_bottom)
+                    .saturating_sub(top),
+            };
+            if surface_clip.width == 0 || surface_clip.height == 0 {
+                continue;
+            }
+            // `mesh_fill` is false for Wireframe 2D / Wireframe 3D — flip
+            // the draw path so meshes use the wireframe pipeline + the
+            // pre-built triangle-edge index buffer.
+            let mesh_wireframe = !vp.mesh_fill;
+            inner.render(
+                encoder,
+                target,
+                placement.raster,
+                surface_dest,
+                surface_clip,
+                self.bg_color,
+                mesh_wireframe,
+                vp.hidden_line,
+                vp.show_3d_edges,
+            );
+            // The ViewCube renders directly to the surface in the top-right corner
+            // of the viewport. Skip it only when the top-right corner is off-canvas
+            // or the visible area cannot fit the cube.
+            if vp.show_viewcube
+                && inner
+                    .viewcube
+                    .should_render(surface_dest, surface_clip, clip)
+            {
+                inner.viewcube.render(encoder, target, surface_clip);
+            }
+        }
+        if !headless {
+            let render_ms = nav_render_started.elapsed().as_secs_f64() * 1000.0;
+            crate::perf::note_frame_render(render_ms);
+            if let Some(sample) = self.nav_perf {
+                crate::perf::record(format_args!(
+                    "[perf] nav-render op={} space={} mode={} encode={:.2}ms elapsed={:.2}ms viewports={}",
+                    sample.op.label(),
+                    sample.space,
+                    sample.mode,
+                    render_ms,
+                    sample.started.elapsed().as_secs_f64() * 1000.0,
+                    self.viewports.len(),
+                ));
+            } else if crate::perf::enabled() && render_ms >= 5.0 {
+                crate::perf_record!(
+                    "[perf] frame-encode  {:>7.1}ms viewports={}",
+                    render_ms,
+                    self.viewports.len(),
+                );
+            }
+        }
+    }
+}
+
+impl Primitive {
+    fn prepare_wire_highlights(
+        &self,
+        inner: &mut crate::scene::pipeline::Pipeline,
+        device: &iced::wgpu::Device,
+        queue: &iced::wgpu::Queue,
+        vp: &ViewportData,
+        wires: &[WireModel],
+        draw_depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    ) -> (bool, bool) {
+        // Selection xray overlay — split into two independently cached
+        // halves. The committed-selection half re-emits only when the
+        // selection (or the wires under it) changed: a pick bumps
+        // selection_generation and refreshes the overlay without
+        // re-tessellating or re-uploading the main wire buffers. The
+        // hover half re-emits on rollover / marquee ticks (hover_generation)
+        // and on selection changes, because the hover overlay is
+        // `hovered − selected`.
+        let sel_key = (vp.wire_content_id, vp.selection_generation);
+        let highlighted_geometry_unchanged = vp.selected_handles.is_empty()
+            && vp.hover_handles.is_empty()
+            || vp.wire_patch.as_ref().is_some_and(|(previous, patch)| {
+                *previous == inner.cached_selection.0
+                    && patch.changes.iter().all(|(handle, _)| {
+                        !vp.selected_handles.contains(handle)
+                            && !vp.hover_handles.contains(handle)
+                    })
+            });
+        let selection_changed = inner.cached_selection.1 != vp.selection_generation;
+        let hover_changed = inner.cached_hover_generation != Some(vp.hover_generation);
+        let highlighted_geometry_changed =
+            inner.cached_selection.0 != vp.wire_content_id && !highlighted_geometry_unchanged;
+        let annotation_context_changed = inner
+            .cached_annotation_highlight_source
+            .as_ref()
+            .map_or(!vp.annotation_context_wires.is_empty(), |previous| {
+                !(previous.is_empty() && vp.annotation_context_wires.is_empty())
+                    && !Arc::ptr_eq(previous, &vp.annotation_context_wires)
+            });
+        let selected_annotation_changed = inner
+            .cached_selected_annotation_source
+            .as_ref()
+            .map_or(!vp.selected_annotation_context_wires.is_empty(), |previous| {
+                !(previous.is_empty() && vp.selected_annotation_context_wires.is_empty())
+                    && !Arc::ptr_eq(previous, &vp.selected_annotation_context_wires)
+            });
+        let refresh_selected =
+            selection_changed || highlighted_geometry_changed || selected_annotation_changed;
+        let refresh_hover = hover_changed
+            || selection_changed
+            || highlighted_geometry_changed
+            || annotation_context_changed;
+        if refresh_selected || refresh_hover {
+            inner.prepare_highlight_wire_cache(vp.wire_content_id, vp.draw_depth_generation);
+            let sel_color = if self.selection_effect {
+                Some(self.selection_color)
+            } else {
+                None
+            };
+            // Identity of the hover half's inputs for the text-upload
+            // cache: generations + wire content + depth generation mix,
+            // plus the hover-annotation source pointer (the Arc content
+            // is immutable, so pointer equality is content equality).
+            let hover_key = (
+                vp.hover_generation
+                    ^ vp.selection_generation.rotate_left(32)
+                    ^ vp.wire_content_id.rotate_left(16)
+                    ^ vp.draw_depth_generation.rotate_left(48),
+                std::sync::Arc::as_ptr(&vp.annotation_context_wires) as usize as u64,
+            );
+            inner.upload_split_highlights(
+                device,
+                queue,
+                wires,
+                &vp.selected_handles,
+                &vp.hover_handles,
+                &vp.selected_annotation_context_wires,
+                &vp.annotation_context_wires,
+                draw_depths,
+                sel_color,
+                vp.wire_content_id,
+                vp.draw_depth_generation,
+                refresh_selected,
+                refresh_hover,
+                hover_key,
+            );
+            inner.cached_annotation_highlight_source =
+                Some(Arc::clone(&vp.annotation_context_wires));
+            inner.cached_selected_annotation_source =
+                Some(Arc::clone(&vp.selected_annotation_context_wires));
+        }
+        // Advance the content id even when an unrelated entity patch kept
+        // the existing overlay valid, so future deltas compare to the
+        // arena generation actually on screen.
+        inner.cached_selection = sel_key;
+        inner.cached_hover_generation = Some(vp.hover_generation);
+        (selected_annotation_changed, annotation_context_changed)
+    }
+}
+
+/// Hash of everything that determines one viewport's rendered scene image.
+/// Two consecutive frames with the same signature are pixel-identical, so the
+/// second may skip the geometry passes and re-blit the resolve texture (see the
+/// scene-render cache in `Primitive::prepare` / `Pipeline::render`).
+///
+/// Deliberately EXCLUDES `hover_region` — the ViewCube highlight renders in its
+/// own always-on pass, so cube hover must not force a full scene re-render. Most
+/// live previews remain in the signature; simple unclipped wires use a separate
+/// surface overlay and do not dirty the cached resident scene.
+fn render_signature(
+    vp: &ViewportData,
+    placement: &PhysicalViewport,
+    direct_wire_preview: bool,
+    hover_changes_base: bool,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = rustc_hash::FxHasher::default();
+    // Camera + per-view shading flags all live in the uniforms (view_rot, eye
+    // high/low, viewport size, lineweight, flat_shade, transparency) — hashing
+    // the raw POD bytes captures every pan / zoom / orbit / twist and toggle in
+    // one shot. Identical camera state recomputes to identical bits, so a still
+    // view never spuriously misses the cache.
+    bytemuck::bytes_of(&vp.uniforms).hash(&mut h);
+    vp.background_image
+        .as_ref()
+        .map(|image| std::sync::Arc::as_ptr(&image.pixels) as usize)
+        .unwrap_or(0)
+        .hash(&mut h);
+    vp.environment_image
+        .as_ref()
+        .map(|image| std::sync::Arc::as_ptr(&image.pixels) as usize)
+        .unwrap_or(0)
+        .hash(&mut h);
+    if vp.meshes.is_empty() {
+        0usize
+    } else {
+        std::sync::Arc::as_ptr(&vp.meshes) as usize
+    }
+    .hash(&mut h);
+    if vp.point_clouds.clouds.is_empty() {
+        std::ptr::null()
+    } else {
+        std::sync::Arc::as_ptr(&vp.point_clouds)
+    }
+    .hash(&mut h);
+    // The rasters drawn in the view. A zoom step has one drawn again with
+    // no change of geometry (`Scene::apply_reseed`), so the epoch below
+    // does not tell it: each raster is told by its pixel buffer.
+    vp.images.len().hash(&mut h);
+    for image in vp.images.iter() {
+        (std::sync::Arc::as_ptr(&image.pixels) as usize).hash(&mut h);
+    }
+    vp.point_cloud_light.map(f32::to_bits).hash(&mut h);
+    for plane in &vp.point_cloud_clip {
+        plane.map(f64::to_bits).hash(&mut h);
+    }
+    vp.geometry_epoch.hash(&mut h);
+    vp.selection_generation.hash(&mut h);
+    vp.separate_wire_highlights.hash(&mut h);
+    hover_changes_base.hash(&mut h);
+    if hover_changes_base {
+        vp.hover_generation.hash(&mut h);
+    }
+    vp.selected_sig.hash(&mut h);
+    vp.wire_content_id.hash(&mut h);
+    vp.fill_mode.hash(&mut h);
+    vp.view_wireframe.hash(&mut h);
+    vp.show_2d_solid_fills.hash(&mut h);
+    vp.mesh_fill.hash(&mut h);
+    vp.show_3d_edges.hash(&mut h);
+    vp.display_silhouette.hash(&mut h);
+    vp.hidden_line.hash(&mut h);
+    vp.occluded_edges.hash(&mut h);
+    // ViewCube visibility is excluded from the *scene* signature elsewhere only
+    // for the live-hover pass; here it MUST invalidate the cache so toggling the
+    // cube (NAVVCUBE) re-renders and actually clears the last cube frame
+    // instead of leaving its stale pixels on the cached surface.
+    vp.show_viewcube.hash(&mut h);
+    // Interaction-LOD hatch suppression: differs the signature so the settle
+    // frame (skip_hatch flips false) re-renders with hatches and re-caches.
+    vp.skip_hatch.hash(&mut h);
+    vp.skip_background.hash(&mut h);
+    placement.size.width.hash(&mut h);
+    placement.size.height.hash(&mut h);
+    for value in [
+        placement.raster.x,
+        placement.raster.y,
+        placement.raster.width,
+        placement.raster.height,
+    ] {
+        value.to_bits().hash(&mut h);
+    }
+    // Live overlay (command preview / interim / grip drag). Small — a handful
+    // of wires — so hashing its coordinates is cheap and catches the endpoint
+    // moving with the cursor as well as the preview appearing / clearing.
+    if !direct_wire_preview && !vp.preview_wires.is_empty() {
+        hash_preview_wires(&vp.preview_wires, &mut h);
+    }
+    // Live hatch preview. Pattern-origin grip drags keep the boundary fixed and
+    // move only the family anchors, so hash both geometry and pattern data.
+    vp.preview_hatches.len().hash(&mut h);
+    for model in vp.preview_hatches.iter() {
+        model.world_origin[0].to_bits().hash(&mut h);
+        model.world_origin[1].to_bits().hash(&mut h);
+        model.boundary.len().hash(&mut h);
+        for point in model.boundary.iter() {
+            point[0].to_bits().hash(&mut h);
+            point[1].to_bits().hash(&mut h);
+        }
+        for component in model.color {
+            component.to_bits().hash(&mut h);
+        }
+        model.angle_offset.to_bits().hash(&mut h);
+        model.scale.to_bits().hash(&mut h);
+        match &model.pattern {
+            crate::scene::model::hatch_model::HatchPattern::Solid => {
+                0_u8.hash(&mut h);
+            }
+            crate::scene::model::hatch_model::HatchPattern::Pattern(families) => {
+                1_u8.hash(&mut h);
+                families.len().hash(&mut h);
+                for family in families {
+                    family.angle_deg.to_bits().hash(&mut h);
+                    family.x0.to_bits().hash(&mut h);
+                    family.y0.to_bits().hash(&mut h);
+                    family.dx.to_bits().hash(&mut h);
+                    family.dy.to_bits().hash(&mut h);
+                    for dash in &family.dashes {
+                        dash.to_bits().hash(&mut h);
+                    }
+                }
+            }
+            crate::scene::model::hatch_model::HatchPattern::Gradient {
+                angle_deg,
+                color2,
+                kind,
+                invert,
+                shift,
+            } => {
+                2_u8.hash(&mut h);
+                angle_deg.to_bits().hash(&mut h);
+                for component in color2 {
+                    component.to_bits().hash(&mut h);
+                }
+                kind.shader_kind().hash(&mut h);
+                invert.hash(&mut h);
+                shift.to_bits().hash(&mut h);
+            }
+        }
+    }
+    // Grip-drag / command-preview glyph quads (issue #316). A pure-text slide
+    // leaves `preview_wires` empty and moves ONLY these, so a signature that
+    // ignored them would let the scene-render cache freeze the dragged text at
+    // its first frame (re-blitting a stale texture) until release. Small — one
+    // dragged entity — so hashing every vertex is cheap. Hash the high AND low
+    // halves of the double-single position: a sub-unit slide at UTM scale shifts
+    // only the low residual, so hashing the high f32 alone would miss it.
+    vp.preview_text_verts.len().hash(&mut h);
+    for v in vp.preview_text_verts.iter() {
+        v.pos[0].to_bits().hash(&mut h);
+        v.pos[1].to_bits().hash(&mut h);
+        v.pos_low[0].to_bits().hash(&mut h);
+        v.pos_low[1].to_bits().hash(&mut h);
+    }
+    h.finish()
+}
+
+/// The multiplier model-space linetypes take from the annotation scale, or
+/// `None` when they keep their drawing-unit lengths (MSLTSCALE off, or no usable
+/// CANNOSCALEVALUE).
+pub(in crate::scene) fn model_linetype_ratio(document: &Document) -> Option<f32> {
+    if !crate::scene::annotative::model_linetypes_follow_annotation(document) {
+        return None;
+    }
+    let ratio = 1.0 / document.header.annotation_scale_value;
+    (ratio.is_finite() && ratio > 1e-9).then_some(ratio as f32)
+}
+
+/// FROM uses the overlay tracking cadence in pixels, independent of zoom and
+/// annotation / paper-space linetype scaling. GPU wire patterns are world units.
+pub fn scale_from_guide_dashes(wires: &mut [WireModel], world_per_pixel: f32, linetype_scale: f32) {
+    let raw_scale = world_per_pixel / linetype_scale;
+    let scale = raw_scale.max(1e-6);
+    for wire in wires.iter_mut().filter(|wire| wire.name == "from_guide") {
+        if scale > raw_scale {
+            // Keep GPU dash activation above its epsilon, with equivalent stations.
+            let length = wire.point_world(0, 1.0).distance(wire.point_world(1, 1.0));
+            let station = (length * (scale / raw_scale) as f64) as f32;
+            wire.pattern_stations = vec![0.0, station, station];
+        }
+        wire.pattern_length *= scale;
+        for element in &mut wire.pattern {
+            *element *= scale;
+        }
+    }
+}
+
+/// The overlay Vec is rebuilt by build_primitive even on unrelated UI events.
+/// Hash rendered content, never its allocation address. Include low residuals
+/// (UTM-scale motion), style and analytical curves as well as high coordinates.
+fn hash_preview_wires(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
+    use crate::scene::model::wire_model::TangentGeom;
+    use std::hash::Hash;
+    wires.len().hash(h);
+    for w in wires {
+        w.name.hash(h);
+        w.points_low.hash_into(h);
+        for data in [&w.points, &w.fill_tris, &w.fill_tris_low] {
+            bytemuck::cast_slice::<_, u8>(data).hash(h);
+        }
+        for data in [
+            &w.taper_widths[..],
+            &w.pattern_stations,
+            &w.color,
+            &w.pattern,
+        ] {
+            bytemuck::cast_slice::<_, u8>(data).hash(h);
+        }
+        for value in [w.pattern_length, w.line_weight_px, w.world_width] {
+            value.to_bits().hash(h);
+        }
+        w.depth_override.map(f32::to_bits).hash(h);
+        w.dash_closure.hash(h);
+        w.plinegen.hash(h);
+        w.dash_from_start.hash(h);
+        w.display_visible.hash(h);
+        w.fill_is_3d.hash(h);
+        w.fill_is_2d_solid.hash(h);
+        w.solid_normal.map(|normal| normal.map(f32::to_bits)).hash(h);
+        bytemuck::cast_slice::<_, u8>(&w.text_verts).hash(h);
+        w.point_marker.is_some().hash(h);
+        if let Some(marker) = w.point_marker {
+            for v in [marker.origin, marker.normal, marker.axis_x, marker.axis_y] {
+                v.to_array().map(f64::to_bits).hash(h);
+            }
+            marker.viewport_percent.to_bits().hash(h);
+        }
+        w.tangent_geoms.len().hash(h);
+        for geometry in &w.tangent_geoms {
+            std::mem::discriminant(geometry).hash(h);
+            match geometry {
+                TangentGeom::Line { p1, p2 } => {
+                    p1.map(f32::to_bits).hash(h);
+                    p2.map(f32::to_bits).hash(h);
+                }
+                TangentGeom::Circle { center, radius } => {
+                    center.map(f32::to_bits).hash(h);
+                    radius.to_bits().hash(h);
+                }
+                TangentGeom::PlanarCircle {
+                    center,
+                    axis_x,
+                    axis_y,
+                    radius,
+                } => {
+                    for v in [center, axis_x, axis_y] {
+                        v.map(f64::to_bits).hash(h);
+                    }
+                    radius.to_bits().hash(h);
+                }
+                TangentGeom::Arc {
+                    center,
+                    axis_x,
+                    axis_y,
+                    radius,
+                    start_angle,
+                    end_angle,
+                } => {
+                    for v in [center, axis_x, axis_y] {
+                        v.map(f64::to_bits).hash(h);
+                    }
+                    for v in [radius, start_angle, end_angle] {
+                        v.to_bits().hash(h);
+                    }
+                }
+                TangentGeom::PlanarEllipse {
+                    center,
+                    major_axis,
+                    normal,
+                    minor_axis_ratio,
+                    start_param,
+                    end_param,
+                } => {
+                    for v in [center, major_axis, normal] {
+                        v.map(f64::to_bits).hash(h);
+                    }
+                    for v in [minor_axis_ratio, start_param, end_param] {
+                        v.to_bits().hash(h);
+                    }
+                }
+            }
+        }
+        w.render_instance.is_some().hash(h);
+        if let Some(instance) = w.render_instance {
+            instance.source_id.hash(h);
+            instance.translation.map(f64::to_bits).hash(h);
+        }
+        w.stub.is_some().hash(h);
+        if let Some(stub) = &w.stub {
+            Arc::as_ptr(&stub.prototype).hash(h);
+            stub.delta.map(f64::to_bits).hash(h);
+            stub.depth_delta.to_bits().hash(h);
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::scene) struct PhysicalViewport {
+    size: Size<u32>,
+    raster: Rectangle,
+    surface: Rectangle<u32>,
+    uv_offset: [f32; 2],
+    uv_scale: [f32; 2],
+}
+
+impl PhysicalViewport {
+    /// The visible surface rectangle maps 1:1 onto the offscreen raster: the
+    /// viewport lies fully inside the window and on whole pixels.
+    fn surface_matches_raster(&self) -> bool {
+        self.uv_scale == [1.0, 1.0]
+            && self.raster.x == 0.0
+            && self.raster.y == 0.0
+            && self.raster.width == self.size.width as f32
+            && self.raster.height == self.size.height as f32
+    }
+}
+
+fn physical_viewport(rect: Rectangle, window: Size<u32>) -> PhysicalViewport {
+    let x = rect.x.floor();
+    let y = rect.y.floor();
+    let right = (rect.x + rect.width).ceil();
+    let bottom = (rect.y + rect.height).ceil();
+    let width = (right - x).max(1.0);
+    let height = (bottom - y).max(1.0);
+    let left = x.clamp(0.0, window.width as f32);
+    let top = y.clamp(0.0, window.height as f32);
+    let visible_w = (right.min(window.width as f32) - left).max(0.0);
+    let visible_h = (bottom.min(window.height as f32) - top).max(0.0);
+    PhysicalViewport {
+        size: Size::new(width as u32, height as u32),
+        raster: Rectangle {
+            x: rect.x - x,
+            y: rect.y - y,
+            width: rect.width.max(0.0),
+            height: rect.height.max(0.0),
+        },
+        surface: Rectangle {
+            x: left as u32,
+            y: top as u32,
+            width: visible_w as u32,
+            height: visible_h as u32,
+        },
+        uv_offset: [(left - x) / width, (top - y) / height],
+        uv_scale: [visible_w / width, visible_h / height],
+    }
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+impl Primitive {
+    /// The signature `prepare` takes of each viewport's frame when the
+    /// canvas is `bounds` in a window of its own size at scale 1, with no
+    /// preview drawn over the scene and nothing hovered.
+    pub(in crate::scene) fn frame_signatures(&self, bounds: Rectangle) -> Vec<u64> {
+        let window = Size::new(bounds.width.ceil() as u32, bounds.height.ceil() as u32);
+        self.viewports
+            .iter()
+            .map(|vp| {
+                let placement = physical_viewport(
+                    Rectangle {
+                        x: bounds.x + vp.screen_rect.x * bounds.width,
+                        y: bounds.y + vp.screen_rect.y * bounds.height,
+                        width: vp.screen_rect.width * bounds.width,
+                        height: vp.screen_rect.height * bounds.height,
+                    },
+                    window,
+                );
+                render_signature(vp, &placement, false, !vp.separate_wire_highlights)
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod preview_signature_tests {
+    use super::*;
+    use std::hash::Hasher;
+
+    fn signature(wires: &[WireModel]) -> u64 {
+        let mut h = rustc_hash::FxHasher::default();
+        hash_preview_wires(wires, &mut h);
+        h.finish()
+    }
+
+    #[test]
+    fn preview_signature_tracks_content_instead_of_allocations() {
+        let wires = Arc::new(vec![WireModel::solid_f64(
+            "rubber_band".into(),
+            vec![[6_000_000.0, 0.0, 0.0], [6_000_010.0, 1.0, 0.0]],
+            WireModel::CYAN,
+            false,
+        )]);
+        let mut rebuilt = Arc::new(wires.as_ref().clone());
+        assert!(!Arc::ptr_eq(&wires, &rebuilt));
+        assert_eq!(signature(&wires), signature(&rebuilt));
+        // Sub-f32 motion must still invalidate at large world coordinates.
+        Arc::make_mut(&mut rebuilt)[0].points_low.dense_mut()[1][0] += 0.001;
+        assert_ne!(signature(&wires), signature(&rebuilt));
+        let mut style = wires.as_ref().clone();
+        style[0].color = WireModel::WHITE;
+        assert_ne!(signature(&wires), signature(&style));
+        assert_ne!(signature(&wires), signature(&[]));
+    }
+}
+
+#[cfg(test)]
+mod pixel_placement_tests {
+    use super::*;
+
+    #[test]
+    fn raster_and_blit_preserve_fractional_position_at_different_scales() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            for x in [-17.37, 0.25, 13.61, 199.7] {
+                for width in [0.4, 18.73, 181.83] {
+                    let rect = Rectangle {
+                        x: x * scale,
+                        y: 12.13 * scale,
+                        width: width * scale,
+                        height: 91.17 * scale,
+                    };
+                    let placement = physical_viewport(rect, Size::new(256, 256));
+                    assert!(placement.raster.x >= 0.0 && placement.raster.x < 1.0);
+                    assert!(
+                        placement.raster.x + placement.raster.width
+                            <= placement.size.width as f32 + 1e-5
+                    );
+                    if placement.surface.width == 0 {
+                        continue;
+                    }
+                    // Follow a model point through rasterization, texture UV
+                    // crop, then the blit; paper geometry lands directly here.
+                    for u in [0.0, 0.1, 0.5, 0.9, 1.0] {
+                        let texture_x = placement.raster.x + u * placement.raster.width;
+                        let output_x = placement.surface.x as f32
+                            + (texture_x / placement.size.width as f32 - placement.uv_offset[0])
+                                / placement.uv_scale[0]
+                                * placement.surface.width as f32;
+                        assert!((output_x - (rect.x + u * rect.width)).abs() < 0.0001);
+                    }
+                    assert!(
+                        (placement.uv_scale[0] * placement.size.width as f32
+                            - placement.surface.width as f32)
+                            .abs()
+                            < 1e-5
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn integer_translation_reuses_the_same_raster_placement() {
+        let rect = Rectangle {
+            x: 13.25,
+            y: 27.5,
+            width: 100.75,
+            height: 51.25,
+        };
+        let first = physical_viewport(rect, Size::new(512, 512));
+        let moved = physical_viewport(
+            Rectangle {
+                x: rect.x + 20.0,
+                ..rect
+            },
+            Size::new(512, 512),
+        );
+        assert_eq!(first.raster, moved.raster);
+        assert_eq!(first.size, moved.size);
+        assert_eq!(first.uv_scale, moved.uv_scale);
+        assert_eq!(moved.surface.x, first.surface.x + 20);
+    }
+
+    #[test]
+    fn viewcube_visibility_across_display_scales_and_bounds() {
+        use crate::scene::pipeline::viewcube::viewcube_should_render;
+
+        // Model space viewports across standard UI display scales and fractional layouts
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let window = Size::new((1920.0 * scale) as u32, (1080.0 * scale) as u32);
+            let bounds = Rectangle {
+                x: 0.0,
+                y: 154.5,
+                width: 1920.0,
+                height: 800.3,
+            };
+            let rect = Rectangle {
+                x: bounds.x * scale,
+                y: bounds.y * scale,
+                width: bounds.width * scale,
+                height: bounds.height * scale,
+            };
+            let placement = physical_viewport(rect, window);
+            let clip = Rectangle {
+                x: (bounds.x * scale).round() as u32,
+                y: (bounds.y * scale).round() as u32,
+                width: (bounds.width * scale).round() as u32,
+                height: (bounds.height * scale).round() as u32,
+            };
+            let clip_right = clip.x + clip.width;
+            let clip_bottom = clip.y + clip.height;
+            let left = placement.surface.x.max(clip.x);
+            let top = placement.surface.y.max(clip.y);
+            let surface_clip = Rectangle {
+                x: left,
+                y: top,
+                width: (placement.surface.x + placement.surface.width)
+                    .min(clip_right)
+                    .saturating_sub(left),
+                height: (placement.surface.y + placement.surface.height)
+                    .min(clip_bottom)
+                    .saturating_sub(top),
+            };
+            let viewcube_side = (crate::scene::VIEWCUBE_RENDER_PX.ceil() * scale).ceil() as u32;
+            assert!(
+                viewcube_should_render(placement.surface, surface_clip, &clip, viewcube_side),
+                "ViewCube must be visible in model space at scale {scale}"
+            );
+        }
+
+        // Paper space viewport scrolled off the top edge: should not render
+        let clip: Rectangle<u32> = Rectangle {
+            x: 0,
+            y: 100,
+            width: 1000,
+            height: 800,
+        };
+        let scrolled_off_top: Rectangle<u32> = Rectangle {
+            x: 50,
+            y: 50,
+            width: 400,
+            height: 300,
+        }; // y is above clip.y (100)
+        let left = scrolled_off_top.x.max(clip.x);
+        let top = scrolled_off_top.y.max(clip.y);
+        let surface_clip = Rectangle {
+            x: left,
+            y: top,
+            width: (scrolled_off_top.x + scrolled_off_top.width)
+                .min(clip.x + clip.width)
+                .saturating_sub(left),
+            height: (scrolled_off_top.y + scrolled_off_top.height)
+                .min(clip.y + clip.height)
+                .saturating_sub(top),
+        };
+        assert!(
+            !viewcube_should_render(scrolled_off_top, surface_clip, &clip, 120),
+            "ViewCube must hide when top-right corner is off top of canvas"
+        );
+
+        // Paper space viewport scrolled off the right edge: should not render
+        let scrolled_off_right: Rectangle<u32> = Rectangle {
+            x: 800,
+            y: 150,
+            width: 400,
+            height: 300,
+        }; // x + w (1200) exceeds clip right (1000)
+        let left = scrolled_off_right.x.max(clip.x);
+        let top = scrolled_off_right.y.max(clip.y);
+        let surface_clip = Rectangle {
+            x: left,
+            y: top,
+            width: (scrolled_off_right.x + scrolled_off_right.width)
+                .min(clip.x + clip.width)
+                .saturating_sub(left),
+            height: (scrolled_off_right.y + scrolled_off_right.height)
+                .min(clip.y + clip.height)
+                .saturating_sub(top),
+        };
+        assert!(
+            !viewcube_should_render(scrolled_off_right, surface_clip, &clip, 120),
+            "ViewCube must hide when top-right corner is off right of canvas"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn fractional_viewports_keep_wire_pixels_aligned_after_blitting() {
+        use iced::futures::executor::block_on;
+        use iced::wgpu;
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("GPU adapter");
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .expect("GPU device");
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut pipeline =
+            crate::scene::pipeline::Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8Unorm);
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pixel placement regression"),
+            size: wgpu::Extent3d {
+                width: 256,
+                height: 256,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Bgra8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("pixel readback"),
+            size: 256 * 256 * 4,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        for (x, width, parent_clip) in [
+            (13.37, 181.83, false),
+            (-12.61, 187.29, false),
+            (19.75, 173.75, false),
+            (13.37, 181.83, true),
+            (-12.61, 187.29, true),
+            (19.75, 173.75, true),
+        ] {
+            let rect = Rectangle {
+                x,
+                y: 18.37,
+                width,
+                height: 181.83,
+            };
+            let placement = physical_viewport(rect, Size::new(256, 256));
+            pipeline.ensure_depth_texture(&device, placement.size);
+            pipeline.upload_blit_uv(&queue, placement.uv_offset, placement.uv_scale);
+            let mut uniforms = Uniforms::new(
+                &Camera::default(),
+                Rectangle::with_size(Size::new(width, rect.height)),
+                false,
+            );
+            uniforms.eye_high = [0.0; 3];
+            uniforms.eye_low = [0.0; 3];
+            uniforms.view_rot = Mat4::IDENTITY;
+            pipeline.upload_uniforms(&device, &queue, &uniforms);
+            let u = 0.73;
+            let ndc_x = 2.0 * u - 1.0;
+            let wire = WireModel::solid(
+                "alignment".into(),
+                vec![[ndc_x, -0.8, 0.5], [ndc_x, 0.8, 0.5]],
+                [1.0; 4],
+                false,
+            );
+            pipeline.upload_preview_wires(&device, &queue, &[wire], &Default::default());
+            let mut encoder = device.create_command_encoder(&Default::default());
+            {
+                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+            }
+            let clip = if parent_clip {
+                Rectangle {
+                    x: placement.surface.x + 11,
+                    y: 64,
+                    width: placement.surface.width - 22,
+                    height: 96,
+                }
+            } else {
+                placement.surface
+            };
+            pipeline.render(
+                &mut encoder,
+                &view,
+                placement.raster,
+                placement.surface,
+                clip,
+                [0.0, 0.0, 0.0, 1.0],
+                false,
+                false,
+                false,
+            );
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &target,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &readback,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(256 * 4),
+                        rows_per_image: Some(256),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: 256,
+                    height: 256,
+                    depth_or_array_layers: 1,
+                },
+            );
+            queue.submit([encoder.finish()]);
+            let (tx, rx) = std::sync::mpsc::channel();
+            readback
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, move |result| {
+                    tx.send(result).unwrap();
+                });
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            rx.recv().unwrap().unwrap();
+            {
+                let bytes = readback.slice(..).get_mapped_range();
+                let row = (rect.y + rect.height * 0.5) as usize;
+                let expected = rect.x + u * rect.width;
+                let row_has_wire = bytes[48 * 256 * 4..49 * 256 * 4]
+                    .chunks_exact(4)
+                    .any(|pixel| pixel[..3] != [0, 0, 0]);
+                assert_eq!(
+                    row_has_wire, !parent_clip,
+                    "parent clip must exclude the wire at row 48"
+                );
+                let mut weight = 0.0;
+                let mut center = 0.0;
+                for column in (expected as usize - 4)..=(expected as usize + 4) {
+                    let value = bytes[(row * 256 + column) * 4] as f32;
+                    weight += value;
+                    center += (column as f32 + 0.5) * value;
+                }
+                assert!(weight > 0.0, "wire must produce pixels");
+                assert!(
+                    (center / weight - expected).abs() < 0.25,
+                    "x={x}, width={width}, expected={expected}, actual={}",
+                    center / weight
+                );
+            }
+            readback.unmap();
+        }
+        assert!(
+            block_on(validation.pop()).is_none(),
+            "GPU validation failed"
+        );
+    }
+}
+
+/// Apply a clip-space crop to `view_proj` so the sub-rect of the original
+/// view defined by UV offset `(uo, vo)` + scale `(us, vs)` is remapped to
+/// NDC `[-1, 1]^2`. Identity transform when the sub-rect is the whole
+/// view (`uo=vo=0`, `us=vs=1`). Used by viewports that hang off the
+/// canvas — the camera frustum stays at full-vp aspect, but only the
+/// visible portion lands in the MSAA target.
+fn crop_view_proj(view_proj: glam::Mat4, uo: f32, vo: f32, us: f32, vs: f32) -> glam::Mat4 {
+    // Build the matrix that maps the visible clip-space sub-rect
+    //   x ∈ [2uo - 1, 2(uo+us) - 1]
+    //   y ∈ [1 - 2(vo+vs), 1 - 2vo]
+    // back to NDC [-1, 1]^2. (Texture v is top-down → camera y flips.)
+    let us = us.max(1e-6);
+    let vs = vs.max(1e-6);
+    let sx = 1.0 / us;
+    let sy = 1.0 / vs;
+    let tx = (1.0 - 2.0 * uo - us) / us;
+    let ty = -(1.0 - 2.0 * vo - vs) / vs;
+    let crop = glam::Mat4::from_cols_array(&[
+        sx, 0.0, 0.0, 0.0, // col 0
+        0.0, sy, 0.0, 0.0, // col 1
+        0.0, 0.0, 1.0, 0.0, // col 2
+        tx, ty, 0.0, 1.0, // col 3
+    ]);
+    crop * view_proj
+}
+
+fn normalized_direction(value: [f64; 3], fallback: [f32; 3]) -> [f32; 3] {
+    let length = (value[0] * value[0] + value[1] * value[1] + value[2] * value[2]).sqrt();
+    if length <= 1e-12 {
+        fallback
+    } else {
+        [
+            (value[0] / length) as f32,
+            (value[1] / length) as f32,
+            (value[2] / length) as f32,
+        ]
+    }
+}
+
+fn solar_direction(
+    sun: &document::objects::Sun,
+    geo: &document::objects::GeoData,
+) -> Option<[f32; 3]> {
+    if sun.julian_day < 1_000_000 {
+        return None;
+    }
+    let daylight_ms = if sun.is_daylight_savings_on {
+        3_600_000.0
+    } else {
+        0.0
+    };
+    let jd = sun.julian_day as f64 + (sun.milliseconds as f64 - daylight_ms) / 86_400_000.0;
+    let days = jd - 2_451_545.0;
+    let mean_longitude = (280.460 + 0.985_647_4 * days).to_radians();
+    let mean_anomaly = (357.528 + 0.985_600_3 * days).to_radians();
+    let ecliptic_longitude = mean_longitude
+        + (1.915 * mean_anomaly.sin() + 0.020 * (2.0 * mean_anomaly).sin()).to_radians();
+    let obliquity = (23.439 - 0.000_000_4 * days).to_radians();
+    let right_ascension =
+        (obliquity.cos() * ecliptic_longitude.sin()).atan2(ecliptic_longitude.cos());
+    let declination = (obliquity.sin() * ecliptic_longitude.sin()).asin();
+    let local_sidereal =
+        (280.460_618_37 + 360.985_647_366_29 * days + geo.reference_point.x).to_radians();
+    let hour_angle = (local_sidereal - right_ascension + std::f64::consts::PI)
+        .rem_euclid(std::f64::consts::TAU)
+        - std::f64::consts::PI;
+    let latitude = geo.reference_point.y.to_radians();
+    let east_component = -declination.cos() * hour_angle.sin();
+    let north_component =
+        declination.sin() * latitude.cos() - declination.cos() * hour_angle.cos() * latitude.sin();
+    let up_component =
+        declination.sin() * latitude.sin() + declination.cos() * hour_angle.cos() * latitude.cos();
+    if up_component <= 0.0 {
+        return None;
+    }
+    let north = normalized_direction(
+        [geo.north_direction.x, geo.north_direction.y, 0.0],
+        [0.0, 1.0, 0.0],
+    );
+    let east = [north[1], -north[0], 0.0];
+    let up = normalized_direction(
+        [geo.up_direction.x, geo.up_direction.y, geo.up_direction.z],
+        [0.0, 0.0, 1.0],
+    );
+    Some(normalized_direction(
+        [
+            -(east[0] as f64 * east_component
+                + north[0] as f64 * north_component
+                + up[0] as f64 * up_component),
+            -(east[1] as f64 * east_component
+                + north[1] as f64 * north_component
+                + up[1] as f64 * up_component),
+            -(east[2] as f64 * east_component
+                + north[2] as f64 * north_component
+                + up[2] as f64 * up_component),
+        ],
+        [0.0, 0.0, -1.0],
+    ))
+}
+
+// ── Render-style helpers (impl Scene) ────────────────────────────────────
+
+/// Report what the renderer is holding on the device, when it changes.
+///
+/// Only on change: `prepare` runs thousands of times a session and these
+/// numbers move a handful of times. RSS is deliberately not used — the
+/// allocator and the driver both retain high-water memory that RSS cannot tell
+/// apart from live resources.
+#[cfg(all(test, feature = "performance-audit"))]
+pub fn performance_audit_report_gpu_live(pipeline: &crate::scene::pipeline::MultiPipeline) {
+    report_gpu_live(pipeline);
+}
+
+fn report_gpu_live(pipeline: &crate::scene::pipeline::MultiPipeline) {
+    use std::cell::Cell;
+    if !crate::perf::enabled() {
+        return;
+    }
+    thread_local! {
+        static LAST: Cell<Option<crate::scene::pipeline::GpuLiveBytes>> = const { Cell::new(None) };
+    }
+    let now = pipeline.gpu_live_bytes();
+    LAST.with(|last| {
+        if last.get() == Some(now) {
+            return;
+        }
+        last.set(Some(now));
+        const MIB: f64 = 1024.0 * 1024.0;
+        let mib = |bytes: u64| bytes as f64 / MIB;
+        crate::perf_record!(
+            "[perf] gpu-live slots={} total={:.1}MiB shadow={:.1} targets={:.1} \
+text_atlas={:.1} wire_arena={:.1} block_geometry={:.1}",
+            now.slots,
+            mib(now.total()),
+            mib(now.shadow),
+            mib(now.render_targets),
+            mib(now.text_atlas),
+            mib(now.wire_arena),
+            mib(now.block_geometry),
+        );
+        // Exact byte counts for automated comparisons. The human-readable
+        // diagnostic above remains compatible with existing traces.
+        crate::perf_record!(
+            "[perf] gpu-live-json {}",
+            serde_json::json!({
+                "schema": 1,
+                "scope": "logical live resources; excludes driver heaps/alignment, staging, iced and ViewCube; Depth24Plus estimated",
+                "total_bytes": now.total(),
+                "categories": now,
+            })
+        );
+    });
+}
+
+impl Scene {
+    /// The model-space viewport record of the active tile.
+    pub fn active_tile_vport_handle(&self) -> Option<Handle> {
+        self.model_tile_vport(self.view_state.active_model_tile.get())
+            .map(|value| value.handle)
+    }
+
+    fn model_tile_vport(&self, index: usize) -> Option<&document::tables::VPort> {
+        let rect = self.view_state.model_tiles.borrow().get(index)?.rect;
+        let lower_left = [rect.x as f64, (1.0 - rect.y - rect.height) as f64];
+        let upper_right = [(rect.x + rect.width) as f64, (1.0 - rect.y) as f64];
+        const EPSILON: f64 = 1e-5;
+        let exact = self
+            .document
+            .vports
+            .iter()
+            .filter(|value| value.name.eq_ignore_ascii_case("*Active"))
+            .find(|value| {
+                (value.lower_left.x - lower_left[0]).abs() <= EPSILON
+                    && (value.lower_left.y - lower_left[1]).abs() <= EPSILON
+                    && (value.upper_right.x - upper_right[0]).abs() <= EPSILON
+                    && (value.upper_right.y - upper_right[1]).abs() <= EPSILON
+            });
+        exact.or_else(|| {
+            let center_x = (lower_left[0] + upper_right[0]) * 0.5;
+            let center_y = (lower_left[1] + upper_right[1]) * 0.5;
+            self.document
+                .vports
+                .iter()
+                .filter(|value| {
+                    value.name.eq_ignore_ascii_case("*Active")
+                        && center_x >= value.lower_left.x - EPSILON
+                        && center_x <= value.upper_right.x + EPSILON
+                        && center_y >= value.lower_left.y - EPSILON
+                        && center_y <= value.upper_right.y + EPSILON
+                })
+                .min_by(|left, right| {
+                    let left_area = (left.upper_right.x - left.lower_left.x)
+                        * (left.upper_right.y - left.lower_left.y);
+                    let right_area = (right.upper_right.x - right.lower_left.x)
+                        * (right.upper_right.y - right.lower_left.y);
+                    left_area.total_cmp(&right_area)
+                })
+                .or_else(|| {
+                    self.document
+                        .vports
+                        .iter()
+                        .find(|value| value.name.eq_ignore_ascii_case("*Active"))
+                })
+        })
+    }
+
+    fn geolocation(&self) -> Option<&document::objects::GeoData> {
+        use document::objects::ObjectType;
+
+        crate::entities::object_data::geo_objects(&self.caches.object_data_cache)
+            .iter()
+            .find_map(|handle| match self.document.objects.get(handle) {
+                Some(ObjectType::GeoData(value))
+                    if value.coordinate_type == 3
+                        && value.reference_point.x.is_finite()
+                        && value.reference_point.y.is_finite()
+                        && value.reference_point.x.abs() <= 180.0
+                        && value.reference_point.y.abs() <= 90.0 =>
+                {
+                    Some(value)
+                }
+                _ => None,
+            })
+    }
+
+    fn build_lighting_cache(
+        &self,
+        target_block: Handle,
+        frozen: &rustc_hash::FxHashSet<Handle>,
+    ) -> Vec<SceneLight> {
+        use document::objects::{ClassObjectData, ObjectType};
+
+        fn converted(scene: &Scene, light: &document::entities::Light) -> Option<SceneLight> {
+            if !light.status {
+                return None;
+            }
+            let mut direction = normalized_direction(
+                [
+                    light.target.x - light.position.x,
+                    light.target.y - light.position.y,
+                    light.target.z - light.position.z,
+                ],
+                [0.0, 0.0, -1.0],
+            );
+            let color_layer = if light.light_color.rgb().is_some() {
+                None
+            } else {
+                Some(light.common.layer.clone())
+            };
+            let rgba = if color_layer.is_none() {
+                tess_util::aci_to_rgba(&light.light_color)
+            } else {
+                scene.layer_color(&light.common.layer)
+            };
+            let mut color = [rgba[0], rgba[1], rgba[2]];
+            let mut intensity = light.intensity.max(0.0) as f32;
+            let mut attenuation_type = light.attenuation_type as f32;
+            let mut attenuation_start = if light.use_attenuation_limits {
+                light.attenuation_start_limit as f32
+            } else {
+                0.0
+            };
+            let mut attenuation_end = if light.use_attenuation_limits {
+                light.attenuation_end_limit as f32
+            } else {
+                0.0
+            };
+            let mut area_softness = 0.0_f32;
+            let mut web_profile = [1.0_f32; 8];
+            let mut web_rotation = [0.0_f32; 3];
+            let mut web_enabled = false;
+            if light.photometric_mode {
+                if let Some(photo) = light.photometric_data.as_ref() {
+                    let solid_angle = if light.is_spot() && light.falloff_angle > 0.0 {
+                        2.0 * std::f64::consts::PI * (1.0 - (light.falloff_angle * 0.5).cos())
+                    } else {
+                        4.0 * std::f64::consts::PI
+                    };
+                    let physical = if photo.physical_intensity > 0.0 {
+                        photo.physical_intensity
+                    } else {
+                        photo.web_flux.max(0.0)
+                    };
+                    let candela = match photo.physical_intensity_method {
+                        1 => physical / solid_angle.max(1e-6),
+                        2 => physical * photo.illuminance_distance.max(1e-6).powi(2),
+                        _ => physical,
+                    };
+                    if candela > 0.0 && candela.is_finite() {
+                        intensity *= (candela / 1500.0) as f32;
+                    }
+                    if photo.lamp_color_temperature >= 1000.0 {
+                        let kelvin = photo.lamp_color_temperature.clamp(1000.0, 40000.0) / 100.0;
+                        let red = if kelvin <= 66.0 {
+                            255.0
+                        } else {
+                            329.698_727_446 * (kelvin - 60.0).powf(-0.133_204_759_2)
+                        };
+                        let green = if kelvin <= 66.0 {
+                            99.470_802_586_1 * kelvin.ln() - 161.119_568_166_1
+                        } else {
+                            288.122_169_528_3 * (kelvin - 60.0).powf(-0.075_514_849_2)
+                        };
+                        let blue = if kelvin >= 66.0 {
+                            255.0
+                        } else if kelvin <= 19.0 {
+                            0.0
+                        } else {
+                            138.517_731_223_1 * (kelvin - 10.0).ln() - 305.044_792_730_7
+                        };
+                        let lamp = [red, green, blue]
+                            .map(|channel| (channel.clamp(0.0, 255.0) / 255.0) as f32);
+                        for index in 0..3 {
+                            color[index] *= lamp[index];
+                        }
+                    }
+                    attenuation_type = 2.0;
+                    attenuation_start = 0.0;
+                    attenuation_end = 0.0;
+                    area_softness = match photo.extended_light_shape {
+                        1 => photo.extended_light_length,
+                        2 => photo.extended_light_length.max(photo.extended_light_width),
+                        3 => photo.extended_light_radius * 2.0,
+                        _ => 0.0,
+                    }
+                    .max(0.0) as f32;
+                    if photo.has_web_file {
+                        if let Some(profile) = scene.photometric_web_profile(&photo.web_file) {
+                            web_profile = profile;
+                            web_rotation = [
+                                photo.web_rotation.x as f32,
+                                photo.web_rotation.y as f32,
+                                photo.web_rotation.z as f32,
+                            ];
+                            let rotation = glam::Quat::from_euler(
+                                glam::EulerRot::XYZ,
+                                web_rotation[0],
+                                web_rotation[1],
+                                web_rotation[2],
+                            );
+                            direction = (rotation * glam::Vec3::from_array(direction))
+                                .normalize_or(glam::Vec3::NEG_Z)
+                                .to_array();
+                            web_enabled = true;
+                        }
+                    }
+                }
+            }
+            Some(SceneLight {
+                handle: light.common.handle,
+                color_layer,
+                light_type: light.light_type as f32,
+                position: [light.position.x, light.position.y, light.position.z],
+                direction,
+                color,
+                intensity,
+                hotspot_cos: if light.hotspot_angle > 0.0 {
+                    (light.hotspot_angle * 0.5).cos() as f32
+                } else {
+                    1.0
+                },
+                falloff_cos: if light.falloff_angle > 0.0 {
+                    (light.falloff_angle * 0.5).cos() as f32
+                } else {
+                    -1.0
+                },
+                attenuation_type,
+                attenuation_start,
+                attenuation_end,
+                cast_shadows: light.cast_shadows,
+                shadow_softness: light.shadow_map_softness as f32 / 255.0 + area_softness,
+                shadow_map_size: u32::try_from(light.shadow_map_size.max(0)).unwrap_or(0),
+                web_profile,
+                web_rotation,
+                web_enabled,
+            })
+        }
+
+        let mut lights = Vec::new();
+        for &handle in crate::entities::object_data::light_entities(&self.caches.object_data_cache) {
+            if let Some(EntityType::Light(light)) = self.document.get_entity(handle) {
+                let common = &light.common;
+                if self.layer_frozen_in(&common.layer, Some(frozen))
+                    || !self.belongs_to_visible_block(handle, common.owner_handle, target_block)
+                {
+                    continue;
+                }
+                if let Some(light) = converted(self, light) {
+                    lights.push(light);
+                }
+            }
+        }
+
+        let geo = self.geolocation();
+        for handle in crate::entities::object_data::sun_objects(&self.caches.object_data_cache) {
+            let Some(ObjectType::ClassObject(value)) = self.document.objects.get(handle) else {
+                continue;
+            };
+            let ClassObjectData::Sun(sun) = &value.data else {
+                continue;
+            };
+            if !sun.is_on {
+                continue;
+            }
+            let Some(geo) = geo else {
+                continue;
+            };
+            let Some(direction) = solar_direction(sun, geo) else {
+                continue;
+            };
+            let rgba = tess_util::aci_to_rgba(&sun.color);
+            lights.push(SceneLight {
+                handle: value.handle,
+                color_layer: None,
+                light_type: 1.0,
+                position: [0.0; 3],
+                direction,
+                color: [rgba[0], rgba[1], rgba[2]],
+                intensity: sun.intensity.max(0.0) as f32,
+                hotspot_cos: 1.0,
+                falloff_cos: -1.0,
+                attenuation_type: 0.0,
+                attenuation_start: 0.0,
+                attenuation_end: 0.0,
+                cast_shadows: sun.has_shadow,
+                shadow_softness: sun.shadow_softness as f32 / 255.0,
+                shadow_map_size: u32::try_from(sun.shadow_map_size.max(0)).unwrap_or(0),
+                web_profile: [1.0; 8],
+                web_rotation: [0.0; 3],
+                web_enabled: false,
+            });
+        }
+        lights
+    }
+
+    fn apply_document_lighting(
+        &self,
+        uniforms: &mut Uniforms,
+        target_block: Handle,
+        frozen: &rustc_hash::FxHashSet<Handle>,
+        viewport: &ViewportInstance,
+    ) {
+        let key = (target_block, Self::frozen_layers_sig(frozen));
+        if !self.caches.lighting_cache.borrow().contains_key(&key) {
+            let lights = self.build_lighting_cache(target_block, frozen);
+            self.caches.lighting_cache.borrow_mut().insert(key, lights);
+        }
+        let cache = self.caches.lighting_cache.borrow();
+        let lights = cache.get(&key).map(Vec::as_slice).unwrap_or_default();
+        let settings = self.viewport_lighting_settings(viewport);
+        let visible_lights: Vec<&SceneLight> =
+            lights
+                .iter()
+                .filter(|light| {
+                    match self.document.get_entity(light.handle) {
+                Some(EntityType::Light(entity)) => {
+                    let common = &entity.common;
+                    !common.invisible
+                        && !self.entity_temporarily_hidden(light.handle)
+                        && !self.layer_hidden(&common.layer)
+                        && !self.layer_frozen_in(&common.layer, Some(frozen))
+                        && self.belongs_to_visible_block(
+                            light.handle,
+                            common.owner_handle,
+                            target_block,
+                        )
+                }
+                Some(_) => false,
+                None => self.document.objects.get(&light.handle).is_some_and(|object| {
+                    matches!(
+                        object,
+                        document::objects::ObjectType::ClassObject(value)
+                            if matches!(&value.data, document::objects::ClassObjectData::Sun(_))
+                    ) && (!settings.sun_handle.is_valid()
+                        || settings.sun_handle == light.handle)
+                }),
+            }
+                })
+                .take(4)
+                .collect();
+        uniforms.lighting[1..4].copy_from_slice(&settings.ambient);
+        if settings.force_default || visible_lights.is_empty() {
+            Self::apply_default_lighting(uniforms, &viewport.camera, settings.default_type);
+            return;
+        }
+        let eye = [
+            uniforms.eye_high[0] as f64 + uniforms.eye_low[0] as f64,
+            uniforms.eye_high[1] as f64 + uniforms.eye_low[1] as f64,
+            uniforms.eye_high[2] as f64 + uniforms.eye_low[2] as f64,
+        ];
+        uniforms.lighting[0] = visible_lights.len() as f32;
+        for (index, light) in visible_lights.iter().copied().enumerate() {
+            let color = light
+                .color_layer
+                .as_deref()
+                .map(|layer| self.layer_color(layer))
+                .map(|rgba| [rgba[0], rgba[1], rgba[2]])
+                .unwrap_or(light.color);
+            uniforms.light_position_type[index] = [
+                (light.position[0] - eye[0]) as f32,
+                (light.position[1] - eye[1]) as f32,
+                (light.position[2] - eye[2]) as f32,
+                light.light_type,
+            ];
+            uniforms.light_direction_intensity[index] = [
+                light.direction[0],
+                light.direction[1],
+                light.direction[2],
+                light.intensity,
+            ];
+            uniforms.light_color_hotspot[index] = [color[0], color[1], color[2], light.hotspot_cos];
+            uniforms.light_attenuation[index] = [
+                light.attenuation_type,
+                light.attenuation_start,
+                light.attenuation_end,
+                light.falloff_cos,
+            ];
+            uniforms.light_web_profile_a[index].copy_from_slice(&light.web_profile[..4]);
+            uniforms.light_web_profile_b[index].copy_from_slice(&light.web_profile[4..]);
+            uniforms.light_web_rotation[index] = [
+                light.web_rotation[0],
+                light.web_rotation[1],
+                light.web_rotation[2],
+                light.web_enabled as u8 as f32,
+            ];
+        }
+        if let Some((index, light)) = visible_lights
+            .iter()
+            .enumerate()
+            .find(|(_, light)| light.cast_shadows)
+        {
+            let target = (viewport.camera.target - viewport.camera.eye()).as_vec3();
+            let up_for = |direction: glam::Vec3| {
+                if direction.z.abs() > 0.95 {
+                    glam::Vec3::Y
+                } else {
+                    glam::Vec3::Z
+                }
+            };
+            let radius = viewport
+                .camera
+                .ortho_size()
+                .max(viewport.camera.distance * 0.25)
+                .max(1.0);
+            let shadow_view_proj = if light.light_type < 1.5 {
+                let direction =
+                    glam::Vec3::from_array(light.direction).normalize_or(glam::Vec3::NEG_Z);
+                let light_eye = target - direction * radius * 2.0;
+                let view =
+                    glam::camera::rh::view::look_at_mat4(light_eye, target, up_for(direction));
+                let aspect =
+                    (uniforms.viewport_size[0] / uniforms.viewport_size[1].max(1.0)).max(1.0);
+                let projection = glam::camera::rh::proj::directx::orthographic(
+                    -radius * aspect,
+                    radius * aspect,
+                    -radius,
+                    radius,
+                    0.01,
+                    radius * 5.0,
+                );
+                projection * view
+            } else {
+                let position = glam::Vec3::new(
+                    uniforms.light_position_type[index][0],
+                    uniforms.light_position_type[index][1],
+                    uniforms.light_position_type[index][2],
+                );
+                let direction = if light.light_type < 2.5 {
+                    (target - position).normalize_or(glam::Vec3::NEG_Z)
+                } else {
+                    glam::Vec3::from_array(light.direction).normalize_or(glam::Vec3::NEG_Z)
+                };
+                let view = glam::camera::rh::view::look_at_mat4(
+                    position,
+                    position + direction,
+                    up_for(direction),
+                );
+                let fov = if light.light_type < 2.5 {
+                    170.0_f32.to_radians()
+                } else {
+                    (2.0 * light.falloff_cos.clamp(-0.99, 0.99).acos())
+                        .clamp(5.0_f32.to_radians(), 170.0_f32.to_radians())
+                };
+                let far = if light.attenuation_end > 0.01 {
+                    light.attenuation_end
+                } else {
+                    radius * 5.0
+                };
+                glam::camera::rh::proj::directx::perspective(fov, 1.0, 0.01, far.max(0.02)) * view
+            };
+            uniforms.shadow_view_proj = shadow_view_proj;
+            let requested_size = light.shadow_map_size.max(256) as f32;
+            uniforms.shadow_params = [
+                1.0,
+                (2.0 / requested_size).clamp(0.0002, 0.004),
+                light.shadow_softness.clamp(0.0, 2.0),
+                index as f32,
+            ];
+        }
+    }
+
+    fn viewport_lighting_settings(&self, viewport: &ViewportInstance) -> ViewportLightingSettings {
+        let ambient = |color: &AcadColor| {
+            color.rgb().map_or([0.18; 3], |(r, g, b)| {
+                [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0]
+            })
+        };
+        let from_entity = |value: &document::entities::Viewport| ViewportLightingSettings {
+            force_default: value.default_lighting,
+            default_type: value.default_lighting_type,
+            ambient: ambient(&value.ambient_color),
+            sun_handle: value.sun_handle,
+        };
+        let from_table = |value: &document::tables::VPort| ViewportLightingSettings {
+            force_default: value.use_default_lights,
+            default_type: value.default_lighting_type,
+            ambient: ambient(&value.ambient_color),
+            sun_handle: value.sun_handle,
+        };
+
+        if viewport.paper_sheet {
+            let handle = self.current_layout_sheet_viewport_handle();
+            if let Some(EntityType::Viewport(value)) = self.document.get_entity(handle) {
+                return from_entity(value);
+            }
+        } else if viewport.handle.is_valid() {
+            if let Some(EntityType::Viewport(value)) = self.document.get_entity(viewport.handle) {
+                return from_entity(value);
+            }
+        } else if self.current_layout == "Model" {
+            let index = viewport.tile_idx.unwrap_or(0);
+            if let Some(value) = self.model_tile_vport(index) {
+                return from_table(value);
+            }
+        }
+        ViewportLightingSettings::default()
+    }
+
+    fn viewport_display_settings(&self, viewport: &ViewportInstance) -> ViewportDisplaySettings {
+        // What lies behind a viewport depends on what the viewport is. The
+        // full-canvas paper sheet shows the desk, and the page is drawn on top
+        // of it by `paper_sheet_fill` — give the desk the page's own colour and
+        // the edge disappears into a same-coloured surround that no amount of
+        // zooming out reveals. A floating viewport sits ON that sheet, so it
+        // paints no canvas at all; anything else would erase the page beneath
+        // it. Only model space clears to the editor background.
+        let canvas_background = if viewport.paper_sheet {
+            self.view_state.desk_bg_color
+        } else if self.current_layout != "Model" {
+            // This viewport paints no canvas of its own (`skip_background`),
+            // but shading and fog still blend toward whatever is behind it —
+            // and behind a floating viewport is the page.
+            self.view_state.paper_bg_color
+        } else {
+            self.view_state.bg_color
+        };
+        let build = |visual_style_handle: Handle,
+                     brightness: f64,
+                     contrast: f64,
+                     background_handle: Handle| {
+            let visual_style = resolve_visual_style_handle(&self.document, visual_style_handle);
+            let mut background = self.viewport_background(background_handle, canvas_background, 0);
+            self.apply_document_render_environment(&mut background);
+            ViewportDisplaySettings {
+                visual_style,
+                brightness: (brightness as f32 / 10.0).clamp(-1.0, 1.0),
+                contrast: (contrast as f32 / 10.0).clamp(-1.0, 1.0),
+                background,
+            }
+        };
+
+        if viewport.paper_sheet {
+            let handle = self.current_layout_sheet_viewport_handle();
+            if let Some(EntityType::Viewport(value)) = self.document.get_entity(handle) {
+                // The sheet keeps its page and desk: a paper-space view's
+                // background is kept with the layout but not drawn.
+                return build(
+                    value.visual_style_handle,
+                    value.brightness,
+                    value.contrast,
+                    Handle::NULL,
+                );
+            }
+        } else if viewport.handle.is_valid() {
+            if let Some(EntityType::Viewport(value)) = self.document.get_entity(viewport.handle) {
+                let flat = value.render_mode == document::entities::ViewportRenderMode::Wireframe2D;
+                return build(
+                    value.visual_style_handle,
+                    value.brightness,
+                    value.contrast,
+                    if flat {
+                        Handle::NULL
+                    } else {
+                        value.background_handle
+                    },
+                );
+            }
+        } else if self.current_layout == "Model" {
+            let index = viewport.tile_idx.unwrap_or(0);
+            if let Some(value) = self.model_tile_vport(index) {
+                // A 2D wireframe view shows no background, as in the reference.
+                let flat = self.view_state.model_tiles.borrow().get(index).is_some_and(|tile| {
+                    tile.render_mode == document::entities::ViewportRenderMode::Wireframe2D
+                });
+                return build(
+                    value.visual_style_handle,
+                    value.brightness,
+                    value.contrast,
+                    if flat {
+                        Handle::NULL
+                    } else {
+                        value.background_handle
+                    },
+                );
+            }
+        }
+
+        let mut background = ViewportBackgroundSettings::canvas(canvas_background);
+        self.apply_document_render_environment(&mut background);
+        ViewportDisplaySettings {
+            background,
+            ..ViewportDisplaySettings::default()
+        }
+    }
+
+    fn packed_background_color(color: u32) -> [f32; 4] {
+        [
+            ((color >> 16) & 0xff) as f32 / 255.0,
+            ((color >> 8) & 0xff) as f32 / 255.0,
+            (color & 0xff) as f32 / 255.0,
+            1.0,
+        ]
+    }
+
+    fn background_image(
+        &self,
+        reference: &str,
+    ) -> Option<crate::scene::model::image_model::DecodedImage> {
+        let reference = reference.trim();
+        if reference.is_empty() {
+            return None;
+        }
+        if let Some(cached) = self.background_image_cache.borrow().get(reference) {
+            return cached.clone();
+        }
+        let image = self.resolve_background_image_uncached(reference);
+        self.background_image_cache
+            .borrow_mut()
+            .insert(reference.to_string(), image.clone());
+        image
+    }
+
+    fn resolve_background_image_uncached(
+        &self,
+        reference: &str,
+    ) -> Option<crate::scene::model::image_model::DecodedImage> {
+        if reference.starts_with("http://") || reference.starts_with("https://") {
+            return crate::scene::model::image_model::resolve_image(reference);
+        }
+        let normalized = reference.replace('\\', "/");
+        let source = std::path::PathBuf::from(&normalized);
+        let mut candidates = Vec::new();
+        if source.is_absolute() {
+            candidates.push(source.clone());
+        }
+        if let Some(base) = self.models.material_base_dir.as_deref() {
+            candidates.push(base.join(&source));
+            if let Some(name) = source.file_name() {
+                candidates.push(base.join(name));
+                for folder in [
+                    "Textures",
+                    "textures",
+                    "Materials",
+                    "materials",
+                    "Environments",
+                    "environments",
+                    "Render",
+                    "render",
+                ] {
+                    candidates.push(base.join(folder).join(name));
+                }
+            }
+        }
+        candidates
+            .into_iter()
+            .find(|path| path.is_file())
+            .and_then(|path| {
+                crate::scene::model::image_model::resolve_image(&path.to_string_lossy())
+            })
+    }
+
+    fn photometric_web_profile(&self, reference: &str) -> Option<[f32; 8]> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (self, reference);
+            None
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let reference = reference.trim();
+            if reference.is_empty() {
+                return None;
+            }
+            let source = std::path::PathBuf::from(reference.replace('\\', "/"));
+            let mut candidates = Vec::new();
+            if source.is_absolute() {
+                candidates.push(source.clone());
+            }
+            if let Some(base) = self.models.material_base_dir.as_deref() {
+                candidates.push(base.join(&source));
+                if let Some(name) = source.file_name() {
+                    candidates.push(base.join(name));
+                    for folder in [
+                        "Photometric",
+                        "photometric",
+                        "Web",
+                        "web",
+                        "Lights",
+                        "lights",
+                    ] {
+                        candidates.push(base.join(folder).join(name));
+                    }
+                }
+            }
+            let path = candidates.into_iter().find(|path| path.is_file())?;
+            let contents = std::fs::read_to_string(path).ok()?;
+            let tilt_start = contents
+                .lines()
+                .position(|line| line.trim_start().to_ascii_uppercase().starts_with("TILT="))?;
+            let lines: Vec<&str> = contents.lines().collect();
+            let tilt = lines[tilt_start]
+                .trim()
+                .split_once('=')
+                .map(|(_, value)| value.trim().to_ascii_uppercase())?;
+            if tilt != "NONE" && tilt != "INCLUDE" {
+                return None;
+            }
+            let values: Vec<f64> = lines[tilt_start + 1..]
+                .iter()
+                .flat_map(|line| {
+                    line.split(|character: char| character.is_whitespace() || character == ',')
+                })
+                .filter(|token| !token.is_empty())
+                .filter_map(|token| token.parse::<f64>().ok())
+                .collect();
+            let mut cursor = 0usize;
+            if tilt == "INCLUDE" {
+                let angle_count = values.get(cursor + 1).copied()?.round() as usize;
+                cursor = cursor.checked_add(2 + angle_count.checked_mul(2)?)?;
+            }
+            let header = values.get(cursor..cursor + 13)?;
+            let candela_multiplier = header[2].max(0.0);
+            let vertical_count = header[3].round() as usize;
+            let horizontal_count = header[4].round() as usize;
+            if vertical_count < 2
+                || horizontal_count == 0
+                || vertical_count > 4096
+                || horizontal_count > 4096
+            {
+                return None;
+            }
+            cursor += 13;
+            let vertical = values.get(cursor..cursor + vertical_count)?;
+            cursor += vertical_count;
+            cursor += horizontal_count;
+            let candela_count = vertical_count.checked_mul(horizontal_count)?;
+            let candela = values.get(cursor..cursor + candela_count)?;
+            let sample_row = |row: &[f64], angle: f64| {
+                if angle <= vertical[0] {
+                    return row[0];
+                }
+                if angle >= vertical[vertical_count - 1] {
+                    return row[vertical_count - 1];
+                }
+                let upper = vertical.partition_point(|candidate| *candidate < angle);
+                let lower = upper.saturating_sub(1);
+                let span = (vertical[upper] - vertical[lower]).max(1e-9);
+                let amount = (angle - vertical[lower]) / span;
+                row[lower] + (row[upper] - row[lower]) * amount
+            };
+            let mut profile = [0.0_f32; 8];
+            for (sample, value) in profile.iter_mut().enumerate() {
+                let angle = sample as f64 * 180.0 / 7.0;
+                let sum = candela
+                    .chunks_exact(vertical_count)
+                    .map(|row| sample_row(row, angle))
+                    .sum::<f64>();
+                *value = (sum * candela_multiplier / horizontal_count as f64).max(0.0) as f32;
+            }
+            let peak = profile.iter().copied().fold(0.0_f32, f32::max);
+            if !peak.is_finite() || peak <= 1e-9 {
+                return None;
+            }
+            for value in &mut profile {
+                *value = (*value / peak).clamp(0.0, 1.0);
+            }
+            Some(profile)
+        }
+    }
+
+    fn resolve_document_render_environment(&self) -> CachedDocumentRenderEnvironment {
+        use document::objects::{ClassObjectData, ObjectType};
+
+        let mut result = CachedDocumentRenderEnvironment::default();
+
+        let (environment, preset) =
+            if crate::entities::object_data::cache_is_prepared(&self.caches.object_data_cache) {
+                let env =
+                    crate::entities::object_data::render_environments(&self.caches.object_data_cache)
+                        .iter()
+                        .find_map(|handle| match self.document.objects.get(handle) {
+                            Some(ObjectType::ClassObject(value)) => match &value.data {
+                                ClassObjectData::RenderEnvironment(environment) => {
+                                    Some((*handle, environment))
+                                }
+                                _ => None,
+                            },
+                            _ => None,
+                        })
+                        .map(|(_, environment)| environment);
+
+                let pre = crate::entities::object_data::render_settings(&self.caches.object_data_cache)
+                    .iter()
+                    .filter_map(|handle| match self.document.objects.get(handle) {
+                        Some(ObjectType::ClassObject(value)) => {
+                            let settings = match &value.data {
+                                ClassObjectData::RenderSettings(settings) => settings,
+                                ClassObjectData::MentalRayRenderSettings(settings) => {
+                                    &settings.base
+                                }
+                                ClassObjectData::RapidRtRenderSettings(settings) => &settings.base,
+                                _ => return None,
+                            };
+                            (settings.environment_image_enabled
+                                && !settings.environment_image_filename.is_empty())
+                            .then_some((*handle, settings))
+                        }
+                        _ => None,
+                    })
+                    .min_by_key(|(handle, settings)| (!settings.has_predefined, handle.value()))
+                    .map(|(_, settings)| settings);
+
+                (env, pre)
+            } else {
+                let mut best_env: Option<(
+                    document::Handle,
+                    &document::objects::RenderEnvironment,
+                )> = None;
+                let mut best_preset: Option<(
+                    document::Handle,
+                    &document::objects::RenderSettings,
+                )> = None;
+
+                for (handle, object) in &self.document.objects {
+                    if let ObjectType::ClassObject(value) = object {
+                        match &value.data {
+                            ClassObjectData::RenderEnvironment(env) => {
+                                if best_env
+                                    .as_ref()
+                                    .is_none_or(|(best_h, _)| handle.value() < best_h.value())
+                                {
+                                    best_env = Some((*handle, env));
+                                }
+                            }
+                            ClassObjectData::RenderSettings(settings) => {
+                                if settings.environment_image_enabled
+                                    && !settings.environment_image_filename.is_empty()
+                                {
+                                    let key = (!settings.has_predefined, handle.value());
+                                    if best_preset.as_ref().is_none_or(|(best_h, best_s)| {
+                                        key < (!best_s.has_predefined, best_h.value())
+                                    }) {
+                                        best_preset = Some((*handle, settings));
+                                    }
+                                }
+                            }
+                            ClassObjectData::MentalRayRenderSettings(settings) => {
+                                let base = &settings.base;
+                                if base.environment_image_enabled
+                                    && !base.environment_image_filename.is_empty()
+                                {
+                                    let key = (!base.has_predefined, handle.value());
+                                    if best_preset.as_ref().is_none_or(|(best_h, best_s)| {
+                                        key < (!best_s.has_predefined, best_h.value())
+                                    }) {
+                                        best_preset = Some((*handle, base));
+                                    }
+                                }
+                            }
+                            ClassObjectData::RapidRtRenderSettings(settings) => {
+                                let base = &settings.base;
+                                if base.environment_image_enabled
+                                    && !base.environment_image_filename.is_empty()
+                                {
+                                    let key = (!base.has_predefined, handle.value());
+                                    if best_preset.as_ref().is_none_or(|(best_h, best_s)| {
+                                        key < (!best_s.has_predefined, best_h.value())
+                                    }) {
+                                        best_preset = Some((*handle, base));
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                (
+                    best_env.map(|(_, env)| env),
+                    best_preset.map(|(_, pre)| pre),
+                )
+            };
+
+        if let Some(environment) = environment {
+            if environment.fog_enabled {
+                let fog_color = [
+                    environment.fog_color[0] as f32 / 255.0,
+                    environment.fog_color[1] as f32 / 255.0,
+                    environment.fog_color[2] as f32 / 255.0,
+                    1.0,
+                ];
+                let normalized_density = |density: f64| {
+                    let density = density.max(0.0) as f32;
+                    if density > 1.0 {
+                        (density / 100.0).clamp(0.0, 1.0)
+                    } else {
+                        density.clamp(0.0, 1.0)
+                    }
+                };
+                let fog_params = [
+                    1.0,
+                    environment.fog_background_enabled as u8 as f32,
+                    normalized_density(environment.fog_density_near),
+                    normalized_density(environment.fog_density_far),
+                ];
+                let near = environment.fog_distance_near.max(0.0) as f32;
+                let far = environment.fog_distance_far.max(near as f64 + 1e-6) as f32;
+                let fog_distances = [near, far, 0.0, 0.0];
+                result.fog = Some((fog_color, fog_params, fog_distances));
+            }
+            if environment.environment_image_enabled {
+                if let Some(image) = self.background_image(&environment.environment_image_filename)
+                {
+                    result.environment = Some(([1.0, 0.0, 0.25, 0.35], image));
+                }
+            }
+        }
+
+        if let Some(settings) = preset {
+            if let Some(image) = self.background_image(&settings.environment_image_filename) {
+                result.preset_environment = Some(([1.0, 0.0, 0.25, 0.35], image));
+            }
+        }
+
+        result
+    }
+
+    fn apply_document_render_environment(&self, background: &mut ViewportBackgroundSettings) {
+        let key = (self.epochs.geometry_epoch, self.document.objects.len());
+        let needs_build = match self.caches.document_render_env_cache.borrow().as_ref() {
+            Some((epoch, len, _)) => *epoch != key.0 || *len != key.1,
+            None => true,
+        };
+        if needs_build {
+            let env = self.resolve_document_render_environment();
+            *self.caches.document_render_env_cache.borrow_mut() = Some((key.0, key.1, env));
+        }
+
+        let cache = self.caches.document_render_env_cache.borrow();
+        let (_, _, env) = cache.as_ref().unwrap();
+
+        if let Some((color, params, distances)) = env.fog {
+            background.fog_color = color;
+            background.fog_params = params;
+            background.fog_distances = distances;
+        }
+
+        if background.environment.is_none() {
+            if let Some((params, image)) = &env.environment {
+                background.environment_params = *params;
+                background.environment = Some(image.clone());
+            } else if let Some((params, image)) = &env.preset_environment {
+                background.environment_params = *params;
+                background.environment = Some(image.clone());
+            }
+        }
+    }
+
+    fn viewport_background(
+        &self,
+        handle: Handle,
+        canvas: [f32; 4],
+        depth: usize,
+    ) -> ViewportBackgroundSettings {
+        use document::objects::{ClassObjectData, ObjectType};
+
+        if depth > 4 || !handle.is_valid() {
+            return ViewportBackgroundSettings::canvas(canvas);
+        }
+        let Some(ObjectType::ClassObject(value)) = self.document.objects.get(&handle) else {
+            return ViewportBackgroundSettings::canvas(canvas);
+        };
+        match &value.data {
+            ClassObjectData::SolidBackground(background) => {
+                let mut result = ViewportBackgroundSettings::canvas(Self::packed_background_color(
+                    background.color,
+                ));
+                result.params[0] = 1.0;
+                result
+            }
+            ClassObjectData::GradientBackground(background) => {
+                let mut result = ViewportBackgroundSettings::canvas(canvas);
+                result.colors[0] = Self::packed_background_color(background.color_top);
+                result.colors[1] = Self::packed_background_color(background.color_middle);
+                result.colors[2] = Self::packed_background_color(background.color_bottom);
+                result.base = result.colors[1];
+                result.params = [
+                    2.0,
+                    background.horizon as f32,
+                    background.height as f32,
+                    // Stored in degrees.
+                    (background.rotation as f32).to_radians(),
+                ];
+                result
+            }
+            ClassObjectData::GroundPlaneBackground(background) => {
+                let mut result = ViewportBackgroundSettings::canvas(canvas);
+                result.colors[0] = Self::packed_background_color(background.color_sky_zenith);
+                result.colors[1] = Self::packed_background_color(background.color_sky_horizon);
+                result.colors[2] =
+                    Self::packed_background_color(background.color_underground_horizon);
+                result.colors[3] =
+                    Self::packed_background_color(background.color_underground_azimuth);
+                result.colors[4] = Self::packed_background_color(background.color_near);
+                result.base = Self::packed_background_color(background.color_far);
+                result.params[0] = 3.0;
+                result
+            }
+            ClassObjectData::ImageBackground(background) => {
+                let mut result = ViewportBackgroundSettings::canvas(canvas);
+                if let Some(image) = self.background_image(&background.filename) {
+                    result.image_params = [
+                        background.fit_to_screen as u8 as f32,
+                        background.maintain_aspect_ratio as u8 as f32,
+                        background.use_tiling as u8 as f32,
+                        image.width as f32 / image.height.max(1) as f32,
+                    ];
+                    // Offset, then the image's size in pixels at its scale:
+                    // an image not fitted to the screen keeps its pixel size.
+                    result.image_transform = [
+                        background.offset.x as f32,
+                        background.offset.y as f32,
+                        background.scale.x as f32 * image.width as f32,
+                        background.scale.y as f32 * image.height as f32,
+                    ];
+                    result.params[0] = 4.0;
+                    result.image = Some(image);
+                }
+                result
+            }
+            ClassObjectData::IblBackground(background) => {
+                let mut result =
+                    self.viewport_background(background.secondary_background, canvas, depth + 1);
+                if background.enabled {
+                    if let Some(environment) = self.background_image(&background.name) {
+                        result.environment_params = [1.0, background.rotation as f32, 0.25, 0.35];
+                        if background.display_image {
+                            result.params = [5.0, 0.0, 0.0, background.rotation as f32];
+                            result.image_params[3] =
+                                environment.width as f32 / environment.height.max(1) as f32;
+                            result.image = Some(environment.clone());
+                        }
+                        result.environment = Some(environment);
+                    }
+                }
+                result
+            }
+            ClassObjectData::SkyLightBackground(background) => {
+                let mut result = ViewportBackgroundSettings::canvas(canvas);
+                result.colors[0] = [0.18, 0.42, 0.78, 1.0];
+                result.colors[1] = [1.0, 0.92, 0.72, 0.0];
+                result.colors[2] = [0.78, 0.86, 0.95, 1.0];
+                result.base = result.colors[2];
+                result.params[0] = 6.0;
+                if let Some(ObjectType::ClassObject(value)) =
+                    self.document.objects.get(&background.sun)
+                {
+                    if let ClassObjectData::Sun(sun) = &value.data {
+                        if sun.is_on {
+                            if let Some(direction) =
+                                self.geolocation().and_then(|geo| solar_direction(sun, geo))
+                            {
+                                result.params[1..4].copy_from_slice(&[
+                                    -direction[0],
+                                    -direction[1],
+                                    -direction[2],
+                                ]);
+                                let color = tess_util::aci_to_rgba(&sun.color);
+                                result.colors[1] =
+                                    [color[0], color[1], color[2], sun.intensity.max(0.0) as f32];
+                            }
+                        }
+                    }
+                }
+                result
+            }
+            _ => ViewportBackgroundSettings::canvas(canvas),
+        }
+    }
+
+    fn apply_default_lighting(uniforms: &mut Uniforms, camera: &Camera, default_type: i16) {
+        // Soft studio light: a key and a fill not much weaker, over a raised
+        // ambient floor, so faces turned away keep their colour.
+        let sources = [
+            (glam::Vec3::new(0.5, 0.8, 0.6), 0.55_f32),
+            (glam::Vec3::new(-0.7, 0.3, 0.4), 0.4_f32),
+        ];
+        let count = if default_type == 0 { 1 } else { 2 };
+        uniforms.lighting[0] = count as f32;
+        for ambient in &mut uniforms.lighting[1..4] {
+            *ambient = ambient.max(0.3);
+        }
+        for (index, (view_direction, two_light_intensity)) in
+            sources.into_iter().take(count).enumerate()
+        {
+            let toward_source = (camera.rotation * view_direction).normalize_or_zero();
+            let intensity = if count == 1 {
+                0.85
+            } else {
+                two_light_intensity
+            };
+            uniforms.light_position_type[index][3] = 1.0;
+            uniforms.light_direction_intensity[index] = [
+                -toward_source.x,
+                -toward_source.y,
+                -toward_source.z,
+                intensity,
+            ];
+            uniforms.light_color_hotspot[index] = [1.0, 1.0, 1.0, 1.0];
+            uniforms.light_attenuation[index][3] = -1.0;
+        }
+    }
+
+    /// Returns (entity_color, pattern_length, pattern, line_weight_px, aci).
+    pub(in crate::scene) fn render_style(
+        &self,
+        e: &EntityType,
+    ) -> ([f32; 4], f32, [f32; 8], f32, u8) {
+        let (color, pl, pat, lw, aci) = render_style_for(&self.document, e);
+        let bg = if self.current_layout == "Model" {
+            self.view_state.bg_color
+        } else {
+            self.view_state.paper_bg_color
+        };
+        // Objects on a locked layer are dimmed toward the background so they
+        // read as "not editable" (they stay visible and snappable).
+        let adapted = adapt_to_bg(color, bg);
+        let final_color = if layer_locked(&self.document, e) {
+            crate::scene::cache::block_cache::layer_lock_fade(adapted, bg)
+        } else {
+            adapted
+        };
+        (final_color, pl, pat, lw, aci)
+    }
+
+    /// Whether lines are drawn at their lineweights on screen. `$LWDISPLAY`
+    /// decides it in model space and in every layout alike: a layout that
+    /// displays plot styles takes its lineweights from the style table, but
+    /// AutoCAD and DWG TrueView still draw them hairline while LWDISPLAY is
+    /// off.
+    pub fn lineweights_on_screen(&self) -> bool {
+        self.document.header.lineweight_display
+    }
+
+    /// How many wire sets one frame of the shown layout draws at most: the
+    /// sheet's and one for every content viewport, each of which can have a
+    /// set of its own (a scale, a set of frozen layers). A cache of the
+    /// copies made from those sets has to hold that many, or it empties and
+    /// fills again on every frame, as the resident sets did (#1769).
+    pub(in crate::scene) fn frame_wire_set_count(&self) -> usize {
+        if self.current_layout == "Model" {
+            1
+        } else {
+            self.paper_viewport_handles().2.len() + 1
+        }
+    }
+
+    /// Entries the display plot style caches hold before they are emptied.
+    fn display_style_cache_limit(&self) -> usize {
+        DISPLAY_STYLE_CACHE_LIMIT.max(self.frame_wire_set_count() + 1)
+    }
+
+    fn display_plot_style(&self) -> Option<Arc<crate::catalog::plot_style::PlotStyleTable>> {
+        if self.current_layout == "Model" {
+            return None;
+        }
+        let settings = self.effective_plot_settings()?;
+        if !settings.flags.show_plot_styles || settings.current_style_sheet.is_empty() {
+            return None;
+        }
+        let key = (
+            self.current_layout.clone(),
+            settings.current_style_sheet.to_ascii_lowercase(),
+        );
+        if let Some(style) = self.display_plot_style_cache.borrow().get(&key) {
+            return style.clone();
+        }
+        let base = crate::entities::common::drawing_dir(&self.document);
+        let style = crate::catalog::plot_style::PlotStyleTable::load_named_at(
+            &settings.current_style_sheet,
+            base,
+        )
+        .ok()
+        .map(Arc::new);
+        self.display_plot_style_cache
+            .borrow_mut()
+            .insert(key, style.clone());
+        style
+    }
+
+    fn apply_display_plot_style(
+        &self,
+        color: &mut [f32; 4],
+        aci: u8,
+        style: &crate::catalog::plot_style::PlotStyleTable,
+    ) {
+        if aci == 0 {
+            return;
+        }
+        if let Some(rgb) = style.resolve_color(aci) {
+            color[..3].copy_from_slice(&rgb);
+        }
+        let screening = style.resolve_screening(aci);
+        for (channel, paper) in color[..3].iter_mut().zip(self.view_state.paper_bg_color[..3].iter()) {
+            *channel = *channel * screening + *paper * (1.0 - screening);
+        }
+    }
+
+    fn display_styled_wires(
+        &self,
+        source: Arc<Vec<WireModel>>,
+        source_gen: u64,
+    ) -> (Arc<Vec<WireModel>>, u64) {
+        let Some(style) = self.display_plot_style() else {
+            return (source, source_gen);
+        };
+        let key = (source_gen, style.name.to_ascii_lowercase());
+        if let Some((gen, wires)) = self.caches.styled_wire_cache.borrow().get(&key) {
+            return (Arc::clone(wires), *gen);
+        }
+        // A repeated block's further copies are stubs drawn in their
+        // prototype's colour; expand them so each copy takes the style (#2030).
+        let mut wires = crate::scene::model::instance_model::expand_stubs(&source).into_owned();
+        for wire in &mut wires {
+            self.apply_display_plot_style(&mut wire.color, wire.aci, &style);
+            if wire.aci > 0 {
+                if wire.fill_is_2d_solid
+                    && style
+                        .aci_entries
+                        .get(wire.aci as usize)
+                        .is_some_and(|entry| (65..=72).contains(&entry.fill_style))
+                {
+                    wire.fill_tris.clear();
+                    wire.fill_tris_low.clear();
+                }
+                if let Some(mm) = style.resolve_lineweight(wire.aci) {
+                    wire.line_weight_px = mm * MM_TO_PX;
+                }
+                let aci = wire.aci;
+                for vertex in &mut wire.text_verts {
+                    self.apply_display_plot_style(&mut vertex.color, aci, &style);
+                }
+            }
+        }
+        let wires = Arc::new(wires);
+        let gen = crate::scene::WIRE_CONTENT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let limit = self.display_style_cache_limit();
+        let mut cache = self.caches.styled_wire_cache.borrow_mut();
+        if cache.len() >= limit {
+            cache.clear();
+        }
+        cache.insert(key, (gen, Arc::clone(&wires)));
+        (wires, gen)
+    }
+
+    fn display_styled_hatches(
+        &self,
+        source: Arc<Vec<HatchModel>>,
+        wire_fills: Option<&Arc<Vec<HatchModel>>>,
+        pattern_scale: f32,
+    ) -> Arc<Vec<HatchModel>> {
+        let Some(style) = self.display_plot_style() else {
+            return source;
+        };
+        let key = (
+            self.epochs.geometry_epoch,
+            Arc::as_ptr(&source) as usize,
+            wire_fills.map_or(0, |fills| Arc::as_ptr(fills) as usize),
+            style.name.to_ascii_lowercase(),
+            pattern_scale.to_bits(),
+        );
+        if let Some(hatches) = self.caches.styled_hatch_cache.borrow().get(&key) {
+            return Arc::clone(hatches);
+        }
+        let mut hatches = source.as_ref().clone();
+        for hatch in &mut hatches {
+            self.apply_display_plot_style(&mut hatch.color, hatch.aci, &style);
+            if hatch.aci > 0 {
+                if matches!(
+                    hatch.pattern,
+                    crate::scene::model::hatch_model::HatchPattern::Solid
+                ) {
+                    if let Some(fill_style) =
+                        style.aci_entries.get(hatch.aci as usize).and_then(|entry| {
+                            crate::scene::model::hatch_model::plot_style_fill_pattern(
+                                entry.fill_style,
+                            )
+                        })
+                    {
+                        hatch.pattern = fill_style;
+                        hatch.scale = pattern_scale;
+                    }
+                }
+                if let Some(mm) = style.resolve_lineweight(hatch.aci) {
+                    hatch.line_weight_px = mm * MM_TO_PX;
+                }
+                if let crate::scene::model::hatch_model::HatchPattern::Gradient { color2, .. } =
+                    &mut hatch.pattern
+                {
+                    self.apply_display_plot_style(color2, hatch.aci, &style);
+                }
+            }
+        }
+        if let Some(wire_fills) = wire_fills {
+            hatches.extend(wire_fills.iter().cloned());
+        }
+        let hatches = Arc::new(hatches);
+        let limit = self.display_style_cache_limit() * 2;
+        let mut cache = self.caches.styled_hatch_cache.borrow_mut();
+        cache.retain(|(epoch, _, _, _, _), _| *epoch == self.epochs.geometry_epoch);
+        if cache.len() >= limit {
+            cache.clear();
+        }
+        cache.insert(key, Arc::clone(&hatches));
+        hatches
+    }
+
+    fn display_styled_wire_fills(
+        &self,
+        wires: &Arc<Vec<WireModel>>,
+        source_gen: u64,
+        pattern_scale: f32,
+    ) -> Option<Arc<Vec<HatchModel>>> {
+        let Some(style) = self.display_plot_style() else {
+            return None;
+        };
+        // Depth generation rides in the key: the fills below compose their
+        // depth from the live depth map, which can move independently of the
+        // wire set (a DRAWORDER edit re-ranks without retessellating).
+        let key = (
+            source_gen,
+            style.name.to_ascii_lowercase(),
+            pattern_scale.to_bits(),
+            self.draw_depth_generation(),
+        );
+        if let Some(hatches) = self.caches.styled_wire_fill_cache.borrow().get(&key) {
+            return Some(Arc::clone(hatches));
+        }
+        let depths = self.draw_depth_map();
+        let mut hatches = Vec::new();
+        for wire in wires
+            .iter()
+            .filter(|wire| wire.fill_is_2d_solid && wire.aci > 0)
+        {
+            let Some(pattern) = style.aci_entries.get(wire.aci as usize).and_then(|entry| {
+                (65..=72)
+                    .contains(&entry.fill_style)
+                    .then(|| {
+                        crate::scene::model::hatch_model::plot_style_fill_pattern(entry.fill_style)
+                    })
+                    .flatten()
+            }) else {
+                continue;
+            };
+            let mut color = wire.color;
+            self.apply_display_plot_style(&mut color, wire.aci, &style);
+            let line_weight_px = style
+                .resolve_lineweight(wire.aci)
+                .map(|mm| mm * MM_TO_PX)
+                .unwrap_or(wire.line_weight_px);
+            for (triangle_index, triangle) in wire.fill_tris.chunks_exact(3).enumerate() {
+                let mut boundary = Vec::with_capacity(4);
+                for (point_index, point) in triangle.iter().enumerate() {
+                    let index = triangle_index * 3 + point_index;
+                    let low = wire.fill_tris_low.get(index).copied().unwrap_or([0.0; 3]);
+                    boundary.push([point[0] + low[0], point[1] + low[1]]);
+                }
+                boundary.push(boundary[0]);
+                hatches.push(HatchModel {
+                    entity: None,
+                    effective_layer: wire.effective_layer.clone(),
+                    pattern_origin: None,
+                    render_instance: wire.render_instance,
+                    world_origin: [0.0, 0.0],
+                    boundary: Arc::new(boundary),
+                    boundary_wcs: None,
+                    fill_plane: None,
+                    fill_plane_boundary: None,
+                    boundary_exterior: None,
+                    boundary_sources: None,
+                    boundary_paths: None,
+                    style: document::entities::HatchStyleType::Normal,
+                    pattern: pattern.clone(),
+                    name: "PLOTSTYLE".to_string(),
+                    color,
+                    aci: 0,
+                    line_weight_px,
+                    angle_offset: 0.0,
+                    scale: pattern_scale,
+                    // Compose against the scene graph exactly like the wire
+                    // pipeline does. The raw depth_override is a per-block
+                    // child label (or None for top-level wires) — either way
+                    // it would place the fill outside its host's depth band
+                    // and let sibling wipes/masks bury it.
+                    draw_depth: crate::scene::pipeline::wire_gpu::wire_draw_depth(wire, &depths),
+                });
+            }
+        }
+        let hatches = Arc::new(hatches);
+        let limit = self.display_style_cache_limit();
+        let mut cache = self.caches.styled_wire_fill_cache.borrow_mut();
+        if cache.len() >= limit {
+            cache.clear();
+        }
+        cache.insert(key, Arc::clone(&hatches));
+        Some(hatches)
+    }
+}
+
+/// Whether a named layer is currently locked (safe from parallel tessellation).
+pub(in crate::scene) fn layer_locked_by_name(document: &Document, layer: &str) -> bool {
+    document
+        .layers
+        .get(layer)
+        .is_some_and(|l| l.is_locked())
+}
+
+/// Whether an entity sits on a locked layer (via the document's layer table).
+/// Document-only so it is safe from the parallel tessellation path.
+pub(in crate::scene) fn layer_locked(document: &Document, e: &EntityType) -> bool {
+    layer_locked_by_name(document, &e.common().layer)
+}
+
+// ── Document-only render-style helpers (no &self, safe to call from parallel contexts) ──
+
+/// Resolves the effective linetype name for an entity, falling back to the
+/// layer's linetype when the entity's own linetype is "ByLayer".
+pub(in crate::scene) fn linetype_name_for<'a>(
+    document: &'a Document,
+    e: &'a EntityType,
+) -> &'a str {
+    linetype_name_for_viewport(document, e, None)
+}
+
+pub(in crate::scene) fn linetype_name_for_viewport<'a>(
+    document: &'a Document,
+    e: &'a EntityType,
+    viewport: Option<Handle>,
+) -> &'a str {
+    linetype_name_for_common_viewport(document, e.common(), viewport)
+}
+
+/// Returns `(entity_color, pattern_length, pattern, line_weight_px, aci)` for
+/// an entity, resolving ByLayer color and linetype from the document.
+pub(in crate::scene) fn render_style_for(
+    document: &Document,
+    e: &EntityType,
+) -> ([f32; 4], f32, [f32; 8], f32, u8) {
+    render_style_for_viewport(document, e, None)
+}
+
+/// A viewport layer colour override as the format packs it (code 420): the
+/// top byte says what follows — 0xC3 an index colour in the low byte, 0xC2 a
+/// 24-bit true colour, 0xC0 / 0xC1 ByLayer / ByBlock. A bare 24-bit value is
+/// read as true colour.
+pub fn layer_override_color(value: i32) -> AcadColor {
+    match (value as u32) >> 24 {
+        0xC0 => AcadColor::ByLayer,
+        0xC1 => AcadColor::ByBlock,
+        0xC3 => AcadColor::Index((value & 0xFF) as u8),
+        _ => AcadColor::from_true_color_value(value),
+    }
+}
+
+/// [`layer_override_color`] the other way round; `None` for a colour an
+/// override cannot hold.
+pub fn pack_layer_override_color(color: &AcadColor) -> Option<i32> {
+    let packed = match color {
+        AcadColor::Index(index) => 0xC300_0000u32 | *index as u32,
+        AcadColor::Rgb { r, g, b } => {
+            0xC200_0000u32 | (*r as u32) << 16 | (*g as u32) << 8 | *b as u32
+        }
+        _ => return None,
+    };
+    Some(packed as i32)
+}
+
+fn layer_linetype_for_layer<'a>(
+    document: &'a Document,
+    layer: Option<&'a document::tables::Layer>,
+    viewport: Option<Handle>,
+) -> &'a str {
+    if viewport.is_some() {
+        if let Some(handle) = viewport_override_for_layer(
+            document,
+            layer,
+            viewport,
+            document::objects::KnownXRecordKind::LayerViewportLinetypeOverride,
+        )
+        .and_then(|value| value.as_handle())
+        {
+            if let Some(line_type) = document
+                .line_types
+                .iter()
+                .find(|line_type| line_type.handle == handle)
+            {
+                return line_type.name.as_str();
+            }
+        }
+    }
+    layer
+        .map(|l| l.line_type.as_str())
+        .unwrap_or("Continuous")
+}
+
+pub fn render_style_for_common_viewport(
+    document: &Document,
+    common: &document::entities::EntityCommon,
+    viewport: Option<Handle>,
+) -> ([f32; 4], f32, [f32; 8], f32, u8) {
+    if crate::scene::block_construction::is_construction(common) {
+        return crate::scene::block_construction::display_style();
+    }
+    let layer_name = &common.layer;
+    let layer = document.layers.get(layer_name);
+    let (entity_color, aci) = {
+        let book_color = common
+            .color_book_handle
+            .filter(|handle| handle.is_valid())
+            .and_then(|handle| document.objects.get(&handle))
+            .and_then(|object| match object {
+                document::objects::ObjectType::BookColor(book) => Some(&book.color),
+                _ => None,
+            });
+        let ec = book_color.unwrap_or(&common.color);
+        let viewport_color =
+            (book_color.is_none() && *ec == AcadColor::ByLayer && viewport.is_some())
+                .then(|| {
+                    viewport_override_for_layer(
+                        document,
+                        layer,
+                        viewport,
+                        document::objects::KnownXRecordKind::LayerViewportColorOverride,
+                    )
+                    .and_then(|value| value.as_i32())
+                    .map(layer_override_color)
+                })
+                .flatten();
+        let resolved = if *ec == AcadColor::ByLayer {
+            viewport_color
+                .as_ref()
+                .unwrap_or_else(|| layer.map(|l| &l.color).unwrap_or(&AcadColor::WHITE))
+        } else {
+            ec
+        };
+        let aci = match resolved {
+            AcadColor::Index(i) => *i,
+            _ => 0,
+        };
+        let [r, g, b, _] = tess_util::aci_to_rgba(resolved);
+        let transparency = if common.transparency.is_by_layer() {
+            let vp_trans = if viewport.is_some() {
+                viewport_override_for_layer(
+                    document,
+                    layer,
+                    viewport,
+                    document::objects::KnownXRecordKind::LayerViewportAlphaOverride,
+                )
+                .and_then(|value| value.as_i32())
+                .map(|value| document::types::Transparency::from_alpha_value(value as u32))
+            } else {
+                None
+            };
+            vp_trans
+                .or_else(|| layer.map(|l| l.transparency))
+                .unwrap_or(common.transparency)
+        } else {
+            common.transparency
+        };
+        let alpha = 1.0 - transparency.as_percent() as f32;
+        ([r, g, b, alpha], aci)
+    };
+
+    let elt = &common.linetype;
+    let lt_name = if elt.is_empty() || elt.eq_ignore_ascii_case("bylayer") {
+        layer_linetype_for_layer(document, layer, viewport)
+    } else {
+        elt.as_str()
+    };
+    // Effective scale = global LTSCALE × per-entity scale (both default to 1.0).
+    let lt_scale = document.header.linetype_scale as f32 * common.linetype_scale as f32;
+    let (pattern_length, pattern) = resolve_pattern(&document.line_types, lt_name, lt_scale);
+
+    let line_weight_px = {
+        let ew = &common.line_weight;
+        let viewport_lineweight = (viewport.is_some()
+            && matches!(ew, LineWeight::ByLayer | LineWeight::Default))
+        .then(|| {
+            viewport_override_for_layer(
+                document,
+                layer,
+                viewport,
+                document::objects::KnownXRecordKind::LayerViewportLineweightOverride,
+            )
+            .and_then(|value| value.as_i32())
+            .map(|value| LineWeight::from_value(value as i16))
+        })
+        .flatten();
+        let resolved = match ew {
+            LineWeight::ByLayer | LineWeight::ByBlock | LineWeight::Default => viewport_lineweight
+                .as_ref()
+                .or_else(|| layer.map(|l| &l.line_weight))
+                .unwrap_or(&LineWeight::Default),
+            _ => ew,
+        };
+        lineweight_to_px(resolved)
+    };
+
+    (entity_color, pattern_length, pattern, line_weight_px, aci)
+}
+
+pub fn render_style_for_viewport(
+    document: &Document,
+    e: &EntityType,
+    viewport: Option<Handle>,
+) -> ([f32; 4], f32, [f32; 8], f32, u8) {
+    render_style_for_common_viewport(document, e.common(), viewport)
+}
+
+pub fn has_resolved_book_color_common(
+    document: &Document,
+    common: &document::entities::EntityCommon,
+) -> bool {
+    common
+        .color_book_handle
+        .filter(|handle| handle.is_valid())
+        .and_then(|handle| document.objects.get(&handle))
+        .is_some_and(|object| matches!(object, document::objects::ObjectType::BookColor(_)))
+}
+
+pub fn has_resolved_book_color(document: &Document, e: &EntityType) -> bool {
+    has_resolved_book_color_common(document, e.common())
+}
+
+/// Resolved render style used as the inheritance source for a block child's
+/// ByBlock properties (the INSERT's own style) or its layer-0 properties (the
+/// INSERT's *layer* style). Bundled so it threads through the block-expansion
+/// call chain as a single value.
+#[derive(Clone, Copy, Debug)]
+pub struct InheritStyle {
+    pub color: [f32; 4],
+    pub pat_len: f32,
+    pub pat: [f32; 8],
+    pub lw_px: f32,
+}
+
+/// An INSERT's dash pattern as its ByBlock children inherit it: the linetype is
+/// the INSERT's, but the linetype scale that applies is the child's own.
+pub fn insert_pattern_for_children(
+    common: &document::entities::EntityCommon,
+    pat_len: f32,
+    pat: [f32; 8],
+) -> (f32, [f32; 8]) {
+    let own_scale = common.linetype_scale as f32;
+    if !own_scale.is_finite() || own_scale.abs() <= 1.0e-9 {
+        return (pat_len, pat);
+    }
+    (pat_len / own_scale, pat.map(|value| value / own_scale))
+}
+
+/// Convert a concrete (already layer-resolved) lineweight to display pixels.
+/// Kept below 1 px for thin weights so plots and SVG get the true width;
+/// the GPU paths draw at least 1 px (#1749).
+pub fn lineweight_to_px(lw: &LineWeight) -> f32 {
+    lw.millimeters()
+        .map(|mm| mm as f32 * MM_TO_PX)
+        .unwrap_or(1.0)
+}
+
+/// Resolve a layer's own color / linetype / lineweight to concrete render
+/// values — what a fully-ByLayer entity on that layer would draw as. Used for
+/// the layer-0 block rule: a block child on layer "0" inherits the block
+/// reference's layer through this. Color is returned RAW (background adaptation
+/// happens at emit time). Falls back to white / Continuous / 1 px when the
+/// layer is missing.
+pub fn layer_render_style(document: &Document, layer_name: &str) -> InheritStyle {
+    layer_render_style_viewport(document, layer_name, None)
+}
+
+pub fn layer_render_style_viewport(
+    document: &Document,
+    layer_name: &str,
+    viewport: Option<Handle>,
+) -> InheritStyle {
+    let layer = document.layers.get(layer_name);
+    let has_vp = viewport.is_some();
+    let viewport_color = if has_vp {
+        viewport_override(
+            document,
+            layer_name,
+            viewport,
+            document::objects::KnownXRecordKind::LayerViewportColorOverride,
+        )
+        .and_then(|value| value.as_i32())
+        .map(layer_override_color)
+    } else {
+        None
+    };
+    let color = viewport_color
+        .as_ref()
+        .or_else(|| layer.map(|layer| &layer.color))
+        .unwrap_or(&AcadColor::WHITE);
+    let [r, g, b, _] = tess_util::aci_to_rgba(color);
+    let alpha = if has_vp {
+        viewport_override(
+            document,
+            layer_name,
+            viewport,
+            document::objects::KnownXRecordKind::LayerViewportAlphaOverride,
+        )
+        .and_then(|value| value.as_i32())
+        .map(|value| document::types::Transparency::from_alpha_value(value as u32))
+        .or_else(|| layer.map(|layer| layer.transparency))
+        .map(|transparency| 1.0 - transparency.as_percent() as f32)
+        .unwrap_or(1.0)
+    } else {
+        layer
+            .map(|layer| layer.transparency)
+            .map(|transparency| 1.0 - transparency.as_percent() as f32)
+            .unwrap_or(1.0)
+    };
+    let lt_name = if has_vp {
+        viewport_override(
+            document,
+            layer_name,
+            viewport,
+            document::objects::KnownXRecordKind::LayerViewportLinetypeOverride,
+        )
+        .and_then(|value| value.as_handle())
+        .and_then(|handle| {
+            document
+                .line_types
+                .iter()
+                .find(|line_type| line_type.handle == handle)
+        })
+        .map(|line_type| line_type.name.as_str())
+        .or_else(|| layer.map(|layer| layer.line_type.as_str()))
+        .unwrap_or("Continuous")
+    } else {
+        layer
+            .map(|layer| layer.line_type.as_str())
+            .unwrap_or("Continuous")
+    };
+    let lt_scale = document.header.linetype_scale as f32;
+    let (pat_len, pat) = resolve_pattern(&document.line_types, lt_name, lt_scale);
+    let viewport_lineweight = if has_vp {
+        viewport_override(
+            document,
+            layer_name,
+            viewport,
+            document::objects::KnownXRecordKind::LayerViewportLineweightOverride,
+        )
+        .and_then(|value| value.as_i32())
+        .map(|value| LineWeight::from_value(value as i16))
+    } else {
+        None
+    };
+    let lw = viewport_lineweight
+        .as_ref()
+        .or_else(|| layer.map(|layer| &layer.line_weight))
+        .unwrap_or(&LineWeight::Default);
+    InheritStyle {
+        color: [r, g, b, alpha],
+        pat_len,
+        pat,
+        lw_px: lineweight_to_px(lw),
+    }
+}
+
+/// Whether a block child uses layer-0 inheritance semantics.
+///
+/// XREF merge keeps dependent layers distinct by namespacing them as
+/// `xref|layer`; its source layer `0` therefore becomes `xref|0` but must still
+/// inherit through the containing INSERT exactly like an unprefixed layer 0.
+pub fn is_effective_layer_zero(layer_name: &str) -> bool {
+    layer_name.eq_ignore_ascii_case("0")
+        || layer_name
+            .rsplit_once('|')
+            .is_some_and(|(_, dependent)| dependent.eq_ignore_ascii_case("0"))
+}
+
+/// Like `render_style_for` but resolves a block sub-entity's inherited
+/// properties: ByBlock inherits the INSERT's style, and (the layer-0 rule) a
+/// sub-entity on layer "0" with ByLayer properties inherits the INSERT's
+/// *layer* style (`l0`). Explicit properties always win. Call this for
+/// exploded block sub-entities so color/linetype/lineweight propagate right.
+pub fn render_style_for_block_sub(
+    document: &Document,
+    e: &EntityType,
+    insert_color: [f32; 4],
+    insert_pat_len: f32,
+    insert_pat: [f32; 8],
+    insert_lw_px: f32,
+    l0: InheritStyle,
+) -> ([f32; 4], f32, [f32; 8], f32, u8) {
+    render_style_for_block_sub_viewport(
+        document,
+        e,
+        insert_color,
+        insert_pat_len,
+        insert_pat,
+        insert_lw_px,
+        l0,
+        None,
+    )
+}
+
+pub fn render_style_for_block_sub_viewport(
+    document: &Document,
+    e: &EntityType,
+    insert_color: [f32; 4],
+    insert_pat_len: f32,
+    insert_pat: [f32; 8],
+    insert_lw_px: f32,
+    l0: InheritStyle,
+    viewport: Option<Handle>,
+) -> ([f32; 4], f32, [f32; 8], f32, u8) {
+    let (color, pat_len, pat, lw_px, aci) = render_style_for_viewport(document, e, viewport);
+    let common = e.common();
+    let on_l0 = is_effective_layer_zero(&common.layer);
+
+    let has_book_color = has_resolved_book_color(document, e);
+    let resolved_rgb = if !has_book_color && common.color == AcadColor::ByBlock {
+        insert_color
+    } else if !has_book_color && on_l0 && common.color == AcadColor::ByLayer {
+        l0.color
+    } else {
+        color
+    };
+    let alpha = if common.transparency.is_by_block() {
+        insert_color[3]
+    } else if on_l0 && common.transparency.is_by_layer() {
+        l0.color[3]
+    } else {
+        color[3]
+    };
+    let final_color = [resolved_rgb[0], resolved_rgb[1], resolved_rgb[2], alpha];
+
+    let lt_bylayer = common.linetype.is_empty() || common.linetype.eq_ignore_ascii_case("bylayer");
+    let (final_pat_len, final_pat) = if common.linetype.eq_ignore_ascii_case("byblock") {
+        (insert_pat_len, insert_pat)
+    } else if on_l0 && lt_bylayer {
+        (l0.pat_len, l0.pat)
+    } else {
+        (pat_len, pat)
+    };
+
+    let final_lw = if matches!(common.line_weight, LineWeight::ByBlock) {
+        insert_lw_px
+    } else if on_l0
+        && matches!(
+            common.line_weight,
+            LineWeight::ByLayer | LineWeight::Default
+        )
+    {
+        l0.lw_px
+    } else {
+        lw_px
+    };
+
+    (final_color, final_pat_len, final_pat, final_lw, aci)
+}
+
+/// Adapt white→black or black→white based on background luminance.
+/// White entities on light backgrounds become black, black entities on dark
+/// backgrounds become white. All other colors pass through unchanged.
+pub fn adapt_to_bg(color: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
+    let lum = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2];
+    // Only exact white / black swap: that is colour 7 (and interface colours).
+    // Authored colours reach here nudged off both, so they stay as drawn —
+    // a true-colour white mask on a light sheet remains white. (#1500)
+    let is_white = color[..3] == [1.0; 3];
+    let is_black = color[..3] == [0.0; 3];
+    if is_white && lum > 0.5 {
+        [0.0, 0.0, 0.0, color[3]]
+    } else if is_black && lum <= 0.5 {
+        [1.0, 1.0, 1.0, color[3]]
+    } else {
+        color
+    }
+}
+
+/// Re-resolve display colours for `bg`, for wires that recorded what their
+/// resolution consumed.
+///
+/// This is what lets a set tessellated under one background be shown under
+/// another without rebuilding it: the geometry never depended on the
+/// background, only the colours did — see the `let _ = bg_color;` in
+/// `block_cache::local_wires_for`.
+///
+/// Every colour is recomputed from `raw_color`, never from the current
+/// `color`, so the pass is idempotent and safe over a set that mixes memoized
+/// wires with freshly tessellated ones. Recomputing from `color` would not be:
+/// `adapt_to_bg` maps a near-white colour to pure black, and pure black back
+/// to pure *white*, so a second application loses the original tint.
+///
+/// Wires with `bg_adapt: None` — everything not built by `Batches::finalize` —
+/// are left alone.
+pub fn resolve_colors_for_bg(wires: &mut [WireModel], bg: [f32; 4]) {
+    for wire in wires {
+        let Some(adapt) = wire.bg_adapt.as_deref() else {
+            continue;
+        };
+        let contrast = adapt.contrast_bg.unwrap_or(bg);
+        wire.color = if adapt.canvas_color {
+            bg
+        } else if adapt.preserve_color {
+            adapt.raw_color
+        } else {
+            adapt_to_bg(adapt.raw_color, contrast)
+        };
+        if !adapt.preserve_color && !wire.text_verts.is_empty() {
+            let geom = std::sync::Arc::make_mut(&mut wire.geom);
+            for (vertex, raw) in geom.text_verts.iter_mut().zip(&adapt.text_raw_colors) {
+                vertex.color = adapt_to_bg(*raw, contrast);
+            }
+        }
+    }
+}
+
+// ── Primitive builder helpers (called by ViewportPane's shader::Program impl) ──
+
+impl Scene {
+    /// Gather the SDF glyph quads carried on a viewport's wire set into one
+    /// flat vertex list for the text render pass. The tessellator attaches the
+    /// quads to each entity's own wire (and the block-expand loop transforms
+    /// block-instance quads to world), so gathering is a cheap walk. Cached on
+    /// `wire_content_id` — the wire-buffer content id — so an unchanged wire
+    /// set (pan / zoom) is walked once, not every frame; the id changes when
+    /// geometry or selection rebuilds the wires, re-tinting selected glyphs.
+    /// Empty when SDF text is disabled.
+    pub(in crate::scene) fn gather_text_verts(
+        &self,
+        wires: &[WireModel],
+        wire_content_id: u64,
+        source_key: u64,
+        depth_map: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    ) -> std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>> {
+        use std::sync::Arc;
+        {
+            let cache = self.sdf_text_cache.borrow();
+            if let Some(verts) = cache.get(&wire_content_id) {
+                return verts.clone();
+            }
+        }
+        // A new content id (every geometry edit) misses the cache — but if no
+        // text-bearing entity changed since the last build, the glyphs are
+        // identical, so reuse them instead of re-walking every wire. Reuse is
+        // per `source_key`: another source's glyphs are a different wire set,
+        // not an older build of this one (#403). The glyphs also bake the
+        // entity draw-order depth (below), which shifts whenever an entity is
+        // added or removed — reuse only across rank-stable (all-Modified)
+        // edits.
+        {
+            let reuse = {
+                let last = self.tessellation.last_sdf_text.borrow();
+                match last.get(&source_key) {
+                    Some((epoch, arc))
+                        if self.text_unchanged(*epoch) && self.draw_ranks_stable(*epoch) =>
+                    {
+                        Some(arc.clone())
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(arc) = reuse {
+                self.sdf_text_cache
+                    .borrow_mut()
+                    .insert(wire_content_id, arc.clone());
+                self.tessellation.last_sdf_text
+                    .borrow_mut()
+                    .insert(source_key, (self.epochs.geometry_epoch, arc.clone()));
+                return arc;
+            }
+        }
+        // Most wires carry no text, but finding the ones that do touches
+        // every wire, so the walk runs across the cores; the ordered collect
+        // keeps the glyphs in submission order.
+        let out: Vec<crate::scene::pipeline::text_gpu::TextVertex> = {
+            use crate::par::prelude::*;
+            wires
+                .par_iter()
+                .filter(|w| {
+                    w.display_visible && w.render_instance.is_none() && !w.text_verts.is_empty()
+                })
+                .flat_map_iter(|w| {
+                    // Bake the host wire's draw-order depth into its glyphs so
+                    // text layers like the rest of the entity: its own
+                    // background fill lands at the same biased depth (glyphs
+                    // draw after fills and win the LessEqual test), and a
+                    // hatch later in draw order still covers the text. A
+                    // tessellation-time value (block-local compose) survives
+                    // as an offset on top of the wire's depth.
+                    let d = crate::scene::pipeline::wire_gpu::wire_draw_depth(w, depth_map);
+                    w.text_verts.iter().map(move |tv| {
+                        let mut tv = *tv;
+                        if d != 0.0 {
+                            tv.draw_depth += d;
+                        }
+                        tv
+                    })
+                })
+                .collect()
+        };
+        let verts = Arc::new(out);
+        {
+            let mut cache = self.sdf_text_cache.borrow_mut();
+            // Ids change on rebuild, so old keys die naturally; cap bounds churn.
+            if cache.len() > 8 {
+                cache.clear();
+            }
+            cache.insert(wire_content_id, verts.clone());
+        }
+        {
+            let mut last = self.tessellation.last_sdf_text.borrow_mut();
+            if last.len() > 8 {
+                last.clear();
+            }
+            last.insert(source_key, (self.epochs.geometry_epoch, verts.clone()));
+        }
+        verts
+    }
+
+    pub(in crate::scene) fn annotation_context_highlight_wires(
+        &self,
+        inst: &ViewportInstance,
+        selected_part: bool,
+    ) -> Arc<Vec<WireModel>> {
+        if self.selection_set.selected.is_empty()
+            && self.highlights.hover_highlight.is_none()
+            && self.highlights.constraint_hover_highlights.is_empty()
+            && self.highlights.box_hover_highlights.is_empty()
+        {
+            return Arc::new(Vec::new());
+        }
+
+        let content_viewport =
+            !inst.paper_sheet && inst.tile_idx.is_none() && inst.handle != Handle::NULL;
+        let target_block = if inst.paper_sheet {
+            self.current_layout_block_handle()
+        } else {
+            self.content_render_block_handle()
+        };
+        let annotation_scale_handle = if inst.paper_sheet {
+            self.paper_annotation_scale_handle()
+        } else if content_viewport {
+            self.viewport_scale_handle(inst.handle)
+        } else {
+            crate::scene::annotative::scale_handle_by_name(
+                &self.document,
+                &self.document.header.current_annotation_scale,
+            )
+        };
+        let annotation_scale = if inst.paper_sheet {
+            1.0
+        } else if content_viewport {
+            self.viewport_annotation_multiplier(inst.handle)
+        } else {
+            self.display_settings.annotation_scale
+        };
+        let frozen: rustc_hash::FxHashSet<Handle> = if content_viewport {
+            match self.document.get_entity(inst.handle) {
+                Some(EntityType::Viewport(viewport)) => {
+                    viewport.frozen_layers.iter().copied().collect()
+                }
+                _ => rustc_hash::FxHashSet::default(),
+            }
+        } else {
+            rustc_hash::FxHashSet::default()
+        };
+        let bg = if self.current_layout == "Model" {
+            self.view_state.bg_color
+        } else {
+            self.view_state.paper_bg_color
+        };
+        let all_visible = self.annotation_all_visible();
+        // The outline of a solid is built for the size its edges show at, so
+        // in a drawing that has solids the wires follow the steps of this
+        // view's scale. A perspective view shows an edge at more than one
+        // size and outlines the solids in full.
+        let interaction_meshes = self.interaction_meshes_arc();
+        let outline_step = (!interaction_meshes.is_empty()
+            && inst.camera.projection == crate::scene::view::camera::Projection::Orthographic)
+            .then(|| {
+                crate::scene::outline_detail::step(
+                    (inst.screen_rect.height * 0.5 / inst.camera.ortho_size() * device_scale())
+                        as f64,
+                )
+            })
+            .flatten();
+        // While the view is being zoomed the outlines stay the ones it had:
+        // they are built again once it rests, not at every step it crosses.
+        let outline_step = {
+            let mut steps = self.tessellation.outline_steps.borrow_mut();
+            let view = (inst.handle, inst.tile_idx);
+            match (outline_step, steps.get(&view)) {
+                (Some(_), Some(kept)) if self.navigating_lod() => *kept,
+                _ => {
+                    steps.insert(view, outline_step);
+                    outline_step
+                }
+            }
+        };
+
+        let mut key = 0xcbf2_9ce4_8422_2325_u64;
+        let mut mix =
+            |value: u64| key = key.rotate_left(17) ^ value.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        mix(self.epochs.geometry_epoch);
+        mix(outline_step.map_or(u64::MAX, |step| step as u32 as u64));
+        if !selected_part {
+            // The hover part is `hovered − selected`: it changes on a rollover
+            // or marquee tick (hover_generation) and on a selection change.
+            mix(self.selection_set.selection_generation);
+            mix(self.highlights.hover_generation);
+        }
+        mix(target_block.value());
+        mix(annotation_scale_handle.map_or(0, |handle| handle.value()));
+        mix(annotation_scale.to_bits() as u64);
+        mix(u64::from(content_viewport));
+        mix(u64::from(all_visible));
+        mix(crate::scene::annotative::selection_anno_display() as u64);
+        mix(self.active_viewport.map_or(0, |handle| handle.value()));
+        mix(crate::scene::text::sdf_atlas::generation());
+        for component in bg.into_iter().chain(self.display_settings.selection_color) {
+            mix(component.to_bits() as u64);
+        }
+        let mut frozen_sig = frozen.len() as u64;
+        for handle in &frozen {
+            frozen_sig ^= handle.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        }
+        mix(frozen_sig);
+
+        if selected_part {
+            if let Some((selected, segments, wires)) =
+                self.caches.annotation_selected_cache.borrow().get(&key)
+            {
+                if selected == &self.selection_set.selected && segments == &self.selection_set.sub_segments {
+                    return Arc::clone(wires);
+                }
+            }
+        } else if let Some(wires) = self.caches.annotation_highlight_cache.borrow().get(&key) {
+            return Arc::clone(wires);
+        }
+
+        let mut highlighted: Vec<(Handle, bool)> = if selected_part {
+            self.selection_set.selected.iter().copied().map(|handle| (handle, true)).collect()
+        } else {
+            self.hover_highlight_handles()
+                .into_iter()
+                .filter(|handle| !self.selection_set.selected.contains(handle))
+                .map(|handle| (handle, false))
+                .collect()
+        };
+        highlighted.sort_unstable_by_key(|(handle, _)| handle.value());
+
+        let empty_selection = rustc_hash::FxHashSet::default();
+        // Avoid rescanning every mesh for every highlighted entity. A large
+        // cumulative selection contains mostly non-mesh entities, so index
+        // the comparatively small mesh set once for this rebuild.
+        let mut meshes_by_handle = rustc_hash::FxHashMap::<Handle, Vec<_>>::default();
+        for mesh in interaction_meshes.iter() {
+            if let Some(handle) = mesh.entity_handle() {
+                meshes_by_handle.entry(handle).or_default().push(mesh);
+            }
+        }
+        let mut wires = Vec::new();
+        let mut edge_prototypes = rustc_hash::FxHashMap::default();
+        let mut outline_detail = OutlineDetail::new(outline_step);
+        for (handle, selected) in highlighted {
+            let Some(entity) = self.document.get_entity(handle) else {
+                continue;
+            };
+            if !self.resident_entity_visible(
+                entity,
+                target_block,
+                Some(&frozen),
+                annotation_scale_handle,
+                true,
+            ) {
+                continue;
+            }
+
+            let tint = if selected {
+                self.display_settings.selection_color
+            } else {
+                WireModel::HOVER
+            };
+            if let Some(points) = selected
+                .then(|| self.picked_segment_points(handle))
+                .flatten()
+            {
+                wires.push(WireModel::solid_f64(
+                    handle.value().to_string(),
+                    points,
+                    tint,
+                    true,
+                ));
+                continue;
+            }
+            for set in meshes_by_handle.get(&handle).into_iter().flatten() {
+                let name = format!("mesh-edge:{}", handle.value());
+                let level = outline_detail.step_of(set);
+                if let Some(stub) = moved_edge_outline(
+                    set,
+                    &mut edge_prototypes,
+                    &mut outline_detail,
+                    level,
+                    &name,
+                    tint,
+                    selected,
+                ) {
+                    wires.push(stub);
+                    continue;
+                }
+                let (edges, _) = set.geometry_edges();
+                if edges.len() < 2 {
+                    continue;
+                }
+                let points = placed_edge_points(
+                    &outline_detail.edges(set, level),
+                    set.instance_transform.as_ref(),
+                );
+                wires.push(edge_outline(name, points, tint, selected));
+            }
+
+            if matches!(entity, EntityType::Hatch(_)) {
+                if selected {
+                    if let Some(mut wire) = self.hatch_outline_wire(handle) {
+                        let (_, pattern_length, pattern, line_weight_px, aci) =
+                            render_style_for_viewport(
+                                &self.document,
+                                entity,
+                                content_viewport.then_some(inst.handle),
+                            );
+                        wire.color = self.display_settings.selection_color;
+                        wire.selected = true;
+                        wire.pattern_length = pattern_length;
+                        wire.pattern = pattern;
+                        wire.line_weight_px = line_weight_px;
+                        wire.aci = aci;
+                        wires.push(wire);
+                    }
+                }
+                continue;
+            }
+
+            // SELECTIONANNODISPLAY: a selected annotative object shows its
+            // other scale representations; a hovered one does not.
+            if !selected
+                || crate::scene::annotative::selection_anno_display() == 0
+                || !crate::scene::annotative::is_annotative(&self.document, entity)
+            {
+                continue;
+            }
+
+            let mut scales: Vec<Handle> =
+                crate::scene::annotative::object_scale_memberships(&self.document, handle)
+                    .into_iter()
+                    .map(|(_, scale)| scale)
+                    .collect();
+            scales.sort_unstable_by_key(Handle::value);
+            scales.dedup();
+
+            let base_visible = !crate::scene::annotative::annotative_offscale_for(
+                &self.document,
+                entity.common(),
+                annotation_scale_handle,
+                all_visible,
+            );
+            let displayed_scale = base_visible
+                .then(|| {
+                    crate::scene::annotative::active_object_context_for_scale(
+                        &self.document,
+                        handle,
+                        annotation_scale_handle,
+                    )
+                    .map(|context| context.scale)
+                })
+                .flatten();
+            for scale in scales {
+                if displayed_scale == Some(scale) {
+                    continue;
+                }
+                let context_scale = match self.document.objects.get(&scale) {
+                    Some(document::objects::ObjectType::Scale(value)) => {
+                        value.inverse_factor() as f32
+                    }
+                    _ => annotation_scale,
+                };
+                let block_cache = self.block_cache_arc_for(Some(scale), true, self.active_viewport);
+                let mut context_wires = crate::scene::tessellate_entity(
+                    &self.document,
+                    &empty_selection,
+                    self.active_viewport,
+                    bg,
+                    context_scale,
+                    Some(scale),
+                    entity,
+                    Some(&block_cache),
+                    None,
+                    None,
+                    content_viewport.then_some(1.0),
+                    self.visibility.reference_only.handles(),
+                );
+                // Dimmed: the selection colour halfway to the background,
+                // without the selected object's own highlight (measured: the
+                // other scales draw only in the halo colour).
+                let dim = [
+                    tint[0] + (bg[0] - tint[0]) * 0.5,
+                    tint[1] + (bg[1] - tint[1]) * 0.5,
+                    tint[2] + (bg[2] - tint[2]) * 0.5,
+                    tint[3],
+                ];
+                for wire in &mut context_wires {
+                    wire.color = dim;
+                    wire.selected = false;
+                    for vertex in &mut wire.text_verts {
+                        vertex.color = [dim[0], dim[1], dim[2], vertex.color[3]];
+                    }
+                }
+                wires.extend(context_wires);
+            }
+        }
+
+        let wires = Arc::new(wires);
+        if selected_part {
+            let mut cache = self.caches.annotation_selected_cache.borrow_mut();
+            if cache.len() > 16 {
+                cache.clear();
+            }
+            cache.insert(
+                key,
+                (
+                    self.selection_set.selected.clone(),
+                    self.selection_set.sub_segments.clone(),
+                    Arc::clone(&wires),
+                ),
+            );
+        } else {
+            let mut cache = self.caches.annotation_highlight_cache.borrow_mut();
+            if cache.len() > 16 {
+                cache.clear();
+            }
+            cache.insert(key, Arc::clone(&wires));
+        }
+        wires
+    }
+
+    /// Build the unified multi-viewport `Primitive` for the current layout.
+    /// Model layout → one full-window viewport (more once tiled); paper
+    /// layout → one viewport per floating content viewport. Each entry is
+    /// rendered into its own screen rectangle by its own inner pipeline.
+    pub fn build_viewports(
+        &self,
+        bounds: Rectangle,
+        model_render_mode: document::entities::ViewportRenderMode,
+        _hover_region: Option<usize>,
+        show_viewcube: bool,
+        show_interaction: bool,
+        viewcube_text_color: [f32; 4],
+    ) -> Primitive {
+        let nav_build_started = iced::time::Instant::now();
+        let perf_nav = self.take_nav_perf();
+        // Hover comes from the scene cell driven by the app-level
+        // `CursorMoved` handler — the cube overlay sits above the shader
+        // and would otherwise mask the move event from `Program::update`.
+        let hover_region = show_interaction
+            .then(|| self.view_state.viewcube_hover.get())
+            .flatten();
+        self.selection.borrow_mut().view.vp_size = (bounds.width, bounds.height);
+        if bounds.height > 0.0 {
+            self.set_render_aspect(bounds.width / bounds.height);
+            self.set_render_pixel_scale(bounds.width, bounds.height);
+        }
+        let canvas = (bounds.width.max(1.0), bounds.height.max(1.0));
+        let mut instances = self.active_viewports(canvas.0, canvas.1, model_render_mode);
+        self.push_sheet_over(&mut instances, show_interaction, true);
+        // Transparent clear — outside drawn geometry the resolve texture
+        // stays at alpha=0, so the alpha-blended blit reveals the container
+        // background (model bg, or the desk colour in a paper layout).
+        let bg_color = [0.0, 0.0, 0.0, 0.0];
+        let viewports: Vec<ViewportData> = instances
+            .iter()
+            .filter_map(|inst| {
+                let force = self.refresh_consume(self.instance_id_for(inst));
+                self.viewport_data_for(
+                    inst,
+                    canvas,
+                    hover_region,
+                    show_viewcube,
+                    show_interaction,
+                    force,
+                )
+            })
+            .collect();
+        // Empty viewports → blit nothing; the container background (model bg
+        // or the paper desk colour) stays visible.
+        let perf_nav = perf_nav.map(|mut sample| {
+            sample.build_ms = nav_build_started.elapsed().as_secs_f64() * 1000.0;
+            sample
+        });
+        Primitive {
+            scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
+            geometry_epoch: self.epochs.geometry_epoch,
+            viewports,
+            bg_color,
+            viewcube_text_color,
+            selection_color: self.display_settings.selection_color,
+            selection_effect: self.display_settings.selection_effect,
+            selection_widen: self.display_settings.selection_widen,
+            nav_perf: perf_nav,
+        }
+    }
+
+    /// Build a headless off-screen [`Primitive`] for the active layout without
+    /// mutating `vp_size`, render aspect, nav-perf, or live selection state.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn build_offscreen_primitive(
+        &self,
+        bounds: Rectangle,
+        model_render_mode: document::entities::ViewportRenderMode,
+        highlight_handles: Option<&rustc_hash::FxHashSet<document::Handle>>,
+        paper_space_last: bool,
+    ) -> Primitive {
+        let canvas = (bounds.width.max(1.0), bounds.height.max(1.0));
+        let instances = if self.current_layout == "Model" {
+            let tiles = self.view_state.model_tiles.borrow();
+            let active = self
+                .view_state.active_model_tile
+                .get()
+                .min(tiles.len().saturating_sub(1));
+            vec![ViewportInstance {
+                handle: Handle::NULL,
+                tile_idx: (!tiles.is_empty()).then_some(active),
+                screen_rect: Rectangle {
+                    x: 0.0,
+                    y: 0.0,
+                    width: canvas.0,
+                    height: canvas.1,
+                },
+                camera: self.view_state.camera.borrow().clone(),
+                render_mode: model_render_mode,
+                active: true,
+                grid_on: false,
+                paper_sheet: false,
+                sheet_over: false,
+            }]
+        } else {
+            let mut instances = self.active_viewports(canvas.0, canvas.1, model_render_mode);
+            // Plotting paper space last draws the whole sheet over the
+            // viewports below; no draw-order split then.
+            self.push_sheet_over(&mut instances, false, !paper_space_last);
+            instances
+        };
+
+        let mut viewports: Vec<ViewportData> = instances
+            .iter()
+            .filter_map(|inst| self.viewport_data_for(inst, canvas, None, false, false, true))
+            .collect();
+
+        // Retain strong Arcs so async background GPU preparation never loses Weak targets.
+        for vp in &mut viewports {
+            vp.skip_hatch = false;
+            vp.force_rasterize = true;
+            if vp._wires_copy.is_none() {
+                if let Some(wires) = vp.wires.upgrade() {
+                    vp._wires_copy = Some(wires);
+                }
+            }
+            if vp._draw_depths_copy.is_none() {
+                if let Some(depths) = vp.draw_depths.upgrade() {
+                    vp._draw_depths_copy = Some(depths);
+                }
+            }
+        }
+
+        // Paper space sheet adjustments: strip `paper_printable_area` guide and
+        // optionally split the sheet into background fill (first) + content
+        // viewports + paper overlay entities (last, matching `draw_viewports_first`).
+        if self.current_layout != "Model" && !viewports.is_empty() {
+            if let Some(wires) = viewports[0]._wires_copy.as_mut() {
+                if wires.iter().any(|w| w.name == "paper_printable_area") {
+                    Arc::make_mut(wires).retain(|w| w.name != "paper_printable_area");
+                    viewports[0].wires = Arc::downgrade(wires);
+                    viewports[0].wire_content_id = viewports[0]
+                        .wire_content_id
+                        .wrapping_mul(31)
+                        .wrapping_add(1);
+                }
+            }
+
+            if paper_space_last && viewports.len() > 1 {
+                let sheet = viewports.remove(0);
+                let mut bg_sheet = sheet.clone();
+                let empty_wires = Arc::new(Vec::new());
+                bg_sheet.wires = Arc::downgrade(&empty_wires);
+                bg_sheet._wires_copy = Some(empty_wires);
+                bg_sheet.face3d_wires = Arc::new(Vec::new());
+                bg_sheet.text_verts = Arc::new(Vec::new());
+                bg_sheet.annotation_context_wires = Arc::new(Vec::new());
+                bg_sheet.selected_annotation_context_wires = Arc::new(Vec::new());
+                bg_sheet.preview_wires = Arc::new(Vec::new());
+                bg_sheet.preview_hatches = Arc::new(Vec::new());
+                bg_sheet.preview_text_verts = Arc::new(Vec::new());
+                bg_sheet.wipeout_hatches = Arc::new(Vec::new());
+                bg_sheet.images = Arc::new(Vec::new());
+                bg_sheet.meshes = Arc::new(Vec::new());
+                let bg_hatches: Vec<_> = sheet
+                    .hatches
+                    .iter()
+                    .filter(|h| h.draw_depth <= -1.5)
+                    .cloned()
+                    .collect();
+                bg_sheet.hatches = Arc::new(bg_hatches);
+                bg_sheet.skip_background = false;
+                bg_sheet.wire_content_id = 0;
+
+                let mut overlay_sheet = sheet;
+                overlay_sheet.instance_id ^= 0x5053_4f56_4552_4c41;
+                overlay_sheet.skip_background = true;
+                if overlay_sheet.hatches.iter().any(|h| h.draw_depth <= -1.5) {
+                    Arc::make_mut(&mut overlay_sheet.hatches).retain(|h| h.draw_depth > -1.5);
+                }
+
+                let mut reordered = Vec::with_capacity(viewports.len() + 2);
+                reordered.push(bg_sheet);
+                reordered.extend(viewports);
+                reordered.push(overlay_sheet);
+                viewports = reordered;
+            }
+        }
+
+        let hl_color = [0.0, 0.72, 1.0, 1.0];
+        let mut selection_effect = false;
+        let mut selection_color = self.display_settings.selection_color;
+        let mut selection_widen = self.display_settings.selection_widen;
+        if let Some(hl) = highlight_handles.filter(|s| !s.is_empty()) {
+            let mut sig: u64 = 0xcbf29ce484222325;
+            let mut sorted: Vec<u64> = hl.iter().map(|h| h.value()).collect();
+            sorted.sort_unstable();
+            for val in sorted {
+                sig ^= val;
+                sig = sig.wrapping_mul(0x100000001b3);
+            }
+            let hl_arc = Arc::new(hl.clone());
+            selection_effect = true;
+            selection_color = hl_color;
+            selection_widen = self.display_settings.selection_widen.max(1.5);
+            for vp in &mut viewports {
+                vp.selected_handles = Arc::clone(&hl_arc);
+                vp.selection_generation = sig.max(1);
+                vp.selected_sig = sig.max(1);
+
+                if vp
+                    .hatches
+                    .iter()
+                    .any(|h| h.entity.is_some_and(|e| hl.contains(&e)))
+                {
+                    for hatch in Arc::make_mut(&mut vp.hatches).iter_mut() {
+                        if hatch.entity.is_some_and(|e| hl.contains(&e)) {
+                            hatch.color = hl_color;
+                            hatch.aci = 0;
+                            hatch.line_weight_px = hatch.line_weight_px.max(2.5);
+                            if let crate::scene::model::hatch_model::HatchPattern::Gradient {
+                                color2,
+                                ..
+                            } = &mut hatch.pattern
+                            {
+                                *color2 = hl_color;
+                            }
+                        }
+                    }
+                }
+
+                // Highlighted wipeouts may lack a wire border when WIPEOUTFRAME=0;
+                // add a cyan perimeter wire so they light up cleanly on GPU too.
+                if vp
+                    .wipeout_hatches
+                    .iter()
+                    .any(|w| w.entity.is_some_and(|e| hl.contains(&e)))
+                {
+                    let mut extra = Vec::new();
+                    for wipeout in vp.wipeout_hatches.iter() {
+                        if wipeout.entity.is_some_and(|e| hl.contains(&e))
+                            && wipeout.boundary.len() >= 2
+                        {
+                            let ox = wipeout.world_origin[0];
+                            let oy = wipeout.world_origin[1];
+                            let mut points: Vec<[f64; 3]> = wipeout
+                                .boundary
+                                .iter()
+                                .map(|&[bx, by]| [ox + f64::from(bx), oy + f64::from(by), 0.0])
+                                .collect();
+                            if points.first() != points.last() {
+                                if let Some(&first) = points.first() {
+                                    points.push(first);
+                                }
+                            }
+                            let mut wire = WireModel::solid_f64(
+                                format!("{}", wipeout.entity.unwrap_or(Handle::NULL).value()),
+                                points,
+                                hl_color,
+                                false,
+                            );
+                            wire.line_weight_px = 2.5;
+                            extra.push(wire);
+                        }
+                    }
+                    if !extra.is_empty() {
+                        if let Some(wires) = vp._wires_copy.as_mut() {
+                            Arc::make_mut(wires).extend(extra);
+                            vp.wires = Arc::downgrade(wires);
+                            vp.wire_content_id = vp.wire_content_id.wrapping_add(1);
+                        }
+                    }
+                }
+            }
+        }
+
+        Primitive {
+            scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
+            geometry_epoch: self.epochs.geometry_epoch,
+            viewports,
+            bg_color: [0.0, 0.0, 0.0, 0.0],
+            viewcube_text_color: [1.0, 1.0, 1.0, 1.0],
+            selection_color,
+            selection_effect,
+            selection_widen,
+            nav_perf: None,
+        }
+    }
+
+    /// Build a single-pane Model primitive: the viewport for tile `tile_idx`,
+    /// filling the shader widget's own `bounds` (= the pane rectangle the
+    /// `pane_grid` laid out). Each Model pane is its own shader widget, so the
+    /// camera matrices use the pane aspect for free and the primitive owns
+    /// pipeline slot `tile_idx`. The active tile renders the live camera /
+    /// render-mode; the rest use their stored snapshot.
+    pub(in crate::scene) fn build_viewport_for_pane(
+        &self,
+        bounds: Rectangle,
+        tile_idx: usize,
+        model_render_mode: document::entities::ViewportRenderMode,
+        show_viewcube: bool,
+        show_interaction: bool,
+        viewcube_text_color: [f32; 4],
+    ) -> Primitive {
+        let hover_region = show_interaction
+            .then(|| self.view_state.viewcube_hover.get())
+            .flatten();
+        let canvas = (bounds.width.max(1.0), bounds.height.max(1.0));
+        let bg_color = [0.0, 0.0, 0.0, 0.0];
+        let tiles = self.view_state.model_tiles.borrow();
+        let Some(tile) = tiles.get(tile_idx) else {
+            return Primitive {
+                scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
+                geometry_epoch: self.epochs.geometry_epoch,
+                viewports: vec![],
+                bg_color,
+                viewcube_text_color,
+                selection_color: self.display_settings.selection_color,
+                selection_effect: self.display_settings.selection_effect,
+                selection_widen: self.display_settings.selection_widen,
+                nav_perf: None,
+            };
+        };
+        let active = self.view_state.active_model_tile.get();
+        let is_active = tile_idx == active;
+        if is_active && canvas.1 > 0.0 {
+            self.set_render_aspect(canvas.0 / canvas.1);
+            self.set_render_pixel_scale(canvas.0, canvas.1);
+        }
+        let nav_build_started = iced::time::Instant::now();
+        let perf_nav = if is_active {
+            self.take_nav_perf()
+        } else {
+            None
+        };
+        let camera = if is_active {
+            self.view_state.camera.borrow().clone()
+        } else {
+            tile.camera.clone()
+        };
+        let inst = ViewportInstance {
+            handle: Handle::NULL,
+            tile_idx: Some(tile_idx),
+            // Fills the whole widget (= pane); normalized rect is (0,0,1,1).
+            screen_rect: Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: canvas.0,
+                height: canvas.1,
+            },
+            camera,
+            render_mode: if is_active {
+                model_render_mode
+            } else {
+                tile.render_mode
+            },
+            active: is_active,
+            grid_on: tile.grid_on,
+            paper_sheet: false,
+            sheet_over: false,
+        };
+        let force = self.refresh_consume(self.instance_id_for(&inst));
+        let viewports = self
+            .viewport_data_for(
+                &inst,
+                canvas,
+                hover_region,
+                show_viewcube,
+                show_interaction,
+                force,
+            )
+            .into_iter()
+            .collect();
+        let perf_nav = perf_nav.map(|mut sample| {
+            sample.build_ms = nav_build_started.elapsed().as_secs_f64() * 1000.0;
+            sample
+        });
+        Primitive {
+            scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
+            geometry_epoch: self.epochs.geometry_epoch,
+            viewports,
+            bg_color,
+            viewcube_text_color,
+            selection_color: self.display_settings.selection_color,
+            selection_effect: self.display_settings.selection_effect,
+            selection_widen: self.display_settings.selection_widen,
+            nav_perf: perf_nav,
+        }
+    }
+
+    /// Build one `ViewportData` from a `ViewportInstance`: gathers the
+    /// viewport's geometry (full model for the Model view / `Handle::NULL`,
+    /// or the layer-frozen subset for a paper viewport), its camera
+    /// uniforms, and the normalized screen rectangle.
+    fn viewport_data_for(
+        &self,
+        inst: &ViewportInstance,
+        canvas: (f32, f32),
+        hover_region: Option<usize>,
+        show_viewcube: bool,
+        show_interaction: bool,
+        force_rasterize: bool,
+    ) -> Option<ViewportData> {
+        // Cumulative stage times for the PERF trace: which step of building a
+        // viewport's data is slow after an edit. The clock covers the whole
+        // body, the wire-source acquisition included — it used to start after
+        // that acquisition, one line below the `vp_mark("wires")` meant to
+        // report it, so `vp-build wires=` read 0.0 ms however long it took and
+        // an edit frame measured at `build=141.52ms` reported 0.0 ms for every
+        // stage it had.
+        let vp_started = crate::perf::enabled().then(iced::time::Instant::now);
+        let vp_mark = |stage: &str| {
+            if let Some(started) = vp_started {
+                crate::perf_record!(
+                    "[perf] vp-build {stage}={:.1}ms",
+                    started.elapsed().as_secs_f64() * 1000.0
+                );
+            }
+        };
+        let display = self.viewport_display_settings(inst);
+        let mut flags = render_mode_flags(inst.render_mode);
+        if let Some(style) = display.visual_style.as_ref() {
+            if flags.mesh_fill && style.face_lighting_quality == 1 {
+                flags.flat_shade = true;
+            }
+        }
+        let view_wireframe = !flags.face3d_fill;
+
+        // Clip the viewport rect to the canvas; size the per-viewport MSAA
+        // / depth / resolve textures to that visible portion. Sizing them
+        // to the full vp rect would blow past wgpu's per-dimension texture
+        // limit (8192 on common GPUs) once paper-space zoom grows the rect
+        // far enough off the canvas.
+        let full = inst.screen_rect;
+        if full.width <= 0.0 || full.height <= 0.0 {
+            return None;
+        }
+        let visible_x = full.x.max(0.0);
+        let visible_y = full.y.max(0.0);
+        let visible_x_end = (full.x + full.width).min(canvas.0);
+        let visible_y_end = (full.y + full.height).min(canvas.1);
+        let visible_w = (visible_x_end - visible_x).max(0.0);
+        let visible_h = (visible_y_end - visible_y).max(0.0);
+        if visible_w < 1.0 || visible_h < 1.0 {
+            return None;
+        }
+        let uo = ((visible_x - full.x) / full.width).clamp(0.0, 1.0);
+        let vo = ((visible_y - full.y) / full.height).clamp(0.0, 1.0);
+        let us = (visible_w / full.width).clamp(0.0, 1.0);
+        let vs = (visible_h / full.height).clamp(0.0, 1.0);
+
+        // EVERY wire source is resident + camera-independent now (unified
+        // static-hold, `resident_wires_for`) and stamps its stable
+        // [`WIRE_CONTENT_GEN`] id into `last_model_wire_gen` — Model tiles,
+        // the paper sheet, content viewports and the pick composite alike. So
+        // the GPU wire upload, the Face3D split and the SDF text gather below
+        // are all skipped while the content is unchanged, and
+        // `render_signature` stays stable so paper hits the single-blit scene
+        // cache exactly like Model.
+        let (base_arc, wire_source) = if let Some(tile_idx) = inst.tile_idx {
+            let aspect = if full.height > 0.0 {
+                full.width / full.height
+            } else {
+                1.0
+            };
+            (
+                self.model_tile_wires_arc(tile_idx, &inst.camera, aspect, full.height),
+                "tile",
+            )
+        } else if inst.paper_sheet {
+            // The sheet renders the paper block's own entities + viewport
+            // borders — NOT the projected viewport content (the GPU content
+            // viewports draw that themselves).
+            (self.paper_sheet_wires_arc(), "sheet")
+        } else if inst.handle == document::Handle::NULL {
+            (self.entity_wires_arc(), "entity")
+        } else {
+            (
+                self.model_wires_for_viewport_arc(inst.handle, full.height),
+                "viewport",
+            )
+        };
+        // Which source paid, and for how many wires: the four branches are
+        // very different amounts of work and the cumulative stage line cannot
+        // tell them apart.
+        if let Some(started) = vp_started {
+            crate::perf_record!(
+                "[perf] vp-wires {:>7.2}ms source={} wires={}",
+                started.elapsed().as_secs_f64() * 1000.0,
+                wire_source,
+                base_arc.len(),
+            );
+        }
+        vp_mark("wires");
+        let source_gen = self.tessellation.last_model_wire_gen.get();
+        let styled_fill_source = Arc::clone(&base_arc);
+        let (base_arc, styled_gen) = self.display_styled_wires(base_arc, source_gen);
+        self.tessellation.last_model_wire_gen.set(styled_gen);
+        vp_mark("styled");
+        // A sheet with entities after the first content viewport in draw order
+        // draws in two passes, under and over the viewports.
+        let sheet_split = self.sheet_split_for(inst, show_interaction);
+        if inst.sheet_over && sheet_split.is_none() {
+            return None;
+        }
+        let base_arc = match &sheet_split {
+            Some(split) => self.caches.paper_sheet_split_cache.borrow_mut().wires.part(
+                &base_arc,
+                split.key,
+                inst.sheet_over,
+                |w| split.is_over_name(&w.name),
+            ),
+            None => base_arc,
+        };
+        // Wire-buffer content id for the upload gate. Preview / interim wires
+        // are NOT part of this buffer anymore (they go in a separate per-frame
+        // overlay buffer below), so the base id is the source's stable content
+        // gen — a drag or camera move never re-uploads the base wire set.
+        let base_wire_content_id = match &sheet_split {
+            Some(split) => (styled_gen ^ split.key.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                .wrapping_mul(2)
+                .wrapping_add(u64::from(inst.sheet_over)),
+            None => styled_gen,
+        };
+        let base_wire_patch = if sheet_split.is_some() {
+            None
+        } else {
+            self.model_wire_patch_for(base_wire_content_id)
+        };
+        // Split Face3D wires from the rest. The split is content-only (keyed
+        // by the wire-set content id), so while the geometry is unchanged it's
+        // memoized rather than re-walking every wire (handle lookup + clone)
+        // each frame — for every source, since all ids are stable now.
+        let (face3d_wires, other_arc) = {
+            let cached = {
+                self.caches.split_cache
+                    .borrow()
+                    .get(&base_wire_content_id)
+                    .cloned()
+            };
+            let inherited_empty = if let Some((base, patch)) = base_wire_patch.as_ref() {
+                if patch.face_pass_changed {
+                    None
+                } else {
+                    self.caches.split_cache
+                        .borrow()
+                        .get(base)
+                        .filter(|(_, others)| others.is_none())
+                        .cloned()
+                }
+            } else {
+                None
+            };
+            let (fa, oa) = cached.or(inherited_empty).unwrap_or_else(|| {
+                // No Face3D wire at all (pure 2-D drawings, mesh imports):
+                // "others" would be a wire-for-wire copy of the base set —
+                // mark it `None` and use the base set directly instead of
+                // duplicating it (#358). The base Arc itself must not be
+                // stored in the cache (see the `split_cache` field docs).
+                let (fa, oa) = if !self.has_face3d() {
+                    (Arc::new(Vec::new()), None)
+                } else {
+                    let face3d_handles: rustc_hash::FxHashSet<u64> = self
+                        .document
+                        .entities()
+                        .filter_map(|e| match e {
+                            EntityType::Face3D(f) => Some(f.common.handle.value()),
+                            _ => None,
+                        })
+                        .collect();
+                    if face3d_handles.is_empty() {
+                        (Arc::new(Vec::new()), None)
+                    } else if base_arc.iter().any(|w| {
+                        w.name
+                            .parse::<u64>()
+                            .ok()
+                            .is_some_and(|v| face3d_handles.contains(&v))
+                    }) {
+                        let (f, o) = split_face3d_wires_with_handles(&base_arc, &face3d_handles);
+                        (Arc::new(f), Some(Arc::new(o)))
+                    } else {
+                        (Arc::new(Vec::new()), None)
+                    }
+                };
+                // Ids change on rebuild, so old keys die naturally; the cap
+                // just bounds pathological churn. It stays above what one
+                // frame draws: below it, the cache emptied on every frame.
+                // Each entry splits a whole set, so no fixed floor beyond
+                // that: other layouts' splits held memory until it ran out
+                // (#3260).
+                let cap = self.frame_wire_set_count() + 1;
+                let mut c = self.caches.split_cache.borrow_mut();
+                if c.len() > cap {
+                    c.clear();
+                }
+                c.insert(base_wire_content_id, (fa.clone(), oa.clone()));
+                (fa, oa)
+            });
+            self.caches.split_cache
+                .borrow_mut()
+                .entry(base_wire_content_id)
+                .or_insert_with(|| (fa.clone(), oa.clone()));
+            (fa, oa.unwrap_or_else(|| Arc::clone(&base_arc)))
+        };
+        // Base wire set — the cached `other` Arc directly, never cloned to
+        // append overlays. Preview / interim wires ride in their own small
+        // per-frame buffer so the (potentially huge) base buffer stays resident
+        // and unchanged while a command preview or grip drag is live.
+        let all_wires = other_arc;
+        vp_mark("split");
+        // The 3-D wireframe deliberately ignores entity draw order and lets
+        // true depth decide overlaps. Tag its resident wire id separately so
+        // switching between the 2-D and 3-D styles rebuilds the GPU constants
+        // even though the world-space geometry itself did not change. The
+        // incremental patch's base id receives the same tag, preserving the
+        // arena fast path after the first mode switch.
+        let wire_mode_tag =
+            u64::from(inst.render_mode == document::entities::ViewportRenderMode::Wireframe3D);
+        let wire_content_id = base_wire_content_id
+            .wrapping_mul(2)
+            .wrapping_add(wire_mode_tag);
+        let wire_patch = base_wire_patch
+            .map(|(base, patch)| (base.wrapping_mul(2).wrapping_add(wire_mode_tag), patch));
+        // A live overlay belongs to one drawing space, but every viewport that
+        // displays that space must project the same world-space preview. In a
+        // paper layout, model-space overlays go to all content viewports while
+        // paper-space overlays stay on the sheet. This also keeps model-space
+        // coordinates out of the full-canvas sheet pass (#540).
+        let show_live_overlay = show_interaction
+            && if self.current_layout == "Model" {
+                true
+            } else if self.active_viewport.is_some() {
+                !inst.paper_sheet
+            } else {
+                // The sheet's overlay draws on its topmost pass.
+                inst.paper_sheet && (inst.sheet_over || sheet_split.is_none())
+            };
+        let (selected_annotation_context_wires, annotation_context_wires) = if show_live_overlay {
+            (
+                self.annotation_context_highlight_wires(inst, true),
+                self.annotation_context_highlight_wires(inst, false),
+            )
+        } else {
+            (Arc::new(Vec::new()), Arc::new(Vec::new()))
+        };
+        vp_mark("annotation-highlight");
+        // 2D wireframe draws no cloud points; the clouds show their extents
+        // and a message there instead (drawn with the live overlays).
+        let wireframe_2d = inst.render_mode == document::entities::ViewportRenderMode::Wireframe2D;
+        let cloud_2d_wires = if wireframe_2d && show_live_overlay && !inst.paper_sheet {
+            self.point_cloud_2d_wires()
+        } else {
+            Vec::new()
+        };
+        let (indicator_wires, indicator_hatches) = if show_live_overlay {
+            let pixel = 2.0 * inst.camera.ortho_size() as f64 / f64::from(full.height.max(1.0));
+            let (wires, mut hatches) = self.table_indicator_overlay(pixel);
+            hatches.extend(self.anno_monitor_overlay(pixel));
+            (wires, hatches)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let (interim_wire, command_preview) = self.shown_rubber_band();
+        let mut preview_wires = if !show_live_overlay
+            || (interim_wire.is_none()
+                && command_preview.is_empty()
+                && self.highlights.constraint_hover_wires.is_empty()
+                && self.highlights.ducs_face_wires.is_empty()
+                && self.highlights.picked_face_wires.is_empty()
+                && self.highlights.cv_net_wires.is_empty()
+                && cloud_2d_wires.is_empty()
+                && indicator_wires.is_empty())
+        {
+            Arc::new(Vec::new())
+        } else {
+            let mut v: Vec<WireModel> = Vec::with_capacity(
+                command_preview.len()
+                    + self.highlights.constraint_hover_wires.len()
+                    + cloud_2d_wires.len()
+                    + 1,
+            );
+            if let Some(iw) = interim_wire {
+                v.push(iw.clone());
+            }
+            v.extend(command_preview.iter().cloned());
+            v.extend(self.highlights.constraint_hover_wires.iter().cloned());
+            v.extend(self.highlights.ducs_face_wires.iter().cloned());
+            v.extend(self.highlights.picked_face_wires.iter().cloned());
+            v.extend(self.highlights.cv_net_wires.values().flatten().cloned());
+            v.extend(cloud_2d_wires);
+            v.extend(indicator_wires);
+            Arc::new(v)
+        };
+        let preview_hatches = if show_live_overlay {
+            let hatches = self.render_preview_hatches();
+            if indicator_hatches.is_empty() {
+                hatches
+            } else {
+                let mut all = (*hatches).clone();
+                all.extend(indicator_hatches);
+                Arc::new(all)
+            }
+        } else {
+            Arc::new(Vec::new())
+        };
+        vp_mark("preview-hatches");
+
+        // Per-viewport frozen-layer set for a paper content viewport. Content
+        // viewports hide special fills, media, meshes and lights on VP-frozen
+        // layers too, matching the already-filtered resident wire set.
+        let vp_frozen: rustc_hash::FxHashSet<Handle> = if !inst.paper_sheet
+            && inst.tile_idx.is_none()
+            && inst.handle != document::Handle::NULL
+        {
+            self.viewport_hidden_handles(inst.handle)
+        } else {
+            rustc_hash::FxHashSet::default()
+        };
+        let lighting_block = if inst.paper_sheet {
+            self.current_layout_block_handle()
+        } else {
+            self.content_render_block_handle()
+        };
+
+        // Build the camera at the *full* viewport's aspect so the ortho
+        // frustum matches what the viewport entity stores, then post-
+        // multiply by a clip-space "zoom into the visible sub-rect" that
+        // maps the visible portion to NDC [-1, 1]. Geometry passes
+        // rasterize into a visible-sized MSAA, so `viewport_size` (used
+        // by the wire shader to extrude line thickness in screen pixels)
+        // must be the visible size — but `world_per_pixel` is invariant
+        // under cropping (full_h cancels with vs) so the value computed
+        // from the full bounds is the one we want.
+        let full_bounds = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: full.width.max(1.0),
+            height: full.height.max(1.0),
+        };
+        let mut uniforms = Uniforms::new(&inst.camera, full_bounds, self.lineweights_on_screen());
+        if self.current_layout == "Model" {
+            uniforms.lineweight_scale = -self.display_settings.model_lineweight_scale;
+        } else {
+            let paper_per_pixel = 2.0 * self.view_state.camera.borrow().ortho_size() / canvas.1.max(1.0);
+            let paper_units_per_mm = self.paper_space_unit_factor() as f32;
+            uniforms.lineweight_scale = paper_units_per_mm / paper_per_pixel / MM_TO_PX;
+        }
+
+        // Model space: scale linetypes by the current annotation scale's ratio
+        // (1:100 draws them 100 times longer) so they match a paper-space
+        // viewport at that scale. The ratio alone: a linetype is defined in
+        // drawing units, so the paper-millimetre conversion that
+        // `annotation_scale` carries shrank a metre drawing's dashes 1000
+        // times, below a pixel, and they drew solid (#2036).
+        if self.current_layout == "Model" {
+            if let Some(ratio) = model_linetype_ratio(&self.document) {
+                uniforms.linetype_scale = ratio;
+            }
+        } else if !inst.paper_sheet && inst.handle != Handle::NULL {
+            if let Some(factor) = self.viewport_psltscale_factor(inst.handle) {
+                uniforms.linetype_scale = factor;
+            }
+        }
+        if preview_wires.iter().any(|wire| wire.name == "from_guide") {
+            scale_from_guide_dashes(
+                Arc::make_mut(&mut preview_wires).as_mut_slice(),
+                uniforms.world_per_pixel,
+                uniforms.linetype_scale,
+            );
+        }
+        // Crop the rotation-only RTE view-projection to the visible sub-rect.
+        uniforms.view_rot = crop_view_proj(uniforms.view_rot, uo, vo, us, vs);
+        uniforms.viewport_size = [visible_w, visible_h];
+        uniforms.flat_shade = if flags.flat_shade { 1.0 } else { 0.0 };
+        uniforms.transparency_enable = if self.display_settings.transparency_display { 1.0 } else { 0.0 };
+        uniforms.highlight_widen = self.display_settings.selection_widen;
+        uniforms.edge_rgb = crate::scene::pipeline::uniforms::edge_rgb_bits(self.display_settings.edge_color);
+        uniforms.viewport_background = display.background.base;
+        uniforms.view_tone = [display.brightness, display.contrast, 0.0, 0.0];
+        uniforms.background_top = display.background.colors[0];
+        uniforms.background_middle = display.background.colors[1];
+        uniforms.background_bottom = display.background.colors[2];
+        uniforms.background_aux0 = display.background.colors[3];
+        uniforms.background_aux1 = display.background.colors[4];
+        uniforms.background_params = display.background.params;
+        uniforms.background_image_params = display.background.image_params;
+        uniforms.background_image_transform = display.background.image_transform;
+        uniforms.environment_params = display.background.environment_params;
+        let environment_scale = (inst.camera.fov_y * 0.5).tan().max(1e-4);
+        uniforms.environment_view = glam::Mat4::from_quat(inst.camera.rotation)
+            * glam::Mat4::from_scale(glam::Vec3::new(
+                visible_w / visible_h.max(1.0) * environment_scale,
+                environment_scale,
+                1.0,
+            ));
+        uniforms.fog_color = display.background.fog_color;
+        uniforms.fog_params = display.background.fog_params;
+        uniforms.fog_distances = display.background.fog_distances;
+        if let Some(style) = display.visual_style.as_ref() {
+            let opacity = if style.face_modifier & 1 != 0 {
+                style.face_opacity
+            } else {
+                1.0
+            };
+            let highlight = if style.face_modifier & 2 != 0 {
+                (style.face_specular / 100.0).clamp(0.0, 1.0)
+            } else {
+                crate::scene::pipeline::uniforms::DEFAULT_HIGHLIGHT
+            };
+            uniforms.visual_style = [
+                style.face_color_mode as f32,
+                opacity,
+                highlight,
+                (style.brightness / 10.0).clamp(-1.0, 1.0),
+            ];
+            uniforms.visual_style_color = style.mono_color.unwrap_or([1.0, 1.0, 1.0, 1.0]);
+        }
+        vp_mark("before-lighting");
+        self.apply_document_lighting(&mut uniforms, lighting_block, &vp_frozen, inst);
+        vp_mark("lighting");
+
+        // `screen_rect` carries the *visible* sub-rectangle in normalized
+        // canvas coords — that's what `Pipeline::prepare` uses to size
+        // the per-viewport textures and what `Primitive::render` uses to
+        // pick the surface destination. The UV crop uniform reads as
+        // identity here, since the texture already covers exactly the
+        // visible portion.
+        let screen_rect = Rectangle {
+            x: visible_x / canvas.0,
+            y: visible_y / canvas.1,
+            width: visible_w / canvas.0,
+            height: visible_h / canvas.1,
+        };
+
+        // The paper sheet instance renders only the paper layout block's own
+        // fills (plus a synthetic white fill for the printable area) — NOT the
+        // model-block hatches. Those belong inside the floating content
+        // viewports; rendering them on the full-canvas sheet would let them
+        // bleed past the viewport borders whenever model coords overlap the
+        // paper area. Content viewport model builders are block-filtered too;
+        // the scissor only clips their already-correct Model Space set.
+        let (hatches, wipeout_hatches, paper_images) = if inst.paper_sheet {
+            let (hatches, wipeouts, mut images) =
+                self.paper_sheet_render_models_for_view(show_interaction);
+            let mut wipeouts = wipeouts;
+            if let Some(split) = &sheet_split {
+                let over = |e: &Option<Handle>| e.is_some_and(|h| split.is_over(h.value()));
+                let mut cache = self.caches.paper_sheet_split_cache.borrow_mut();
+                wipeouts = cache.wipeouts.part(&wipeouts, split.key, inst.sheet_over, |h| over(&h.entity));
+                images = cache.images.part(&images, split.key, inst.sheet_over, |i| over(&i.entity));
+            }
+            (hatches, wipeouts, Some(images))
+        } else {
+            let hatches = self.hatch_models_for_viewport(inst.handle, &vp_frozen, show_interaction);
+            vp_mark("hatch-models");
+            let wipeouts = self.wipeout_models_for_viewport(inst.handle, &vp_frozen);
+            vp_mark("wipeout-models");
+            (hatches, wipeouts, None)
+        };
+        vp_mark("hatches");
+        let viewport_scale = if inst.paper_sheet {
+            1.0
+        } else {
+            self.document
+                .get_entity(inst.handle)
+                .and_then(|entity| match entity {
+                    EntityType::Viewport(viewport) => Some(vp_effective_scale(
+                        viewport.custom_scale,
+                        viewport.view_height,
+                        viewport.height,
+                    )),
+                    _ => None,
+                })
+                .unwrap_or(1.0)
+        };
+        let pattern_scale = (self.paper_space_unit_factor() / viewport_scale.max(1.0e-9)) as f32;
+        let styled_wire_fills =
+            self.display_styled_wire_fills(&styled_fill_source, source_gen, pattern_scale);
+        let mut hatches = self.display_styled_hatches(
+            hatches,
+            styled_wire_fills.as_ref().filter(|fills| !fills.is_empty()),
+            pattern_scale,
+        );
+        if let Some(split) = &sheet_split {
+            hatches = self.caches.paper_sheet_split_cache.borrow_mut().hatches.part(
+                &hatches,
+                split.key,
+                inst.sheet_over,
+                |h| h.entity.is_some_and(|e| split.is_over(e.value())),
+            );
+        }
+        vp_mark("styled-hatches");
+        let images = if let Some(images) = paper_images {
+            images
+        } else {
+            self.images_for_viewport(inst.handle, &vp_frozen)
+        };
+        vp_mark("images");
+        // The paper sheet shows the layout's own 2-D content (fills, borders,
+        // annotation) — never the model's 3-D solids. Those are drawn inside
+        // the floating content viewports, whose model camera + per-viewport
+        // scissor place and clip them correctly. Feeding the model mesh set to
+        // the sheet piles every solid onto the paper origin, because the sheet
+        // camera works in paper coordinates, not model space — the same reason
+        // the sheet excludes model hatches and wires above.
+        let meshes = if inst.paper_sheet {
+            Arc::new(Vec::new())
+        } else {
+            self.meshes_for_viewport(inst.handle, &vp_frozen)
+        };
+        let point_clouds = if inst.sheet_over {
+            Arc::default()
+        } else {
+            self.point_clouds_for_viewport(inst.handle, &vp_frozen, inst.paper_sheet || wireframe_2d)
+        };
+        vp_mark("meshes-clouds");
+
+        // SDF text quads (behind OCS_TEXT_SDF). The glyph quads ride on each
+        // entity's own wire (produced by the tessellator, transformed for
+        // block instances by the block-expand loop), so here we simply gather
+        // them from this viewport's wire set. This covers model text, block-
+        // internal text and the paper sheet's own annotation alike — each set
+        // draws only the text that belongs to it. Cached on the wire content
+        // id so an unchanged wire set is not re-walked every frame.
+        // The reuse fallback inside the gather is keyed per wire SOURCE — the
+        // sheet, a Model tile, a content viewport and the implicit view carry
+        // different glyph sets even at the same geometry epoch (#403). Paper
+        // sheets must also include their layout block: switching layouts does
+        // not change the geometry epoch, and a role-only key reused the prior
+        // sheet's glyph coordinates while its wires moved correctly. Tiles
+        // share the resident Model set, so they share one key; tiles and the
+        // implicit view mix in the current layout block (BEDIT swaps sets
+        // without a geometry delta, and a fixed tile key kept drawing the
+        // drawing's text inside the block editor, #3685).
+        let text_source_key: u64 = if inst.tile_idx.is_some() {
+            0x1000_0000_0000_0000 | self.current_layout_block_handle().value()
+        } else if inst.paper_sheet {
+            0x2000_0000_0000_0000
+                | u64::from(inst.sheet_over) << 59
+                | self.current_layout_block_handle().value()
+        } else if inst.handle == document::Handle::NULL {
+            0x4000_0000_0000_0000 | self.current_layout_block_handle().value()
+        } else {
+            0x3000_0000_0000_0000 | inst.handle.value()
+        };
+        let draw_depths = if inst.render_mode == document::entities::ViewportRenderMode::Wireframe3D
+        {
+            Arc::clone(&self.tessellation.no_draw_depths)
+        } else {
+            self.draw_depth_map()
+        };
+        vp_mark("meshes-depths");
+        let text_verts =
+            self.gather_text_verts(&all_wires, wire_content_id, text_source_key, &draw_depths);
+        vp_mark("text");
+        // Grip-drag / command-preview glyphs, excluded from the epoch-cached base
+        // gather above. Two sources, both tiny (one operation's worth) and walked
+        // per frame: the overlay wires' own glyphs (MOVE / COPY / ROTATE / SCALE /
+        // STRETCH / MIRROR ghosts carry text_verts) and `self.previews.preview_text` (the
+        // grip-slide fast path, which emits bare glyphs with empty preview_wires).
+        // The two never overlap — a slide leaves preview_wires empty — so a plain
+        // concat is correct, no double-draw (issue #316).
+        let preview_text_verts = {
+            let mut pv: Vec<crate::scene::pipeline::text_gpu::TextVertex> = Vec::new();
+            for w in preview_wires.iter() {
+                if !w.text_verts.is_empty() {
+                    pv.extend_from_slice(&w.text_verts);
+                }
+            }
+            if show_live_overlay {
+                pv.extend_from_slice(&self.previews.preview_text);
+            }
+            Arc::new(pv)
+        };
+        // Stable per-viewport identity, so a reused pipeline slot can tell it
+        // changed occupant and reset its caches.
+        let instance_id = self.render_instance_id(inst);
+        // A paper content viewport with a non-rectangular clip entity gets its
+        // boundary projected into this render target's NDC (paper shape mapped
+        // through the same visible-sub-rect crop as the content). Rectangular
+        // viewports, the paper sheet and Model tiles clip via their own render
+        // rectangle and need no stencil boundary.
+        let clip_boundary_ndc = if !inst.paper_sheet
+            && inst.tile_idx.is_none()
+            && inst.handle != document::Handle::NULL
+            && self.current_layout != "Model"
+        {
+            Arc::new(self.viewport_clip_boundary_ndc(inst.handle, uo, vo, us, vs))
+        } else {
+            Arc::new(vec![])
+        };
+        let navigating = !inst.paper_sheet && self.navigating_lod();
+        let point_cloud_light = {
+            use crate::scene::model::point_cloud::{setting, setting_value};
+            let value = |name| setting(name).map_or(0, |s| setting_value(&self.document, s)) as f32;
+            // Lit only in the shaded styles, as the reference.
+            let lighting = if flags.mesh_fill && !flags.hidden_line {
+                value("POINTCLOUDLIGHTING")
+            } else {
+                0.0
+            };
+            let source = value("POINTCLOUDLIGHTSOURCE");
+            // The lights follow the view (measured from the reference in
+            // view coordinates: right, up, toward the viewer): the default
+            // lighting is a key light from the upper left and a fill light
+            // from the lower right, the other source one light from above.
+            let view = |x: f32, y: f32, z: f32| {
+                (inst.camera.rotation * glam::Vec3::new(x, y, z)).normalize_or(glam::Vec3::Z)
+            };
+            // Hand-tuned light-direction fixture: the `0.318` component only
+            // looks like 1/π, so keep the tuned value verbatim.
+            #[allow(clippy::approx_constant)]
+            let (first, second) = if source > 0.5 {
+                (view(-0.034, 0.987, 0.158), glam::Vec3::ZERO)
+            } else {
+                (view(-0.512, 0.500, 0.698), view(0.834, -0.451, 0.318))
+            };
+            // While the view moves, POINTCLOUDRTDENSITY per cent of the points.
+            let fraction = if navigating {
+                value("POINTCLOUDRTDENSITY") / 100.0
+            } else {
+                1.0
+            };
+            [
+                lighting, source, fraction, 0.0, first.x, first.y, first.z, 0.0, second.x,
+                second.y, second.z, 0.0,
+            ]
+        };
+        // Cached per (selection, hover) generation: rebuilding the two sets
+        // and the signature every frame per viewport scaled with the selection
+        // size even while idle.
+        let (interaction_selected, interaction_hover, interaction_sig) =
+            self.cached_viewport_interaction_sets(show_interaction);
+        Some(ViewportData {
+            instance_id,
+            force_rasterize,
+            wires: Arc::downgrade(&all_wires),
+            _wires_copy: (!self.is_resident_wire_set(&all_wires)).then(|| Arc::clone(&all_wires)),
+            clip_boundary_ndc,
+            preview_wires,
+            annotation_context_wires,
+            selected_annotation_context_wires,
+            preview_hatches,
+            face3d_wires,
+            text_verts,
+            preview_text_verts,
+            draw_depth_generation: self.draw_depth_generation(),
+            draw_depths: Arc::downgrade(&draw_depths),
+            _draw_depths_copy: None,
+            hatches,
+            wipeout_hatches,
+            images,
+            point_cloud_clip: if point_clouds.clouds.is_empty() {
+                Vec::new()
+            } else {
+                self.live_section_clip_planes()
+            },
+            point_clouds,
+            point_cloud_light,
+            meshes,
+            background_image: display.background.image.clone(),
+            environment_image: display.background.environment.clone(),
+            uniforms,
+            view_dir: (inst.camera.rotation * glam::Vec3::NEG_Z).normalize_or(glam::Vec3::NEG_Z),
+            cam_rotation: inst.camera.view_rotation_mat() * self.viewcube_ucs_mat(),
+            compass_rotation: inst.camera.view_rotation_mat(),
+            // Only the active viewport gets the hovered-region highlight.
+            hover_region: if inst.active { hover_region } else { None },
+            viewcube_opacity: self.view_state.viewcube_opacity.get(),
+            // The cube shows only on the active viewport, and only while the
+            // caller (the widget) says there is room for it beside the render
+            // bar — so it hides adaptively when the viewport gets narrow.
+            show_viewcube: inst.active && show_viewcube,
+            fill_mode: self.document.header.fill_mode,
+            view_wireframe,
+            show_2d_solid_fills: flags.show_2d_solid_fills,
+            mesh_fill: flags.mesh_fill,
+            show_3d_edges: flags.show_3d_edges,
+            // The wireframe styles show silhouettes by DISPSILH alone; the
+            // style's silhouette edges apply to the shaded and hidden ones.
+            display_silhouette: flags.hidden_line
+                || self.document.header.display_silhouette
+                || (!view_wireframe
+                    && display.visual_style.as_ref().is_some_and(|style| {
+                        style.silhouette_width > 0 && style.edges_visible()
+                    })),
+            hidden_line: flags.hidden_line,
+            // VSOCCLUDEDEDGES, or the style's obscured edge flag (4).
+            occluded_edges: flags.hidden_line
+                && (self.display_settings.occluded_edges
+                    || display
+                        .visual_style
+                        .as_ref()
+                        .is_some_and(|style| style.edge_style & 4 != 0)),
+            // Interaction LOD: suppress the costly hatch pass while the view is
+            // actively moving; the scene-render cache holds the full-quality
+            // (hatched) frame once it settles. Only applied to the on-screen
+            // Model / paper content — the paper *sheet* keeps its fills.
+            skip_hatch: self.hatch_lod_enabled() && navigating,
+            // A floating viewport shows the page behind it unless it has a
+            // background of its own.
+            skip_background: inst.sheet_over
+                || (!inst.paper_sheet
+                    && self.current_layout != "Model"
+                    && display.background.params[0] < 0.5),
+            geometry_epoch: self.epochs.geometry_epoch,
+            camera_generation: self.epochs.camera_generation,
+            wire_content_id,
+            wire_patch,
+            selected_handles: interaction_selected,
+            hover_handles: interaction_hover,
+            selection_generation: self
+                .selection_set.selection_generation
+                .wrapping_mul(2)
+                .wrapping_add(u64::from(!show_interaction)),
+            hover_generation: self
+                .highlights.hover_generation
+                .wrapping_mul(2)
+                .wrapping_add(u64::from(!show_interaction)),
+            separate_wire_highlights: self.current_layout == "Model"
+                && wireframe_2d
+                && !flags.mesh_fill
+                && !flags.hidden_line,
+            selected_sig: interaction_sig,
+            screen_rect,
+        })
+    }
+
+    /// Update viewcube hover state from cursor position within `bounds`.
+    ///
+    /// The cube draws in the top-right of the *active model tile* (which fills
+    /// the canvas when there is a single tile), so the hover hit-test maps the
+    /// cursor into that tile's local space and uses the tile's dimensions.
+    pub(in crate::scene) fn update_viewcube_state(
+        &self,
+        state: &mut CameraState,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) {
+        let pos = cursor.position_in(bounds);
+        let cam_rotation = self.view_state.camera.borrow().view_rotation_mat() * self.viewcube_ucs_mat();
+        if let Some(p) = pos {
+            let tile = self.active_model_tile_bounds(bounds.width, bounds.height);
+            state.hover_region = hover_id(
+                p.x - tile.x,
+                p.y - tile.y,
+                tile.width,
+                tile.height,
+                cam_rotation,
+                VIEWCUBE_PX,
+            );
+        } else {
+            state.hover_region = None;
+        }
+    }
+
+    pub(in crate::scene) fn viewcube_mouse_interaction(
+        &self,
+        state: &CameraState,
+    ) -> mouse::Interaction {
+        if state.hover_region.is_some() {
+            mouse::Interaction::Pointer
+        } else {
+            mouse::Interaction::default()
+        }
+    }
+}
+
+// ── Linetype pattern helper ───────────────────────────────────────────────
+
+/// Whether a wire belongs to a Face3D entity, by document handle lookup —
+/// so no changes to WireModel are needed.
+#[allow(dead_code)]
+fn is_face3d_wire(w: &WireModel, document: &document::Document) -> bool {
+    w.name
+        .parse::<u64>()
+        .ok()
+        .and_then(|v| document.get_entity(Handle::new(v)))
+        .map(|e| matches!(e, EntityType::Face3D(_)))
+        .unwrap_or(false)
+}
+
+/// Partition a wire list into (face3d_wires, other_wires).
+///
+/// O(N) per geometry epoch — acceptable since it runs once per epoch.
+#[allow(dead_code)]
+fn split_face3d_wires(
+    wires: &[WireModel],
+    document: &document::Document,
+) -> (Vec<WireModel>, Vec<WireModel>) {
+    let face3d_handles: rustc_hash::FxHashSet<u64> = document
+        .entities()
+        .filter_map(|e| match e {
+            EntityType::Face3D(f) => Some(f.common.handle.value()),
+            _ => None,
+        })
+        .collect();
+    split_face3d_wires_with_handles(wires, &face3d_handles)
+}
+
+/// Partition a wire list into (face3d_wires, other_wires) using pre-indexed Face3D handle values.
+fn split_face3d_wires_with_handles(
+    wires: &[WireModel],
+    face3d_handles: &rustc_hash::FxHashSet<u64>,
+) -> (Vec<WireModel>, Vec<WireModel>) {
+    let mut face3d = Vec::new();
+    let mut others = Vec::new();
+    for w in wires {
+        let is_face = if face3d_handles.is_empty() {
+            false
+        } else {
+            w.name
+                .parse::<u64>()
+                .ok()
+                .is_some_and(|v| face3d_handles.contains(&v))
+        };
+        if is_face {
+            face3d.push(w.clone());
+        } else {
+            others.push(w.clone());
+        }
+    }
+    (face3d, others)
+}
+
+// ── Layer-0 block inheritance (#221) ──────────────────────────────────────
+// A block child on layer "0" with ByLayer properties inherits the block
+// reference's *layer*; every other layer is "sticky" (keeps its own layer);
+// ByBlock inherits the insert's own style; explicit properties always win.
+#[cfg(test)]
+mod layer0_inherit_tests {
+    use super::*;
+    use document::entities::Line;
+    use document::tables::Layer;
+    use document::types::{Color, Transparency};
+
+    // ACI: 1 = red, 3 = green, 7 = white. Distinct, so the assertions below
+    // can tell "inherited the insert layer" from "kept layer 0".
+    fn doc() -> Document {
+        let mut d = Document::new();
+        let mut walls = Layer::new("Walls");
+        walls.color = Color::Index(1); // red
+        d.layers.add_or_replace(walls);
+        let mut zero = Layer::new("0");
+        zero.color = Color::Index(7); // white
+        d.layers.add_or_replace(zero);
+        let mut other = Layer::new("Other");
+        other.color = Color::Index(3); // green
+        d.layers.add_or_replace(other);
+        d
+    }
+
+    fn child(layer: &str, color: Color) -> EntityType {
+        let mut l = Line::new();
+        l.common.layer = layer.to_string();
+        l.common.color = color;
+        EntityType::Line(l)
+    }
+
+    fn resolve(d: &Document, e: &EntityType, ins: [f32; 4]) -> [f32; 4] {
+        // Insert sits on "Walls"; its layer style is the layer-0 target.
+        let l0 = layer_render_style(d, "Walls");
+        render_style_for_block_sub(d, e, ins, l0.pat_len, l0.pat, l0.lw_px, l0).0
+    }
+
+    #[test]
+    fn layer0_bylayer_inherits_insert_layer() {
+        let d = doc();
+        let walls = layer_render_style(&d, "Walls").color;
+        let zero = layer_render_style(&d, "0").color;
+        let c = resolve(&d, &child("0", Color::ByLayer), walls);
+        assert_eq!(
+            &c[..3],
+            &walls[..3],
+            "layer-0 child must show the insert's layer (Walls)"
+        );
+        assert_ne!(
+            &c[..3],
+            &zero[..3],
+            "layer-0 child must NOT show layer 0's own color"
+        );
+    }
+
+    #[test]
+    fn nonzero_layer_is_sticky() {
+        let d = doc();
+        let walls = layer_render_style(&d, "Walls").color;
+        let other = layer_render_style(&d, "Other").color;
+        let c = resolve(&d, &child("Other", Color::ByLayer), walls);
+        assert_eq!(
+            &c[..3],
+            &other[..3],
+            "a child on a normal layer keeps its own layer"
+        );
+    }
+
+    #[test]
+    fn byblock_inherits_insert_color() {
+        let d = doc();
+        let ins = [0.2, 0.4, 0.6, 1.0];
+        let c = resolve(&d, &child("0", Color::ByBlock), ins);
+        assert_eq!(&c[..3], &ins[..3], "ByBlock child uses the insert's color");
+    }
+
+    // A *top-level* (non-block-child) entity on layer 0 with ByLayer colour
+    // resolves layer 0's own colour and follows it when the layer is recoloured.
+    // Regression guard for the issue 231 layer-0 repaint path.
+    #[test]
+    fn toplevel_layer0_bylayer_follows_layer_color() {
+        let mut d = doc();
+        let e = child("0", Color::ByLayer);
+        let before = render_style_for(&d, &e).0;
+        if let Some(l) = d.layers.get_mut("0") {
+            l.color = Color::Index(3); // recolour layer 0 -> green
+        }
+        let after = render_style_for(&d, &e).0;
+        let green = tess_util::aci_to_rgba(&Color::Index(3));
+        assert_eq!(
+            &after[..3],
+            &green[..3],
+            "top-level layer-0 ByLayer must follow layer 0's colour"
+        );
+        assert_ne!(
+            &before[..3],
+            &after[..3],
+            "colour must change after recolour"
+        );
+    }
+
+    #[test]
+    fn explicit_color_wins_even_on_layer0() {
+        let d = doc();
+        let walls = layer_render_style(&d, "Walls").color;
+        let green = tess_util::aci_to_rgba(&Color::Index(3));
+        let c = resolve(&d, &child("0", Color::Index(3)), walls);
+        assert_eq!(
+            &c[..3],
+            &green[..3],
+            "an explicit color must win even on layer 0"
+        );
+    }
+
+    #[test]
+    fn layer0_preserves_child_transparency() {
+        let d = doc();
+        let walls = layer_render_style(&d, "Walls").color;
+        let mut l = Line::new();
+        l.common.layer = "0".to_string();
+        l.common.color = Color::ByLayer;
+        l.common.transparency = Transparency::from_percent(0.5); // 50% transparent
+        let c = resolve(&d, &EntityType::Line(l), walls);
+        assert_eq!(&c[..3], &walls[..3], "RGB inherited from the insert layer");
+        assert!(
+            (c[3] - 0.5).abs() < 0.02,
+            "child's own 50% transparency is kept, got {}",
+            c[3]
+        );
+    }
+
+    #[test]
+    fn byblock_transparency_inherits_insert_alpha() {
+        let d = doc();
+        let mut entity = child("Other", Color::Index(3));
+        entity.common_mut().transparency = Transparency::BY_BLOCK;
+        let color = resolve(&d, &entity, [0.2, 0.4, 0.6, 0.25]);
+        assert_eq!(color[3], 0.25);
+    }
+
+    #[test]
+    fn explicit_opaque_does_not_inherit_alpha() {
+        let d = doc();
+        let mut entity = child("0", Color::ByLayer);
+        entity.common_mut().transparency = Transparency::OPAQUE;
+        let color = resolve(&d, &entity, [0.2, 0.4, 0.6, 0.25]);
+        assert_eq!(color[3], 1.0);
+    }
+
+    /// A layout that displays plot styles and plots lineweights still draws
+    /// hairlines while LWDISPLAY is off, as AutoCAD 2025 does on such a
+    /// drawing; turning LWDISPLAY on shows the lineweights.
+    #[test]
+    fn displayed_plot_styles_do_not_turn_lineweights_on() {
+        let mut scene = Scene::new();
+        scene.set_current_layout("Layout1".into());
+        let mut settings = scene.effective_plot_settings().expect("layout settings");
+        settings.current_style_sheet = crate::catalog::plot_style::MONOCHROME_PLOT_STYLE.into();
+        settings.flags.show_plot_styles = true;
+        settings.flags.print_lineweights = true;
+        assert!(scene.set_layout_plot_settings("Layout1", &settings));
+
+        scene.document.header.lineweight_display = false;
+        assert!(!scene.lineweights_on_screen());
+        scene.document.header.lineweight_display = true;
+        assert!(scene.lineweights_on_screen());
+    }
+
+    /// Displayed plot styles recolour a repeated block's stubbed copies too,
+    /// not only its first copy. (#2030)
+    #[test]
+    fn display_plot_style_reaches_stubbed_block_copies() {
+        use crate::scene::model::instance_model::{expand_stubs, stub_wire, RenderInstance};
+        let mut scene = Scene::new();
+        scene.set_current_layout("Layout1".into());
+        let mut settings = scene.effective_plot_settings().expect("layout settings");
+        settings.current_style_sheet = crate::catalog::plot_style::MONOCHROME_PLOT_STYLE.into();
+        settings.flags.show_plot_styles = true;
+        assert!(scene.set_layout_plot_settings("Layout1", &settings));
+        let magenta = [1.0, 0.0, 1.0, 1.0];
+        let points = vec![[0.0; 3], [1.0, 0.0, 0.0]];
+        let mut copy = WireModel::solid("1".into(), points, magenta, false);
+        copy.aci = 6;
+        copy.render_instance = Some(RenderInstance {
+            source_id: 1,
+            translation: [0.0; 3],
+        });
+        let mut stub = stub_wire(
+            Arc::new(vec![copy]),
+            [0.0, 0.0, 1.0, 0.0],
+            [5.0, 0.0, 0.0],
+            0.0,
+        );
+        stub.name = "1".into();
+        let (styled, _) = scene.display_styled_wires(Arc::new(vec![stub]), 1);
+        let styled = expand_stubs(&styled);
+        assert_eq!(styled.len(), 1);
+        assert_eq!(styled[0].color[..3], [0.0; 3]);
+    }
+
+    /// A displayed plot style's lineweights under a screen pixel stay apart:
+    /// the layout scales them by its pixels per millimetre, so 0.05 mm must
+    /// not leave here as wide as 0.25 mm. (#3470)
+    #[test]
+    fn display_plot_style_keeps_lineweights_under_a_pixel() {
+        use crate::catalog::plot_style::{register_session_table, PlotStyleTable, LW_TABLE};
+        let index = |mm: f32| {
+            LW_TABLE
+                .iter()
+                .position(|weight| (weight - mm).abs() < 1e-6)
+                .expect("standard lineweight") as u8
+                + 1 // the style number of entry N is N + 1
+        };
+        let mut table = PlotStyleTable::builtin(crate::catalog::plot_style::MONOCHROME_PLOT_STYLE)
+            .expect("built-in table");
+        table.name = "issue-3470-lineweights.ctb".into();
+        table.lineweights = LW_TABLE.to_vec();
+        for (aci, mm) in [(1usize, 0.05), (2, 0.15), (3, 0.25)] {
+            table.aci_entries[aci].lineweight = index(mm);
+        }
+        register_session_table(
+            "issue-3470-lineweights.ctb",
+            Arc::new(table.to_bytes().expect("encode the table")),
+        );
+
+        let mut scene = Scene::new();
+        scene.set_current_layout("Layout1".into());
+        let mut settings = scene.effective_plot_settings().expect("layout settings");
+        settings.current_style_sheet = "issue-3470-lineweights.ctb".into();
+        settings.flags.show_plot_styles = true;
+        assert!(scene.set_layout_plot_settings("Layout1", &settings));
+        let wires: Vec<WireModel> = (1..=3)
+            .map(|aci| {
+                let points = vec![[0.0, aci as f32, 0.0], [10.0, aci as f32, 0.0]];
+                let mut wire = WireModel::solid(aci.to_string(), points, [1.0; 4], false);
+                wire.aci = aci;
+                wire
+            })
+            .collect();
+        let (styled, _) = scene.display_styled_wires(Arc::new(wires), 1);
+        let widths: Vec<f32> = styled.iter().map(|wire| wire.line_weight_px).collect();
+        let expected: Vec<f32> = [0.05f32, 0.15, 0.25].iter().map(|mm| mm * MM_TO_PX).collect();
+        for (width, want) in widths.iter().zip(&expected) {
+            assert!(
+                (width - want).abs() < 1e-4,
+                "plot style lineweights 0.05 / 0.15 / 0.25 mm display as {widths:?} px, \
+                 expected {expected:?} px"
+            );
+        }
+    }
+
+    #[test]
+    fn render_environment_caching_and_face3d_fast_path() {
+        let mut scene = Scene::new();
+        assert!(!scene.has_face3d());
+
+        scene.add_entity(EntityType::Line(document::entities::Line::from_points(
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            document::types::Vector3::new(10.0, 10.0, 0.0),
+        )));
+        assert!(!scene.has_face3d());
+
+        let mut bg = ViewportBackgroundSettings::canvas([0.1, 0.1, 0.1, 1.0]);
+        scene.apply_document_render_environment(&mut bg);
+        assert!(scene.caches.document_render_env_cache.borrow().is_some());
+
+        let (epoch, len, _) = scene.caches.document_render_env_cache.borrow().clone().unwrap();
+        assert_eq!(epoch, scene.epochs.geometry_epoch);
+        assert_eq!(len, scene.document.objects.len());
+
+        let mut bg2 = ViewportBackgroundSettings::canvas([0.2, 0.2, 0.2, 1.0]);
+        scene.apply_document_render_environment(&mut bg2);
+        assert_eq!(bg.fog_params, bg2.fog_params);
+
+        // Test multiple Face3D additions and removals
+        let face1 = document::entities::Face3D::new(
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            document::types::Vector3::new(10.0, 0.0, 0.0),
+            document::types::Vector3::new(10.0, 10.0, 0.0),
+            document::types::Vector3::new(0.0, 10.0, 0.0),
+        );
+        let face2 = document::entities::Face3D::new(
+            document::types::Vector3::new(10.0, 0.0, 0.0),
+            document::types::Vector3::new(20.0, 0.0, 0.0),
+            document::types::Vector3::new(20.0, 10.0, 0.0),
+            document::types::Vector3::new(10.0, 10.0, 0.0),
+        );
+        let fh1 = scene.add_entity(EntityType::Face3D(face1));
+        assert!(scene.has_face3d());
+        let fh2 = scene.add_entity(EntityType::Face3D(face2));
+        assert!(scene.has_face3d());
+
+        // Removing 1 of 2 faces must leave has_face3d() true!
+        scene.document.remove_entity(fh1);
+        scene.bump_entities(&[(fh1, crate::scene::ChangeKind::Removed)]);
+        assert!(
+            scene.has_face3d(),
+            "has_face3d must remain true while fh2 still exists"
+        );
+
+        // Removing the 2nd face must update has_face3d() to false.
+        scene.document.remove_entity(fh2);
+        scene.bump_entities(&[(fh2, crate::scene::ChangeKind::Removed)]);
+        assert!(
+            !scene.has_face3d(),
+            "has_face3d must become false when all Face3Ds are removed"
+        );
+
+        // bump_geometry_no_blocks must also invalidate has_face3d
+        let fh3 = scene.add_entity(EntityType::Face3D(document::entities::Face3D::new(
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            document::types::Vector3::new(1.0, 1.0, 1.0),
+            document::types::Vector3::new(2.0, 2.0, 2.0),
+            document::types::Vector3::new(3.0, 3.0, 3.0),
+        )));
+        assert!(scene.has_face3d());
+        scene.document.remove_entity(fh3);
+        scene.bump_geometry_no_blocks();
+        assert!(
+            !scene.has_face3d(),
+            "bump_geometry_no_blocks must invalidate has_face3d"
+        );
+    }
+
+    #[test]
+    fn split_face3d_wires_correctness_and_parity() {
+        let mut doc = document::Document::new();
+        let face = document::entities::Face3D::new(
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            document::types::Vector3::new(10.0, 0.0, 0.0),
+            document::types::Vector3::new(10.0, 10.0, 0.0),
+            document::types::Vector3::new(0.0, 10.0, 0.0),
+        );
+        let face_h = doc.add_entity(EntityType::Face3D(face)).unwrap();
+
+        let line = document::entities::Line::from_points(
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            document::types::Vector3::new(5.0, 5.0, 0.0),
+        );
+        let line_h = doc.add_entity(EntityType::Line(line)).unwrap();
+
+        let mut w_face = WireModel::default();
+        w_face.name = face_h.value().to_string();
+
+        let mut w_line = WireModel::default();
+        w_line.name = line_h.value().to_string();
+
+        let mut w_other = WireModel::default();
+        w_other.name = "grid_wire".to_string();
+
+        let wires = vec![w_face.clone(), w_line.clone(), w_other.clone()];
+
+        // Compare legacy split_face3d_wires with optimized split_face3d_wires_with_handles
+        let (f1, o1) = split_face3d_wires(&wires, &doc);
+
+        let face3d_handles: rustc_hash::FxHashSet<u64> = doc
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::Face3D(f) => Some(f.common.handle.value()),
+                _ => None,
+            })
+            .collect();
+        let (f2, o2) = split_face3d_wires_with_handles(&wires, &face3d_handles);
+
+        assert_eq!(f1.len(), 1);
+        assert_eq!(f2.len(), 1);
+        assert_eq!(f1[0].name, face_h.value().to_string());
+        assert_eq!(f2[0].name, face_h.value().to_string());
+
+        assert_eq!(o1.len(), 2);
+        assert_eq!(o2.len(), 2);
+        assert_eq!(o1[0].name, line_h.value().to_string());
+        assert_eq!(o2[0].name, line_h.value().to_string());
+        assert_eq!(o1[1].name, "grid_wire");
+        assert_eq!(o2[1].name, "grid_wire");
+
+        // When no Face3D handles exist, split_face3d_wires_with_handles returns empty face3d
+        let empty_set = rustc_hash::FxHashSet::default();
+        let (f_empty, o_empty) = split_face3d_wires_with_handles(&wires, &empty_set);
+        assert!(f_empty.is_empty());
+        assert_eq!(o_empty.len(), wires.len());
+    }
+
+    #[test]
+    fn background_image_cache_correctness() {
+        let scene = Scene::new();
+        // Empty reference returns None immediately without caching
+        assert!(scene.background_image("").is_none());
+        assert!(scene.background_image("   ").is_none());
+        assert!(scene.background_image_cache.borrow().is_empty());
+
+        // Non-existent file returns None and is cached to avoid repeated disk checks
+        let missing = "non_existent_background_image_test_file.png";
+        assert!(scene.background_image(missing).is_none());
+        assert!(scene.background_image_cache.borrow().contains_key(missing));
+        assert!(scene
+            .background_image_cache
+            .borrow()
+            .get(missing)
+            .unwrap()
+            .is_none());
+
+        // Second call hits cache
+        assert!(scene.background_image(missing).is_none());
+
+        // Invalidation clears background image cache
+        scene.invalidate_render_environment_cache();
+        assert!(scene.background_image_cache.borrow().is_empty());
+    }
+
+    #[test]
+    fn render_environment_objects_cache_and_apply() {
+        let mut scene = Scene::new();
+
+        let mut renv = document::objects::RenderEnvironment::default();
+        renv.fog_enabled = true;
+        renv.fog_color = [100, 150, 200];
+        renv.fog_background_enabled = true;
+        renv.fog_density_near = 25.0;
+        renv.fog_density_far = 75.0;
+        renv.fog_distance_near = 10.0;
+        renv.fog_distance_far = 100.0;
+
+        let handle = Handle::new(42);
+        scene.document.objects.insert(
+            handle,
+            document::objects::ObjectType::ClassObject(document::objects::ClassObject::new(
+                document::objects::ClassObjectData::RenderEnvironment(renv),
+            )),
+        );
+        scene.caches.object_data_cache = crate::entities::object_data::build_cache(&scene.document);
+        assert_eq!(
+            crate::entities::object_data::render_environments(&scene.caches.object_data_cache),
+            &[handle]
+        );
+
+        let mut bg = ViewportBackgroundSettings::canvas([0.0, 0.0, 0.0, 1.0]);
+        scene.apply_document_render_environment(&mut bg);
+
+        // Fog color correctly converted to 0..1
+        assert!((bg.fog_color[0] - 100.0 / 255.0).abs() < 1e-5);
+        assert!((bg.fog_color[1] - 150.0 / 255.0).abs() < 1e-5);
+        assert!((bg.fog_color[2] - 200.0 / 255.0).abs() < 1e-5);
+        assert_eq!(bg.fog_color[3], 1.0);
+
+        // Fog params
+        assert_eq!(bg.fog_params[0], 1.0); // fog enabled
+        assert_eq!(bg.fog_params[1], 1.0); // fog background enabled
+        assert!((bg.fog_params[2] - 0.25).abs() < 1e-5); // near density 25% -> 0.25
+        assert!((bg.fog_params[3] - 0.75).abs() < 1e-5); // far density 75% -> 0.75
+
+        // Fog distances
+        assert_eq!(bg.fog_distances[0], 10.0);
+        assert_eq!(bg.fog_distances[1], 100.0);
+
+        // Cache must be populated
+        assert!(scene.caches.document_render_env_cache.borrow().is_some());
+    }
+}
+
+/// The display's device pixels per logical pixel, as the viewport last drew.
+static DEVICE_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+/// Device pixels per logical pixel of the drawing viewport.
+pub fn device_scale() -> f32 {
+    f32::from_bits(DEVICE_SCALE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// The edges of a solid in its own coordinates: the two ends of each pair,
+/// one after the other.
+fn local_edge_points(edges: &[[f32; 3]], edges_low: &[[f32; 3]]) -> Vec<[f64; 3]> {
+    let mut points = Vec::with_capacity(edges.len());
+    for pair_start in (0..edges.len().saturating_sub(1)).step_by(2) {
+        for index in [pair_start, pair_start + 1] {
+            let high = edges[index];
+            let low = edges_low.get(index).copied().unwrap_or([0.0; 3]);
+            points.push([
+                high[0] as f64 + low[0] as f64,
+                high[1] as f64 + low[1] as f64,
+                high[2] as f64 + low[2] as f64,
+            ]);
+        }
+    }
+    points
+}
+
+/// The edge outline of a highlighted solid: its edge pairs as one line broken
+/// between pairs, placed by `transform` when the solid is a block's.
+fn placed_edge_points(
+    pairs: &[[f64; 3]],
+    transform: Option<&document::types::Transform>,
+) -> Vec<[f64; 3]> {
+    let mut points = Vec::with_capacity(pairs.len() / 2 * 3);
+    for pair in pairs.chunks_exact(2) {
+        for local in pair {
+            let local = document::types::Vector3::new(local[0], local[1], local[2]);
+            let world = transform.map_or(local, |transform| transform.apply(local));
+            points.push([world.x, world.y, world.z]);
+        }
+        points.push([f64::NAN; 3]);
+    }
+    points
+}
+
+/// What the outlines of one build share: the step of the view's scale they
+/// are built for, and the edges of each solid geometry as thinned for a step
+/// (see [`crate::scene::outline_detail`]).
+struct OutlineDetail {
+    step: Option<i32>,
+    edges: rustc_hash::FxHashMap<(usize, Option<i32>), Arc<Vec<[f64; 3]>>>,
+}
+
+impl OutlineDetail {
+    fn new(step: Option<i32>) -> Self {
+        Self {
+            step,
+            edges: rustc_hash::FxHashMap::default(),
+        }
+    }
+
+    /// The step of the scale `set` shows at: the view's, and what its
+    /// reference stretches it by. `None` outlines it in full.
+    fn step_of(&self, set: &crate::scene::model::mesh_model::MeshLodSet) -> Option<i32> {
+        let step = self.step?;
+        // The longest a unit of the solid gets where the reference places it.
+        let stretch = set.instance_transform.as_ref().map_or(1.0, |transform| {
+            let m = &transform.matrix.m;
+            (0..3)
+                .map(|column| (0..3).map(|row| m[row][column].powi(2)).sum::<f64>())
+                .fold(0.0, f64::max)
+                .sqrt()
+        });
+        Some(step + crate::scene::outline_detail::step(stretch)?)
+    }
+
+    /// The edges of `set` for the scale of `step`, in its own coordinates.
+    /// References of one block share their edges, and so the answer.
+    fn edges(
+        &mut self,
+        set: &crate::scene::model::mesh_model::MeshLodSet,
+        step: Option<i32>,
+    ) -> Arc<Vec<[f64; 3]>> {
+        let (edges, edges_low) = set.geometry_edges();
+        let key = (edges.as_ptr() as usize, step);
+        if let Some(found) = self.edges.get(&key) {
+            return Arc::clone(found);
+        }
+        let whole = local_edge_points(edges, edges_low);
+        let shown = Arc::new(match step {
+            Some(step) => crate::scene::outline_detail::simplified(
+                &whole,
+                crate::scene::outline_detail::small_line(step),
+            ),
+            None => whole,
+        });
+        self.edges.insert(key, Arc::clone(&shown));
+        shown
+    }
+}
+
+fn edge_outline(name: String, points: Vec<[f64; 3]>, tint: [f32; 4], selected: bool) -> WireModel {
+    let mut wire = WireModel::solid_f64(name, points, tint, selected);
+    wire.line_weight_px = 2.0;
+    wire
+}
+
+/// The edge outline of a solid that a block reference only moves: the block's
+/// own outline, built once for every reference that shares its geometry, and
+/// a stub that moves it. The GPU draws such stubs as instances of the one
+/// outline, as it draws the references themselves, instead of each reference
+/// carrying a copy of every edge point (#1872). `None` when the solid is not
+/// a block's, or the reference turns, scales or mirrors it.
+fn moved_edge_outline(
+    set: &crate::scene::model::mesh_model::MeshLodSet,
+    prototypes: &mut rustc_hash::FxHashMap<(usize, bool, Option<i32>), Arc<Vec<WireModel>>>,
+    detail: &mut OutlineDetail,
+    level: Option<i32>,
+    name: &str,
+    tint: [f32; 4],
+    selected: bool,
+) -> Option<WireModel> {
+    let source = set.instance_source.as_ref()?;
+    let delta = translation_only(set.instance_transform.as_ref()?)?;
+    if source.edge_verts.len() < 2 {
+        return None;
+    }
+    let prototype = prototypes
+        // The tint follows `selected`, so a hovered and a selected
+        // reference of one block each get their own shape; so does each
+        // step of scale.
+        .entry((Arc::as_ptr(source) as usize, selected, level))
+        .or_insert_with(|| {
+            let points = placed_edge_points(&detail.edges(set, level), None);
+            let mut outline = edge_outline(name.to_string(), points, tint, selected);
+            outline.render_instance = Some(crate::scene::model::instance_model::RenderInstance {
+                source_id: crate::scene::model::instance_model::next_source_id(),
+                translation: [0.0; 3],
+            });
+            Arc::new(vec![outline])
+        });
+    let mut stub = WireModel::solid_f64(name.to_string(), Vec::new(), tint, selected);
+    stub.line_weight_px = 2.0;
+    stub.stub = Some(Arc::new(
+        crate::scene::model::instance_model::InstanceStub {
+            prototype: Arc::clone(prototype),
+            delta,
+            depth_delta: 0.0,
+        },
+    ));
+    Some(stub)
+}
+
+/// The move of a transform that only moves.
+fn translation_only(transform: &document::types::Transform) -> Option<[f64; 3]> {
+    let m = &transform.matrix.m;
+    let identity = (0..3).all(|row| {
+        (0..3).all(|column| {
+            let expected = if row == column { 1.0 } else { 0.0 };
+            (m[row][column] - expected).abs() <= 1e-12
+        })
+    }) && m[3] == [0.0, 0.0, 0.0, 1.0];
+    let delta = [m[0][3], m[1][3], m[2][3]];
+    (identity && delta.iter().all(|value| value.is_finite())).then_some(delta)
+}

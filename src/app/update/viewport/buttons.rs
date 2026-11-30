@@ -3,6 +3,10 @@ use super::super::util::*;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_viewport_left_press(&mut self) -> Task<Message> {
+        self.with_entered_viewport_snap_clip(Self::press_viewport_pointer)
+    }
+
+    fn press_viewport_pointer(&mut self) -> Task<Message> {
         let i = self.active_tab;
         self.tabs[i].measurement.dismiss_result();
         self.block_palette.pressed = None;
@@ -739,6 +743,10 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_viewport_left_release(&mut self) -> Task<Message> {
+        self.with_entered_viewport_snap_clip(Self::release_viewport_pointer)
+    }
+
+    fn release_viewport_pointer(&mut self) -> Task<Message> {
         let i = self.active_tab;
         if crate::perf::enabled() {
             let sel = self.tabs[i].scene.selection.borrow();
@@ -1164,7 +1172,7 @@ impl OpenCADStudio {
                         .is_on_3d(crate::snap::SnapType::FacePerpendicular)
                         || self.snapper.is_on_3d(crate::snap::SnapType::NearestFace))
                 {
-                    let face_hit = self.tabs[i].scene.solid_face_snaps(
+                    let face_hit = self.tabs[i].scene.solid_face_snaps_with_clip(
                         p,
                         view_rot,
                         eye,
@@ -1174,6 +1182,7 @@ impl OpenCADStudio {
                         self.snapper
                             .is_on_3d(crate::snap::SnapType::FacePerpendicular),
                         self.snapper.is_on_3d(crate::snap::SnapType::NearestFace),
+                        self.snapper.viewport_clip(),
                     );
                     if face_hit.is_some() {
                         snap_hit = crate::snap::merge_snap(snap_hit, face_hit, p);

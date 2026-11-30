@@ -3,6 +3,10 @@ use super::super::util::*;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_viewport_move_inner(&mut self, p: Point) -> Task<Message> {
+        self.with_entered_viewport_snap_clip(|app| app.move_viewport_pointer(p))
+    }
+
+    fn move_viewport_pointer(&mut self, p: Point) -> Task<Message> {
         crate::perf::note_pointer_move();
         // A ribbon dropdown is open over the viewport. Its backdrop
         // cannot swallow cursor motion — in iced 0.14 mouse_area/opaque
@@ -1728,6 +1732,7 @@ impl OpenCADStudio {
                         hit.screen.y -= tile_b.y;
                         hit
                     })
+                    .filter(|hit| self.snapper.snap_visible_in_viewport(hit.screen, bounds))
             } else {
                 None
             };
@@ -2090,7 +2095,7 @@ impl OpenCADStudio {
                     .is_on_3d(crate::snap::SnapType::FacePerpendicular)
                     || self.snapper.is_on_3d(crate::snap::SnapType::NearestFace))
             {
-                let face_hit = self.tabs[i].scene.solid_face_snaps(
+                let face_hit = self.tabs[i].scene.solid_face_snaps_with_clip(
                     p,
                     view_rot,
                     eye,
@@ -2100,6 +2105,7 @@ impl OpenCADStudio {
                     self.snapper
                         .is_on_3d(crate::snap::SnapType::FacePerpendicular),
                     self.snapper.is_on_3d(crate::snap::SnapType::NearestFace),
+                    self.snapper.viewport_clip(),
                 );
                 if face_hit.is_some() {
                     self.tabs[i].snap_result =

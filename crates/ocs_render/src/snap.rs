@@ -360,7 +360,50 @@ pub struct OtrackHit {
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
+/// The paper-space mask of the floating viewport being edited.
+#[derive(Clone)]
+pub struct ViewportSnapClip {
+    pub(crate) center: DVec3,
+    pub(crate) size: glam::DVec2,
+    pub(crate) boundary: Option<ocs_geom::space::PlanarCurve>,
+}
+
+impl ViewportSnapClip {
+    pub(crate) fn contains_paper_point(&self, paper: glam::DVec2) -> bool {
+        let Some(boundary) = &self.boundary else {
+            return false;
+        };
+        let Some(point) = boundary.plane.project([paper.x, paper.y, self.center.z]) else {
+            return false;
+        };
+        ocs_geom::geom2d::contains(
+            std::slice::from_ref(&boundary.curve),
+            point,
+            ocs_geom::geom2d::Tolerance::new(1e-9),
+        )
+    }
+
+    pub(crate) fn contains_screen_point(&self, screen: Point, bounds: Rectangle) -> bool {
+        if !(screen.x >= 0.0
+            && screen.x <= bounds.width
+            && screen.y >= 0.0
+            && screen.y <= bounds.height)
+        {
+            return false;
+        }
+        // The viewport's screen rectangle is an axis-aligned projection of
+        // its paper extent. Pane-local pixels undo that projection regardless
+        // of the model camera's twist or perspective.
+        let uv = glam::DVec2::new(
+            f64::from(screen.x) / f64::from(bounds.width) - 0.5,
+            0.5 - f64::from(screen.y) / f64::from(bounds.height),
+        );
+        self.contains_paper_point(self.center.truncate() + uv * self.size)
+    }
+}
+
 pub struct Snapper {
+    viewport_clip: Option<ViewportSnapClip>,
     /// Global snap on/off toggle.  When false, all snapping is bypassed
     /// but the `enabled` set is preserved so it can be restored.
     pub snap_enabled: bool,
@@ -485,6 +528,7 @@ impl Default for Snapper {
         // would catch nearly every cursor position, masking the discrete
         // vertex/edge/face snaps. Opt in via the 3D Object Snap tab.
         Self {
+            viewport_clip: None,
             snap_enabled: true,
             enabled,
             snap3d_enabled: true,
@@ -601,6 +645,30 @@ impl<'a, 'b> Iterator for InRangeWiresIter<'a, 'b> {
 impl<'a, 'b> ExactSizeIterator for InRangeWiresIter<'a, 'b> {}
 
 impl Snapper {
+    pub fn replace_viewport_clip(
+        &mut self,
+        clip: Option<ViewportSnapClip>,
+    ) -> Option<ViewportSnapClip> {
+        std::mem::replace(&mut self.viewport_clip, clip)
+    }
+
+    pub fn viewport_clip(&self) -> Option<&ViewportSnapClip> {
+        self.viewport_clip.as_ref()
+    }
+
+    pub fn snap_visible_in_viewport(&self, screen: Point, bounds: Rectangle) -> bool {
+        self.viewport_clip()
+            .is_none_or(|clip| clip.contains_screen_point(screen, bounds))
+    }
+
+    fn snap_in_bounds(&self, screen: Point, bounds: Rectangle) -> bool {
+        screen.x >= 0.0
+            && screen.x <= bounds.width
+            && screen.y >= 0.0
+            && screen.y <= bounds.height
+            && self.snap_visible_in_viewport(screen, bounds)
+    }
+
     /// True when snap is globally on AND at least one mode is configured.
     pub fn is_active(&self) -> bool {
         self.snap_enabled && !self.enabled.is_empty()
@@ -1566,6 +1634,7 @@ impl Snapper {
         bounds: Rectangle,
     ) -> Option<SnapResult> {
         let tmp = Snapper {
+            viewport_clip: self.viewport_clip.clone(),
             snap_enabled: true,
             enabled: {
                 let mut s = HashSet::default();
@@ -1696,7 +1765,7 @@ impl Snapper {
         let mut best: Option<(SnapResult, f32)> = None;
         let mut try_pt = |world: DVec3, src: Option<DimensionAssociationSource>| {
             let screen = world_to_screen(world, view_rot, eye, bounds);
-            if !(screen.x >= 0.0 && screen.x <= bounds.width && screen.y >= 0.0 && screen.y <= bounds.height) {
+            if !self.snap_in_bounds(screen, bounds) {
                 return;
             }
             let d2 = dist2(screen, cursor_screen);
@@ -1776,9 +1845,7 @@ impl Snapper {
         }
 
         let radius2 = self.osnap_radius_px * self.osnap_radius_px;
-        let in_bounds = |s: Point| -> bool {
-            s.x >= 0.0 && s.x <= bounds.width && s.y >= 0.0 && s.y <= bounds.height
-        };
+        let in_bounds = |s| self.snap_in_bounds(s, bounds);
         let mut best: Option<SnapResult> = None;
         let mut best_rank = u8::MAX;
         let mut best_sub = u8::MAX;
@@ -2175,9 +2242,7 @@ impl Snapper {
         // rect), so without this a snap could land on geometry clipped out of
         // the viewport. `bounds` is the full canvas in model space, so this is a
         // no-op there.
-        let in_bounds = |s: Point| -> bool {
-            s.x >= 0.0 && s.x <= bounds.width && s.y >= 0.0 && s.y <= bounds.height
-        };
+        let in_bounds = |s| self.snap_in_bounds(s, bounds);
 
         // ── Grid snap — a SEPARATE system from object snap ───────────────────
         // Grid snap has its own toggle (`grid_snap_on`) and is independent of

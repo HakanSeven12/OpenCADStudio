@@ -436,6 +436,31 @@ impl Scene {
         want_perp: bool,
         want_nearest: bool,
     ) -> Option<crate::snap::SnapResult> {
+        self.solid_face_snaps_with_clip(
+            cursor_screen,
+            view_rot,
+            eye,
+            bounds,
+            aperture_px,
+            base,
+            want_perp,
+            want_nearest,
+            None,
+        )
+    }
+
+    pub fn solid_face_snaps_with_clip(
+        &self,
+        cursor_screen: iced::Point,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+        aperture_px: f32,
+        base: Option<glam::DVec3>,
+        want_perp: bool,
+        want_nearest: bool,
+        clip: Option<&crate::snap::ViewportSnapClip>,
+    ) -> Option<crate::snap::SnapResult> {
         use crate::snap::{
             closest_point_on_tri_2d, foot_on_triangle, snap_better, snap_priority, snap_tier,
             SnapType,
@@ -471,7 +496,12 @@ impl Scene {
                             screen: [f32; 2],
                             d2: f32,
                             handle: Handle| {
-            if !(d2 < radius2) || !in_bounds(screen) {
+            if !(d2 < radius2)
+                || !in_bounds(screen)
+                || clip.is_some_and(|clip| {
+                    !clip.contains_screen_point(iced::Point::new(screen[0], screen[1]), bounds)
+                })
+            {
                 return;
             }
             let (tier, sub) = (snap_tier(snap_type), snap_priority(snap_type));

@@ -1432,7 +1432,9 @@ impl MTextTargetLoss {
     pub fn carried_by(self, t: &document::entities::MText) -> bool {
         let default = document::entities::MText::default();
         match self {
-            Self::Columns => t.column_data != document::entities::MTextColumnData::new(),
+            // Width, gutter and flow outlive a switch back to no columns;
+            // the writers store none of them without a column type either.
+            Self::Columns => t.column_data.column_type != 0,
             Self::BoxHeight => t.rectangle_height.is_some(),
             Self::Background => {
                 t.background_fill_flags != default.background_fill_flags

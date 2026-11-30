@@ -25,14 +25,14 @@ pub fn view_window<'a>(
             text(format!("{}", index + 1)).width(70),
             text(crate::t!(kind.label())).width(Fill),
             checkbox(enabled)
-                .on_toggle(move |_| Message::AutoConstrainToggleKind(kind))
+                .on_toggle(move |_| Message::AutoConstrain(AutoConstrainMsg::ToggleKind(kind)))
                 .width(60),
         ]
         .spacing(8)
         .align_y(iced::Center);
         list = list.push(
             button(label)
-                .on_press(Message::AutoConstrainSelectRow(index))
+                .on_press(Message::AutoConstrain(AutoConstrainMsg::SelectRow(index)))
                 .style(if selected_row == index {
                     button::primary
                 } else {
@@ -45,23 +45,23 @@ pub fn view_window<'a>(
 
     let reorder = column![
         button(text(crate::t!("Move Up")))
-            .on_press_maybe((selected_row > 0).then_some(Message::AutoConstrainMoveUp))
+            .on_press_maybe((selected_row > 0).then_some(Message::AutoConstrain(AutoConstrainMsg::MoveUp)))
             .width(Fill),
         button(text(crate::t!("Move Down")))
             .on_press_maybe(
                 (selected_row + 1 < settings.priority.len())
-                    .then_some(Message::AutoConstrainMoveDown)
+                    .then_some(Message::AutoConstrain(AutoConstrainMsg::MoveDown))
             )
             .width(Fill),
         Space::new().height(8),
         button(text(crate::t!("Select All")))
-            .on_press(Message::AutoConstrainSelectAll)
+            .on_press(Message::AutoConstrain(AutoConstrainMsg::SelectAll))
             .width(Fill),
         button(text(crate::t!("Clear All")))
-            .on_press(Message::AutoConstrainClearAll)
+            .on_press(Message::AutoConstrain(AutoConstrainMsg::ClearAll))
             .width(Fill),
         button(text(crate::t!("Reset")))
-            .on_press(Message::AutoConstrainReset)
+            .on_press(Message::AutoConstrain(AutoConstrainMsg::Reset))
             .width(Fill),
     ]
     .spacing(6)
@@ -80,12 +80,12 @@ pub fn view_window<'a>(
             .label(crate::t!(
                 "Tangent objects must share an intersection point"
             ))
-            .on_toggle(|_| Message::AutoConstrainToggleTangentPoint),
+            .on_toggle(|_| Message::AutoConstrain(AutoConstrainMsg::ToggleTangentPoint)),
         checkbox(settings.perpendicular_must_intersect)
             .label(crate::t!(
                 "Perpendicular objects must share an intersection point"
             ))
-            .on_toggle(|_| Message::AutoConstrainTogglePerpendicularIntersection),
+            .on_toggle(|_| Message::AutoConstrain(AutoConstrainMsg::TogglePerpendicularIntersection)),
     ]
     .spacing(8);
 
@@ -94,14 +94,14 @@ pub fn view_window<'a>(
         row![
             text(crate::t!("Distance")).width(130),
             text_input("0.05", distance_input)
-                .on_input(Message::AutoConstrainDistanceChanged)
+                .on_input(|v0| Message::AutoConstrain(AutoConstrainMsg::DistanceChanged(v0)))
                 .width(150),
         ]
         .align_y(iced::Center),
         row![
             text(crate::t!("Angle")).width(130),
             text_input("1", angle_input)
-                .on_input(Message::AutoConstrainAngleChanged)
+                .on_input(|v0| Message::AutoConstrain(AutoConstrainMsg::AngleChanged(v0)))
                 .width(150),
             text("°"),
         ]
@@ -111,9 +111,9 @@ pub fn view_window<'a>(
 
     let actions = row![
         Space::new().width(Fill),
-        dialog_button(crate::t!("OK"), Message::AutoConstrainOk, true),
-        dialog_button(crate::t!("Apply"), Message::AutoConstrainApply, false),
-        dialog_button(crate::t!("Cancel"), Message::AutoConstrainCancel, false),
+        dialog_button(crate::t!("OK"), Message::AutoConstrain(AutoConstrainMsg::Ok), true),
+        dialog_button(crate::t!("Apply"), Message::AutoConstrain(AutoConstrainMsg::Apply), false),
+        dialog_button(crate::t!("Cancel"), Message::AutoConstrain(AutoConstrainMsg::Cancel), false),
     ]
     .spacing(8)
     .align_y(iced::Center);
@@ -136,4 +136,23 @@ pub fn view_window<'a>(
     .height(sizing.height)
     .style(container::rounded_box)
     .into()
+}
+
+/// The AutoConstrain settings: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum AutoConstrainMsg {
+    SelectRow(usize),
+    ToggleKind(crate::scene::auto_constrain::AutoConstraintKind),
+    MoveUp,
+    MoveDown,
+    SelectAll,
+    ClearAll,
+    Reset,
+    ToggleTangentPoint,
+    TogglePerpendicularIntersection,
+    DistanceChanged(String),
+    AngleChanged(String),
+    Apply,
+    Ok,
+    Cancel,
 }

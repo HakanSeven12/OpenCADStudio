@@ -23,6 +23,7 @@ use crate::ui::window::layer_state_manager::LayerStateMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
 use crate::ui::style::tablestyle::TableStyleMsg;
+use crate::ui::style::mleaderstyle::MLeaderMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn mlstyle_mut(
@@ -1010,7 +1011,7 @@ impl OpenCADStudio {
                 crate::ui::style::dimstyle::DsMsg::Color(f, color),
             )),
             Some(crate::app::ColorPickTarget::MLeader(f)) => {
-                Some(Message::MLeaderStyleEdit { field: f, value: s })
+                Some(Message::MLeader(MLeaderMsg::StyleEdit { field: f, value: s }))
             }
             Some(crate::app::ColorPickTarget::Table("edgecolor")) => Some(
                 Message::TableStyleCells(crate::ui::style::tablestyle::TsCellMsg::BorderColor(color)),

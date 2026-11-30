@@ -109,29 +109,29 @@ pub fn view_window<'a, 'b>(
     // ── Toolbar: Add / Edit / Delete / Move Up / Move Down | Reset ───────
     let toolbar = container(
         row![
-            tb_button_maybe(t!("Add..."), idle(Message::ScaleManagerNew), false),
+            tb_button_maybe(t!("Add..."), idle(Message::ScaleManager(ScaleManagerMsg::New)), false),
             tb_button_maybe(
                 t!("Edit…"),
-                list.can_edit.then_some(Message::ScaleManagerEdit).filter(|_| !editing),
+                list.can_edit.then_some(Message::ScaleManager(ScaleManagerMsg::Edit)).filter(|_| !editing),
                 false
             ),
             tb_button_maybe(
                 t!("Delete"),
-                list.can_delete.then_some(Message::ScaleManagerDelete).filter(|_| !editing),
+                list.can_delete.then_some(Message::ScaleManager(ScaleManagerMsg::Delete)).filter(|_| !editing),
                 false
             ),
             tb_button_maybe(
                 t!("Move Up"),
-                list.can_up.then_some(Message::ScaleManagerMove(-1)).filter(|_| !editing),
+                list.can_up.then_some(Message::ScaleManager(ScaleManagerMsg::Move(-1))).filter(|_| !editing),
                 false
             ),
             tb_button_maybe(
                 t!("Move Down"),
-                list.can_down.then_some(Message::ScaleManagerMove(1)).filter(|_| !editing),
+                list.can_down.then_some(Message::ScaleManager(ScaleManagerMsg::Move(1))).filter(|_| !editing),
                 false
             ),
             Space::new().width(sizing.width),
-            tb_button_maybe(t!("Reset"), idle(Message::ScaleManagerReset), false),
+            tb_button_maybe(t!("Reset"), idle(Message::ScaleManager(ScaleManagerMsg::Reset)), false),
         ]
         .spacing(4)
         .align_y(iced::Center),
@@ -175,7 +175,7 @@ pub fn view_window<'a, 'b>(
             if editing {
                 area.into()
             } else {
-                area.on_press(Message::ScaleManagerSelect(name.clone()))
+                area.on_press(Message::ScaleManager(ScaleManagerMsg::Select(name.clone())))
                     .on_double_click(Message::ScaleRenameStart(name.clone()))
                     .into()
             }
@@ -267,14 +267,14 @@ pub fn view_window<'a, 'b>(
             ))
             .size(11),
             Space::new().width(sizing.width),
-            tb_button(t!("Metric"), Message::ScaleManagerResetChoice(0), false),
-            tb_button(t!("Imperial"), Message::ScaleManagerResetChoice(1), false),
+            tb_button(t!("Metric"), Message::ScaleManager(ScaleManagerMsg::ResetChoice(0)), false),
+            tb_button(t!("Imperial"), Message::ScaleManager(ScaleManagerMsg::ResetChoice(1)), false),
             tb_button(
                 t!("Metric and Imperial"),
-                Message::ScaleManagerResetChoice(2),
+                Message::ScaleManager(ScaleManagerMsg::ResetChoice(2)),
                 false
             ),
-            tb_button(t!("Cancel"), Message::ScaleManagerResetChoice(3), false),
+            tb_button(t!("Cancel"), Message::ScaleManager(ScaleManagerMsg::ResetChoice(3)), false),
         ]
         .spacing(4)
         .align_y(iced::Center)
@@ -284,8 +284,8 @@ pub fn view_window<'a, 'b>(
             text(t!("Scales in use cannot be deleted. Delete the selected scales not in use?"))
                 .size(11),
             Space::new().width(sizing.width),
-            tb_button(t!("Yes"), Message::ScaleManagerDeleteChoice(true), true),
-            tb_button(t!("No"), Message::ScaleManagerDeleteChoice(false), false),
+            tb_button(t!("Yes"), Message::ScaleManager(ScaleManagerMsg::DeleteChoice(true)), true),
+            tb_button(t!("No"), Message::ScaleManager(ScaleManagerMsg::DeleteChoice(false)), false),
         ]
         .spacing(4)
         .align_y(iced::Center)
@@ -294,7 +294,7 @@ pub fn view_window<'a, 'b>(
         row![
             Space::new().width(sizing.width),
             tb_button_maybe(t!("Cancel"), idle(Message::CloseModal), false),
-            tb_button_maybe(t!("OK"), idle(Message::ScaleManagerOk), true),
+            tb_button_maybe(t!("OK"), idle(Message::ScaleManager(ScaleManagerMsg::Ok)), true),
         ]
         .spacing(4)
         .into()
@@ -396,21 +396,21 @@ fn edit_card<'a>(card: EditCard<'a>, sizing: crate::ui::modal::ModalSizing) -> E
                 paper_label,
                 Cow::Borrowed("1"),
                 card.paper,
-                units_on.map(|_| Message::ScaleManagerPaperBuf as fn(String) -> Message),
+                units_on.map(|_| (|v0| Message::ScaleManager(ScaleManagerMsg::PaperBuf(v0))) as fn(String) -> Message),
                 None
             ),
             field(
                 drawing_label,
                 Cow::Borrowed("50"),
                 card.drawing,
-                units_on.map(|_| Message::ScaleManagerDrawingBuf as fn(String) -> Message),
+                units_on.map(|_| (|v0| Message::ScaleManager(ScaleManagerMsg::DrawingBuf(v0))) as fn(String) -> Message),
                 None
             ),
             text(card.preview).size(11).style(muted_text_style),
             error,
             row![
                 Space::new().width(sizing.width),
-                tb_button(t!("Cancel"), Message::ScaleManagerEditCancel, false),
+                tb_button(t!("Cancel"), Message::ScaleManager(ScaleManagerMsg::EditCancel), false),
                 tb_button(ok_label, Message::ScaleRenameCommit, true),
             ]
             .spacing(4),
@@ -436,4 +436,40 @@ fn edit_card<'a>(card: EditCard<'a>, sizing: crate::ui::modal::ModalSizing) -> E
         .height(sizing.height)
         .padding(12)
         .into()
+}
+
+/// The Edit Drawing Scales manager: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ScaleManagerMsg {
+    /// Open the annotation-scale manager (from the scale popup's Manage row).
+    Open,
+    /// Select a scale row in the manager (loads it into the editor).
+    Select(String),
+    /// Move the selected scale one place up (-1) or down (1) in the list.
+    Move(i32),
+    /// Ask which default scale list to restore.
+    Reset,
+    /// Restore the metric (0), imperial (1) or both (2) lists; 3 cancels.
+    ResetChoice(u8),
+    /// Apply the staged list and close the window.
+    Ok,
+    /// Add a new scale to the list (staged) and select it for editing.
+    New,
+    /// Duplicate the selected scale under a unique name (staged).
+    Copy,
+    /// Delete the selected scale.
+    Delete,
+    /// The delete question: drop the picked scales not in use, or not.
+    DeleteChoice(bool),
+    /// Opens the Edit card on the picked scale.
+    Edit,
+    /// Closes the Edit / Add card without a change.
+    EditCancel,
+    /// Set the selected scale as the current annotation scale.
+    SetCurrent,
+    /// Apply the editor fields to the selected scale (rename / re-ratio).
+    Apply,
+    /// Annotation-scale manager editor field edits.
+    PaperBuf(String),
+    DrawingBuf(String),
 }

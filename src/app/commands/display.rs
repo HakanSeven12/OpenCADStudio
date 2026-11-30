@@ -2,6 +2,8 @@ use super::*;
 use crate::ui::window::print_all::PrintMsg;
 use crate::ui::window::plot::PlotMsg;
 use crate::ui::window::drafting_settings::DraftingMsg;
+use crate::ui::window::annotation_data::DataLinkMsg;
+pub use crate::ui::window::annotation_data::{DataLinkCsv, DataLinkRead};
 
 impl OpenCADStudio {
     pub(super) fn dispatch_display(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
@@ -2485,7 +2487,7 @@ impl OpenCADStudio {
                     }
                     return Some(Task::perform(
                         crate::io::pick_datalink_csv_web(),
-                        Message::DataLinkCsvPicked,
+                        |v0| Message::DataLink(DataLinkMsg::CsvPicked(v0)),
                     ));
                 }
                 #[cfg(not(target_arch = "wasm32"))]
@@ -2843,7 +2845,7 @@ impl OpenCADStudio {
         crate::app::update::background_task(
             "DATALINK",
             move || reader(&worker_path),
-            move |result| Message::DataLinkCsvRead(Box::new(read), result),
+            move |result| Message::DataLink(DataLinkMsg::CsvRead(Box::new(read), result)),
         )
     }
 
@@ -3117,24 +3119,6 @@ fn parse_landxml_cgpoints(xml: &str) -> Vec<[f64; 3]> {
         rest = &body[close + "</CgPoint>".len()..];
     }
     out
-}
-
-/// A DATALINK read in progress: the tab it was started for, that
-/// document's generation, the command line that started it, and the file.
-#[derive(Debug, Clone)]
-pub struct DataLinkRead {
-    pub tab_id: u64,
-    pub generation: u64,
-    pub cmd: String,
-    pub path: String,
-}
-
-/// The text of a CSV file read by DATALINK, and the path the link stores
-/// (the full path when it can be found).
-#[derive(Debug, Clone)]
-pub struct DataLinkCsv {
-    pub text: String,
-    pub link_path: String,
 }
 
 /// The DATALINK reader: the file's text and the path to store, or why the

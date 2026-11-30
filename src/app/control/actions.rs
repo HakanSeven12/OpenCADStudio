@@ -16,6 +16,10 @@ use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::style::tablestyle::TableStyleMsg;
 use crate::ui::style::textstyle::TextStyleMsg;
 use crate::ui::window::plugin_panel::PluginPanelMsg;
+use crate::ui::window::annotation_data::DataExtractionMsg;
+use crate::ui::window::annotation_data::DataLinkMsg;
+use crate::ui::style::scale_manager::ScaleManagerMsg;
+use crate::ui::style::mleaderstyle::MLeaderMsg;
 
 pub(crate) fn control_color(value: &Value) -> Result<document::types::Color, Value> {
     crate::entities::common::color_from_json(value).map_err(|error| failure("invalid_color", error))
@@ -3519,7 +3523,7 @@ impl OpenCADStudio {
                     "create_cancel" => dlg(M::CreateCancel),
                     "notice_close" => dlg(M::NoticeClose),
                     "tab" => dlg(M::Tab(value.parse().unwrap_or(0))),
-                    "value" => Message::MLeaderStyleEdit {
+                    "value" => Message::MLeader(MLeaderMsg::StyleEdit {
                         field: known(&[
                             "arrowhead_size",
                             "break_gap",
@@ -3534,16 +3538,16 @@ impl OpenCADStudio {
                             "block_color",
                         ])?,
                         value: arg.to_string(),
-                    },
-                    "toggle" => Message::MLeaderStyleToggle(known(&[
+                    }),
+                    "toggle" => Message::MLeader(MLeaderMsg::StyleToggle(known(&[
                         "enable_landing",
                         "enable_dogleg",
                         "annotative",
                         "text_frame",
                         "text_always_left",
                         "extend_leader",
-                    ])?),
-                    "set" => Message::MLeaderStyleSetEnum {
+                    ])?)),
+                    "set" => Message::MLeader(MLeaderMsg::StyleSetEnum {
                         field: known(&[
                             "path_type",
                             "content_type",
@@ -3558,8 +3562,8 @@ impl OpenCADStudio {
                             "second_seg_angle",
                         ])?,
                         value: arg.to_string(),
-                    },
-                    "handle" => Message::MLeaderStyleSetHandle {
+                    }),
+                    "handle" => Message::MLeader(MLeaderMsg::StyleSetHandle {
                         field: known(&[
                             "line_type_handle",
                             "arrowhead_handle",
@@ -3571,22 +3575,22 @@ impl OpenCADStudio {
                         } else {
                             arg.to_string()
                         },
-                    },
-                    "lineweight" => Message::MLeaderStyleLineWeightChanged(
+                    }),
+                    "lineweight" => Message::MLeader(MLeaderMsg::StyleLineWeightChanged(
                         document::types::LineWeight::from_value(value.parse().unwrap_or(-2)),
-                    ),
+                    )),
                     "constraint" => dlg(M::Constraint(
                         known(&["max_points", "first_angle", "second_angle"])?,
                         arg == "1",
                     )),
                     "scale_layout" => dlg(M::ScaleToLayout(value == "1")),
-                    "color_list" => Message::MLeaderColorMore(known(&[
+                    "color_list" => Message::MLeader(MLeaderMsg::ColorMore(known(&[
                         "line_color",
                         "text_color",
                         "block_color",
                         "line_type",
                         "line_weight",
-                    ])?),
+                    ])?)),
                     "pick" => dlg(M::PickChoice(value.to_string())),
                     "pick_ok" => dlg(M::PickOk),
                     "pick_cancel" => dlg(M::PickCancel),
@@ -4409,28 +4413,28 @@ impl OpenCADStudio {
                 self.ctrl_down = key == "ctrl";
                 self.shift_down = key == "shift";
                 match key {
-                    "select" | "ctrl" | "shift" => Message::ScaleManagerSelect(value.to_string()),
-                    "add" => Message::ScaleManagerNew,
-                    "edit" => Message::ScaleManagerEdit,
+                    "select" | "ctrl" | "shift" => Message::ScaleManager(ScaleManagerMsg::Select(value.to_string())),
+                    "add" => Message::ScaleManager(ScaleManagerMsg::New),
+                    "edit" => Message::ScaleManager(ScaleManagerMsg::Edit),
                     "name" => Message::ScaleRenameEdit(value.to_string()),
-                    "paper" => Message::ScaleManagerPaperBuf(value.to_string()),
-                    "drawing" => Message::ScaleManagerDrawingBuf(value.to_string()),
+                    "paper" => Message::ScaleManager(ScaleManagerMsg::PaperBuf(value.to_string())),
+                    "drawing" => Message::ScaleManager(ScaleManagerMsg::DrawingBuf(value.to_string())),
                     "apply" => Message::ScaleRenameCommit,
-                    "back" => Message::ScaleManagerEditCancel,
-                    "delete" => Message::ScaleManagerDelete,
-                    "delete_yes" => Message::ScaleManagerDeleteChoice(true),
-                    "delete_no" => Message::ScaleManagerDeleteChoice(false),
-                    "up" => Message::ScaleManagerMove(-1),
-                    "down" => Message::ScaleManagerMove(1),
+                    "back" => Message::ScaleManager(ScaleManagerMsg::EditCancel),
+                    "delete" => Message::ScaleManager(ScaleManagerMsg::Delete),
+                    "delete_yes" => Message::ScaleManager(ScaleManagerMsg::DeleteChoice(true)),
+                    "delete_no" => Message::ScaleManager(ScaleManagerMsg::DeleteChoice(false)),
+                    "up" => Message::ScaleManager(ScaleManagerMsg::Move(-1)),
+                    "down" => Message::ScaleManager(ScaleManagerMsg::Move(1)),
                     "reset" => match value {
-                        "" => Message::ScaleManagerReset,
-                        "metric" => Message::ScaleManagerResetChoice(0),
-                        "imperial" => Message::ScaleManagerResetChoice(1),
-                        "both" => Message::ScaleManagerResetChoice(2),
-                        "cancel" => Message::ScaleManagerResetChoice(3),
+                        "" => Message::ScaleManager(ScaleManagerMsg::Reset),
+                        "metric" => Message::ScaleManager(ScaleManagerMsg::ResetChoice(0)),
+                        "imperial" => Message::ScaleManager(ScaleManagerMsg::ResetChoice(1)),
+                        "both" => Message::ScaleManager(ScaleManagerMsg::ResetChoice(2)),
+                        "cancel" => Message::ScaleManager(ScaleManagerMsg::ResetChoice(3)),
                         _ => return Err(failure("invalid_value", spec)),
                     },
-                    "ok" => Message::ScaleManagerOk,
+                    "ok" => Message::ScaleManager(ScaleManagerMsg::Ok),
                     "cancel" => Message::CloseModal,
                     _ => return Err(failure("invalid_value", "Unknown scale list field")),
                 }
@@ -4798,21 +4802,21 @@ impl OpenCADStudio {
                 };
                 let named = value.rsplit_once(':');
                 match key {
-                    "next" => Message::DataExtractionNext,
-                    "back" => Message::DataExtractionBack,
-                    "finish" => Message::DataExtractionFinish,
-                    "settings" => Message::DataExtractionField(F::SettingsPath(value.to_string())),
-                    "begin" => Message::DataExtractionField(F::Begin(match value {
+                    "next" => Message::DataExtraction(DataExtractionMsg::Next),
+                    "back" => Message::DataExtraction(DataExtractionMsg::Back),
+                    "finish" => Message::DataExtraction(DataExtractionMsg::Finish),
+                    "settings" => Message::DataExtraction(DataExtractionMsg::Field(F::SettingsPath(value.to_string()))),
+                    "begin" => Message::DataExtraction(DataExtractionMsg::Field(F::Begin(match value {
                         "new" => ExtractionBegin::New,
                         "template" => ExtractionBegin::Template,
                         "edit" => ExtractionBegin::Edit,
                         _ => return Err(bad()),
-                    })),
-                    "source" => Message::DataExtractionField(F::Source(match value {
+                    }))),
+                    "source" => Message::DataExtraction(DataExtractionMsg::Field(F::Source(match value {
                         "drawings" => ExtractionSource::DrawingsAndFolders,
                         "selection" => ExtractionSource::CurrentSelection,
                         _ => return Err(bad()),
-                    })),
+                    }))),
                     "object" => {
                         let (name, state) = named.ok_or_else(bad)?;
                         let index = self
@@ -4821,7 +4825,7 @@ impl OpenCADStudio {
                             .iter()
                             .position(|item| item.name.eq_ignore_ascii_case(name))
                             .ok_or_else(bad)?;
-                        Message::DataExtractionField(F::Object(index, on(state)?))
+                        Message::DataExtraction(DataExtractionMsg::Field(F::Object(index, on(state)?)))
                     }
                     "property" => {
                         let (name, state) = named.ok_or_else(bad)?;
@@ -4833,21 +4837,21 @@ impl OpenCADStudio {
                                 item.key == name || item.name.eq_ignore_ascii_case(name)
                             })
                             .ok_or_else(bad)?;
-                        Message::DataExtractionField(F::Property(index, on(state)?))
+                        Message::DataExtraction(DataExtractionMsg::Field(F::Property(index, on(state)?)))
                     }
                     "category" => {
                         let (name, state) = named.ok_or_else(bad)?;
-                        Message::DataExtractionField(F::Category(name.to_string(), on(state)?))
+                        Message::DataExtraction(DataExtractionMsg::Field(F::Category(name.to_string(), on(state)?)))
                     }
-                    "combine" => Message::DataExtractionField(F::CombineIdentical(on(value)?)),
-                    "count" => Message::DataExtractionField(F::ShowCount(on(value)?)),
-                    "name" => Message::DataExtractionField(F::ShowName(on(value)?)),
-                    "table" => Message::DataExtractionField(F::OutputTable(on(value)?)),
-                    "file" => Message::DataExtractionField(F::OutputFile(on(value)?)),
-                    "path" => Message::DataExtractionField(F::OutputPath(value.to_string())),
-                    "style" => Message::DataExtractionField(F::TableStyle(value.to_string())),
-                    "title" => Message::DataExtractionField(F::TableTitle(value.to_string())),
-                    "headers" => Message::DataExtractionField(F::PropertyHeaders(on(value)?)),
+                    "combine" => Message::DataExtraction(DataExtractionMsg::Field(F::CombineIdentical(on(value)?))),
+                    "count" => Message::DataExtraction(DataExtractionMsg::Field(F::ShowCount(on(value)?))),
+                    "name" => Message::DataExtraction(DataExtractionMsg::Field(F::ShowName(on(value)?))),
+                    "table" => Message::DataExtraction(DataExtractionMsg::Field(F::OutputTable(on(value)?))),
+                    "file" => Message::DataExtraction(DataExtractionMsg::Field(F::OutputFile(on(value)?))),
+                    "path" => Message::DataExtraction(DataExtractionMsg::Field(F::OutputPath(value.to_string()))),
+                    "style" => Message::DataExtraction(DataExtractionMsg::Field(F::TableStyle(value.to_string()))),
+                    "title" => Message::DataExtraction(DataExtractionMsg::Field(F::TableTitle(value.to_string()))),
+                    "headers" => Message::DataExtraction(DataExtractionMsg::Field(F::PropertyHeaders(on(value)?))),
                     _ => return Err(bad()),
                 }
             }
@@ -4870,36 +4874,36 @@ impl OpenCADStudio {
                     _ => Err(bad()),
                 };
                 match key {
-                    "new" => Message::DataLinkNew,
-                    "name" => Message::DataLinkField(F::Name(value.to_string())),
-                    "path" => Message::DataLinkBrowseResult(Some(value.into())),
-                    "sheet" => Message::DataLinkField(F::Sheet(value.to_string())),
-                    "range" => Message::DataLinkField(F::RangeKind(match value {
+                    "new" => Message::DataLink(DataLinkMsg::New),
+                    "name" => Message::DataLink(DataLinkMsg::Field(F::Name(value.to_string()))),
+                    "path" => Message::DataLink(DataLinkMsg::BrowseResult(Some(value.into()))),
+                    "sheet" => Message::DataLink(DataLinkMsg::Field(F::Sheet(value.to_string()))),
+                    "range" => Message::DataLink(DataLinkMsg::Field(F::RangeKind(match value {
                         "entire" => LinkRange::EntireSheet,
                         "named" => LinkRange::NamedRange,
                         "cell" => LinkRange::CellRange,
                         _ => return Err(bad()),
-                    })),
-                    "cells" => Message::DataLinkField(F::Range(value.to_string())),
+                    }))),
+                    "cells" => Message::DataLink(DataLinkMsg::Field(F::Range(value.to_string()))),
                     "write" => {
                         self.data_link_manager.more_options = true;
-                        Message::DataLinkField(F::AllowWrite(on(value)?))
+                        Message::DataLink(DataLinkMsg::Field(F::AllowWrite(on(value)?)))
                     }
-                    "insert_after" => Message::DataLinkField(F::InsertTable(on(value)?)),
-                    "save" => Message::DataLinkSave,
-                    "cancel_edit" => Message::DataLinkEditCancel,
-                    "select" => Message::DataLinkSelect(
+                    "insert_after" => Message::DataLink(DataLinkMsg::Field(F::InsertTable(on(value)?))),
+                    "save" => Message::DataLink(DataLinkMsg::Save),
+                    "cancel_edit" => Message::DataLink(DataLinkMsg::EditCancel),
+                    "select" => Message::DataLink(DataLinkMsg::Select(
                         self.data_link_manager
                             .links
                             .iter()
                             .find(|link| link.name.eq_ignore_ascii_case(value))
                             .map(|link| link.handle)
                             .ok_or_else(bad)?,
-                    ),
-                    "edit" => Message::DataLinkEdit,
-                    "delete" => Message::DataLinkDelete,
-                    "insert" => Message::DataLinkInsert,
-                    "close" => Message::DataLinkClose,
+                    )),
+                    "edit" => Message::DataLink(DataLinkMsg::Edit),
+                    "delete" => Message::DataLink(DataLinkMsg::Delete),
+                    "insert" => Message::DataLink(DataLinkMsg::Insert),
+                    "close" => Message::DataLink(DataLinkMsg::Close),
                     _ => return Err(bad()),
                 }
             }

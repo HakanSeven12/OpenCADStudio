@@ -21,6 +21,11 @@ use crate::ui::style::textstyle::TextStyleMsg;
 use crate::ui::window::layout_manager::LayoutManagerMsg;
 use crate::ui::window::plugin_dialog::PluginDialogMsg;
 use crate::ui::window::plugin_panel::PluginPanelMsg;
+use crate::ui::window::annotation_data::DataExtractionMsg;
+use crate::ui::window::annotation_data::DataLinkMsg;
+use crate::ui::style::scale_manager::ScaleManagerMsg;
+use crate::ui::window::auto_constrain_settings::AutoConstrainMsg;
+use crate::ui::style::mleaderstyle::MLeaderMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -1469,65 +1474,65 @@ impl OpenCADStudio {
             }
             Message::TableInsertField(field) => self.on_table_insert_field(field),
             Message::TableInsertApply => self.on_table_insert_apply(),
-            Message::DataLinkManagerOpen => {
+            Message::DataLink(DataLinkMsg::ManagerOpen) => {
                 let from_table = self.active_modal == Some(super::super::ModalKind::InsertTable);
                 self.open_data_link_manager(from_table);
                 Task::none()
             }
-            Message::DataLinkNew => self.on_data_link_new(),
-            Message::DataLinkSelect(handle) => self.on_data_link_select(handle),
-            Message::DataLinkEdit => self.on_data_link_edit(),
-            Message::DataLinkEditCancel => {
+            Message::DataLink(DataLinkMsg::New) => self.on_data_link_new(),
+            Message::DataLink(DataLinkMsg::Select(handle)) => self.on_data_link_select(handle),
+            Message::DataLink(DataLinkMsg::Edit) => self.on_data_link_edit(),
+            Message::DataLink(DataLinkMsg::EditCancel) => {
                 self.data_link_manager.editing = false;
                 self.data_link_manager.editing_handle = None;
                 self.data_link_manager.status.clear();
                 Task::none()
             }
-            Message::DataLinkField(field) => self.on_data_link_field(field),
-            Message::DataLinkBrowse => self.on_data_link_browse(),
-            Message::DataLinkBrowseResult(path) => self.on_data_link_browse_result(path),
-            Message::DataLinkSave => self.on_data_link_save(),
-            Message::DataLinkDelete => self.on_data_link_delete(),
-            Message::DataLinkInsert => self.on_data_link_insert(),
-            Message::DataLinkClose => self.on_data_link_close(),
-            Message::DataExtractionOpen => {
+            Message::DataLink(DataLinkMsg::Field(field)) => self.on_data_link_field(field),
+            Message::DataLink(DataLinkMsg::Browse) => self.on_data_link_browse(),
+            Message::DataLink(DataLinkMsg::BrowseResult(path)) => self.on_data_link_browse_result(path),
+            Message::DataLink(DataLinkMsg::Save) => self.on_data_link_save(),
+            Message::DataLink(DataLinkMsg::Delete) => self.on_data_link_delete(),
+            Message::DataLink(DataLinkMsg::Insert) => self.on_data_link_insert(),
+            Message::DataLink(DataLinkMsg::Close) => self.on_data_link_close(),
+            Message::DataExtraction(DataExtractionMsg::Open) => {
                 self.open_data_extraction();
                 Task::none()
             }
-            Message::DataExtractionField(field) => self.on_data_extraction_field(field),
-            Message::DataExtractionBack => self.on_data_extraction_back(),
-            Message::DataExtractionNext => self.on_data_extraction_next(),
-            Message::DataExtractionBrowseSettings => self.on_data_extraction_browse_settings(),
-            Message::DataExtractionBrowseSettingsResult(path) => {
+            Message::DataExtraction(DataExtractionMsg::Field(field)) => self.on_data_extraction_field(field),
+            Message::DataExtraction(DataExtractionMsg::Back) => self.on_data_extraction_back(),
+            Message::DataExtraction(DataExtractionMsg::Next) => self.on_data_extraction_next(),
+            Message::DataExtraction(DataExtractionMsg::BrowseSettings) => self.on_data_extraction_browse_settings(),
+            Message::DataExtraction(DataExtractionMsg::BrowseSettingsResult(path)) => {
                 self.on_data_extraction_browse_settings_result(path)
             }
-            Message::DataExtractionAddDrawings => self.on_data_extraction_add_drawings(),
-            Message::DataExtractionAddDrawingsResult(Ok(paths)) => {
+            Message::DataExtraction(DataExtractionMsg::AddDrawings) => self.on_data_extraction_add_drawings(),
+            Message::DataExtraction(DataExtractionMsg::AddDrawingsResult(Ok(paths))) => {
                 self.on_data_extraction_add_drawings_result(paths)
             }
-            Message::DataExtractionAddDrawingsResult(Err(error)) => {
+            Message::DataExtraction(DataExtractionMsg::AddDrawingsResult(Err(error))) => {
                 self.data_extraction.error = error;
                 Task::none()
             }
-            Message::DataExtractionAddFolder => self.on_data_extraction_add_folder(),
-            Message::DataExtractionAddFolderResult(path) => {
+            Message::DataExtraction(DataExtractionMsg::AddFolder) => self.on_data_extraction_add_folder(),
+            Message::DataExtraction(DataExtractionMsg::AddFolderResult(path)) => {
                 self.on_data_extraction_add_folder_result(path)
             }
-            Message::DataExtractionClearSources => {
+            Message::DataExtraction(DataExtractionMsg::ClearSources) => {
                 self.data_extraction.source_files.clear();
                 Task::none()
             }
-            Message::DataExtractionBrowseOutput => self.on_data_extraction_browse_output(),
-            Message::DataExtractionBrowseOutputResult(path) => {
+            Message::DataExtraction(DataExtractionMsg::BrowseOutput) => self.on_data_extraction_browse_output(),
+            Message::DataExtraction(DataExtractionMsg::BrowseOutputResult(path)) => {
                 self.on_data_extraction_browse_output_result(path)
             }
-            Message::DataExtractionFinish => self.on_data_extraction_finish(),
-            Message::DataExtractionSaveDrawing => self.on_data_extraction_save_drawing(),
-            Message::DataExtractionSaveDrawingResult(path) => {
+            Message::DataExtraction(DataExtractionMsg::Finish) => self.on_data_extraction_finish(),
+            Message::DataExtraction(DataExtractionMsg::SaveDrawing) => self.on_data_extraction_save_drawing(),
+            Message::DataExtraction(DataExtractionMsg::SaveDrawingResult(path)) => {
                 self.on_data_extraction_save_drawing_result(path)
             }
 
-            Message::DataExtractionSave(csv) => {
+            Message::DataExtraction(DataExtractionMsg::Save(csv)) => {
                 let csv_clone = csv.clone();
                 Task::perform(
                     async move {
@@ -1541,11 +1546,11 @@ impl OpenCADStudio {
                             .map(|h| crate::sys::handle_path(&h));
                         (csv_clone, path)
                     },
-                    |(csv, path)| Message::DataExtractionSaveResult(csv, path),
+                    |(csv, path)| Message::DataExtraction(DataExtractionMsg::SaveResult(csv, path)),
                 )
             }
 
-            Message::DataExtractionSaveResult(csv, Some(path)) => {
+            Message::DataExtraction(DataExtractionMsg::SaveResult(csv, Some(path))) => {
                 let fname = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
@@ -1573,7 +1578,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::DataExtractionSaveResult(_, None) => Task::none(),
+            Message::DataExtraction(DataExtractionMsg::SaveResult(_, None)) => Task::none(),
 
             Message::AttOutSave(text, Some(path)) => {
                 self.on_attout_save(text, path);
@@ -3954,8 +3959,8 @@ impl OpenCADStudio {
             // as the link's in-session source, then run the same table-insert
             // path the native typed-path command feeds.
             #[cfg(target_arch = "wasm32")]
-            Message::DataLinkCsvPicked(picked) => self.on_datalink_csv_picked(picked),
-            Message::DataLinkCsvRead(read, result) => self.finish_data_link_csv_read(&read, result),
+            Message::DataLink(DataLinkMsg::CsvPicked(picked)) => self.on_datalink_csv_picked(picked),
+            Message::DataLink(DataLinkMsg::CsvRead(read, result)) => self.finish_data_link_csv_read(&read, result),
 
             // Web CENTERLTYPEFILE: the picked .lin/.dnl file's text arrived —
             // load its linetypes, then record the setting under the file's
@@ -6310,7 +6315,7 @@ impl OpenCADStudio {
                 self.scale_popup_open = false;
                 Task::none()
             }
-            Message::ScaleManagerOpen => {
+            Message::ScaleManager(ScaleManagerMsg::Open) => {
                 let i = self.active_tab;
                 self.scale_popup_open = false;
                 // Snapshot so New / Copy / Delete / edits revert if closed
@@ -6601,7 +6606,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ScaleManagerSelect(name) => {
+            Message::ScaleManager(ScaleManagerMsg::Select(name)) => {
                 // Ctrl toggles a row, Shift picks the run from the last
                 // clicked row, a plain click picks the row alone.
                 let i = self.active_tab;
@@ -6636,7 +6641,7 @@ impl OpenCADStudio {
                 self.load_scale_editor(&name);
                 Task::none()
             }
-            Message::ScaleManagerPaperBuf(s) => {
+            Message::ScaleManager(ScaleManagerMsg::PaperBuf(s)) => {
                 if self.scale_card_units_locked() {
                     return Task::none();
                 }
@@ -6644,7 +6649,7 @@ impl OpenCADStudio {
                 self.scale_edit_error = None;
                 Task::none()
             }
-            Message::ScaleManagerDrawingBuf(s) => {
+            Message::ScaleManager(ScaleManagerMsg::DrawingBuf(s)) => {
                 if self.scale_card_units_locked() {
                     return Task::none();
                 }
@@ -6652,7 +6657,7 @@ impl OpenCADStudio {
                 self.scale_edit_error = None;
                 Task::none()
             }
-            Message::ScaleManagerNew => {
+            Message::ScaleManager(ScaleManagerMsg::New) => {
                 // Add opens the card with a fresh name and 1 : 1; the scale
                 // joins the list's end only when the card is applied.
                 // The name starts empty as the reference's Add Scale does.
@@ -6664,14 +6669,14 @@ impl OpenCADStudio {
                 self.scale_manager_drawing_buf = "1".into();
                 iced::widget::operation::focus(crate::ui::style::scale_manager::rename_input_id())
             }
-            Message::ScaleManagerEdit => {
+            Message::ScaleManager(ScaleManagerMsg::Edit) => {
                 let name = self.scale_manager_selected.clone();
                 if name.is_empty() || self.scale_manager_multi.len() > 1 {
                     return Task::none();
                 }
                 self.update(Message::ScaleRenameStart(name))
             }
-            Message::ScaleManagerEditCancel => {
+            Message::ScaleManager(ScaleManagerMsg::EditCancel) => {
                 self.scale_rename = None;
                 self.scale_edit_error = None;
                 self.scale_edit_adding = false;
@@ -6679,7 +6684,7 @@ impl OpenCADStudio {
                 self.load_scale_editor(&selected);
                 Task::none()
             }
-            Message::ScaleManagerCopy => {
+            Message::ScaleManager(ScaleManagerMsg::Copy) => {
                 // Duplicate the selected scale under a unique name (staged).
                 self.scale_apply_current();
                 let i = self.active_tab;
@@ -6809,7 +6814,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ScaleManagerMove(step) => {
+            Message::ScaleManager(ScaleManagerMsg::Move(step)) => {
                 if self.scale_manager_multi.len() > 1 {
                     return Task::none();
                 }
@@ -6820,11 +6825,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ScaleManagerReset => {
+            Message::ScaleManager(ScaleManagerMsg::Reset) => {
                 self.scale_reset_asking = true;
                 Task::none()
             }
-            Message::ScaleManagerResetChoice(choice) => {
+            Message::ScaleManager(ScaleManagerMsg::ResetChoice(choice)) => {
                 self.scale_reset_asking = false;
                 if choice < 3 {
                     // Reset takes effect at once, as the reference's does:
@@ -6854,12 +6859,12 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ScaleManagerOk => {
+            Message::ScaleManager(ScaleManagerMsg::Ok) => {
                 self.scale_stage_commit();
                 self.close_active_modal();
                 Task::none()
             }
-            Message::ScaleManagerApply => {
+            Message::ScaleManager(ScaleManagerMsg::Apply) => {
                 // Fold the editor into the selected scale, then commit the staged
                 // transaction (this edit plus any New / Copy / Delete since open)
                 // as one undo entry.
@@ -6867,7 +6872,7 @@ impl OpenCADStudio {
                 self.scale_stage_commit();
                 Task::none()
             }
-            Message::ScaleManagerDelete => {
+            Message::ScaleManager(ScaleManagerMsg::Delete) => {
                 // Staged: reverted on close unless OK commits it. A scale in
                 // use is never deleted; with some in use among the picked
                 // ones the window asks before dropping the rest.
@@ -6884,9 +6889,9 @@ impl OpenCADStudio {
                     self.scale_delete_asking = true;
                     return Task::none();
                 }
-                self.update(Message::ScaleManagerDeleteChoice(true))
+                self.update(Message::ScaleManager(ScaleManagerMsg::DeleteChoice(true)))
             }
-            Message::ScaleManagerDeleteChoice(delete) => {
+            Message::ScaleManager(ScaleManagerMsg::DeleteChoice(delete)) => {
                 self.scale_delete_asking = false;
                 if delete {
                     let i = self.active_tab;
@@ -6908,7 +6913,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ScaleManagerSetCurrent => {
+            Message::ScaleManager(ScaleManagerMsg::SetCurrent) => {
                 // Set Current takes effect immediately, exactly like the scale
                 // pill — it isn't part of the staged list transaction, so it is
                 // never rolled back when the manager closes.
@@ -8013,13 +8018,13 @@ impl OpenCADStudio {
                 self.drafting_settings_close_confirm = false;
                 Task::none()
             }
-            Message::AutoConstrainSelectRow(index) => {
+            Message::AutoConstrain(AutoConstrainMsg::SelectRow(index)) => {
                 if index < self.auto_constrain_settings.priority.len() {
                     self.auto_constrain_selected_row = index;
                 }
                 Task::none()
             }
-            Message::AutoConstrainToggleKind(kind) => {
+            Message::AutoConstrain(AutoConstrainMsg::ToggleKind(kind)) => {
                 if let Some(index) = self
                     .auto_constrain_settings
                     .enabled
@@ -8032,7 +8037,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::AutoConstrainMoveUp => {
+            Message::AutoConstrain(AutoConstrainMsg::MoveUp) => {
                 let index = self.auto_constrain_selected_row;
                 if index > 0 && index < self.auto_constrain_settings.priority.len() {
                     self.auto_constrain_settings.priority.swap(index, index - 1);
@@ -8040,7 +8045,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::AutoConstrainMoveDown => {
+            Message::AutoConstrain(AutoConstrainMsg::MoveDown) => {
                 let index = self.auto_constrain_selected_row;
                 if index + 1 < self.auto_constrain_settings.priority.len() {
                     self.auto_constrain_settings.priority.swap(index, index + 1);
@@ -8048,16 +8053,16 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::AutoConstrainSelectAll => {
+            Message::AutoConstrain(AutoConstrainMsg::SelectAll) => {
                 self.auto_constrain_settings.enabled =
                     super::super::settings::AutoConstraintKind::ALL.to_vec();
                 Task::none()
             }
-            Message::AutoConstrainClearAll => {
+            Message::AutoConstrain(AutoConstrainMsg::ClearAll) => {
                 self.auto_constrain_settings.enabled.clear();
                 Task::none()
             }
-            Message::AutoConstrainReset => {
+            Message::AutoConstrain(AutoConstrainMsg::Reset) => {
                 self.auto_constrain_settings = super::super::settings::AutoConstrainSettings::default();
                 self.auto_constrain_selected_row = 0;
                 self.auto_constrain_distance_input =
@@ -8066,25 +8071,25 @@ impl OpenCADStudio {
                     format!("{}", self.auto_constrain_settings.angle_tolerance_deg);
                 Task::none()
             }
-            Message::AutoConstrainToggleTangentPoint => {
+            Message::AutoConstrain(AutoConstrainMsg::ToggleTangentPoint) => {
                 self.auto_constrain_settings.tangent_must_share_point =
                     !self.auto_constrain_settings.tangent_must_share_point;
                 Task::none()
             }
-            Message::AutoConstrainTogglePerpendicularIntersection => {
+            Message::AutoConstrain(AutoConstrainMsg::TogglePerpendicularIntersection) => {
                 self.auto_constrain_settings.perpendicular_must_intersect =
                     !self.auto_constrain_settings.perpendicular_must_intersect;
                 Task::none()
             }
-            Message::AutoConstrainDistanceChanged(value) => {
+            Message::AutoConstrain(AutoConstrainMsg::DistanceChanged(value)) => {
                 self.auto_constrain_distance_input = value;
                 Task::none()
             }
-            Message::AutoConstrainAngleChanged(value) => {
+            Message::AutoConstrain(AutoConstrainMsg::AngleChanged(value)) => {
                 self.auto_constrain_angle_input = value;
                 Task::none()
             }
-            action @ (Message::AutoConstrainApply | Message::AutoConstrainOk) => {
+            action @ (Message::AutoConstrain(AutoConstrainMsg::Apply) | Message::AutoConstrain(AutoConstrainMsg::Ok)) => {
                 let distance = self.auto_constrain_distance_input.trim().parse::<f64>();
                 let angle = self.auto_constrain_angle_input.trim().parse::<f64>();
                 match (distance, angle) {
@@ -8099,7 +8104,7 @@ impl OpenCADStudio {
                         self.auto_constrain_settings.sanitize();
                         self.auto_constrain_saved = Some(self.auto_constrain_settings.clone());
                         self.persist_settings_if_changed();
-                        if matches!(action, Message::AutoConstrainOk) {
+                        if matches!(action, Message::AutoConstrain(AutoConstrainMsg::Ok)) {
                             self.close_active_modal();
                         }
                     }
@@ -8110,7 +8115,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::AutoConstrainCancel => {
+            Message::AutoConstrain(AutoConstrainMsg::Cancel) => {
                 if let Some(saved) = self.auto_constrain_saved.take() {
                     self.auto_constrain_settings = saved;
                 }
@@ -15303,17 +15308,17 @@ impl OpenCADStudio {
             }
 
             // ── MLeaderStyle Dialog ───────────────────────────────────────────
-            Message::MLeaderStyleDialogOpen => self.on_mleader_style_dialog_open(),
+            Message::MLeader(MLeaderMsg::StyleDialogOpen) => self.on_mleader_style_dialog_open(),
             Message::MLeaderStyleDlg(message) => self.on_mleader_style_dlg(message),
-            Message::MLeaderStyleEdit { field, value } => {
+            Message::MLeader(MLeaderMsg::StyleEdit { field, value }) => {
                 self.mls_mark_dirty();
                 self.on_mleader_style_edit(field, value)
             }
-            Message::MLeaderStyleToggle(field) => {
+            Message::MLeader(MLeaderMsg::StyleToggle(field)) => {
                 self.mls_mark_dirty();
                 self.on_mleader_style_toggle(field)
             }
-            Message::MLeaderColorMore(field) => {
+            Message::MLeader(MLeaderMsg::ColorMore(field)) => {
                 self.mls_color_open = if self.mls_color_open == Some(field) {
                     None
                 } else {
@@ -15321,11 +15326,11 @@ impl OpenCADStudio {
                 };
                 Task::none()
             }
-            Message::MLeaderStyleSetEnum { field, value } => {
+            Message::MLeader(MLeaderMsg::StyleSetEnum { field, value }) => {
                 self.mls_mark_dirty();
                 self.on_mleader_style_set_enum(field, value)
             }
-            Message::MLeaderStyleLineWeightChanged(line_weight) => {
+            Message::MLeader(MLeaderMsg::StyleLineWeightChanged(line_weight)) => {
                 self.mls_mark_dirty();
                 self.mls_color_open = None;
                 let i = self.active_tab;
@@ -15334,7 +15339,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::MLeaderStyleSetHandle { field, value } => {
+            Message::MLeader(MLeaderMsg::StyleSetHandle { field, value }) => {
                 self.mls_mark_dirty();
                 self.on_mleader_style_set_handle(field, value)
             }

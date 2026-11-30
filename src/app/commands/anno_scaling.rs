@@ -24,6 +24,7 @@ macro_rules! trs {
 pub(crate) use crate::scene::annotative::{
     anno_monitor, selection_anno_display, set_anno_monitor, set_selection_anno_display,
 };
+use crate::ui::style::scale_manager::ScaleManagerMsg;
 
 /// The integer variables of the panel and their ranges.
 const RANGED: &[(&str, i16, i16)] = &[
@@ -333,7 +334,7 @@ impl OpenCADStudio {
                 },
                 i,
             )),
-            "SCALELISTEDIT" if arg.is_none() => Some(Task::done(Message::ScaleManagerOpen)),
+            "SCALELISTEDIT" if arg.is_none() => Some(Task::done(Message::ScaleManager(ScaleManagerMsg::Open))),
             _ => None,
         }
     }

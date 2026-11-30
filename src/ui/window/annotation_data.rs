@@ -772,7 +772,7 @@ pub fn table_insert_view<'a>(
             .text_size(12)
             .width(Fill),
             button(text(t!("Manage…")).size(11))
-                .on_press(Message::DataLinkManagerOpen)
+                .on_press(Message::DataLink(DataLinkMsg::ManagerOpen))
                 .padding([4, 8]),
         ]
         .spacing(8)
@@ -1037,7 +1037,7 @@ pub fn data_link_view(
     let mut links = column![text(t!("Excel Links")).size(11).style(muted)].spacing(2);
     links = links.push(
         button(text(t!("Create a new Excel Data Link")).size(12))
-            .on_press(Message::DataLinkNew)
+            .on_press(Message::DataLink(DataLinkMsg::New))
             .padding([5, 7])
             .style(button::text)
             .width(Fill),
@@ -1054,7 +1054,7 @@ pub fn data_link_view(
         };
         links = links.push(
             button(text(label).size(12))
-                .on_press(Message::DataLinkSelect(link.handle))
+                .on_press(Message::DataLink(DataLinkMsg::Select(link.handle)))
                 .padding([5, 7])
                 .style(button::text)
                 .width(Fill),
@@ -1067,17 +1067,17 @@ pub fn data_link_view(
     let right: Element<'_, Message> = if state.editing {
         let mut editor = column![
             labeled_input(t!("Data link name"), &state.name, |v| {
-                Message::DataLinkField(DataLinkField::Name(v))
+                Message::DataLink(DataLinkMsg::Field(DataLinkField::Name(v)))
             }),
             row![
                 text(t!("File")).size(11).style(muted).width(118),
                 text_input("", &state.path)
-                    .on_input(|v| Message::DataLinkField(DataLinkField::Path(v)))
+                    .on_input(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::Path(v))))
                     .padding([4, 7])
                     .size(12)
                     .width(Fill),
                 button(text("…"))
-                    .on_press(Message::DataLinkBrowse)
+                    .on_press(Message::DataLink(DataLinkMsg::Browse))
                     .padding([4, 9])
             ]
             .spacing(6)
@@ -1093,7 +1093,7 @@ pub fn data_link_view(
                     ],
                     |value| value.to_string()
                 )
-                .on_select(|value| Message::DataLinkField(DataLinkField::PathType(value)))
+                .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::PathType(value))))
                 .width(Fill)
                 .padding([3, 6])
             ]
@@ -1109,7 +1109,7 @@ pub fn data_link_view(
                     ],
                     |value| value.to_string()
                 )
-                .on_select(|value| Message::DataLinkField(DataLinkField::RangeKind(value)))
+                .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::RangeKind(value))))
                 .width(Fill)
                 .padding([3, 6])
             ]
@@ -1123,7 +1123,7 @@ pub fn data_link_view(
                     pick_list(Some(state.sheet.clone()), state.sheets.clone(), |value| {
                         value.clone()
                     })
-                    .on_select(|value| Message::DataLinkField(DataLinkField::Sheet(value)))
+                    .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::Sheet(value))))
                     .width(Fill)
                     .padding([3, 6]),
                 ]
@@ -1139,7 +1139,7 @@ pub fn data_link_view(
                         state.named_ranges.clone(),
                         |value| value.clone()
                     )
-                    .on_select(|value| Message::DataLinkField(DataLinkField::Range(value)))
+                    .on_select(|value| Message::DataLink(DataLinkMsg::Field(DataLinkField::Range(value))))
                     .width(Fill)
                     .padding([3, 6]),
                 ]
@@ -1147,13 +1147,13 @@ pub fn data_link_view(
             );
         } else if state.range_kind != LinkRange::EntireSheet {
             editor = editor.push(labeled_input(t!("Range"), &state.range, |v| {
-                Message::DataLinkField(DataLinkField::Range(v))
+                Message::DataLink(DataLinkMsg::Field(DataLinkField::Range(v)))
             }));
         }
         editor = editor.push(
             checkbox(state.more_options)
                 .label(t!("More options"))
-                .on_toggle(|v| Message::DataLinkField(DataLinkField::MoreOptions(v)))
+                .on_toggle(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::MoreOptions(v))))
                 .size(14),
         );
         if state.more_options {
@@ -1161,14 +1161,14 @@ pub fn data_link_view(
                 .push(
                     checkbox(state.allow_write)
                         .label(t!("Allow writing to source file"))
-                        .on_toggle(|v| Message::DataLinkField(DataLinkField::AllowWrite(v)))
+                        .on_toggle(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::AllowWrite(v))))
                         .size(14),
                 )
                 .push(
                     checkbox(state.use_source_formatting)
                         .label(t!("Use source formatting"))
                         .on_toggle(|v| {
-                            Message::DataLinkField(DataLinkField::UseSourceFormatting(v))
+                            Message::DataLink(DataLinkMsg::Field(DataLinkField::UseSourceFormatting(v)))
                         })
                         .size(14),
                 )
@@ -1176,7 +1176,7 @@ pub fn data_link_view(
                     checkbox(state.update_source_formatting)
                         .label(t!("Keep table updated to source formatting"))
                         .on_toggle(|v| {
-                            Message::DataLinkField(DataLinkField::UpdateSourceFormatting(v))
+                            Message::DataLink(DataLinkMsg::Field(DataLinkField::UpdateSourceFormatting(v)))
                         })
                         .size(14),
                 );
@@ -1184,7 +1184,7 @@ pub fn data_link_view(
         editor = editor.push(
             checkbox(state.insert_table)
                 .label(t!("Insert table after saving link"))
-                .on_toggle(|v| Message::DataLinkField(DataLinkField::InsertTable(v)))
+                .on_toggle(|v| Message::DataLink(DataLinkMsg::Field(DataLinkField::InsertTable(v))))
                 .size(14),
         );
         group(t!("Link settings"), editor.into())
@@ -1222,28 +1222,28 @@ pub fn data_link_view(
     let actions = if state.editing {
         row![
             Space::new().width(Fill),
-            dialog_button(t!("Cancel"), Message::DataLinkEditCancel, false),
-            dialog_button(t!("OK"), Message::DataLinkSave, true),
+            dialog_button(t!("Cancel"), Message::DataLink(DataLinkMsg::EditCancel), false),
+            dialog_button(t!("OK"), Message::DataLink(DataLinkMsg::Save), true),
         ]
         .spacing(8)
     } else {
         let enabled = state.selected.is_some();
         let edit = dialog_button_styled_opt(
             t!("Edit"),
-            enabled.then_some(Message::DataLinkEdit),
+            enabled.then_some(Message::DataLink(DataLinkMsg::Edit)),
             button::secondary,
         );
         let delete = dialog_button_styled_opt(
             t!("Delete"),
-            enabled.then_some(Message::DataLinkDelete),
+            enabled.then_some(Message::DataLink(DataLinkMsg::Delete)),
             button::secondary,
         );
         let insert = dialog_button_styled_opt(
             t!("Insert Table"),
-            enabled.then_some(Message::DataLinkInsert),
+            enabled.then_some(Message::DataLink(DataLinkMsg::Insert)),
             button::primary,
         );
-        let close = dialog_button(t!("Close"), Message::DataLinkClose, false);
+        let close = dialog_button(t!("Close"), Message::DataLink(DataLinkMsg::Close), false);
         row![edit, delete, Space::new().width(Fill), insert, close].spacing(8)
     };
     column![
@@ -1263,7 +1263,7 @@ pub fn data_link_view(
 fn wizard_nav(state: &DataExtractionState) -> iced::widget::Row<'_, Message> {
     let back = dialog_button_styled_opt(
         t!("Back"),
-        (state.page != ExtractionPage::Begin).then_some(Message::DataExtractionBack),
+        (state.page != ExtractionPage::Begin).then_some(Message::DataExtraction(DataExtractionMsg::Back)),
         button::secondary,
     );
     let cancel = dialog_button(t!("Cancel"), Message::CloseModal, false);
@@ -1277,9 +1277,9 @@ fn wizard_nav(state: &DataExtractionState) -> iced::widget::Row<'_, Message> {
             .error
             .is_empty()
             .then_some(if state.page == ExtractionPage::Finish {
-                Message::DataExtractionFinish
+                Message::DataExtraction(DataExtractionMsg::Finish)
             } else {
-                Message::DataExtractionNext
+                Message::DataExtraction(DataExtractionMsg::Next)
             }),
         button::primary,
     );
@@ -1292,7 +1292,7 @@ pub fn data_extraction_view(
 ) -> Element<'_, Message> {
     let add_folder = button(text(t!("Add folder…")).size(12)).padding([5, 10]);
     #[cfg(not(target_arch = "wasm32"))]
-    let add_folder = add_folder.on_press(Message::DataExtractionAddFolder);
+    let add_folder = add_folder.on_press(Message::DataExtraction(DataExtractionMsg::AddFolder));
     // The web has no folder picker and no directory to walk, so the button
     // stays disabled there — with a tooltip that says why and what to do.
     #[cfg(target_arch = "wasm32")]
@@ -1317,19 +1317,19 @@ pub fn data_extraction_view(
                 radio_button(
                     state.begin == ExtractionBegin::New,
                     t!("Create a new data extraction"),
-                    Message::DataExtractionField(DataExtractionField::Begin(ExtractionBegin::New))
+                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Begin(ExtractionBegin::New)))
                 ),
                 radio_button(
                     state.begin == ExtractionBegin::Template,
                     t!("Use a previous extraction as a template (.dxex)"),
-                    Message::DataExtractionField(DataExtractionField::Begin(
+                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Begin(
                         ExtractionBegin::Template
-                    ))
+                    )))
                 ),
                 radio_button(
                     state.begin == ExtractionBegin::Edit,
                     t!("Edit an existing data extraction"),
-                    Message::DataExtractionField(DataExtractionField::Begin(ExtractionBegin::Edit))
+                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Begin(ExtractionBegin::Edit)))
                 ),
                 row![
                     text(t!("Extraction settings"))
@@ -1337,14 +1337,14 @@ pub fn data_extraction_view(
                         .style(muted)
                         .width(118),
                     text_input("", &state.settings_path)
-                        .on_input(|v| Message::DataExtractionField(
+                        .on_input(|v| Message::DataExtraction(DataExtractionMsg::Field(
                             DataExtractionField::SettingsPath(v)
-                        ))
+                        )))
                         .padding([4, 7])
                         .size(12)
                         .width(Fill),
                     button(text("…"))
-                        .on_press(Message::DataExtractionBrowseSettings)
+                        .on_press(Message::DataExtraction(DataExtractionMsg::BrowseSettings))
                         .padding([4, 9])
                 ]
                 .spacing(6)
@@ -1359,25 +1359,25 @@ pub fn data_extraction_view(
                 radio_button(
                     state.source != ExtractionSource::CurrentSelection,
                     t!("Drawings/Sheet set"),
-                    Message::DataExtractionField(DataExtractionField::Source(
+                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Source(
                         ExtractionSource::DrawingsAndFolders
-                    ))
+                    )))
                 ),
                 row![
                     Space::new().width(22),
                     checkbox(state.include_current)
                         .label(t!("Include current drawing"))
-                        .on_toggle(|v| Message::DataExtractionField(
+                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
                             DataExtractionField::IncludeCurrent(v)
-                        ))
+                        )))
                         .size(14),
                 ],
                 radio_button(
                     state.source == ExtractionSource::CurrentSelection,
                     t!("Select objects in the current drawing"),
-                    Message::DataExtractionField(DataExtractionField::Source(
+                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Source(
                         ExtractionSource::CurrentSelection
-                    ))
+                    )))
                 ),
                 text(t!("Drawing files and folders:")).size(11).style(muted),
                 container(scrollable(
@@ -1401,17 +1401,17 @@ pub fn data_extraction_view(
                 }),
                 row![
                     button(text(t!("Add drawings…")).size(12))
-                        .on_press(Message::DataExtractionAddDrawings)
+                        .on_press(Message::DataExtraction(DataExtractionMsg::AddDrawings))
                         .padding([5, 10]),
                     add_folder,
                     button(text(t!("Remove all")).size(12))
-                        .on_press(Message::DataExtractionClearSources)
+                        .on_press(Message::DataExtraction(DataExtractionMsg::ClearSources))
                         .padding([5, 10]),
                     checkbox(state.include_subfolders)
                         .label(t!("Include subfolders"))
-                        .on_toggle(|v| Message::DataExtractionField(
+                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
                             DataExtractionField::IncludeSubfolders(v)
-                        ))
+                        )))
                         .size(14),
                 ]
                 .spacing(6)
@@ -1437,7 +1437,7 @@ pub fn data_extraction_view(
                     row![
                         checkbox(item.checked)
                             .on_toggle(move |v| {
-                                Message::DataExtractionField(DataExtractionField::Object(i, v))
+                                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Object(i, v)))
                             })
                             .size(14),
                         text(format!("{}  ({})", item.name, item.count))
@@ -1460,9 +1460,9 @@ pub fn data_extraction_view(
                 column![
                     checkbox(state.display_all_types)
                         .label(t!("Display all object types"))
-                        .on_toggle(|v| Message::DataExtractionField(
+                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
                             DataExtractionField::DisplayAllTypes(v)
-                        ))
+                        )))
                         .size(14),
                     row![
                         Space::new().width(22),
@@ -1470,7 +1470,7 @@ pub fn data_extraction_view(
                             t!("Display blocks only"),
                             true,
                             Some(state.blocks_only),
-                            |value| Message::DataExtractionField(DataExtractionField::BlocksOnly(value)),
+                            |value| Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::BlocksOnly(value))),
                         ),
                     ],
                     row![
@@ -1479,7 +1479,7 @@ pub fn data_extraction_view(
                             t!("Display non-blocks only"),
                             false,
                             Some(state.blocks_only),
-                            |value| Message::DataExtractionField(DataExtractionField::BlocksOnly(value)),
+                            |value| Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::BlocksOnly(value))),
                         ),
                     ],
                 ]
@@ -1488,15 +1488,15 @@ pub fn data_extraction_view(
                 column![
                     checkbox(state.attributed_blocks_only)
                         .label(t!("Display blocks with attributes only"))
-                        .on_toggle(|v| Message::DataExtractionField(
+                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
                             DataExtractionField::AttributedBlocksOnly(v)
-                        ))
+                        )))
                         .size(14),
                     checkbox(state.in_use_only)
                         .label(t!("Display objects currently in-use only"))
-                        .on_toggle(|v| Message::DataExtractionField(
+                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
                             DataExtractionField::InUseOnly(v)
-                        ))
+                        )))
                         .size(14),
                 ]
                 .spacing(3)
@@ -1532,7 +1532,7 @@ pub fn data_extraction_view(
                     row![
                         checkbox(item.checked)
                             .on_toggle(move |v| {
-                                Message::DataExtractionField(DataExtractionField::Property(i, v))
+                                Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Property(i, v)))
                             })
                             .size(14),
                         text(item.name.as_str()).size(12).width(Fill),
@@ -1555,10 +1555,10 @@ pub fn data_extraction_view(
                     checkbox(state.categories.contains(category))
                         .label(category)
                         .on_toggle(move |v| {
-                            Message::DataExtractionField(DataExtractionField::Category(
+                            Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::Category(
                                 key.clone(),
                                 v,
-                            ))
+                            )))
                         })
                         .size(14),
                 );
@@ -1580,20 +1580,20 @@ pub fn data_extraction_view(
                 row![
                     checkbox(state.combine_identical)
                         .label(t!("Combine identical rows"))
-                        .on_toggle(|v| Message::DataExtractionField(
+                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
                             DataExtractionField::CombineIdentical(v)
-                        ))
+                        )))
                         .size(14),
                     checkbox(state.show_count)
                         .label(t!("Show count column"))
-                        .on_toggle(|v| Message::DataExtractionField(
+                        .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
                             DataExtractionField::ShowCount(v)
-                        ))
+                        )))
                         .size(14),
                     checkbox(state.show_name)
                         .label(t!("Show name column"))
                         .on_toggle(
-                            |v| Message::DataExtractionField(DataExtractionField::ShowName(v))
+                            |v| Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::ShowName(v)))
                         )
                         .size(14)
                 ]
@@ -1609,24 +1609,24 @@ pub fn data_extraction_view(
                 checkbox(state.output_table)
                     .label(t!("Insert data extraction table into drawing"))
                     .on_toggle(
-                        |v| Message::DataExtractionField(DataExtractionField::OutputTable(v))
+                        |v| Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::OutputTable(v)))
                     )
                     .size(14),
                 checkbox(state.output_file)
                     .label(t!("Output data to external file (.xlsx .csv .txt)"))
-                    .on_toggle(|v| Message::DataExtractionField(DataExtractionField::OutputFile(v)))
+                    .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::OutputFile(v))))
                     .size(14),
                 row![
                     text(t!("Output file")).size(11).style(muted).width(118),
                     text_input("", &state.output_path)
-                        .on_input(|v| Message::DataExtractionField(
+                        .on_input(|v| Message::DataExtraction(DataExtractionMsg::Field(
                             DataExtractionField::OutputPath(v)
-                        ))
+                        )))
                         .padding([4, 7])
                         .size(12)
                         .width(Fill),
                     button(text("…"))
-                        .on_press(Message::DataExtractionBrowseOutput)
+                        .on_press(Message::DataExtraction(DataExtractionMsg::BrowseOutput))
                         .padding([4, 9])
                 ]
                 .spacing(6)
@@ -1645,9 +1645,9 @@ pub fn data_extraction_view(
                         state.table_styles.clone(),
                         |value| value.clone()
                     )
-                    .on_select(|value| Message::DataExtractionField(
+                    .on_select(|value| Message::DataExtraction(DataExtractionMsg::Field(
                         DataExtractionField::TableStyle(value)
-                    ))
+                    )))
                     .padding([3, 6])
                     .width(Fill)
                 ]
@@ -1655,9 +1655,9 @@ pub fn data_extraction_view(
                 row![
                     text(t!("Title")).size(11).style(muted).width(118),
                     text_input(t!("<Title>").as_ref(), &state.table_title)
-                        .on_input(|v| Message::DataExtractionField(
+                        .on_input(|v| Message::DataExtraction(DataExtractionMsg::Field(
                             DataExtractionField::TableTitle(v)
-                        ))
+                        )))
                         .padding([4, 7])
                         .size(12)
                         .width(Fill)
@@ -1665,19 +1665,19 @@ pub fn data_extraction_view(
                 .spacing(8)
                 .align_y(iced::Center),
                 cell_style_picker(t!("Title cell style"), &state.title_cell_style, |v| {
-                    Message::DataExtractionField(DataExtractionField::TitleCellStyle(v))
+                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::TitleCellStyle(v)))
                 }),
                 cell_style_picker(t!("Header cell style"), &state.header_cell_style, |v| {
-                    Message::DataExtractionField(DataExtractionField::HeaderCellStyle(v))
+                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::HeaderCellStyle(v)))
                 }),
                 cell_style_picker(t!("Data cell style"), &state.data_cell_style, |v| {
-                    Message::DataExtractionField(DataExtractionField::DataCellStyle(v))
+                    Message::DataExtraction(DataExtractionMsg::Field(DataExtractionField::DataCellStyle(v)))
                 }),
                 checkbox(state.property_headers)
                     .label(t!("Use property names as additional column headers"))
-                    .on_toggle(|v| Message::DataExtractionField(
+                    .on_toggle(|v| Message::DataExtraction(DataExtractionMsg::Field(
                         DataExtractionField::PropertyHeaders(v)
-                    ))
+                    )))
                     .size(14),
                 preview_grid(&state.preview),
             ]
@@ -1782,7 +1782,7 @@ pub fn data_extraction_unsaved_view(
         row![
             Space::new().width(Fill),
             dialog_button(t!("Cancel"), Message::CloseModal, false),
-            dialog_button(t!("Save"), Message::DataExtractionSaveDrawing, true),
+            dialog_button(t!("Save"), Message::DataExtraction(DataExtractionMsg::SaveDrawing), true),
         ]
         .spacing(8),
     ]
@@ -1790,6 +1790,24 @@ pub fn data_extraction_unsaved_view(
     .padding([12, 14])
     .width(sizing.width)
     .into()
+}
+
+/// A DATALINK read in progress: the tab it was started for, that
+/// document's generation, the command line that started it, and the file.
+#[derive(Debug, Clone)]
+pub struct DataLinkRead {
+    pub tab_id: u64,
+    pub generation: u64,
+    pub cmd: String,
+    pub path: String,
+}
+
+/// The text of a CSV file read by DATALINK, and the path the link stores
+/// (the full path when it can be found).
+#[derive(Debug, Clone)]
+pub struct DataLinkCsv {
+    pub text: String,
+    pub link_path: String,
 }
 
 #[cfg(test)]
@@ -1852,4 +1870,61 @@ mod insert_table_preview_tests {
             assert!(layout.rows.len() >= 3);
         }
     }
+}
+
+/// The Data Extraction wizard: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum DataExtractionMsg {
+    Open,
+    Field(DataExtractionField),
+    Back,
+    Next,
+    BrowseSettings,
+    BrowseSettingsResult(Option<std::path::PathBuf>),
+    AddDrawings,
+    /// Picked source drawings — `Err` carries a pick/parse failure (web
+    /// parses each file on the worker at pick time).
+    AddDrawingsResult(Result<Vec<std::path::PathBuf>, String>),
+    AddFolder,
+    AddFolderResult(Option<std::path::PathBuf>),
+    ClearSources,
+    BrowseOutput,
+    BrowseOutputResult(Option<std::path::PathBuf>),
+    Finish,
+    /// Save the never-saved drawing so the extraction can start.
+    SaveDrawing,
+    SaveDrawingResult(Option<std::path::PathBuf>),
+    /// Save the pre-built CSV string to a file chosen by the user.
+    Save(String),
+    /// Path chosen (or None = cancelled).
+    SaveResult(String, Option<std::path::PathBuf>),
+}
+
+/// The Data Link Manager: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum DataLinkMsg {
+    /// Web DATALINK: the picked .csv file's name and raw bytes — registered
+    /// in the picked-source registry, then fed to the same table-insert path
+    /// the native typed-path command uses. `None` = cancelled.
+    #[cfg(target_arch = "wasm32")]
+    CsvPicked(Option<(String, Vec<u8>)>),
+    /// Completion of a DATALINK read off the UI thread: the read (tab,
+    /// generation, command line, file), and the file's text or why it
+    /// cannot be read.
+    CsvRead(
+        Box<DataLinkRead>,
+        Result<DataLinkCsv, String>,
+    ),
+    ManagerOpen,
+    New,
+    Select(document::types::Handle),
+    Edit,
+    EditCancel,
+    Field(DataLinkField),
+    Browse,
+    BrowseResult(Option<std::path::PathBuf>),
+    Save,
+    Delete,
+    Insert,
+    Close,
 }

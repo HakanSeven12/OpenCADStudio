@@ -2,6 +2,7 @@ use super::*;
 use crate::ui::style::mlstyle::MlMsg;
 use crate::ui::style::tablestyle::TableStyleMsg;
 use crate::ui::style::textstyle::TextStyleMsg;
+use crate::ui::style::mleaderstyle::MLeaderMsg;
 
 impl OpenCADStudio {
     pub(super) fn dispatch_layerprops(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
@@ -1548,7 +1549,7 @@ impl OpenCADStudio {
                 let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
                 match sub.as_str() {
                     "" | "DIALOG" | "UI" => {
-                        return Some(Task::done(Message::MLeaderStyleDialogOpen));
+                        return Some(Task::done(Message::MLeader(MLeaderMsg::StyleDialogOpen)));
                     }
                     "LIST" | "?" => {
                         let used: std::collections::HashMap<document::Handle, usize> = self.tabs[i]

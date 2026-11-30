@@ -752,18 +752,8 @@ pub enum Message {
     /// `None` = cancelled.
     #[cfg(target_arch = "wasm32")]
     CenterlineLinetypeFilePicked(Option<(String, String)>),
-    /// Web DATALINK: the picked .csv file's name and raw bytes — registered
-    /// in the picked-source registry, then fed to the same table-insert path
-    /// the native typed-path command uses. `None` = cancelled.
-    #[cfg(target_arch = "wasm32")]
-    DataLinkCsvPicked(Option<(String, Vec<u8>)>),
-    /// Completion of a DATALINK read off the UI thread: the read (tab,
-    /// generation, command line, file), and the file's text or why it
-    /// cannot be read.
-    DataLinkCsvRead(
-        Box<crate::app::commands::display::DataLinkRead>,
-        Result<crate::app::commands::display::DataLinkCsv, String>,
-    ),
+    /// The Data Link Manager.
+    DataLink(crate::ui::window::annotation_data::DataLinkMsg),
     /// Append one typed character to the command-line input from the
     /// global key-press subscription. Used when the text-input widget
     /// itself isn't focused (focus parked on viewport / button / etc.)
@@ -1047,8 +1037,8 @@ pub enum Message {
     ToggleScalePopup,
     /// Close the scale picker popup.
     CloseScalePopup,
-    /// Open the annotation-scale manager (from the scale popup's Manage row).
-    ScaleManagerOpen,
+    /// The Edit Drawing Scales manager.
+    ScaleManager(crate::ui::style::scale_manager::ScaleManagerMsg),
     /// Open the Annotation Object Scale dialog for the current single selection.
     AnnoObjectScaleOpen,
     /// The Properties palette.
@@ -1076,41 +1066,12 @@ pub enum Message {
     AnnoObjectScaleDelete,
     /// Annotation Object Scale window: apply the staged edits.
     AnnoObjectScaleOk,
-    /// Select a scale row in the manager (loads it into the editor).
-    ScaleManagerSelect(String),
-    /// Move the selected scale one place up (-1) or down (1) in the list.
-    ScaleManagerMove(i32),
-    /// Ask which default scale list to restore.
-    ScaleManagerReset,
-    /// Restore the metric (0), imperial (1) or both (2) lists; 3 cancels.
-    ScaleManagerResetChoice(u8),
-    /// Apply the staged list and close the window.
-    ScaleManagerOk,
-    /// Add a new scale to the list (staged) and select it for editing.
-    ScaleManagerNew,
-    /// Duplicate the selected scale under a unique name (staged).
-    ScaleManagerCopy,
     /// Begin inline rename of a scale row (double-click).
     ScaleRenameStart(String),
     /// Edit the inline-rename buffer.
     ScaleRenameEdit(String),
     /// Commit the inline rename.
     ScaleRenameCommit,
-    /// Delete the selected scale.
-    ScaleManagerDelete,
-    /// The delete question: drop the picked scales not in use, or not.
-    ScaleManagerDeleteChoice(bool),
-    /// Opens the Edit card on the picked scale.
-    ScaleManagerEdit,
-    /// Closes the Edit / Add card without a change.
-    ScaleManagerEditCancel,
-    /// Set the selected scale as the current annotation scale.
-    ScaleManagerSetCurrent,
-    /// Apply the editor fields to the selected scale (rename / re-ratio).
-    ScaleManagerApply,
-    /// Annotation-scale manager editor field edits.
-    ScaleManagerPaperBuf(String),
-    ScaleManagerDrawingBuf(String),
     /// Toggle the leftmost hamburger's Model/layout list dropdown.
     ToggleLayoutList,
     /// Close the Model/layout list dropdown.
@@ -1205,20 +1166,8 @@ pub enum Message {
     OpenDraftingSettings(crate::ui::window::drafting_settings::DraftingSettingsTab),
     /// The Quick Properties title bar was pressed: start moving the panel.
     QuickPropertiesGrab,
-    AutoConstrainSelectRow(usize),
-    AutoConstrainToggleKind(settings::AutoConstraintKind),
-    AutoConstrainMoveUp,
-    AutoConstrainMoveDown,
-    AutoConstrainSelectAll,
-    AutoConstrainClearAll,
-    AutoConstrainReset,
-    AutoConstrainToggleTangentPoint,
-    AutoConstrainTogglePerpendicularIntersection,
-    AutoConstrainDistanceChanged(String),
-    AutoConstrainAngleChanged(String),
-    AutoConstrainApply,
-    AutoConstrainOk,
-    AutoConstrainCancel,
+    /// The AutoConstrain settings.
+    AutoConstrain(crate::ui::window::auto_constrain_settings::AutoConstrainMsg),
     /// Toggle a ribbon dropdown open/closed.
     ToggleRibbonDropdown(String),
     /// Toggle a collapsed ribbon panel's flyout open/closed (by panel title).
@@ -1784,28 +1733,10 @@ pub enum Message {
     Linetype(crate::ui::style::linetype::LinetypeMsg),
     /// The Multiline Style dialog.
     Ml(crate::ui::style::mlstyle::MlMsg),
-    // ── MLeaderStyle Dialog ───────────────────────────────────────────────
-    MLeaderStyleDialogOpen,
+    /// The Multileader Style dialog.
+    MLeader(crate::ui::style::mleaderstyle::MLeaderMsg),
     /// The manager's list, faces and choosers.
     MLeaderStyleDlg(crate::ui::style::mleaderstyle::MlsMsg),
-    MLeaderStyleEdit {
-        field: &'static str,
-        value: String,
-    },
-    /// Toggle the expanded colour palette for an MLeaderStyle colour field.
-    MLeaderColorMore(&'static str),
-    MLeaderStyleToggle(&'static str),
-    MLeaderStyleSetEnum {
-        field: &'static str,
-        value: String,
-    },
-    MLeaderStyleLineWeightChanged(LineWeight),
-    /// Set an Option<Handle> field (linetype / arrowhead / text style / block)
-    /// from a dropdown of record names ("None" clears it).
-    MLeaderStyleSetHandle {
-        field: &'static str,
-        value: String,
-    },
     // ── DimStyle Dialog ───────────────────────────────────────────────────
     DimStyleDialogOpen,
     /// Interaction in the dimension style window.
@@ -1923,41 +1854,8 @@ pub enum Message {
     TableInsertManageStyles,
     TableInsertField(crate::ui::window::annotation_data::TableInsertField),
     TableInsertApply,
-    DataLinkManagerOpen,
-    DataLinkNew,
-    DataLinkSelect(document::types::Handle),
-    DataLinkEdit,
-    DataLinkEditCancel,
-    DataLinkField(crate::ui::window::annotation_data::DataLinkField),
-    DataLinkBrowse,
-    DataLinkBrowseResult(Option<std::path::PathBuf>),
-    DataLinkSave,
-    DataLinkDelete,
-    DataLinkInsert,
-    DataLinkClose,
-    DataExtractionOpen,
-    DataExtractionField(crate::ui::window::annotation_data::DataExtractionField),
-    DataExtractionBack,
-    DataExtractionNext,
-    DataExtractionBrowseSettings,
-    DataExtractionBrowseSettingsResult(Option<std::path::PathBuf>),
-    DataExtractionAddDrawings,
-    /// Picked source drawings — `Err` carries a pick/parse failure (web
-    /// parses each file on the worker at pick time).
-    DataExtractionAddDrawingsResult(Result<Vec<std::path::PathBuf>, String>),
-    DataExtractionAddFolder,
-    DataExtractionAddFolderResult(Option<std::path::PathBuf>),
-    DataExtractionClearSources,
-    DataExtractionBrowseOutput,
-    DataExtractionBrowseOutputResult(Option<std::path::PathBuf>),
-    DataExtractionFinish,
-    /// Save the never-saved drawing so the extraction can start.
-    DataExtractionSaveDrawing,
-    DataExtractionSaveDrawingResult(Option<std::path::PathBuf>),
-    /// Save the pre-built CSV string to a file chosen by the user.
-    DataExtractionSave(String),
-    /// Path chosen (or None = cancelled).
-    DataExtractionSaveResult(String, Option<std::path::PathBuf>),
+    /// The Data Extraction wizard.
+    DataExtraction(crate::ui::window::annotation_data::DataExtractionMsg),
     /// ATTOUT text and the picked output file.
     AttOutSave(String, Option<std::path::PathBuf>),
     /// ATTIN file contents, `None` when the picker was cancelled.

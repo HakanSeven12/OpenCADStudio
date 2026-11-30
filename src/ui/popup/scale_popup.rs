@@ -5,6 +5,7 @@ use iced::Element;
 
 use crate::app::Message;
 use crate::ui::statusbar::status_menu::Entry;
+use crate::ui::style::scale_manager::ScaleManagerMsg;
 
 /// - `is_model`: true = model space (dispatches SetAnnotationScale), false = paper space (SetViewportScale).
 /// - `current_anno_scale`: current annotation_scale from Scene (used to highlight active row in model space).
@@ -58,7 +59,7 @@ fn manage_row() -> Element<'static, Message> {
     use crate::ui::kit::menu::{entry, Item};
     iced::widget::column![
         entry(Item::Separator),
-        entry(Item::new(t!("Manage..."), Message::ScaleManagerOpen)),
+        entry(Item::new(t!("Manage..."), Message::ScaleManager(ScaleManagerMsg::Open))),
     ]
     .into()
 }

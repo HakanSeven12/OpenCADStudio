@@ -1238,7 +1238,7 @@ fn sample_selector<'a>(
     let control = sample_list(
         current,
         entries,
-        Message::MLeaderColorMore(field),
+        Message::MLeader(MLeaderMsg::ColorMore(field)),
         open,
         enabled,
     );
@@ -1401,7 +1401,7 @@ fn number_field<'a>(
         .width(Length::Fixed(FIELD))
         .style(input_style);
     if enabled {
-        input = input.on_input(move |value| Message::MLeaderStyleEdit { field, value });
+        input = input.on_input(move |value| Message::MLeader(MLeaderMsg::StyleEdit { field, value }));
     }
     row![label(caption), input]
         .spacing(8)
@@ -1446,11 +1446,11 @@ fn color_row<'a>(
                 standard_only: true,
                 ..Default::default()
             },
-            move |color| Message::MLeaderStyleEdit {
+            move |color| Message::MLeader(MLeaderMsg::StyleEdit {
                 field,
                 value: crate::ui::color_select::color_to_aci_string(color),
-            },
-            Message::MLeaderColorMore(field),
+            }),
+            Message::MLeader(MLeaderMsg::ColorMore(field)),
             Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::MLeader(field), current),
         )
     } else {
@@ -1499,7 +1499,7 @@ fn style_toggle<'a>(
         caption,
         value,
         enabled.then(|| {
-            Box::new(move |_| Message::MLeaderStyleToggle(field)) as Box<dyn Fn(bool) -> Message>
+            Box::new(move |_| Message::MLeader(MLeaderMsg::StyleToggle(field))) as Box<dyn Fn(bool) -> Message>
         }),
     )
 }
@@ -1563,20 +1563,20 @@ fn format_tab<'a>(v: &View<'a>, style: &'a MultiLeaderStyle) -> Vec<Element<'a, 
             (
                 pattern_sample(pattern_of(name)),
                 record_label(name),
-                Message::MLeaderStyleSetHandle {
+                Message::MLeader(MLeaderMsg::StyleSetHandle {
                     field: "line_type_handle",
                     value: name.clone(),
-                },
+                }),
             )
         })
         .collect();
     linetype_entries.push((
         Space::new().width(48).into(),
         tr!("mleader-style", "other"),
-        Message::MLeaderStyleSetHandle {
+        Message::MLeader(MLeaderMsg::StyleSetHandle {
             field: "line_type_handle",
             value: OTHER.to_string(),
-        },
+        }),
     ));
     let linetype = sample_selector(
         tr!("mleader-style", "linetype"),
@@ -1601,7 +1601,7 @@ fn format_tab<'a>(v: &View<'a>, style: &'a MultiLeaderStyle) -> Vec<Element<'a, 
                 (
                     weight_sample(item.0),
                     item.to_string(),
-                    Message::MLeaderStyleLineWeightChanged(item.0),
+                    Message::MLeader(MLeaderMsg::StyleLineWeightChanged(item.0)),
                 )
             })
             .collect(),
@@ -1625,10 +1625,10 @@ fn format_tab<'a>(v: &View<'a>, style: &'a MultiLeaderStyle) -> Vec<Element<'a, 
                     types,
                     type_selected,
                     true,
-                    |code| Message::MLeaderStyleSetEnum {
+                    |code| Message::MLeader(MLeaderMsg::StyleSetEnum {
                         field: "path_type",
                         value: code
-                    }
+                    })
                 ),
                 color_row(
                     tr!("mleader-style", "color"),
@@ -1650,10 +1650,10 @@ fn format_tab<'a>(v: &View<'a>, style: &'a MultiLeaderStyle) -> Vec<Element<'a, 
                     arrows,
                     arrow,
                     leader,
-                    |code| Message::MLeaderStyleSetHandle {
+                    |code| Message::MLeader(MLeaderMsg::StyleSetHandle {
                         field: "arrowhead_handle",
                         value: code
-                    }
+                    })
                 ),
                 // A None arrowhead keeps its size; only no leader turns it off.
                 number_field(
@@ -1703,7 +1703,7 @@ fn structure_tab<'a>(
         .text_size(11)
         .width(Length::Fixed(90.0));
         if on {
-            list = list.on_select(move |value| Message::MLeaderStyleSetEnum { field, value });
+            list = list.on_select(move |value| Message::MLeader(MLeaderMsg::StyleSetEnum { field, value }));
         }
         row![
             container(toggle(
@@ -1728,10 +1728,10 @@ fn structure_tab<'a>(
         .width(Length::Fixed(90.0))
         .style(input_style);
     if m.max_points_on {
-        max_input = max_input.on_input(|value| Message::MLeaderStyleEdit {
+        max_input = max_input.on_input(|value| Message::MLeader(MLeaderMsg::StyleEdit {
             field: "max_points",
             value,
-        });
+        }));
     }
     let constraints = column![
         row![
@@ -1772,10 +1772,10 @@ fn structure_tab<'a>(
         .width(Length::Fixed(110.0))
         .style(input_style);
     if distance_on {
-        distance = distance.on_input(|value| Message::MLeaderStyleEdit {
+        distance = distance.on_input(|value| Message::MLeader(MLeaderMsg::StyleEdit {
             field: "landing_distance",
             value,
-        });
+        }));
     }
     let landing = column![
         style_toggle(
@@ -1806,10 +1806,10 @@ fn structure_tab<'a>(
         .width(Length::Fixed(110.0))
         .style(input_style);
     if !annotative && !m.scale_to_layout {
-        scale_input = scale_input.on_input(|value| Message::MLeaderStyleEdit {
+        scale_input = scale_input.on_input(|value| Message::MLeader(MLeaderMsg::StyleEdit {
             field: "scale_factor",
             value,
-        });
+        }));
     }
     let scale = column![
         row![
@@ -1878,10 +1878,10 @@ fn content_tab<'a>(v: &View<'a>, style: &'a MultiLeaderStyle) -> Vec<Element<'a,
         types,
         type_selected,
         true,
-        |code| Message::MLeaderStyleSetEnum {
+        |code| Message::MLeader(MLeaderMsg::StyleSetEnum {
             field: "content_type",
             value: code,
-        },
+        }),
     );
     let mut cards = vec![type_row];
     match style.content_type {
@@ -1923,10 +1923,10 @@ fn text_options<'a>(v: &View<'a>, style: &'a MultiLeaderStyle) -> Element<'a, Me
             v.textstyle_opts.clone(),
             |value| value.to_string(),
         )
-        .on_select(|value| Message::MLeaderStyleSetHandle {
+        .on_select(|value| Message::MLeader(MLeaderMsg::StyleSetHandle {
             field: "text_style_handle",
             value,
-        })
+        }))
         .text_size(11)
         .width(Length::Fixed(FIELD - 44.0)),
         dots_button(msg(MlsMsg::TextStyles)),
@@ -1957,10 +1957,10 @@ fn text_options<'a>(v: &View<'a>, style: &'a MultiLeaderStyle) -> Element<'a, Me
                 angles,
                 angle_selected,
                 true,
-                |code| Message::MLeaderStyleSetEnum {
+                |code| Message::MLeader(MLeaderMsg::StyleSetEnum {
                     field: "text_angle_type",
                     value: code
-                }
+                })
             ),
             color_row(
                 tr!("mleader-style", "text-color"),
@@ -2000,10 +2000,10 @@ fn leader_connection<'a>(v: &View<'a>, style: &'a MultiLeaderStyle) -> Element<'
     let vertical = style.text_attachment_direction == TextAttachmentDirectionType::Vertical;
     let direction = |value: bool, caption: String| {
         radio(caption, value, Some(vertical), |value| {
-            Message::MLeaderStyleSetEnum {
+            Message::MLeader(MLeaderMsg::StyleSetEnum {
                 field: "text_attachment_direction",
                 value: if value { "Vertical" } else { "Horizontal" }.to_string(),
-            }
+            })
         })
         .size(14)
         .spacing(6)
@@ -2022,20 +2022,20 @@ fn leader_connection<'a>(v: &View<'a>, style: &'a MultiLeaderStyle) -> Element<'
                 vertical_attachment_choices(true),
                 vertical_attachment_choice(style.text_top_attachment, true),
                 true,
-                |code| Message::MLeaderStyleSetEnum {
+                |code| Message::MLeader(MLeaderMsg::StyleSetEnum {
                     field: "text_top_attachment",
                     value: code,
-                },
+                }),
             )))
             .push(indented(choice_row(
                 tr!("mleader-style", "bottom-attachment"),
                 vertical_attachment_choices(false),
                 vertical_attachment_choice(style.text_bottom_attachment, false),
                 true,
-                |code| Message::MLeaderStyleSetEnum {
+                |code| Message::MLeader(MLeaderMsg::StyleSetEnum {
                     field: "text_bottom_attachment",
                     value: code,
-                },
+                }),
             )))
             .push(indented(number_field(
                 tr!("mleader-style", "landing-gap"),
@@ -2053,20 +2053,20 @@ fn leader_connection<'a>(v: &View<'a>, style: &'a MultiLeaderStyle) -> Element<'
                 side_attachment_choices(),
                 side(style.text_left_attachment),
                 true,
-                |code| Message::MLeaderStyleSetEnum {
+                |code| Message::MLeader(MLeaderMsg::StyleSetEnum {
                     field: "text_left_attachment",
                     value: code,
-                },
+                }),
             )))
             .push(indented(choice_row(
                 tr!("mleader-style", "right-attachment"),
                 side_attachment_choices(),
                 side(style.text_right_attachment),
                 true,
-                |code| Message::MLeaderStyleSetEnum {
+                |code| Message::MLeader(MLeaderMsg::StyleSetEnum {
                     field: "text_right_attachment",
                     value: code,
-                },
+                }),
             )))
             .push(indented(number_field(
                 tr!("mleader-style", "landing-gap"),
@@ -2109,20 +2109,20 @@ fn block_options<'a>(v: &View<'a>, style: &'a MultiLeaderStyle) -> Element<'a, M
                 blocks,
                 block,
                 true,
-                |code| Message::MLeaderStyleSetHandle {
+                |code| Message::MLeader(MLeaderMsg::StyleSetHandle {
                     field: "block_content_handle",
                     value: code
-                }
+                })
             ),
             choice_row(
                 tr!("mleader-style", "attachment"),
                 attachments,
                 attachment,
                 true,
-                |code| Message::MLeaderStyleSetEnum {
+                |code| Message::MLeader(MLeaderMsg::StyleSetEnum {
                     field: "block_content_connection",
                     value: code
-                }
+                })
             ),
             color_row(
                 tr!("mleader-style", "color"),
@@ -2515,4 +2515,29 @@ impl canvas::Program<Message> for LeaderPreview {
         }
         vec![frame.into_geometry()]
     }
+}
+
+/// The Multileader Style dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum MLeaderMsg {
+    // ── MLeaderStyle Dialog ───────────────────────────────────────────────
+    StyleDialogOpen,
+    StyleEdit {
+        field: &'static str,
+        value: String,
+    },
+    /// Toggle the expanded colour palette for an MLeaderStyle colour field.
+    ColorMore(&'static str),
+    StyleToggle(&'static str),
+    StyleSetEnum {
+        field: &'static str,
+        value: String,
+    },
+    StyleLineWeightChanged(document::types::LineWeight),
+    /// Set an Option<Handle> field (linetype / arrowhead / text style / block)
+    /// from a dropdown of record names ("None" clears it).
+    StyleSetHandle {
+        field: &'static str,
+        value: String,
+    },
 }

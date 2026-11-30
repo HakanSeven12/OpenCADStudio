@@ -16,6 +16,8 @@ use crate::ui::window::annotation_data::{
     ExtractionPage, ExtractionSource, LinkPathType, LinkRange, TableInsertField, TableInsertion,
     TableSource,
 };
+use crate::ui::window::annotation_data::DataExtractionMsg;
+use crate::ui::window::annotation_data::DataLinkMsg;
 
 /// One extracted object: the name it is listed under and the value of every
 /// property it offers.
@@ -1945,7 +1947,7 @@ impl OpenCADStudio {
                     .await?;
                 Some(crate::sys::handle_path(&handle))
             },
-            Message::DataExtractionSaveDrawingResult,
+            |v0| Message::DataExtraction(DataExtractionMsg::SaveDrawingResult(v0)),
         )
     }
 
@@ -2382,7 +2384,7 @@ impl OpenCADStudio {
                 }
                 Some(path)
             },
-            Message::DataLinkBrowseResult,
+            |v0| Message::DataLink(DataLinkMsg::BrowseResult(v0)),
         )
     }
 
@@ -2943,7 +2945,7 @@ impl OpenCADStudio {
                 }
                 Some(path)
             },
-            Message::DataExtractionBrowseSettingsResult,
+            |v0| Message::DataExtraction(DataExtractionMsg::BrowseSettingsResult(v0)),
         )
     }
 
@@ -2989,7 +2991,7 @@ impl OpenCADStudio {
                     .map(|handle| crate::sys::handle_path(&handle))
                     .collect())
             },
-            Message::DataExtractionAddDrawingsResult,
+            |v0| Message::DataExtraction(DataExtractionMsg::AddDrawingsResult(v0)),
         )
     }
 
@@ -3034,7 +3036,7 @@ impl OpenCADStudio {
                 }
                 Ok(paths)
             },
-            Message::DataExtractionAddDrawingsResult,
+            |v0| Message::DataExtraction(DataExtractionMsg::AddDrawingsResult(v0)),
         )
     }
 
@@ -3066,7 +3068,7 @@ impl OpenCADStudio {
                     .await
                     .map(|handle| crate::sys::handle_path(&handle))
             },
-            Message::DataExtractionAddFolderResult,
+            |v0| Message::DataExtraction(DataExtractionMsg::AddFolderResult(v0)),
         )
     }
 
@@ -3106,7 +3108,7 @@ impl OpenCADStudio {
                     .await
                     .map(|handle| crate::sys::handle_path(&handle))
             },
-            Message::DataExtractionBrowseOutputResult,
+            |v0| Message::DataExtraction(DataExtractionMsg::BrowseOutputResult(v0)),
         )
     }
 

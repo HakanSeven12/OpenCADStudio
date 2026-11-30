@@ -31,8 +31,6 @@ use std::fmt;
 /// The window's natural size, the same on every face so it does not jump.
 const WIDTH: f32 = 1060.0;
 const HEIGHT: f32 = 660.0;
-/// Width of the settings face's left column.
-const COLUMN: f32 = 520.0;
 /// Width of a field's label column on the settings tabs.
 const LABEL: f32 = 160.0;
 /// Width of the fields on the settings tabs.

@@ -257,6 +257,22 @@ impl OpenCADStudio {
         }
     }
 
+    /// PICKLOCKED, a profile setting every drawing's scene follows.
+    pub(crate) fn set_pick_locked(&mut self, on: bool) {
+        self.pick_locked = on;
+        for tab in &mut self.tabs {
+            tab.scene.display_settings.pick_locked = on;
+        }
+    }
+
+    /// LAYOUTCREATEVIEWPORT, a profile setting every drawing's scene follows.
+    pub(crate) fn set_layout_create_viewport(&mut self, on: bool) {
+        self.layout_create_viewport = on;
+        for tab in &mut self.tabs {
+            tab.scene.layout_setup.create_viewport = on;
+        }
+    }
+
     /// ANNOMONITOR, a profile setting every drawing's scene follows.
     pub(crate) fn set_anno_monitor(&mut self, value: i16) {
         self.anno_monitor = value.clamp(-2, 2);

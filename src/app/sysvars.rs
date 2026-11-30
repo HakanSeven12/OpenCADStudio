@@ -3545,9 +3545,9 @@ fn setvar_layout_switches(
     // A profile switch shown and taken as ON / OFF or 1 / 0.
     let pick_locked = name == "PICKLOCKED";
     let is_on = if pick_locked {
-        crate::scene::pick_locked()
+        app.pick_locked
     } else {
-        crate::scene::layout_create_viewport()
+        app.layout_create_viewport
     };
     let current = if is_on { "ON" } else { "OFF" };
     let parsed = value.as_deref().map(|v| {
@@ -3566,7 +3566,7 @@ fn setvar_layout_switches(
         Some(Some(on)) => {
             if is_on != on {
                 if pick_locked {
-                    crate::scene::set_pick_locked(on);
+                    app.set_pick_locked(on);
                     // What is already selected on a locked
                     // layer leaves the selection with it.
                     if !on {
@@ -3582,7 +3582,7 @@ fn setvar_layout_switches(
                         }
                     }
                 } else {
-                    crate::scene::set_layout_create_viewport(on);
+                    app.set_layout_create_viewport(on);
                 }
                 app.save_config();
             }

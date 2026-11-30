@@ -770,6 +770,10 @@ pub(super) struct OpenCADStudio {
     /// drawing's scene gets a copy of (`set_selection_anno_display`).
     selection_anno_display: i16,
     anno_monitor: i16,
+    /// PICKLOCKED and LAYOUTCREATEVIEWPORT, profile settings each drawing's
+    /// scene gets a copy of (`set_pick_locked`, `set_layout_create_viewport`).
+    pick_locked: bool,
+    layout_create_viewport: bool,
     /// Frame-budget HUD (Phase 5.3): overlays the last wire re-tessellation
     /// cost and the shared performance trace on the active viewport. Toggled
     /// by the `PERF` command.
@@ -2631,6 +2635,8 @@ impl OpenCADStudio {
             pick_first: true,
             selection_anno_display: 1,
             anno_monitor: -2,
+            pick_locked: true,
+            layout_create_viewport: true,
             perf_hud: false,
             cycle_candidates: None,
             pre_cmd_tangent: None,

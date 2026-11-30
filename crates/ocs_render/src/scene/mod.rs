@@ -2521,6 +2521,9 @@ pub struct LayoutSetup {
     /// The plot style table a layout's page setup takes when it is
     /// initialized on first opening.
     pub new_layout_plot_style: String,
+    /// LAYOUTCREATEVIEWPORT: a layout opened for the first time gets a
+    /// viewport.
+    pub create_viewport: bool,
 }
 
 impl LayoutSetup {
@@ -2528,6 +2531,7 @@ impl LayoutSetup {
         Self {
             unopened_layouts: Default::default(),
             new_layout_plot_style: String::new(),
+            create_viewport: true,
         }
     }
 }
@@ -3050,6 +3054,10 @@ pub struct DisplaySettings {
     pub selection_anno_display: i16,
     /// ANNOMONITOR: 1 marks dimensions whose association no longer resolves.
     pub anno_monitor: i16,
+    /// PICKLOCKED: objects on a locked layer can be selected (they are never
+    /// editable). Off takes them out of every selection; they stay visible
+    /// and snappable.
+    pub pick_locked: bool,
 }
 
 impl DisplaySettings {
@@ -3067,6 +3075,7 @@ impl DisplaySettings {
             annotation_scale: 1.0,
             selection_anno_display: 1,
             anno_monitor: -2,
+            pick_locked: true,
         }
     }
 }
@@ -13766,57 +13775,12 @@ pub fn drop_layout_viewports(document: &mut document::Document, block: Handle) {
     }
 }
 
-/// LAYOUTCREATEVIEWPORT: a layout opened for the first time gets a viewport.
-static LAYOUT_CREATE_VIEWPORT: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(true);
-
 /// A selection box drawn right to left on the screen is a crossing, left to
 /// right a window — for a dragged box and for two typed corners alike. A box
 /// with no width on the screen (its corners within half a pixel across) is a
 /// crossing too, as in the reference.
 pub fn selection_box_crossing(anchor: iced::Point, current: iced::Point) -> bool {
     current.x < anchor.x + 0.5
-}
-
-/// PICKLOCKED: objects on a locked layer can be selected (they are never
-/// editable). Off takes them out of every selection; they stay visible and
-/// snappable.
-#[cfg(not(any(test, feature = "test-hooks")))]
-static PICK_LOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
-/// Each test thread owns its PICKLOCKED value. In the shipped app this is a
-/// process-wide setting, but in tests every app that is constructed applies
-/// its own settings: with a shared atomic, one test could flip the flag under
-/// another test that had just set it and was asserting the result.
-#[cfg(any(test, feature = "test-hooks"))]
-thread_local! {
-    static PICK_LOCKED_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
-}
-
-pub fn pick_locked() -> bool {
-    #[cfg(any(test, feature = "test-hooks"))]
-    {
-        PICK_LOCKED_TEST.with(|cell| cell.get())
-    }
-    #[cfg(not(any(test, feature = "test-hooks")))]
-    {
-        PICK_LOCKED.load(std::sync::atomic::Ordering::Relaxed)
-    }
-}
-
-pub fn set_pick_locked(on: bool) {
-    #[cfg(any(test, feature = "test-hooks"))]
-    PICK_LOCKED_TEST.with(|cell| cell.set(on));
-    #[cfg(not(any(test, feature = "test-hooks")))]
-    PICK_LOCKED.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
-pub fn layout_create_viewport() -> bool {
-    LAYOUT_CREATE_VIEWPORT.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub fn set_layout_create_viewport(on: bool) {
-    LAYOUT_CREATE_VIEWPORT.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 impl Default for Scene {

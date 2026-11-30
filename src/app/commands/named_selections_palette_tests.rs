@@ -164,10 +164,10 @@ fn a_layer_lock_or_a_hide_builds_the_rows_again() {
         .unwrap()
         .common_mut()
         .layer = "LOCKED".to_string();
-    crate::scene::set_pick_locked(false);
+    app.set_pick_locked(false);
     let _ = app.update(Message::Noop);
     let locked_rows = rows(&app);
-    crate::scene::set_pick_locked(true);
+    app.set_pick_locked(true);
     assert_eq!(
         locked_rows,
         vec![("A".to_string(), 3, 1)],

@@ -152,7 +152,7 @@ impl Scene {
     /// as the reference makes it: centred on the printable area, 0.8 of its
     /// width and height, showing the model's extents.
     pub fn add_layout_default_viewport(&mut self, layout_name: &str) {
-        if !layout_create_viewport() || !self.layout_content_viewports().is_empty() {
+        if !self.layout_setup.create_viewport || !self.layout_content_viewports().is_empty() {
             return;
         }
         let Some(((x0, y0), (x1, y1))) = self.printable_area_limits() else {

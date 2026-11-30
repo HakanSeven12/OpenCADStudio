@@ -280,7 +280,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.fit_all();
                 // Opened, it already has its first viewport unless
                 // LAYOUTCREATEVIEWPORT is off.
-                if crate::scene::layout_create_viewport() {
+                if self.layout_create_viewport {
                     let name = new_name.clone();
                     self.command_line
                         .push_output(crate::tf!("Layout '{name}' created.").as_ref());

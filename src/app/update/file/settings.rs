@@ -212,8 +212,8 @@ impl OpenCADStudio {
             surface_associativity: crate::scene::model::sweep_model::surface_associativity(),
             ucs_ortho: crate::modules::view::view_cmd::ucs_ortho(),
             ucs_view: crate::modules::view::view_cmd::ucs_view(),
-            layout_create_viewport: crate::scene::layout_create_viewport(),
-            pick_locked: crate::scene::pick_locked(),
+            layout_create_viewport: self.layout_create_viewport,
+            pick_locked: self.pick_locked,
             pdf_shx_text: crate::modules::insert::pdf_shx_text::settings(),
             dgn_import: crate::modules::insert::dgn_import::settings(),
             ncopy_bind: self.ncopy_bind,
@@ -471,8 +471,8 @@ impl OpenCADStudio {
         crate::scene::model::sweep_model::set_surface_associativity(s.surface_associativity);
         crate::modules::view::view_cmd::set_ucs_ortho(s.ucs_ortho);
         crate::modules::view::view_cmd::set_ucs_view(s.ucs_view);
-        crate::scene::set_layout_create_viewport(s.layout_create_viewport);
-        crate::scene::set_pick_locked(s.pick_locked);
+        self.set_layout_create_viewport(s.layout_create_viewport);
+        self.set_pick_locked(s.pick_locked);
         crate::modules::insert::pdf_shx_text::set_settings(s.pdf_shx_text.clone());
         crate::modules::insert::dgn_import::set_settings(s.dgn_import);
         self.ncopy_bind = s.ncopy_bind;
@@ -788,6 +788,8 @@ impl OpenCADStudio {
         tab.scene.display_settings.selection_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
         tab.scene.display_settings.selection_anno_display = self.selection_anno_display;
         tab.scene.display_settings.anno_monitor = self.anno_monitor;
+        tab.scene.display_settings.pick_locked = self.pick_locked;
+        tab.scene.layout_setup.create_viewport = self.layout_create_viewport;
         tab.scene.view_state.desk_bg_color = self.model_space.resolve_desk_bg();
         if bg.is_none() && paper_bg.is_none() {
             return;

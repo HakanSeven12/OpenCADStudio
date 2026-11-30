@@ -949,14 +949,6 @@ fn the_idle_rollover_follows_bit_one() {
 /// object on a locked layer is not highlighted, an object on another layer is.
 #[test]
 fn the_rollover_leaves_out_locked_layers_when_picklocked_is_off() {
-    struct Restore(bool);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            crate::scene::set_pick_locked(self.0);
-        }
-    }
-    let _restore = Restore(crate::scene::pick_locked());
-
     for (locked, pick_locked, gathering, lit) in [
         (true, true, false, true),
         (true, false, false, false),
@@ -980,7 +972,7 @@ fn the_rollover_leaves_out_locked_layers_when_picklocked_is_off() {
             .expect("the layer of the line exists")
             .flags
             .locked = locked;
-        crate::scene::set_pick_locked(pick_locked);
+        app.set_pick_locked(pick_locked);
         if gathering {
             let _ = app.run_command_line("SELECT");
             assert!(

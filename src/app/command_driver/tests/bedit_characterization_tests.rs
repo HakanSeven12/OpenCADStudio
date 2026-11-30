@@ -438,14 +438,6 @@ mod bedit_characterization_tests {
     /// earlier behaviour.
     #[test]
     fn picklocked_off_makes_locked_layer_objects_unselectable() {
-        struct Restore(bool);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                crate::scene::set_pick_locked(self.0);
-            }
-        }
-        let _restore = Restore(crate::scene::pick_locked());
-
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let tab = app.active_tab;
@@ -476,7 +468,7 @@ mod bedit_characterization_tests {
         app.tabs[tab].scene.select_entity(free, false);
 
         let _ = app.run_command_line("SETVAR PICKLOCKED 0");
-        assert!(!crate::scene::pick_locked());
+        assert!(!app.pick_locked);
         let scene = &mut app.tabs[tab].scene;
         assert!(scene.passes_selection_filter(free));
         assert!(!scene.passes_selection_filter(locked));

@@ -325,7 +325,7 @@ impl Scene {
         } else if self.layer_hidden(&common.layer)
             || self.display_entity_invisible(common)
             || self.entity_temporarily_hidden(handle)
-            || (!crate::scene::pick_locked() && self.is_layer_locked(handle))
+            || (!self.display_settings.pick_locked && self.is_layer_locked(handle))
         {
             Reach::Unpickable
         } else {
@@ -518,9 +518,8 @@ mod tests {
         assert_eq!(recall.selectable, vec![handles[0], handles[3]]);
         assert_eq!(recall.unpickable, 3);
 
-        crate::scene::set_pick_locked(false);
+        scene.display_settings.pick_locked = false;
         let recall = scene.named_selection_recall("A").unwrap();
-        crate::scene::set_pick_locked(true);
         assert_eq!(recall.selectable, vec![handles[0]]);
         assert_eq!(recall.unpickable, 4);
     }

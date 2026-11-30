@@ -1759,6 +1759,19 @@ mod import_window_tests {
         name.to_string()
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_dropped_pdf_opens_the_import_window_with_its_pages() {
+        let mut app = new_app();
+        let path = two_sizes("dropped drawing.PDF");
+        let task = app.update_root(Message::FileDropped(path.clone().into()));
+        app.drive_headless_task(task).expect("read dropped PDF");
+        assert!(app.dialog_open(ModalKind::PdfImportFile));
+        let state = app.pdf_import_file.as_ref().unwrap();
+        assert_eq!(state.path, path);
+        assert_eq!(state.pages.len(), 2);
+    }
+
     /// The window opens only when the read ends, after a `Reading` line,
     /// with the file's pages and the size of the first.
     #[test]

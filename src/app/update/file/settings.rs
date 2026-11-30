@@ -186,8 +186,8 @@ impl OpenCADStudio {
             mtext_toolbar: crate::app::commands::mtext_toolbar(),
             mtext_editor: crate::app::mtext_editor::prefs::prefs(),
             group_display_mode: crate::app::commands::group_display_mode(),
-            selection_anno_display: crate::app::commands::selection_anno_display(),
-            anno_monitor: crate::app::commands::anno_monitor(),
+            selection_anno_display: self.selection_anno_display,
+            anno_monitor: self.anno_monitor,
             log_file_mode: crate::app::commands::log_file_mode(),
             log_file_path: crate::app::commands::log_file_folder_setting(),
             save_file_path: self.save_file_path.clone(),
@@ -444,8 +444,8 @@ impl OpenCADStudio {
         crate::app::commands::set_mtext_toolbar(s.mtext_toolbar);
         crate::app::mtext_editor::prefs::set_prefs(s.mtext_editor.clone());
         crate::app::commands::set_group_display_mode(s.group_display_mode);
-        crate::app::commands::set_selection_anno_display(s.selection_anno_display);
-        crate::app::commands::set_anno_monitor(s.anno_monitor);
+        self.set_selection_anno_display(s.selection_anno_display);
+        self.set_anno_monitor(s.anno_monitor);
         // The log's folder and mode are process-wide, and every test that builds
         // an app comes through here beside the one test that turns the log on.
         if !cfg!(test) {
@@ -786,6 +786,8 @@ impl OpenCADStudio {
         tab.scene.display_settings.selection_color = self.model_space.resolve_selection_color();
         tab.scene.display_settings.selection_effect = self.model_space.selection_effect;
         tab.scene.display_settings.selection_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
+        tab.scene.display_settings.selection_anno_display = self.selection_anno_display;
+        tab.scene.display_settings.anno_monitor = self.anno_monitor;
         tab.scene.view_state.desk_bg_color = self.model_space.resolve_desk_bg();
         if bg.is_none() && paper_bg.is_none() {
             return;

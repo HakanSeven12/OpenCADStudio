@@ -766,6 +766,10 @@ pub(super) struct OpenCADStudio {
     pick_drag_mode: u8,
     pick_auto: u8,
     pick_first: bool,
+    /// SELECTIONANNODISPLAY and ANNOMONITOR, profile settings each
+    /// drawing's scene gets a copy of (`set_selection_anno_display`).
+    selection_anno_display: i16,
+    anno_monitor: i16,
     /// Frame-budget HUD (Phase 5.3): overlays the last wire re-tessellation
     /// cost and the shared performance trace on the active viewport. Toggled
     /// by the `PERF` command.
@@ -2625,6 +2629,8 @@ impl OpenCADStudio {
             pick_drag_mode: 2,
             pick_auto: 5,
             pick_first: true,
+            selection_anno_display: 1,
+            anno_monitor: -2,
             perf_hud: false,
             cycle_candidates: None,
             pre_cmd_tangent: None,

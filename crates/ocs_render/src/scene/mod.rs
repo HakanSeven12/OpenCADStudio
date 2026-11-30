@@ -3045,6 +3045,11 @@ pub struct DisplaySettings {
     /// Multiplier applied to Text/MText/Dimension sizes during tessellation.
     /// 1.0 = no scaling. 50.0 = "1:50" drawing scale.
     pub annotation_scale: f32,
+    /// SELECTIONANNODISPLAY: 1 shows a selected annotative object's other
+    /// scale representations dimmed, 0 hides them.
+    pub selection_anno_display: i16,
+    /// ANNOMONITOR: 1 marks dimensions whose association no longer resolves.
+    pub anno_monitor: i16,
 }
 
 impl DisplaySettings {
@@ -3060,6 +3065,8 @@ impl DisplaySettings {
             local_extent_max: 1e9,
             local_center: [0.0, 0.0],
             annotation_scale: 1.0,
+            selection_anno_display: 1,
+            anno_monitor: -2,
         }
     }
 }

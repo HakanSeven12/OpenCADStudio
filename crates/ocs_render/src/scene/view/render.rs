@@ -4864,7 +4864,7 @@ impl Scene {
         mix(annotation_scale.to_bits() as u64);
         mix(u64::from(content_viewport));
         mix(u64::from(all_visible));
-        mix(crate::scene::annotative::selection_anno_display() as u64);
+        mix(self.display_settings.selection_anno_display as u64);
         mix(self.session.active_viewport.map_or(0, |handle| handle.value()));
         mix(crate::scene::text::sdf_atlas::generation());
         for component in bg.into_iter().chain(self.display_settings.selection_color) {
@@ -4993,7 +4993,7 @@ impl Scene {
             // SELECTIONANNODISPLAY: a selected annotative object shows its
             // other scale representations; a hovered one does not.
             if !selected
-                || crate::scene::annotative::selection_anno_display() == 0
+                || self.display_settings.selection_anno_display == 0
                 || !crate::scene::annotative::is_annotative(&self.session.document, entity)
             {
                 continue;

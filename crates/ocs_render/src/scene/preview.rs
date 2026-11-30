@@ -982,7 +982,7 @@ impl Scene {
     /// above the end the text reads to, whatever the text's angle; nothing
     /// at 0, -1 or -2). Screen size.
     pub(super) fn anno_monitor_overlay(&self, pixel: f64) -> Vec<HatchModel> {
-        if crate::scene::annotative::anno_monitor() != 1 {
+        if self.display_settings.anno_monitor != 1 {
             return Vec::new();
         }
         let block = self.content_render_block_handle();

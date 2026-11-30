@@ -21,9 +21,6 @@ macro_rules! trs {
     };
 }
 
-pub(crate) use crate::scene::annotative::{
-    anno_monitor, selection_anno_display, set_anno_monitor, set_selection_anno_display,
-};
 use crate::ui::style::scale_manager::ScaleManagerMsg;
 use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 
@@ -252,6 +249,22 @@ fn scale_table(rows: &[(String, f64, f64)]) -> Vec<String> {
 }
 
 impl OpenCADStudio {
+    /// SELECTIONANNODISPLAY, a profile setting every drawing's scene follows.
+    pub(crate) fn set_selection_anno_display(&mut self, value: i16) {
+        self.selection_anno_display = value.clamp(0, 1);
+        for tab in &mut self.tabs {
+            tab.scene.display_settings.selection_anno_display = self.selection_anno_display;
+        }
+    }
+
+    /// ANNOMONITOR, a profile setting every drawing's scene follows.
+    pub(crate) fn set_anno_monitor(&mut self, value: i16) {
+        self.anno_monitor = value.clamp(-2, 2);
+        for tab in &mut self.tabs {
+            tab.scene.display_settings.anno_monitor = self.anno_monitor;
+        }
+    }
+
     /// Route the panel's commands and variables. Returns `None` for every
     /// other command.
     pub(super) fn dispatch_anno_scaling(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
@@ -1197,8 +1210,8 @@ impl OpenCADStudio {
             "ANNOAUTOSCALE" => self.annotation_auto_scale as i16,
             "ANNOALLVISIBLE" => i16::from(self.tabs[i].scene.annotation_all_visible()),
             "MSLTSCALE" => i16::from(self.tabs[i].scene.model_linetype_scaling()),
-            "SELECTIONANNODISPLAY" => selection_anno_display(),
-            "ANNOMONITOR" => anno_monitor(),
+            "SELECTIONANNODISPLAY" => self.selection_anno_display,
+            "ANNOMONITOR" => self.anno_monitor,
             _ => 0,
         }
     }
@@ -1218,11 +1231,11 @@ impl OpenCADStudio {
                 self.tabs[i].dirty = true;
             }
             "SELECTIONANNODISPLAY" => {
-                set_selection_anno_display(value);
+                self.set_selection_anno_display(value);
                 self.save_config();
             }
             "ANNOMONITOR" => {
-                set_anno_monitor(value);
+                self.set_anno_monitor(value);
                 self.save_config();
             }
             _ => {}

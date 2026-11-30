@@ -806,6 +806,7 @@ fn cached_stations(document: &Document, inserts: &[Insert], start: [f64; 2]) -> 
         [0.0, 0.0, 0.0, 1.0],
         None,
         &Default::default(),
+        Default::default(),
     );
     inserts
         .iter()
@@ -877,6 +878,7 @@ fn copies_inheriting_different_complex_linetypes_keep_them_apart() {
         [0.0, 0.0, 0.0, 1.0],
         None,
         &Default::default(),
+        Default::default(),
     );
     let quads = |insert: &Insert| -> usize {
         crate::scene::tessellate_entity(

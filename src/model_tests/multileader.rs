@@ -32,6 +32,7 @@ fn mleader_arabic_text_tessellation() {
         None,
         [0.0, 0.0, 0.0, 1.0],
         1.0,
+        Default::default(),
     );
 
     // Find the text wire model:
@@ -83,6 +84,7 @@ fn background_mask_switch_masks_with_background() {
         None,
         bg_color,
         1.0,
+        Default::default(),
     );
     let mask = wires
         .iter()
@@ -126,6 +128,7 @@ fn background_fill_follows_codes_292_and_291() {
             None,
             [0.1, 0.2, 0.3, 1.0],
             1.0,
+            Default::default(),
         );
         wires
             .iter()
@@ -214,6 +217,7 @@ fn annotative_mleader_ignores_overall_scale() {
             None,
             [0.0, 0.0, 0.0, 1.0],
             1.0,
+            Default::default(),
         ))
     };
 
@@ -291,6 +295,7 @@ fn mleader_right_underline_attachment_meets_landing() {
         None,
         [0.0, 0.0, 0.0, 1.0],
         1.0,
+        Default::default(),
     );
     let leader_top = wires[0]
         .points
@@ -361,6 +366,7 @@ fn tess(ml: &MultiLeader) -> Vec<WireModel> {
         None,
         [0.0, 0.0, 0.0, 1.0],
         1.0,
+        Default::default(),
     )
 }
 
@@ -582,6 +588,7 @@ fn rotated_text_attaches_to_its_connection() {
             None,
             [0.0, 0.0, 0.0, 1.0],
             1.0,
+            Default::default(),
         )
     };
     // Ink perp-distance above the connection: smallest projection of any
@@ -707,6 +714,7 @@ fn underline_reaches_the_connection_without_a_landing() {
         None,
         [0.0, 0.0, 0.0, 1.0],
         1.0,
+        Default::default(),
     );
     let row = wires
         .iter()

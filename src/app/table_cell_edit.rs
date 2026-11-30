@@ -155,6 +155,7 @@ impl OpenCADStudio {
                 None,
                 &Default::default(),
                 &excluded,
+                scene.display_settings.fades,
             );
             crate::scene::tessellate_entity(
                 &scene.session.document,

@@ -273,6 +273,14 @@ impl OpenCADStudio {
         }
     }
 
+    /// Gives every drawing's scene the profile's fade ratios. The callers
+    /// redraw what the change affects.
+    pub(crate) fn sync_fades(&mut self) {
+        for tab in &mut self.tabs {
+            tab.scene.display_settings.fades = self.fades;
+        }
+    }
+
     /// SURFACEASSOCIATIVITY, a profile setting; the ribbon shows it.
     pub(crate) fn set_surface_associativity(&mut self, on: bool) {
         self.surface_associativity = on;

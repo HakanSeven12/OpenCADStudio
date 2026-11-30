@@ -57,6 +57,7 @@ fn cache(document: &Document) -> BlockCache {
         [0.0, 0.0, 0.0, 1.0],
         None,
         &HashMap::default(),
+        Default::default(),
     )
 }
 
@@ -95,6 +96,7 @@ fn expanded_layers(
         crate::scene::BlockScalePolicy::FromInsert,
         false,
         1.0,
+        Default::default(),
     )
     .expect("cached block expands");
     let wires = expand_stubs(&wires);

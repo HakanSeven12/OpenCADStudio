@@ -23,6 +23,7 @@ fn donut_polyline_tessellates_to_analytical_arcs() {
         None,
         None,
         &reference_only,
+        Default::default(),
     );
     assert_eq!(
         wires.len(),

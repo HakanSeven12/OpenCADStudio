@@ -27,6 +27,7 @@ fn expand_block_mtext(
     font_file: &str,
     mtext_at: Vector3,
     insert_at: Vector3,
+    fades: OpenCADStudio::scene::cache::block_cache::Fades,
 ) -> Vec<WireModel> {
     let mut doc = Document::new();
 
@@ -57,6 +58,7 @@ fn expand_block_mtext(
         [0.0, 0.0, 0.0, 1.0],
         None,
         &Default::default(),
+        fades,
     );
     expand_insert(
         &doc,
@@ -90,6 +92,7 @@ fn expand_block_mtext(
         OpenCADStudio::scene::BlockScalePolicy::FromInsert,
         false,
         1.0,
+        fades,
     )
     .expect("block defn is cached")
 }
@@ -106,6 +109,7 @@ fn block_nested_mtext_uses_its_style_font() {
         "arial.ttf",
         Vector3::new(0.0, 0.0, 0.0),
         Vector3::new(100.0, 50.0, 0.0),
+        Default::default(),
     );
 
     assert!(
@@ -133,6 +137,7 @@ fn block_nested_colour_split_mtext_keeps_per_wire_colour() {
         "txt",
         Vector3::new(0.0, 0.0, 0.0),
         Vector3::new(100.0, 50.0, 0.0),
+        Default::default(),
     );
 
     let mut colours: Vec<[u8; 3]> = wires
@@ -170,6 +175,7 @@ fn block_nested_mtext_fill_tris_keep_paired_low_half_at_utm() {
         "DejaVu Sans",
         Vector3::new(500_000.0, 4_000_000.0, 0.0),
         Vector3::new(0.0, 0.0, 0.0),
+        Default::default(),
     );
 
     let fill_wires: Vec<&WireModel> = wires.iter().filter(|w| !w.fill_tris.is_empty()).collect();

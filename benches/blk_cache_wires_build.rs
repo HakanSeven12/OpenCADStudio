@@ -172,6 +172,7 @@ fn build_scene() -> (Scene, Vec<(Handle, Insert)>) {
 }
 
 fn expand_all(doc: &document::Document, cache: &BlockCache, inserts: &[(Handle, Insert)]) -> usize {
+    let fades = Default::default();
     let bg = [0.0_f32, 0.0, 0.0, 1.0];
     let l0 = InheritStyle {
         color: [1.0, 1.0, 1.0, 1.0],
@@ -205,6 +206,7 @@ fn expand_all(doc: &document::Document, cache: &BlockCache, inserts: &[(Handle, 
                 BlockScalePolicy::FromInsert,
                 false,
                 1.0,
+                fades,
             )
             .map_or(0, |wires| {
                 assert!(
@@ -219,6 +221,7 @@ fn expand_all(doc: &document::Document, cache: &BlockCache, inserts: &[(Handle, 
 }
 
 fn main() {
+    let fades = Default::default();
     let (mut scene, inserts) = build_scene();
     let depth_map = scene.draw_depth_map();
     let cam = scene.view_state.camera.borrow().clone();
@@ -234,7 +237,7 @@ fn main() {
     // 1. Isolated BlockCache::build
     let mut build_sink = 0usize;
     for _ in 0..WARMUP {
-        let cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map);
+        let cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map, fades);
         assert!(cache.defn("Leaf0").is_some());
         assert!(cache.defn("leaf0").is_some());
         assert!(cache.defn("Nest0").is_some());
@@ -252,6 +255,7 @@ fn main() {
             bg,
             None,
             black_box(&depth_map),
+            fades,
         );
         build_samples.push(start.elapsed().as_nanos() as u64);
         assert!(cache.defn("leaf0").is_some());
@@ -267,13 +271,13 @@ fn main() {
     let mut cold_expand_sink = 0usize;
     let mut expected_expand_wires = None;
     for _ in 0..WARMUP {
-        let cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map);
+        let cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map, fades);
         let count = expand_all(&scene.session.document, &cache, &inserts);
         cold_expand_sink = cold_expand_sink.wrapping_add(count);
     }
     let mut cold_lookup_samples = Vec::with_capacity(RUNS);
     for _ in 0..RUNS {
-        let cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map);
+        let cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map, fades);
         let start = Instant::now();
         let count = expand_all(&scene.session.document, black_box(&cache), black_box(&inserts));
         cold_lookup_samples.push(start.elapsed().as_nanos() as u64);
@@ -294,7 +298,7 @@ fn main() {
     );
 
     // 3. Parallel expand_insert lookup against an already-warm BlockCache
-    let warm_cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map);
+    let warm_cache = BlockCache::build(&scene.session.document, 1.0, None, true, bg, None, &depth_map, fades);
     let populating_count = expand_all(&scene.session.document, &warm_cache, &inserts);
     assert_eq!(Some(populating_count), expected_expand_wires);
     let warm_count = expand_all(&scene.session.document, &warm_cache, &inserts);

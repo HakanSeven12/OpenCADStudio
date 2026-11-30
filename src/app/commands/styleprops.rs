@@ -2611,7 +2611,8 @@ impl OpenCADStudio {
 
     /// LAYLOCKFADECTL: store it in the profile and redraw every tab.
     pub(in crate::app) fn set_layer_lock_fade(&mut self, fade: i32) {
-        crate::scene::cache::block_cache::set_layer_lock_fade_ctl(fade);
+        self.fades.layer_lock = fade.clamp(-90, 90);
+        self.sync_fades();
         self.save_config();
         for tab in &mut self.tabs {
             if !tab.is_start {
@@ -2624,8 +2625,9 @@ impl OpenCADStudio {
     /// XDWGFADECTL: store it in the profile, show it on the ribbon and redraw
     /// every tab's referenced drawings.
     pub(in crate::app) fn set_xref_fade(&mut self, fade: i32) {
-        crate::scene::cache::block_cache::set_xref_fade_ctl(fade);
-        self.ribbon.xref_fade = crate::scene::cache::block_cache::xref_fade_ctl();
+        self.fades.xref = fade.clamp(-90, 90);
+        self.sync_fades();
+        self.ribbon.xref_fade = self.fades.xref;
         self.save_config();
         for tab in &mut self.tabs {
             if !tab.is_start {

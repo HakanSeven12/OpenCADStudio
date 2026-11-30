@@ -1995,6 +1995,7 @@ mod tests {
                 None,
                 [0.0, 0.0, 0.0, 1.0],
                 false,
+                Default::default(),
             );
             let fills = wires
                 .into_iter()
@@ -2046,6 +2047,7 @@ mod tests {
                 None,
                 [1.0; 4],
                 false,
+                Default::default(),
             );
             assert!(wires.iter().any(|wire| !wire.text_verts.is_empty()));
             let wires = wires

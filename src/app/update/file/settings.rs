@@ -178,8 +178,8 @@ impl OpenCADStudio {
             field_display: crate::entities::field::display(),
             annotation_scale_prompt: crate::app::commands::annotation_scale_prompt(),
             hyperlink_options: crate::app::commands::hyperlink_options(),
-            xref_fade: crate::scene::cache::block_cache::xref_fade_ctl(),
-            layer_lock_fade: crate::scene::cache::block_cache::layer_lock_fade_ctl(),
+            xref_fade: self.fades.xref,
+            layer_lock_fade: self.fades.layer_lock,
             file_dia: crate::sys::file_dia(),
             ole_hide: crate::entities::ole2frame::hide_mode(),
             ole_quality: crate::app::commands::ole_quality(),
@@ -316,7 +316,7 @@ impl OpenCADStudio {
             block_navigate: self.block_navigate.clone(),
             block_editor: self.block_editor_preferences.clone(),
             refedit: self.refedit_options.clone(),
-            xfadectl: crate::scene::cache::block_cache::refedit_fade_ctl() as u8,
+            xfadectl: self.fades.refedit as u8,
             count_color: self.count_palette.color,
             count_error_color: self.count_palette.error_color,
             count_service: self.count_palette.service,
@@ -435,9 +435,10 @@ impl OpenCADStudio {
         crate::entities::field::set_display(s.field_display);
         crate::app::commands::set_annotation_scale_prompt(s.annotation_scale_prompt);
         crate::app::commands::set_hyperlink_options(s.hyperlink_options);
-        crate::scene::cache::block_cache::set_xref_fade_ctl(s.xref_fade);
-        crate::scene::cache::block_cache::set_layer_lock_fade_ctl(s.layer_lock_fade);
-        self.ribbon.xref_fade = crate::scene::cache::block_cache::xref_fade_ctl();
+        self.fades.xref = s.xref_fade.clamp(-90, 90);
+        self.fades.layer_lock = s.layer_lock_fade.clamp(-90, 90);
+        self.sync_fades();
+        self.ribbon.xref_fade = self.fades.xref;
         crate::sys::set_file_dia(s.file_dia);
         crate::entities::ole2frame::set_hide_mode(s.ole_hide);
         crate::app::commands::set_ole_quality(s.ole_quality);
@@ -606,7 +607,8 @@ impl OpenCADStudio {
         self.block_redefine_mode = s.block_redefine_mode.min(2);
         self.block_navigate = s.block_navigate.clone();
         self.block_editor_preferences = s.block_editor.clone();
-        crate::scene::cache::block_cache::set_refedit_fade_ctl(i32::from(s.xfadectl.min(90)));
+        self.fades.refedit = i32::from(s.xfadectl.min(90));
+        self.sync_fades();
         self.refedit_options = s.refedit.clone();
         self.count_palette.color = s.count_color;
         self.count_palette.error_color = s.count_error_color;
@@ -789,6 +791,7 @@ impl OpenCADStudio {
         tab.scene.display_settings.selection_anno_display = self.selection_anno_display;
         tab.scene.display_settings.anno_monitor = self.anno_monitor;
         tab.scene.display_settings.pick_locked = self.pick_locked;
+        tab.scene.display_settings.fades = self.fades;
         tab.scene.layout_setup.create_viewport = self.layout_create_viewport;
         tab.scene.view_state.desk_bg_color = self.model_space.resolve_desk_bg();
         if bg.is_none() && paper_bg.is_none() {

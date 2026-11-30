@@ -48,6 +48,7 @@ fn region_snap_insert_keeps_boundary_wires_hidden() {
             [0.0; 4],
             None,
             &Default::default(),
+            Default::default(),
         );
         for selected in [false, true] {
             let expanded = expand_insert(
@@ -78,6 +79,7 @@ fn region_snap_insert_keeps_boundary_wires_hidden() {
                 crate::scene::BlockScalePolicy::FromInsert,
                 false,
                 1.0,
+                Default::default(),
             )
             .unwrap();
             let boundaries: Vec<_> = expanded.iter().filter(|wire| wire.snap_only).collect();
@@ -162,6 +164,7 @@ fn wires(entity: &EntityType) -> Vec<WireModel> {
         None,
         [0.0; 4],
         false,
+        Default::default(),
     )
 }
 

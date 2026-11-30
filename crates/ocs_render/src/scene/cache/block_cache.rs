@@ -687,6 +687,7 @@ impl BlockCache {
         // Scene draw-depth map ([depth, half] per handle) — source of each
         // block child's in-block rank, shared by cached wires and graph leaves.
         depth_map: &HashMap<u64, [f32; 2]>,
+        fades: crate::scene::cache::block_cache::Fades,
     ) -> Self {
         Self::build_with_solid_snaps(
             doc,
@@ -697,6 +698,7 @@ impl BlockCache {
             viewport,
             depth_map,
             &HashMap::default(),
+            fades,
         )
     }
 
@@ -712,6 +714,7 @@ impl BlockCache {
         viewport: Option<Handle>,
         depth_map: &HashMap<u64, [f32; 2]>,
         solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
+        fades: crate::scene::cache::block_cache::Fades,
     ) -> Self {
         use crate::par::prelude::*;
         let perf = crate::perf::enabled();
@@ -751,6 +754,7 @@ impl BlockCache {
                         &empty_excluded,
                         complex_possible,
                         *is_prototype,
+                        fades,
                     )),
                 )
             })
@@ -793,6 +797,7 @@ impl BlockCache {
         bg_color: [f32; 4],
         viewport: Option<Handle>,
         depth_map: &HashMap<u64, [f32; 2]>,
+        fades: crate::scene::cache::block_cache::Fades,
     ) -> Self {
         Self::build_for_block_excluding(
             doc,
@@ -804,6 +809,7 @@ impl BlockCache {
             viewport,
             depth_map,
             &HashSet::default(),
+            fades,
         )
     }
 
@@ -823,6 +829,7 @@ impl BlockCache {
         viewport: Option<Handle>,
         depth_map: &HashMap<u64, [f32; 2]>,
         solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
+        fades: crate::scene::cache::block_cache::Fades,
     ) -> Self {
         use crate::par::prelude::*;
         let _owners = crate::scene::block_authoring::DictionaryOwners::publish(doc);
@@ -876,6 +883,7 @@ impl BlockCache {
                         &HashSet::default(),
                         complex_possible,
                         is_prototype,
+                        fades,
                     )),
                 )
             })
@@ -922,6 +930,7 @@ impl BlockCache {
         viewport: Option<Handle>,
         depth_map: &HashMap<u64, [f32; 2]>,
         excluded: &HashSet<Handle>,
+        fades: crate::scene::cache::block_cache::Fades,
     ) -> Self {
         use crate::par::prelude::*;
         let _owners = crate::scene::block_authoring::DictionaryOwners::publish(doc);
@@ -948,6 +957,7 @@ impl BlockCache {
                         excluded,
                         complex_possible,
                         false,
+                        fades,
                     )),
                 )
             })
@@ -1269,6 +1279,7 @@ fn build_defn(
     excluded: &HashSet<Handle>,
     complex_possible: bool,
     is_prototype: bool,
+    fades: crate::scene::cache::block_cache::Fades,
 ) -> BlockDefn {
     let Some(br) = crate::scene::render_graph::block_record_by_name(doc, block_name) else {
         return BlockDefn::default();
@@ -1286,6 +1297,7 @@ fn build_defn(
         excluded,
         complex_possible,
         is_prototype,
+        fades,
     )
 }
 
@@ -1303,6 +1315,7 @@ fn build_defn_from_record(
     excluded: &HashSet<Handle>,
     complex_possible: bool,
     is_prototype: bool,
+    fades: crate::scene::cache::block_cache::Fades,
 ) -> BlockDefn {
     use crate::par::prelude::*;
 
@@ -1346,6 +1359,7 @@ fn build_defn_from_record(
                         solid_snaps,
                         complex_possible,
                         &mut local,
+                        fades,
                     );
                     counts.push((local.len() - before) as u32);
                 }
@@ -1373,6 +1387,7 @@ fn build_defn_from_record(
                 solid_snaps,
                 complex_possible,
                 &mut subs,
+                fades,
             );
             produced.push((subs.len() - before) as u32);
         }
@@ -1523,6 +1538,7 @@ fn append_defn_entity(
     solid_snaps: &HashMap<Handle, Vec<(glam::DVec3, SnapHint)>>,
     complex_possible: bool,
     subs: &mut Vec<LocalSub>,
+    fades: crate::scene::cache::block_cache::Fades,
 ) {
     if !excluded.is_empty() && excluded.contains(&eh) {
         return;
@@ -1594,6 +1610,7 @@ fn append_defn_entity(
                 viewport,
                 depth_map,
                 complex_possible,
+                fades,
             );
             nested.suppress_root_points = block_use.suppress_root_points;
             subs.push(LocalSub::Nested(nested));
@@ -1651,6 +1668,7 @@ fn append_defn_entity(
                 viewport,
                 depth_map,
                 complex_possible,
+                fades,
             ) {
                 // A solid's shell wire carries its corner snaps, as at
                 // the top level; its box grows to hold them.
@@ -1693,6 +1711,7 @@ fn build_nested_ref(
     viewport: Option<Handle>,
     depth_map: &HashMap<u64, [f32; 2]>,
     complex_possible: bool,
+    fades: crate::scene::cache::block_cache::Fades,
 ) -> NestedRef {
     // Bake the XCLIP boundary (parent-defn-local) so the nested insert keeps
     // its clip when the parent block is expanded — the spatial filter object
@@ -1723,6 +1742,7 @@ fn build_nested_ref(
         .flat_map(|attribute| {
             tessellate_sub_local(
                 doc, &attribute, 1.0, None, bg_color, viewport, depth_map, false,
+                fades,
             )
         })
         .collect()
@@ -1756,6 +1776,7 @@ fn tessellate_sub_local(
     viewport: Option<Handle>,
     depth_map: &HashMap<u64, [f32; 2]>,
     complex_possible: bool,
+    fades: crate::scene::cache::block_cache::Fades,
 ) -> Vec<LocalWire> {
     let h = sub.common().handle;
 
@@ -1821,6 +1842,7 @@ fn tessellate_sub_local(
             None,
             None,
             &HashSet::default(),
+            fades,
         )
     } else {
         tessellate::tessellate(
@@ -1837,6 +1859,7 @@ fn tessellate_sub_local(
             None,
             bg_color,
             false,
+            fades,
         )
     };
     if wires_out.is_empty() {
@@ -2220,6 +2243,7 @@ pub fn expand_insert(
     // The annotation ratio a child's complex linetype bakes in
     // (`tess::complex_linetype_anno`).
     complex_lt_anno: f32,
+    fades: crate::scene::cache::block_cache::Fades,
 ) -> Option<Vec<WireModel>> {
     let defn = cache.defn(&ins.block_name)?;
     expand_insert_with_defn(
@@ -2246,6 +2270,7 @@ pub fn expand_insert(
         scale_policy,
         suppress_root_points,
         complex_lt_anno,
+        fades,
     )
 }
 
@@ -2275,6 +2300,7 @@ pub fn expand_insert_with_defn(
     scale_policy: crate::scene::BlockScalePolicy,
     suppress_root_points: bool,
     complex_lt_anno: f32,
+    fades: crate::scene::cache::block_cache::Fades,
 ) -> Option<Vec<WireModel>> {
     // What this INSERT hands its children for ByBlock and layer-0 ByLayer.
     let (ins_complex, l0_complex) = if cache.complex_possible {
@@ -2432,6 +2458,7 @@ pub fn expand_insert_with_defn(
         world_per_pixel: None,
         is_xref,
         bg_color,
+        fades,
         insert_layer_locked,
         ins_complex,
         l0_complex,
@@ -2596,6 +2623,8 @@ struct ExpandCtx<'a> {
     // which geometry comes from an external reference.
     is_xref: bool,
     bg_color: [f32; 4],
+    /// The profile's fade ratios (XDWGFADECTL for `is_xref`).
+    fades: Fades,
     /// True when the current INSERT is on a locked layer.
     insert_layer_locked: bool,
     /// The linetypes this INSERT's children inherit when they are complex:
@@ -2684,74 +2713,48 @@ pub fn fade_toward_bg(color: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-/// LAYLOCKFADECTL: how far objects on a locked layer fade toward the
-/// background, in percent (-90..=90, default 50); zero or negative shows them
-/// unfaded and keeps the amount for when it is turned on again.
-static LAYER_LOCK_FADE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(50);
-
-pub fn layer_lock_fade_ctl() -> i32 {
-    LAYER_LOCK_FADE.load(std::sync::atomic::Ordering::Relaxed)
+/// The fade ratios of the user profile, in percent of the way toward the
+/// background: LAYLOCKFADECTL for objects on locked layers, XDWGFADECTL for
+/// referenced drawings and XFADECTL for what is outside the REFEDIT working
+/// set. Zero or negative fades nothing (a negative value keeps the amount for
+/// when it is turned on again). Each scene holds its copy
+/// (`display_settings.fades`), which the application sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Fades {
+    pub layer_lock: i32,
+    pub xref: i32,
+    pub refedit: i32,
 }
 
-pub fn set_layer_lock_fade_ctl(value: i32) {
-    LAYER_LOCK_FADE.store(value.clamp(-90, 90), std::sync::atomic::Ordering::Relaxed);
+impl Default for Fades {
+    fn default() -> Self {
+        Self { layer_lock: 50, xref: 50, refedit: 70 }
+    }
+}
+
+fn fade(color: [f32; 4], bg: [f32; 4], percent: i32) -> [f32; 4] {
+    let t = percent.clamp(0, 90) as f32 / 100.0;
+    [
+        color[0] * (1.0 - t) + bg[0] * t,
+        color[1] * (1.0 - t) + bg[1] * t,
+        color[2] * (1.0 - t) + bg[2] * t,
+        color[3],
+    ]
 }
 
 /// A colour of an object on a locked layer, faded by LAYLOCKFADECTL.
-pub fn layer_lock_fade(color: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
-    let t = layer_lock_fade_ctl().clamp(0, 90) as f32 / 100.0;
-    [
-        color[0] * (1.0 - t) + bg[0] * t,
-        color[1] * (1.0 - t) + bg[1] * t,
-        color[2] * (1.0 - t) + bg[2] * t,
-        color[3],
-    ]
-}
-
-/// XFADECTL: how far objects outside the REFEDIT working set fade toward the
-/// background, in percent (0–90, default 70).
-static REFEDIT_FADE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(70);
-
-pub fn refedit_fade_ctl() -> i32 {
-    REFEDIT_FADE.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub fn set_refedit_fade_ctl(value: i32) {
-    REFEDIT_FADE.store(value.clamp(0, 90), std::sync::atomic::Ordering::Relaxed);
+pub fn layer_lock_fade(color: [f32; 4], bg: [f32; 4], fades: Fades) -> [f32; 4] {
+    fade(color, bg, fades.layer_lock)
 }
 
 /// A colour outside the REFEDIT working set, faded by XFADECTL.
-pub fn refedit_fade(color: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
-    let t = refedit_fade_ctl().clamp(0, 90) as f32 / 100.0;
-    [
-        color[0] * (1.0 - t) + bg[0] * t,
-        color[1] * (1.0 - t) + bg[1] * t,
-        color[2] * (1.0 - t) + bg[2] * t,
-        color[3],
-    ]
-}
-
-/// XDWGFADECTL: how far referenced drawings fade toward the background, in
-/// percent (0–90); zero or negative shows them unfaded.
-static XREF_FADE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(50);
-
-pub fn xref_fade_ctl() -> i32 {
-    XREF_FADE.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub fn set_xref_fade_ctl(value: i32) {
-    XREF_FADE.store(value.clamp(-90, 90), std::sync::atomic::Ordering::Relaxed);
+pub fn refedit_fade(color: [f32; 4], bg: [f32; 4], fades: Fades) -> [f32; 4] {
+    fade(color, bg, fades.refedit)
 }
 
 /// A referenced drawing's colour faded by XDWGFADECTL.
-pub fn xref_fade(color: [f32; 4], bg: [f32; 4]) -> [f32; 4] {
-    let t = xref_fade_ctl().clamp(0, 90) as f32 / 100.0;
-    [
-        color[0] * (1.0 - t) + bg[0] * t,
-        color[1] * (1.0 - t) + bg[1] * t,
-        color[2] * (1.0 - t) + bg[2] * t,
-        color[3],
-    ]
+pub fn xref_fade(color: [f32; 4], bg: [f32; 4], fades: Fades) -> [f32; 4] {
+    fade(color, bg, fades.xref)
 }
 
 /// Style fingerprint used to group local wires into a single GPU buffer.
@@ -3275,6 +3278,7 @@ fn expand_defn(
                     world_per_pixel: ctx.world_per_pixel,
                     is_xref: ctx.is_xref,
                     bg_color: ctx.bg_color,
+                    fades: ctx.fades,
                     insert_layer_locked: ctx.insert_layer_locked || nref.layer_locked,
                     ins_complex,
                     l0_complex,
@@ -3528,7 +3532,7 @@ fn resolve_wire_color(lw: &LocalWire, ctx: &ExpandCtx) -> [f32; 4] {
         };
     }
     if ctx.is_xref && !ctx.selected {
-        color = xref_fade(color, ctx.bg_color);
+        color = xref_fade(color, ctx.bg_color, ctx.fades);
     }
     // ByBlock and layer-0 colours may already inherit the faded INSERT style.
     // Do not fade those a second time; an explicitly coloured child still
@@ -5206,6 +5210,7 @@ mod compact_nested_tests {
             [0.0, 0.0, 0.0, 1.0],
             None,
             &HashMap::default(),
+            Default::default(),
         );
         let wires = expand_insert(
             &document,
@@ -5235,6 +5240,7 @@ mod compact_nested_tests {
             crate::scene::BlockScalePolicy::FromInsert,
             false,
             1.0,
+            Default::default(),
         )
         .unwrap();
 
@@ -5282,6 +5288,7 @@ mod compact_nested_tests {
             [0.0, 0.0, 0.0, 1.0],
             None,
             &HashMap::default(),
+            Default::default(),
         );
         let wires = expand_insert(
             &document,
@@ -5311,6 +5318,7 @@ mod compact_nested_tests {
             crate::scene::BlockScalePolicy::FromInsert,
             false,
             1.0,
+            Default::default(),
         )
         .unwrap();
 
@@ -5469,6 +5477,7 @@ mod metrics_depth_tests {
             [0.0, 0.0, 0.0, 1.0],
             None,
             &HashMap::default(),
+            Default::default(),
         );
         assert_eq!(cache.defns.len(), DEPTH + 1);
         // The tail still carries the line's bounds through the depth cap.
@@ -5515,6 +5524,7 @@ mod metrics_depth_tests {
             [0.0, 0.0, 0.0, 1.0],
             None,
             &HashMap::default(),
+            Default::default(),
         );
         let root = cache.defns.get("B0").expect("root block built");
         let tail = cache
@@ -5567,6 +5577,7 @@ mod metrics_depth_tests {
             [0.0, 0.0, 0.0, 1.0],
             None,
             &HashMap::default(),
+            Default::default(),
         );
 
         // Verify defns exist
@@ -5605,6 +5616,7 @@ mod metrics_depth_tests {
             crate::scene::BlockScalePolicy::FromInsert,
             false,
             1.0,
+            Default::default(),
         );
 
         assert!(result.is_some());
@@ -5672,6 +5684,7 @@ mod picture_preview_tests {
             None,
             &HashMap::default(),
             &[handles[0]].into_iter().collect(),
+            Default::default(),
         );
         assert_eq!(preview.defn("CELL_PREVIEW").unwrap().subs.len(), 1);
         let complete = BlockCache::build_for_block(
@@ -5683,6 +5696,7 @@ mod picture_preview_tests {
             [0.0, 0.0, 0.0, 1.0],
             None,
             &HashMap::default(),
+            Default::default(),
         );
         assert_eq!(complete.defn("CELL_PREVIEW").unwrap().subs.len(), 2);
         assert!(handles.iter().all(|h| doc.get_entity(*h).is_some()));
@@ -5774,6 +5788,7 @@ mod stroke_run_tests {
             [0.0, 0.0, 0.0, 1.0],
             None,
             &ranks(&handles),
+            Default::default(),
         );
         let wires = expand_insert(
             &document,
@@ -5803,6 +5818,7 @@ mod stroke_run_tests {
             crate::scene::BlockScalePolicy::FromInsert,
             false,
             1.0,
+            Default::default(),
         )
         .unwrap();
         let mut strokes: Vec<(usize, f32)> = wires

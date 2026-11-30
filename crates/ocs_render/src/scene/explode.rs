@@ -620,6 +620,8 @@ fn explode_multileader(
             None,
             [0.0; 4],
             1.0,
+            // Exploded pieces carry no colour, so no fading applies.
+            Default::default(),
         )
     };
     let models = tessellate(&geometry);

@@ -48,6 +48,7 @@ fn drawn(document: &Document, dim: &Dimension) -> (Vec<DVec3>, usize) {
         None,
         None,
         &rustc_hash::FxHashSet::default(),
+        Default::default(),
     );
     let mut points = Vec::new();
     let mut fills = 0;
@@ -77,6 +78,7 @@ fn drawn_precise(document: &Document, dim: &Dimension) -> (Vec<DVec3>, usize) {
         None,
         None,
         &rustc_hash::FxHashSet::default(),
+        Default::default(),
     );
     let mut points = Vec::new();
     let mut fills = 0;

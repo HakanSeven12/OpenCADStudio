@@ -94,6 +94,7 @@ fn block_text_depth_composes_through_the_instance_path() {
         [0.0, 0.0, 0.0, 1.0],
         None,
         &depths,
+        Default::default(),
     );
     let wires = expand_insert(
         &scene.session.document,
@@ -123,6 +124,7 @@ fn block_text_depth_composes_through_the_instance_path() {
         OpenCADStudio::scene::BlockScalePolicy::FromInsert,
         false,
         1.0,
+        Default::default(),
     )
     .expect("block defn cached");
 

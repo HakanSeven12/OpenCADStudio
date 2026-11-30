@@ -1892,9 +1892,9 @@ fn setvar_xdwgfadectl(
 ) -> Option<Task<Message>> {
     let locked = name == "LAYLOCKFADECTL";
     let current = if locked {
-        crate::scene::cache::block_cache::layer_lock_fade_ctl()
+        app.fades.layer_lock
     } else {
-        crate::scene::cache::block_cache::xref_fade_ctl()
+        app.fades.xref
     };
     if let Some(value) = &value {
         match value.parse::<i32>().ok().filter(|v| (-90..=90).contains(v)) {

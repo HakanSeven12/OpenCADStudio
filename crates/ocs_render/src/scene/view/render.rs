@@ -3872,7 +3872,7 @@ impl Scene {
         // read as "not editable" (they stay visible and snappable).
         let adapted = adapt_to_bg(color, bg);
         let final_color = if layer_locked(&self.session.document, e) {
-            crate::scene::cache::block_cache::layer_lock_fade(adapted, bg)
+            crate::scene::cache::block_cache::layer_lock_fade(adapted, bg, self.display_settings.fades)
         } else {
             adapted
         };

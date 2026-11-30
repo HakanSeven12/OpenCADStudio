@@ -117,6 +117,7 @@ fn the_mask_is_drawn_once_switched_on() {
             None,
             [0.0, 0.0, 0.0, 1.0],
             false,
+            Default::default(),
         )
         .len()
     };

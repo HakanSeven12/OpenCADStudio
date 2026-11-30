@@ -243,6 +243,7 @@ fn a_nested_insert_places_its_annotative_attribute_for_the_current_scale() {
             [0.0, 0.0, 0.0, 1.0],
             None,
             &Default::default(),
+            Default::default(),
         );
         let style = render::InheritStyle {
             color: [1.0; 4],
@@ -273,6 +274,7 @@ fn a_nested_insert_places_its_annotative_attribute_for_the_current_scale() {
             BlockScalePolicy::FromInsert,
             false,
             1.0,
+            Default::default(),
         )
         .expect("the block expands");
         wires
@@ -353,6 +355,7 @@ fn attmode_keeps_entity_and_attribute_visibility_independent() {
             1.0,
             1.0,
             None,
+            Default::default(),
         );
 
         let mut geometry_xs = Vec::new();

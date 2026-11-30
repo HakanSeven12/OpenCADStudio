@@ -32,6 +32,7 @@ pub trait MultiLeaderTess {
         world_per_pixel: Option<f32>,
         bg_color: [f32; 4],
         complex_lt_anno: f32,
+        fades: crate::scene::cache::block_cache::Fades,
     ) -> Vec<crate::display::wire_model::WireModel>;
 }
 
@@ -51,6 +52,7 @@ impl MultiLeaderTess for MultiLeader {
         world_per_pixel: Option<f32>,
         bg_color: [f32; 4],
         complex_lt_anno: f32,
+        fades: crate::scene::cache::block_cache::Fades,
     ) -> Vec<crate::display::wire_model::WireModel> {
         // The leader, text and mask are laid out in f32. At large absolute
         // coordinates (survey drawings far from the origin) f32 steps grow to
@@ -77,6 +79,7 @@ impl MultiLeaderTess for MultiLeader {
             world_per_pixel,
             bg_color,
             complex_lt_anno,
+            fades,
         );
         for (i, wire) in wires.iter_mut().enumerate() {
             if !world_wires.contains(&i) {
@@ -163,6 +166,7 @@ trait MultiLeaderFrameTess {
         world_per_pixel: Option<f32>,
         bg_color: [f32; 4],
         complex_lt_anno: f32,
+        fades: crate::scene::cache::block_cache::Fades,
     ) -> (
         Vec<crate::display::wire_model::WireModel>,
         std::ops::Range<usize>,
@@ -186,6 +190,7 @@ impl MultiLeaderFrameTess for MultiLeader {
         world_per_pixel: Option<f32>,
         bg_color: [f32; 4],
         complex_lt_anno: f32,
+        fades: crate::scene::cache::block_cache::Fades,
     ) -> (
         Vec<crate::display::wire_model::WireModel>,
         std::ops::Range<usize>,
@@ -544,6 +549,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                     complex_lt_anno: Some(complex_lt_anno),
                     ..crate::scene::convert::tess::BlockObjectOptions::default()
                 },
+                fades,
             );
             let style = expanded.style;
             wires.extend(expanded.wires);
@@ -564,6 +570,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                 1.0,
                 1.0,
                 annotation_scale_handle,
+                fades,
             );
         }
         let world_wires = world_start..wires.len();

@@ -215,6 +215,7 @@ pub fn tessellate_entity(
         world_per_pixel,
         viewport_lt,
         reference_only,
+        Default::default(),
     );
     if matches!(entity, EntityType::Solid3D(_) | EntityType::Surface(_)) {
         let handle = entity.common().handle;
@@ -267,6 +268,7 @@ pub fn tessellate_entity(
                     world_per_pixel,
                     viewport_lt,
                     reference_only,
+                    Default::default(),
                 )
             };
             for wire in &mut construction {
@@ -3059,6 +3061,8 @@ pub struct DisplaySettings {
     /// editable). Off takes them out of every selection; they stay visible
     /// and snappable.
     pub pick_locked: bool,
+    /// The profile's fade ratios (`block_cache::Fades`).
+    pub fades: crate::scene::cache::block_cache::Fades,
 }
 
 impl DisplaySettings {
@@ -3077,6 +3081,7 @@ impl DisplaySettings {
             selection_anno_display: 1,
             anno_monitor: -2,
             pick_locked: true,
+            fades: Default::default(),
         }
     }
 }
@@ -4132,6 +4137,7 @@ impl Scene {
                     viewport,
                     &self.draw_depth_map(),
                     &solid_snaps,
+                    self.display_settings.fades,
                 );
                 if self.constraint_shading_active() {
                     built.disable_prototypes();
@@ -4164,6 +4170,7 @@ impl Scene {
             viewport,
             &self.draw_depth_map(),
             &solid_snaps,
+            self.display_settings.fades,
         );
         if self.constraint_shading_active() {
             built.disable_prototypes();
@@ -4458,6 +4465,7 @@ impl Scene {
                             material.diffuse = crate::scene::cache::block_cache::refedit_fade(
                                 material.diffuse,
                                 bg,
+                                self.display_settings.fades,
                             );
                         }
                     }
@@ -4554,7 +4562,7 @@ impl Scene {
                         .is_some_and(|keep| !keep.contains(&handle))
                     {
                         material.diffuse =
-                            crate::scene::cache::block_cache::refedit_fade(material.diffuse, bg);
+                            crate::scene::cache::block_cache::refedit_fade(material.diffuse, bg, self.display_settings.fades);
                     }
                     if self.models.meshes.contains_key(&handle) {
                         material.diffuse = self.count_color(handle, material.diffuse, bg);
@@ -4744,7 +4752,7 @@ impl Scene {
                 });
             let keep_bright = dwf_page || handle.is_some_and(|h| keep.contains(&h));
             if !keep_bright {
-                w.color = crate::scene::cache::block_cache::refedit_fade(w.color, bg);
+                w.color = crate::scene::cache::block_cache::refedit_fade(w.color, bg, self.display_settings.fades);
             }
         }
     }
@@ -8999,7 +9007,7 @@ impl Scene {
         };
         if let Some(keep) = &self.session.visibility.refedit_keep {
             if !keep.contains(&h) {
-                c = crate::scene::cache::block_cache::refedit_fade(c, self.current_bg());
+                c = crate::scene::cache::block_cache::refedit_fade(c, self.current_bg(), self.display_settings.fades);
             }
         }
         Some(c)

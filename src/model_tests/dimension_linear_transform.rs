@@ -179,6 +179,7 @@ fn stroke_points(dim: &Dimension) -> Vec<DVec3> {
         None,
         None,
         &rustc_hash::FxHashSet::default(),
+        Default::default(),
     );
     let mut points = Vec::new();
     for wire in &wires {

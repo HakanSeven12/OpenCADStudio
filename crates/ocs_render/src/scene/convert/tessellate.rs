@@ -1075,6 +1075,7 @@ pub fn tessellate(
     // draws those strokes on a 2D canvas that can't run the SDF shader; every
     // other caller passes false and gets the normal SDF-only text.
     force_text_strokes: bool,
+    fades: crate::scene::cache::block_cache::Fades,
 ) -> Vec<WireModel> {
     let mut wires = tessellate_wires(
         document,
@@ -1090,6 +1091,7 @@ pub fn tessellate(
         world_per_pixel,
         bg_color,
         force_text_strokes,
+        fades,
     );
     // A path split over several wires has no one pattern to close.
     let mut drawn = wires.iter_mut().filter(|wire| !wire.points.is_empty());
@@ -1123,6 +1125,7 @@ fn tessellate_wires(
     world_per_pixel: Option<f32>,
     bg_color: [f32; 4],
     force_text_strokes: bool,
+    fades: crate::scene::cache::block_cache::Fades,
 ) -> Vec<WireModel> {
     let color = if selected {
         WireModel::SELECTED
@@ -2975,6 +2978,7 @@ fn tessellate_wires(
                 world_per_pixel,
                 bg_color,
                 force_text_strokes,
+                fades,
             );
             for wire in &mut boundary {
                 // The mesh still owns display and plotting. Exact boundary
@@ -3144,6 +3148,7 @@ fn append_custom_arrow_leaf(
         None,
         [0.0, 0.0, 0.0, 1.0],
         true,
+        Default::default(),
     );
     for wire in wires {
         // A wide polyline's width rides on the wire as a GPU band; an arrow
@@ -3850,6 +3855,7 @@ mod tests {
             None,
             [0.0; 4],
             false,
+            Default::default(),
         );
         let [wire] = &wires[..] else {
             panic!("a dot point is one wire");
@@ -3893,6 +3899,7 @@ mod tests {
                 None,
                 [0.0; 4],
                 false,
+                Default::default(),
             )
         };
         for value in ["plain", r"\Lunder\l", r"a\S1/2;"] {
@@ -3938,6 +3945,7 @@ mod tests {
                 None,
                 [0.0; 4],
                 false,
+                Default::default(),
             )
             .into_iter()
             .filter(|wire| !wire.fill_tris.is_empty() && wire.points.is_empty())

@@ -932,6 +932,7 @@ impl super::OpenCADStudio {
             // Editor preview draws on a 2D canvas with no SDF shader — force the
             // glyph outline strokes so the text is visible (#308).
             true,
+            self.tabs[i].scene.display_settings.fades,
         );
         // Per-character boxes share the preview wires' absolute coordinate frame.
         let boxes = crate::entities::mtext::glyph_boxes(&mt, &self.tabs[i].scene.session.document);

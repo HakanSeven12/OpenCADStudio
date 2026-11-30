@@ -1619,25 +1619,41 @@ mod pdfimport_tests {
         let (id, generation) = (app.tabs[i].id, app.tabs[i].document_generation);
         app.finish_pdf_import(id, generation, job, converted);
         app.finish_all_pending_history();
-        let (handle, corner) = app.tabs[i].scene.document.entities().find_map(|entity| {
-            let EntityType::Insert(insert) = entity else { return None };
-            Some((insert.common.handle, crate::entities::insert::grips(insert)[1].clone()))
-        }).unwrap();
+        let (handle, corner) = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find_map(|entity| {
+                let EntityType::Insert(insert) = entity else {
+                    return None;
+                };
+                Some((
+                    insert.common.handle,
+                    crate::entities::insert::grips(insert)[1].clone(),
+                ))
+            })
+            .unwrap();
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1280.0, 720.0);
-        let task = app.perform_grip_drag(i, handle, corner.id, (corner.world * 1.5).to_array()).unwrap();
+        let task = app
+            .perform_grip_drag(i, handle, corner.id, (corner.world * 1.5).to_array())
+            .unwrap();
         app.drive_headless_task(task).unwrap();
-        let scale = |app: &OpenCADStudio| match app.tabs[i].scene.document.get_entity(handle) {
-            Some(EntityType::Insert(insert)) => insert.x_scale(),
-            _ => panic!("expected the original block reference"),
+        let scale = |app: &OpenCADStudio| {
+            match app.tabs[i].scene.session.document.get_entity(handle) {
+                Some(EntityType::Insert(insert)) => insert.x_scale(),
+                _ => panic!("expected the original block reference"),
+            }
         };
         assert!((scale(&app) - 1.5).abs() < 0.01);
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("resized.dwg");
         crate::io::save_as_version(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             &path,
             document::DxfVersion::AC1032,
-        ).unwrap();
+        )
+        .unwrap();
         let reopened = crate::io::load_file(&path).unwrap();
         let Some(EntityType::Insert(saved)) = reopened.get_entity(handle) else {
             panic!("expected a standard INSERT in the saved drawing");

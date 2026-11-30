@@ -870,3 +870,37 @@ fn browser_current_drawing_reuse_reports_direct_cycle_and_can_be_replaced() {
     assert!(rows[0].diagnostic.is_none());
 }
 
+/// The reference list keeps what it read of a referenced drawing while the
+/// file stays the same, and reads it again once the file changes.
+#[test]
+fn the_reference_list_reads_a_changed_drawing_again() {
+    use crate::io::xref_model::RefKind;
+    let dir = std::env::temp_dir().join(format!(
+        "ocs_nested_scan_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, doc: &Document| {
+        let bytes = document::Format::write(&document::Dwg, doc).unwrap().0;
+        std::fs::write(dir.join(name), bytes).unwrap();
+    };
+    write("B.dwg", &source(&[]).document);
+    write("A.dwg", &source(&[("B.dwg", false)]).document);
+    let host = source(&[("A.dwg", false)]).document.clone();
+    let nested = |host: &Document| {
+        collect_entries(host, &dir, &Default::default())
+            .into_iter()
+            .filter(|e| e.kind == RefKind::DwgXref && e.parent_key.is_some())
+            .map(|e| e.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(nested(&host), ["B.dwg"]);
+    assert_eq!(nested(&host), ["B.dwg"], "unchanged file, same list");
+    write("A.dwg", &source(&[]).document);
+    assert!(nested(&host).is_empty(), "the changed file is read again");
+    std::fs::remove_dir_all(dir).unwrap();
+}

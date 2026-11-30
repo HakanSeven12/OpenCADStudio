@@ -175,6 +175,10 @@ pub struct XrefManagerPanel {
     preview_generation: u64,
     /// Details (`false`) vs Preview (`true`) lower pane.
     pub show_preview: bool,
+    /// The references each loaded drawing makes, with the size and time of
+    /// the file they were read from: a refresh after an edit of the open
+    /// drawing reads a referenced drawing again only when its file changed.
+    child_paths: HashMap<String, ((u64, SystemTime), HashSet<String>)>,
 }
 
 /// Default reference-table column widths: Reference, Status, Size, Type,
@@ -211,6 +215,7 @@ impl Default for XrefManagerPanel {
             preview_pending: std::collections::HashSet::new(),
             preview_generation: 0,
             show_preview: false,
+            child_paths: HashMap::new(),
         }
     }
 }
@@ -332,6 +337,7 @@ impl XrefManagerPanel {
         // entries stay unclaimed and render as roots so nothing vanishes.
         let mut children: HashMap<u64, Vec<usize>> = HashMap::new();
         let mut claimed: HashSet<usize> = HashSet::new();
+        let mut previous_child_paths = std::mem::take(&mut self.child_paths);
         let direct_order: Vec<usize> = entries
             .iter()
             .enumerate()
@@ -347,14 +353,32 @@ impl XrefManagerPanel {
                 continue;
             }
             let found = parent.found_at.as_deref().unwrap_or("");
-            let child_paths: HashSet<String> = match crate::io::load_file(Path::new(found)) {
-                Ok(nested_doc) => nested_doc
-                    .block_records
-                    .iter()
-                    .filter(|br| br.flags.is_xref || br.flags.is_xref_overlay)
-                    .map(|br| normalize_lexical(&br.xref_path))
-                    .collect(),
-                Err(_) => continue,
+            let stamp = crate::io::xref::file_stamp(found);
+            let child_paths = match previous_child_paths
+                .remove(found)
+                .or_else(|| self.child_paths.get(found).cloned())
+            {
+                Some((seen, paths)) if Some(seen) == stamp => {
+                    self.child_paths
+                        .insert(found.to_string(), (seen, paths.clone()));
+                    paths
+                }
+                _ => {
+                    let paths: HashSet<String> = match crate::io::load_file(Path::new(found)) {
+                        Ok(nested_doc) => nested_doc
+                            .block_records
+                            .iter()
+                            .filter(|br| br.flags.is_xref || br.flags.is_xref_overlay)
+                            .map(|br| normalize_lexical(&br.xref_path))
+                            .collect(),
+                        Err(_) => continue,
+                    };
+                    if let Some(stamp) = stamp {
+                        self.child_paths
+                            .insert(found.to_string(), (stamp, paths.clone()));
+                    }
+                    paths
+                }
             };
             for (ci, child) in entries.iter().enumerate() {
                 if !nested.contains(&ci) || claimed.contains(&ci) {

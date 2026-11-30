@@ -2600,6 +2600,101 @@ pub fn apply_native_source_status(
     }
 }
 
+/// Size and modification time of a file: what a remembered read of it is
+/// checked against. `None` on the web and for a file that cannot be read, so
+/// nothing is reused there.
+pub fn file_stamp(path: &str) -> Option<(u64, std::time::SystemTime)> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let meta = std::fs::metadata(path).ok()?;
+        Some((meta.len(), meta.modified().ok()?))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// One directly referenced drawing as the reference list walks it.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct NestedScanKey {
+    path: String,
+    root_key: u64,
+    locator: String,
+    host: Option<String>,
+}
+
+/// What walking a referenced drawing found, with the files it read.
+#[derive(Clone)]
+struct NestedScan {
+    stamps: Vec<(String, (u64, std::time::SystemTime))>,
+    circular_root: bool,
+    diagnostic: Option<String>,
+    rows: Vec<ocs_save::ExternalReferenceRow>,
+}
+
+/// The reference list is collected again after every edit while its palette
+/// is open. Reading each referenced drawing again each time took seconds on a
+/// large plan, though an edit of the open drawing does not change the files;
+/// a walk is reused while every file it read keeps its size and time.
+fn nested_scans() -> &'static Mutex<HashMap<NestedScanKey, NestedScan>> {
+    static SCANS: OnceLock<Mutex<HashMap<NestedScanKey, NestedScan>>> = OnceLock::new();
+    SCANS.get_or_init(|| Mutex::new(HashMap::default()))
+}
+
+fn cached_nested_scan(key: &NestedScanKey) -> Option<NestedScan> {
+    let scan = nested_scans()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(key)
+        .cloned()?;
+    scan.stamps
+        .iter()
+        .all(|(path, stamp)| file_stamp(path) == Some(*stamp))
+        .then_some(scan)
+}
+
+/// Keep a walk only when every file it depends on could be stamped: the
+/// root, read before the walk, and each nested file it found. A nested
+/// reference it could not find may turn up without any of those changing,
+/// so such a walk is done again next time.
+fn remember_nested_scan(
+    key: NestedScanKey,
+    root_stamp: Option<(u64, std::time::SystemTime)>,
+    scan: &NestedScan,
+) {
+    let Some(root_stamp) = root_stamp else {
+        return;
+    };
+    let mut stamps = vec![(key.path.clone(), root_stamp)];
+    for row in &scan.rows {
+        if row.status == "Unloaded" {
+            continue;
+        }
+        let Some(found) = &row.found_at else {
+            return;
+        };
+        let Some(stamp) = file_stamp(found) else {
+            return;
+        };
+        stamps.push((found.clone(), stamp));
+    }
+    let mut scans = nested_scans()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if scans.len() >= 64 {
+        scans.clear();
+    }
+    scans.insert(
+        key,
+        NestedScan {
+            stamps,
+            ..scan.clone()
+        },
+    );
+}
+
 fn reference_entry_from_row(
     row: ocs_save::ExternalReferenceRow,
 ) -> crate::io::xref_model::ReferenceEntry {
@@ -2878,25 +2973,45 @@ fn collect_entries_impl(
         let Some(path) = &root.found_at else {
             continue;
         };
-        let mut read = read_xref_file_for_format(path, base_dir, None, None);
-        if graph::prepare_read(
-            doc,
-            Handle::new(root.key),
-            &root.saved_path,
-            &mut read,
-            None,
-        )
-        .is_err()
-        {
-            continue;
-        }
-        if read.circular_root {
+        let key = NestedScanKey {
+            path: path.clone(),
+            root_key: root.key,
+            locator: root.saved_path.clone(),
+            host: doc.source_path.clone(),
+        };
+        let scan = match cached_nested_scan(&key) {
+            Some(scan) => scan,
+            None => {
+                let stamp = file_stamp(path);
+                let mut read = read_xref_file_for_format(path, base_dir, None, None);
+                if graph::prepare_read(
+                    doc,
+                    Handle::new(root.key),
+                    &root.saved_path,
+                    &mut read,
+                    None,
+                )
+                .is_err()
+                {
+                    continue;
+                }
+                let scan = NestedScan {
+                    stamps: Vec::new(),
+                    circular_root: read.circular_root,
+                    diagnostic: read.graph_diagnostics.first().cloned(),
+                    rows: std::mem::take(&mut read.nested_rows),
+                };
+                remember_nested_scan(key, stamp, &scan);
+                scan
+            }
+        };
+        if scan.circular_root {
             if let Some(entry) = entries.iter_mut().find(|e| e.key == root.key) {
                 entry.status = RefStatus::Circular;
-                entry.diagnostic = read.graph_diagnostics.first().cloned();
+                entry.diagnostic = scan.diagnostic.clone();
             }
         }
-        for row in read.nested_rows {
+        for row in scan.rows {
             let mut entry = reference_entry_from_row(row);
             entry.status = decide_status(
                 entry.status,

@@ -34,6 +34,19 @@ fn tool(id: &'static str, label: &'static str, icon: IconKind) -> RibbonItem {
     })
 }
 
+/// The Surfaces menu's commands that are not written yet; they answer
+/// "not yet implemented".
+// ponytail: drop each from here as its command lands.
+pub const SURFACES_PENDING: &[&str] = &[
+    "CREATESURFACEGRIDFROMDEM",
+    "SURFACEFROMPOINTCLOUD",
+    "CREATESURFACEFROMTIN",
+    "CREATESURFACEFROMGISDATA",
+    "CREATEDETACHEDGRADINGSURF",
+    "CORRIDOREXTRACTSURFACES",
+    "CREATECROPSURFACE",
+];
+
 /// The civil commands this module runs.
 pub const COMMANDS: &[&str] = &[
     "CREATEPOINTS",
@@ -365,7 +378,22 @@ impl CadModule for CivilModule {
                         tool("ADDDESIGNSPEEDS", "Add Design Speeds", icon!("designspeeds")),
                         tool("ADDSTATIONEQUATIONS", "Add Station Equations", icon!("stationequations")),
                         tool("ADDSUPERELEVATION", "Add Superelevation", icon!("superelevation")),
-                        tool("CREATESURFACE", "Create Surface", icon!("surface")),
+                        RibbonItem::LargeDropdown {
+                            id: "SURFACES_DROPDOWN",
+                            label: "Surfaces",
+                            icon: icon!("surfaces/create"),
+                            items: vec![
+                                ("CREATESURFACE", "Create Surface", icon!("surfaces/create")),
+                                ("CREATESURFACEGRIDFROMDEM", "Create Surface from DEM", icon!("surfaces/dem")),
+                                ("SURFACEFROMPOINTCLOUD", "Create Surface from Point Cloud", icon!("surfaces/pointcloud")),
+                                ("CREATESURFACEFROMTIN", "Create Surface from TIN", icon!("surfaces/tin")),
+                                ("CREATESURFACEFROMGISDATA", "Create Surface from GIS Data", icon!("surfaces/gis")),
+                                ("CREATEDETACHEDGRADINGSURF", "Create Surface from Grading", icon!("surfaces/grading")),
+                                ("CORRIDOREXTRACTSURFACES", "Create Surface from Corridor", icon!("surfaces/corridor")),
+                                ("CREATECROPSURFACE", "Create Cropped Surface", icon!("surfaces/cropped")),
+                            ],
+                            default: "CREATESURFACE",
+                        },
                         tool("CREATEPROFILE", "Create Profile", icon!("profile")),
                         tool("CREATESURFACEPROFILE", "Create Surface Profile", icon!("surfaceprofile")),
                         tool("CREATEOFFSETPROFILE", "Create Offset Profile", icon!("offsetprofile")),

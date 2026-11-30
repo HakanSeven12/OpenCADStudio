@@ -28,11 +28,24 @@ fn read_and_convert(job: &PdfImportJob, naming: &pdf_import::LayerNaming) -> Pdf
     };
     // The underlay's own layer overrides leave those layers out.
     let hidden = crate::scene::model::pdf_layers::hidden_layers(&underlay);
+    let page_size = if matches!(&job.kind, JobKind::File(_)) && job.settings.as_block {
+        crate::scene::model::pdf_raster::page_size_inches(&job.path, &job.page)
+            .map(|(w, h)| [w * underlay.x_scale, h * underlay.y_scale])
+            .filter(|size| size.iter().all(|v| v.is_finite() && *v > 0.0))
+    } else {
+        None
+    };
+    let mut geometry_placement = underlay.clone();
+    if page_size.is_some() {
+        geometry_placement.insertion_point = document::types::Vector3::ZERO;
+        geometry_placement.rotation = 0.0;
+    }
     let result =
         crate::scene::model::pdf_vector::page_content_by_layer(&job.path, &job.page, &hidden)
-            .map(|content| pdf_import::convert(&content, &underlay, &area, naming));
+            .map(|content| pdf_import::convert(&content, &geometry_placement, &area, naming));
     PdfConverted {
         underlay,
+        page_size,
         notice,
         result,
     }
@@ -154,6 +167,7 @@ impl OpenCADStudio {
         };
         let PdfConverted {
             underlay,
+            page_size,
             notice,
             result,
         } = converted;
@@ -262,8 +276,7 @@ impl OpenCADStudio {
             }
         }
         if settings.as_block && !result.entities.is_empty() {
-            // One block named after the file, inserted at the origin on the
-            // current layer.
+            // A file page is stored in local coordinates on the current layer.
             let mut name = stem.clone();
             let mut n = 1;
             while scene.document.block_records.get(&name).is_some() {
@@ -278,6 +291,11 @@ impl OpenCADStudio {
                     name,
                     document::types::Vector3::new(0.0, 0.0, 0.0),
                 );
+                if let Some(size) = page_size {
+                    insert.insert_point = underlay.insertion_point;
+                    insert.rotation = underlay.rotation;
+                    crate::entities::insert::set_pdf_page_size(&mut insert, size);
+                }
                 insert.common.layer = current_layer;
                 scene.add_entity(document::EntityType::Insert(insert));
             }
@@ -1566,6 +1584,70 @@ mod pdfimport_tests {
         assert_eq!(import(&mut app, PdfImportSource::File(missing)), 0);
         assert!(history(&app).contains("pdfimport-test-missing.pdf not found."));
         assert_eq!(content(&app), (Vec::new(), Vec::new()));
+    }
+
+    #[test]
+    fn a_pdf_block_corner_drag_is_undone_in_one_step() {
+        let mut app = new_app();
+        let i = app.active_tab;
+        let path = inkscape();
+        let settings = pdf_import::PdfImportSettings {
+            as_block: true,
+            ..pdf_import::PdfImportSettings::default()
+        };
+        let file = PdfFileImport {
+            path: path.clone(),
+            page: "1".into(),
+            scale: 1.0,
+            rotation: 0.3,
+            insertion: DVec3::ZERO,
+        };
+        let job = PdfImportJob {
+            kind: JobKind::File(file),
+            path,
+            page: "1".into(),
+            settings,
+            current_layer: "0".into(),
+        };
+        let naming = pdf_import::LayerNaming {
+            settings,
+            prefix: "PDF_".into(),
+            current: "0".into(),
+            styles: Vec::new(),
+        };
+        let converted = read_and_convert(&job, &naming);
+        let (id, generation) = (app.tabs[i].id, app.tabs[i].document_generation);
+        app.finish_pdf_import(id, generation, job, converted);
+        app.finish_all_pending_history();
+        let (handle, corner) = app.tabs[i].scene.document.entities().find_map(|entity| {
+            let EntityType::Insert(insert) = entity else { return None };
+            Some((insert.common.handle, crate::entities::insert::grips(insert)[1].clone()))
+        }).unwrap();
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1280.0, 720.0);
+        let task = app.perform_grip_drag(i, handle, corner.id, (corner.world * 1.5).to_array()).unwrap();
+        app.drive_headless_task(task).unwrap();
+        let scale = |app: &OpenCADStudio| match app.tabs[i].scene.document.get_entity(handle) {
+            Some(EntityType::Insert(insert)) => insert.x_scale(),
+            _ => panic!("expected the original block reference"),
+        };
+        assert!((scale(&app) - 1.5).abs() < 0.01);
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("resized.dwg");
+        crate::io::save_as_version(
+            &app.tabs[i].scene.document,
+            &path,
+            document::DxfVersion::AC1032,
+        ).unwrap();
+        let reopened = crate::io::load_file(&path).unwrap();
+        let Some(EntityType::Insert(saved)) = reopened.get_entity(handle) else {
+            panic!("expected a standard INSERT in the saved drawing");
+        };
+        assert!((saved.x_scale() - 1.5).abs() < 0.01);
+        assert_eq!(crate::entities::insert::grips(saved).len(), 2);
+
+        let task = app.update(Message::Command("UNDO".into()));
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(scale(&app), 1.0);
     }
 
     /// -PDFIMPORT answered step by step (the point as the command line

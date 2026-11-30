@@ -7021,7 +7021,7 @@ impl Scene {
                         if self.category_cache_valid(
                             *cached_epoch,
                             CACHE_CATEGORY_IMAGE,
-                            |h| self.is_image_entity(h),
+                            |h| self.affects_image_cache(h),
                         ) =>
                     {
                         Some(Arc::clone(arc))

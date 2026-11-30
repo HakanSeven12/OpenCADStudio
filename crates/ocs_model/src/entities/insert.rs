@@ -18,6 +18,53 @@ use document::objects::ObjectType;
 /// `attributes[i]`. Grip 0 stays the block's own insertion point.
 pub const ATTRIBUTE_GRIP_BASE: usize = 1;
 
+// Page dimensions are ordinary INSERT XData, in block coordinates.
+const PDF_PAGE_APP: &str = "OCS_PDF_PAGE";
+const PDF_CORNER_GRIP: usize = 1 << 24;
+
+pub fn set_pdf_page_size(insert: &mut Insert, [width, height]: [f64; 2]) {
+    use document::xdata::{ExtendedDataRecord, XDataValue};
+    let mut record = ExtendedDataRecord::new(PDF_PAGE_APP);
+    record.add_value(XDataValue::Real(width));
+    record.add_value(XDataValue::Real(height));
+    insert.common.extended_data.add_record(record);
+}
+
+fn pdf_corner(insert: &Insert) -> Option<Vector3> {
+    use document::xdata::XDataValue;
+    let record = insert.common.extended_data.get_record(PDF_PAGE_APP)?;
+    let [XDataValue::Real(w), XDataValue::Real(h)] = record.values.as_slice() else {
+        return None;
+    };
+    if ![w, h].into_iter().all(|v| v.is_finite() && *v > 0.0) {
+        return None;
+    }
+    Some(insert.get_transform().matrix.transform_point(Vector3::new(*w, *h, 0.0)))
+}
+
+fn pdf_corner_grip(insert: &Insert) -> Option<GripDef> {
+    let p = pdf_corner(insert)?;
+    Some(square_grip(PDF_CORNER_GRIP, glam::DVec3::new(p.x, p.y, p.z)))
+}
+
+fn scale_pdf_corner(insert: &mut Insert, apply: GripApply) {
+    let Some(corner) = pdf_corner(insert) else { return };
+    let anchor = Matrix3::arbitrary_axis(insert.normal) * insert.insert_point;
+    let span = corner - anchor;
+    let target = match apply {
+        GripApply::Absolute(p) => Vector3::new(p.x, p.y, p.z),
+        GripApply::Translate(d) => corner + Vector3::new(d.x, d.y, d.z),
+    };
+    let factor = (target - anchor).dot(&span) / span.dot(&span);
+    if !factor.is_finite() || factor <= 0.0 {
+        return;
+    }
+    let [x, y, z] = [insert.x_scale(), insert.y_scale(), insert.z_scale()].map(|s| s * factor);
+    if [x, y, z].into_iter().all(|s| s.is_finite() && s.abs() >= 1e-9) {
+        insert.set_scale_unchecked(x, y, z);
+    }
+}
+
 /// Whether an attribute is one the user can pick up and reposition. A constant
 /// attribute belongs to the block definition rather than this insert, and a
 /// locked position cannot be dragged. Visibility is a separate question: an
@@ -134,6 +181,7 @@ pub fn grips(ins: &Insert) -> Vec<GripDef> {
     // the world placement, so map it through the OCS. Identity for +Z.
     let w = Matrix3::arbitrary_axis(ins.normal) * ins.insert_point;
     let mut out = vec![insert_point_grip(w)];
+    out.extend(pdf_corner_grip(ins));
     // One grip per attribute, so an attribute can be moved off the place the
     // block definition put it without dragging the whole block (#1259).
     // Attributes are stored beside the block in world space — the same space
@@ -162,6 +210,7 @@ pub fn visible_attribute_grips(
 ) -> Vec<GripDef> {
     let w = Matrix3::arbitrary_axis(insert.normal) * insert.insert_point;
     let mut out = vec![insert_point_grip(w)];
+    out.extend(pdf_corner_grip(insert));
     let visibility = document.header.attribute_visibility;
     let block_scale = insert_attribute_block_scale(
         insert,
@@ -289,6 +338,11 @@ pub fn apply_geom_prop(ins: &mut Insert, field: &str, value: &str) {
 }
 
 pub fn apply_grip(ins: &mut Insert, grip_id: usize, apply: GripApply) {
+    if grip_id == PDF_CORNER_GRIP {
+        scale_pdf_corner(ins, apply);
+        return;
+    }
+
     // An attribute grip moves that attribute alone; the block stays put.
     if let Some(index) = grip_id.checked_sub(ATTRIBUTE_GRIP_BASE) {
         if let Some(att) = ins
@@ -480,6 +534,22 @@ mod tests {
 
     /// #1259: selecting a block showed only the insertion grip, so there was no
     /// handle to pick an attribute up by and nowhere to drop it.
+    #[test]
+    fn pdf_resize_grip_scales_a_rotated_insert_around_its_insertion_point() {
+        let mut insert = Insert::new("PDF", Vector3::new(10.0, 15.0, 0.0));
+        assert_eq!(grips(&insert).len(), 1);
+        set_pdf_page_size(&mut insert, [20.0, 30.0]);
+        insert.rotation = 0.8;
+        let corner = grips(&insert)[1].clone();
+        let anchor = grips(&insert)[0].world;
+        let target = anchor + (corner.world - anchor) * 1.5;
+        apply_grip(&mut insert, corner.id, GripApply::Absolute(target));
+        assert_eq!(grips(&insert)[0].world, anchor);
+        assert!((grips(&insert)[1].world - target).length() < 1e-9);
+        assert!((insert.x_scale() - 1.5).abs() < 1e-9);
+        assert!((insert.y_scale() - 1.5).abs() < 1e-9);
+    }
+
     #[test]
     fn each_attribute_offers_its_own_grip() {
         let ins = block_with(vec![

@@ -1881,10 +1881,14 @@ impl Scene {
             entity.common_mut().handle = Handle::NULL;
             entity.common_mut().owner_handle = br_handle;
             self.ensure_image_definition(&mut entity);
+            let image = self.image_seed_for(&entity);
             let handle = self
                 .document
                 .add_entity(entity)
                 .map_err(|e| e.to_string())?;
+            if let Some(image) = image {
+                self.models.images.insert(handle, image);
+            }
             entity_handles.push(handle);
         }
         // The terminator is allocated after the body so handle order matches

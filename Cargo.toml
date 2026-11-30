@@ -21,6 +21,7 @@ members = [
     "crates/ocs_io",
     "crates/ocs_render",
     "crates/ocs_session",
+    "crates/ocs_commands",
     "crates/ocs_solid",
     "crates/ocs_plugin_api",
     "crates/ocs_save",
@@ -46,6 +47,7 @@ ocs_model = { path = "crates/ocs_model" }
 ocs_io = { path = "crates/ocs_io" }
 ocs_render = { path = "crates/ocs_render" }
 ocs_session = { path = "crates/ocs_session" }
+ocs_commands = { path = "crates/ocs_commands" }
 serde_json = "1"
 # Offline validation of the same contracts published to automation clients.
 jsonschema = { version = "0.63", default-features = false }
@@ -148,6 +150,7 @@ ocs_base = { path = "crates/ocs_base", features = ["test-isolation"] }
 ocs_model = { path = "crates/ocs_model", features = ["test-hooks"] }
 ocs_io = { path = "crates/ocs_io", features = ["test-hooks"] }
 ocs_render = { path = "crates/ocs_render", features = ["test-hooks"] }
+ocs_commands = { path = "crates/ocs_commands", features = ["test-hooks"] }
 fluent-syntax = "0.12"
 iced_test = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39" }
 naga = { version = "29", features = ["wgsl-in"] }
@@ -333,6 +336,7 @@ ocs_model = { opt-level = 0 }
 ocs_io = { opt-level = 0 }
 ocs_render = { opt-level = 0 }
 ocs_session = { opt-level = 0 }
+ocs_commands = { opt-level = 0 }
 ocs_plugin_api = { opt-level = 0 }
 ocs_save = { opt-level = 0 }
 ocs_web_worker = { opt-level = 0 }

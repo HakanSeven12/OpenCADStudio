@@ -61,7 +61,7 @@ LAYERS = {
     "app": 6, "plugin": 6, "mcp": 6, "mcp_intent": 6, "mcp_ops": 6, "rest": 6, "cli": 6,
     "discussions": 6, "patreon": 6, "videos": 6,
     # the drawing model's tests that need the scene or the file code
-    "model_tests": 6, "io_tests": 6, "scene_tests": 6,
+    "model_tests": 6, "io_tests": 6, "scene_tests": 6, "commands_tests": 6,
 }
 
 # Same-layer pairs that are still upward: rendering must not depend on file
@@ -86,7 +86,7 @@ CRATES = [
     ("ocs_io", 2, ["io", "ifc_plan"]),
     ("ocs_session", 2, []),  # made by splitting `Scene` (TARGET.md, step 6)
     ("ocs_render", 2, ["scene", "gpu_backend", "snap"]),
-    ("ocs_commands", 3, ["command", "plugin_catalog", "modules", "entity_creation"]),
+    ("ocs_commands", 3, ["command", "plugin_catalog", "modules", "entity_creation", "loader", "output"]),
     ("ocs_ui", 5, ["ui", "input"]),
 ]
 

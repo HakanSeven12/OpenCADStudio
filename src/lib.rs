@@ -48,12 +48,12 @@ pub use ocs_model::calc;
 pub use ocs_model::catalog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cli;
-pub mod command;
+pub use ocs_commands::command;
 pub use ocs_base::config;
 pub mod discussions;
 pub use ocs_model::display;
 pub use ocs_model::entities;
-pub(crate) mod entity_creation;
+pub use ocs_commands::entity_creation;
 pub use ocs_model::filter;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ocs_render::gpu_backend;
@@ -62,7 +62,7 @@ pub use ocs_base::icon_assets;
 pub use ocs_io::ifc_plan;
 pub(crate) mod input;
 pub use ocs_io::io;
-pub mod loader;
+pub use ocs_commands::loader;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -70,8 +70,8 @@ pub mod mcp_intent;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_ops;
 pub use ocs_model::media;
-pub mod modules;
-pub mod output;
+pub use ocs_commands::modules;
+pub use ocs_commands::output;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ocs_base::network;
 pub use ocs_base::par;
@@ -85,7 +85,7 @@ pub mod perf {
     pub(crate) mod audit;
 }
 pub mod plugin;
-pub mod plugin_catalog;
+pub use ocs_commands::plugin_catalog;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rest;
 pub use ocs_render::scene;
@@ -106,6 +106,8 @@ mod model_tests;
 mod io_tests;
 #[cfg(test)]
 mod scene_tests;
+#[cfg(test)]
+mod commands_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod isolation_tests {

@@ -57,6 +57,7 @@ dependencies = [
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
  "ocs_base",
+ "ocs_commands",
  "ocs_constraints",
  "ocs_geom",
  "ocs_io",
@@ -4829,6 +4830,49 @@ dependencies = [
  "web-sys",
  "windows-sys 0.61.2",
  "x11rb 0.14.0",
+]
+
+[[package]]
+name = "ocs_commands"
+version = "0.1.0"
+dependencies = [
+ "allsorts-azul",
+ "base64 0.23.1",
+ "flate2",
+ "fontdb",
+ "glam 0.34.3",
+ "hayro",
+ "i18n-embed-fl",
+ "iced",
+ "image",
+ "inventory",
+ "js-sys",
+ "log",
+ "lopdf",
+ "ocs_base",
+ "ocs_geom",
+ "ocs_io",
+ "ocs_model",
+ "ocs_plugin_api",
+ "ocs_render",
+ "ocs_save",
+ "ocs_session",
+ "ocs_solid",
+ "open",
+ "opencaddocument",
+ "opencadgraph",
+ "parry2d-f64",
+ "printpdf",
+ "proj4rs-geodesic",
+ "roxmltree 0.21.2",
+ "rustc-hash 2.1.3",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "ttf-parser",
+ "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]

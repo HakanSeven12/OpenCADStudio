@@ -18,60 +18,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-impl ExternalPlugin {
-    /// True when the package's API version is supported by this host.
-    pub fn api_compatible(&self) -> bool {
-        ocs_plugin_api::manifest::host_accepts_plugin_version(self.api_version)
-    }
-
-    /// Returns whether the package's dependency fingerprint matches the host.
-    pub fn acadrust_compatible(&self) -> bool {
-        acadrust_source_compatible(
-            self.api_version,
-            self.acadrust_declared,
-            self.acadrust_source.as_deref(),
-        )
-    }
-
-    /// Returns whether the package's rustc matches the host.
-    pub fn rustc_compatible(&self) -> bool {
-        if !ocs_plugin_api::version_info::uses_acadrust_gate(self.api_version) {
-            return true;
-        }
-        match self.rustc_version.as_deref() {
-            None | Some("") => false,
-            Some(version) => ocs_plugin_api::version_info::rustc_versions_compatible(
-                version,
-                ocs_plugin_api::version_info::host_rustc_version(),
-            ),
-        }
-    }
-
-    /// Returns whether the package can be loaded.
-    #[allow(dead_code)] // plugin-host surface (issue #100); not yet wired
-    pub fn loadable(&self) -> bool {
-        self.api_compatible()
-            && self.acadrust_compatible()
-            && self.rustc_compatible()
-            && self.lib_present
-    }
-}
-
-pub(crate) fn acadrust_source_compatible(
-    api_version: u32,
-    declared: bool,
-    source: Option<&str>,
-) -> bool {
-    !ocs_plugin_api::version_info::uses_acadrust_gate(api_version)
-        || declared
-            && source.is_some_and(|source| {
-                !source.is_empty()
-                    && ocs_plugin_api::version_info::acadrust_sources_compatible(
-                        source,
-                        ocs_plugin_api::version_info::host_acadrust_source(),
-                    )
-            })
-}
+pub(crate) use crate::plugin_catalog::acadrust_source_compatible;
 
 /// `<config>/OpenCADStudio/plugins`, matching the settings/recent-files store.
 /// Overridable via `OCS_PLUGINS_DIR` for tests.

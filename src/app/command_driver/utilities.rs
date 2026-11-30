@@ -549,7 +549,7 @@ impl OpenCADStudio {
             // A dimension that already drives a constraint is not one to
             // convert either.
             crate::scene::parametric_constraints::dynamic_dimension_constraint(
-                &self.tabs[i].scene.parametrics.parametric_constraints,
+                &self.tabs[i].scene.session.parametric_constraints,
                 *handle,
             )
             .is_none()

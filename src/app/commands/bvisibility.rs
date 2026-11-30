@@ -577,7 +577,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn visibility_current(&self, i: usize, block: Handle) -> usize {
         let scene = &self.tabs[i].scene;
         scene
-            .visibility.visibility_states
+            .session.visibility.visibility_states
             .get(&block)
             .copied()
             .filter(|index| {
@@ -599,7 +599,7 @@ impl OpenCADStudio {
         state: usize,
     ) {
         let changed = visibility::apply_state_changes(&mut self.tabs[i].scene.session.document, parameter, state);
-        self.tabs[i].scene.visibility.visibility_states.insert(block, state);
+        self.tabs[i].scene.session.visibility.visibility_states.insert(block, state);
         let delta: Vec<(Handle, crate::scene::ChangeKind)> = changed
             .into_iter()
             .map(|h| (h, crate::scene::ChangeKind::Modified))

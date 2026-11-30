@@ -359,7 +359,7 @@ impl OpenCADStudio {
                         _ => false,
                     }
             })
-            && !tab.scene.parametrics.parametric_constraints.iter().any(|set| {
+            && !tab.scene.session.parametric_constraints.iter().any(|set| {
                 set.constraints.iter().any(|constraint| {
                     constraint.enabled
                         && constraint.refs.iter().all(|reference| {

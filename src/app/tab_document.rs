@@ -1213,7 +1213,7 @@ impl HistorySnapshot {
                     before.len().saturating_add(after.len())
                 }))
                 .saturating_add(
-                    d.parametrics.parametric_constraints
+                    d.session.parametric_constraints
                         .iter()
                         .map(|entry| {
                             entry
@@ -1225,10 +1225,10 @@ impl HistorySnapshot {
                         .sum::<usize>()
                         .saturating_mul(96),
                 )
-                .saturating_add(d.parametrics.named_parameters.as_ref().map_or(0, |(before, after)| {
+                .saturating_add(d.session.named_parameters.as_ref().map_or(0, |(before, after)| {
                     before.len().saturating_add(after.len()).saturating_mul(128)
                 }))
-                .saturating_add(d.visibility.visibility_states.as_ref().map_or(0, |(before, after)| {
+                .saturating_add(d.session.visibility.visibility_states.as_ref().map_or(0, |(before, after)| {
                     (before.len() + after.len()).saturating_mul(32)
                 }))
                 .saturating_add(d.reference_designations.len().saturating_mul(16))

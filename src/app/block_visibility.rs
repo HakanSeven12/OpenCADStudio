@@ -44,12 +44,12 @@ impl OpenCADStudio {
             // Resolve imported state flags once when an editor opens, not on
             // every view refresh. Subsequent state identity follows history.
             if let Some(definition) = definition {
-                if !tab.scene.visibility.visibility_states.contains_key(&definition) {
+                if !tab.scene.session.visibility.visibility_states.contains_key(&definition) {
                     if let Some(parameter) = visibility::parameter(&tab.scene.session.document, definition)
                     {
                         let current =
                             visibility::shown_state(&tab.scene.session.document, parameter.handle);
-                        tab.scene.visibility.visibility_states.insert(definition, current);
+                        tab.scene.session.visibility.visibility_states.insert(definition, current);
                     }
                 }
             }

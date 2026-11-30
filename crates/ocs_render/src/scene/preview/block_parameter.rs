@@ -146,7 +146,7 @@ impl Scene {
             None,
             None,
             paper.then_some(1.0),
-            self.visibility.reference_only.handles(),
+            self.session.visibility.reference_only.handles(),
         );
         let hatches = if block_has_hatch(
             document,

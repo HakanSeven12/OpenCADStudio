@@ -10,10 +10,10 @@ impl Scene {
     /// [`Scene::named_parameters_mut`] to
     /// define/redefine/remove a parameter.
     pub fn named_parameters(&self) -> &ParameterTable {
-        &self.parametrics.named_parameters
+        &self.session.named_parameters
     }
 
     pub fn named_parameters_mut(&mut self) -> &mut ParameterTable {
-        &mut self.parametrics.named_parameters
+        &mut self.session.named_parameters
     }
 }

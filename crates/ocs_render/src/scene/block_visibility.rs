@@ -32,7 +32,7 @@ impl Scene {
         {
             return self.construction_revealed(handle);
         }
-        self.visibility.block_visibility_reveal
+        self.session.visibility.block_visibility_reveal
             && self.block_edit.block_edit_block.is_some_and(|definition| {
                 self.session.document.get_entity(handle).is_some_and(|entity| {
                     entity.common().owner_handle == definition && entity.common().invisible
@@ -45,7 +45,7 @@ impl Scene {
         let mut handles: rustc_hash::FxHashSet<Handle> = self
             .block_edit.block_edit_block
             .and_then(|definition| parameter(&self.session.document, definition))
-            .filter(|_| self.visibility.block_visibility_reveal)
+            .filter(|_| self.session.visibility.block_visibility_reveal)
             .map(|parameter| {
                 parameter
                     .all_blocks
@@ -107,8 +107,8 @@ impl Scene {
     }
 
     pub fn set_block_visibility_reveal(&mut self, reveal: bool) {
-        if self.visibility.block_visibility_reveal != reveal {
-            self.visibility.block_visibility_reveal = reveal;
+        if self.session.visibility.block_visibility_reveal != reveal {
+            self.session.visibility.block_visibility_reveal = reveal;
             let affected = self.visibility_reveal_member_handles();
             if !affected.is_empty() {
                 self.recolor_meshes_for_handles(&affected);
@@ -1126,7 +1126,7 @@ mod tests {
         let handle = create(&mut scene.session.document, definition, Vector3::ZERO).unwrap();
         let second = add_state(&mut scene.session.document, handle, "Open", 0).unwrap();
         scene.block_edit.block_edit_block = Some(definition);
-        scene.visibility.visibility_states.insert(definition, second);
+        scene.session.visibility.visibility_states.insert(definition, second);
         let drawn = scene.add_entity(EntityType::Circle(Circle::from_center_radius(
             Vector3::new(1.0, 1.0, 0.0),
             0.5,

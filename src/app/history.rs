@@ -165,7 +165,7 @@ impl OpenCADStudio {
         selected_before: Vec<Handle>,
     ) {
         self.finish_pending_history_inner(i);
-        let after = self.tabs[i].scene.visibility.object_isolation.clone();
+        let after = self.tabs[i].scene.session.visibility.object_isolation.clone();
         let selected_after: Vec<Handle> = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
         if before == after && selected_before == selected_after {
             return;
@@ -406,7 +406,7 @@ impl OpenCADStudio {
             .reference_designations_before
             .into_iter()
             .filter_map(|(handle, before)| {
-                let after = self.tabs[i].scene.visibility.reference_only.is_marked(handle);
+                let after = self.tabs[i].scene.session.visibility.reference_only.is_marked(handle);
                 (before != after).then_some(ReferenceDesignationDelta {
                     handle,
                     before,
@@ -417,10 +417,10 @@ impl OpenCADStudio {
         let reference_session_after = self.reference_session_state(i);
         let reference_session = (pending.reference_session_before != reference_session_after)
             .then_some((pending.reference_session_before, reference_session_after));
-        let visibility_after = self.tabs[i].scene.visibility.visibility_states.clone();
+        let visibility_after = self.tabs[i].scene.session.visibility.visibility_states.clone();
         let visibility_states = (pending.visibility_states_before != visibility_after)
             .then_some((pending.visibility_states_before, visibility_after));
-        let sets_after = &self.tabs[i].scene.parametrics.parametric_constraints;
+        let sets_after = &self.tabs[i].scene.session.parametric_constraints;
         let mut parametric_constraints: Vec<ParametricConstraintsEntryDelta> = Vec::new();
         for scope in pending
             .parametric_constraints_before
@@ -615,7 +615,7 @@ impl OpenCADStudio {
         let structure_before = self.tabs[i].scene.session.document.snapshot_structure();
         let recorder = self.tabs[i].scene.session.document.begin_entity_change_recording();
         self.tabs[i].history.pending = Some(PendingHistorySnapshot {
-            visibility_states_before: self.tabs[i].scene.visibility.visibility_states.clone(),
+            visibility_states_before: self.tabs[i].scene.session.visibility.visibility_states.clone(),
             label,
             current_layout,
             active_layer: self.tabs[i].active_layer.clone(),
@@ -625,7 +625,7 @@ impl OpenCADStudio {
             recorder,
             reference_designations_before: Vec::new(),
             reference_session_before: self.reference_session_state(i),
-            parametric_constraints_before: self.tabs[i].scene.parametrics.parametric_constraints.clone(),
+            parametric_constraints_before: self.tabs[i].scene.session.parametric_constraints.clone(),
             named_parameters_before: self.tabs[i].scene.named_parameters().clone(),
             plugin_owned: false,
             keep_empty: false,
@@ -1342,7 +1342,7 @@ impl OpenCADStudio {
         let reference_designations: Vec<ReferenceDesignationDelta> = reference_designations_before
             .into_iter()
             .filter_map(|(handle, before)| {
-                let after = self.tabs[i].scene.visibility.reference_only.is_marked(handle);
+                let after = self.tabs[i].scene.session.visibility.reference_only.is_marked(handle);
                 (before != after).then_some(ReferenceDesignationDelta {
                     handle,
                     before,
@@ -1633,7 +1633,7 @@ impl OpenCADStudio {
                     .any(|record| record.handle == owner)
                 {
                     scene
-                        .parametrics.parametric_constraints
+                        .session.parametric_constraints
                         .retain(|set| set.scope != entry.scope);
                     continue;
                 }
@@ -1647,10 +1647,10 @@ impl OpenCADStudio {
                     touched_visibility_blocks.push(k);
                 }
             }
-            scene.visibility.visibility_states = if undo { before } else { after }.clone();
+            scene.session.visibility.visibility_states = if undo { before } else { after }.clone();
         }
         if let Some((before, after)) = &d.named_parameters {
-            scene.parametrics.named_parameters = if undo { before } else { after }.clone();
+            scene.session.named_parameters = if undo { before } else { after }.clone();
         }
         let (sel, dirty) = if undo {
             (&d.selected_before, d.dirty_before)
@@ -1699,9 +1699,9 @@ impl OpenCADStudio {
             (&snapshot.after, &snapshot.selected_after)
         };
         let scene = &mut self.tabs[i].scene;
-        let mut affected = scene.visibility.object_isolation.hidden.clone();
+        let mut affected = scene.session.visibility.object_isolation.hidden.clone();
         affected.extend(state.hidden.iter().copied());
-        scene.visibility.object_isolation = state.clone();
+        scene.session.visibility.object_isolation = state.clone();
         scene.replace_selection(
             selected
                 .iter()

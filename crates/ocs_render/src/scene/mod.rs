@@ -962,39 +962,6 @@ pub use crate::entities::insert::BlockScalePolicy;
 pub use crate::entities::insert::INSERT_ATTRIBUTE_RANK;
 pub use crate::entities::viewport::vp_effective_scale;
 
-/// Session-only object visibility used by ISOLATEOBJECTS / HIDEOBJECTS.
-///
-/// This is deliberately separate from `EntityCommon::invisible`: that DXF
-/// property belongs to the drawing (and dynamic-block visibility states),
-/// whereas object isolation must never be serialized.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ObjectIsolationState {
-    /// Objects explicitly hidden with HIDEOBJECTS.
-    pub hidden: HashSet<Handle>,
-    /// Objects retained by ISOLATEOBJECTS. `None` means no isolate filter.
-    pub keep: Option<HashSet<Handle>>,
-}
-
-impl ObjectIsolationState {
-    fn hides(&self, handle: Handle) -> bool {
-        self.hidden.contains(&handle)
-    }
-
-    fn is_active(&self) -> bool {
-        !self.hidden.is_empty() || self.keep.is_some()
-    }
-}
-
-/// Session-only LAYWALK visibility override, keyed by drawing space
-/// (see `Scene::interaction_space_key_pub`): while a space has a walk set,
-/// entities whose layer is not in the set are hidden there — like
-/// per-viewport freeze, but in memory only. The layer table is never
-/// touched, so the drawing stays clean and undo is unaffected.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LayerWalkState {
-    pub visible: HashMap<u64, HashSet<Handle>>,
-}
-
 /// Global counter so every Scene and every geometry mutation gets a
 /// process-wide unique epoch. This prevents two different tabs (Scenes)
 /// from ever sharing the same epoch value, which would cause the shared
@@ -2460,7 +2427,9 @@ pub struct CountDisplay {
     pub error_color: [f32; 4],
 }
 
-pub use ocs_session::{SelectionSet, Session, UndoRecording};
+pub use ocs_session::{
+    LayerWalkState, ObjectIsolationState, SelectionSet, Session, UndoRecording, Visibility,
+};
 
 /// Selected handles, picked segments and the selected-only annotation
 /// highlight built for them.
@@ -2493,8 +2462,6 @@ pub struct Scene {
     pub models: EntityModels,
     /// How the scene draws what it shows (`DisplaySettings`).
     pub display_settings: DisplaySettings,
-    /// What the session hides or shows beyond the drawing's own layers (`Visibility`).
-    pub visibility: Visibility,
     /// The drawing's parametric state as the session keeps it (`Parametrics`).
     pub parametrics: Parametrics,
     /// What the view highlights beyond the selection (`Highlights`).
@@ -3093,62 +3060,10 @@ impl DisplaySettings {
 }
 
 
-/// What the session hides or shows beyond the drawing's own layers: block
-/// visibility states and construction geometry, object isolation, LAYWALK,
-/// reference-only designations, the MText editor's hidden entity and the
-/// entities REFEDIT keeps.
-pub struct Visibility {
-    /// The visibility state each dynamic block shows in the Block Editor,
-    /// by block record.
-    pub visibility_states: HashMap<Handle, usize>,
-    pub block_visibility_reveal: bool,
-    pub block_construction_hidden: rustc_hash::FxHashSet<Handle>,
-    /// Session-only ISOLATEOBJECTS / HIDEOBJECTS state. Never written to DWG/DXF.
-    pub object_isolation: ObjectIsolationState,
-    /// Session-only LAYWALK per-space visible-layer sets. In-memory only;
-    /// never serialized and never touches the layer table, so undo is
-    /// unaffected and a document replace drops it with the rest of the
-    /// transient visibility.
-    pub layer_walk: LayerWalkState,
-    /// Scene-scoped reference-only designations (API v9): plugin-owned
-    /// display geometry the built-in edit paths refuse. In-memory only,
-    /// keyed by handle, lives and dies with this scene — never written to
-    /// DWG/DXF (see `scene::reference_only`).
-    pub reference_only: reference_only::ReferenceOnlyDesignation,
-    /// Existing MTEXT replaced by an in-place editor draft.
-    mtext_editor_hidden: Option<Handle>,
-    /// During in-place block edit (REFEDIT), the handles of the entities being
-    /// edited. Everything else is rendered faded toward the background so the
-    /// edited geometry stands out while the surrounding drawing stays visible
-    /// for context. `None` = not editing. (#136)
-    pub refedit_keep: Option<HashSet<Handle>>,
-    /// REFEDIT locks the objects outside the working set (`refedit_keep`).
-    pub refedit_lock: bool,
-}
-
-impl Visibility {
-    fn new() -> Self {
-        Self {
-            visibility_states: HashMap::default(),
-            object_isolation: ObjectIsolationState::default(),
-            layer_walk: LayerWalkState::default(),
-            reference_only: Default::default(),
-            mtext_editor_hidden: None,
-            refedit_keep: None,
-            refedit_lock: false,
-            block_visibility_reveal: false,
-            block_construction_hidden: Default::default(),
-        }
-    }
-}
-
-
 /// The drawing's parametric state as the session keeps it: the constraint
 /// sets and what a solve moved, how constraints and dynamic dimensions are
 /// shown and hidden, the named parameters and the native graph fingerprint.
 pub struct Parametrics {
-    /// Runtime parametric constraint sets decoded from standard graph scopes.
-    pub parametric_constraints: Vec<parametric_constraints::ParametricConstraintSet>,
     /// Handles a constraint addition's solve moved that the command did not
     /// name. The result driver clears the list at the outermost result and
     /// drains it once that result is applied; a command that adds constraints
@@ -3183,9 +3098,6 @@ pub struct Parametrics {
     /// outlive the edit that invalidated it — a missed bump is a
     /// correctness bug (stale glyphs), not just a perf miss.
     constraints_epoch: u64,
-    /// Document-wide named-parameter and expression table decoded from
-    /// standard associative variables.
-    pub named_parameters: named_parameters::ParameterTable,
     /// Content hash of the constraint model as of the last
     /// `sync_native_parametric_graph`, letting geometry-only edits skip the
     /// graph rebuild. `None` until the first sync records one.
@@ -3195,7 +3107,6 @@ pub struct Parametrics {
 impl Parametrics {
     fn new() -> Self {
         Self {
-            parametric_constraints: Vec::new(),
             constraint_network_moves: Vec::new(),
             solve_moved: Vec::new(),
             constraint_name_format: 2,
@@ -3205,7 +3116,6 @@ impl Parametrics {
             hidden_parametric_constraints: HashSet::default(),
             shown_parametric_constraints: HashSet::default(),
             constraints_epoch: 0,
-            named_parameters: named_parameters::ParameterTable::new(),
             native_graph_fingerprint: None,
         }
     }
@@ -3924,7 +3834,6 @@ impl Scene {
             epochs: Epochs::new(),
             models: EntityModels::new(),
             display_settings: DisplaySettings::new(),
-            visibility: Visibility::new(),
             parametrics: Parametrics::new(),
             highlights: Highlights::new(),
             view_state: ViewState::new(),
@@ -4522,7 +4431,7 @@ impl Scene {
                             None,
                             self.models.material_base_dir.as_deref(),
                         );
-                    if let Some(keep) = &self.visibility.refedit_keep {
+                    if let Some(keep) = &self.session.visibility.refedit_keep {
                         if !keep.contains(&h) {
                             material.diffuse = crate::scene::cache::block_cache::refedit_fade(
                                 material.diffuse,
@@ -4618,7 +4527,7 @@ impl Scene {
                             self.models.material_base_dir.as_deref(),
                         );
                     if self
-                        .visibility.refedit_keep
+                        .session.visibility.refedit_keep
                         .as_ref()
                         .is_some_and(|keep| !keep.contains(&handle))
                     {
@@ -4671,7 +4580,7 @@ impl Scene {
     /// bright); everything else renders faded. Re-tessellates wires and
     /// recolours solids so the change shows immediately. (#136)
     pub fn set_refedit_keep(&mut self, keep: Option<HashSet<Handle>>) {
-        self.visibility.refedit_keep = keep;
+        self.session.visibility.refedit_keep = keep;
         self.recolor_meshes();
         // Fading is applied after the raw per-entity tessellation memo is read;
         // keep those expensive wires and only rebuild the resident assembly.
@@ -4743,8 +4652,8 @@ impl Scene {
         // Block copies kept as stubs draw in their prototype's colour; while
         // copies are recoloured one by one they are expanded instead.
         if (self.highlights.count_display.is_some()
-            || self.visibility.refedit_keep.is_some()
-            || self.visibility.block_visibility_reveal)
+            || self.session.visibility.refedit_keep.is_some()
+            || self.session.visibility.block_visibility_reveal)
             && wires.iter().any(|wire| wire.stub.is_some())
         {
             *wires = crate::scene::model::instance_model::expand_stubs(wires).into_owned();
@@ -4769,7 +4678,7 @@ impl Scene {
                 }
             }
         }
-        if self.visibility.block_visibility_reveal {
+        if self.session.visibility.block_visibility_reveal {
             for wire in wires.iter_mut() {
                 if Self::handle_from_wire_name(&wire.name)
                     .is_some_and(|handle| self.visibility_revealed(handle))
@@ -4782,7 +4691,7 @@ impl Scene {
                 }
             }
         }
-        let Some(keep) = &self.visibility.refedit_keep else {
+        let Some(keep) = &self.session.visibility.refedit_keep else {
             return;
         };
         for w in wires.iter_mut() {
@@ -4969,10 +4878,10 @@ impl Scene {
     /// True when a top-level entity must be omitted for a session-only object
     /// visibility command or an interactive replacement preview.
     pub fn entity_temporarily_hidden(&self, handle: Handle) -> bool {
-        self.visibility.object_isolation.hides(handle)
+        self.session.visibility.object_isolation.hides(handle)
             || self.previews.preview_hidden.contains(&handle)
             || self.previews.command_preview_hidden.contains(&handle)
-            || self.visibility.mtext_editor_hidden == Some(handle)
+            || self.session.visibility.mtext_editor_hidden == Some(handle)
             || self.parametrics.hidden_dynamic_dimensions.contains(&handle)
     }
 
@@ -5012,16 +4921,16 @@ impl Scene {
 
     /// The MTEXT the in-place editor replaces while it is open.
     pub fn mtext_editor_hidden(&self) -> Option<Handle> {
-        self.visibility.mtext_editor_hidden
+        self.session.visibility.mtext_editor_hidden
     }
 
     /// Hide only the source replaced by the MTEXT editor, independently from
     /// command previews and table-cell previews.
     pub fn set_mtext_editor_hidden(&mut self, handle: Option<Handle>) {
-        if self.visibility.mtext_editor_hidden == handle {
+        if self.session.visibility.mtext_editor_hidden == handle {
             return;
         }
-        let old = std::mem::replace(&mut self.visibility.mtext_editor_hidden, handle);
+        let old = std::mem::replace(&mut self.session.visibility.mtext_editor_hidden, handle);
         let changes: Vec<_> = old
             .into_iter()
             .chain(handle)
@@ -5283,8 +5192,8 @@ impl Scene {
             .copied()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
-        self.visibility.object_isolation.hidden.extend(hide);
-        self.visibility.object_isolation.keep = Some(keep);
+        self.session.visibility.object_isolation.hidden.extend(hide);
+        self.session.visibility.object_isolation.keep = Some(keep);
         // Isolation hides entities the memoised glyph placements read
         // (`entity_temporarily_hidden`), so invalidate them too.
         self.bump_constraints_epoch();
@@ -5305,7 +5214,7 @@ impl Scene {
             .copied()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
-        self.visibility.object_isolation
+        self.session.visibility.object_isolation
             .hidden
             .extend(self.session.selection_set.selected.iter().copied());
         self.session.selection_set.selected.clear();
@@ -5319,17 +5228,17 @@ impl Scene {
 
     /// Clear every session-only object visibility filter.
     pub fn end_isolation(&mut self) {
-        if !self.visibility.object_isolation.is_active() {
+        if !self.session.visibility.object_isolation.is_active() {
             return;
         }
         let changes: Vec<_> = self
-            .visibility.object_isolation
+            .session.visibility.object_isolation
             .hidden
             .iter()
             .copied()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
-        self.visibility.object_isolation = ObjectIsolationState::default();
+        self.session.visibility.object_isolation = ObjectIsolationState::default();
         // Restoring isolated entities changes `entity_temporarily_hidden`,
         // which the memoised glyph placements read — invalidate them too.
         // (`reset_transient_visibility` needs no bump: it only runs on
@@ -5370,7 +5279,7 @@ impl Scene {
     /// from ISOLATEOBJECTS / HIDEOBJECTS, or objects saved as invisible in
     /// the current space.
     pub fn has_hidden_objects(&self) -> bool {
-        if self.visibility.object_isolation.is_active() {
+        if self.session.visibility.object_isolation.is_active() {
             return true;
         }
         let space = if self.block_edit.block_edit_block.is_some() {
@@ -5445,12 +5354,12 @@ impl Scene {
     /// to serve file/dynamic-block visibility. Covers LAYWALK too: the walk
     /// is a session override, never a drawing property.
     pub fn reset_transient_visibility(&mut self) {
-        self.visibility.block_visibility_reveal = false;
-        self.visibility.object_isolation = ObjectIsolationState::default();
-        self.visibility.layer_walk = LayerWalkState::default();
+        self.session.visibility.block_visibility_reveal = false;
+        self.session.visibility.object_isolation = ObjectIsolationState::default();
+        self.session.visibility.layer_walk = LayerWalkState::default();
         self.previews.preview_hidden.clear();
         self.previews.command_preview_hidden.clear();
-        self.visibility.mtext_editor_hidden = None;
+        self.session.visibility.mtext_editor_hidden = None;
     }
 
     /// True if any currently selected entity is a Viewport.
@@ -5861,7 +5770,7 @@ impl Scene {
             .into_iter()
             .filter(|name| {
                 !self
-                    .parametrics.parametric_constraints
+                    .session.parametric_constraints
                     .iter()
                     .flat_map(|set| set.constraints.iter())
                     .any(|constraint| {
@@ -7514,7 +7423,7 @@ impl Scene {
         let base = self.interaction_space_base_key();
         // Fold the session LAYWALK set in like the viewport freeze fold:
         // render caches keyed here must never reuse an un-walked build.
-        let walk = Self::layer_walk_sig(self.visibility.layer_walk.visible.get(&base));
+        let walk = Self::layer_walk_sig(self.session.visibility.layer_walk.visible.get(&base));
         base ^ walk.rotate_left(11)
     }
 
@@ -7561,10 +7470,10 @@ impl Scene {
     fn interaction_layer_walk(&self) -> Option<&HashSet<Handle>> {
         // Asked once per entity by every visibility gate: without any walk,
         // skip the space key, whose layout lookup scans every object.
-        if self.visibility.layer_walk.visible.is_empty() {
+        if self.session.visibility.layer_walk.visible.is_empty() {
             return None;
         }
-        self.visibility.layer_walk
+        self.session.visibility.layer_walk
             .visible
             .get(&self.interaction_space_base_key())
     }
@@ -7597,7 +7506,7 @@ impl Scene {
 
     /// The visible-layer set walked in space `space`, if that space is walked.
     pub fn space_layer_walk(&self, space: u64) -> Option<&HashSet<Handle>> {
-        self.visibility.layer_walk.visible.get(&space)
+        self.session.visibility.layer_walk.visible.get(&space)
     }
 
     /// Install or remove (`None`) the walk set for space `space`. Pure state:
@@ -7605,10 +7514,10 @@ impl Scene {
     pub fn set_space_layer_walk(&mut self, space: u64, visible: Option<HashSet<Handle>>) {
         match visible {
             Some(visible) => {
-                self.visibility.layer_walk.visible.insert(space, visible);
+                self.session.visibility.layer_walk.visible.insert(space, visible);
             }
             None => {
-                self.visibility.layer_walk.visible.remove(&space);
+                self.session.visibility.layer_walk.visible.remove(&space);
             }
         }
     }
@@ -7616,13 +7525,13 @@ impl Scene {
     /// Drop walks for every space but `keep` — the app guarantees only the
     /// interactively walked space is ever hidden.
     pub fn clear_other_space_layer_walks(&mut self, keep: u64) {
-        self.visibility.layer_walk.visible.retain(|space, _| *space == keep);
+        self.session.visibility.layer_walk.visible.retain(|space, _| *space == keep);
     }
 
     /// Drop every walk set. The pallet's cleanup path calls this on every
     /// close, so a drawing can never be left half-hidden.
     pub fn clear_all_layer_walks(&mut self) {
-        self.visibility.layer_walk.visible.clear();
+        self.session.visibility.layer_walk.visible.clear();
     }
 
     /// The entity handles of the block record being interacted with: model
@@ -7641,12 +7550,12 @@ impl Scene {
 
     /// Whether any space currently has a walk set.
     pub fn layer_walk_active(&self) -> bool {
-        !self.visibility.layer_walk.visible.is_empty()
+        !self.session.visibility.layer_walk.visible.is_empty()
     }
 
     /// Whether the current interaction space is walked.
     pub fn layer_walk_active_for_current_space(&self) -> bool {
-        self.visibility.layer_walk
+        self.session.visibility.layer_walk
             .visible
             .contains_key(&self.interaction_space_base_key())
     }
@@ -8662,9 +8571,9 @@ impl Scene {
                 .is_some_and(|l| l.is_locked())
             // REFEDIT with "Lock objects not in working set": only the
             // working set can be edited.
-            || (self.visibility.refedit_lock
+            || (self.session.visibility.refedit_lock
                 && self
-                    .visibility.refedit_keep
+                    .session.visibility.refedit_keep
                     .as_ref()
                     .is_some_and(|keep| !keep.contains(&handle)))
     }
@@ -8674,7 +8583,7 @@ impl Scene {
     /// locked-layer entity while its owning plugin keeps write access through
     /// the plugin host API. Absent entities are never reference-only.
     pub fn is_reference_only(&self, handle: Handle) -> bool {
-        self.visibility.reference_only.is_marked(handle) && self.session.document.get_entity(handle).is_some()
+        self.session.visibility.reference_only.is_marked(handle) && self.session.document.get_entity(handle).is_some()
     }
 
     /// API v18 selectable-custom owner-stamp flag. Unlike reference-only,
@@ -8690,7 +8599,7 @@ impl Scene {
     /// undo bookkeeping — those belong to the callers (the plugin host API
     /// mutation and the history channels).
     pub fn set_reference_only_membership(&mut self, handle: Handle, on: bool) -> bool {
-        self.visibility.reference_only.set(handle, on)
+        self.session.visibility.reference_only.set(handle, on)
     }
 
     /// The name of the locked layer `handle` sits on, if any (for messages).
@@ -9042,7 +8951,7 @@ impl Scene {
         } else {
             return None;
         };
-        if let Some(keep) = &self.visibility.refedit_keep {
+        if let Some(keep) = &self.session.visibility.refedit_keep {
             if !keep.contains(&h) {
                 c = crate::scene::cache::block_cache::refedit_fade(c, self.current_bg());
             }
@@ -11657,7 +11566,7 @@ impl Scene {
                     *slot.insert(self.session.document.layers.get(e.common().layer.as_str()))
                 }
             };
-        let has_temporary_hidden = self.visibility.object_isolation.is_active()
+        let has_temporary_hidden = self.session.visibility.object_isolation.is_active()
             || !self.previews.preview_hidden.is_empty()
             || !self.previews.command_preview_hidden.is_empty()
             || !self.parametrics.hidden_dynamic_dimensions.is_empty();
@@ -11924,7 +11833,7 @@ impl Scene {
         let is_model_block = block_handle == self.model_space_block_handle();
         // The reference-only designation set drives the wire stamp; captured
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
-        let reference_only_set = self.visibility.reference_only.handles();
+        let reference_only_set = self.session.visibility.reference_only.handles();
         let bg = if self.session.current_layout == "Model" {
             self.view_state.bg_color
         } else {
@@ -13509,7 +13418,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             None,
             None,
             paper.then_some(1.0),
-            self.visibility.reference_only.handles(),
+            self.session.visibility.reference_only.handles(),
         );
         // Same solid-corner snaps as the resident paths, so one-off consumers
         // (overlay changed-wires, edit previews) agree with hit-test/snap.

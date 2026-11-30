@@ -343,7 +343,7 @@ impl Scene {
     /// Records the drawing-wide parameter table before its first mutation in
     /// the current undo transaction.
     pub fn record_undo_named_parameters_before(&mut self) {
-        let before = self.parametrics.named_parameters.clone();
+        let before = self.session.named_parameters.clone();
         if let Some(recording) = self.session.undo_recording.as_mut() {
             recording.named_parameters_before.get_or_insert(before);
         }
@@ -361,7 +361,7 @@ impl Scene {
                 .iter()
                 .any(|(recorded, _)| *recorded == handle)
             {
-                let before = self.visibility.reference_only.is_marked(handle);
+                let before = self.session.visibility.reference_only.is_marked(handle);
                 recording
                     .reference_designations_before
                     .push((handle, before));
@@ -430,8 +430,8 @@ impl Scene {
         // predate (an "added" side rolled back). Sweep so the set never keeps
         // an entry for an absent entity; exact designations come right after
         // this from the delta's own channel.
-        if !self.visibility.reference_only.is_empty() {
-            self.visibility.reference_only.retain_present(&self.session.document);
+        if !self.session.visibility.reference_only.is_empty() {
+            self.session.visibility.reference_only.retain_present(&self.session.document);
         }
         if !changes.is_empty() {
             self.invalidate_dependency_index();
@@ -1224,7 +1224,7 @@ impl Scene {
             let refreshed = self.refresh_associative_path_arrays(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("path-arrays");
-            if solve_parametric && !self.parametrics.parametric_constraints.is_empty() {
+            if solve_parametric && !self.session.parametric_constraints.is_empty() {
                 let refreshed = self.refresh_parametric_constraints_with_initial_policy(
                     &changes,
                     driven_refs,
@@ -1274,7 +1274,7 @@ impl Scene {
             }
         }
         if sync_native_graph
-            && (!self.parametrics.parametric_constraints.is_empty() || !self.parametrics.named_parameters.is_empty())
+            && (!self.session.parametric_constraints.is_empty() || !self.session.named_parameters.is_empty())
         {
             self.refresh_dynamic_dimension_texts();
             // The stored associative graph rebuilds only when the constraint

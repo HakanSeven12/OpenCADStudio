@@ -1657,7 +1657,7 @@ impl OpenCADStudio {
                     // A dimension already driving a constraint is not converted
                     // a second time.
                     if crate::scene::parametric_constraints::dynamic_dimension_constraint(
-                        &self.tabs[i].scene.parametrics.parametric_constraints,
+                        &self.tabs[i].scene.session.parametric_constraints,
                         handle,
                     )
                     .is_some()
@@ -1747,7 +1747,7 @@ impl OpenCADStudio {
                     .scene
                     .record_undo_parametric_constraints_before(scope, constraints_before);
                 self.tabs[i].scene.record_undo_named_parameters_before();
-                self.tabs[i].scene.parametrics.named_parameters = table;
+                self.tabs[i].scene.session.named_parameters = table;
                 let format = self.tabs[i].scene.parametrics.constraint_name_format;
                 let converted = conversions.len();
                 for (handle, kind, refs, name, expression, measured) in conversions {

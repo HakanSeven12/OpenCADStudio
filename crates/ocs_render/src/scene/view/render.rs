@@ -5048,7 +5048,7 @@ impl Scene {
                     None,
                     None,
                     content_viewport.then_some(1.0),
-                    self.visibility.reference_only.handles(),
+                    self.session.visibility.reference_only.handles(),
                 );
                 // Dimmed: the selection colour halfway to the background,
                 // without the selected object's own highlight (measured: the

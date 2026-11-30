@@ -2762,6 +2762,7 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
     }
     let attributes_ms = crate::perf::elapsed_ms(attributes_started);
     sync_justified_text_insertion(&mut doc);
+    sync_justified_attribute_insertion(&mut doc);
     if perf {
         crate::perf_record!(
             "[perf] save-prepare styles={:.1} dimensions={:.1} attributes={:.1} entities={} objects={}",
@@ -2846,6 +2847,71 @@ fn sync_justified_text_insertion(doc: &mut Document) {
         if let Some(document::EntityType::Text(t)) = doc.get_entity_mut(handle) {
             t.insertion_point.x = x;
             t.insertion_point.y = y;
+        }
+    }
+}
+
+/// [`sync_justified_text_insertion`] for attributes: a justified ATTDEF or
+/// ATTRIB made here (by a command or a plugin) can keep the alignment point
+/// as its insertion point too. A DWG reader draws it from that point, so a
+/// centred attribute shows shifted right of its place. Only that stale case
+/// is filled in; a computed insertion point is kept.
+fn sync_justified_attribute_insertion(doc: &mut Document) {
+    use crate::entities::attribute::{
+        attribute_text_start, definition_text_start, insertion_is_derived,
+    };
+    use document::types::Vector3;
+    let same = |a: Vector3, b: Vector3| (a - b).length() <= 1e-9 * (1.0 + b.length());
+    let fill = |insertion: Vector3, alignment: Vector3, start: Vector3| {
+        (same(insertion, alignment)
+            && !same(start, alignment)
+            && start.x.is_finite()
+            && start.y.is_finite())
+        .then_some(start)
+    };
+    let attribute_start = |a: &document::entities::AttributeEntity| {
+        insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
+            .then(|| fill(a.insertion_point, a.alignment_point, attribute_text_start(a)))
+            .flatten()
+    };
+    let definition_start = |a: &document::entities::AttributeDefinition| {
+        insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
+            .then(|| fill(a.insertion_point, a.alignment_point, definition_text_start(a)))
+            .flatten()
+    };
+    // Only what changes is taken mutably.
+    let handles: Vec<document::Handle> = doc
+        .entities()
+        .filter(|e| match e {
+            EntityType::AttributeDefinition(a) => definition_start(a).is_some(),
+            EntityType::AttributeEntity(a) => attribute_start(a).is_some(),
+            EntityType::Insert(insert) => {
+                insert.attributes.iter().any(|a| attribute_start(a).is_some())
+            }
+            _ => false,
+        })
+        .map(|e| e.common().handle)
+        .collect();
+    for handle in handles {
+        match doc.get_entity_mut(handle) {
+            Some(EntityType::AttributeDefinition(a)) => {
+                if let Some(start) = definition_start(a) {
+                    a.insertion_point = start;
+                }
+            }
+            Some(EntityType::AttributeEntity(a)) => {
+                if let Some(start) = attribute_start(a) {
+                    a.insertion_point = start;
+                }
+            }
+            Some(EntityType::Insert(insert)) => {
+                for a in &mut insert.attributes {
+                    if let Some(start) = attribute_start(a) {
+                        a.insertion_point = start;
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -3982,5 +4048,77 @@ mod atomic_write_tests {
             .collect();
         assert_eq!(entries, vec!["data.bin".to_string()]);
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod justified_attribute_save_tests {
+    use super::*;
+    use document::entities::{
+        AttributeDefinition, AttributeEntity, Insert,
+        HorizontalAlignment as HA, VerticalAlignment as VA,
+    };
+    use document::types::Vector3;
+
+    fn centred(a: &mut AttributeEntity, at: Vector3) {
+        a.horizontal_alignment = HA::Center;
+        a.vertical_alignment = VA::Middle;
+        a.height = 2.5;
+        a.insertion_point = at;
+        a.alignment_point = at;
+    }
+
+    /// Finding 162: a middle-centre attribute made with its insertion point
+    /// at the alignment point is saved with a baseline start left of and
+    /// below the alignment point; the alignment point stays.
+    #[test]
+    fn save_fills_the_insertion_point_of_a_centred_attribute_left_at_its_alignment() {
+        let mut doc = Document::new();
+        let at = Vector3::new(10.0, 20.0, 0.0);
+        let mut insert = Insert::new("PANEL", Vector3::new(0.0, 0.0, 0.0));
+        let mut stale = AttributeEntity::new("IDX".into(), "12".into());
+        centred(&mut stale, at);
+        let mut kept = AttributeEntity::new("POWER".into(), "600".into());
+        centred(&mut kept, at);
+        kept.insertion_point = Vector3::new(7.0, 19.0, 0.0);
+        insert.attributes.push(stale);
+        insert.attributes.push(kept);
+        doc.add_entity(EntityType::Insert(insert)).unwrap();
+        let mut def = AttributeDefinition::new("IDX".into(), "Index".into(), "0".into());
+        def.horizontal_alignment = HA::Center;
+        def.vertical_alignment = VA::Middle;
+        def.height = 2.5;
+        def.insertion_point = at;
+        def.alignment_point = at;
+        doc.add_entity(EntityType::AttributeDefinition(def)).unwrap();
+
+        let saved = prepare_document_for_save(doc, document::DxfVersion::AC1032);
+        let insert = saved
+            .entities()
+            .find_map(|e| match e {
+                EntityType::Insert(i) => Some(i.clone()),
+                _ => None,
+            })
+            .expect("insert");
+        let idx = &insert.attributes[0];
+        assert_eq!(idx.alignment_point, at, "the alignment point stays");
+        assert!(
+            idx.insertion_point.x < at.x - 0.5 && idx.insertion_point.y < at.y - 0.5,
+            "the baseline start is left of and below the centre, got {:?}",
+            idx.insertion_point
+        );
+        assert_eq!(
+            insert.attributes[1].insertion_point,
+            Vector3::new(7.0, 19.0, 0.0),
+            "a computed insertion point is kept"
+        );
+        let def = saved
+            .entities()
+            .find_map(|e| match e {
+                EntityType::AttributeDefinition(d) => Some(d.clone()),
+                _ => None,
+            })
+            .expect("attdef");
+        assert!(def.insertion_point.x < at.x - 0.5, "ATTDEF too: {:?}", def.insertion_point);
     }
 }

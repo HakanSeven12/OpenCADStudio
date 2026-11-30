@@ -554,6 +554,8 @@ pub fn entity_has_center_association(entity: &EntityType) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use document::entities::{CenterLineSource, CenterLineSourceKind};
+    use document::types::Vector3;
     use document::entities::Line;
 
     fn line(y: f64) -> EntityType {

@@ -119,6 +119,7 @@ pub fn write_zip_atomic(path: &Path, entries: &[(String, Vec<u8>)]) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::io::Read;
     use std::sync::atomic::{AtomicU64, Ordering};
 

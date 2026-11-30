@@ -17,6 +17,8 @@ use crate::snap::deferred::{
     point_in_direction, resolve_deferred_line, DeferredCurve, DeferredMode, LineEnd,
 };
 use glam::DVec3;
+#[cfg(any(test, feature = "test-hooks"))]
+use glam::DVec2;
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
 

@@ -2100,78 +2100,6 @@ impl CadCommand for ArcCommand {
         CmdResult::Cancel
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        use crate::command::DynField;
-        match self.step {
-            ArcStep::AngleSC { .. } | ArcStep::AngleSE { .. } | ArcStep::DirectionSE { .. } => {
-                DynField::Angle
-            }
-            ArcStep::LengthSC { .. } | ArcStep::RadiusSE { .. } => DynField::Distance,
-            _ => DynField::Point,
-        }
-    }
-
-    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
-        match self.step {
-            ArcStep::AngleSC { s, c } => Some(DynSpec {
-                anchor: DynAnchor::Point(c),
-                fields: vec![DynFieldSpec::new(DynRole::Angle)],
-                guide: DynGuide::Polar,
-                ref_point: Some(s),
-            }),
-            ArcStep::LengthSC { s, .. } => Some(DynSpec {
-                anchor: DynAnchor::Point(s),
-                fields: vec![DynFieldSpec::new(DynRole::Distance)],
-                guide: DynGuide::Radius,
-                ref_point: None,
-            }),
-            ArcStep::AngleSE { s, e } => Some(DynSpec {
-                anchor: DynAnchor::Point((s + e) * 0.5),
-                fields: vec![DynFieldSpec::new(DynRole::Angle)],
-                guide: DynGuide::None,
-                ref_point: Some(s),
-            }),
-            ArcStep::DirectionSE { s, .. } => Some(DynSpec {
-                anchor: DynAnchor::Point(s),
-                fields: vec![DynFieldSpec::new(DynRole::Angle)],
-                guide: DynGuide::Polar,
-                ref_point: Some(s + self.plane.x),
-            }),
-            ArcStep::RadiusSE { s, .. } => Some(DynSpec {
-                anchor: DynAnchor::Point(s),
-                fields: vec![DynFieldSpec::new(DynRole::Radius)],
-                guide: DynGuide::None,
-                ref_point: None,
-            }),
-            _ => None,
-        }
-    }
-
-    fn dyn_commit_as_text(&self) -> bool {
-        matches!(
-            self.step,
-            ArcStep::AngleSC { .. }
-                | ArcStep::LengthSC { .. }
-                | ArcStep::AngleSE { .. }
-                | ArcStep::DirectionSE { .. }
-                | ArcStep::RadiusSE { .. }
-        )
-    }
-
-    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        match self.step {
-            ArcStep::AngleSC { s, c } => Some(crate::command::dyn_display_angle_deg(
-                (angle_xy(c, cursor, self.plane) - angle_xy(c, s, self.plane)) as f32,
-            ) as f64),
-            ArcStep::LengthSC { s, .. } => Some(s.distance(cursor)),
-            ArcStep::RadiusSE { s, e } => {
-                arc_from_se_radius(s, e, cursor, self.cw, self.plane).map(|(_, r, _, _)| r)
-            }
-            _ => None,
-        }
-    }
-
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
         self.on_preview_wires_with_tangent(pt, None)
             .into_iter()
@@ -2253,6 +2181,81 @@ impl CadCommand for ArcCommand {
                 )
                 .into_iter()
                 .collect(),
+        }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ArcCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        use crate::command::DynField;
+        match self.step {
+            ArcStep::AngleSC { .. } | ArcStep::AngleSE { .. } | ArcStep::DirectionSE { .. } => {
+                DynField::Angle
+            }
+            ArcStep::LengthSC { .. } | ArcStep::RadiusSE { .. } => DynField::Distance,
+            _ => DynField::Point,
+        }
+    }
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
+        match self.step {
+            ArcStep::AngleSC { s, c } => Some(DynSpec {
+                anchor: DynAnchor::Point(c),
+                fields: vec![DynFieldSpec::new(DynRole::Angle)],
+                guide: DynGuide::Polar,
+                ref_point: Some(s),
+            }),
+            ArcStep::LengthSC { s, .. } => Some(DynSpec {
+                anchor: DynAnchor::Point(s),
+                fields: vec![DynFieldSpec::new(DynRole::Distance)],
+                guide: DynGuide::Radius,
+                ref_point: None,
+            }),
+            ArcStep::AngleSE { s, e } => Some(DynSpec {
+                anchor: DynAnchor::Point((s + e) * 0.5),
+                fields: vec![DynFieldSpec::new(DynRole::Angle)],
+                guide: DynGuide::None,
+                ref_point: Some(s),
+            }),
+            ArcStep::DirectionSE { s, .. } => Some(DynSpec {
+                anchor: DynAnchor::Point(s),
+                fields: vec![DynFieldSpec::new(DynRole::Angle)],
+                guide: DynGuide::Polar,
+                ref_point: Some(s + self.plane.x),
+            }),
+            ArcStep::RadiusSE { s, .. } => Some(DynSpec {
+                anchor: DynAnchor::Point(s),
+                fields: vec![DynFieldSpec::new(DynRole::Radius)],
+                guide: DynGuide::None,
+                ref_point: None,
+            }),
+            _ => None,
+        }
+    }
+    fn dyn_commit_as_text(&self) -> bool {
+        matches!(
+            self.step,
+            ArcStep::AngleSC { .. }
+                | ArcStep::LengthSC { .. }
+                | ArcStep::AngleSE { .. }
+                | ArcStep::DirectionSE { .. }
+                | ArcStep::RadiusSE { .. }
+        )
+    }
+    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        match self.step {
+            ArcStep::AngleSC { s, c } => Some(crate::command::dyn_display_angle_deg(
+                (angle_xy(c, cursor, self.plane) - angle_xy(c, s, self.plane)) as f32,
+            ) as f64),
+            ArcStep::LengthSC { s, .. } => Some(s.distance(cursor)),
+            ArcStep::RadiusSE { s, e } => {
+                arc_from_se_radius(s, e, cursor, self.cw, self.plane).map(|(_, r, _, _)| r)
+            }
+            _ => None,
         }
     }
 }
@@ -2595,6 +2598,27 @@ impl CadCommand for ArcSCACommand {
         }
         None
     }
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        match self.step {
+            1 => Some(line_wire(self.s, pt)),
+            2 => {
+                let ea = angle_xy(self.c, pt, self.plane);
+                if self.cw {
+                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
+                } else {
+                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ArcSCACommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         // Included angle (span) at the centre. Typed value is the span, handled
@@ -2615,20 +2639,6 @@ impl CadCommand for ArcSCACommand {
                 (angle_xy(self.c, cursor, self.plane) - self.sa) as f32,
             ) as f64
         })
-    }
-    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        match self.step {
-            1 => Some(line_wire(self.s, pt)),
-            2 => {
-                let ea = angle_xy(self.c, pt, self.plane);
-                if self.cw {
-                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-            _ => None,
-        }
     }
 }
 
@@ -2741,6 +2751,28 @@ impl CadCommand for ArcSCLCommand {
         }
         None
     }
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        match self.step {
+            1 => Some(line_wire(self.s, pt)),
+            2 => {
+                let chord = self.s.distance(pt);
+                let ea = end_angle_from_chord_len(self.sa, chord, self.r)?;
+                if self.cw {
+                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
+                } else {
+                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ArcSCLCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         // Chord length from the start point (typed → on_text_input).
@@ -2756,21 +2788,6 @@ impl CadCommand for ArcSCLCommand {
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         (self.step == 2).then(|| self.s.distance(cursor))
-    }
-    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        match self.step {
-            1 => Some(line_wire(self.s, pt)),
-            2 => {
-                let chord = self.s.distance(pt);
-                let ea = end_angle_from_chord_len(self.sa, chord, self.r)?;
-                if self.cw {
-                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-            _ => None,
-        }
     }
 }
 
@@ -2860,18 +2877,6 @@ impl CadCommand for ArcSEACommand {
             arc_from_endpoints_angle(self.s, self.e, included, self.plane)?;
         Some(arc_result(center, radius, sa, ea, self.plane))
     }
-    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
-        (self.step == 2).then(|| DynSpec {
-            anchor: DynAnchor::Point((self.s + self.e) * 0.5),
-            fields: vec![DynFieldSpec::new(DynRole::Angle)],
-            guide: DynGuide::None,
-            ref_point: Some(self.s),
-        })
-    }
-    fn dyn_commit_as_text(&self) -> bool {
-        self.step == 2
-    }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
         match self.step {
             1 => Some(line_wire(self.s, pt)),
@@ -2886,6 +2891,25 @@ impl CadCommand for ArcSEACommand {
             }
             _ => None,
         }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ArcSEACommand {
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
+        (self.step == 2).then(|| DynSpec {
+            anchor: DynAnchor::Point((self.s + self.e) * 0.5),
+            fields: vec![DynFieldSpec::new(DynRole::Angle)],
+            guide: DynGuide::None,
+            ref_point: Some(self.s),
+        })
+    }
+    fn dyn_commit_as_text(&self) -> bool {
+        self.step == 2
     }
 }
 
@@ -2972,6 +2996,28 @@ impl CadCommand for ArcSERCommand {
         }
         None
     }
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        match self.step {
+            1 => Some(line_wire(self.s, pt)),
+            2 => {
+                if let Some((center, radius, sa, ea)) =
+                    arc_from_se_radius(self.s, self.e, pt, self.ctrl, self.plane)
+                {
+                    arc_preview(center, radius, sa, ea, self.plane)
+                } else {
+                    Some(line_wire(self.s, self.e))
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ArcSERCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         // Radius value (typed → on_text_input); the preview arc is the guide.
@@ -2990,21 +3036,6 @@ impl CadCommand for ArcSERCommand {
             return None;
         }
         arc_from_se_radius(self.s, self.e, cursor, self.ctrl, self.plane).map(|(_, r, _, _)| r)
-    }
-    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        match self.step {
-            1 => Some(line_wire(self.s, pt)),
-            2 => {
-                if let Some((center, radius, sa, ea)) =
-                    arc_from_se_radius(self.s, self.e, pt, self.ctrl, self.plane)
-                {
-                    arc_preview(center, radius, sa, ea, self.plane)
-                } else {
-                    Some(line_wire(self.s, self.e))
-                }
-            }
-            _ => None,
-        }
     }
 }
 
@@ -3092,18 +3123,6 @@ impl CadCommand for ArcSEDCommand {
             arc_continue(self.s, tangent, self.e, self.ctrl, self.plane)?;
         Some(arc_result(center, radius, sa, ea, self.plane))
     }
-    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
-        (self.step == 2).then(|| DynSpec {
-            anchor: DynAnchor::Point(self.s),
-            fields: vec![DynFieldSpec::new(DynRole::Angle)],
-            guide: DynGuide::Polar,
-            ref_point: Some(self.s + self.plane.x),
-        })
-    }
-    fn dyn_commit_as_text(&self) -> bool {
-        self.step == 2
-    }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
         match self.step {
             1 => Some(line_wire(self.s, pt)),
@@ -3118,6 +3137,25 @@ impl CadCommand for ArcSEDCommand {
             }
             _ => None,
         }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ArcSEDCommand {
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
+        (self.step == 2).then(|| DynSpec {
+            anchor: DynAnchor::Point(self.s),
+            fields: vec![DynFieldSpec::new(DynRole::Angle)],
+            guide: DynGuide::Polar,
+            ref_point: Some(self.s + self.plane.x),
+        })
+    }
+    fn dyn_commit_as_text(&self) -> bool {
+        self.step == 2
     }
 }
 
@@ -3224,6 +3262,27 @@ impl CadCommand for ArcCSACommand {
         }
         None
     }
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        match self.step {
+            1 => Some(line_wire(self.c, pt)),
+            2 => {
+                let ea = angle_xy(self.c, pt, self.plane);
+                if self.cw {
+                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
+                } else {
+                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ArcCSACommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         (self.step == 2).then(|| DynSpec {
@@ -3242,20 +3301,6 @@ impl CadCommand for ArcCSACommand {
                 (angle_xy(self.c, cursor, self.plane) - self.sa) as f32,
             ) as f64
         })
-    }
-    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        match self.step {
-            1 => Some(line_wire(self.c, pt)),
-            2 => {
-                let ea = angle_xy(self.c, pt, self.plane);
-                if self.cw {
-                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-            _ => None,
-        }
     }
 }
 
@@ -3367,6 +3412,28 @@ impl CadCommand for ArcCSLCommand {
         }
         None
     }
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        match self.step {
+            1 => Some(line_wire(self.c, pt)),
+            2 => {
+                let chord = self.s.distance(pt);
+                let ea = end_angle_from_chord_len(self.sa, chord, self.r)?;
+                if self.cw {
+                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
+                } else {
+                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ArcCSLCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         // Chord length from the start point (typed → on_text_input).
@@ -3382,21 +3449,6 @@ impl CadCommand for ArcCSLCommand {
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         (self.step == 2).then(|| self.s.distance(cursor))
-    }
-    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        match self.step {
-            1 => Some(line_wire(self.c, pt)),
-            2 => {
-                let chord = self.s.distance(pt);
-                let ea = end_angle_from_chord_len(self.sa, chord, self.r)?;
-                if self.cw {
-                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-            _ => None,
-        }
     }
 }
 

@@ -419,22 +419,6 @@ impl CadCommand for LinearDimensionCommand {
         }
     }
 
-    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        if !matches!(self.step, Step::DimensionLine { .. })
-            || self.awaiting_text
-            || self.awaiting_angle
-            || self.awaiting_rotation
-        {
-            return None;
-        }
-        Some(crate::command::DynSpec {
-            anchor: crate::command::DynAnchor::LastPoint,
-            fields: Vec::new(),
-            guide: crate::command::DynGuide::None,
-            ref_point: None,
-        })
-    }
-
     fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
         if self.selecting_object {
             return None;
@@ -450,6 +434,28 @@ impl CadCommand for LinearDimensionCommand {
         Some(vec![DimensionPreview::current_style(
             self.build_dimension(first, second, cursor),
         )])
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for LinearDimensionCommand {
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        if !matches!(self.step, Step::DimensionLine { .. })
+            || self.awaiting_text
+            || self.awaiting_angle
+            || self.awaiting_rotation
+        {
+            return None;
+        }
+        Some(crate::command::DynSpec {
+            anchor: crate::command::DynAnchor::LastPoint,
+            fields: Vec::new(),
+            guide: crate::command::DynGuide::None,
+            ref_point: None,
+        })
     }
 }
 

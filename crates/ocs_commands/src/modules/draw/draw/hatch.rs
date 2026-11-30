@@ -1762,36 +1762,6 @@ impl CadCommand for HatchCommand {
         self.apply_settings(settings);
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        if let Some(shape) = &self.shape {
-            return shape.command().dyn_field();
-        }
-        if self.dyn_commit_as_text() {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
-    }
-
-    fn dyn_commit_as_text(&self) -> bool {
-        match &self.shape {
-            Some(shape) => shape.command().dyn_commit_as_text(),
-            None => matches!(self.step, HatchStep::Width | HatchStep::Length),
-        }
-    }
-
-    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        self.shape
-            .as_ref()
-            .and_then(|shape| shape.command().dyn_spec())
-    }
-
-    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        self.shape
-            .as_ref()
-            .and_then(|shape| shape.command().dyn_live_value(cursor))
-    }
-
     fn is_selection_gathering(&self) -> bool {
         self.shape.is_none()
             && self.mode == HatchMode::SelectObjects
@@ -1874,7 +1844,7 @@ impl CadCommand for HatchCommand {
             if matches!(shape, Shape::Circle(_)) && upper == "TTT" {
                 return Some(point_or_keyword());
             }
-            let point_step = shape.command().dyn_field() == crate::command::DynField::Point;
+            let point_step = shape.command().dynamic_input().map_or(crate::command::DynField::Point, |c| c.dyn_field()) == crate::command::DynField::Point;
             return match shape.command_mut().on_text_input(input) {
                 Some(result) => Some(self.finish_shape(result)),
                 None if typed_point => None,
@@ -2054,6 +2024,39 @@ impl CadCommand for HatchCommand {
             WireModel::CYAN,
             false,
         ))
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for HatchCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        if let Some(shape) = &self.shape {
+            return shape.command().dynamic_input().map_or(crate::command::DynField::Point, |c| c.dyn_field());
+        }
+        if self.dyn_commit_as_text() {
+            crate::command::DynField::Scalar
+        } else {
+            crate::command::DynField::Point
+        }
+    }
+    fn dyn_commit_as_text(&self) -> bool {
+        match &self.shape {
+            Some(shape) => shape.command().dynamic_input().is_some_and(|c| c.dyn_commit_as_text()),
+            None => matches!(self.step, HatchStep::Width | HatchStep::Length),
+        }
+    }
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        self.shape
+            .as_ref()
+            .and_then(|shape| shape.command().dynamic_input().and_then(|c| c.dyn_spec()))
+    }
+    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        self.shape
+            .as_ref()
+            .and_then(|shape| shape.command().dynamic_input().and_then(|c| c.dyn_live_value(cursor)))
     }
 }
 
@@ -2366,18 +2369,6 @@ impl CadCommand for BoundaryCommand {
         true
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        if matches!(self.mode, BoundaryMode::GapTolerance { .. }) {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
-    }
-
-    fn dyn_commit_as_text(&self) -> bool {
-        matches!(self.mode, BoundaryMode::GapTolerance { .. })
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if self.mode == BoundaryMode::Advanced {
             if matches!(
@@ -2526,6 +2517,23 @@ impl CadCommand for BoundaryCommand {
             WireModel::CYAN,
             false,
         ))
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for BoundaryCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        if matches!(self.mode, BoundaryMode::GapTolerance { .. }) {
+            crate::command::DynField::Scalar
+        } else {
+            crate::command::DynField::Point
+        }
+    }
+    fn dyn_commit_as_text(&self) -> bool {
+        matches!(self.mode, BoundaryMode::GapTolerance { .. })
     }
 }
 

@@ -2238,14 +2238,6 @@ impl CadCommand for FilletCommand {
         )
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        if matches!(self.step, FilletStep::WaitingForRadius) {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         match self.step {
             FilletStep::WaitingForRadius => {
@@ -2687,6 +2679,20 @@ impl CadCommand for FilletCommand {
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for FilletCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        if matches!(self.step, FilletStep::WaitingForRadius) {
+            crate::command::DynField::Scalar
+        } else {
+            crate::command::DynField::Point
+        }
+    }
 }
 
 /// A radius-0 fillet over an existing arc leaves its two ends on one point;
@@ -3011,17 +3017,6 @@ impl CadCommand for ChamferCommand {
             self.step,
             ChamferStep::WaitingForDist1 | ChamferStep::WaitingForDist2
         )
-    }
-
-    fn dyn_field(&self) -> crate::command::DynField {
-        if matches!(
-            self.step,
-            ChamferStep::WaitingForDist1 | ChamferStep::WaitingForDist2
-        ) {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -3430,6 +3425,23 @@ impl CadCommand for ChamferCommand {
     }
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ChamferCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        if matches!(
+            self.step,
+            ChamferStep::WaitingForDist1 | ChamferStep::WaitingForDist2
+        ) {
+            crate::command::DynField::Scalar
+        } else {
+            crate::command::DynField::Point
+        }
     }
 }
 

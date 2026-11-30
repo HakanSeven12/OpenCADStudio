@@ -432,6 +432,12 @@ impl CadCommand for RotateCommand {
         previews
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for RotateCommand {
     fn dyn_field(&self) -> DynField {
         match self.step {
             Step::Angle { .. } | Step::RefNew { .. } => DynField::Angle,
@@ -439,7 +445,6 @@ impl CadCommand for RotateCommand {
             _ => DynField::Point,
         }
     }
-
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         // Both normal rotation and Reference's new angle are absolute cursor
@@ -455,20 +460,17 @@ impl CadCommand for RotateCommand {
             _ => None,
         }
     }
-
     fn dyn_commit_as_text(&self) -> bool {
         matches!(
             self.step,
             Step::Angle { .. } | Step::RefFirst { .. } | Step::RefNew { .. }
         )
     }
-
     /// Reference's new angle is absolute: a typed 90 means 90°, whichever
     /// side of the center the cursor sits on (#3331).
     fn dyn_auto_sign_angle(&self) -> bool {
         !matches!(self.step, Step::RefNew { .. })
     }
-
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         match self.step {
             Step::Angle { center } => self
@@ -482,7 +484,6 @@ impl CadCommand for RotateCommand {
             _ => None,
         }
     }
-
     fn dyn_label_point(&self, cursor: DVec3) -> Option<DVec3> {
         let center = match self.step {
             Step::Angle { center } | Step::RefNew { center, .. } => center,
@@ -522,7 +523,7 @@ mod tests {
         };
 
         let label = command
-            .dyn_label_point(plane.y * 10.0)
+            .dynamic_input().and_then(|c| c.dyn_label_point(plane.y * 10.0))
             .expect("label point");
         let expected = (plane.x + plane.y) * (50.0_f64).sqrt();
 

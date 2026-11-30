@@ -1263,36 +1263,6 @@ impl CadCommand for PlineCommand {
         !self.vertices.is_empty() && !self.sub.is_scalar()
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        use crate::command::DynField;
-        match self.sub {
-            Sub::WidthStart { .. } | Sub::WidthEnd { .. } => DynField::Scalar,
-            Sub::Length
-            | Sub::ArcRadius
-            | Sub::ArcAngleRadius { .. }
-            | Sub::ArcCenterLength { .. } => DynField::Distance,
-            sub if sub.is_angle() => DynField::Angle,
-            _ => DynField::Point,
-        }
-    }
-
-    fn dyn_commit_as_text(&self) -> bool {
-        self.sub.is_scalar()
-    }
-
-    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        let (a, _) = self.last_local()?;
-        let p = self.local2(cursor);
-        match self.sub {
-            // Length: the cursor's projection onto the continuation direction.
-            Sub::Length => Some((p - a).dot(self.tangent2())),
-            Sub::ArcRadius | Sub::ArcAngleRadius { .. } | Sub::ArcCenterLength { .. } => {
-                Some((p - a).length())
-            }
-            _ => None,
-        }
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let upper = text.trim().to_uppercase();
         if self.vertices.is_empty() {
@@ -1442,6 +1412,40 @@ impl CadCommand for PlineCommand {
                 Some((e, bulge)) => Some(self.arc_wire(a, e, z, bulge)),
                 None => Some(self.line_wire(a, p, z)),
             },
+        }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for PlineCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        use crate::command::DynField;
+        match self.sub {
+            Sub::WidthStart { .. } | Sub::WidthEnd { .. } => DynField::Scalar,
+            Sub::Length
+            | Sub::ArcRadius
+            | Sub::ArcAngleRadius { .. }
+            | Sub::ArcCenterLength { .. } => DynField::Distance,
+            sub if sub.is_angle() => DynField::Angle,
+            _ => DynField::Point,
+        }
+    }
+    fn dyn_commit_as_text(&self) -> bool {
+        self.sub.is_scalar()
+    }
+    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        let (a, _) = self.last_local()?;
+        let p = self.local2(cursor);
+        match self.sub {
+            // Length: the cursor's projection onto the continuation direction.
+            Sub::Length => Some((p - a).dot(self.tangent2())),
+            Sub::ArcRadius | Sub::ArcAngleRadius { .. } | Sub::ArcCenterLength { .. } => {
+                Some((p - a).length())
+            }
+            _ => None,
         }
     }
 }

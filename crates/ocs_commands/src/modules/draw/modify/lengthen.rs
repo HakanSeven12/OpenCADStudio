@@ -218,24 +218,6 @@ impl CadCommand for LengthenCommand {
     fn wants_text_input(&self) -> bool {
         true
     }
-    fn dyn_commit_as_text(&self) -> bool {
-        matches!(self.state, LenState::Value(_))
-    }
-    fn dyn_auto_sign_angle(&self) -> bool {
-        false
-    }
-    fn dyn_field(&self) -> crate::command::DynField {
-        if matches!(
-            self.state,
-            LenState::Value(ValueMode::DeltaAngle | ValueMode::TotalAngle)
-        ) {
-            crate::command::DynField::Angle
-        } else if matches!(self.state, LenState::Value(_)) {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
-    }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if matches!(self.state, LenState::DynamicPoint { .. }) {
@@ -393,6 +375,31 @@ impl CadCommand for LengthenCommand {
                 self.on_text_input(&text).unwrap_or(CmdResult::NeedPoint)
             }
             _ => CmdResult::Cancel,
+        }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for LengthenCommand {
+    fn dyn_commit_as_text(&self) -> bool {
+        matches!(self.state, LenState::Value(_))
+    }
+    fn dyn_auto_sign_angle(&self) -> bool {
+        false
+    }
+    fn dyn_field(&self) -> crate::command::DynField {
+        if matches!(
+            self.state,
+            LenState::Value(ValueMode::DeltaAngle | ValueMode::TotalAngle)
+        ) {
+            crate::command::DynField::Angle
+        } else if matches!(self.state, LenState::Value(_)) {
+            crate::command::DynField::Scalar
+        } else {
+            crate::command::DynField::Point
         }
     }
 }

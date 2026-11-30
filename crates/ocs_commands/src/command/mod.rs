@@ -4267,51 +4267,8 @@ pub trait CadCommand: Send {
     /// the next pick sees the restored geometry. Default: no-op.
     fn on_document_undone(&mut self, _document: &document::Document) {}
 
-    /// What the command is asking for at this step, used to label the
-    /// dynamic-input overlay. Default is a point pick; commands waiting
-    /// on a radius/length return `Distance` and angle prompts return
-    /// `Angle`.
-    fn dyn_field(&self) -> DynField {
-        DynField::Point
-    }
-
-    /// When true, a value typed into the dynamic-input box for this step is
-    /// committed via `on_text_input` (as a string the command parses) rather
-    /// than resolved into a point. Used by steps whose typed value is a span /
-    /// included angle / length the command interprets itself (e.g. ARC angle
-    /// modes), while the box still previews a live value from the cursor.
-    fn dyn_commit_as_text(&self) -> bool {
-        false
-    }
-
-    /// Whether a bare dynamic angle inherits its sign from the world-XY
-    /// cursor side. Commands with their own 3D axis semantics opt out.
-    fn dyn_auto_sign_angle(&self) -> bool {
-        true
-    }
-
-    /// Explicit per-step dynamic-input description. `Some(spec)` takes full
-    /// control of the boxes, guide geometry and anchor for this step; `None`
-    /// (the default) falls back to the legacy `dyn_field()` behaviour so
-    /// commands that haven't migrated keep working unchanged.
-    fn dyn_spec(&self) -> Option<DynSpec> {
-        None
-    }
-
-    /// Live value for the dynamic-input scalar box, derived from the cursor
-    /// world position. Lets a command drive a typed prompt by mouse — e.g.
-    /// OFFSET returns the perpendicular distance from the cursor to the
-    /// object being offset, so moving the cursor fills in the distance.
-    /// Returns `None` when the value can only be typed (a count, or a
-    /// distance with no reference yet). The string the host commits is this
-    /// value formatted; the command's own `on_text_input` parses it back.
-    fn dyn_live_value(&self, _cursor: DVec3) -> Option<f64> {
-        None
-    }
-
-    /// Optional world-space point where the dynamic value box should be
-    /// centred. The view projects it with the active camera.
-    fn dyn_label_point(&self, _cursor: DVec3) -> Option<DVec3> {
+    /// Dynamic input: what the boxes beside the cursor ask for and show at this step.
+    fn dynamic_input(&self) -> Option<&dyn DynamicInput> {
         None
     }
 
@@ -4332,6 +4289,53 @@ pub trait CadCommand: Send {
 
     /// For out-of-process plugin commands, the interactive command ID in the runner.
     fn plugin_command_id(&self) -> Option<u64> {
+        None
+    }
+}
+
+/// Dynamic input: what the boxes beside the cursor ask for and show at this step.
+/// A command without it answers `None` from [`CadCommand::dynamic_input`].
+pub trait DynamicInput {
+    /// What the command is asking for at this step, used to label the
+    /// dynamic-input overlay. Default is a point pick; commands waiting
+    /// on a radius/length return `Distance` and angle prompts return
+    /// `Angle`.
+    fn dyn_field(&self) -> DynField {
+        DynField::Point
+    }
+    /// When true, a value typed into the dynamic-input box for this step is
+    /// committed via `on_text_input` (as a string the command parses) rather
+    /// than resolved into a point. Used by steps whose typed value is a span /
+    /// included angle / length the command interprets itself (e.g. ARC angle
+    /// modes), while the box still previews a live value from the cursor.
+    fn dyn_commit_as_text(&self) -> bool {
+        false
+    }
+    /// Whether a bare dynamic angle inherits its sign from the world-XY
+    /// cursor side. Commands with their own 3D axis semantics opt out.
+    fn dyn_auto_sign_angle(&self) -> bool {
+        true
+    }
+    /// Explicit per-step dynamic-input description. `Some(spec)` takes full
+    /// control of the boxes, guide geometry and anchor for this step; `None`
+    /// (the default) falls back to the legacy `dyn_field()` behaviour so
+    /// commands that haven't migrated keep working unchanged.
+    fn dyn_spec(&self) -> Option<DynSpec> {
+        None
+    }
+    /// Live value for the dynamic-input scalar box, derived from the cursor
+    /// world position. Lets a command drive a typed prompt by mouse — e.g.
+    /// OFFSET returns the perpendicular distance from the cursor to the
+    /// object being offset, so moving the cursor fills in the distance.
+    /// Returns `None` when the value can only be typed (a count, or a
+    /// distance with no reference yet). The string the host commits is this
+    /// value formatted; the command's own `on_text_input` parses it back.
+    fn dyn_live_value(&self, _cursor: DVec3) -> Option<f64> {
+        None
+    }
+    /// Optional world-space point where the dynamic value box should be
+    /// centred. The view projects it with the active camera.
+    fn dyn_label_point(&self, _cursor: DVec3) -> Option<DVec3> {
         None
     }
 }

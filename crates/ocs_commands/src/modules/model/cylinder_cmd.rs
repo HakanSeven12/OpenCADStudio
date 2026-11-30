@@ -767,10 +767,6 @@ impl CadCommand for CylinderCommand {
         )
     }
 
-    fn dyn_commit_as_text(&self) -> bool {
-        matches!(self.step, Step::Height | Step::BaseDiameter)
-    }
-
     fn on_text_input(&mut self, raw: &str) -> Option<CmdResult> {
         self.on_text(raw)
     }
@@ -779,6 +775,15 @@ impl CadCommand for CylinderCommand {
         self.mouse_preview(point)
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for CylinderCommand {
+    fn dyn_commit_as_text(&self) -> bool {
+        matches!(self.step, Step::Height | Step::BaseDiameter)
+    }
     fn dyn_spec(&self) -> Option<DynSpec> {
         let frame = self.frame.unwrap_or(self.plane);
         let (anchor, role) = match self.step {
@@ -803,7 +808,6 @@ impl CadCommand for CylinderCommand {
             ref_point: None,
         })
     }
-
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         match self.step {
             Step::BaseRadius => {
@@ -872,14 +876,14 @@ mod cylinder_tests {
 
         // Test 1: Typing height upon creation respects the typed height
         let mut command = CylinderCommand::new();
-        assert!(!command.dyn_commit_as_text());
+        assert!(!command.dynamic_input().is_some_and(|c| c.dyn_commit_as_text()));
 
         // Step 1: Center
         assert!(matches!(
             command.on_point(DVec3::ZERO),
             CmdResult::NeedPoint
         ));
-        assert!(!command.dyn_commit_as_text());
+        assert!(!command.dynamic_input().is_some_and(|c| c.dyn_commit_as_text()));
 
         // Step 2: Radius
         assert!(matches!(
@@ -888,7 +892,7 @@ mod cylinder_tests {
         ));
 
         // Step 3: Height
-        assert!(command.dyn_commit_as_text());
+        assert!(command.dynamic_input().is_some_and(|c| c.dyn_commit_as_text()));
         assert!(!command.point_step_accepts_keywords());
 
         let res = command.on_text_input("25.0");
@@ -932,7 +936,7 @@ mod cylinder_tests {
         let mut cmd3 = CylinderCommand::new();
         cmd3.on_point(DVec3::ZERO);
         cmd3.on_point(DVec3::new(4.0, 0.0, 0.0));
-        assert!(cmd3.dyn_commit_as_text());
+        assert!(cmd3.dynamic_input().is_some_and(|c| c.dyn_commit_as_text()));
         let res3 = cmd3.on_text_input("42.0");
         let Some(CmdResult::CommitSolid { history, .. }) = res3 else {
             panic!("expected CommitSolid");

@@ -387,21 +387,6 @@ impl CadCommand for MTextCommand {
         }
     }
 
-    fn dyn_field(&self) -> DynField {
-        match self.step {
-            Step::Rotation => DynField::Angle,
-            Step::Height
-            | Step::LineSpacing
-            | Step::Width
-            | Step::TotalWidth
-            | Step::ColumnCount
-            | Step::ColumnWidth
-            | Step::ColumnGutter
-            | Step::ColumnHeight => DynField::Scalar,
-            _ => DynField::Point,
-        }
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let trimmed = text.trim();
         let upper = trimmed.to_ascii_uppercase();
@@ -650,6 +635,27 @@ impl CadCommand for MTextCommand {
             WireModel::CYAN,
             false,
         ))
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for MTextCommand {
+    fn dyn_field(&self) -> DynField {
+        match self.step {
+            Step::Rotation => DynField::Angle,
+            Step::Height
+            | Step::LineSpacing
+            | Step::Width
+            | Step::TotalWidth
+            | Step::ColumnCount
+            | Step::ColumnWidth
+            | Step::ColumnGutter
+            | Step::ColumnHeight => DynField::Scalar,
+            _ => DynField::Point,
+        }
     }
 }
 

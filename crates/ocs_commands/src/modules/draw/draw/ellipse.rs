@@ -291,6 +291,12 @@ impl CadCommand for EllipseCommand {
         }
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for EllipseCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         match &self.step {
@@ -307,7 +313,6 @@ impl CadCommand for EllipseCommand {
             }),
         }
     }
-
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         if let CtrStep::MinorRatio { center, major } = &self.step {
             Some(minor_ratio(*center, *major, cursor) * major.length())
@@ -439,6 +444,12 @@ impl CadCommand for EllipseAxisCommand {
         }
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for EllipseAxisCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         match &self.step {
@@ -454,7 +465,6 @@ impl CadCommand for EllipseAxisCommand {
             }),
         }
     }
-
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         if let AxisStep::MinorRatio { center, major } = &self.step {
             Some(minor_ratio(*center, *major, cursor) * major.length())
@@ -721,6 +731,12 @@ impl CadCommand for EllipseArcCommand {
         }
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for EllipseArcCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         match &self.step {
@@ -744,7 +760,6 @@ impl CadCommand for EllipseArcCommand {
             }
         }
     }
-
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         if let ArcStep::MinorRatio { center, major } = &self.step {
             Some(minor_ratio(*center, *major, cursor) * major.length())

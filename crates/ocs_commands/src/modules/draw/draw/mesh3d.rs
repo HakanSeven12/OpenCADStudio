@@ -132,14 +132,6 @@ impl CadCommand for Mesh3dCommand {
         self.step != Step::Vertices
     }
 
-    fn dyn_field(&self) -> DynField {
-        if self.step == Step::Vertices {
-            DynField::Point
-        } else {
-            DynField::Scalar
-        }
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         match self.step {
             Step::MSize => {
@@ -188,6 +180,20 @@ impl CadCommand for Mesh3dCommand {
 
     fn on_mouse_move(&mut self, point: DVec3) -> Option<WireModel> {
         self.preview(point)
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for Mesh3dCommand {
+    fn dyn_field(&self) -> DynField {
+        if self.step == Step::Vertices {
+            DynField::Point
+        } else {
+            DynField::Scalar
+        }
     }
 }
 

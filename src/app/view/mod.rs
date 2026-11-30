@@ -2477,7 +2477,7 @@ bg={bg_ms:.1}ms n={view_count}"
             let label_screen = tab
                 .active_cmd
                 .as_ref()
-                .and_then(|command| command.dyn_label_point(w))
+                .and_then(|command| command.dynamic_input().and_then(|c| c.dyn_label_point(w)))
                 .and_then(|world| {
                     let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
                     let (camera, bounds) =
@@ -2498,7 +2498,7 @@ bg={bg_ms:.1}ms n={view_count}"
             let live = tab
                 .active_cmd
                 .as_ref()
-                .and_then(|c| c.dyn_live_value(w))
+                .and_then(|c| c.dynamic_input().and_then(|c| c.dyn_live_value(w)))
                 .or_else(|| {
                     let grip = tab.active_grip.as_ref()?;
                     let action = match grip.mode {

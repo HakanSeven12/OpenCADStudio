@@ -274,7 +274,7 @@ impl CadCommand for XLineCommand {
         if matches!(self.mode, XLineMode::Angle | XLineMode::OffsetDistance) {
             if self.value_origin.is_none() {
                 self.value_origin = Some(pt);
-            } else if let Some(value) = self.dyn_live_value(pt) {
+            } else if let Some(value) = self.dynamic_input().and_then(|c| c.dyn_live_value(pt)) {
                 return self
                     .on_text_input(&value.to_string())
                     .unwrap_or(CmdResult::NeedPoint);
@@ -343,37 +343,6 @@ impl CadCommand for XLineCommand {
     }
     fn point_step_accepts_keywords(&self) -> bool {
         true
-    }
-    fn dyn_field(&self) -> crate::command::DynField {
-        match self.mode {
-            XLineMode::Angle => crate::command::DynField::Angle,
-            XLineMode::OffsetDistance => crate::command::DynField::Distance,
-            _ => crate::command::DynField::Point,
-        }
-    }
-    fn dyn_commit_as_text(&self) -> bool {
-        matches!(self.mode, XLineMode::Angle | XLineMode::OffsetDistance)
-    }
-    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        let origin = self.value_origin?;
-        if !cursor.is_finite() {
-            return None;
-        }
-        match self.mode {
-            XLineMode::Angle => {
-                let delta = self.plane.vector_to_local(cursor - origin);
-                (delta.x.hypot(delta.y) > 1e-10).then(|| delta.y.atan2(delta.x).to_degrees())
-            }
-            XLineMode::OffsetDistance => {
-                let distance =
-                    ocs_geom::space::Vec3::from(cursor.to_array()).distance(origin.to_array().into());
-                (distance.is_finite() && distance > 0.0).then_some(distance)
-            }
-            _ => None,
-        }
-    }
-    fn dyn_auto_sign_angle(&self) -> bool {
-        false
     }
     fn needs_entity_pick(&self) -> bool {
         matches!(self.mode, XLineMode::AngleReference | XLineMode::OffsetPick)
@@ -502,6 +471,44 @@ impl CadCommand for XLineCommand {
             }),
             ..Default::default()
         })
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for XLineCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        match self.mode {
+            XLineMode::Angle => crate::command::DynField::Angle,
+            XLineMode::OffsetDistance => crate::command::DynField::Distance,
+            _ => crate::command::DynField::Point,
+        }
+    }
+    fn dyn_commit_as_text(&self) -> bool {
+        matches!(self.mode, XLineMode::Angle | XLineMode::OffsetDistance)
+    }
+    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        let origin = self.value_origin?;
+        if !cursor.is_finite() {
+            return None;
+        }
+        match self.mode {
+            XLineMode::Angle => {
+                let delta = self.plane.vector_to_local(cursor - origin);
+                (delta.x.hypot(delta.y) > 1e-10).then(|| delta.y.atan2(delta.x).to_degrees())
+            }
+            XLineMode::OffsetDistance => {
+                let distance =
+                    ocs_geom::space::Vec3::from(cursor.to_array()).distance(origin.to_array().into());
+                (distance.is_finite() && distance > 0.0).then_some(distance)
+            }
+            _ => None,
+        }
+    }
+    fn dyn_auto_sign_angle(&self) -> bool {
+        false
     }
 }
 

@@ -119,14 +119,6 @@ impl CadCommand for DonutCommand {
         matches!(self.state, DonutState::AskInner | DonutState::AskOuter)
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        if matches!(self.state, DonutState::AskInner | DonutState::AskOuter) {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let val: f64 = text
             .trim()
@@ -216,6 +208,20 @@ impl CadCommand for DonutCommand {
             }
             DonutState::PlaceCenter => Some(donut_wire(pt, self.inner_r, self.outer_r, self.plane)),
             _ => None,
+        }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for DonutCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        if matches!(self.state, DonutState::AskInner | DonutState::AskOuter) {
+            crate::command::DynField::Scalar
+        } else {
+            crate::command::DynField::Point
         }
     }
 }

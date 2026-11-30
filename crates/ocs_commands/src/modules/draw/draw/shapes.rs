@@ -705,25 +705,6 @@ impl CadCommand for RectCommand {
         !matches!(self.step, RectStep::PlaceSized { .. })
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        match self.step {
-            RectStep::Rotation => crate::command::DynField::Angle,
-            RectStep::RotationPick(_) => crate::command::DynField::Point,
-            RectStep::ChamferFirst
-            | RectStep::ChamferSecond
-            | RectStep::Elevation
-            | RectStep::Fillet
-            | RectStep::Thickness
-            | RectStep::Width
-            | RectStep::AreaValue
-            | RectStep::AreaBasis(_)
-            | RectStep::AreaDimension { .. }
-            | RectStep::DimensionsLength
-            | RectStep::DimensionsWidth(_) => crate::command::DynField::Scalar,
-            _ => crate::command::DynField::Point,
-        }
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let upper = text.trim().to_uppercase();
         match self.step {
@@ -1013,6 +994,31 @@ impl CadCommand for RectCommand {
             .chain(std::iter::once(wire_seg(from, pt)))
             .collect()
     }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for RectCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        match self.step {
+            RectStep::Rotation => crate::command::DynField::Angle,
+            RectStep::RotationPick(_) => crate::command::DynField::Point,
+            RectStep::ChamferFirst
+            | RectStep::ChamferSecond
+            | RectStep::Elevation
+            | RectStep::Fillet
+            | RectStep::Thickness
+            | RectStep::Width
+            | RectStep::AreaValue
+            | RectStep::AreaBasis(_)
+            | RectStep::AreaDimension { .. }
+            | RectStep::DimensionsLength
+            | RectStep::DimensionsWidth(_) => crate::command::DynField::Scalar,
+            _ => crate::command::DynField::Point,
+        }
+    }
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         if !matches!(self.step, RectStep::Opposite) {
@@ -1143,6 +1149,12 @@ impl CadCommand for RectRotCommand {
         }
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for RectRotCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         // Step 0: corner A (point). Step 1: adjacent corner — the base edge,
@@ -1156,7 +1168,6 @@ impl CadCommand for RectRotCommand {
             ref_point: Some(self.a),
         })
     }
-
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         // Live height = perpendicular distance from the cursor to the base edge.
         (self.step == 2).then(|| {
@@ -1240,6 +1251,13 @@ impl CadCommand for RectCenCommand {
             [q[3].x, q[3].y, q[3].z],
         ]))
     }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for RectCenCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         // Corner from the centre gives the half-width / half-height; show them
@@ -1350,28 +1368,6 @@ impl CadCommand for PolyCommand {
 
     fn point_step_accepts_keywords(&self) -> bool {
         self.step == 1
-    }
-
-    fn dyn_field(&self) -> crate::command::DynField {
-        if matches!(self.step, 0 | 2) {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
-    }
-
-    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
-        // Radius from the centre + rotation angle.
-        (self.step == 3).then(|| DynSpec {
-            anchor: DynAnchor::Point(self.center),
-            fields: vec![
-                DynFieldSpec::new(DynRole::Radius),
-                DynFieldSpec::new(DynRole::Angle),
-            ],
-            guide: DynGuide::Polar,
-            ref_point: None,
-        })
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -1487,6 +1483,33 @@ impl CadCommand for PolyCommand {
             self.plane,
         ))
     }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for PolyCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        if matches!(self.step, 0 | 2) {
+            crate::command::DynField::Scalar
+        } else {
+            crate::command::DynField::Point
+        }
+    }
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
+        // Radius from the centre + rotation angle.
+        (self.step == 3).then(|| DynSpec {
+            anchor: DynAnchor::Point(self.center),
+            fields: vec![
+                DynFieldSpec::new(DynRole::Radius),
+                DynFieldSpec::new(DynRole::Angle),
+            ],
+            guide: DynGuide::Polar,
+            ref_point: None,
+        })
+    }
 }
 
 // ── Command: Polygon — Circumscribed  (POLY_C) ────────────────────────────
@@ -1530,14 +1553,6 @@ impl CadCommand for PolyCCommand {
         self.step == 0
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        if self.step == 0 {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if let Ok(n) = text.trim().parse::<u32>() {
             if (3..=1024).contains(&n) {
@@ -1547,20 +1562,6 @@ impl CadCommand for PolyCCommand {
         }
         self.step = 1;
         Some(CmdResult::NeedPoint)
-    }
-
-    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
-        // Edge-midpoint distance (apothem) from the centre + rotation.
-        (self.step == 2).then(|| DynSpec {
-            anchor: DynAnchor::Point(self.center),
-            fields: vec![
-                DynFieldSpec::new(DynRole::Radius),
-                DynFieldSpec::new(DynRole::Angle),
-            ],
-            guide: DynGuide::Polar,
-            ref_point: None,
-        })
     }
 
     fn prompt(&self) -> String {
@@ -1620,6 +1621,33 @@ impl CadCommand for PolyCCommand {
         let sa = angle_xy(self.center, pt, self.plane) + PI / self.sides as f64;
         Some(poly_wire(self.center, vr, self.sides, sa, self.plane))
     }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for PolyCCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        if self.step == 0 {
+            crate::command::DynField::Scalar
+        } else {
+            crate::command::DynField::Point
+        }
+    }
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
+        // Edge-midpoint distance (apothem) from the centre + rotation.
+        (self.step == 2).then(|| DynSpec {
+            anchor: DynAnchor::Point(self.center),
+            fields: vec![
+                DynFieldSpec::new(DynRole::Radius),
+                DynFieldSpec::new(DynRole::Angle),
+            ],
+            guide: DynGuide::Polar,
+            ref_point: None,
+        })
+    }
 }
 
 // ── Command: Polygon — Edge  (POLY_E) ─────────────────────────────────────
@@ -1670,14 +1698,6 @@ impl CadCommand for PolyECommand {
 
     fn wants_text_input(&self) -> bool {
         self.step == 0
-    }
-
-    fn dyn_field(&self) -> crate::command::DynField {
-        if self.step == 0 {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -1759,6 +1779,20 @@ impl CadCommand for PolyECommand {
             Some(poly_wire(center, vr, self.sides, sa, self.plane))
         } else {
             Some(wire_seg(self.a, pt))
+        }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for PolyECommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        if self.step == 0 {
+            crate::command::DynField::Scalar
+        } else {
+            crate::command::DynField::Point
         }
     }
 }

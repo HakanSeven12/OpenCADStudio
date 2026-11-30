@@ -366,19 +366,6 @@ impl CadCommand for HelixCommand {
         self.step != Step::Center
     }
 
-    fn dyn_field(&self) -> DynField {
-        match self.step {
-            Step::Center | Step::AxisEndpoint => DynField::Point,
-            Step::BaseRadius
-            | Step::BaseDiameter
-            | Step::TopRadius
-            | Step::TopDiameter
-            | Step::Final
-            | Step::TurnHeight => DynField::Distance,
-            Step::Turns | Step::Twist => DynField::Scalar,
-        }
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let value = text.trim();
         let keyword = value.to_ascii_uppercase();
@@ -522,6 +509,25 @@ impl CadCommand for HelixCommand {
                     .flatten()
             }
             Step::Turns | Step::TurnHeight | Step::Twist => self.preview(self.height, self.plane.z),
+        }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for HelixCommand {
+    fn dyn_field(&self) -> DynField {
+        match self.step {
+            Step::Center | Step::AxisEndpoint => DynField::Point,
+            Step::BaseRadius
+            | Step::BaseDiameter
+            | Step::TopRadius
+            | Step::TopDiameter
+            | Step::Final
+            | Step::TurnHeight => DynField::Distance,
+            Step::Turns | Step::Twist => DynField::Scalar,
         }
     }
 }

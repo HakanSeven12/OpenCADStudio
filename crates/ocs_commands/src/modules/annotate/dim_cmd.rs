@@ -653,12 +653,18 @@ impl CadCommand for DimCommand {
         Some(self.wrap(result))
     }
 
-    fn dyn_spec(&self) -> Option<DynSpec> {
-        self.inner()?.dyn_spec()
-    }
-
     fn text_field(&self) -> Option<(String, Vec<Handle>)> {
         self.inner()?.text_field()
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for DimCommand {
+    fn dyn_spec(&self) -> Option<DynSpec> {
+        self.inner()?.dynamic_input().and_then(|c| c.dyn_spec())
     }
 }
 

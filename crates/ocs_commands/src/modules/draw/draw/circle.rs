@@ -315,13 +315,19 @@ impl CadCommand for CircleCommand {
         }
         None
     }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for CircleCommand {
     fn dyn_field(&self) -> DynField {
         match self.step {
             StepCR::Center => DynField::Point,
             StepCR::Radius(_) | StepCR::Diameter(_) => DynField::Distance,
         }
     }
-
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         match self.step {
@@ -441,6 +447,12 @@ impl CadCommand for CircleCDCommand {
         None
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for CircleCDCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         match self.step {
@@ -1574,14 +1586,6 @@ impl CadCommand for CircleTTRCommand {
         matches!(self.step, StepTTR::Radius { .. })
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        if matches!(self.step, StepTTR::Radius { .. }) {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
-    }
-
     fn prompt(&self) -> String {
         match &self.step {
             StepTTR::First => crate::t!("CIRCLE TTR  Select first tangent object:").into_owned(),
@@ -1667,6 +1671,19 @@ impl CadCommand for CircleTTRCommand {
         Some(circle_wire(self.plane.to_world(center), radius, self.plane))
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for CircleTTRCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        if matches!(self.step, StepTTR::Radius { .. }) {
+            crate::command::DynField::Scalar
+        } else {
+            crate::command::DynField::Point
+        }
+    }
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         let StepTTR::Radius { hit2, .. } = &self.step else {
@@ -1679,7 +1696,6 @@ impl CadCommand for CircleTTRCommand {
             ref_point: None,
         })
     }
-
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         self.radius_from_point(cursor)
     }

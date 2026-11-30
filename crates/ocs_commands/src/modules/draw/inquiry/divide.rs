@@ -136,18 +136,6 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
         self.step != Step::Pick
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        match (MEASURE, self.step) {
-            (true, Step::Amount) => crate::command::DynField::Distance,
-            (false, Step::Amount) => crate::command::DynField::Scalar,
-            _ => crate::command::DynField::Point,
-        }
-    }
-
-    fn dyn_commit_as_text(&self) -> bool {
-        self.step == Step::Amount
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let text = text.trim();
         match self.step {
@@ -203,21 +191,11 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
         Some(CmdResult::NeedPoint)
     }
 
-    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        if !MEASURE || self.step != Step::Amount || !cursor.is_finite() {
-            return None;
-        }
-        let origin = self.value_origin?;
-        let distance =
-            ocs_geom::space::Vec3::from(cursor.to_array()).distance(origin.to_array().into());
-        (distance.is_finite() && distance > 0.0).then_some(distance)
-    }
-
     fn on_point(&mut self, point: DVec3) -> CmdResult {
         if MEASURE && self.step == Step::Amount && point.is_finite() {
             if self.value_origin.is_none() {
                 self.value_origin = Some(point);
-            } else if let Some(value) = self.dyn_live_value(point) {
+            } else if let Some(value) = self.dynamic_input().and_then(|c| c.dyn_live_value(point)) {
                 return self
                     .on_text_input(&value.to_string())
                     .unwrap_or(CmdResult::NeedPoint);
@@ -234,6 +212,32 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
         } else {
             CmdResult::Cancel
         }
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl<const MEASURE: bool> crate::command::DynamicInput for CurveMarkerCommand<MEASURE> {
+    fn dyn_field(&self) -> crate::command::DynField {
+        match (MEASURE, self.step) {
+            (true, Step::Amount) => crate::command::DynField::Distance,
+            (false, Step::Amount) => crate::command::DynField::Scalar,
+            _ => crate::command::DynField::Point,
+        }
+    }
+    fn dyn_commit_as_text(&self) -> bool {
+        self.step == Step::Amount
+    }
+    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        if !MEASURE || self.step != Step::Amount || !cursor.is_finite() {
+            return None;
+        }
+        let origin = self.value_origin?;
+        let distance =
+            ocs_geom::space::Vec3::from(cursor.to_array()).distance(origin.to_array().into());
+        (distance.is_finite() && distance > 0.0).then_some(distance)
     }
 }
 

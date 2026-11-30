@@ -890,31 +890,6 @@ impl CadCommand for OffsetCommand {
         matches!(self.step, Step::Distance | Step::PickSide { .. })
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        match self.step {
-            Step::Distance | Step::PickSide { .. } => crate::command::DynField::Scalar,
-
-            Step::ReferenceSecond { .. } | Step::SelectObject { .. } => {
-                crate::command::DynField::Point
-            }
-        }
-    }
-
-    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        match &self.step {
-            Step::Distance => Some(defaults::get_offset_dist()),
-            Step::PickSide {
-                targets, locked, ..
-            } => Some(locked.unwrap_or_else(|| {
-                targets
-                    .first()
-                    .map(|e| perp_distance(e, cursor.as_vec3()))
-                    .unwrap_or(0.0)
-            })),
-            _ => None,
-        }
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let t = text.trim().replace(',', ".");
         let upper = t.to_uppercase();
@@ -1132,6 +1107,36 @@ impl CadCommand for OffsetCommand {
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for OffsetCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        match self.step {
+            Step::Distance | Step::PickSide { .. } => crate::command::DynField::Scalar,
+
+            Step::ReferenceSecond { .. } | Step::SelectObject { .. } => {
+                crate::command::DynField::Point
+            }
+        }
+    }
+    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        match &self.step {
+            Step::Distance => Some(defaults::get_offset_dist()),
+            Step::PickSide {
+                targets, locked, ..
+            } => Some(locked.unwrap_or_else(|| {
+                targets
+                    .first()
+                    .map(|e| perp_distance(e, cursor.as_vec3()))
+                    .unwrap_or(0.0)
+            })),
+            _ => None,
+        }
+    }
 }
 
 // ── Autocomplete registry ─────────────────────────────────
@@ -1299,7 +1304,7 @@ mod drag_tests {
         );
         // The preview passes through the cursor before anything is typed.
         assert_eq!(cmd.on_preview_wires(DVec3::new(5.0, 3.0, 0.0)).len(), 1);
-        assert_eq!(cmd.dyn_live_value(DVec3::new(5.0, 3.0, 0.0)), Some(3.0));
+        assert_eq!(cmd.dynamic_input().and_then(|c| c.dyn_live_value(DVec3::new(5.0, 3.0, 0.0))), Some(3.0));
         // A click still offsets through the cursor.
         assert!(matches!(
             cmd.on_point(DVec3::new(5.0, 3.0, 0.0)),

@@ -729,39 +729,6 @@ impl CadCommand for SolidEdgeCommand {
         )
     }
 
-    fn dyn_commit_as_text(&self) -> bool {
-        matches!(
-            self.step,
-            EdgeStep::Radius | EdgeStep::ChamferDistance1 | EdgeStep::ChamferDistance2
-        )
-    }
-
-    fn dyn_spec(&self) -> Option<DynSpec> {
-        let pick = self.last_pick?;
-        matches!(
-            self.step,
-            EdgeStep::Radius | EdgeStep::ChamferDistance1 | EdgeStep::ChamferDistance2
-        )
-        .then(|| DynSpec {
-            anchor: DynAnchor::Point(pick),
-            fields: vec![DynFieldSpec::new(match self.operation {
-                EdgeOperation::Fillet => DynRole::Radius,
-                EdgeOperation::Chamfer => DynRole::Distance,
-            })],
-            guide: DynGuide::Radius,
-            ref_point: None,
-        })
-    }
-
-    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        matches!(
-            self.step,
-            EdgeStep::Radius | EdgeStep::ChamferDistance1 | EdgeStep::ChamferDistance2
-        )
-        .then(|| self.last_pick.map(|pick| cursor.distance(pick)))
-        .flatten()
-    }
-
     fn on_preview_wires(&mut self, cursor: DVec3) -> Vec<WireModel> {
         if matches!(
             self.step,
@@ -791,6 +758,43 @@ impl CadCommand for SolidEdgeCommand {
 
     fn preview_hidden_handles(&self) -> &[Handle] {
         &self.preview_hidden
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for SolidEdgeCommand {
+    fn dyn_commit_as_text(&self) -> bool {
+        matches!(
+            self.step,
+            EdgeStep::Radius | EdgeStep::ChamferDistance1 | EdgeStep::ChamferDistance2
+        )
+    }
+    fn dyn_spec(&self) -> Option<DynSpec> {
+        let pick = self.last_pick?;
+        matches!(
+            self.step,
+            EdgeStep::Radius | EdgeStep::ChamferDistance1 | EdgeStep::ChamferDistance2
+        )
+        .then(|| DynSpec {
+            anchor: DynAnchor::Point(pick),
+            fields: vec![DynFieldSpec::new(match self.operation {
+                EdgeOperation::Fillet => DynRole::Radius,
+                EdgeOperation::Chamfer => DynRole::Distance,
+            })],
+            guide: DynGuide::Radius,
+            ref_point: None,
+        })
+    }
+    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        matches!(
+            self.step,
+            EdgeStep::Radius | EdgeStep::ChamferDistance1 | EdgeStep::ChamferDistance2
+        )
+        .then(|| self.last_pick.map(|pick| cursor.distance(pick)))
+        .flatten()
     }
 }
 

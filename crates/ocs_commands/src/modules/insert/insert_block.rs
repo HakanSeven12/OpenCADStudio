@@ -780,20 +780,6 @@ impl CadCommand for InsertBlockCommand {
         }
     }
 
-    fn dyn_field(&self) -> DynField {
-        match self.step {
-            Step::Rotation | Step::Preset(Preset::Rotate) => DynField::Angle,
-            Step::ScaleX
-            | Step::ScaleY
-            | Step::XyzX
-            | Step::XyzY
-            | Step::XyzZ
-            | Step::Uniform
-            | Step::Preset(_) => DynField::Scalar,
-            _ => DynField::Point,
-        }
-    }
-
     fn point_step_accepts_keywords(&self) -> bool {
         matches!(self.step, Step::Point)
     }
@@ -1051,6 +1037,26 @@ impl CadCommand for InsertBlockCommand {
 
     fn attreq_set_block_base(&mut self, base: Vector3) {
         self.set_block_base(base);
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for InsertBlockCommand {
+    fn dyn_field(&self) -> DynField {
+        match self.step {
+            Step::Rotation | Step::Preset(Preset::Rotate) => DynField::Angle,
+            Step::ScaleX
+            | Step::ScaleY
+            | Step::XyzX
+            | Step::XyzY
+            | Step::XyzZ
+            | Step::Uniform
+            | Step::Preset(_) => DynField::Scalar,
+            _ => DynField::Point,
+        }
     }
 }
 

@@ -115,7 +115,7 @@ impl OpenCADStudio {
             (!c.input_kind().wants_text()
                 || c.point_step_accepts_keywords()
                 || matches!(
-                    c.dyn_field(),
+                    c.dynamic_input().map_or(crate::command::DynField::Point, |c| c.dyn_field()),
                     crate::command::DynField::Distance | crate::command::DynField::Angle
                 ))
                 && !c.needs_entity_pick()

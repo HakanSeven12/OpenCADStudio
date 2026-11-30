@@ -2886,25 +2886,6 @@ impl CadCommand for PrimitiveCommand {
             )
     }
 
-    fn dyn_commit_as_text(&self) -> bool {
-        if self.shape == Shape::Cone {
-            return matches!(
-                self.cone_step,
-                ConeStep::Height | ConeStep::HeightAfterTopRadius
-            );
-        }
-        if self.shape == Shape::Pyramid {
-            return matches!(
-                self.pyramid_step,
-                PyramidStep::Height | PyramidStep::HeightAfterTopRadius
-            );
-        }
-        if self.shape.rectangular() {
-            return matches!(self.box_step, BoxStep::Height);
-        }
-        self.height_step
-    }
-
     fn on_text_input(&mut self, raw: &str) -> Option<CmdResult> {
         if self.shape == Shape::Sphere {
             let token = raw.trim();
@@ -3257,6 +3238,30 @@ impl CadCommand for PrimitiveCommand {
         Some(self.place_preview(footprint_wire(self.shape, &foot)))
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for PrimitiveCommand {
+    fn dyn_commit_as_text(&self) -> bool {
+        if self.shape == Shape::Cone {
+            return matches!(
+                self.cone_step,
+                ConeStep::Height | ConeStep::HeightAfterTopRadius
+            );
+        }
+        if self.shape == Shape::Pyramid {
+            return matches!(
+                self.pyramid_step,
+                PyramidStep::Height | PyramidStep::HeightAfterTopRadius
+            );
+        }
+        if self.shape.rectangular() {
+            return matches!(self.box_step, BoxStep::Height);
+        }
+        self.height_step
+    }
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
 
@@ -3360,7 +3365,6 @@ impl CadCommand for PrimitiveCommand {
             ref_point: None,
         })
     }
-
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         if self.shape == Shape::Torus {
             let local = self.plane.to_local(cursor);

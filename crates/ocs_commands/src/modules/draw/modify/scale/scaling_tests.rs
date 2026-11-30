@@ -69,7 +69,7 @@ fn picked_factor(source: WireModel, base: DVec3, offset: DVec3) -> f64 {
     let mut command = ScaleCommand::new(vec![], vec![source]);
     command.on_point(base);
     let cursor = base + offset;
-    let live = command.dyn_live_value(cursor).expect("live factor");
+    let live = command.dynamic_input().and_then(|c| c.dyn_live_value(cursor)).expect("live factor");
     let preview = command.on_preview_wires(cursor);
     let CmdResult::TransformSelected(_, EntityTransform::Scale { center, factor }) =
         command.on_point(cursor)

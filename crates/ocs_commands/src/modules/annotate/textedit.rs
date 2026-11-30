@@ -267,6 +267,12 @@ impl CadCommand for TexteditmodeCommand {
         CmdResult::Cancel
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for TexteditmodeCommand {
     fn dyn_field(&self) -> crate::command::DynField {
         crate::command::DynField::Scalar
     }

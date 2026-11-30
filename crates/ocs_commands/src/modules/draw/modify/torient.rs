@@ -182,17 +182,21 @@ impl CadCommand for TorientCommand {
         }
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for TorientCommand {
     fn dyn_field(&self) -> DynField {
         match self.step {
             Step::AngleOrFirstPoint => DynField::Angle,
             Step::SecondPoint { .. } => DynField::Point,
         }
     }
-
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         None
     }
-
     fn dyn_commit_as_text(&self) -> bool {
         matches!(self.step, Step::AngleOrFirstPoint)
     }

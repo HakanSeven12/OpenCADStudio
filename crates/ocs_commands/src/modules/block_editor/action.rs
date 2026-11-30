@@ -1028,18 +1028,6 @@ impl CadCommand for TestParameterCommand {
             InputKind::Point
         }
     }
-    fn dyn_field(&self) -> DynField {
-        if self.accepts_length() {
-            DynField::Scalar
-        } else {
-            DynField::Point
-        }
-    }
-    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        self.grip_input
-            .as_ref()?
-            .length_at(cursor, self.insert.is_some())
-    }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let input = self.grip_input.as_ref()?;
         input.linear_axis?;
@@ -1056,6 +1044,25 @@ impl CadCommand for TestParameterCommand {
     }
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for TestParameterCommand {
+    fn dyn_field(&self) -> DynField {
+        if self.accepts_length() {
+            DynField::Scalar
+        } else {
+            DynField::Point
+        }
+    }
+    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        self.grip_input
+            .as_ref()?
+            .length_at(cursor, self.insert.is_some())
     }
 }
 

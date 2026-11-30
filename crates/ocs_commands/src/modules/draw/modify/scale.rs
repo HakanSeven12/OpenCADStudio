@@ -285,6 +285,12 @@ impl CadCommand for ScaleCommand {
         out
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ScaleCommand {
     fn dyn_field(&self) -> DynField {
         match self.step {
             Step::Factor { .. } => DynField::Scalar,
@@ -292,7 +298,6 @@ impl CadCommand for ScaleCommand {
             _ => DynField::Point,
         }
     }
-
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
         match self.step {
@@ -317,14 +322,12 @@ impl CadCommand for ScaleCommand {
             _ => None,
         }
     }
-
     fn dyn_commit_as_text(&self) -> bool {
         matches!(
             self.step,
             Step::Factor { .. } | Step::RefFirst { .. } | Step::RefNew { .. }
         )
     }
-
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         match self.step {
             Step::Factor { base } => Some(self.drag_factor(base, cursor)),

@@ -180,14 +180,14 @@ impl OpenCADStudio {
         // A command may describe its step explicitly via `dyn_spec()` — that
         // takes full control of the boxes, guide and anchor. Otherwise fall
         // back to the legacy `dyn_field()` shaping below.
-        if let Some(spec) = self.tabs[i].active_cmd.as_ref().and_then(|c| c.dyn_spec()) {
+        if let Some(spec) = self.tabs[i].active_cmd.as_ref().and_then(|c| c.dynamic_input().and_then(|c| c.dyn_spec())) {
             self.apply_dyn_spec(i, spec);
             return;
         }
         let field = self.tabs[i]
             .active_cmd
             .as_ref()
-            .map(|c| c.dyn_field())
+            .map(|c| c.dynamic_input().map_or(crate::command::DynField::Point, |c| c.dyn_field()))
             .unwrap_or(crate::command::DynField::Point);
         // A text-input step reads a single scalar. The overlay shows one box
         // the user types into (or, when the command supplies a live value,
@@ -783,7 +783,7 @@ impl OpenCADStudio {
             .as_ref()
             .map(|c| {
                 (c.input_kind().wants_text() && !c.point_step_accepts_keywords())
-                    || c.dyn_commit_as_text()
+                    || c.dynamic_input().is_some_and(|c| c.dyn_commit_as_text())
             })
             .unwrap_or(false);
         if wants_text {
@@ -800,7 +800,7 @@ impl OpenCADStudio {
             let auto_sign = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .map(|command| command.dyn_auto_sign_angle())
+                .map(|command| command.dynamic_input().is_none_or(|c| c.dyn_auto_sign_angle()))
                 .unwrap_or(true);
             let text = if auto_sign {
                 self.dyn_sign_angle_text(i, text)

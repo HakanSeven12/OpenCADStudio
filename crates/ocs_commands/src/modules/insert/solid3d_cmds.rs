@@ -462,22 +462,6 @@ impl CadCommand for ExtrudeCommand {
     fn cursor_axis(&self) -> Option<(DVec3, DVec3)> {
         (self.step == ExtrudeStep::Height).then_some((self.anchor, self.profile_direction?))
     }
-    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        (self.step == ExtrudeStep::Height).then_some(crate::command::DynSpec {
-            anchor: crate::command::DynAnchor::Point(self.anchor),
-            fields: vec![crate::command::DynFieldSpec::new(
-                crate::command::DynRole::Distance,
-            )],
-            guide: crate::command::DynGuide::Radius,
-            ref_point: None,
-        })
-    }
-    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        Some((cursor - self.anchor).dot(self.profile_direction?))
-    }
-    fn dyn_commit_as_text(&self) -> bool {
-        self.step == ExtrudeStep::Height
-    }
     fn is_selection_gathering(&self) -> bool {
         self.step == ExtrudeStep::Pick
     }
@@ -520,6 +504,29 @@ impl CadCommand for ExtrudeCommand {
     }
     fn on_preview_wires(&mut self, cursor: DVec3) -> Vec<WireModel> {
         self.preview_wires(cursor)
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ExtrudeCommand {
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        (self.step == ExtrudeStep::Height).then_some(crate::command::DynSpec {
+            anchor: crate::command::DynAnchor::Point(self.anchor),
+            fields: vec![crate::command::DynFieldSpec::new(
+                crate::command::DynRole::Distance,
+            )],
+            guide: crate::command::DynGuide::Radius,
+            ref_point: None,
+        })
+    }
+    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        Some((cursor - self.anchor).dot(self.profile_direction?))
+    }
+    fn dyn_commit_as_text(&self) -> bool {
+        self.step == ExtrudeStep::Height
     }
 }
 
@@ -1112,29 +1119,6 @@ impl CadCommand for PresspullCommand {
         self.targets.last().map(|target| target.anchor)
     }
 
-    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        let (anchor, _) = self.cursor_axis()?;
-        Some(crate::command::DynSpec {
-            anchor: crate::command::DynAnchor::Point(anchor),
-            fields: vec![crate::command::DynFieldSpec::new(
-                crate::command::DynRole::Distance,
-            )],
-            guide: crate::command::DynGuide::Radius,
-            ref_point: None,
-        })
-    }
-
-    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        if self.needs_entity_pick() {
-            return None;
-        }
-        self.height(cursor)
-    }
-
-    fn dyn_commit_as_text(&self) -> bool {
-        !self.needs_entity_pick()
-    }
-
     fn on_preview_wires(&mut self, cursor: DVec3) -> Vec<WireModel> {
         if self.needs_entity_pick() {
             return Vec::new();
@@ -1163,6 +1147,33 @@ impl CadCommand for PresspullCommand {
             self.preview_key = Some(key);
         }
         self.preview_cache.clone()
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for PresspullCommand {
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        let (anchor, _) = self.cursor_axis()?;
+        Some(crate::command::DynSpec {
+            anchor: crate::command::DynAnchor::Point(anchor),
+            fields: vec![crate::command::DynFieldSpec::new(
+                crate::command::DynRole::Distance,
+            )],
+            guide: crate::command::DynGuide::Radius,
+            ref_point: None,
+        })
+    }
+    fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        if self.needs_entity_pick() {
+            return None;
+        }
+        self.height(cursor)
+    }
+    fn dyn_commit_as_text(&self) -> bool {
+        !self.needs_entity_pick()
     }
 }
 
@@ -1687,6 +1698,22 @@ impl CadCommand for RevolveCommand {
     fn on_preview_wires(&mut self, cursor: DVec3) -> Vec<WireModel> {
         self.preview_wires(cursor)
     }
+    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+        if !matches!(self.step, RevolveStep::Angle | RevolveStep::StartAngle) {
+            return None;
+        }
+        Some((
+            (self.axis_end - self.axis_start).try_normalize()?,
+            self.angle_anchor()?,
+        ))
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for RevolveCommand {
     fn dyn_field(&self) -> crate::command::DynField {
         if matches!(self.step, RevolveStep::Angle | RevolveStep::StartAngle) {
             crate::command::DynField::Angle
@@ -1713,15 +1740,6 @@ impl CadCommand for RevolveCommand {
     }
     fn dyn_auto_sign_angle(&self) -> bool {
         false
-    }
-    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
-        if !matches!(self.step, RevolveStep::Angle | RevolveStep::StartAngle) {
-            return None;
-        }
-        Some((
-            (self.axis_end - self.axis_start).try_normalize()?,
-            self.angle_anchor()?,
-        ))
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         let full_at_zero = self.step == RevolveStep::Angle;
@@ -3185,7 +3203,7 @@ mod extrude_command_tests {
     #[test]
     fn typed_height_commits_through_the_text_path() {
         let mut command = ExtrudeCommand::new_named("EXTRUDE", [1.0; 4]);
-        assert!(!command.dyn_commit_as_text());
+        assert!(!command.dynamic_input().is_some_and(|c| c.dyn_commit_as_text()));
         command.set_preselection(
             vec![(
                 Handle::new(1),
@@ -3194,7 +3212,7 @@ mod extrude_command_tests {
             DVec3::ZERO,
             Some(DVec3::Z),
         );
-        assert!(command.dyn_commit_as_text());
+        assert!(command.dynamic_input().is_some_and(|c| c.dyn_commit_as_text()));
         assert!(matches!(
             command.on_text_input("5"),
             Some(CmdResult::ExtrudeEntities {

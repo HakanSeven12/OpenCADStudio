@@ -253,10 +253,6 @@ impl CadCommand for ArrayRectCommand {
         true
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        crate::command::DynField::Scalar
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if is_associative_keyword(text) {
             self.associative = !self.associative;
@@ -407,6 +403,16 @@ impl CadCommand for ArrayRectCommand {
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ArrayRectCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        crate::command::DynField::Scalar
+    }
 }
 
 // ── Polar Array ────────────────────────────────────────────────────────────
@@ -474,14 +480,6 @@ impl CadCommand for ArrayPolarCommand {
 
     fn wants_text_input(&self) -> bool {
         matches!(self.step, PolarStep::Count { .. } | PolarStep::Angle { .. })
-    }
-
-    fn dyn_field(&self) -> crate::command::DynField {
-        if matches!(self.step, PolarStep::Count { .. } | PolarStep::Angle { .. }) {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -591,6 +589,20 @@ impl CadCommand for ArrayPolarCommand {
 
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ArrayPolarCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        if matches!(self.step, PolarStep::Count { .. } | PolarStep::Angle { .. }) {
+            crate::command::DynField::Scalar
+        } else {
+            crate::command::DynField::Point
+        }
     }
 }
 
@@ -999,14 +1011,6 @@ impl CadCommand for ArrayPathCommand {
         !matches!(self.step, PathStep::SelectPath)
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        if matches!(self.step, PathStep::SelectPath) {
-            crate::command::DynField::Point
-        } else {
-            crate::command::DynField::Scalar
-        }
-    }
-
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
         if handle.is_null() || self.handles.contains(&handle) {
             return CmdResult::NeedPoint;
@@ -1176,6 +1180,20 @@ impl CadCommand for ArrayPathCommand {
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for ArrayPathCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        if matches!(self.step, PathStep::SelectPath) {
+            crate::command::DynField::Point
+        } else {
+            crate::command::DynField::Scalar
+        }
+    }
 }
 
 // ── 3D Rectangular Array ──────────────────────────────────────────────────
@@ -1320,10 +1338,6 @@ impl CadCommand for Array3DCommand {
         true
     }
 
-    fn dyn_field(&self) -> crate::command::DynField {
-        crate::command::DynField::Scalar
-    }
-
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let t = text.trim().replace(',', ".");
         let t = t.as_str();
@@ -1434,6 +1448,16 @@ impl CadCommand for Array3DCommand {
 
     fn on_preview_wires(&mut self, _pt: DVec3) -> Vec<WireModel> {
         vec![]
+    }
+
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DynamicInput for Array3DCommand {
+    fn dyn_field(&self) -> crate::command::DynField {
+        crate::command::DynField::Scalar
     }
 }
 

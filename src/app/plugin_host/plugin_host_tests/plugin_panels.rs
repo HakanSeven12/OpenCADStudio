@@ -382,3 +382,25 @@ fn api17_update_panel_for_plugin_allows_owned_modal_dialog() {
     ));
     assert_eq!(field1(&host).as_deref(), Some("empty_id_update"));
 }
+
+/// A plugin that registers its open panel again with new labels (a plugin
+/// started again in another language does) keeps it open.
+#[test]
+fn reregistering_a_changed_panel_keeps_it_open() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    assert!(host.register_panel_for_plugin("OWNER", api16_text_panel()));
+    assert!(host.toggle_panel_for_plugin("OWNER", "panel", Some(true)));
+
+    let mut translated = api16_text_panel();
+    translated.title = "Tablero".into();
+    assert!(host.register_panel_for_plugin("OWNER", translated));
+
+    let panel = &host.app.plugin_panels["panel"];
+    assert_eq!(panel.def.title, "Tablero");
+    assert!(
+        panel.visible,
+        "the open panel closed when its plugin registered it again"
+    );
+}

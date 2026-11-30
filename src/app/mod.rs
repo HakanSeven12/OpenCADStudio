@@ -1777,6 +1777,10 @@ pub(super) struct OpenCADStudio {
     pending_plugin_approvals: Vec<crate::plugin::external::PendingPluginApproval>,
     /// Summary when `plugin.lock.json` cannot be parsed or read, surfaced in the Plugin Manager.
     plugin_lockfile_error: Option<String>,
+    /// The UI language changed since the loaded plugins started: they are
+    /// started again once none of them is in a command or dialog.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    plugin_restart_pending: bool,
     /// Curated plugin registry fetched from the OpenCADStudio repo.
     plugin_registry: Vec<crate::plugin::external::RegistryEntry>,
     /// True while the curated registry request is in flight.
@@ -3300,6 +3304,7 @@ impl OpenCADStudio {
             plugin_load_errors: rustc_hash::FxHashMap::default(),
             pending_plugin_approvals: Vec::new(),
             plugin_lockfile_error: None,
+            plugin_restart_pending: false,
             plugin_registry: Vec::new(),
             plugin_registry_loading: false,
             plugin_registry_error: None,

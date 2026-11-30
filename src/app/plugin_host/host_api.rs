@@ -335,7 +335,11 @@ impl HostApi for HostSession<'_> {
             self.app.dock.panels.insert(panel_enum, panel_settings);
         }
 
-        let state = crate::ui::window::plugin_panel::PluginPanelState::from_def(panel);
+        // A panel registered again (new labels, a plugin started again in
+        // another language) stays open if it was.
+        let visible = self.app.plugin_panels.get(&id).is_some_and(|p| p.visible);
+        let mut state = crate::ui::window::plugin_panel::PluginPanelState::from_def(panel);
+        state.visible = visible;
         self.app.plugin_panels.insert(id.clone(), state);
         self.app.panel_surfaces.remove(&id);
         // The retained projection must forget the dead scene too: a

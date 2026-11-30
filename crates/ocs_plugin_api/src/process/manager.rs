@@ -57,6 +57,10 @@ thread_local! {
 
 struct LoadedPlugin {
     process: Arc<PluginProcess>,
+    /// The library and expected id it was loaded with, to start it again
+    /// ([`PluginManager::restart_all`]).
+    library: std::path::PathBuf,
+    expected_id: Option<String>,
     module: SharedCadModule,
     /// Extra tabs (API v27), in `process.ribbon_tabs()` order; ids are
     /// `<plugin id>:<tab id>`.
@@ -233,6 +237,8 @@ impl PluginManager {
                 .collect();
             self.plugins.push(LoadedPlugin {
                 process: Arc::new(process),
+                library: cdylib_path.to_path_buf(),
+                expected_id: expected_id.map(str::to_string),
                 module,
                 tabs,
                 attach: std::sync::Mutex::new(NotificationAttach {
@@ -784,6 +790,28 @@ impl PluginManager {
             .is_some()
     }
 
+    /// Start every loaded plugin again from its library, in load order. A
+    /// runner reads what the host passes at spawn (the UI language,
+    /// `OCS_LANGUAGE`) once, so this is how a change of it reaches plugins.
+    /// Each old runner is shut down before its new one starts; a plugin that
+    /// fails to start again is dropped and its error returned.
+    pub fn restart_all(
+        &mut self,
+        host: &mut dyn HostApi,
+    ) -> Vec<(String, Result<(), PluginError>)> {
+        let plugins = std::mem::take(&mut self.plugins);
+        let mut results = Vec::with_capacity(plugins.len());
+        for plugin in plugins {
+            let id = plugin.process.id().to_string();
+            plugin.process.shutdown();
+            let result = self
+                .load_with_expected_id(&plugin.library, plugin.expected_id.as_deref(), host)
+                .map(|_| ());
+            results.push((id, result));
+        }
+        results
+    }
+
     /// Begin asynchronous shutdown of every plugin process.
     ///
     /// Kills every child synchronously on the calling thread and moves the
@@ -940,6 +968,8 @@ mod tests {
             process: Arc::new(PluginProcess::fake(manifest_with_entity_classes(
                 "test.live",
             ))),
+            library: std::path::PathBuf::new(),
+            expected_id: None,
             module: to_shared_module("test.live".into(), "Live".into(), vec![]),
             tabs: Vec::new(),
             attach: std::sync::Mutex::new(NotificationAttach {
@@ -949,6 +979,8 @@ mod tests {
         });
         manager.plugins.push(LoadedPlugin {
             process: Arc::new(PluginProcess::fake(plain_manifest("test.plain"))),
+            library: std::path::PathBuf::new(),
+            expected_id: None,
             module: to_shared_module("test.plain".into(), "Plain".into(), vec![]),
             tabs: Vec::new(),
             attach: std::sync::Mutex::new(NotificationAttach {
@@ -960,6 +992,8 @@ mod tests {
             process: Arc::new(PluginProcess::fake(manifest_with_entity_classes(
                 "test.off",
             ))),
+            library: std::path::PathBuf::new(),
+            expected_id: None,
             module: to_shared_module("test.off".into(), "Off".into(), vec![]),
             tabs: Vec::new(),
             attach: std::sync::Mutex::new(NotificationAttach {
@@ -994,6 +1028,8 @@ mod tests {
             process: Arc::new(PluginProcess::fake(manifest_with_entity_classes(
                 "test.live",
             ))),
+            library: std::path::PathBuf::new(),
+            expected_id: None,
             module: to_shared_module("test.live".into(), "Live".into(), vec![]),
             tabs: Vec::new(),
             attach: std::sync::Mutex::new(NotificationAttach {
@@ -1134,6 +1170,8 @@ mod tests {
             v4_connected_process(owned_manifest_with_api("test.delta.v27", 27));
         manager.plugins.push(LoadedPlugin {
             process: Arc::new(pre27_process),
+            library: std::path::PathBuf::new(),
+            expected_id: None,
             module: to_shared_module("test.delta.pre27".into(), "Pre27".into(), vec![]),
             tabs: Vec::new(),
             attach: std::sync::Mutex::new(NotificationAttach {
@@ -1143,6 +1181,8 @@ mod tests {
         });
         manager.plugins.push(LoadedPlugin {
             process: Arc::new(v27_process),
+            library: std::path::PathBuf::new(),
+            expected_id: None,
             module: to_shared_module("test.delta.v27".into(), "V27".into(), vec![]),
             tabs: Vec::new(),
             attach: std::sync::Mutex::new(NotificationAttach {

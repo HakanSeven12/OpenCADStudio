@@ -24,6 +24,19 @@ use iced::time::Instant;
 use iced::{mouse, Point, Task};
 use std::sync::Arc;
 
+impl OpenCADStudio {
+    fn with_entered_viewport_snap_clip(
+        &mut self,
+        pick: impl FnOnce(&mut Self) -> Task<Message>,
+    ) -> Task<Message> {
+        let clip = self.tabs[self.active_tab].scene.active_viewport_snap_clip();
+        let previous = self.snapper.replace_viewport_clip(clip);
+        let task = pick(self);
+        self.snapper.replace_viewport_clip(previous);
+        task
+    }
+}
+
 /// Pixel radius for grabbing a UCS-icon grip (origin dot or an axis tip).
 const UCS_GRIP_HIT_PX: f32 = 9.0;
 /// Pixel reach for hovering/clicking the icon body (origin, tips, or an arm).

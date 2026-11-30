@@ -436,6 +436,31 @@ impl Scene {
         want_perp: bool,
         want_nearest: bool,
     ) -> Option<crate::snap::SnapResult> {
+        self.solid_face_snaps_with_clip(
+            cursor_screen,
+            view_rot,
+            eye,
+            bounds,
+            aperture_px,
+            base,
+            want_perp,
+            want_nearest,
+            None,
+        )
+    }
+
+    pub fn solid_face_snaps_with_clip(
+        &self,
+        cursor_screen: iced::Point,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+        aperture_px: f32,
+        base: Option<glam::DVec3>,
+        want_perp: bool,
+        want_nearest: bool,
+        clip: Option<&crate::snap::ViewportSnapClip>,
+    ) -> Option<crate::snap::SnapResult> {
         use crate::snap::{
             closest_point_on_tri_2d, foot_on_triangle, snap_better, snap_priority, snap_tier,
             SnapType,
@@ -471,7 +496,12 @@ impl Scene {
                             screen: [f32; 2],
                             d2: f32,
                             handle: Handle| {
-            if !(d2 < radius2) || !in_bounds(screen) {
+            if !(d2 < radius2)
+                || !in_bounds(screen)
+                || clip.is_some_and(|clip| {
+                    !clip.contains_screen_point(iced::Point::new(screen[0], screen[1]), bounds)
+                })
+            {
                 return;
             }
             let (tier, sub) = (snap_tier(snap_type), snap_priority(snap_type));
@@ -10334,9 +10364,9 @@ impl Scene {
         )
     }
 
-    /// Fast cursor preview query. If the resident index is still being built,
-    /// return an empty indexed result instead of scanning the entire drawing;
-    /// the settled/click snap path continues to use the complete fallback.
+    /// Return moving-pointer candidates and whether they cover Intersection.
+    /// Start with the discrete query so a dense aperture can skip fetching
+    /// general wires and tessellated segments that would exceed the budget.
     pub fn interaction_snap_preview_candidates_near(
         &self,
         wires: Arc<Vec<WireModel>>,
@@ -10345,18 +10375,35 @@ impl Scene {
         eye: glam::DVec3,
         bounds: iced::Rectangle,
         radius_px: f32,
-    ) -> crate::scene::pick::interaction_index::InteractionCandidates {
-        self.interaction_candidates_near_impl(
-            wires,
-            cursor,
-            view_rot,
-            eye,
-            bounds,
-            radius_px,
-            false,
-            true,
-            Some(SnapQueryCategory::DiscretePreview),
-        )
+        include_intersections: bool,
+    ) -> (InteractionCandidates, bool) {
+        let query = |wires, category| {
+            self.interaction_candidates_near_impl(
+                wires,
+                cursor,
+                view_rot,
+                eye,
+                bounds,
+                radius_px,
+                false,
+                true,
+                Some(category),
+            )
+        };
+        let discrete = query(Arc::clone(&wires), SnapQueryCategory::DiscretePreview);
+        if !include_intersections {
+            return (discrete, false);
+        }
+        if !discrete.is_indexed() {
+            // The unindexed solver budgets only wires near the cursor.
+            return (discrete, true);
+        }
+        if discrete.len() > crate::snap::LIVE_INTERSECTION_MAX_WIRES
+            || (discrete.query_aabb().is_none() && discrete.screen_query().is_none())
+        {
+            return (discrete, false);
+        }
+        (query(wires, SnapQueryCategory::Full), true)
     }
 
     pub fn interaction_pick_candidates_near(

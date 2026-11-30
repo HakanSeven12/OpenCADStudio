@@ -246,30 +246,43 @@ impl Scene {
         if (paper.x - vp.center.x).abs() > hw || (paper.y - vp.center.y).abs() > hh {
             return false;
         }
+        self.viewport_snap_clip(vp)
+            .is_none_or(|clip| clip.contains_paper_point(paper))
+    }
+
+    /// Resolve the boundary once for the move or click that ranks snap candidates.
+    pub fn active_viewport_snap_clip(&self) -> Option<crate::snap::ViewportSnapClip> {
+        let EntityType::Viewport(vp) =
+            self.session.document.get_entity(self.session.active_viewport?)?
+        else {
+            return None;
+        };
+        self.viewport_snap_clip(vp)
+    }
+
+    fn viewport_snap_clip(
+        &self,
+        vp: &document::entities::Viewport,
+    ) -> Option<crate::snap::ViewportSnapClip> {
         if !crate::entities::viewport::is_clipped(vp) {
-            return true;
+            return None;
         }
-        let Some(boundary) = self
+        let boundary = self
             .session.document
             .get_entity(vp.clip_boundary_handle)
             .and_then(crate::entities::curve::entity_curve)
-        else {
-            return false;
-        };
-        let Some(normal) = boundary.plane.normal() else {
-            return false;
-        };
-        if !boundary.curve.is_closed() || normal[0].abs() > 1e-9 || normal[1].abs() > 1e-9 {
-            return false;
-        }
-        let Some(point) = boundary.plane.project([paper.x, paper.y, vp.center.z]) else {
-            return false;
-        };
-        ocs_geom::geom2d::contains(
-            &[boundary.curve],
-            point,
-            ocs_geom::geom2d::Tolerance::new(1e-9),
-        )
+            .filter(|boundary| {
+                boundary.curve.is_closed()
+                    && boundary
+                        .plane
+                        .normal()
+                        .is_some_and(|n| n[0].abs() <= 1e-9 && n[1].abs() <= 1e-9)
+            });
+        Some(crate::snap::ViewportSnapClip {
+            center: glam::DVec3::new(vp.center.x, vp.center.y, vp.center.z),
+            size: glam::DVec2::new(vp.width, vp.height),
+            boundary,
+        })
     }
 }
 

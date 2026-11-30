@@ -36,6 +36,160 @@ fn fixture() -> (OpenCADStudio, Handle, ViewportFrame) {
     (app, line, frame)
 }
 
+#[test]
+fn moving_intersection_uses_the_entered_viewport_camera_and_model_point() {
+    use crate::ui::messages::ViewportMsg;
+    use crate::app::Message;
+    use iced::{Point, Rectangle};
+
+    let (mut app, line, frame) = fixture();
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    scene.set_current_layout("Model".into());
+    let vertical = scene.add_entity(EntityType::Line(Line::from_points(
+        Vector3::new(25.0, -50.0, 0.0),
+        Vector3::new(25.0, 50.0, 0.0),
+    )));
+    scene.set_current_layout("Dimensions".into());
+    let Some(EntityType::Viewport(viewport)) = scene.session.document.get_entity_mut(frame.viewport)
+    else {
+        panic!("missing viewport");
+    };
+    viewport.twist_angle = std::f64::consts::FRAC_PI_2;
+    viewport.view_height = 200.0;
+    viewport.custom_scale = 0.5;
+    let canvas = (1000.0, 1000.0);
+    scene.selection.borrow_mut().view.vp_size = canvas;
+    scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+        DVec3::new(-10.0, -10.0, 0.0),
+        DVec3::new(110.0, 110.0, 0.0),
+        1.0,
+    );
+    let _ = app.update(Message::EnterViewport(frame.viewport));
+    assert_eq!(app.tabs[i].scene.session.active_viewport, Some(frame.viewport));
+    app.snapper.snap_enabled = true;
+    app.snapper.snap3d_enabled = false;
+    app.snapper.grid_snap_on = false;
+    app.snapper.otrack_enabled = false;
+    app.snapper.enabled = [SnapType::Intersection].into_iter().collect();
+    app.ortho_mode = false;
+    app.polar_mode = false;
+    let _ = app.dispatch_command("LINE");
+
+    let model = DVec3::new(25.0, 0.0, 0.0);
+    let (camera, pane) = app.tabs[i].scene.viewport_edit_frame(canvas).unwrap();
+    let at = camera.project(model, Rectangle::with_size(pane.size())).unwrap();
+    let target = Point::new(at.x + pane.x, at.y + pane.y);
+    let outside = Point::new(target.x + app.snapper.osnap_radius_px * 2.0, target.y);
+    let _ = app.on_viewport_move(outside);
+    assert!(app.tabs[i].snap_result.is_none());
+    app.snap_dwell.as_mut().unwrap().last_preview_snap_at =
+        iced::time::Instant::now() - std::time::Duration::from_millis(20);
+
+    let cursor = Point::new(target.x + 3.0, target.y + 3.0);
+    let _ = app.on_viewport_move(cursor);
+    assert!(!app.snap_dwell.as_ref().unwrap().snap_resolved);
+    let preview = app.tabs[i].snap_result.expect("crossing in the entered viewport");
+    assert_eq!(preview.snap_type, SnapType::Intersection);
+    assert!((preview.world - model).length() < 1e-9);
+    assert!((preview.screen.x - target.x).abs() < 0.01);
+    assert!((preview.screen.y - target.y).abs() < 0.01);
+    let sources = [preview.source.unwrap().handle, preview.secondary_source.unwrap().handle];
+    assert!(sources.contains(&line) && sources.contains(&vertical));
+
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(cursor)));
+    assert!((app.last_point.unwrap() - model).length() < 1e-9);
+}
+
+
+#[test]
+fn entered_viewport_ranks_the_visible_intersection_at_a_curved_clip_edge() {
+    use crate::app::Message;
+    use crate::ui::messages::ViewportMsg;
+    use iced::{Point, Rectangle};
+
+    let (mut app, _, frame) = fixture();
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    let visible = DVec3::new(49.0, 0.0, 0.0);
+    let clipped = DVec3::new(50.2, 0.0, 0.0);
+    scene.set_current_layout("Model".into());
+    for x in [visible.x, clipped.x] {
+        scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(x, -10.0, 0.0),
+            Vector3::new(x, 10.0, 0.0),
+        )));
+    }
+    scene.set_current_layout("Dimensions".into());
+    let mut circle = Circle::new();
+    circle.center = Vector3::new(50.0, 50.0, 0.0);
+    circle.radius = 25.0;
+    let boundary = scene.add_entity(EntityType::Circle(circle));
+    let Some(EntityType::Viewport(viewport)) =
+        scene.session.document.get_entity_mut(frame.viewport)
+    else {
+        panic!("missing viewport");
+    };
+    viewport.twist_angle = std::f64::consts::FRAC_PI_2;
+    viewport.view_height = 200.0;
+    viewport.custom_scale = 0.5;
+    let canvas = (1000.0, 1000.0);
+    scene.selection.borrow_mut().view.vp_size = canvas;
+    scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+        DVec3::new(-10.0, -10.0, 0.0),
+        DVec3::new(110.0, 110.0, 0.0),
+        1.0,
+    );
+
+    let _ = app.update(Message::EnterViewport(frame.viewport));
+    app.snapper.snap_enabled = true;
+    app.snapper.snap3d_enabled = false;
+    app.snapper.grid_snap_on = false;
+    app.snapper.otrack_enabled = false;
+    app.snapper.enabled = [SnapType::Intersection].into_iter().collect();
+    app.ortho_mode = false;
+    app.polar_mode = false;
+    let _ = app.dispatch_command("LINE");
+
+    let (camera, pane) = app.tabs[i].scene.viewport_edit_frame(canvas).unwrap();
+    let project = |model| {
+        let local = camera.project(model, Rectangle::with_size(pane.size())).unwrap();
+        Point::new(local.x + pane.x, local.y + pane.y)
+    };
+    let cursor = project(DVec3::new(49.9, 0.0, 0.0));
+    let _ = app.on_viewport_move(cursor);
+    let before_clip = app.tabs[i].snap_result.expect("closest crossing before clipping");
+    assert!((before_clip.world - clipped).length() < 1e-9);
+
+    let Some(EntityType::Viewport(viewport)) = app.tabs[i]
+        .scene
+        .session
+        .document
+        .get_entity_mut(frame.viewport)
+    else {
+        panic!("missing viewport");
+    };
+    viewport.clip_boundary_handle = boundary;
+    viewport.status.non_rectangular_clipping = true;
+
+    // The next move is unsampled. A previously cached marker must obey the
+    // newly applied boundary even before the next candidate search.
+    let cursor = Point::new(cursor.x + 0.25, cursor.y);
+    app.snap_dwell.as_mut().unwrap().last_preview_snap_at = iced::time::Instant::now();
+    let _ = app.on_viewport_move(cursor);
+    assert!(app.tabs[i].snap_result.is_none());
+
+    app.snap_dwell.as_mut().unwrap().last_preview_snap_at =
+        iced::time::Instant::now() - std::time::Duration::from_millis(20);
+    let _ = app.on_viewport_move(cursor);
+    let preview = app.tabs[i].snap_result.expect("visible crossing before dwell");
+    assert_eq!(preview.snap_type, SnapType::Intersection);
+    assert!((preview.world - visible).length() < 1e-9);
+
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(cursor)));
+    assert!((app.last_point.unwrap() - visible).length() < 1e-9);
+}
+
 fn hit(frame: ViewportFrame, source: Handle, model: DVec3) -> SnapResult {
     SnapResult {
         world: frame.model_to_paper(model),

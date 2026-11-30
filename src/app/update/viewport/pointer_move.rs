@@ -3,6 +3,10 @@ use super::super::util::*;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_viewport_move_inner(&mut self, p: Point) -> Task<Message> {
+        self.with_entered_viewport_snap_clip(|app| app.move_viewport_pointer(p))
+    }
+
+    fn move_viewport_pointer(&mut self, p: Point) -> Task<Message> {
         crate::perf::note_pointer_move();
         // A ribbon dropdown is open over the viewport. Its backdrop
         // cannot swallow cursor motion — in iced 0.14 mouse_area/opaque
@@ -1512,9 +1516,9 @@ impl OpenCADStudio {
         self.quad_hover_step(i, p, 0);
 
         // Throttle: while a plain point pick is active and the cursor is still
-        // settling, defer continuous / pairwise snap modes to SnapDwellTick.
-        // Keep discrete feature snaps (Endpoint, Node, Midpoint, etc.) live so
-        // the marker and rubber-band can still attach to geometry while moving.
+        // settling, defer the full snap pass to SnapDwellTick. Keep discrete
+        // features, Nearest, and bounded geometric Intersection live so the
+        // marker and rubber band can still attach while moving.
         // Entity/structure/tangent picks, selection windows, grid snap,
         // active tracking/parallel guides, explicit angle overrides, active
         // Shift axis locks, and custom command cursor axes take the full pass
@@ -1556,13 +1560,13 @@ impl OpenCADStudio {
                     (camera.view_proj_rte(bounds), camera.eye())
                 }
             };
-            // Large drawings can spend more time finding discrete snap
-            // candidates than updating the cursor. Keep the crosshair and
+            // On large drawings, finding snap candidates can cost more
+            // than updating the cursor. Keep the crosshair and
             // rubber-band current for every event, but cap this expensive
             // preview pass at 60 Hz. Click and settled-dwell paths still run
             // the authoritative full snap at the exact pointer position.
-            let discrete_preview_enabled = self.snapper.has_live_preview_enabled();
-            let run_discrete_preview = discrete_preview_enabled
+            let live_preview_enabled = self.snapper.has_live_preview_enabled();
+            let run_live_preview = live_preview_enabled
                 && self
                     .snap_dwell
                     .as_ref()
@@ -1573,15 +1577,15 @@ impl OpenCADStudio {
             // preview budget rather than running full snapping each event.
             let refresh_replacement_preview = self.tabs[i].active_cmd.as_ref().is_some_and(|cmd| {
                 !cmd.preview_hidden_handles().is_empty() || cmd.block_parameter_test().and_then(|c| c.block_parameter_target()).is_some()
-            }) && (run_discrete_preview
+            }) && (run_live_preview
                 || self
                     .snap_dwell
                     .as_ref()
                     .is_some_and(|dwell| dwell.discrete_preview_due_at(Instant::now())));
-            // F3 off (or only continuous modes configured) means this live
+            // With no supported snap modes enabled, this live
             // pass cannot produce a snap. Avoid even querying the large scene
             // index; the full settled/click pass remains authoritative.
-            let snap = if run_discrete_preview {
+            let snap = if run_live_preview {
                 let all_wires = if let (Some(_), Some(handle)) =
                     (&edit_cam, self.tabs[i].scene.session.active_viewport)
                 {
@@ -1591,15 +1595,21 @@ impl OpenCADStudio {
                 } else {
                     self.tabs[i].scene.hit_test_wires()
                 };
-                let nearest_wires = all_wires.clone();
+                let intersections = self.snapper.has_live_intersection_enabled();
+                let nearest = self.snapper.snap_enabled
+                    && self.snapper.is_on(crate::snap::SnapType::Nearest);
+                let nearest_wires = nearest.then(|| all_wires.clone());
                 let candidate_started = crate::perf::enabled().then(Instant::now);
-                let snap_candidates = self.tabs[i].scene.interaction_snap_preview_candidates_near(
+                let (snap_candidates, intersections_ready) = self.tabs[i]
+                    .scene
+                    .interaction_snap_preview_candidates_near(
                     all_wires,
                     cursor_world,
                     view_rot,
                     eye,
                     bounds,
                     self.snapper.osnap_radius_px,
+                    intersections,
                 );
                 let candidate_ms = crate::perf::elapsed_ms(candidate_started);
                 let evaluation_started = crate::perf::enabled().then(Instant::now);
@@ -1611,23 +1621,44 @@ impl OpenCADStudio {
                     bounds,
                     self.tabs[i].snap_result,
                 );
-                // Nearest is continuous, so the discrete candidates above carry
-                // no segments for it. Query the cursor's neighbourhood with
-                // segments only when Nearest is on; without this the point
-                // jumped between cursor and object on every slow move.
-                let snap = if self.snapper.is_on(crate::snap::SnapType::Nearest) {
-                    let near_candidates = self.tabs[i].scene.interaction_candidates_near(
-                        nearest_wires,
+                let snap = if intersections_ready {
+                    let intersection = self.snapper.snap_intersection_preview(
                         cursor_world,
+                        p,
+                        &snap_candidates,
                         view_rot,
                         eye,
                         bounds,
-                        self.snapper.osnap_radius_px,
+                        self.tabs[i].snap_result,
                     );
+                    crate::snap::merge_stable_preview(
+                        snap,
+                        intersection,
+                        p,
+                        self.tabs[i].snap_result,
+                    )
+                } else {
+                    snap
+                };
+                let snap = if nearest {
+                    // Nearest uses its own query when Intersection deferred
+                    // and the preview candidates omit segments.
+                    let near_candidates = nearest_wires
+                        .filter(|_| !intersections_ready)
+                        .map(|wires| {
+                            self.tabs[i].scene.interaction_candidates_near(
+                                wires,
+                                cursor_world,
+                                view_rot,
+                                eye,
+                                bounds,
+                                self.snapper.osnap_radius_px,
+                            )
+                        });
                     let near = self.snapper.snap_nearest_preview(
                         cursor_world,
                         p,
-                        &near_candidates,
+                        near_candidates.as_ref().unwrap_or(&snap_candidates),
                         view_rot,
                         eye,
                         bounds,
@@ -1675,27 +1706,47 @@ impl OpenCADStudio {
                     }
                 }
                 snap
-            } else if discrete_preview_enabled {
+            } else if live_preview_enabled {
                 // Keep the last sample's marker until the next sample decides.
                 // The object under the cursor offers its nearest point from
                 // anywhere along it (#1914), so that marker is often outside
                 // the aperture; dropping it here made the point jump between
                 // the snap and the cursor on every other move (#2882).
-                self.tabs[i].snap_result
+                self.tabs[i]
+                    .snap_result
+                    .filter(|hit| {
+                        hit.snap_type != crate::snap::SnapType::Intersection
+                            || (self.snapper.has_live_intersection_enabled()
+                                && tile_b.contains(hit.screen)
+                                && crate::snap::pulling_snap(
+                                    Some(*hit),
+                                    p_full,
+                                    self.snapper.osnap_radius_px,
+                                )
+                                .is_some())
+                    })
+                    .map(|mut hit| {
+                        // This cached hit is in canvas pixels. The new hit is
+                        // published with the pane offset after local evaluation.
+                        hit.screen.x -= tile_b.x;
+                        hit.screen.y -= tile_b.y;
+                        hit
+                    })
+                    .filter(|hit| self.snapper.snap_visible_in_viewport(hit.screen, bounds))
             } else {
                 None
             };
             // Keep the pale, stationary STRETCH reference snappable in the
             // capped fast path, without restoring its hidden resident wires or
             // feeding its geometry into the main drawing interaction index.
-            let original_snap = if run_discrete_preview || refresh_replacement_preview {
+            let original_snap = if run_live_preview || refresh_replacement_preview {
                 self.command_original_snap_hit(i, p, view_rot, eye, bounds)
             } else {
                 None
             };
             let snap = crate::snap::merge_snap(snap, original_snap, p);
             // An unsampled move far off the dwelt point still ends that dwell.
-            if !run_discrete_preview && self.snapper.tracking_active() {
+            if !run_live_preview && self.snapper.tracking_active() {
                 let wires = self.tabs[i].scene.hit_test_wires();
                 self.snapper.note_unsampled_move(
                     p,
@@ -1774,7 +1825,7 @@ impl OpenCADStudio {
                 dwell.tab = i;
                 dwell.preview_dirty = !refresh_preview;
                 dwell.snap_resolved = false;
-                if run_discrete_preview || refresh_replacement_preview {
+                if run_live_preview || refresh_replacement_preview {
                     dwell.last_preview_snap_at = Instant::now();
                 }
             }
@@ -2044,7 +2095,7 @@ impl OpenCADStudio {
                     .is_on_3d(crate::snap::SnapType::FacePerpendicular)
                     || self.snapper.is_on_3d(crate::snap::SnapType::NearestFace))
             {
-                let face_hit = self.tabs[i].scene.solid_face_snaps(
+                let face_hit = self.tabs[i].scene.solid_face_snaps_with_clip(
                     p,
                     view_rot,
                     eye,
@@ -2054,6 +2105,7 @@ impl OpenCADStudio {
                     self.snapper
                         .is_on_3d(crate::snap::SnapType::FacePerpendicular),
                     self.snapper.is_on_3d(crate::snap::SnapType::NearestFace),
+                    self.snapper.viewport_clip(),
                 );
                 if face_hit.is_some() {
                     self.tabs[i].snap_result =

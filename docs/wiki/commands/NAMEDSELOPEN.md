@@ -22,6 +22,8 @@ Each row shows the name of a set and the number of its members. A number in brac
 | **Delete** | Deletes the picked set. Its objects do not change. |
 | **Hide** | Hides the members of the picked set, as [`HIDEOBJECTS`](HIDEOBJECTS-Command) does. |
 | **Isolate** | Shows only the members of the picked set, as [`ISOLATEOBJECTS`](ISOLATEOBJECTS-Command) does. [`UNISOLATEOBJECTS`](UNISOLATEOBJECTS-Command) shows all objects again. |
+| **Unhide** | Shown in place of **Hide** when Hide (or [`HIDEOBJECTS`](HIDEOBJECTS-Command)) hid members of the picked set and has none of them left to hide in this space. Shows those members again; other hidden objects stay hidden. Undo takes it back. |
+| **Unisolate** | Shown in place of **Isolate** when the isolation keeps only members of the picked set. Ends the isolation, as [`UNISOLATEOBJECTS`](UNISOLATEOBJECTS-Command) does: every hidden object shows again, also those of other sets and those the drawing saved as invisible. |
 
 ## Show hidden and locked
 With **Show hidden and locked** on, the members of the picked set show and can be edited, also when they are hidden or locked:

@@ -55,6 +55,10 @@ pub enum NamedSelectionsMsg {
     Delete,
     Hide,
     Isolate,
+    /// Show the picked set's members again that HIDEOBJECTS hid.
+    Unhide,
+    /// End the isolation of the picked set (UNISOLATEOBJECTS).
+    Unisolate,
     /// The "Show hidden and locked" check box.
     ShowHidden(bool),
     /// The list was scrolled: its offset and its viewport height.
@@ -70,6 +74,9 @@ pub struct NamedSelectionsPalette {
     /// "Show hidden and locked": the picked set's hidden members show and
     /// its locked members can be edited. Off each time the palette opens.
     pub show_hidden: bool,
+    /// Whether the picked set is hidden or isolated now: Hide and Isolate
+    /// read Unhide and Unisolate.
+    pub picked_visibility: crate::scene::NamedSelectionVisibility,
     /// The name of the set the user picked.
     pub picked: Option<String>,
     /// The name typed in the Save box, while it is open.
@@ -180,22 +187,43 @@ pub fn view<'a>(
     ]
     .spacing(km::TOOL_GAP)
     .align_y(iced::Center);
+    // A hidden set reads Unhide, an isolated one Unisolate.
+    let hidden = palette.picked_visibility == crate::scene::NamedSelectionVisibility::Hidden;
+    let isolated = palette.picked_visibility == crate::scene::NamedSelectionVisibility::Isolated;
+    let hide_button = if hidden {
+        kit::text_button(
+            crate::t!("Unhide").into_owned(),
+            needs_pick(NamedSelectionsMsg::Unhide),
+            false,
+        )
+    } else {
+        kit::text_button(
+            crate::t!("Hide").into_owned(),
+            needs_pick(NamedSelectionsMsg::Hide),
+            false,
+        )
+    };
+    let isolate_button = if isolated {
+        kit::text_button(
+            crate::t!("Unisolate").into_owned(),
+            needs_pick(NamedSelectionsMsg::Unisolate),
+            false,
+        )
+    } else {
+        kit::text_button(
+            crate::t!("Isolate").into_owned(),
+            needs_pick(NamedSelectionsMsg::Isolate),
+            false,
+        )
+    };
     let second = row![
         kit::text_button(
             crate::t!("Delete").into_owned(),
             needs_pick(NamedSelectionsMsg::Delete),
             false,
         ),
-        kit::text_button(
-            crate::t!("Hide").into_owned(),
-            needs_pick(NamedSelectionsMsg::Hide),
-            false
-        ),
-        kit::text_button(
-            crate::t!("Isolate").into_owned(),
-            needs_pick(NamedSelectionsMsg::Isolate),
-            false,
-        ),
+        hide_button,
+        isolate_button,
         Space::new().width(Fill),
     ]
     .spacing(km::TOOL_GAP)

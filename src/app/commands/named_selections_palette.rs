@@ -42,6 +42,17 @@ impl OpenCADStudio {
         }
     }
 
+    /// Whether the picked set of the active tab is hidden or isolated now.
+    fn update_picked_visibility(&mut self) {
+        let i = self.active_tab;
+        self.named_selections.picked_visibility = self
+            .named_selections
+            .picked
+            .as_ref()
+            .map(|name| self.tabs[i].scene.named_selection_visibility(name))
+            .unwrap_or_default();
+    }
+
     /// Reveal the picked set's members in the current space of the active
     /// tab while "Show hidden and locked" is on, and nothing anywhere else.
     /// Each scene redraws only the handles that change.
@@ -116,6 +127,7 @@ impl OpenCADStudio {
             })
             .collect();
         self.named_selections.set_rows(key, rows);
+        self.update_picked_visibility();
     }
 }
 
@@ -151,6 +163,7 @@ impl OpenCADStudio {
                 if let Some(saved) = self.select_named_selection_members(i, &name) {
                     self.named_selections.picked = Some(saved);
                 }
+                self.update_picked_visibility();
                 Task::none()
             }
             Msg::ShowHidden(on) => {
@@ -182,6 +195,7 @@ impl OpenCADStudio {
                 let task = self.named_selection_change(i, Gather::Save, &name);
                 if self.tabs[i].scene.named_selection(&name).is_some() {
                     self.named_selections.picked = Some(name);
+                    self.update_picked_visibility();
                 }
                 task
             }
@@ -229,6 +243,7 @@ impl OpenCADStudio {
                     && (scene.named_selection(&old).is_none() || old.eq_ignore_ascii_case(&new));
                 if renamed {
                     self.named_selections.picked = Some(new);
+                    self.update_picked_visibility();
                     self.named_selections.rename = None;
                 }
                 task
@@ -244,6 +259,34 @@ impl OpenCADStudio {
                 self.named_selections.scroll = (offset, height);
                 Task::none()
             }
+            Msg::Unhide => {
+                let Some(name) = self.named_selections.picked.clone() else {
+                    return Task::none();
+                };
+                let members = self.tabs[i].scene.named_selection_members_here(&name);
+                // One undo step, as HIDEOBJECTS takes one.
+                let scene = &self.tabs[i].scene;
+                let before = scene.session.visibility.object_isolation.clone();
+                let selected_before = scene
+                    .session
+                    .selection_set
+                    .selected
+                    .iter()
+                    .copied()
+                    .collect();
+                let shown = self.tabs[i].scene.unhide_objects(&members);
+                self.push_object_visibility_history(
+                    i,
+                    crate::app::tab_document::HistoryLabel::Message("Unhide"),
+                    before,
+                    selected_before,
+                );
+                self.command_line
+                    .push_info(crate::tf!("{shown} objects shown.").as_ref());
+                self.update_picked_visibility();
+                Task::none()
+            }
+            Msg::Unisolate => self.dispatch_command("UNISOLATEOBJECTS"),
             Msg::Hide | Msg::Isolate => {
                 let Some(name) = self.named_selections.picked.clone() else {
                     return Task::none();

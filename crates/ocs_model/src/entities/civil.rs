@@ -480,6 +480,11 @@ fn area_border(shape: &document::classes::civil::SubassemblyShape, area: &[u32])
         Some((*l.first()?, *l.last()?))
     };
     let mut remaining: Vec<(u32, u32)> = area.iter().map(|&l| ends(l)).collect::<Option<_>>()?;
+    // An area without links has no border (and must not stop the drawing
+    // from opening).
+    if remaining.is_empty() {
+        return None;
+    }
     let (a, b) = remaining.remove(0);
     let mut ring = vec![a, b];
     while !remaining.is_empty() {

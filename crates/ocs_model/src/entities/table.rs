@@ -1065,12 +1065,10 @@ fn formula_over_formula_cells(
         rest = &after[end + 2..];
     }
     expression.push_str(rest);
-    let expression = expression
-        .split(r"\f ")
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_string();
+    let (expression, number_format) = match expression.split_once(r"\f ") {
+        Some((body, format)) => (body.trim().to_string(), Some(format.trim().to_string())),
+        None => (expression.trim().to_string(), None),
+    };
     // Field cells show what they show; the plain evaluator reads that.
     DEPTH.with(|d| d.set(depth + 1));
     let mut shown_table = table.clone();
@@ -1085,7 +1083,19 @@ fn formula_over_formula_cells(
         }
     }
     DEPTH.with(|d| d.set(depth));
-    evaluate_table_formula(&shown_table, &format!("={expression}"))
+    let value = evaluate_table_formula(&shown_table, &format!("={expression}"))?;
+    // The number format kept after the formula (`\f "%lu2%pr1"`) applies to
+    // the total as it does to any other formula cell.
+    Some(match number_format.filter(|format| !format.is_empty()) {
+        Some(format) => crate::entities::field::evaluate(
+            document,
+            &format!(r"\AcExpr ({value}) \f {format}"),
+            &[],
+            Some(table.common.handle),
+        )
+        .unwrap_or(value),
+        None => value,
+    })
 }
 
 fn shown_cell_text_of(
@@ -7898,6 +7908,50 @@ mod sum_over_formula_cells_tests {
             shown_total(r"(A1*%<\AcVar CustomDP.Panou_Putere>%)/1000", Some("455"), Some(1)),
             "136.5"
         );
+    }
+
+    /// The total keeps the number format its formula carries after the
+    /// expression (`\f "%lu2%pr2"`), over cells that carry one too.
+    #[test]
+    fn sum_over_formula_cells_keeps_its_number_format() {
+        let mut document = document::Document::new();
+        document.summary_info.custom_properties = vec![("Panou_Putere".into(), "455".into())];
+        let mut table = Table::new(document::types::Vector3::new(0.0, 0.0, 0.0), 3, 4);
+        table.set_cell_text(0, 0, "100");
+        let handle = document
+            .add_entity(EntityType::Table(Box::new(table)))
+            .expect("table");
+        for column in 0..4 {
+            document
+                .set_table_cell_field(
+                    handle,
+                    1,
+                    column,
+                    r"%<\_FldIdx 0>%",
+                    vec![document::fields::NewField::new(
+                        r#"\AcExpr ((A1*%<\AcVar CustomDP.Panou_Putere>%)/1000) \f "%lu2%pr1""#,
+                        "",
+                    )],
+                )
+                .expect("formula cell");
+        }
+        document
+            .set_table_cell_field(
+                handle,
+                2,
+                0,
+                r"%<\_FldIdx 0>%",
+                vec![document::fields::NewField::new(
+                    r#"\AcExpr (Sum(A2:D2)) \f "%lu2%pr2""#,
+                    "",
+                )],
+            )
+            .expect("total cell");
+        let Some(EntityType::Table(table)) = document.get_entity(handle) else {
+            panic!("table");
+        };
+        assert_eq!(shown_cell_text(&document, table, 1, 0), "45.5");
+        assert_eq!(shown_cell_text(&document, table, 2, 0), "182.00");
     }
 }
 

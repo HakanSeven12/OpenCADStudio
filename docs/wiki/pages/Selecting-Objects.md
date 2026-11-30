@@ -64,7 +64,7 @@ When a command asks you to select objects, you can also type one of these:
 
 ## Selection sets saved by name
 
-`NAMEDSEL` saves the selected objects as a set under a name, in the drawing. Recall a set later to select its members again, or type `N` and the name at any "Select objects:" prompt. **Add** and **Remove** change the members of a set without saving it again. A set is not a group: its objects do not act as one object.
+`NAMEDSEL` saves the selected objects as a set under a name, in the drawing. Recall a set later to select its members again, or type `N` and the name at any "Select objects:" prompt. **Add** and **Remove** change the members of a set without saving it again. A set is not a group: its objects do not act as one object. The **Selection Sets** palette (`NAMEDSELOPEN`, Home tab › Groups panel) lists the sets and does all of this with buttons.
 
 ## Isolating and hiding
 

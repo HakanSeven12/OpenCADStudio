@@ -1,7 +1,9 @@
 ---
 summary: Saves selection sets by name in the drawing, and recalls, changes, renames, deletes and lists them.
-related: SELECT, GROUP, QSELECT, SELECTPREVIOUS
+related: NAMEDSELOPEN, SELECT, GROUP, QSELECT, SELECTPREVIOUS
 ---
+
+The [`NAMEDSELOPEN`](NAMEDSELOPEN-Command) palette does the same with buttons.
 
 ## Usage
 1. Select objects, or run the command with nothing selected.

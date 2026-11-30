@@ -367,7 +367,7 @@ impl Scene {
         if old_annotation != annotation && self.session.document.get_entity(old_annotation).is_some() {
             touched.push(old_annotation);
         }
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             for &handle in &touched {
                 let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
@@ -424,7 +424,7 @@ impl Scene {
         if !matches!(&*before, EntityType::Dimension(d) if !d.base().block_name.is_empty()) {
             return;
         }
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             self.record_undo_before(handle, Some(before));
         }
         if let Some(EntityType::Dimension(d)) = self.session.document.get_entity_mut(handle) {
@@ -440,7 +440,7 @@ impl Scene {
         let handles: Vec<Handle> = self
             .without_sheet_viewports(handles)
             .into_iter()
-            .filter(|&h| !self.is_layer_locked(h) && !self.is_fixed_in_place(h))
+            .filter(|&h| !self.is_layer_locked(h) && !self.session.is_fixed_in_place(h))
             .collect();
         let handles = &handles[..];
         let selection: rustc_hash::FxHashSet<Handle> = handles.iter().copied().collect();
@@ -595,7 +595,7 @@ impl Scene {
         let mut refresh_solid_handles = Vec::new();
         let mut scaled_table_handles = Vec::new();
         for &h in handles {
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let context_objects = self
                     .session.document
                     .get_entity(h)
@@ -607,7 +607,7 @@ impl Scene {
                     })
                     .unwrap_or_default();
                 for (handle, object) in context_objects {
-                    self.record_undo_object_before(handle, Some(object));
+                    self.session.record_undo_object_before(handle, Some(object));
                 }
             }
             let insert_attributes_before = self.session.document.get_entity(h).and_then(|entity| {
@@ -621,7 +621,7 @@ impl Scene {
                     .then(|| insert.attributes.clone())
             });
             // Delta-undo: capture the pre-transform image before mutating.
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(h);
                 self.record_undo_before(h, before);
             }
@@ -634,7 +634,7 @@ impl Scene {
             if scaled_table.is_some() {
                 scaled_table_handles.push(h);
             }
-            if scaled_table.is_some() && self.is_recording_undo() {
+            if scaled_table.is_some() && self.session.is_recording_undo() {
                 if let Some(EntityType::Table(table)) = self.session.document.get_entity(h) {
                     let members =
                         crate::entities::table::scaling::picture_members(table, &self.session.document);
@@ -736,7 +736,7 @@ impl Scene {
         // These are entities not named in the reported change set, so a delta
         // must capture their before-images here or a dimension move won't undo.
         for (h, placement) in &dim_block_subs {
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(*h);
                 self.record_undo_before(*h, before);
             }
@@ -770,7 +770,7 @@ impl Scene {
             &transformed_refs,
             &retained_originals,
         );
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             for handle in scaled_table_handles {
                 if let Some(EntityType::Table(table)) = self.session.document.get_entity(handle) {
                     let members =
@@ -871,7 +871,7 @@ impl Scene {
             if is_structural {
                 continue;
             }
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
             }
@@ -928,7 +928,7 @@ impl Scene {
             })
             .collect();
         for (handle, attribute_transform) in references {
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
             }
@@ -944,7 +944,7 @@ impl Scene {
                     None
                 };
             if let Some(before) = attributes_before {
-                if self.is_recording_undo() {
+                if self.session.is_recording_undo() {
                     let context_objects = self
                         .session.document
                         .get_entity(handle)
@@ -956,7 +956,7 @@ impl Scene {
                         })
                         .unwrap_or_default();
                     for (object_handle, object) in context_objects {
-                        self.record_undo_object_before(object_handle, Some(object));
+                        self.session.record_undo_object_before(object_handle, Some(object));
                     }
                 }
                 crate::scene::annotative::transform_insert_attribute_contexts(
@@ -1072,7 +1072,7 @@ impl Scene {
         let (cross, owner_of) = self.prepare_xdict_copies(&roots);
         let mut created = Vec::new();
         // Block records and cloned objects require full-snapshot undo, like COPY.
-        self.poison_undo_recording();
+        self.session.poison_undo_recording();
         for ((common, to, attribute), scales) in pairs.iter().zip(scales) {
             let root = if scales.is_empty() {
                 common.xdictionary_handle.and_then(|root| {
@@ -1539,7 +1539,7 @@ impl Scene {
         // Objects on a locked layer can be selected but not copied.
         let clones: Vec<(Handle, EntityType, Vec<Handle>, Option<Handle>)> = copy_handles
             .iter()
-            .filter(|&&h| !self.is_layer_locked(h) && !self.is_fixed_in_place(h))
+            .filter(|&&h| !self.is_layer_locked(h) && !self.session.is_fixed_in_place(h))
             .filter_map(|&h| {
                 let entity = self.session.document.get_entity(h)?.clone();
 
@@ -1606,7 +1606,7 @@ impl Scene {
             .collect::<Vec<_>>();
         let (cross, owner_of) = self.prepare_xdict_copies(&roots);
         // A copied field joins the FIELDLIST; undo puts the list back.
-        if self.is_recording_undo() && roots.iter().any(|(_, root)| root.is_some()) {
+        if self.session.is_recording_undo() && roots.iter().any(|(_, root)| root.is_some()) {
             let lists: Vec<(Handle, document::objects::ObjectType)> = self
                 .session.document
                 .objects
@@ -1617,7 +1617,7 @@ impl Scene {
                 .map(|(handle, object)| (*handle, object.clone()))
                 .collect();
             for (handle, before) in lists {
-                self.record_undo_object_before(handle, Some(before));
+                self.session.record_undo_object_before(handle, Some(before));
             }
         }
         let mut created_objects = Vec::new();
@@ -1661,7 +1661,7 @@ impl Scene {
                         // Delta-undo: a copied dimension adds a fresh anonymous
                         // *D block record — non-entity state a pure-entity delta
                         // can't restore. Poison so the app keeps a full snapshot.
-                        self.poison_undo_recording();
+                        self.session.poison_undo_recording();
                         if let EntityType::Dimension(d) = &mut entity {
                             d.base_mut().block_name = new_bn;
                         }
@@ -1736,7 +1736,7 @@ impl Scene {
                         );
                         // The cloned tree lives in document.objects — outside
                         // a pure-entity delta; keep undo on the full snapshot.
-                        self.poison_undo_recording();
+                        self.session.poison_undo_recording();
                     }
                 }
                 let mut copied_context_sources = Vec::new();
@@ -1768,7 +1768,7 @@ impl Scene {
                         source.common.xdictionary_handle = Some(new_root);
                         copied_context_sources.push(source);
                     }
-                    self.poison_undo_recording();
+                    self.session.poison_undo_recording();
                 }
                 if !copied_context_sources.is_empty() {
                     crate::scene::annotative::transform_insert_attribute_contexts(
@@ -1788,12 +1788,12 @@ impl Scene {
 
                     // Annotation contexts add dictionary/object records outside the entity
                     // delta itself, so keep undo on the safe full-snapshot path.
-                    if self.is_recording_undo() {
-                        self.poison_undo_recording();
+                    if self.session.is_recording_undo() {
+                        self.session.poison_undo_recording();
                     }
                 }
                 // Delta-undo: a copy's before-image is "nothing" (undo erases it).
-                if self.is_recording_undo() {
+                if self.session.is_recording_undo() {
                     self.record_undo_before(h, None);
                 }
                 let new_model = match self.session.document.get_entity(h) {
@@ -1920,32 +1920,12 @@ impl Scene {
 
     // ── Grip editing ──────────────────────────────────────────────────────
 
-    pub fn solid_history_objects(
-        &self,
-        handle: Handle,
-    ) -> Vec<(Handle, document::objects::ObjectType)> {
-        let Some(graph) = self.session.document.solid_history_graph(handle) else {
-            return Vec::new();
-        };
-        std::iter::once(graph.root)
-            .chain(graph.nodes)
-            .chain(graph.evaluation_graph)
-            .filter_map(|object_handle| {
-                self.session.document
-                    .objects
-                    .get(&object_handle)
-                    .cloned()
-                    .map(|object| (object_handle, object))
-            })
-            .collect()
-    }
-
     fn record_solid_history_before(&mut self, handle: Handle) {
-        if !self.is_recording_undo() {
+        if !self.session.is_recording_undo() {
             return;
         }
-        for (object_handle, object) in self.solid_history_objects(handle) {
-            self.record_undo_object_before(object_handle, Some(object));
+        for (object_handle, object) in self.session.solid_history_objects(handle) {
+            self.session.record_undo_object_before(object_handle, Some(object));
         }
     }
 
@@ -1957,9 +1937,9 @@ impl Scene {
         let Some(graph) = self.session.document.create_solid_history(handle, operation) else {
             return false;
         };
-        self.record_undo_object_before(graph.root, None);
+        self.session.record_undo_object_before(graph.root, None);
         for node in graph.nodes.into_iter().chain(graph.evaluation_graph) {
-            self.record_undo_object_before(node, None);
+            self.session.record_undo_object_before(node, None);
         }
         self.sync_solid_reference_point(handle);
         true
@@ -1988,7 +1968,7 @@ impl Scene {
         // A history saved without an evaluation graph gets one on append.
         for node in graph.nodes.into_iter().chain(graph.evaluation_graph) {
             if !previous.contains(&node) {
-                self.record_undo_object_before(node, None);
+                self.session.record_undo_object_before(node, None);
             }
         }
         self.sync_solid_reference_point(handle);
@@ -2037,7 +2017,7 @@ impl Scene {
         }
         if first != target {
             self.delete_solid_history(target);
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(target);
                 self.record_undo_before(target, before);
             }
@@ -2062,7 +2042,7 @@ impl Scene {
             .collect();
         self.record_solid_history_before(target);
         self.record_solid_history_before(tool);
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             // The tool loses its history link; undo must give it back.
             let before = self.session.document.get_entity_arc(tool);
             self.record_undo_before(tool, before);
@@ -2075,7 +2055,7 @@ impl Scene {
         };
         for node in graph.nodes.into_iter().chain(graph.evaluation_graph) {
             if !previous.contains(&node) {
-                self.record_undo_object_before(node, None);
+                self.session.record_undo_object_before(node, None);
             }
         }
         true
@@ -2106,15 +2086,15 @@ impl Scene {
         let Some(graph) = self.session.document.copy_solid_history(source, target) else {
             return false;
         };
-        self.record_undo_object_before(graph.root, None);
+        self.session.record_undo_object_before(graph.root, None);
         for node in graph.nodes {
-            self.record_undo_object_before(node, None);
+            self.session.record_undo_object_before(node, None);
         }
         true
     }
 
     pub fn delete_solid_history(&mut self, handle: Handle) {
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             // The codec also clears the entity's history handle. Capture that
             // link before deletion so undo reconnects the restored graph.
             let before = self.session.document.get_entity_arc(handle);
@@ -2967,7 +2947,7 @@ impl Scene {
                 let Some(body) = self.models.solid_models.get(&handle).cloned() else {
                     return false;
                 };
-                if self.is_recording_undo() {
+                if self.session.is_recording_undo() {
                     let before = self.session.document.get_entity_arc(handle);
                     self.record_undo_before(handle, before);
                 }
@@ -3395,7 +3375,7 @@ impl Scene {
                 handle,
                 delta,
             ) {
-                self.poison_undo_recording();
+                self.session.poison_undo_recording();
             }
             for attribute in &attributes {
                 crate::scene::annotative::translate_insert_attribute_contexts(
@@ -3420,7 +3400,7 @@ impl Scene {
                 let delta = new_landing - old_landing;
 
                 if delta.length_squared() > 1.0e-20 {
-                    if self.is_recording_undo() {
+                    if self.session.is_recording_undo() {
                         if let Some(before) = self.session.document.get_entity_arc(annotation_handle) {
                             self.record_undo_before(annotation_handle, Some(before));
                         }
@@ -3434,7 +3414,7 @@ impl Scene {
                     }
 
                     if self.sync_displayed_annotation_context(annotation_handle) {
-                        self.poison_undo_recording();
+                        self.session.poison_undo_recording();
                     }
                     self.bump_entities(&[(annotation_handle, crate::scene::ChangeKind::Modified)]);
                 }
@@ -3448,7 +3428,7 @@ impl Scene {
         if !matches!(self.session.document.get_entity(handle), Some(EntityType::Insert(_)))
             && self.sync_displayed_annotation_context(handle)
         {
-            self.poison_undo_recording();
+            self.session.poison_undo_recording();
         }
         // A dimension loaded from a file renders through its baked *D block;
         // the grip only moved a definition point, so the baked graphics are
@@ -3545,7 +3525,7 @@ impl Scene {
         if delta.length_squared() <= 1.0e-24 {
             return;
         }
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             let context_objects = self
                 .session.document
                 .get_entity(handle)
@@ -3557,7 +3537,7 @@ impl Scene {
                 })
                 .unwrap_or_default();
             for (object_handle, object) in context_objects {
-                self.record_undo_object_before(object_handle, Some(object));
+                self.session.record_undo_object_before(object_handle, Some(object));
             }
         }
         for attribute in &before.attributes {
@@ -3644,7 +3624,7 @@ mod leader_annotation_reactor_tests {
         scene.begin_undo_recording();
         let (leader, annotation) = add_pair(&mut scene);
         assert!(scene.link_leader_annotation(leader, annotation));
-        let recording = scene.take_undo_recording().unwrap();
+        let recording = scene.session.take_undo_recording().unwrap();
         assert!(matches!(recording.before.get(&leader), Some(None)));
         assert!(matches!(recording.before.get(&annotation), Some(None)));
         assert!(scene
@@ -4253,7 +4233,7 @@ mod copy_entities_xdict_tests {
             objects_before, objects_after,
             "xdict-free copy must add no document.objects entries"
         );
-        let recording = scene.take_undo_recording().expect("recording open");
+        let recording = scene.session.take_undo_recording().expect("recording open");
         assert!(
             !recording.poisoned,
             "xdict-free copy must stay on the delta-undo path"

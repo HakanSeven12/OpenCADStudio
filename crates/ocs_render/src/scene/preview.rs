@@ -894,7 +894,7 @@ impl Scene {
     pub(super) fn table_indicator_overlay(&self, pixel: f64) -> (Vec<WireModel>, Vec<HatchModel>) {
         let mut wires = Vec::new();
         let mut hatches = Vec::new();
-        let picked = self.table_cells_handle();
+        let picked = self.session.table_cells_handle();
         for &handle in &self.session.selection_set.selected_order {
             let Some(EntityType::Table(table)) = self.session.document.get_entity(handle) else {
                 continue;

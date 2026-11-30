@@ -3108,7 +3108,7 @@ mod tests {
         host.set_reference_only(handle, true)
             .expect("idempotent re-mark");
         drop(host);
-        assert!(app.tabs[tab].scene.is_reference_only(handle));
+        assert!(app.tabs[tab].scene.session.is_reference_only(handle));
 
         app.notify_plugins_document_changed();
         let epoch = app.tabs[tab].scene.epochs.geometry_epoch;
@@ -3150,7 +3150,7 @@ mod tests {
         let _ = plugin_dispatch_log();
         app.undo_steps(1);
         assert!(
-            !app.tabs[tab].scene.is_reference_only(handle),
+            !app.tabs[tab].scene.session.is_reference_only(handle),
             "undo reverted the designation"
         );
         let log = plugin_dispatch_log();
@@ -3161,7 +3161,7 @@ mod tests {
         );
 
         app.redo_steps(1);
-        assert!(app.tabs[tab].scene.is_reference_only(handle));
+        assert!(app.tabs[tab].scene.session.is_reference_only(handle));
         let log = plugin_dispatch_log();
         assert_eq!(log.len(), 0, "redo replay is equally silent: {log:?}");
     }
@@ -5216,7 +5216,7 @@ DEAD
             .clone();
         app.tabs[i]
             .scene
-            .set_reference_only_membership(restricted, true);
+            .session.set_reference_only_membership(restricted, true);
         let reference = entities_set_core(
             &mut app,
             json!({"handles":[handle_text(ordinary),handle_text(restricted)],"color":4}),
@@ -5228,7 +5228,7 @@ DEAD
         );
         app.tabs[i]
             .scene
-            .set_reference_only_membership(restricted, false);
+            .session.set_reference_only_membership(restricted, false);
 
         {
             let common = app.tabs[i]

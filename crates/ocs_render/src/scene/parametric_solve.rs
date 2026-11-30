@@ -4856,7 +4856,7 @@ mod tests {
         }
         scene.bump_entities(&[(a, super::ChangeKind::Modified)]);
         let recording = scene
-            .take_undo_recording()
+            .session.take_undo_recording()
             .expect("an undo recording should still be open");
 
         let (entities, _objects, _parametric_constraints, _named_parameters, _designations) =
@@ -4914,7 +4914,7 @@ mod tests {
         );
 
         let recording = scene
-            .take_undo_recording()
+            .session.take_undo_recording()
             .expect("an undo recording should still be open");
         let (_entities, _objects, parametric_constraints, _named_parameters, _designations) =
             recording.into_recorded_images();

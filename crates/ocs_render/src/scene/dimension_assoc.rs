@@ -966,17 +966,17 @@ impl Scene {
         // The association lives in the dimension's extension dictionary,
         // under ACAD_DIMASSOC and owned by it, as the file format keeps it.
         let existing = self.session.document.extension_dictionary_handle(dimension);
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             let before = self.session.document.get_entity_arc(dimension);
             self.record_undo_before(dimension, before);
         }
         if let Some(dictionary) = existing {
             let before = self.session.document.objects.get(&dictionary).cloned();
-            self.record_undo_object_before(dictionary, before);
+            self.session.record_undo_object_before(dictionary, before);
         }
         let dictionary = self.session.document.ensure_extension_dictionary(dimension);
         if existing.is_none() {
-            self.record_undo_object_before(dictionary, None);
+            self.session.record_undo_object_before(dictionary, None);
         }
         if let Some(ObjectType::Dictionary(entries)) = self.session.document.objects.get_mut(&dictionary) {
             if let Some((_, handle)) = entries
@@ -1000,7 +1000,7 @@ impl Scene {
             ..AssocDimensionAssociation::default()
         });
         // A brand-new object: its before-image is "absent", so undo erases it.
-        self.record_undo_object_before(association_handle, None);
+        self.session.record_undo_object_before(association_handle, None);
         self.session.document
             .objects
             .insert(association_handle, ObjectType::Associative(object));
@@ -1016,7 +1016,7 @@ impl Scene {
                 .get_entity(handle)
                 .is_some_and(|entity| !entity.common().reactors.contains(&association_handle))
             {
-                if self.is_recording_undo() {
+                if self.session.is_recording_undo() {
                     let before = self.session.document.get_entity_arc(handle);
                     self.record_undo_before(handle, before);
                 }
@@ -1284,7 +1284,7 @@ impl Scene {
 
     /// Resolve each reference's current status without changing its saved data.
     pub fn dimension_association_status(&self, dimension: Handle) -> Vec<(usize, ReferenceStatus)> {
-        let Some(association) = self.dimension_association(dimension) else {
+        let Some(association) = self.session.dimension_association(dimension) else {
             return Vec::new();
         };
         let measurement_supported = !association.trans_space
@@ -1356,7 +1356,7 @@ impl Scene {
     /// hiding a layer or clipping a viewport changes what a *new* snap may
     /// acquire, never what an existing association points at.
     pub fn dimension_association_sources(&self, dimension: Handle) -> Vec<Handle> {
-        let Some(association) = self.dimension_association(dimension) else {
+        let Some(association) = self.session.dimension_association(dimension) else {
             return Vec::new();
         };
         let mut sources = Vec::new();
@@ -1373,19 +1373,6 @@ impl Scene {
         sources.sort_by_key(|handle| handle.value());
         sources.dedup();
         sources
-    }
-
-    /// The DIMASSOC payload attached to `dimension`, if there is one.
-    pub fn dimension_association(&self, dimension: Handle) -> Option<&AssocDimensionAssociation> {
-        self.session.document.objects.values().find_map(|object| {
-            let ObjectType::Associative(object) = object else {
-                return None;
-            };
-            let AssociativeData::DimensionAssociation(association) = &object.data else {
-                return None;
-            };
-            (association.dimension == dimension).then_some(association)
-        })
     }
 
     /// Remove the DIMASSOC object of `dimension`: the object itself, the
@@ -1434,10 +1421,10 @@ impl Scene {
         }
         for &(association, owner) in &found {
             let before = self.session.document.objects.get(&association).cloned();
-            self.record_undo_object_before(association, before);
+            self.session.record_undo_object_before(association, before);
             if let Some(ObjectType::Dictionary(dictionary)) = self.session.document.objects.get(&owner) {
                 let before = ObjectType::Dictionary(dictionary.clone());
-                self.record_undo_object_before(owner, Some(before));
+                self.session.record_undo_object_before(owner, Some(before));
             }
             if let Some(ObjectType::Dictionary(dictionary)) = self.session.document.objects.get_mut(&owner)
             {
@@ -1461,7 +1448,7 @@ impl Scene {
             .map(|entity| entity.common().handle)
             .collect();
         for handle in holders {
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
             }
@@ -1963,12 +1950,12 @@ impl Scene {
             } else {
                 None
             };
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(association.dimension);
                 self.record_undo_before(association.dimension, before);
             }
             if measurement_scale.is_some() {
-                self.ensure_app_id(MeasurementScale::APP_ID);
+                self.session.ensure_app_id(MeasurementScale::APP_ID);
             }
             let Some(EntityType::Dimension(dimension)) =
                 self.session.document.get_entity_mut(association.dimension)
@@ -2316,9 +2303,9 @@ impl Scene {
             radial.angle_at(dpoint(chord))
         };
 
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             let before = self.session.document.objects.get(&association_handle).cloned();
-            self.record_undo_object_before(association_handle, before);
+            self.session.record_undo_object_before(association_handle, before);
         }
 
         let Some(ObjectType::Associative(object)) =
@@ -2400,7 +2387,7 @@ mod tests {
         diameter.angle_vertex = Vector3::new(0.0, 5.0, 0.0);
         scene.sync_diameter_association_angle(dimension);
 
-        let recording = scene.take_undo_recording().expect("undo recording");
+        let recording = scene.session.take_undo_recording().expect("undo recording");
         let (_, objects, _, _, _) = recording.into_recorded_images();
         assert!(objects
             .iter()

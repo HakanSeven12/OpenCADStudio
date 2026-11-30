@@ -1795,7 +1795,7 @@ impl OpenCADStudio {
                     .filter(|&handle| {
                         scene.session.document.get_entity(handle).is_some_and(|entity| {
                             entity.common().owner_handle == scene.current_layout_block_handle_pub()
-                        }) && scene.dimension_association(handle).is_none()
+                        }) && scene.session.dimension_association(handle).is_none()
                             && !scene.is_layer_locked(handle)
                     })
                     .collect();
@@ -1828,7 +1828,7 @@ impl OpenCADStudio {
                     let associated: Vec<document::Handle> = dimensions
                         .iter()
                         .copied()
-                        .filter(|handle| scene.dimension_association(*handle).is_some())
+                        .filter(|handle| scene.session.dimension_association(*handle).is_some())
                         .collect();
                     // Every entity counts as changed: DIMREGEN is the explicit
                     // "solve the associations again" pass. Entities live in

@@ -222,7 +222,7 @@ impl Scene {
             .without_sheet_viewports(&handles)
             .into_iter()
             .filter(|handle| self.passes_selection_filter(*handle))
-            .filter(|handle| !self.is_reference_only(*handle))
+            .filter(|handle| !self.session.is_reference_only(*handle))
             .filter(|handle| {
                 self.session.document.get_entity(*handle).is_some_and(|entity| {
                     self.resident_entity_visible(
@@ -736,11 +736,6 @@ impl Scene {
                 .contains(crate::entities::traits::entity_type_name(e)),
             None => true,
         }
-    }
-
-    /// True when the selection filter is excluding at least one type.
-    pub fn selection_filter_active(&self) -> bool {
-        !self.session.selection_set.selection_filter.is_empty()
     }
 
     /// Returns common and type-specific filter properties with the editor
@@ -1297,7 +1292,7 @@ impl Scene {
             if respect_layer_locks && self.is_layer_locked(h) {
                 continue;
             }
-            if respect_reference_only && (self.is_reference_only(h) || self.native_edit_disabled(h))
+            if respect_reference_only && (self.session.is_reference_only(h) || self.native_edit_disabled(h))
             {
                 continue;
             }
@@ -1324,16 +1319,16 @@ impl Scene {
             let section_managers: Vec<Handle> =
                 managers_by_section.get(&h).cloned().unwrap_or_default();
             // Delta-undo: capture the removed entity so an undo can re-insert it.
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(h);
                 self.record_undo_before(h, before);
                 if let Some(settings_handle) = settings_handle {
                     let before = self.session.document.objects.get(&settings_handle).cloned();
-                    self.record_undo_object_before(settings_handle, before);
+                    self.session.record_undo_object_before(settings_handle, before);
                 }
                 for &manager_handle in &section_managers {
                     let before = self.session.document.objects.get(&manager_handle).cloned();
-                    self.record_undo_object_before(manager_handle, before);
+                    self.session.record_undo_object_before(manager_handle, before);
                 }
                 // The designation set is scene state, not document state: a
                 // designated entity's set entry joins the same first-touch
@@ -1363,7 +1358,7 @@ impl Scene {
             if self.session.document.get_entity(h).is_some_and(|e| {
                 crate::entities::civil::civil_class(e) == Some("AECC_COGO_POINT")
             }) {
-                if self.is_recording_undo() {
+                if self.session.is_recording_undo() {
                     let points: Vec<(Handle, ObjectType)> = self
                         .session.document
                         .objects
@@ -1375,7 +1370,7 @@ impl Scene {
                         .map(|(h, o)| (*h, o.clone()))
                         .collect();
                     for (handle, before) in points {
-                        self.record_undo_object_before(handle, Some(before));
+                        self.session.record_undo_object_before(handle, Some(before));
                     }
                 }
                 let _ = document::classes::civil::remove_cogo_point(&mut self.session.document, h);
@@ -1419,7 +1414,7 @@ impl Scene {
         // Capture exactly the group objects that this erase will rewrite, plus
         // the group dictionary when an emptied group will be removed. Do this
         // before taking mutable object-map borrows below.
-        if self.is_recording_undo() && !handle_set.is_empty() {
+        if self.session.is_recording_undo() && !handle_set.is_empty() {
             let affected_groups: Vec<(Handle, ObjectType)> = self
                 .session.document
                 .objects
@@ -1444,10 +1439,10 @@ impl Scene {
                 if removes_group {
                     let dictionary = self.session.document.header.acad_group_dict_handle;
                     let dictionary_before = self.session.document.objects.get(&dictionary).cloned();
-                    self.record_undo_object_before(dictionary, dictionary_before);
+                    self.session.record_undo_object_before(dictionary, dictionary_before);
                 }
                 for (handle, object) in affected_groups {
-                    self.record_undo_object_before(handle, Some(object));
+                    self.session.record_undo_object_before(handle, Some(object));
                 }
             }
         }
@@ -1503,7 +1498,7 @@ impl Scene {
             if handle.is_null() || self.session.document.get_entity(handle).is_some() {
                 continue;
             }
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 self.record_undo_before(handle, None);
             }
             // OOPS restores entities without replaying the erased object images.
@@ -2068,7 +2063,7 @@ impl Scene {
             };
             let layer = self.session.document.layers.get(&table.common.layer);
             if self.entity_temporarily_hidden(handle)
-                || self.is_reference_only(handle)
+                || self.session.is_reference_only(handle)
                 || !self.passes_selection_filter(handle)
                 || layer.is_some_and(|l| l.is_off() || l.is_frozen() || l.is_locked())
                 || table.common.invisible
@@ -2087,12 +2082,6 @@ impl Scene {
         })
     }
 
-    /// The table whose cells are selected.
-    pub fn table_cells_handle(&self) -> Option<Handle> {
-        self.session.selection_set.table_cells
-            .filter(|cells| self.session.selection_set.selected.contains(&cells.table))
-            .map(|cells| cells.table)
-    }
 }
 
 /// The drawing's objects as the filter engine reads them: the type name and

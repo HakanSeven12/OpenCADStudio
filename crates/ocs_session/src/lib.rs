@@ -6,6 +6,23 @@
 pub mod named_parameters;
 pub mod parametric_constraints;
 pub mod reference_only;
+mod block_visibility;
+mod ucs_icon;
+mod centerline;
+mod dimension_assoc;
+mod app_ids;
+mod groups;
+mod undo_recording;
+mod plot_settings;
+mod limits;
+mod solid_history;
+mod viewports;
+mod display;
+mod reveal;
+mod scale_list;
+mod layout_state;
+mod selection;
+mod sub_select;
 
 use ocs_model::entities;
 

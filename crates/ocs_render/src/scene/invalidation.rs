@@ -284,26 +284,6 @@ impl Scene {
         self.session.undo_recording = Some(UndoRecording::default());
     }
 
-    /// Whether a delta-undo recording is currently open.
-    pub fn is_recording_undo(&self) -> bool {
-        self.session.undo_recording.is_some()
-    }
-
-    /// Whether the open recording (if any) can be undone as an entity delta:
-    /// it recorded a change, and the command touched no state that such a
-    /// delta cannot restore.
-    pub fn open_undo_recording_is_a_plain_delta(&self) -> bool {
-        self.session.undo_recording
-            .as_ref()
-            .is_some_and(|recording| !recording.is_empty() && !recording.is_poisoned())
-    }
-
-    /// Finish and return the open recording (if any) for the app to build a
-    /// history delta from.
-    pub fn take_undo_recording(&mut self) -> Option<UndoRecording> {
-        self.session.undo_recording.take()
-    }
-
     /// Record the pre-mutation image of `handle` (first touch wins). `before`
     /// is `None` for a freshly added entity. No-op when not recording — the
     /// callers guard with [`Scene::is_recording_undo`] so the clone is skipped
@@ -314,18 +294,6 @@ impl Scene {
             if !rec.before.contains_key(&handle) {
                 rec.order.push(handle);
                 rec.before.insert(handle, before);
-            }
-        }
-    }
-
-    /// Record one document.objects entry before its first mutation. This keeps
-    /// Group erase and RasterImage add on targeted history rather than forcing
-    /// a clone of all document structure.
-    pub fn record_undo_object_before(&mut self, handle: Handle, before: Option<ObjectType>) {
-        if let Some(rec) = self.session.undo_recording.as_mut() {
-            if !rec.object_before.contains_key(&handle) {
-                rec.object_order.push(handle);
-                rec.object_before.insert(handle, before);
             }
         }
     }
@@ -350,15 +318,6 @@ impl Scene {
         }
     }
 
-    /// Records the drawing-wide parameter table before its first mutation in
-    /// the current undo transaction.
-    pub fn record_undo_named_parameters_before(&mut self) {
-        let before = self.session.named_parameters.clone();
-        if let Some(recording) = self.session.undo_recording.as_mut() {
-            recording.named_parameters_before.get_or_insert(before);
-        }
-    }
-
     /// Record a reference-only designation's value before its first change
     /// within the open delta recording (API v9). The designation set lives on
     /// `Scene`, outside the document, so it needs its own channel — like
@@ -376,15 +335,6 @@ impl Scene {
                     .reference_designations_before
                     .push((handle, before));
             }
-        }
-    }
-
-    /// Flag the open recording as touching non-entity state (a new layer, a
-    /// group edit, a `*D` block record) that a pure-entity delta cannot
-    /// restore. The app's per-command predicate keeps this from firing.
-    pub fn poison_undo_recording(&mut self) {
-        if let Some(rec) = self.session.undo_recording.as_mut() {
-            rec.poisoned = true;
         }
     }
 
@@ -560,7 +510,7 @@ impl Scene {
     /// objects for undo.
     pub fn prune_table_fields(&mut self, changes: &[(Handle, ChangeKind)]) {
         for (table, kind) in changes {
-            if !matches!(kind, ChangeKind::Modified) || !self.table_cells_rewritten(*table) {
+            if !matches!(kind, ChangeKind::Modified) || !self.session.table_cells_rewritten(*table) {
                 continue;
             }
             // Typed text read as the cells' data types and rows grown to
@@ -578,10 +528,10 @@ impl Scene {
             if doomed.is_empty() {
                 continue;
             }
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 for handle in &doomed {
                     let before = self.session.document.objects.get(handle).cloned();
-                    self.record_undo_object_before(*handle, before);
+                    self.session.record_undo_object_before(*handle, before);
                 }
                 let lists: Vec<(Handle, document::objects::ObjectType)> = self
                     .session.document
@@ -593,33 +543,10 @@ impl Scene {
                     .map(|(handle, object)| (*handle, object.clone()))
                     .collect();
                 for (handle, before) in lists {
-                    self.record_undo_object_before(handle, Some(before));
+                    self.session.record_undo_object_before(handle, Some(before));
                 }
             }
             self.session.document.prune_table_fields(*table);
-        }
-    }
-
-    /// Whether a modified table had its cells or layout rewritten, not only
-    /// moved, turned or scaled: its rows or columns differ from the image the
-    /// open undo recording keeps; without a recording, the edit dropped the
-    /// table's saved picture. A table read from a file and only moved stays
-    /// as the file has it.
-    pub fn table_cells_rewritten(&self, handle: Handle) -> bool {
-        let Some(EntityType::Table(table)) = self.session.document.get_entity(handle) else {
-            return false;
-        };
-        match self.session.undo_recording.as_ref() {
-            Some(recording) => match recording.before.get(&handle) {
-                Some(Some(before)) => match before.as_ref() {
-                    EntityType::Table(before) => {
-                        before.rows != table.rows || before.columns != table.columns
-                    }
-                    _ => true,
-                },
-                _ => false,
-            },
-            None => table.block_record_handle.is_none(),
         }
     }
 
@@ -1159,7 +1086,7 @@ impl Scene {
                     // A fresh picture adds block records and entities outside
                     // the table's entity delta; undo needs the full snapshot.
                     if name.is_empty() || shared {
-                        self.poison_undo_recording();
+                        self.session.poison_undo_recording();
                     }
                     rebuilt |= self.session.document.refresh_table_block(*handle);
                     rebuilt |= !crate::entities::field::refresh_table_formulas(
@@ -1179,7 +1106,7 @@ impl Scene {
                     if let Some((content, before)) =
                         table_content::sync_table_content_object(&mut self.session.document, *handle)
                     {
-                        self.record_undo_object_before(content, Some(before));
+                        self.session.record_undo_object_before(content, Some(before));
                     }
                     // A table that had let go of its picture (no handle, the
                     // name kept) is drawn from its cells. It stays so when the
@@ -1498,24 +1425,6 @@ impl Scene {
         }
     }
 
-    /// True when any changed handle belongs to an ordinary block definition
-    /// rather than model/paper space. History replay needs this distinction:
-    /// restoring a block-local entity must invalidate the assembled definition
-    /// and every INSERT that consumes it, not only that entity's direct wire.
-    ///
-    pub fn layout_block_handles(&self) -> HashSet<Handle> {
-        self.session.document
-            .objects
-            .values()
-            .filter_map(|object| match object {
-                ObjectType::Layout(layout) if !layout.block_record.is_null() => {
-                    Some(layout.block_record)
-                }
-                _ => None,
-            })
-            .collect()
-    }
-
     pub fn is_block_definition_record(
         record: &document::tables::BlockRecord,
         layout_blocks: &HashSet<Handle>,
@@ -1532,7 +1441,7 @@ impl Scene {
         extra_block_handles: &[Handle],
         extra_block_names: &[String],
     ) -> Vec<String> {
-        let layout_blocks = self.layout_block_handles();
+        let layout_blocks = self.session.layout_block_handles();
         let mut def_by_handle: HashMap<Handle, &str> = HashMap::default();
         let mut def_by_marker: HashMap<Handle, &str> = HashMap::default();
         let mut def_records = Vec::new();
@@ -1705,7 +1614,7 @@ impl Scene {
     /// for symmetric undo/redo restoration.
     #[allow(dead_code)]
     pub fn changes_touch_block_definition(&self, changes: &[(Handle, ChangeKind)]) -> bool {
-        let layout_blocks = self.layout_block_handles();
+        let layout_blocks = self.session.layout_block_handles();
         changes.iter().any(|(handle, _)| {
             let owner = self
                 .session.document
@@ -1885,14 +1794,6 @@ impl Scene {
         self.background_image_cache.borrow_mut().clear();
     }
 
-    /// Mark the selection / hover-highlight set dirty without invalidating the
-    /// (selection-independent) wire tessellation. Only the GPU xray overlay is
-    /// rebuilt — no re-tessellation. Use this for pure select / deselect /
-    /// hover changes; use [`bump_geometry`] when the geometry itself changed.
-    pub fn bump_selection(&mut self) {
-        self.session.selection_set.selection_generation = self.session.selection_set.selection_generation.wrapping_add(1);
-    }
-
     /// Mark the hover / box-preview / constraint / filter highlight set dirty
     /// without touching the committed-selection generation. The xray overlay
     /// keys its *selected* GPU buffers on `selection_generation`, so a
@@ -1916,7 +1817,7 @@ impl Scene {
 
     pub fn bump_selection_set(&mut self) {
         self.session.selection_set.selection_fingerprint_dirty = true;
-        self.bump_selection();
+        self.session.bump_selection();
     }
 
     /// Milliseconds after the last camera change during which the view counts as

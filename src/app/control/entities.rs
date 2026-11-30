@@ -389,7 +389,7 @@ impl OpenCADStudio {
             if scene.is_layer_locked(handle) {
                 return Err(failure("layer_locked", "entity is on a locked layer"));
             }
-            if scene.is_reference_only(handle) {
+            if scene.session.is_reference_only(handle) {
                 return Err(failure(
                     "reference_only",
                     "entity is reference-only (plugin-owned display data)",
@@ -533,7 +533,7 @@ impl OpenCADStudio {
                 let entity = scene.session.document.get_entity(h)?;
                 let reason = if scene.is_layer_locked(h) {
                     "locked"
-                } else if scene.is_reference_only(h) || scene.native_edit_disabled(h) {
+                } else if scene.session.is_reference_only(h) || scene.native_edit_disabled(h) {
                     "not_editable"
                 } else if matches!(entity, document::EntityType::Viewport(_)) {
                     "sheet_viewport"
@@ -664,7 +664,7 @@ impl OpenCADStudio {
             .filter_map(|&h| {
                 let reason = if scene.is_layer_locked(h) {
                     "locked"
-                } else if scene.is_fixed_in_place(h) {
+                } else if scene.session.is_fixed_in_place(h) {
                     "civil_object_not_transformable"
                 } else {
                     return None;

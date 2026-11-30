@@ -409,7 +409,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.tabs[i]
                     .scene
-                    .set_active_vport_ucs_icon(self.show_ucs_icon, at_origin);
+                    .session.set_active_vport_ucs_icon(self.show_ucs_icon, at_origin);
                 self.persist_settings_if_changed();
                 Task::none()
             }

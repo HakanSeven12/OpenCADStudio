@@ -1519,7 +1519,7 @@ mod group_roundtrip_tests {
 
         let groups: Vec<String> = app.tabs[app.active_tab]
             .scene
-            .groups()
+            .session.groups()
             .map(|group| group.name.clone())
             .collect();
         assert_eq!(groups, vec!["FRAME".to_string()]);

@@ -141,7 +141,7 @@ mod tests {
         );
         walk(&mut app, LayerWalkMsg::Close);
         assert!(app.tabs[i].layer_walk.is_none());
-        assert!(!app.tabs[i].scene.layer_walk_active());
+        assert!(!app.tabs[i].scene.session.layer_walk_active());
         assert!(!app.tabs[i].dirty);
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
     }
@@ -207,7 +207,7 @@ mod tests {
         assert!(app.tabs[i].dirty);
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before + 1);
         // The override is gone: what is on screen is now the table's own doing.
-        assert!(!app.tabs[i].scene.layer_walk_active());
+        assert!(!app.tabs[i].scene.session.layer_walk_active());
         assert!(app.tabs[i].layer_walk.is_none());
     }
 
@@ -266,9 +266,9 @@ mod tests {
                 shift: false,
             },
         );
-        assert!(app.tabs[app.active_tab].scene.layer_walk_active());
+        assert!(app.tabs[app.active_tab].scene.session.layer_walk_active());
         let _ = app.dock_set_open(PanelId::Laywalk, false);
-        assert!(!app.tabs[app.active_tab].scene.layer_walk_active());
+        assert!(!app.tabs[app.active_tab].scene.session.layer_walk_active());
         assert!(app.tabs[app.active_tab].layer_walk.is_none());
     }
 
@@ -286,7 +286,7 @@ mod tests {
         );
         let _ = app.run_command_line("LAYOFF");
         assert!(app.tabs[app.active_tab].layer_walk.is_none());
-        assert!(!app.tabs[app.active_tab].scene.layer_walk_active());
+        assert!(!app.tabs[app.active_tab].scene.session.layer_walk_active());
     }
 
     #[test]
@@ -302,7 +302,7 @@ mod tests {
             },
         );
         let _ = app.dispatch_command("ERASE");
-        assert!(!app.tabs[app.active_tab].scene.layer_walk_active());
+        assert!(!app.tabs[app.active_tab].scene.session.layer_walk_active());
     }
 
     #[test]
@@ -312,7 +312,7 @@ mod tests {
         assert!(app.tabs[app.active_tab].layer_walk.is_some());
         let _ = app.run_command_line("LAYWALK");
         assert!(app.tabs[app.active_tab].layer_walk.is_none());
-        assert!(!app.tabs[app.active_tab].scene.layer_walk_active());
+        assert!(!app.tabs[app.active_tab].scene.session.layer_walk_active());
     }
 
     #[test]
@@ -347,11 +347,11 @@ mod tests {
                 shift: false,
             },
         );
-        assert!(app.tabs[i].scene.layer_walk_active());
+        assert!(app.tabs[i].scene.session.layer_walk_active());
         let other = document::Document::new();
         app.tabs[i].scene.session.document = other;
         app.reset_layer_walk_for(i);
-        assert!(!app.tabs[i].scene.layer_walk_active());
+        assert!(!app.tabs[i].scene.session.layer_walk_active());
         assert!(app.tabs[i].layer_walk_rows.is_empty());
     }
 
@@ -670,7 +670,7 @@ mod tests {
                 shift: false,
             },
         );
-        assert!(!app.tabs[app.active_tab].scene.layer_walk_active());
+        assert!(!app.tabs[app.active_tab].scene.session.layer_walk_active());
         walk(
             &mut app,
             LayerWalkMsg::MenuItem(LayerWalkMenuItem::ZoomExtents),
@@ -731,7 +731,7 @@ mod tests {
         // The title counts every layer, and the override is one small set.
         assert_eq!(session(&app).selected, vec!["LAYER1234"]);
         walk(&mut app, LayerWalkMsg::Close);
-        assert!(!app.tabs[i].scene.layer_walk_active());
+        assert!(!app.tabs[i].scene.session.layer_walk_active());
     }
 
     #[test]
@@ -956,13 +956,13 @@ mod tests {
             Some(app.tabs[i].scene.interaction_space_key_pub())
         );
         assert_ne!(session(&app).space, Some(model));
-        assert!(app.tabs[i].scene.space_layer_walk(model).is_none());
+        assert!(app.tabs[i].scene.session.space_layer_walk(model).is_none());
         assert!(app.tabs[i].scene.layer_walk_active_for_current_space());
         walk(&mut app, LayerWalkMsg::Close);
         let layout = app.tabs[i].scene.interaction_space_key_pub();
-        assert!(app.tabs[i].scene.space_layer_walk(layout).is_none());
-        assert!(app.tabs[i].scene.space_layer_walk(model).is_none());
-        assert!(!app.tabs[i].scene.layer_walk_active());
+        assert!(app.tabs[i].scene.session.space_layer_walk(layout).is_none());
+        assert!(app.tabs[i].scene.session.space_layer_walk(model).is_none());
+        assert!(!app.tabs[i].scene.session.layer_walk_active());
     }
 
     #[test]
@@ -997,7 +997,7 @@ mod tests {
         assert!(app.tabs[i].scene.layer_walk_active_for_current_space());
         let _ = app.update(Message::ExitViewport);
         assert_eq!(session(&app).space, Some(paper));
-        assert!(app.tabs[i].scene.space_layer_walk(paper).is_some());
-        assert!(app.tabs[i].scene.space_layer_walk(model).is_none());
+        assert!(app.tabs[i].scene.session.space_layer_walk(paper).is_some());
+        assert!(app.tabs[i].scene.session.space_layer_walk(model).is_none());
     }
 }

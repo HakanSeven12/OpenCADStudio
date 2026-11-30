@@ -814,7 +814,7 @@ impl OpenCADStudio {
         // Centre marks and centre lines: the General rows end with whether
         // the object still follows its source (read-only), as the reference
         // lists them; a line's thickness and handle rows are not shown.
-        if let Some((_, associated)) = self.tabs[i].scene.center_object_state(handle) {
+        if let Some((_, associated)) = self.tabs[i].scene.session.center_object_state(handle) {
             for section in sections.iter_mut() {
                 section
                     .props
@@ -2343,7 +2343,7 @@ impl OpenCADStudio {
         use crate::scene::model::object::{PropSection, PropValue, Property};
         let binding =
             crate::app::plugin_host::resolve_plugin_class_binding(self, i, handle).ok()?;
-        let reference_only = self.tabs[i].scene.is_reference_only(handle);
+        let reference_only = self.tabs[i].scene.session.is_reference_only(handle);
         let mut rows = crate::app::plugin_host::rows_from_schema(&binding);
         if !binding.design_record.is_empty() {
             if let Ok((_, entries)) = crate::app::plugin_host::find_design_record_entries(
@@ -3960,7 +3960,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         let locked_active_grip = self.tabs[i].active_grip.as_ref().is_some_and(|grip| {
             grip.targets.iter().any(|target| {
                 self.tabs[i].scene.is_layer_locked(target.handle)
-                    || self.tabs[i].scene.is_reference_only(target.handle)
+                    || self.tabs[i].scene.session.is_reference_only(target.handle)
                     || self.tabs[i].scene.native_edit_disabled(target.handle)
             })
         });
@@ -4011,12 +4011,12 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             };
             // The MTEXT open in the in-place editor shows the editor's frame
             // and ruler, not its own grips.
-            if let Some(editing) = self.tabs[i].scene.mtext_editor_hidden() {
+            if let Some(editing) = self.tabs[i].scene.session.mtext_editor_hidden() {
                 selected.retain(|entry| entry.0 != editing);
             }
             let single_handle = (selected.len() == 1
                 && !self.tabs[i].scene.is_layer_locked(selected[0].0)
-                && !self.tabs[i].scene.is_reference_only(selected[0].0)
+                && !self.tabs[i].scene.session.is_reference_only(selected[0].0)
                 && !self.tabs[i].scene.native_edit_disabled(selected[0].0))
             .then(|| selected[0].0);
             let mut grips = Vec::new();
@@ -4062,7 +4062,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             }
             group_boxes = boxes;
             // A table whose cells are picked shows no table grips.
-            let picked_table = self.tabs[i].scene.table_cells_handle();
+            let picked_table = self.tabs[i].scene.session.table_cells_handle();
             for (handle, entity) in selected {
                 if self.tabs[i].scene.native_edit_disabled(handle) {
                     continue;
@@ -4089,7 +4089,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                 // vertex and mid grips (vertex `k` is grip `k`, the mid grip
                 // of segment `k` is `n + k`; a heavy polyline has no mid grips).
                 let segment_grips: Option<rustc_hash::FxHashSet<usize>> =
-                    match (entity, self.tabs[i].scene.picked_segments(handle)) {
+                    match (entity, self.tabs[i].scene.session.picked_segments(handle)) {
                         // A spline-fit polyline's segments run between generated
                         // vertices, which carry no grips.
                         (document::EntityType::Polyline2D(polyline), Some(_))
@@ -4229,7 +4229,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             return Err(format!("entity {handle} does not exist"));
         };
         if self.tabs[i].scene.is_layer_locked(handle)
-            || self.tabs[i].scene.is_reference_only(handle)
+            || self.tabs[i].scene.session.is_reference_only(handle)
             || self.tabs[i].scene.native_edit_disabled(handle)
         {
             return Ok(Vec::new());
@@ -4450,7 +4450,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             self.tabs[i].scene.refresh_fill_model(handle);
         }
         if context_object_changed {
-            self.tabs[i].scene.poison_undo_recording();
+            self.tabs[i].scene.session.poison_undo_recording();
         }
         // Solid (ACIS) meshes bake their colour into the mesh, so a colour /
         // layer change needs an explicit recolour — re-tessellating wires
@@ -4905,7 +4905,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                 .add_entity_to_layout(entity, &layout)
             {
                 Ok(new_handle) => {
-                    if self.tabs[i].scene.is_recording_undo() {
+                    if self.tabs[i].scene.session.is_recording_undo() {
                         self.tabs[i].scene.record_undo_before(new_handle, None);
                     }
                     self.tabs[i].scene.auto_fit_viewport(new_handle);

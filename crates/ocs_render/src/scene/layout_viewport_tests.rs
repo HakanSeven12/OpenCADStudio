@@ -16,7 +16,7 @@ fn viewport_fixture(sheet_id: i16, content_id: i16, listed: bool) -> (Scene, Han
     let content = scene.add_entity(EntityType::Viewport(Box::new(content)));
 
     if listed {
-        let layout_handle = scene.current_layout_object_handle().expect("layout object");
+        let layout_handle = scene.session.current_layout_object_handle().expect("layout object");
         let Some(ObjectType::Layout(layout)) = scene.session.document.objects.get_mut(&layout_handle)
         else {
             panic!("missing layout object");

@@ -68,7 +68,7 @@ impl OpenCADStudio {
         if self.space_mouse.spacemouse_paused {
             return crate::t!("Paused").into_owned();
         }
-        if self.tabs[self.active_tab].scene.navigation_locked() {
+        if self.tabs[self.active_tab].scene.session.navigation_locked() {
             return crate::t!("Viewport locked").into_owned();
         }
         if self.spacemouse.status() != crate::input::spacemouse::Status::Ready {
@@ -150,7 +150,7 @@ impl OpenCADStudio {
                     .mode
                     .allows_rotation(self.spacemouse_sheet()),
                 zoom: self.space_mouse.spacemouse_preferences.mode.allows_zoom(),
-                motion_enabled: !self.space_mouse.spacemouse_paused && !scene.navigation_locked(),
+                motion_enabled: !self.space_mouse.spacemouse_paused && !scene.session.navigation_locked(),
                 units_to_meters: super::properties::insunits_to_mm(
                     scene.session.document.header.insertion_units,
                 )

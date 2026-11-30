@@ -1095,7 +1095,7 @@ impl OpenCADStudio {
                     .map(|name| {
                         let ratio = tab
                             .scene
-                            .scale_paper_drawing(&name)
+                            .session.scale_paper_drawing(&name)
                             .map(|(p, d)| {
                                 // Six decimals at most, trailing zeros dropped.
                                 let short = |v: f64| {
@@ -1140,7 +1140,7 @@ impl OpenCADStudio {
                     crate::t!("Varies: multiple scales selected.").into_owned()
                 } else {
                     tab.scene
-                        .scale_paper_drawing(selected)
+                        .session.scale_paper_drawing(selected)
                         .map(|(paper, drawing)| units_of(paper, drawing))
                         .unwrap_or_default()
                 };
@@ -1206,7 +1206,7 @@ impl OpenCADStudio {
                     .scale_names_in_list_order()
                     .into_iter()
                     .filter_map(|name| {
-                        let (paper, drawing) = tab.scene.scale_paper_drawing(&name)?;
+                        let (paper, drawing) = tab.scene.session.scale_paper_drawing(&name)?;
                         Some((name, paper, drawing))
                     })
                     .collect();

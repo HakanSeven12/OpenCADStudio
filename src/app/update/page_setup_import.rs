@@ -240,7 +240,7 @@ mod tests {
         assert!(fixture_setups().is_empty());
         let mut app = app();
         let i = app.active_tab;
-        let ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+        let ps = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
         app.tabs[i].scene.page_setup_save("Site", ps.clone());
         app.tabs[i].scene.page_setup_save("Detail", ps);
         let names: Vec<String> = crate::scene::document_page_setups(&app.tabs[i].scene.session.document)
@@ -260,7 +260,7 @@ mod tests {
         {
             let mut app = app();
             let i = app.active_tab;
-            let mut ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+            let mut ps = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
             ps.printer_name = "DWG To PDF.pc3".into();
             ps.paper_size = "ISO_A3_(297.00_x_420.00_MM)".into();
             ps.paper_width = 297.0;
@@ -277,7 +277,7 @@ mod tests {
         let mut app = app();
         let i = app.active_tab;
         // One named setup already exists under a name the file also has.
-        let own = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+        let own = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
         app.tabs[i].scene.page_setup_save("Site", own);
         // `*` imports everything, replacing the same-named one.
         let _ = app.run_command_line(&format!("PSETUPIN {} *", source.display()));
@@ -316,7 +316,7 @@ mod tests {
     fn the_chooser_imports_the_ticked_setups_and_selects_the_first() {
         let mut app = app();
         let i = app.active_tab;
-        let ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+        let ps = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
         let _ = app.on_plot_dialog_open();
         let setups = ["A", "B", "C"]
             .into_iter()

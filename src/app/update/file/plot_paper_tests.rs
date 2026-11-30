@@ -112,7 +112,7 @@ fn app_with_printer_named_sheet() -> OpenCADStudio {
     app.tabs[i].scene.session.document.header.insertion_units = 4;
     let mut ps = app.tabs[i]
         .scene
-        .plot_settings_for("Layout1")
+        .session.plot_settings_for("Layout1")
         .expect("a fresh layout carries plot settings");
     ps.paper_size = "A4".into();
     ps.paper_width = 297.0;
@@ -131,7 +131,7 @@ fn layout_paper(app: &OpenCADStudio) -> (String, f64, f64) {
 fn layout_settings(app: &OpenCADStudio) -> document::objects::PlotSettings {
     app.tabs[app.active_tab]
         .scene
-        .plot_settings_for("Layout1")
+        .session.plot_settings_for("Layout1")
         .unwrap()
 }
 
@@ -145,7 +145,7 @@ fn edit_layout_settings(
     edit: impl FnOnce(&mut document::objects::PlotSettings),
 ) {
     let i = app.active_tab;
-    let mut ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+    let mut ps = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
     edit(&mut ps);
     assert!(app.tabs[i].scene.set_layout_plot_settings("Layout1", &ps));
 }
@@ -716,7 +716,7 @@ fn fixture_page_setups_round_trip_through_the_dialog_unchanged() {
         let orientation = "Landscape";
         let _ = app.update(Message::Layout(LayoutMsg::Switch(layout.into())));
         let i = app.active_tab;
-        let before = app.tabs[i].scene.plot_settings_for(layout).unwrap();
+        let before = app.tabs[i].scene.session.plot_settings_for(layout).unwrap();
         assert_eq!(before.rotation, rotation, "{layout}");
         assert_eq!(
             (before.paper_width, before.paper_height),
@@ -740,7 +740,7 @@ fn fixture_page_setups_round_trip_through_the_dialog_unchanged() {
             "{layout}"
         );
         let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
-        let after = app.tabs[i].scene.plot_settings_for(layout).unwrap();
+        let after = app.tabs[i].scene.session.plot_settings_for(layout).unwrap();
         assert_eq!(stored_fields(&after), stored_fields(&before), "{layout}");
     }
     // The system printer's sheet keeps its driver's margins and lands on
@@ -766,7 +766,7 @@ fn fixture_pdf_layout_takes_a_new_sheet_in_canonical_form() {
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
     let ps = app.tabs[app.active_tab]
         .scene
-        .plot_settings_for("A4 1-100")
+        .session.plot_settings_for("A4 1-100")
         .unwrap();
     assert_eq!(ps.printer_name, "DWG To PDF.pc3");
     assert_eq!(ps.paper_size, "ISO_A3_(297.00_x_420.00_MM)");
@@ -1092,7 +1092,7 @@ fn pdf_output_is_stored_as_the_source_app_pdf_driver() {
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
     let ps = app.tabs[app.active_tab]
         .scene
-        .plot_settings_for("Layout1")
+        .session.plot_settings_for("Layout1")
         .unwrap();
     assert_eq!(ps.printer_name, "DWG To PDF.pc3");
     // A changed device takes the PDF driver's printable area for the sheet.
@@ -1120,7 +1120,7 @@ fn svg_device_is_session_state_and_stores_as_pdf() {
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
     let ps = app.tabs[app.active_tab]
         .scene
-        .plot_settings_for("Layout1")
+        .session.plot_settings_for("Layout1")
         .unwrap();
     assert_eq!(ps.printer_name, "DWG To PDF.pc3");
 }
@@ -1130,7 +1130,7 @@ fn svg_device_is_session_state_and_stores_as_pdf() {
 fn legacy_pdf_label_is_upgraded_on_save() {
     let mut app = app_with_printer_named_sheet();
     let i = app.active_tab;
-    let mut ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+    let mut ps = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
     ps.printer_name = "Save to PDF file…".into();
     assert!(app.tabs[i].scene.set_layout_plot_settings("Layout1", &ps));
     let _ = app.on_plot_dialog_open();
@@ -1139,7 +1139,7 @@ fn legacy_pdf_label_is_upgraded_on_save() {
         "the legacy label still means PDF output"
     );
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
-    let ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+    let ps = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
     assert_eq!(ps.printer_name, "DWG To PDF.pc3");
 }
 
@@ -1147,7 +1147,7 @@ fn legacy_pdf_label_is_upgraded_on_save() {
 fn a_plotter_configuration_from_source_app_is_preserved_with_its_margins() {
     let mut app = app_with_printer_named_sheet();
     let i = app.active_tab;
-    let mut ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+    let mut ps = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
     ps.printer_name = "DWF6 ePlot.pc3".into();
     ps.paper_size = "ISO_A4_(210.00_x_297.00_MM)".into();
     ps.margins = document::objects::PaperMargin::new(5.793749, 17.793753, 5.793744, 17.793747);
@@ -1158,7 +1158,7 @@ fn a_plotter_configuration_from_source_app_is_preserved_with_its_margins() {
         "an unknown plotter plots to PDF here"
     );
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
-    let after = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+    let after = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
     assert_eq!(after.printer_name, "DWF6 ePlot.pc3");
     assert_eq!(
         after.margins, ps.margins,
@@ -1170,7 +1170,7 @@ fn a_plotter_configuration_from_source_app_is_preserved_with_its_margins() {
 fn changing_the_sheet_updates_the_printable_area() {
     let mut app = app_with_printer_named_sheet();
     let i = app.active_tab;
-    let mut ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+    let mut ps = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
     ps.printer_name = "DWG To PDF.pc3".into();
     ps.paper_size = "ISO_A4_(210.00_x_297.00_MM)".into();
     ps.margins = document::objects::PaperMargin::new(5.0, 17.0, 6.0, 18.0);
@@ -1180,7 +1180,7 @@ fn changing_the_sheet_updates_the_printable_area() {
         "ISO_full_bleed_A4_(210.00_x_297.00_MM)".into(),
     ));
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
-    let ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+    let ps = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
     assert_eq!(ps.paper_size, "ISO_full_bleed_A4_(210.00_x_297.00_MM)");
     assert_eq!(
         ps.margins,
@@ -1188,7 +1188,7 @@ fn changing_the_sheet_updates_the_printable_area() {
     );
     let _ = app.on_plot_dlg(PlotDlgMsg::Paper("ISO_A3_(297.00_x_420.00_MM)".into()));
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
-    let ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+    let ps = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
     assert_eq!(
         ps.margins,
         document::objects::PaperMargin::new(5.0, 17.0, 6.0, 18.0)
@@ -1205,7 +1205,7 @@ fn a_selected_printer_is_stored_by_name() {
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
     let ps = app.tabs[app.active_tab]
         .scene
-        .plot_settings_for("Layout1")
+        .session.plot_settings_for("Layout1")
         .unwrap();
     assert_eq!(ps.printer_name, "OCS Test Printer");
     // Reopening resolves the stored name back to the same printer.
@@ -1260,7 +1260,7 @@ fn a_custom_sheet_is_added_selected_persisted_and_written_with_its_margins() {
     let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
     let ps = app.tabs[app.active_tab]
         .scene
-        .plot_settings_for("Layout1")
+        .session.plot_settings_for("Layout1")
         .unwrap();
     assert_eq!(ps.paper_size, "Roll_24_(609.60_x_1500.00_MM)");
     assert_eq!((ps.paper_width, ps.paper_height), (609.6, 1500.0));
@@ -1431,7 +1431,7 @@ cupsPrintQuality/Print Quality: *Normal High\n";
 fn an_unknown_sheet_from_a_drawing_keeps_its_own_dimensions() {
     let mut app = app_with_printer_named_sheet();
     let i = app.active_tab;
-    let mut ps = app.tabs[i].scene.plot_settings_for("Layout1").unwrap();
+    let mut ps = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
     ps.paper_size = "Roll_24_(609.60_x_1500.00_MM)".into();
     ps.paper_width = 1500.0;
     ps.paper_height = 609.6;

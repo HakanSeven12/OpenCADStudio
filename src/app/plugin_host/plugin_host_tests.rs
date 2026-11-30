@@ -4014,7 +4014,7 @@ fn parametric_staging_is_reference_only_in_one_undo_step() {
         assert!(!handles.is_empty());
         for handle in &handles {
             assert!(
-                host.app.tabs[0].scene.is_reference_only(*handle),
+                host.app.tabs[0].scene.session.is_reference_only(*handle),
                 "staged display data must be reference-only"
             );
             assert!(host.document().get_entity(*handle).is_some());
@@ -4030,7 +4030,7 @@ fn parametric_staging_is_reference_only_in_one_undo_step() {
             "undo removed the staged display set (byte-exact restore)"
         );
         assert!(
-            !app.tabs[0].scene.is_reference_only(*handle),
+            !app.tabs[0].scene.session.is_reference_only(*handle),
             "the designation rolled back with the entities"
         );
     }
@@ -4038,7 +4038,7 @@ fn parametric_staging_is_reference_only_in_one_undo_step() {
     app.redo_steps(1);
     for handle in &handles {
         assert!(app.tabs[0].scene.session.document.get_entity(*handle).is_some());
-        assert!(app.tabs[0].scene.is_reference_only(*handle));
+        assert!(app.tabs[0].scene.session.is_reference_only(*handle));
     }
 }
 
@@ -4430,7 +4430,7 @@ fn grip_edit_restage_updates_the_display_set_in_place() {
             // ... and the designations and the identity stamps are
             // intact (the in-place policy: no re-stamp, no re-designate).
             assert!(
-                host.app.tabs[0].scene.is_reference_only(*handle),
+                host.app.tabs[0].scene.session.is_reference_only(*handle),
                 "the designated display set stays reference-only"
             );
             let stamped = host
@@ -4466,7 +4466,7 @@ fn grip_edit_restage_updates_the_display_set_in_place() {
         );
         for handle in &handles {
             assert!(
-                host.app.tabs[0].scene.is_reference_only(*handle),
+                host.app.tabs[0].scene.session.is_reference_only(*handle),
                 "the designations survive the undo round trip"
             );
             assert!(

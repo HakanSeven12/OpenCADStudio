@@ -2022,7 +2022,7 @@ fn bench_undo_delta_recording(runner: &mut BenchmarkRunner) {
             let before = scene.session.document.get_entity(h).map(|e| Arc::new(e.clone()));
             scene.record_undo_before(h, before);
         }
-        let rec = scene.take_undo_recording();
+        let rec = scene.session.take_undo_recording();
         black_box(rec);
         let elapsed_us = t0.elapsed().as_micros() as f64;
         samples.push(elapsed_us);

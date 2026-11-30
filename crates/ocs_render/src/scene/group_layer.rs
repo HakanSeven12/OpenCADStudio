@@ -4,16 +4,9 @@ use super::*;
 impl Scene {
     // ── Group helpers ──────────────────────────────────────────────────────
 
-    pub fn groups(&self) -> impl Iterator<Item = &document::objects::Group> {
-        self.session.document.objects.values().filter_map(|obj| match obj {
-            ObjectType::Group(g) => Some(g),
-            _ => None,
-        })
-    }
-
     /// Returns the names of all groups that contain `handle`.
     pub fn group_names_for_entity(&self, handle: Handle) -> Vec<String> {
-        self.groups()
+        self.session.groups()
             .filter(|g| g.contains(handle))
             .map(|g| g.name.clone())
             .collect()
@@ -27,10 +20,10 @@ impl Scene {
         group.owner = group_dict_handle;
         group.add_entities(handles);
         let gh = group.handle;
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             let before = self.session.document.objects.get(&group_dict_handle).cloned();
-            self.record_undo_object_before(group_dict_handle, before);
-            self.record_undo_object_before(gh, None);
+            self.session.record_undo_object_before(group_dict_handle, before);
+            self.session.record_undo_object_before(gh, None);
         }
         self.set_group_member_reactors(gh, &group.entities, true);
         self.session.document.objects.insert(gh, ObjectType::Group(group));
@@ -43,34 +36,10 @@ impl Scene {
         gh
     }
 
-    /// Rename a group by its current name. The group dictionary keeps one
-    /// entry per group, keyed by name, so the entry moves with the rename.
-    pub fn rename_group_named(&mut self, old_name: &str, new_name: &str) -> bool {
-        let Some(group) = self
-            .groups()
-            .find(|g| g.name.eq_ignore_ascii_case(old_name))
-        else {
-            return false;
-        };
-        let handle = group.handle;
-        let mut updated = group.clone();
-        updated.name = new_name.to_string();
-        self.session.document
-            .objects
-            .insert(handle, ObjectType::Group(updated));
-        let dict_handle = self.session.document.header.acad_group_dict_handle;
-        if let Some(ObjectType::Dictionary(dict)) = self.session.document.objects.get_mut(&dict_handle) {
-            if dict.remove(old_name).is_some() {
-                dict.insert(new_name, handle);
-            }
-        }
-        true
-    }
-
     /// Add one entity to the group called `group_name`.
     pub fn add_entity_to_group_named(&mut self, group_name: &str, handle: Handle) -> bool {
         let Some(group) = self
-            .groups()
+            .session.groups()
             .find(|g| g.name.eq_ignore_ascii_case(group_name))
         else {
             return false;
@@ -89,7 +58,7 @@ impl Scene {
     /// Remove one entity from the group called `group_name`.
     pub fn remove_entity_from_group_named(&mut self, group_name: &str, handle: Handle) -> bool {
         let Some(group) = self
-            .groups()
+            .session.groups()
             .find(|g| g.name.eq_ignore_ascii_case(group_name))
         else {
             return false;
@@ -116,7 +85,7 @@ impl Scene {
             if entity.common().reactors.contains(&group) == add {
                 continue;
             }
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(member);
                 self.record_undo_before(member, before);
             }
@@ -201,13 +170,13 @@ impl Scene {
             group.name = name.clone();
             group.entities = entities;
             let gh = group.handle;
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 if !dictionary_recorded {
                     let before = self.session.document.objects.get(&group_dict_handle).cloned();
-                    self.record_undo_object_before(group_dict_handle, before);
+                    self.session.record_undo_object_before(group_dict_handle, before);
                     dictionary_recorded = true;
                 }
-                self.record_undo_object_before(gh, None);
+                self.session.record_undo_object_before(gh, None);
             }
             self.set_group_member_reactors(gh, &group.entities, true);
             self.session.document.objects.insert(gh, ObjectType::Group(group));
@@ -263,16 +232,16 @@ impl Scene {
             })
             .collect();
         let count = to_delete.len();
-        if count > 0 && self.is_recording_undo() {
+        if count > 0 && self.session.is_recording_undo() {
             let before = self.session.document.objects.get(&group_dict_handle).cloned();
-            self.record_undo_object_before(group_dict_handle, before);
+            self.session.record_undo_object_before(group_dict_handle, before);
         }
         for gh in &to_delete {
             if let Some(ObjectType::Group(group)) = self.session.document.objects.get(gh) {
                 let members = group.entities.clone();
-                if self.is_recording_undo() {
+                if self.session.is_recording_undo() {
                     let before = self.session.document.objects.get(gh).cloned();
-                    self.record_undo_object_before(*gh, before);
+                    self.session.record_undo_object_before(*gh, before);
                 }
                 self.set_group_member_reactors(*gh, &members, false);
             }
@@ -349,7 +318,7 @@ impl Scene {
             return 0;
         }
         let wanted: HashSet<Handle> = handles.iter().copied().collect();
-        self.groups()
+        self.session.groups()
             .filter(|group| group.selectable && group.entities.iter().any(|e| wanted.contains(e)))
             .count()
     }
@@ -360,7 +329,7 @@ impl Scene {
         if self.session.document.header.pick_style & 1 == 0 {
             return Vec::new();
         }
-        self.groups()
+        self.session.groups()
             .filter(|group| {
                 group.selectable
                     && !group.entities.is_empty()
@@ -402,7 +371,7 @@ impl Scene {
         let selected: HashSet<Handle> = handles.iter().copied().collect();
         let mut claimed = HashSet::default();
         let mut units = Vec::new();
-        for group in self.groups().filter(|group| group.selectable) {
+        for group in self.session.groups().filter(|group| group.selectable) {
             let members: Vec<_> = group
                 .entities
                 .iter()
@@ -514,7 +483,7 @@ mod group_reactor_tests {
                 .reactors,
             vec![unrelated]
         );
-        let recorded = scene.take_undo_recording().unwrap().into_before_images();
+        let recorded = scene.session.take_undo_recording().unwrap().into_before_images();
         assert_eq!(recorded.len(), 2);
         let delta: Vec<_> = recorded
             .into_iter()
@@ -534,7 +503,7 @@ mod group_reactor_tests {
         let (mut scene, members) = two_lines();
         scene.begin_undo_recording();
         let group = scene.create_group("G1".into(), members.to_vec());
-        let recorded = scene.take_undo_recording().unwrap().into_before_images();
+        let recorded = scene.session.take_undo_recording().unwrap().into_before_images();
         assert_eq!(
             recorded.len(),
             2,

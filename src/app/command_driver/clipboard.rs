@@ -478,7 +478,7 @@ impl OpenCADStudio {
             translate.as_ref(),
             space,
         );
-        if self.tabs[i].scene.is_recording_undo() {
+        if self.tabs[i].scene.session.is_recording_undo() {
             for &handle in by_index.iter().filter(|h| !h.is_null()) {
                 self.tabs[i].scene.record_undo_before(handle, None);
             }

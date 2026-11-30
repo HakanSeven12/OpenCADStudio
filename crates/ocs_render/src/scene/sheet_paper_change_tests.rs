@@ -18,7 +18,7 @@ fn sheet_fill_bounds(scene: &Scene) -> (f32, f32, f32, f32) {
 }
 
 fn set_paper(scene: &mut Scene, width: f64, height: f64, left: f64, bottom: f64) {
-    let mut ps = scene.plot_settings_for("Sheet").expect("plot settings");
+    let mut ps = scene.session.plot_settings_for("Sheet").expect("plot settings");
     ps.paper_width = width;
     ps.paper_height = height;
     ps.margins.left = left;

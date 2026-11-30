@@ -411,11 +411,11 @@ mod copy_and_viewport_commands {
 
         let _ = app.run_command_line("GROUP RENAME MYGROUP TEAM");
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
-        let names: Vec<String> = app.tabs[i].scene.groups().map(|g| g.name.clone()).collect();
+        let names: Vec<String> = app.tabs[i].scene.session.groups().map(|g| g.name.clone()).collect();
         assert_eq!(names, vec!["TEAM".to_string()], "{names:?}");
         let renamed = app.tabs[i]
             .scene
-            .groups()
+            .session.groups()
             .find(|g| g.name == "TEAM")
             .cloned()
             .expect("the renamed group");
@@ -440,7 +440,7 @@ mod copy_and_viewport_commands {
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
         let group = app.tabs[i]
             .scene
-            .groups()
+            .session.groups()
             .find(|g| g.name == "TEAM")
             .cloned()
             .expect("the group");
@@ -451,7 +451,7 @@ mod copy_and_viewport_commands {
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
         let group = app.tabs[i]
             .scene
-            .groups()
+            .session.groups()
             .find(|g| g.name == "TEAM")
             .cloned()
             .expect("the group");
@@ -490,7 +490,7 @@ mod copy_and_viewport_commands {
         let members = |app: &OpenCADStudio| {
             app.tabs[i]
                 .scene
-                .groups()
+                .session.groups()
                 .map(|g| (g.name.clone(), g.entities.clone()))
                 .collect::<Vec<_>>()
         };
@@ -546,7 +546,7 @@ mod copy_and_viewport_commands {
         assert!(group_grips(&app) > 0, "{}", out(&app));
 
         let _ = app.run_command_line("UNGROUP");
-        assert_eq!(app.tabs[i].scene.groups().count(), 0, "{}", out(&app));
+        assert_eq!(app.tabs[i].scene.session.groups().count(), 0, "{}", out(&app));
         assert!(app.tabs[i].group_boxes.is_empty(), "{}", out(&app));
         assert_eq!(group_grips(&app), 0, "{}", out(&app));
         // The members stay picked, now with their own grips.

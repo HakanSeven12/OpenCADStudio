@@ -398,7 +398,7 @@ impl Scene {
         guard.scene.tessellation.transient_prune_floor.set(protected_resident_len);
         if layout_changed {
             guard.scene.session.current_layout = layout.to_string();
-            guard.scene.load_layout_header_fields();
+            guard.scene.session.load_layout_header_fields();
         }
         if mode_disengaged {
             guard.scene.session.active_viewport = None;
@@ -647,60 +647,7 @@ impl Scene {
 
     /// The effective plot settings embedded in the current layout.
     pub fn effective_plot_settings(&self) -> Option<document::objects::PlotSettings> {
-        self.plot_settings_for(&self.session.current_layout)
-    }
-
-    /// Plot settings embedded in a specific layout.
-    pub fn plot_settings_for(&self, name: &str) -> Option<document::objects::PlotSettings> {
-        use document::objects::{
-            ObjectType, PaperMargin, PlotPaperUnits, PlotRotation, PlotSettings, PlotType,
-            PlotWindow, ScaledType, ShadePlotMode, ShadePlotResolutionLevel,
-        };
-        self.session.document.objects.values().find_map(|o| {
-            let ObjectType::Layout(l) = o else {
-                return None;
-            };
-            if l.name.as_str() != name {
-                return None;
-            }
-            let mut ps = PlotSettings::new(l.plot_page_name.clone());
-            ps.printer_name = l.plot_printer_name.clone();
-            ps.paper_width = l.paper_width;
-            ps.paper_height = l.paper_height;
-            ps.paper_size = l.paper_size.clone();
-            ps.plot_view_name = l.plot_view_name.clone();
-            ps.current_style_sheet = l.plot_style_sheet.clone();
-            ps.margins = PaperMargin::new(
-                l.plot_margin_left,
-                l.plot_margin_bottom,
-                l.plot_margin_right,
-                l.plot_margin_top,
-            );
-            ps.origin_x = l.plot_origin_x;
-            ps.origin_y = l.plot_origin_y;
-            ps.plot_window = PlotWindow::new(
-                l.plot_window_min_x,
-                l.plot_window_min_y,
-                l.plot_window_max_x,
-                l.plot_window_max_y,
-            );
-            ps.paper_units = PlotPaperUnits::from_code(l.plot_paper_units);
-            ps.rotation = PlotRotation::from_code(l.plot_rotation);
-            ps.plot_type = PlotType::from_code(l.plot_type);
-            ps.scale_type = ScaledType::from_code(l.plot_scale_type);
-            ps.scale_numerator = l.plot_scale_numerator;
-            ps.scale_denominator = l.plot_scale_denominator;
-            ps.flags = l.plot_flags;
-            ps.standard_scale_factor = l.plot_scale_factor;
-            ps.paper_image_origin_x = l.paper_image_origin_x;
-            ps.paper_image_origin_y = l.paper_image_origin_y;
-            ps.shade_plot_mode = ShadePlotMode::from_code(l.shade_plot_mode);
-            ps.shade_plot_resolution = ShadePlotResolutionLevel::from_code(l.shade_plot_resolution);
-            ps.shade_plot_dpi = l.shade_plot_dpi;
-            ps.plot_view_handle = l.plot_view_handle;
-            ps.visual_style_handle = l.visual_style_handle;
-            Some(ps)
-        })
+        self.session.plot_settings_for(&self.session.current_layout)
     }
 
     /// Replace the plot-settings portion embedded in one layout.

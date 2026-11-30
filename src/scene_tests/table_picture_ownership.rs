@@ -90,7 +90,7 @@ fn copied_table_edit_keeps_source_picture_text() {
     assert!(copied_picture.2.iter().any(|text| text == "B"));
     assert_eq!(table(&scene, source).cell_text(2, 0), Some("A"));
     assert_eq!(table(&scene, copy).cell_text(2, 0), Some("B"));
-    assert!(scene.take_undo_recording().unwrap().is_poisoned());
+    assert!(scene.session.take_undo_recording().unwrap().is_poisoned());
 }
 
 #[test]

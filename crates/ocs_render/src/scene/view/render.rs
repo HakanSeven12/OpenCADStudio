@@ -3879,15 +3879,6 @@ impl Scene {
         (final_color, pl, pat, lw, aci)
     }
 
-    /// Whether lines are drawn at their lineweights on screen. `$LWDISPLAY`
-    /// decides it in model space and in every layout alike: a layout that
-    /// displays plot styles takes its lineweights from the style table, but
-    /// AutoCAD and DWG TrueView still draw them hairline while LWDISPLAY is
-    /// off.
-    pub fn lineweights_on_screen(&self) -> bool {
-        self.session.document.header.lineweight_display
-    }
-
     /// How many wire sets one frame of the shown layout draws at most: the
     /// sheet's and one for every content viewport, each of which can have a
     /// set of its own (a scale, a set of frozen layers). A cache of the
@@ -5820,7 +5811,7 @@ impl Scene {
             width: full.width.max(1.0),
             height: full.height.max(1.0),
         };
-        let mut uniforms = Uniforms::new(&inst.camera, full_bounds, self.lineweights_on_screen());
+        let mut uniforms = Uniforms::new(&inst.camera, full_bounds, self.session.lineweights_on_screen());
         if self.session.current_layout == "Model" {
             uniforms.lineweight_scale = -self.display_settings.model_lineweight_scale;
         } else {
@@ -6472,9 +6463,9 @@ mod layer0_inherit_tests {
         assert!(scene.set_layout_plot_settings("Layout1", &settings));
 
         scene.session.document.header.lineweight_display = false;
-        assert!(!scene.lineweights_on_screen());
+        assert!(!scene.session.lineweights_on_screen());
         scene.session.document.header.lineweight_display = true;
-        assert!(scene.lineweights_on_screen());
+        assert!(scene.session.lineweights_on_screen());
     }
 
     /// Displayed plot styles recolour a repeated block's stubbed copies too,

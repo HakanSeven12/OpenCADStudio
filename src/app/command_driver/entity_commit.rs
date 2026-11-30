@@ -1195,7 +1195,7 @@ impl OpenCADStudio {
             .map(|record| record.application_name.clone())
             .collect();
         for app in &apps {
-            self.tabs[i].scene.ensure_app_id(app);
+            self.tabs[i].scene.session.ensure_app_id(app);
         }
         if let Some(current) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
             *current = entity;

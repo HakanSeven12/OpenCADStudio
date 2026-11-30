@@ -44,7 +44,7 @@ fn a_dimension_on_polyline_vertices_names_edges() {
     let stored = |dim: Handle| {
         let association = app.tabs[i]
             .scene
-            .dimension_association(dim)
+            .session.dimension_association(dim)
             .expect("an association");
         association.references[..2]
             .iter()

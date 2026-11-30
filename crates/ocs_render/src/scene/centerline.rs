@@ -102,7 +102,7 @@ impl Scene {
                 }
                 _ => None,
             })
-            .or_else(|| self.current_layout_object_handle())
+            .or_else(|| self.session.current_layout_object_handle())
     }
 
     /// CENTEREXE, CENTERLAYER, CENTERLTYPE, CENTERLTSCALE, CENTERLTYPEFILE,
@@ -263,7 +263,7 @@ impl Scene {
             .collect();
         let mut result = Vec::new();
         for (handle, mut association) in candidates {
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
             }
@@ -319,7 +319,7 @@ impl Scene {
         else {
             return false;
         };
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             let before = self.session.document.get_entity_arc(target);
             self.record_undo_before(target, before);
         }
@@ -386,7 +386,7 @@ impl Scene {
             })
             .collect();
         for (handle, association, rebuilt) in &candidates {
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(*handle);
                 self.record_undo_before(*handle, before);
             }
@@ -427,7 +427,7 @@ impl Scene {
             })
             .collect();
         for (handle, association, rebuilt) in &candidates {
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(*handle);
                 self.record_undo_before(*handle, before);
             }
@@ -473,29 +473,6 @@ impl Scene {
             .is_some_and(is_center_carrier)
     }
 
-    /// (is a centre mark, is associated) of centre object `handle`.
-    pub fn center_object_state(&self, handle: Handle) -> Option<(bool, bool)> {
-        let EntityType::Line(line) = self.session.document.get_entity(handle)? else {
-            return None;
-        };
-        if let Some(mark) =
-            document::entities::CenterMarkAssociation::read(&line.common.extended_data)
-        {
-            return Some((true, mark.associated));
-        }
-        CenterLineAssociation::read(&line.common.extended_data)
-            .map(|association| (false, association.associated))
-    }
-
-    /// The drawing's layer names, for the centre commands' `?` listing.
-    pub fn layer_names_for_center(&self) -> Vec<String> {
-        self.session.document
-            .layers
-            .iter()
-            .map(|layer| layer.name.clone())
-            .collect()
-    }
-
     /// Report each centre object `changes` move off their sources: one the
     /// open edit found associated is now detached (as MOVE, a grip or a
     /// property edit leave it).
@@ -508,7 +485,7 @@ impl Scene {
             if !matches!(kind, ChangeKind::Modified) {
                 continue;
             }
-            let Some((mark, false)) = self.center_object_state(*handle) else {
+            let Some((mark, false)) = self.session.center_object_state(*handle) else {
                 continue;
             };
             let before = recording

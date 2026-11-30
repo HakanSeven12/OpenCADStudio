@@ -201,7 +201,7 @@ pub(super) fn reconcile(
                     .get(&old)
                     .map_or(Handle::NULL, |b| b.handle);
                 if let Some(new) = scene.session.document.block_records.get(&name).map(|b| b.handle) {
-                    scene.repoint_representation(to, old, new, &name);
+                    scene.session.repoint_representation(to, old, new, &name);
                     if scene
                         .session.document
                         .dynamic_definition_for_insert(from)

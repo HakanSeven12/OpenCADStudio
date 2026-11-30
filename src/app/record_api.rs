@@ -411,7 +411,7 @@ fn collection_records(
             .map(|entity| {
                 let mut value = entity_record(
                     entity,
-                    scene.is_reference_only(entity.common().handle),
+                    scene.session.is_reference_only(entity.common().handle),
                     disabled_plugins,
                 )?;
                 value.as_object_mut().expect("record object").insert(
@@ -1722,7 +1722,7 @@ impl OpenCADStudio {
                 if self.tabs[i].scene.is_layer_locked(handle) {
                     return Err(failure("layer_locked", "entity is on a locked layer"));
                 }
-                if self.tabs[i].scene.is_reference_only(handle) {
+                if self.tabs[i].scene.session.is_reference_only(handle) {
                     return Err(failure(
                         "reference_only",
                         "entity is reference-only (plugin-owned display data)",

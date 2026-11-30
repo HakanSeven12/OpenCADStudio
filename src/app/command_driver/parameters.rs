@@ -112,7 +112,7 @@ impl OpenCADStudio {
             return;
         }
         let pending = self.begin_undo(i, "Edit parameter", 0, true);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
         self.resolve_named_parameter_edit(i, &target);
         self.tabs[i].scene.refresh_dynamic_dimension_texts();
@@ -135,7 +135,7 @@ impl OpenCADStudio {
             return;
         }
         let pending = self.begin_undo(i, "New parameter", 0, true);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
         self.tabs[i].scene.sync_native_parametric_graph();
         self.tabs[i].dirty = true;
@@ -177,7 +177,7 @@ impl OpenCADStudio {
         }
         renamed.remove(old);
         let pending = self.begin_undo(i, "Rename parameter", 0, true);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = renamed;
         let scopes: Vec<_> = self.tabs[i]
             .scene
@@ -240,7 +240,7 @@ impl OpenCADStudio {
             return;
         }
         let pending = self.begin_undo(i, "Delete parameter", 0, true);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.named_parameters_mut().remove(name);
         self.tabs[i].scene.sync_native_parametric_graph();
         self.tabs[i].dirty = true;
@@ -398,7 +398,7 @@ impl OpenCADStudio {
             })
             .collect();
         let pending = self.begin_undo(i, "Apply named parameters", touched.len(), true);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
         self.tabs[i].scene.refresh_expression_sweeps();
         self.tabs[i].dirty = true;
@@ -538,7 +538,7 @@ impl OpenCADStudio {
         }
 
         let pending = self.begin_undo(i, "Edit named parameter", 0, true);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
 
         let (result, resolve_name) = match field {
             ParamField::Formula => (
@@ -580,7 +580,7 @@ impl OpenCADStudio {
         };
 
         if let Err(e) = result {
-            self.tabs[i].scene.take_undo_recording();
+            self.tabs[i].scene.session.take_undo_recording();
             self.command_line
                 .push_error(crate::tf!("Parameter '{}': {}", current.name, e).as_ref());
             self.refresh_properties();
@@ -678,7 +678,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         let pending = self.begin_undo(i, "Constraint description", 0, true);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i]
             .scene
             .named_parameters_mut()
@@ -765,7 +765,7 @@ impl OpenCADStudio {
                 self.tabs[i]
                     .scene
                     .record_undo_parametric_constraints_before(scope, before);
-                self.tabs[i].scene.record_undo_named_parameters_before();
+                self.tabs[i].scene.session.record_undo_named_parameters_before();
                 let set = self.tabs[i].scene.parametric_constraint_set_mut(scope);
                 if let Some(constraint) = set.constraints.iter_mut().find(|c| c.id == id) {
                     constraint.enabled = !reference;
@@ -850,7 +850,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         let pending = self.begin_undo(i, "Delete named parameter", 0, true);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.named_parameters_mut().remove(&name);
         self.resolve_named_parameter_edit(i, &name);
         if let Some(pd) = pending {
@@ -882,7 +882,7 @@ impl OpenCADStudio {
             n += 1;
         };
         let pending = self.begin_undo(i, "Add named parameter", 0, true);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
         let _ = self.tabs[i].scene.named_parameters_mut().set(&name, "1");
         self.tabs[i].scene.sync_native_parametric_graph();
         self.tabs[i].dirty = true;

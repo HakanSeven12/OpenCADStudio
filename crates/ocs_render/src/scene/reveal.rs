@@ -6,12 +6,6 @@
 use super::*;
 
 impl Scene {
-    /// True when `handle` is a revealed member. Tests the empty set first, so
-    /// the checks that call it cost nothing while nothing is revealed.
-    pub fn is_revealed(&self, handle: Handle) -> bool {
-        let revealed = &self.session.visibility.revealed;
-        !revealed.is_empty() && revealed.contains(&handle)
-    }
 
     /// Reveal exactly `handles`. Only the handles that change are redrawn;
     /// the document, the undo recording and the modified state do not change.
@@ -64,7 +58,7 @@ impl Scene {
     /// True when `handle` shows only because it is revealed: a plot, an
     /// export and an off-screen render leave it out, and the screen fades it.
     pub fn reveal_only(&self, handle: Handle) -> bool {
-        self.is_revealed(handle) && self.state_hides(handle)
+        self.session.is_revealed(handle) && self.state_hides(handle)
     }
 
     /// `layer_frozen_in` for the object `handle` on `layer`: a revealed
@@ -75,7 +69,7 @@ impl Scene {
         layer: &str,
         frozen: Option<&HashSet<Handle>>,
     ) -> bool {
-        if !self.is_revealed(handle) {
+        if !self.session.is_revealed(handle) {
             return self.layer_frozen_in(layer, frozen);
         }
         frozen.is_some_and(|frozen| {
@@ -90,7 +84,7 @@ impl Scene {
     /// `interaction_layer_frozen` for the object `handle` on `layer`, with the
     /// LAYWALK part left out for a revealed object.
     pub(super) fn entity_interaction_layer_frozen(&self, handle: Handle, layer: &str) -> bool {
-        if !self.is_revealed(handle) {
+        if !self.session.is_revealed(handle) {
             return self.interaction_layer_frozen(layer);
         }
         self.interaction_viewport_frozen_layers()
@@ -106,7 +100,7 @@ impl Scene {
     /// `layer_hidden` for the object `handle` on `layer`: a revealed object's
     /// layer does not hide it.
     pub(super) fn entity_layer_hidden(&self, handle: Handle, layer: &str) -> bool {
-        self.layer_hidden(layer) && !self.is_revealed(handle)
+        self.layer_hidden(layer) && !self.session.is_revealed(handle)
     }
 }
 
@@ -186,7 +180,7 @@ mod tests {
         on_layer(&mut scene, &h, "WALKED", |_| {});
         let zero = scene.session.document.layers.get("0").unwrap().handle;
         let space = scene.interaction_space_key_pub();
-        scene.set_space_layer_walk(space, Some([zero].into_iter().collect()));
+        scene.session.set_space_layer_walk(space, Some([zero].into_iter().collect()));
         scene.bump_geometry();
         assert!(!drawn(&scene, h[0]));
         scene.set_revealed(&[h[0]]);
@@ -299,7 +293,7 @@ mod tests {
         scene.set_revealed(&[]);
         scene.set_revealed(&[h[1]]);
         assert!(scene
-            .take_undo_recording()
+            .session.take_undo_recording()
             .is_none_or(|recording| recording.is_empty()));
         assert_eq!(scene.session.document, before);
     }
@@ -322,7 +316,7 @@ mod tests {
         let (mut scene, h) = lines(1);
         scene.set_revealed(&h);
         scene.reset_transient_visibility();
-        assert!(!scene.is_revealed(h[0]));
+        assert!(!scene.session.is_revealed(h[0]));
     }
 
     #[test]
@@ -585,7 +579,7 @@ mod tests {
         on_layer(&mut scene, &h, "WALKED", |_| {});
         let zero = scene.session.document.layers.get("0").unwrap().handle;
         let space = scene.interaction_space_key_pub();
-        scene.set_space_layer_walk(space, Some([zero].into_iter().collect()));
+        scene.session.set_space_layer_walk(space, Some([zero].into_iter().collect()));
         scene.bump_geometry();
         scene.set_revealed(&[h[0]]);
         let filled: Vec<Handle> = scene

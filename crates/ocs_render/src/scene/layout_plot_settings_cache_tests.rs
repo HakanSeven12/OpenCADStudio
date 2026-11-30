@@ -15,7 +15,7 @@ fn page_setup_scale_change_refreshes_cached_sheet_bounds() {
     scene.set_current_layout("Sheet".to_string());
 
     let mut ps = scene
-        .plot_settings_for("Sheet")
+        .session.plot_settings_for("Sheet")
         .expect("layout carries plot settings");
     ps.paper_width = 297.0;
     ps.paper_height = 420.0;

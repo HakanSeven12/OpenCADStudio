@@ -349,7 +349,7 @@ fn layout_create_and_page_setup_configure_sheets() {
     assert_eq!(r["ok"], true, "{}", r["error"]);
     let ps = app.tabs[app.active_tab]
         .scene
-        .plot_settings_for("PLAN")
+        .session.plot_settings_for("PLAN")
         .expect("stored page setup");
     assert!(ps.paper_size.contains("ISO_A4"));
     assert!(ps.flags.plot_centered);
@@ -394,7 +394,7 @@ fn layout_create_and_page_setup_configure_sheets() {
     // Orientation is effective orientation, not just the rotation code: a
     // natively landscape medium needs no quarter turn for landscape output.
     let i = app.active_tab;
-    let mut native_landscape = app.tabs[i].scene.plot_settings_for("PLAN").unwrap();
+    let mut native_landscape = app.tabs[i].scene.session.plot_settings_for("PLAN").unwrap();
     native_landscape.paper_width = 297.0;
     native_landscape.paper_height = 210.0;
     native_landscape.rotation = document::objects::PlotRotation::None;

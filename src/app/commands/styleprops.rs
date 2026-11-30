@@ -943,7 +943,7 @@ impl OpenCADStudio {
                                     self.tabs[i].scene.bump_geometry();
                                 }
                                 if matches!(name.as_str(), "PSLTSCALE" | "PLIMCHECK") {
-                                    self.tabs[i].scene.persist_current_layout_state();
+                                    self.tabs[i].scene.session.persist_current_layout_state();
                                 }
                                 if !msg.is_empty() {
                                     self.command_line.push_output(&msg);

@@ -35,15 +35,9 @@ impl Scene {
             .then_some((min, max))
     }
 
-    /// The active input space is model space on the Model tab and while editing
-    /// through a floating paper-space viewport (MSPACE).
-    pub fn input_uses_model_space(&self) -> bool {
-        self.session.current_layout == "Model" || self.session.active_viewport.is_some()
-    }
-
     /// LIMITS rectangle for the active point-input space.
     pub fn current_drawing_limits(&self) -> Option<(glam::DVec2, glam::DVec2)> {
-        if self.input_uses_model_space() {
+        if self.session.input_uses_model_space() {
             self.model_limits()
         } else {
             self.paper_layout_limits().or_else(|| {
@@ -72,7 +66,7 @@ impl Scene {
     }
 
     pub fn drawing_limit_check_enabled(&self) -> bool {
-        if self.input_uses_model_space() {
+        if self.session.input_uses_model_space() {
             self.session.document.header.limit_check
         } else {
             self.session.document.header.paper_space_limit_check
@@ -87,16 +81,16 @@ impl Scene {
     }
 
     pub fn set_drawing_limit_check(&mut self, enabled: bool) {
-        if self.input_uses_model_space() {
+        if self.session.input_uses_model_space() {
             self.session.document.header.limit_check = enabled;
         } else {
             self.session.document.header.paper_space_limit_check = enabled;
-            self.persist_current_layout_state();
+            self.session.persist_current_layout_state();
         }
     }
 
     pub fn set_current_drawing_limits(&mut self, min: glam::DVec2, max: glam::DVec2) {
-        if self.input_uses_model_space() {
+        if self.session.input_uses_model_space() {
             self.session.document.header.model_space_limits_min =
                 document::types::Vector2::new(min.x, min.y);
             self.session.document.header.model_space_limits_max =

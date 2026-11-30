@@ -672,7 +672,7 @@ impl OpenCADStudio {
                 .bump_entities_after_parametric_solve(&changes);
             let (followers, follower_objects, ..) = self.tabs[i]
                 .scene
-                .take_undo_recording()
+                .session.take_undo_recording()
                 .map(|recording| recording.into_recorded_images())
                 .unwrap_or_default();
             // A grip that detaches a centre object says so, as moving it does.
@@ -688,7 +688,7 @@ impl OpenCADStudio {
                             .map(|association| association.associated)
                     });
                 if was_associated == Some(true) {
-                    if let Some((mark, false)) = self.tabs[i].scene.center_object_state(*handle) {
+                    if let Some((mark, false)) = self.tabs[i].scene.session.center_object_state(*handle) {
                         self.command_line.push_output(&if mark {
                             crate::tr!("center-cmd", "mark-disassociated")
                         } else {

@@ -71,7 +71,7 @@ mod tests {
     fn unisolate_shows_objects_saved_invisible() {
         let (mut app, hidden, shown, child) = drawing();
         let i = app.active_tab;
-        assert!(!app.tabs[i].scene.is_isolation_active());
+        assert!(!app.tabs[i].scene.session.is_isolation_active());
         assert!(app.tabs[i].scene.has_hidden_objects());
         assert_eq!(app.tabs[i].scene.persisted_hidden_objects(), vec![hidden]);
 
@@ -96,10 +96,10 @@ mod tests {
         let i = app.active_tab;
         app.tabs[i].scene.select_entity(shown, true);
         app.tabs[i].scene.hide_selected();
-        assert!(app.tabs[i].scene.is_isolation_active());
+        assert!(app.tabs[i].scene.session.is_isolation_active());
 
         let _ = app.dispatch_command("UNISOLATEOBJECTS");
-        assert!(!app.tabs[i].scene.is_isolation_active());
+        assert!(!app.tabs[i].scene.session.is_isolation_active());
         assert!(!invisible(&app, hidden));
         assert!(!app.tabs[i].scene.has_hidden_objects());
     }

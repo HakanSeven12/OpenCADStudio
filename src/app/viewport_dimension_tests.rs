@@ -1160,8 +1160,8 @@ fn viewport_dimension_nested_block_path_survives_edit_and_copy() {
         &crate::command::EntityTransform::Translate(DVec3::new(10.0, 10.0, 0.0)),
     );
     assert_eq!(copied.len(), 1);
-    assert!(app.tabs[i].scene.dimension_association(copied[0]).is_none());
-    assert!(app.tabs[i].scene.dimension_association(handle).is_some());
+    assert!(app.tabs[i].scene.session.dimension_association(copied[0]).is_none());
+    assert!(app.tabs[i].scene.session.dimension_association(handle).is_some());
 }
 
 #[test]
@@ -1490,7 +1490,7 @@ fn viewport_dimension_paper_centerline_tracks_each_owning_space() {
         let _ = app.feed_command(StepInput::Point(DVec3::new(60.0, 80.0, 0.0)));
         let dim = dimension(&app.tabs[i].scene.session.document).base().common.handle;
         assert!((displayed(&app.tabs[i].scene.session.document) - 50.0).abs() < 1e-4);
-        let assoc = app.tabs[i].scene.dimension_association(dim).unwrap();
+        let assoc = app.tabs[i].scene.session.dimension_association(dim).unwrap();
         assert!(assoc.trans_space);
         assert!(assoc
             .references
@@ -1643,7 +1643,7 @@ fn viewport_dimension_invalid_paths_leave_no_partial_association() {
             intersection: None,
         });
         scene.attach_viewport_dimension_association(dim, &[Some(invalid), Some(valid)]);
-        let association = scene.dimension_association(dim).unwrap();
+        let association = scene.session.dimension_association(dim).unwrap();
         assert!(!association.trans_space);
         assert!(association.references[0].is_empty());
         assert_eq!(association.references[1][0].xrefs, vec![paper]);

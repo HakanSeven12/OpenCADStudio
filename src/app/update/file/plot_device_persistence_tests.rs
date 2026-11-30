@@ -134,7 +134,7 @@ fn newly_opened_document_forces_first_plot_dialog_to_read_layout() {
 
     let mut ps = app.tabs[i]
         .scene
-        .plot_settings_for("Layout1")
+        .session.plot_settings_for("Layout1")
         .expect("Layout1 must exist");
 
     ps.paper_size = "ISO_A2_(420.00_x_594.00_MM)".into();
@@ -241,7 +241,7 @@ fn previous_snapshot_is_saved_back_to_its_origin_layout() {
     // Layout1 still contains an old page setup.
     let mut stored = app.tabs[i]
         .scene
-        .plot_settings_for("Layout1")
+        .session.plot_settings_for("Layout1")
         .expect("Layout1 must exist");
 
     stored.paper_size = "ISO_A4_(210.00_x_297.00_MM)".into();
@@ -273,7 +273,7 @@ fn previous_snapshot_is_saved_back_to_its_origin_layout() {
 
     let saved = app.tabs[i]
         .scene
-        .plot_settings_for("Layout1")
+        .session.plot_settings_for("Layout1")
         .expect("Layout1 must still exist");
 
     assert_eq!(saved.paper_size, "ISO_A2_(420.00_x_594.00_MM)");

@@ -176,7 +176,7 @@ impl Scene {
         if owner.is_null() || owner == self.model_space_block_handle() {
             return None;
         }
-        let layout_blocks = self.layout_block_handles();
+        let layout_blocks = self.session.layout_block_handles();
         self.session.document
             .block_records
             .iter()

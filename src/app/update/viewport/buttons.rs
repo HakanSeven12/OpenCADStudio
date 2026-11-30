@@ -2280,7 +2280,7 @@ properties={:.1}ms picked={}",
                             .into_iter()
                             .filter_map(Scene::handle_from_wire_name)
                             .filter(|&h| self.tabs[i].scene.passes_selection_filter(h))
-                            .filter(|&h| !self.tabs[i].scene.is_reference_only(h))
+                            .filter(|&h| !self.tabs[i].scene.session.is_reference_only(h))
                             .collect();
                             // An object drawn by several wires (a dimension's
                             // lines, arrows and text) is one candidate.

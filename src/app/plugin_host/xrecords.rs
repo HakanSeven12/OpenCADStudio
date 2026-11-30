@@ -458,7 +458,7 @@ impl<'a> HostSession<'a> {
         if self.app.tabs[self.tab].scene.is_layer_locked(handle) {
             return Err(format!("entity {handle:?} is on a locked layer"));
         }
-        if self.app.tabs[self.tab].scene.is_reference_only(handle) == reference_only {
+        if self.app.tabs[self.tab].scene.session.is_reference_only(handle) == reference_only {
             return Ok(());
         }
         let own_scope = self.ensure_xrecord_undo_scope("Set Reference-Only");
@@ -473,7 +473,7 @@ impl<'a> HostSession<'a> {
             .record_reference_designation_before_pending(self.tab, handle, before);
         self.app.tabs[self.tab]
             .scene
-            .set_reference_only_membership(handle, reference_only);
+            .session.set_reference_only_membership(handle, reference_only);
         debug_assert!(
             self.app.tabs[self.tab]
                 .scene

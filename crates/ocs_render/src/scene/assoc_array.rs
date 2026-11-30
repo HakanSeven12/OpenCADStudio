@@ -1332,7 +1332,7 @@ impl crate::scene::Scene {
             return Vec::new();
         }
         // The items are rebuilt outside the entity delta.
-        self.poison_undo_recording();
+        self.session.poison_undo_recording();
         arrays
             .into_iter()
             .filter(|array| update(self, array, &[]).is_ok())
@@ -2143,7 +2143,7 @@ pub fn clone_array_for_copy(
         }
     }
     // The blocks and the graph live outside the entity delta.
-    scene.poison_undo_recording();
+    scene.session.poison_undo_recording();
     scene.bump_geometry();
     true
 }
@@ -2447,7 +2447,7 @@ mod xdict_tests {
             assert!(scene.session.document.get_entity(b).is_none());
             assert_eq!(scene.session.document.objects.get(&root), Some(&root_before));
             assert_eq!(scene.session.document.objects.get(&record), Some(&record_before));
-            assert!(scene.take_undo_recording().unwrap().is_poisoned());
+            assert!(scene.session.take_undo_recording().unwrap().is_poisoned());
             let copy_tree = scene.session.document.objects[&copy_root].clone();
             update(&mut scene, &array, &[("Items", 3.0)]).unwrap();
             assert_eq!(scene.session.document.objects.get(&copy_root), Some(&copy_tree));
@@ -3024,6 +3024,6 @@ mod copy_tests {
         let insert = rectangular(&mut scene);
         scene.begin_undo_recording();
         copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0));
-        assert!(scene.take_undo_recording().unwrap().is_poisoned());
+        assert!(scene.session.take_undo_recording().unwrap().is_poisoned());
     }
 }

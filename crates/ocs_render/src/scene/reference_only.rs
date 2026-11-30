@@ -59,13 +59,13 @@ mod tests {
             .session.document
             .add_entity(EntityType::Line(Line::new()))
             .unwrap();
-        assert!(!scene.is_reference_only(handle));
-        assert!(scene.set_reference_only_membership(handle, true));
-        assert!(scene.is_reference_only(handle));
+        assert!(!scene.session.is_reference_only(handle));
+        assert!(scene.session.set_reference_only_membership(handle, true));
+        assert!(scene.session.is_reference_only(handle));
         // A stale set entry alone never designates: absent entities are not
         // reference-only even if the set still lists them.
-        scene.set_reference_only_membership(Handle::new(999_999), true);
-        assert!(!scene.is_reference_only(Handle::new(999_999)));
+        scene.session.set_reference_only_membership(Handle::new(999_999), true);
+        assert!(!scene.session.is_reference_only(Handle::new(999_999)));
     }
 
     #[test]

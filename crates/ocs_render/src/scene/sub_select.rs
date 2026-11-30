@@ -168,14 +168,6 @@ impl Scene {
         true
     }
 
-    /// The picked segments of a selected polyline, if only part of it is.
-    pub fn picked_segments(&self, handle: Handle) -> Option<&BTreeSet<usize>> {
-        self.session.selection_set.selected
-            .contains(&handle)
-            .then(|| self.session.selection_set.sub_segments.get(&handle))
-            .flatten()
-    }
-
     /// What is left of LWPOLYLINE `handle` once its picked segments are
     /// erased (#3552): one open polyline per run of unpicked segments, none
     /// when every segment was picked. `None` when `handle` is not a
@@ -186,7 +178,7 @@ impl Scene {
         &self,
         handle: Handle,
     ) -> Option<Vec<EntityType>> {
-        let picked = self.picked_segments(handle)?;
+        let picked = self.session.picked_segments(handle)?;
         let Some(EntityType::LwPolyline(polyline)) = self.session.document.get_entity(handle) else {
             return None;
         };
@@ -229,7 +221,7 @@ impl Scene {
     /// World points of the picked segments of `handle`, NaN-separated, for
     /// the selection highlight.
     pub fn picked_segment_points(&self, handle: Handle) -> Option<Vec<[f64; 3]>> {
-        let segments = self.picked_segments(handle)?;
+        let segments = self.session.picked_segments(handle)?;
         let (curve, _) = self.session.document.get_entity(handle).and_then(plain_polyline)?;
         let mut points = Vec::new();
         for &index in segments {
@@ -250,7 +242,7 @@ impl Scene {
         let mut whole = Vec::with_capacity(handles.len());
         for &handle in handles {
             let (Some(segments), Some((curve, entity_index))) = (
-                self.picked_segments(handle),
+                self.session.picked_segments(handle),
                 self.session.document.get_entity(handle).and_then(plain_polyline),
             ) else {
                 whole.push(handle);
@@ -327,13 +319,13 @@ mod tests {
         let mut scene = Scene::new();
         let handle = scene.add_entity(polyline());
         assert!(scene.add_box_sub_segments(handle, to_screen, [-1.0, -1.0], [21.0, 1.0], false));
-        let picked: Vec<usize> = scene.picked_segments(handle).unwrap().iter().copied().collect();
+        let picked: Vec<usize> = scene.session.picked_segments(handle).unwrap().iter().copied().collect();
         assert_eq!(picked, [0, 1], "a window takes the segments wholly inside");
 
         let mut scene = Scene::new();
         let handle = scene.add_entity(polyline());
         assert!(scene.add_box_sub_segments(handle, to_screen, [15.0, -1.0], [25.0, 1.0], true));
-        let picked: Vec<usize> = scene.picked_segments(handle).unwrap().iter().copied().collect();
+        let picked: Vec<usize> = scene.session.picked_segments(handle).unwrap().iter().copied().collect();
         assert_eq!(picked, [1, 2], "a crossing box also takes the segments it touches");
 
         let mut scene = Scene::new();

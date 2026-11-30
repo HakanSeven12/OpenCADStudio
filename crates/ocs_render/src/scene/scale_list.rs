@@ -1,17 +1,9 @@
 use super::*;
 
 impl Scene {
-    pub fn prefers_imperial_scales(&self) -> Option<bool> {
-        match self.session.document.header.insertion_units {
-            1..=3 | 8..=10 | 21..=24 => Some(true),
-            4..=7 | 11..=20 => Some(false),
-            0 if self.session.document.header.measurement == 1 => Some(false),
-            _ => None,
-        }
-    }
 
     pub fn default_scales(&self) -> &'static [(&'static str, f64)] {
-        if self.prefers_imperial_scales() == Some(true) {
+        if self.session.prefers_imperial_scales() == Some(true) {
             Self::DEFAULT_IMPERIAL_SCALES
         } else {
             Self::DEFAULT_METRIC_SCALES
@@ -29,7 +21,7 @@ impl Scene {
     /// metre drawing's 1:50 as 1 = 0.05) gets its conversion from them.
     pub fn sync_annotation_scale_from_header(&mut self) {
         let cannoscale_value = self
-            .scale_object_handle(&self.session.document.header.current_annotation_scale)
+            .session.scale_object_handle(&self.session.document.header.current_annotation_scale)
             .and_then(|handle| match self.session.document.objects.get(&handle) {
                 Some(ObjectType::Scale(scale)) => Some(scale.factor()),
                 _ => None,
@@ -48,7 +40,7 @@ impl Scene {
     /// a metre drawing's "1:100" is stored as 1 = 0.1. A scale the drawing
     /// holds is used as its paper and drawing units say, whatever INSUNITS is.
     pub fn default_scale_unit_factor(&self) -> f64 {
-        let paper_unit = if self.prefers_imperial_scales() == Some(true) {
+        let paper_unit = if self.session.prefers_imperial_scales() == Some(true) {
             1 // Inches
         } else {
             4 // Millimeters
@@ -99,17 +91,6 @@ impl Scene {
             .is_some_and(|(paper, drawing)| paper > 0.0 && drawing > 0.0)
     }
 
-    /// True when the drawing owns at least one annotation scale of its own
-    /// (i.e. `scale_list` returns real objects rather than the fallback set).
-    pub fn has_own_scales(&self) -> bool {
-        self.session.document.objects.values().any(|o| {
-            matches!(o, ObjectType::Scale(s)
-                if !s.is_temporary
-                    && !s.name.contains('|')
-                    && !s.name.to_ascii_uppercase().ends_with("_XREF"))
-        })
-    }
-
     /// If the drawing has no annotation scales of its own, populate it with the
     /// standard fallback set as real `Scale` objects (and the `ACAD_SCALELIST`
     /// dictionary) so they can be selected, edited and renamed uniformly with a
@@ -122,7 +103,7 @@ impl Scene {
     /// scale a drawing has ever owned: one scale on its own would end the
     /// substitution and leave the drawing holding a list of one.
     pub fn ensure_real_scale_list(&mut self) -> bool {
-        if self.has_own_scales() {
+        if self.session.has_own_scales() {
             return false;
         }
         self.add_default_scales();
@@ -213,7 +194,7 @@ impl Scene {
     /// `-SCALELISTEDIT` Reset: every scale except `keep` goes, then the
     /// standard set is added after the kept ones.
     pub fn reset_scale_list(&mut self, keep: &[String]) {
-        let imperial = self.prefers_imperial_scales() == Some(true);
+        let imperial = self.session.prefers_imperial_scales() == Some(true);
         self.reset_scale_list_to(keep, !imperial, imperial);
     }
 
@@ -272,7 +253,7 @@ impl Scene {
     /// adds it. Any 1 : 1 scale flags itself, so the flag alone cannot tell.
     pub fn unit_scale_names(&self) -> Vec<String> {
         let name = Self::unit_scale_name_for(self.default_scale_unit_factor());
-        self.scale_paper_drawing(&name)
+        self.session.scale_paper_drawing(&name)
             .filter(|(paper, drawing)| (paper - drawing).abs() < 1.0e-9)
             .map(|_| name)
             .into_iter()
@@ -291,7 +272,7 @@ impl Scene {
         // keeps is not added again.
         let unit_name = Self::unit_scale_name_for(self.default_scale_unit_factor());
         if self.add_scale(&unit_name, 1.0, 1.0) {
-            if let Some(handle) = self.scale_object_handle(&unit_name) {
+            if let Some(handle) = self.session.scale_object_handle(&unit_name) {
                 if let Some(ObjectType::Scale(scale)) = self.session.document.objects.get_mut(&handle) {
                     scale.is_unit_scale = true;
                 }
@@ -307,7 +288,7 @@ impl Scene {
         let Some(list) = self.scalelist_dict_handle() else {
             return false;
         };
-        let Some(handle) = self.scale_object_handle(name) else {
+        let Some(handle) = self.session.scale_object_handle(name) else {
             return false;
         };
         let Some(ObjectType::Dictionary(dictionary)) = self.session.document.objects.get_mut(&list) else {
@@ -383,7 +364,7 @@ impl Scene {
 
     /// Give an existing scale a new ratio.
     pub fn redefine_scale(&mut self, name: &str, paper: f64, drawing: f64) -> bool {
-        let Some(handle) = self.scale_object_handle(name) else {
+        let Some(handle) = self.session.scale_object_handle(name) else {
             return false;
         };
         if let Some(ObjectType::Scale(scale)) = self.session.document.objects.get_mut(&handle) {
@@ -443,7 +424,7 @@ impl Scene {
     /// remains available to the scale manager and is written back unchanged.
     pub fn scale_picker_list(&self) -> Vec<(String, f32, f64)> {
         let all = self.scale_list();
-        let Some(imperial) = self.prefers_imperial_scales() else {
+        let Some(imperial) = self.session.prefers_imperial_scales() else {
             return all;
         };
 
@@ -528,7 +509,7 @@ impl Scene {
     /// store theirs per the layout's own paper unit, so the two are converted
     /// through this value.
     pub fn scale_family_unit_mm(&self) -> f64 {
-        if self.prefers_imperial_scales() == Some(true) {
+        if self.session.prefers_imperial_scales() == Some(true) {
             25.4
         } else {
             1.0
@@ -593,20 +574,6 @@ impl Scene {
         Some(feet * 12.0 + inches)
     }
 
-    /// Handle of the real (non-temporary) `Scale` object with this display name.
-    /// Scales are matched by their `name` field, not the dictionary key — some
-    /// files key the entries by an internal identifier (`*A1`, `A0`, …) that
-    /// bears no relation to the scale name.
-    pub fn scale_object_handle(&self, name: &str) -> Option<Handle> {
-        use document::objects::ObjectType;
-        self.session.document.objects.iter().find_map(|(h, o)| match o {
-            ObjectType::Scale(s) if !s.is_temporary && s.name.eq_ignore_ascii_case(name) => {
-                Some(*h)
-            }
-            _ => None,
-        })
-    }
-
     /// Resolve the current annotation scale (CANNOSCALE) to a real `Scale`
     /// object handle, materializing the object from the scale list when the
     /// drawing names the scale but has no `Scale` object for it. Returns `None`
@@ -622,7 +589,7 @@ impl Scene {
     }
 
     pub fn paper_annotation_scale_handle(&self) -> Option<Handle> {
-        self.scale_object_handle("1:1").or_else(|| {
+        self.session.scale_object_handle("1:1").or_else(|| {
             self.session.document
                 .objects
                 .iter()
@@ -691,20 +658,6 @@ impl Scene {
         Some(handle)
     }
 
-    pub fn current_layout_object_handle(&self) -> Option<Handle> {
-        self.session.document
-            .objects
-            .iter()
-            .find_map(|(handle, object)| match object {
-                ObjectType::Layout(layout)
-                    if layout.name.eq_ignore_ascii_case(&self.session.current_layout) =>
-                {
-                    Some(*handle)
-                }
-                _ => None,
-            })
-    }
-
     pub fn annotation_all_visible(&self) -> bool {
         use document::objects::XRecordValue;
         use document::xdata::XDataValue;
@@ -712,7 +665,7 @@ impl Scene {
         // the drawing's ANNOALLVISIBLE and is on without one. A paper layout
         // keeps its own value in the layout's xdata, and only an "on": it has
         // nothing to read otherwise, and is off.
-        let layout = self.current_layout_object_handle();
+        let layout = self.session.current_layout_object_handle();
         let set_here = layout
             .and_then(|layout| self.session.document.xrecord(layout, "OPEN_CAD_ANNOTATION_STATE"))
             .and_then(|record| {
@@ -760,7 +713,7 @@ impl Scene {
 
     pub fn set_annotation_all_visible(&mut self, value: bool) {
         use document::objects::{XRecordEntry, XRecordValue};
-        let Some(layout) = self.current_layout_object_handle() else {
+        let Some(layout) = self.session.current_layout_object_handle() else {
             return;
         };
         self.session.document
@@ -942,7 +895,7 @@ impl Scene {
 
     pub fn displayed_annotation_scale_handle(&self) -> Option<Handle> {
         if self.session.current_layout == "Model" {
-            return self.scale_object_handle(&self.session.document.header.current_annotation_scale);
+            return self.session.scale_object_handle(&self.session.document.header.current_annotation_scale);
         }
         self.explicit_viewport_handle()
             .and_then(|viewport| self.viewport_scale_handle(viewport))
@@ -953,7 +906,7 @@ impl Scene {
     /// materializing the object from the scale list when the drawing names the
     /// scale (e.g. a virtual fallback scale) but has no `Scale` object for it.
     pub fn scale_handle_ensuring(&mut self, name: &str) -> Option<Handle> {
-        if let Some(h) = self.scale_object_handle(name) {
+        if let Some(h) = self.session.scale_object_handle(name) {
             return Some(h);
         }
         // A drawing that owns no scales is being shown the standard set that
@@ -964,7 +917,7 @@ impl Scene {
         // whole set in instead, which is what the drawing was already being
         // shown. (#666, #683)
         if self.ensure_real_scale_list() {
-            if let Some(h) = self.scale_object_handle(name) {
+            if let Some(h) = self.session.scale_object_handle(name) {
                 return Some(h);
             }
         }
@@ -984,10 +937,10 @@ impl Scene {
                 let drawing = name.trim().parse::<f64>().ok()?;
                 (drawing > 0.0).then_some((1.0, drawing))
             })?;
-        let (paper, drawing) = self.scale_paper_drawing(name).unwrap_or(fallback);
+        let (paper, drawing) = self.session.scale_paper_drawing(name).unwrap_or(fallback);
         // `add_scale` already bumps `scale_epoch`; no extra bump here.
         self.add_scale(name, paper, drawing);
-        self.scale_object_handle(name)
+        self.session.scale_object_handle(name)
     }
 
     /// Add a named annotation scale to the drawing's `ACAD_SCALELIST`. Returns
@@ -998,7 +951,7 @@ impl Scene {
         use document::objects::{Dictionary, ObjectType, Scale};
         // Reject a duplicate by the scale's display name (the dictionary key may
         // be an unrelated internal identifier, so check the objects directly).
-        if self.scale_object_handle(name).is_some() {
+        if self.session.scale_object_handle(name).is_some() {
             return false;
         }
         let scalelist_h = match self.scalelist_dict_handle() {
@@ -1036,7 +989,7 @@ impl Scene {
     /// object's own scale contexts; the current scale is handled separately by
     /// the command. Used to refuse a destructive delete.
     pub fn scale_in_use_count(&self, name: &str) -> usize {
-        let Some(handle) = self.scale_object_handle(name) else {
+        let Some(handle) = self.session.scale_object_handle(name) else {
             return 0;
         };
         self.session.document
@@ -1058,7 +1011,7 @@ impl Scene {
     /// — the caller guards that.
     pub fn remove_scale(&mut self, name: &str) -> bool {
         use document::objects::ObjectType;
-        let Some(sh) = self.scale_object_handle(name) else {
+        let Some(sh) = self.session.scale_object_handle(name) else {
             return false;
         };
         if self
@@ -1134,12 +1087,12 @@ impl Scene {
     /// if the scale is missing or the new name collides with another scale.
     pub fn edit_scale(&mut self, old_name: &str, new_name: &str, paper: f64, drawing: f64) -> bool {
         use document::objects::ObjectType;
-        let Some(sh) = self.scale_object_handle(old_name) else {
+        let Some(sh) = self.session.scale_object_handle(old_name) else {
             return false;
         };
         // A new name that collides with a *different* scale object is rejected.
         if !new_name.eq_ignore_ascii_case(old_name) {
-            if let Some(other) = self.scale_object_handle(new_name) {
+            if let Some(other) = self.session.scale_object_handle(new_name) {
                 if other != sh {
                     return false;
                 }
@@ -1161,16 +1114,6 @@ impl Scene {
         }
         self.bump_scale_epoch();
         true
-    }
-
-    /// The (paper_units, drawing_units) of a named scale, for the editor.
-    pub fn scale_paper_drawing(&self, name: &str) -> Option<(f64, f64)> {
-        self.session.document.objects.values().find_map(|o| match o {
-            ObjectType::Scale(s) if !s.is_temporary && s.name.eq_ignore_ascii_case(name) => {
-                Some((s.paper_units, s.drawing_units))
-            }
-            _ => None,
-        })
     }
 
     /// List of user viewports in the current layout: (handle, label, frozen_layer_handles).
@@ -1269,11 +1212,6 @@ impl Scene {
             return 0;
         }
         content.len()
-    }
-
-    /// True when ISOLATEOBJECTS or HIDEOBJECTS has an active session filter.
-    pub fn is_isolation_active(&self) -> bool {
-        self.session.visibility.object_isolation.is_active()
     }
 
 }

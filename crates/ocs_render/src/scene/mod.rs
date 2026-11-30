@@ -3946,7 +3946,7 @@ impl Scene {
                     // on a sheet follows that sheet's view (below).
                     let mut sheets = HashSet::default();
                     if layout != "Model" {
-                        sheets = self.layout_block_handles();
+                        sheets = self.session.layout_block_handles();
                         sheets.remove(&self.model_space_block_handle());
                     }
                     self.queue_reseed(|e| {
@@ -4796,7 +4796,7 @@ impl Scene {
     /// active layout or its background are dropped.
     pub fn set_current_layout(&mut self, name: String) {
         if self.session.current_layout != name {
-            self.persist_current_layout_state();
+            self.session.persist_current_layout_state();
             self.session.current_layout = name;
             self.load_current_layout_state();
             self.sync_active_space_to_document();
@@ -4809,40 +4809,6 @@ impl Scene {
         }
     }
 
-    pub fn load_layout_header_fields(&mut self) {
-        if self.session.current_layout == "Model" {
-            return;
-        }
-        if let Some((flags, insertion_base, min_extents, max_extents, min_limits, max_limits)) =
-            self.session.document.objects.values().find_map(|object| {
-                let ObjectType::Layout(layout) = object else {
-                    return None;
-                };
-                (layout.name == self.session.current_layout).then_some((
-                    layout.flags,
-                    layout.insertion_base,
-                    layout.min_extents,
-                    layout.max_extents,
-                    layout.min_limits,
-                    layout.max_limits,
-                ))
-            })
-        {
-            self.session.document.header.paper_space_linetype_scaling = flags & 1 != 0;
-            self.session.document.header.paper_space_limit_check = flags & 2 != 0;
-            self.session.document.header.paper_space_insertion_base =
-                document::types::Vector3::new(insertion_base.0, insertion_base.1, insertion_base.2);
-            self.session.document.header.paper_space_extents_min =
-                document::types::Vector3::new(min_extents.0, min_extents.1, min_extents.2);
-            self.session.document.header.paper_space_extents_max =
-                document::types::Vector3::new(max_extents.0, max_extents.1, max_extents.2);
-            self.session.document.header.paper_space_limits_min =
-                document::types::Vector2::new(min_limits.0, min_limits.1);
-            self.session.document.header.paper_space_limits_max =
-                document::types::Vector2::new(max_limits.0, max_limits.1);
-        }
-    }
-
     pub fn load_current_layout_state(&mut self) {
         self.display_plot_style_cache
             .borrow_mut()
@@ -4850,44 +4816,7 @@ impl Scene {
         self.caches.styled_wire_cache.borrow_mut().clear();
         self.caches.styled_hatch_cache.borrow_mut().clear();
         self.caches.styled_wire_fill_cache.borrow_mut().clear();
-        self.load_layout_header_fields();
-    }
-
-    pub fn persist_current_layout_state(&mut self) {
-        if self.session.current_layout == "Model" {
-            return;
-        }
-        let header = &self.session.document.header;
-        let psltscale = header.paper_space_linetype_scaling;
-        let plimcheck = header.paper_space_limit_check;
-        let insertion_base = header.paper_space_insertion_base;
-        let min_extents = header.paper_space_extents_min;
-        let max_extents = header.paper_space_extents_max;
-        let min_limits = header.paper_space_limits_min;
-        let max_limits = header.paper_space_limits_max;
-        for object in self.session.document.objects.values_mut() {
-            let ObjectType::Layout(layout) = object else {
-                continue;
-            };
-            if layout.name == self.session.current_layout {
-                layout.flags = if psltscale {
-                    layout.flags | 1
-                } else {
-                    layout.flags & !1
-                };
-                layout.flags = if plimcheck {
-                    layout.flags | 2
-                } else {
-                    layout.flags & !2
-                };
-                layout.insertion_base = (insertion_base.x, insertion_base.y, insertion_base.z);
-                layout.min_extents = (min_extents.x, min_extents.y, min_extents.z);
-                layout.max_extents = (max_extents.x, max_extents.y, max_extents.z);
-                layout.min_limits = (min_limits.x, min_limits.y);
-                layout.max_limits = (max_limits.x, max_limits.y);
-                break;
-            }
-        }
+        self.session.load_layout_header_fields();
     }
 
     /// Mirror the active space (Model tile-mode vs a paper layout) into the
@@ -4903,7 +4832,7 @@ impl Scene {
     /// Record the entered viewport (or the sheet, in paper space) as the
     /// current layout's last active viewport, which reopens it (#1670).
     pub fn sync_active_viewport_to_document(&mut self) {
-        let Some(handle) = self.current_layout_object_handle() else {
+        let Some(handle) = self.session.current_layout_object_handle() else {
             return;
         };
         let sheet = match self.session.document.objects.get(&handle) {
@@ -4921,7 +4850,7 @@ impl Scene {
     /// The model viewport the current layout was saved with entered: its
     /// last active viewport when that is an on viewport other than the sheet.
     pub fn saved_entered_viewport(&self) -> Option<Handle> {
-        let handle = self.current_layout_object_handle()?;
+        let handle = self.session.current_layout_object_handle()?;
         let Some(ObjectType::Layout(layout)) = self.session.document.objects.get(&handle) else {
             return None;
         };
@@ -4953,7 +4882,7 @@ impl Scene {
     /// True when a top-level entity must be omitted for a session-only object
     /// visibility command or an interactive replacement preview.
     pub fn entity_temporarily_hidden(&self, handle: Handle) -> bool {
-        (self.session.visibility.object_isolation.hides(handle) && !self.is_revealed(handle))
+        (self.session.visibility.object_isolation.hides(handle) && !self.session.is_revealed(handle))
             || self.previews.preview_hidden.contains(&handle)
             || self.previews.command_preview_hidden.contains(&handle)
             || self.session.visibility.mtext_editor_hidden == Some(handle)
@@ -4992,11 +4921,6 @@ impl Scene {
             }
             self.push_geometry_delta(epoch, changes, false);
         }
-    }
-
-    /// The MTEXT the in-place editor replaces while it is open.
-    pub fn mtext_editor_hidden(&self) -> Option<Handle> {
-        self.session.visibility.mtext_editor_hidden
     }
 
     /// Hide only the source replaced by the MTEXT editor, independently from
@@ -5107,11 +5031,11 @@ impl Scene {
             }
         }
         let selected = if show_interaction {
-            let cells = self.table_cells_handle();
+            let cells = self.session.table_cells_handle();
             self.session.selection_set.selected
                 .iter()
                 .copied()
-                .filter(|handle| self.picked_segments(*handle).is_none())
+                .filter(|handle| self.session.picked_segments(*handle).is_none())
                 .filter(|handle| Some(*handle) != cells)
                 .collect()
         } else {
@@ -5460,14 +5384,6 @@ impl Scene {
         self.session.visibility.mtext_editor_hidden = None;
     }
 
-    /// True if any currently selected entity is a Viewport.
-    /// Used to enable the scale picker when a viewport is selected in paper space.
-    pub fn has_selected_viewport(&self) -> bool {
-        self.session.selection_set.selected
-            .iter()
-            .any(|&h| matches!(self.session.document.get_entity(h), Some(EntityType::Viewport(_))))
-    }
-
     /// First content viewport handle in the current layout, used as fallback target
     /// when no viewport is active or explicitly selected.
     fn first_viewport_handle(&self) -> Option<Handle> {
@@ -5660,14 +5576,6 @@ impl Scene {
                 _ => None,
             }
         })
-    }
-
-    /// Whether `viewport`'s display is locked against zoom and scale changes.
-    pub fn viewport_display_locked(&self, viewport: Handle) -> bool {
-        matches!(
-            self.session.document.get_entity(viewport),
-            Some(EntityType::Viewport(vp)) if vp.status.locked
-        )
     }
 
     pub fn set_viewport_scale_named_for(&mut self, viewport: Handle, name: &str) -> Option<Handle> {
@@ -5883,7 +5791,7 @@ impl Scene {
         if unread.is_empty() {
             return;
         }
-        self.record_undo_named_parameters_before();
+        self.session.record_undo_named_parameters_before();
         for name in &unread {
             self.named_parameters_mut().remove(name);
         }
@@ -5898,7 +5806,7 @@ impl Scene {
 
     pub fn cached_scale_picker_list(&self) -> std::sync::Arc<Vec<(String, f32, f64)>> {
         let factor = self.default_scale_unit_factor();
-        let imperial = self.prefers_imperial_scales();
+        let imperial = self.session.prefers_imperial_scales();
         let current = self.session.document.header.current_annotation_scale.clone();
         if let Some((epoch, cached_factor, cached_imperial, cached_current, list)) =
             self.caches.scale_picker_cache.borrow().as_ref()
@@ -7610,36 +7518,6 @@ impl Scene {
         self.interaction_space_base_key()
     }
 
-    /// The visible-layer set walked in space `space`, if that space is walked.
-    pub fn space_layer_walk(&self, space: u64) -> Option<&HashSet<Handle>> {
-        self.session.visibility.layer_walk.visible.get(&space)
-    }
-
-    /// Install or remove (`None`) the walk set for space `space`. Pure state:
-    /// the caller bumps the geometry epoch so every derived cache rebuilds.
-    pub fn set_space_layer_walk(&mut self, space: u64, visible: Option<HashSet<Handle>>) {
-        match visible {
-            Some(visible) => {
-                self.session.visibility.layer_walk.visible.insert(space, visible);
-            }
-            None => {
-                self.session.visibility.layer_walk.visible.remove(&space);
-            }
-        }
-    }
-
-    /// Drop walks for every space but `keep` — the app guarantees only the
-    /// interactively walked space is ever hidden.
-    pub fn clear_other_space_layer_walks(&mut self, keep: u64) {
-        self.session.visibility.layer_walk.visible.retain(|space, _| *space == keep);
-    }
-
-    /// Drop every walk set. The pallet's cleanup path calls this on every
-    /// close, so a drawing can never be left half-hidden.
-    pub fn clear_all_layer_walks(&mut self) {
-        self.session.visibility.layer_walk.visible.clear();
-    }
-
     /// The entity handles of the block record being interacted with: model
     /// space, or the current layout's paper-space block. Per-layer actions
     /// (LAYWALK's zoom and select) work on this set, never on block-definition
@@ -7654,11 +7532,6 @@ impl Scene {
             .unwrap_or_default()
     }
 
-    /// Whether any space currently has a walk set.
-    pub fn layer_walk_active(&self) -> bool {
-        !self.session.visibility.layer_walk.visible.is_empty()
-    }
-
     /// Whether the current interaction space is walked.
     pub fn layer_walk_active_for_current_space(&self) -> bool {
         self.session.visibility.layer_walk
@@ -7668,7 +7541,7 @@ impl Scene {
 
     /// Convenience clone of the current space's walk set for snapshot/undo-free restores.
     pub fn current_space_walk_visible(&self) -> Option<HashSet<Handle>> {
-        self.space_layer_walk(self.interaction_space_base_key())
+        self.session.space_layer_walk(self.interaction_space_base_key())
             .cloned()
     }
 
@@ -8160,7 +8033,7 @@ impl Scene {
             .map(|l| l.flags.off || l.flags.frozen)
             .unwrap_or(false)
             || self.layer_walk_hidden(layer))
-            && !self.is_revealed(handle)
+            && !self.session.is_revealed(handle)
         {
             return false;
         }
@@ -8651,18 +8524,6 @@ impl Scene {
         arc
     }
 
-    /// True when `handle`'s entity is a Civil / AEC object
-    /// (`ExtendedEntityData::Arch`). The codec cannot rewrite its class data
-    /// yet, so a move would shift only its cached picture and leave the
-    /// object where it was (#3394); transform paths skip it.
-    pub fn is_fixed_in_place(&self, handle: Handle) -> bool {
-        matches!(
-            self.session.document.get_entity(handle),
-            Some(EntityType::Extended(x))
-                if matches!(x.data, document::entities::ExtendedEntityData::Arch(_))
-        )
-    }
-
     /// True when `handle`'s entity sits on a locked layer, or is a point cloud
     /// locked on its own. Locked objects stay visible and snappable, and
     /// selectable unless PICKLOCKED is off; mutation paths must skip them.
@@ -8676,7 +8537,7 @@ impl Scene {
                 .layers
                 .get(&entity.common().layer)
                 .is_some_and(|l| l.is_locked())
-                && !self.is_revealed(handle))
+                && !self.session.is_revealed(handle))
             // REFEDIT with "Lock objects not in working set": only the
             // working set can be edited.
             || (self.session.visibility.refedit_lock
@@ -8686,28 +8547,12 @@ impl Scene {
                     .is_some_and(|keep| !keep.contains(&handle)))
     }
 
-    /// True when `handle` addresses a reference-only entity (API v9):
-    /// plugin-owned display geometry the built-in edit paths treat like a
-    /// locked-layer entity while its owning plugin keeps write access through
-    /// the plugin host API. Absent entities are never reference-only.
-    pub fn is_reference_only(&self, handle: Handle) -> bool {
-        self.session.visibility.reference_only.is_marked(handle) && self.session.document.get_entity(handle).is_some()
-    }
-
     /// API v18 selectable-custom owner-stamp flag. Unlike reference-only,
     /// this never affects hit-testing or ordinary selection.
     pub fn native_edit_disabled(&self, handle: Handle) -> bool {
         self.session.document
             .get_entity(handle)
             .is_some_and(crate::entities::owner_stamp::native_edit_disabled)
-    }
-
-    /// Insert or remove `handle` in the scene-scoped designation set,
-    /// returning whether membership changed. Pure storage: no epoch bump, no
-    /// undo bookkeeping — those belong to the callers (the plugin host API
-    /// mutation and the history channels).
-    pub fn set_reference_only_membership(&mut self, handle: Handle, on: bool) -> bool {
-        self.session.visibility.reference_only.set(handle, on)
     }
 
     /// The name of the locked layer `handle` sits on, if any (for messages).
@@ -8722,7 +8567,7 @@ impl Scene {
             .get(&name)
             .map(|l| l.is_locked())
             .unwrap_or(false);
-        (locked && !self.is_revealed(handle)).then_some(name)
+        (locked && !self.session.is_revealed(handle)).then_some(name)
     }
 
     /// File-backed visibility shared by top-level and block-definition meshes.
@@ -9122,7 +8967,7 @@ impl Scene {
                         self.session.document.get_entity(*handle),
                         Some(EntityType::Hatch(_))
                     )
-                    && !self.is_reference_only(*handle)
+                    && !self.session.is_reference_only(*handle)
             })
             .collect()
     }
@@ -10691,7 +10536,7 @@ impl Scene {
         // click/hover fallback paths that consume this set skip them and a
         // click passes through to the editable entity underneath.
         handles.map(|mut handles| {
-            handles.retain(|h| !self.is_reference_only(*h));
+            handles.retain(|h| !self.session.is_reference_only(*h));
             handles
         })
     }
@@ -10968,7 +10813,7 @@ impl Scene {
                 candidate_handles.as_ref(),
             ));
         }
-        handles.retain(|&h| self.passes_selection_filter(h) && !self.is_reference_only(h));
+        handles.retain(|&h| self.passes_selection_filter(h) && !self.session.is_reference_only(h));
         handles
     }
 
@@ -11591,7 +11436,7 @@ impl Scene {
             // Session LAYWALK: in a walked space, layers outside the visible
             // set hide exactly like frozen ones — in memory, for this space only.
             || self.layer_walk_hidden(layer))
-            && !self.is_revealed(c.handle)
+            && !self.session.is_revealed(c.handle)
         {
             return false;
         }
@@ -11710,7 +11555,7 @@ impl Scene {
                 .map(|l| l.flags.off || l.flags.frozen)
                 .unwrap_or(false)
                 || self.layer_walk_hidden(layer))
-                && !self.is_revealed(c.handle)
+                && !self.session.is_revealed(c.handle)
             {
                 return false;
             }

@@ -1043,7 +1043,7 @@ impl OpenCADStudio {
         let scene = &self.tabs[self.active_tab].scene;
         self.plot_setup_template
             .clone()
-            .or_else(|| scene.plot_settings_for(&scene.session.current_layout))
+            .or_else(|| scene.session.plot_settings_for(&scene.session.current_layout))
             .unwrap_or_else(|| {
                 let mut settings = PlotSettings::new("");
                 settings.paper_units = PlotPaperUnits::Millimeters;
@@ -1691,7 +1691,7 @@ impl OpenCADStudio {
             for (name, setup) in sheets {
                 let page_setup = match setup {
                     Some(setup) => setup.clone(),
-                    None => self.tabs[i].scene.plot_settings_for(name).ok_or_else(|| {
+                    None => self.tabs[i].scene.session.plot_settings_for(name).ok_or_else(|| {
                         crate::tf!("Layout '{name}' has no page setup.").into_owned()
                     })?,
                 };
@@ -2575,7 +2575,7 @@ impl OpenCADStudio {
 
             if self.tabs[self.active_tab]
                 .scene
-                .plot_settings_for(&cur)
+                .session.plot_settings_for(&cur)
                 .is_some()
             {
                 self.select_page_setup(&layout_entry);
@@ -3260,7 +3260,7 @@ impl OpenCADStudio {
                 let scene = &self.tabs[self.active_tab].scene;
                 let (src_ps, base) = if is_layout_entry(&sel) {
                     let ln = layout_entry_name(&sel);
-                    (scene.plot_settings_for(ln), format!("{ln} copy"))
+                    (scene.session.plot_settings_for(ln), format!("{ln} copy"))
                 } else {
                     (scene.page_setup_get(&sel), format!("{sel} copy"))
                 };
@@ -3435,7 +3435,7 @@ impl OpenCADStudio {
         } else if is_layout_entry(name) {
             if let Some(ps) = self.tabs[self.active_tab]
                 .scene
-                .plot_settings_for(layout_entry_name(name))
+                .session.plot_settings_for(layout_entry_name(name))
             {
                 self.load_plotsettings_into_dialog(&ps);
             }
@@ -3710,7 +3710,7 @@ impl OpenCADStudio {
 
         let base = self.tabs[i]
             .scene
-            .plot_settings_for(layout_name)
+            .session.plot_settings_for(layout_name)
             .unwrap_or_else(|| {
                 let mut settings = PlotSettings::new("");
                 settings.paper_units = PlotPaperUnits::Millimeters;

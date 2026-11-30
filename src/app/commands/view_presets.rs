@@ -357,7 +357,7 @@ impl OpenCADStudio {
             if let Some((mode, _)) =
                 crate::modules::view::visual_style::mode_for_style_name(&style.description)
             {
-                self.tabs[i].scene.set_active_viewport_render_mode(mode);
+                self.tabs[i].scene.session.set_active_viewport_render_mode(mode);
                 self.tabs[i].scene.bump_geometry_no_blocks();
             }
         }

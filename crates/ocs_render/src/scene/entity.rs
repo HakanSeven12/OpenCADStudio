@@ -156,15 +156,6 @@ impl Scene {
         self.session.layer_table_dirty = true;
     }
 
-    pub fn ensure_app_id(&mut self, name: &str) {
-        if name.trim().is_empty() || self.session.document.app_ids.contains(name) {
-            return;
-        }
-        let mut app_id = document::tables::AppId::new(name);
-        app_id.handle = self.session.document.allocate_handle();
-        let _ = self.session.document.app_ids.add(app_id);
-    }
-
     fn prepare_section_objects(&mut self, entity: &mut EntityType) -> bool {
         use document::entities::ExtendedEntityData;
         use document::objects::{
@@ -267,7 +258,7 @@ impl Scene {
         if owner.is_null() || owner == self.model_space_block_handle() {
             return None;
         }
-        let layout_blocks = self.layout_block_handles();
+        let layout_blocks = self.session.layout_block_handles();
         self.session.document
             .block_records
             .iter()
@@ -519,7 +510,7 @@ impl Scene {
         // Delta-undo poison inputs (captured before the mutations below): an
         // add that also creates a new layer, adds a block, or inserts an image
         // definition mutates non-entity state a pure-entity delta can't undo.
-        let creates_layer = self.is_recording_undo()
+        let creates_layer = self.session.is_recording_undo()
             && !layer.trim().is_empty()
             && !self.session.document.layers.contains(&layer);
         self.ensure_layer(&layer);
@@ -530,12 +521,12 @@ impl Scene {
             .iter()
             .map(|record| record.application_name.clone())
             .collect();
-        let creates_app_id = self.is_recording_undo()
+        let creates_app_id = self.session.is_recording_undo()
             && app_ids
                 .iter()
                 .any(|name| !name.trim().is_empty() && !self.session.document.app_ids.contains(name));
         for name in &app_ids {
-            self.ensure_app_id(name);
+            self.session.ensure_app_id(name);
         }
 
         // Route to the correct block based on current editing mode:
@@ -587,14 +578,14 @@ impl Scene {
         // step after the document has the entity: a panic in a later step
         // (the display models, the material) then leaves an entity that the
         // undo history can take back.
-        if !handle.is_null() && self.is_recording_undo() {
+        if !handle.is_null() && self.session.is_recording_undo() {
             self.record_undo_before(handle, None);
             if creates_layer
                 || creates_app_id
                 || mutates_block_structure
                 || creates_section_structure
             {
-                self.poison_undo_recording();
+                self.session.poison_undo_recording();
             }
         }
         #[cfg(any(test, feature = "test-hooks"))]
@@ -809,7 +800,7 @@ impl Scene {
         let mut block_owners = Vec::new();
         for entity in updates {
             if !allow_reference_only
-                && (self.is_reference_only(entity.common().handle)
+                && (self.session.is_reference_only(entity.common().handle)
                     || self.native_edit_disabled(entity.common().handle))
             {
                 continue;
@@ -873,7 +864,7 @@ impl Scene {
         // so the edited entity keeps that layer on save instead of collapsing
         // to layer 0 in the reopened file (#252).
         let new_layer = entity.common().layer.clone();
-        let creates_layer = self.is_recording_undo()
+        let creates_layer = self.session.is_recording_undo()
             && !new_layer.trim().is_empty()
             && !self.session.document.layers.contains(&new_layer);
         self.ensure_layer(&new_layer);
@@ -920,11 +911,11 @@ impl Scene {
         // Delta-undo: capture the entity's pre-edit image (before the slot is
         // overwritten) so an undo can restore it, and poison if this replace
         // also created a layer or crossed a block boundary.
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             let before = self.session.document.get_entity_arc(handle);
             self.record_undo_before(handle, before);
             if creates_layer || affects_blocks {
-                self.poison_undo_recording();
+                self.session.poison_undo_recording();
             }
         }
 
@@ -1678,18 +1669,18 @@ impl Scene {
             _ => None,
         };
         // First-touch object images cover both new objects and shared mutations.
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             for h in [Some(root), dictionary, Some(def_handle)]
                 .into_iter()
                 .flatten()
             {
                 let before = self.session.document.objects.get(&h).cloned();
-                self.record_undo_object_before(h, before);
+                self.session.record_undo_object_before(h, before);
             }
         }
         let owner = dictionary.unwrap_or_else(|| {
             let h = self.session.document.allocate_handle();
-            self.record_undo_object_before(h, None);
+            self.session.record_undo_object_before(h, None);
             let mut entries = Dictionary::new();
             entries.handle = h;
             entries.owner = root;
@@ -1755,7 +1746,7 @@ impl Scene {
             img.common.handle = self.session.document.allocate_handle();
         }
         let reactor_handle = self.session.document.allocate_handle();
-        self.record_undo_object_before(reactor_handle, None);
+        self.session.record_undo_object_before(reactor_handle, None);
         let mut reactor = ImageDefinitionReactor::new(img.common.handle);
         reactor.handle = reactor_handle;
         reactor.owner = img.common.handle;
@@ -1787,10 +1778,10 @@ impl Scene {
             return;
         }
         let definition = img.definition_handle;
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             for h in [Some(reactor), definition].into_iter().flatten() {
                 let before = self.session.document.objects.get(&h).cloned();
-                self.record_undo_object_before(h, before);
+                self.session.record_undo_object_before(h, before);
             }
         }
         self.session.document.objects.remove(&reactor);
@@ -2669,7 +2660,7 @@ impl Scene {
                     return true;
                 }
                 if (self.session.visibility.object_isolation.hides(common.handle)
-                    && (plot_only || !self.is_revealed(common.handle)))
+                    && (plot_only || !self.session.is_revealed(common.handle)))
                     || (!include_preview_hidden && self.previews.preview_hidden.contains(&common.handle))
                     || self.parametrics.hidden_dynamic_dimensions.contains(&common.handle)
                     // A dynamic dimension never plots.
@@ -4451,7 +4442,7 @@ mod image_definition_graph_tests {
             .expect("source definition");
         let source_reactor = assert_reactor(&scene, source, definition);
         let copy_reactor = assert_reactor(&scene, copy, definition);
-        let recording = scene.take_undo_recording().expect("undo recording");
+        let recording = scene.session.take_undo_recording().expect("undo recording");
         assert!(!recording.is_poisoned());
         let (_, objects, _, _, _) = recording.into_recorded_images();
         assert!(objects
@@ -4530,7 +4521,7 @@ mod image_definition_graph_tests {
         let copy_reactor = assert_reactor(&scene, copy, definition);
         scene.begin_undo_recording();
         scene.erase_entities(&[copy]);
-        let recording = scene.take_undo_recording().expect("erase undo recording");
+        let recording = scene.session.take_undo_recording().expect("erase undo recording");
         assert!(!recording.is_poisoned());
         let (entities, objects, _, _, _) = recording.into_recorded_images();
         assert_eq!(entities.len(), 1);

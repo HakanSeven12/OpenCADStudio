@@ -597,7 +597,7 @@ fn a_metre_drawing_scale_sets_the_viewport_to_its_own_ratio() {
     let mut fresh = Scene::new();
     fresh.session.document.header.insertion_units = 6;
     assert!(fresh.ensure_real_scale_list());
-    let (paper, drawing) = fresh.scale_paper_drawing("1:100").unwrap();
+    let (paper, drawing) = fresh.session.scale_paper_drawing("1:100").unwrap();
     assert!((paper / drawing - 10.0).abs() < 1e-9, "{paper} = {drawing}");
 }
 

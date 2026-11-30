@@ -444,7 +444,7 @@ impl OpenCADStudio {
                         }
                         self.tabs[i]
                             .scene
-                            .set_active_vport_ucs_icon(self.show_ucs_icon, self.prefs.ucs_icon_at_origin);
+                            .session.set_active_vport_ucs_icon(self.show_ucs_icon, self.prefs.ucs_icon_at_origin);
                         let mut count = 0usize;
                         for entity in self.tabs[i].scene.session.document.entities_mut() {
                             if let document::EntityType::Viewport(vp) = entity {
@@ -470,7 +470,7 @@ impl OpenCADStudio {
                         self.ribbon.set_ucs_icon(visible);
                         self.tabs[i]
                             .scene
-                            .set_active_vport_ucs_icon(visible, self.prefs.ucs_icon_at_origin);
+                            .session.set_active_vport_ucs_icon(visible, self.prefs.ucs_icon_at_origin);
                         for entity in self.tabs[i].scene.session.document.entities_mut() {
                             if let document::EntityType::Viewport(vp) = entity {
                                 vp.status.ucs_icon_visible = visible;

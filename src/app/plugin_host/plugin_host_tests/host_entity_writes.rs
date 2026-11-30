@@ -93,7 +93,7 @@ fn reference_only_refusals_record_no_undo_step() {
         .get_mut("0")
         .map(|layer| layer.unlock());
     assert!(
-        !host.app.tabs[0].scene.is_reference_only(handle),
+        !host.app.tabs[0].scene.session.is_reference_only(handle),
         "refusals must not partially apply the designation"
     );
     assert_eq!(
@@ -127,11 +127,11 @@ fn reference_only_designation_composes_undo_like_entity_writes() {
     drop(host);
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
-    assert!(host.app.tabs[0].scene.is_reference_only(handle));
+    assert!(host.app.tabs[0].scene.session.is_reference_only(handle));
     drop(host);
     app.redo_steps(1);
     let mut host = HostSession::new(&mut app, 0);
-    assert!(!host.app.tabs[0].scene.is_reference_only(handle));
+    assert!(!host.app.tabs[0].scene.session.is_reference_only(handle));
 
     // Inside a plugin-opened push_undo scope the designation joins the
     // scope: an entity write plus two markings is ONE step under the
@@ -159,7 +159,7 @@ fn reference_only_designation_composes_undo_like_entity_writes() {
         "undoing the scope removed the entity created inside it"
     );
     assert!(
-        !host.app.tabs[0].scene.is_reference_only(handle),
+        !host.app.tabs[0].scene.session.is_reference_only(handle),
         "undoing the scope restored the designation's prior state"
     );
 }
@@ -172,7 +172,7 @@ fn reference_only_designation_is_not_written_to_dwg_or_dxf() {
     let handle = host.add_entity(reference_test_line(10.0, 0.0, Handle::NULL));
     host.set_reference_only(handle, true).unwrap();
     // The designation lives in the scene's in-memory set only.
-    assert!(host.app.tabs[0].scene.is_reference_only(handle));
+    assert!(host.app.tabs[0].scene.session.is_reference_only(handle));
 
     // The host writes nothing of its own into the document: no APPID
     // registration, no marker XDATA on the designated entity.
@@ -250,7 +250,7 @@ fn erasing_a_designated_entity_undoes_designation_with_it() {
     app.finish_pending_history(0);
     let host = HostSession::new(&mut app, 0);
     assert!(host.app.tabs[0].scene.session.document.get_entity(handle).is_none());
-    assert!(!host.app.tabs[0].scene.is_reference_only(handle));
+    assert!(!host.app.tabs[0].scene.session.is_reference_only(handle));
     drop(host);
 
     // Undoing the erase restores the entity AND its designation: the set
@@ -262,7 +262,7 @@ fn erasing_a_designated_entity_undoes_designation_with_it() {
         "undo restored the erased entity"
     );
     assert!(
-        host.app.tabs[0].scene.is_reference_only(handle),
+        host.app.tabs[0].scene.session.is_reference_only(handle),
         "undo restored the designation together with its entity"
     );
 }
@@ -332,7 +332,7 @@ fn user_paths_refuse_and_plugin_paths_write_reference_only_entities() {
         "the plugin-owned update writes through"
     );
     assert!(
-        scene.is_reference_only(handle),
+        scene.session.is_reference_only(handle),
         "a refresh-style plugin write preserves the designation"
     );
 

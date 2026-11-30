@@ -343,7 +343,7 @@ impl OpenCADStudio {
                                 .session.document
                                 .header
                                 .paper_space_insertion_base = pt;
-                            self.tabs[i].scene.persist_current_layout_state();
+                            self.tabs[i].scene.session.persist_current_layout_state();
                         } else {
                             self.tabs[i]
                                 .scene

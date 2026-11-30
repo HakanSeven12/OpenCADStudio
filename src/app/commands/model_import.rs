@@ -1209,7 +1209,7 @@ impl OpenCADStudio {
             "AVE_FINISH",
             "AVE_ENTITY_MATERIAL",
         ] {
-            scene.ensure_app_id(app);
+            scene.session.ensure_app_id(app);
         }
         // The render layer is locked before the records go on it.
         scene.ensure_layer(LAYER);

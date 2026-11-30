@@ -273,7 +273,7 @@ impl Scene {
         let depths = self.draw_depth_map();
         let first = content
             .iter()
-            .filter(|h| self.viewport_displays_content(**h))
+            .filter(|h| self.session.viewport_displays_content(**h))
             .filter_map(|h| depths.get(&h.value()).copied())
             .min_by(|a, b| (a[0], a[1]).partial_cmp(&(b[0], b[1])).unwrap_or(std::cmp::Ordering::Equal))?;
         let key = self.epochs.geometry_epoch.rotate_left(32)

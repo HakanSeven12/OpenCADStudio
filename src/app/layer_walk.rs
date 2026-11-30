@@ -103,7 +103,7 @@ impl OpenCADStudio {
         tab.layer_walk = None;
         tab.layer_walk_rows = Vec::new();
         tab.layer_walk_picking = false;
-        tab.scene.clear_all_layer_walks();
+        tab.scene.session.clear_all_layer_walks();
     }
 
     // ── View ──────────────────────────────────────────────────────────────
@@ -263,8 +263,8 @@ impl OpenCADStudio {
             visible.insert(l.handle);
         }
         let tab = &mut self.tabs[i];
-        tab.scene.clear_other_space_layer_walks(space);
-        tab.scene.set_space_layer_walk(
+        tab.scene.session.clear_other_space_layer_walks(space);
+        tab.scene.session.set_space_layer_walk(
             space,
             if covers_every_row {
                 None
@@ -907,7 +907,7 @@ impl OpenCADStudio {
         let handles = self.walk_selected_layer_entities();
         let n = handles.len();
         self.tabs[i].scene.replace_selection_exact(&handles);
-        self.tabs[i].scene.bump_selection();
+        self.tabs[i].scene.session.bump_selection();
         self.command_line
             .push_output(crate::tr!("layer-walk", "selected-objects", count = n).as_ref());
     }

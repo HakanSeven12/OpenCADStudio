@@ -879,7 +879,7 @@ impl OpenCADStudio {
             return;
         }
         self.push_undo_snapshot(i, "ULAYERS");
-        self.tabs[i].scene.ensure_app_id(LAYER_OVERRIDE_APP);
+        self.tabs[i].scene.session.ensure_app_id(LAYER_OVERRIDE_APP);
         let app_handle = self.tabs[i]
             .scene
             .session.document

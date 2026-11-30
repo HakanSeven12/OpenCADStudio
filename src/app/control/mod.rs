@@ -6342,7 +6342,7 @@ mod tests {
         );
         paper_line.common.color = document::types::Color::Index(1);
         scene.add_entity(document::EntityType::Line(paper_line));
-        let mut setup = scene.plot_settings_for("Layout1").expect("Layout1 setup");
+        let mut setup = scene.session.plot_settings_for("Layout1").expect("Layout1 setup");
         setup.current_style_sheet = "monochrome.ctb".into();
         setup.flags.plot_plot_styles = true;
         assert!(scene.set_layout_plot_settings("Layout1", &setup));

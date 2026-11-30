@@ -939,7 +939,7 @@ impl OpenCADStudio {
                     if !explicit_scale && !explicit_fit {
                         page_dialog.fit_to_paper = true;
                     }
-                } else if let Some(page_setup) = app.tabs[i].scene.plot_settings_for(name) {
+                } else if let Some(page_setup) = app.tabs[i].scene.session.plot_settings_for(name) {
                     // Stored page setup first, then the explicit request
                     // fields on top (a layout plot's behaviour).
                     app.plot_dialog.paper_space = true;
@@ -1334,7 +1334,7 @@ impl OpenCADStudio {
             .find(|(owner, grip)| **owner == target && grip.id == grip_id)
             .map(|(_, grip)| (grip.world, grip.is_midpoint))
             .ok_or_else(|| {
-                if self.tabs[i].scene.is_reference_only(target) {
+                if self.tabs[i].scene.session.is_reference_only(target) {
                     ("reference_only", "The entity is reference-only")
                 } else if self.tabs[i].scene.is_layer_locked(target) {
                     ("layer_locked", "The entity's layer is locked")

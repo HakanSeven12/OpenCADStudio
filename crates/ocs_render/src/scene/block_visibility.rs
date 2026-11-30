@@ -83,7 +83,7 @@ impl Scene {
         }
         common.invisible
             && !self.visibility_revealed(common.handle)
-            && !self.is_revealed(common.handle)
+            && !self.session.is_revealed(common.handle)
     }
 
     fn visibility_reveal_member_handles(&self) -> Vec<Handle> {
@@ -786,7 +786,7 @@ impl Scene {
         self.session.document.ensure_extension_dictionary(copy);
         if !direct {
             // Already linked to its definition; only its block changes.
-            self.repoint_representation(insert, source, copy, &name);
+            self.session.repoint_representation(insert, source, copy, &name);
             return Some(name);
         }
 
@@ -838,31 +838,10 @@ impl Scene {
             .objects
             .insert(data, ObjectType::DynamicBlock(link));
         self.session.document.block_representations.insert(data, definition);
-        self.repoint_representation(insert, source, copy, &name);
+        self.session.repoint_representation(insert, source, copy, &name);
         Some(name)
     }
 
-    pub fn repoint_representation(
-        &mut self,
-        insert: Handle,
-        from: Handle,
-        to: Handle,
-        name: &str,
-    ) {
-        if let Some(EntityType::Insert(reference)) = self.session.document.get_entity_mut(insert) {
-            reference.block_name = name.to_string();
-        }
-        if from == to {
-            return;
-        }
-        for record in self.session.document.block_records.iter_mut() {
-            if record.handle == from {
-                record.insert_handles.retain(|handle| *handle != insert);
-            } else if record.handle == to && !record.insert_handles.contains(&insert) {
-                record.insert_handles.push(insert);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -1332,6 +1311,6 @@ mod representation_xdict_tests {
         assert_eq!(scene.session.document.get_entity(source), Some(&before));
         assert_eq!(scene.session.document.objects.get(&root), Some(&root_before));
         assert_eq!(scene.session.document.objects.get(&record), Some(&record_before));
-        assert!(scene.take_undo_recording().unwrap().is_poisoned());
+        assert!(scene.session.take_undo_recording().unwrap().is_poisoned());
     }
 }

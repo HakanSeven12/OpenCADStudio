@@ -609,7 +609,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .record_undo_parametric_constraints_before(scope, constraints_before);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
         let dimension = self.tabs[i].scene.add_entity(entity);
         let set = self.tabs[i].scene.parametric_constraint_set_mut(scope);
@@ -801,7 +801,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .record_undo_parametric_constraints_before(scope, constraints_before);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
         let dimension = self.tabs[i].scene.add_entity(entity);
         let set = self.tabs[i].scene.parametric_constraint_set_mut(scope);
@@ -1011,7 +1011,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .record_undo_parametric_constraints_before(scope, constraints_before);
-        self.tabs[i].scene.record_undo_named_parameters_before();
+        self.tabs[i].scene.session.record_undo_named_parameters_before();
         self.tabs[i].scene.session.named_parameters = table;
         let dimension = self.tabs[i].scene.add_entity(entity);
         let set = self.tabs[i].scene.parametric_constraint_set_mut(scope);

@@ -203,7 +203,7 @@ impl OpenCADStudio {
             // Nothing changed: end the recording with no undo step. The
             // block editor's delta keeps a structure image, so a commit of
             // an empty recording would still push a step there.
-            let _ = self.tabs[i].scene.take_undo_recording();
+            let _ = self.tabs[i].scene.session.take_undo_recording();
         }
         count
     }

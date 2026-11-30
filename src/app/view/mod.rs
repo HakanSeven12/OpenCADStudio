@@ -1062,7 +1062,7 @@ impl OpenCADStudio {
         let is_paper = tab.scene.session.current_layout != "Model";
         let committed_render_mode = if is_paper {
             tab.scene
-                .active_viewport_render_mode()
+                .session.active_viewport_render_mode()
                 .unwrap_or(tab.render_mode)
         } else {
             tab.render_mode
@@ -2884,7 +2884,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 if self.prefs.show_viewport_controls {
                     let vp_mode = tab
                         .scene
-                        .active_viewport_render_mode()
+                        .session.active_viewport_render_mode()
                         .unwrap_or(document::entities::ViewportRenderMode::Wireframe2D);
                     // Adaptive (same as model): the picker measures its real width into
                     // `render_bar_w` and swaps to an empty spacer only when the viewport
@@ -3223,7 +3223,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // are ever needed together.
             let selection_tools = if tab.is_start {
                 None
-            } else if tab.scene.table_cells_handle().is_some() {
+            } else if tab.scene.session.table_cells_handle().is_some() {
                 {
                     let tools = crate::ui::ribbon::table_cell_tools();
                     let align = crate::ui::ribbon::table_cell_alignments();
@@ -3940,7 +3940,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     let is_model = tab.scene.session.current_layout == "Model";
                     let scale_pill_enabled = is_model
                         || tab.scene.session.active_viewport.is_some()
-                        || tab.scene.has_selected_viewport();
+                        || tab.scene.session.has_selected_viewport();
                     // The cursor is tracked in local render space; re-add the
                     // model-space world offset so the readout shows true
                     // drawing coordinates (paper space carries no offset), then
@@ -4045,7 +4045,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             isolation_active: tab.scene.has_hidden_objects(),
                             transparency_display: tab.scene.display_settings.transparency_display,
                             quick_properties: self.prefs.quick_properties,
-                            selection_filter_active: tab.scene.selection_filter_active(),
+                            selection_filter_active: tab.scene.session.selection_filter_active(),
                             selection_cycling: self.selection_cycling > 0,
                         },
                         crate::ui::statusbar::StatusBarReadout {

@@ -974,7 +974,7 @@ impl AppHost<'_> {
                     EntityType::Solid3D(_) | EntityType::Region(_) | EntityType::Surface(_)
                 )
             })
-            .map(|(handle, _)| (*handle, app.tabs[i].scene.solid_history_objects(*handle)))
+            .map(|(handle, _)| (*handle, app.tabs[i].scene.session.solid_history_objects(*handle)))
             .collect();
         self.tasks.push(app.run_command_line(name));
         for step in steps {
@@ -1132,7 +1132,7 @@ impl AppHost<'_> {
         };
         tab.graph.applied.push((h, before));
         // A solid's history moves with it; its records go back with it too.
-        let records = tab.scene.solid_history_objects(h);
+        let records = tab.scene.session.solid_history_objects(h);
         tab.graph.applied_records.extend(records);
         tab.scene.transform_entities(&[h], &t);
         tab.dirty = true;

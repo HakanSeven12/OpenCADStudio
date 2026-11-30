@@ -207,7 +207,7 @@ impl OpenCADStudio {
         let bounds = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
         // A display-locked viewport keeps its scale: navigating inside it
         // pans the sheet instead.
-        if self.tabs[i].scene.session.active_viewport.is_some() && !self.tabs[i].scene.navigation_locked() {
+        if self.tabs[i].scene.session.active_viewport.is_some() && !self.tabs[i].scene.session.navigation_locked() {
             self.tabs[i].scene.pan_active_viewport(dx, dy, bounds);
             // Bump so the GPU re-uploads the viewport's re-culled wire set —
             // otherwise newly-revealed lines stay invisible until MSPACE is
@@ -248,7 +248,7 @@ impl OpenCADStudio {
             width: vw,
             height: vh,
         };
-        if self.tabs[i].scene.session.active_viewport.is_some() && !self.tabs[i].scene.navigation_locked() {
+        if self.tabs[i].scene.session.active_viewport.is_some() && !self.tabs[i].scene.session.navigation_locked() {
             // In MSPACE: zoom the active viewport's model-space view,
             // keeping the model point under the cursor stationary. A
             // display-locked viewport keeps its scale, so the sheet zooms.
@@ -720,7 +720,7 @@ impl OpenCADStudio {
             .into_iter()
             .filter_map(Scene::handle_from_wire_name)
             .filter(|&handle| {
-                scene.passes_selection_filter(handle) && !scene.is_reference_only(handle)
+                scene.passes_selection_filter(handle) && !scene.session.is_reference_only(handle)
             });
             hits.next()
                 .filter(|first| hits.any(|other| other != *first))

@@ -30,7 +30,7 @@ impl Scene {
         association.source = source;
         apply_source_geometry(&mut association, center, radius, x, y);
         association.associated = true;
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             let before = self.session.document.get_entity_arc(target);
             self.record_undo_before(target, before);
         }
@@ -105,7 +105,7 @@ impl Scene {
             .collect();
         let mut result = Vec::new();
         for (handle, mut association) in candidates {
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
             }
@@ -150,7 +150,7 @@ impl Scene {
             })
             .collect();
         for (handle, association) in &candidates {
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(*handle);
                 self.record_undo_before(*handle, before);
             }
@@ -190,7 +190,7 @@ impl Scene {
             })
             .collect();
         for (handle, association) in &candidates {
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(*handle);
                 self.record_undo_before(*handle, before);
             }

@@ -134,7 +134,7 @@ fn measure(label: &str, with_constraints: bool) {
     let digest = position_digest(&scene, &handles);
     scene.begin_undo_recording();
     scene.transform_entities(&handles, &rotate);
-    let recording = scene.take_undo_recording().expect("recording was open");
+    let recording = scene.session.take_undo_recording().expect("recording was open");
     let (entity_records, object_records, constraint_records, _, _) =
         recording.into_recorded_images();
     let undo_records = entity_records.len() + object_records.len() + constraint_records.len();

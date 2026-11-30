@@ -1301,7 +1301,7 @@ impl OpenCADStudio {
                                 );
                                 self.tabs[i]
                                     .scene
-                                    .repoint_representation(handle, from, to, &canon);
+                                    .session.repoint_representation(handle, from, to, &canon);
                                 changes.push((handle, crate::scene::ChangeKind::Modified));
                             }
                             self.tabs[i].scene.bump_entities(&changes);
@@ -2548,7 +2548,7 @@ impl OpenCADStudio {
                     );
                     self.tabs[i]
                         .scene
-                        .repoint_representation(handle, from, to, &canon);
+                        .session.repoint_representation(handle, from, to, &canon);
                     changes.push((handle, crate::scene::ChangeKind::Modified));
                 }
                 self.tabs[i].scene.bump_entities(&changes);

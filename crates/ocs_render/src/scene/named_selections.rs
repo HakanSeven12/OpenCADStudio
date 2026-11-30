@@ -99,9 +99,9 @@ impl Scene {
 
     /// Record an object for undo before its first change.
     fn record_named_selection_object(&mut self, handle: Handle) {
-        if self.is_recording_undo() {
+        if self.session.is_recording_undo() {
             let before = self.session.document.objects.get(&handle).cloned();
-            self.record_undo_object_before(handle, before);
+            self.session.record_undo_object_before(handle, before);
         }
     }
 
@@ -945,7 +945,7 @@ mod tests {
         scene.begin_undo_recording();
         assert_eq!(scene.unhide_objects(&h), 2);
         assert!(scene
-            .take_undo_recording()
+            .session.take_undo_recording()
             .is_none_or(|recording| recording.is_empty()));
         assert_eq!(scene.session.document, before);
     }

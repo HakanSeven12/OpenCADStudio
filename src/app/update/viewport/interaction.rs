@@ -101,7 +101,7 @@ impl OpenCADStudio {
         // In a paper layout with an active (double-clicked)
         // viewport, the picker drives that viewport entity's own
         // render mode; the model-layout tab style is untouched.
-        if self.tabs[i].scene.set_active_viewport_render_mode(mode) {
+        if self.tabs[i].scene.session.set_active_viewport_render_mode(mode) {
             self.tabs[i].scene.set_active_visual_style_named(
                 crate::modules::view::visual_style::style_name_for(mode),
             );

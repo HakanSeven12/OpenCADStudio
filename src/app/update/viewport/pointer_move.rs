@@ -168,7 +168,7 @@ impl OpenCADStudio {
                         0.0
                     };
                     if self.tabs[i].scene.session.active_viewport.is_some()
-                        && !self.tabs[i].scene.navigation_locked()
+                        && !self.tabs[i].scene.session.navigation_locked()
                     {
                         self.tabs[i].scene.pan_active_viewport(dx, 0.0, bounds);
                         self.tabs[i].scene.zoom_active_viewport(zoom_delta, None);

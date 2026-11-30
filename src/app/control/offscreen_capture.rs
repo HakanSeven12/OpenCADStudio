@@ -770,7 +770,7 @@ impl OpenCADStudio {
             .with_transient_layout(&target_layout, |scene| -> Result<_, Value> {
                 let paper_space_last = target_layout != "Model"
                     && scene
-                        .plot_settings_for(&target_layout)
+                        .session.plot_settings_for(&target_layout)
                         .map(|ps| ps.flags.draw_viewports_first)
                         .unwrap_or(true);
                 let layout_block = scene.current_layout_block_handle();

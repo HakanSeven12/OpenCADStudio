@@ -445,7 +445,7 @@ impl OpenCADStudio {
         if let Some((grid_on, _snap_on)) = self.tabs[i].scene.active_tile_grid_snap() {
             self.show_grid = grid_on;
         }
-        if let Some((on, at_origin)) = self.tabs[i].scene.active_vport_ucs_icon() {
+        if let Some((on, at_origin)) = self.tabs[i].scene.session.active_vport_ucs_icon() {
             self.show_ucs_icon = on;
             self.ribbon.set_ucs_icon(on);
             self.prefs.ucs_icon_at_origin = at_origin;
@@ -1025,7 +1025,7 @@ impl OpenCADStudio {
         ));
         // Reference-only entities (API v9) are plugin-owned display geometry:
         // a box/window selection must not pick them.
-        handles.retain(|h| !scene.is_reference_only(*h));
+        handles.retain(|h| !scene.session.is_reference_only(*h));
         if let Some(only) = only {
             // Mesh pickers currently scan all solid instances; restrict their
             // results too, so the cache only replaces affected entities.

@@ -31,7 +31,7 @@ impl OpenCADStudio {
                     .current_annotation_scale
                     .clone();
                 // Select the current scale, or the first one if it isn't listed.
-                if self.tabs[i].scene.scale_paper_drawing(&cur).is_some() {
+                if self.tabs[i].scene.session.scale_paper_drawing(&cur).is_some() {
                     self.load_scale_editor(&cur);
                 } else if let Some((first, _, _)) =
                     self.tabs[i].scene.scale_list().into_iter().next()
@@ -128,7 +128,7 @@ impl OpenCADStudio {
                 if !sel.is_empty() {
                     let (paper, drawing) = self.tabs[i]
                         .scene
-                        .scale_paper_drawing(&sel)
+                        .session.scale_paper_drawing(&sel)
                         .unwrap_or((1.0, 1.0));
                     let name = self.unique_scale_name(&sel);
                     if self.tabs[i].scene.add_scale(&name, paper, drawing) {

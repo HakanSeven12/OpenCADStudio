@@ -198,7 +198,7 @@ fn a_panic_in_the_middle_of_a_change_is_taken_back() {
         "the failed command cannot be done again"
     );
     assert!(
-        !app.tabs[app.active_tab].scene.is_recording_undo(),
+        !app.tabs[app.active_tab].scene.session.is_recording_undo(),
         "no undo recording stays open"
     );
     assert_eq!(wires(&app), 1, "the display shows the circle only");
@@ -247,19 +247,19 @@ fn only_a_plain_delta_recording_is_closed_into_an_undo_record() {
     let circle = document::Handle::new(handles(&app)[0]);
     let scene = &mut app.tabs[i].scene;
     assert!(
-        !scene.open_undo_recording_is_a_plain_delta(),
+        !scene.session.open_undo_recording_is_a_plain_delta(),
         "no recording"
     );
 
     scene.begin_undo_recording();
-    assert!(!scene.open_undo_recording_is_a_plain_delta(), "empty");
+    assert!(!scene.session.open_undo_recording_is_a_plain_delta(), "empty");
 
     scene.record_undo_before(circle, None);
-    assert!(scene.open_undo_recording_is_a_plain_delta(), "one change");
+    assert!(scene.session.open_undo_recording_is_a_plain_delta(), "one change");
 
-    scene.poison_undo_recording();
-    assert!(!scene.open_undo_recording_is_a_plain_delta(), "poisoned");
-    let _ = scene.take_undo_recording();
+    scene.session.poison_undo_recording();
+    assert!(!scene.session.open_undo_recording_is_a_plain_delta(), "poisoned");
+    let _ = scene.session.take_undo_recording();
 
     // An empty recording and a poisoned one are dropped, with no undo record.
     for poisoned in [false, true] {
@@ -267,10 +267,10 @@ fn only_a_plain_delta_recording_is_closed_into_an_undo_record() {
         scene.begin_undo_recording();
         if poisoned {
             scene.record_undo_before(circle, None);
-            scene.poison_undo_recording();
+            scene.session.poison_undo_recording();
         }
         app.close_abandoned_undo_recording(i);
-        assert!(!app.tabs[i].scene.is_recording_undo());
+        assert!(!app.tabs[i].scene.session.is_recording_undo());
         assert_eq!(undo_depth(&app), 1, "no new undo record");
     }
 }

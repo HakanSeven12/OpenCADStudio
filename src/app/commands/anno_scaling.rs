@@ -786,7 +786,7 @@ impl OpenCADStudio {
             .into_iter()
             .filter_map(|name| {
                 scene
-                    .scale_paper_drawing(&name)
+                    .session.scale_paper_drawing(&name)
                     .map(|(paper, drawing)| (name, paper, drawing))
             })
             .collect()
@@ -949,7 +949,7 @@ impl OpenCADStudio {
                         self.anno_current_scale(i)
                     } else {
                         let scene = &mut self.tabs[i].scene;
-                        scene.scale_object_handle(text).and_then(|handle| {
+                        scene.session.scale_object_handle(text).and_then(|handle| {
                             match scene.session.document.objects.get(&handle) {
                                 Some(document::objects::ObjectType::Scale(scale)) => {
                                     Some((scale.name.clone(), handle))
@@ -1003,7 +1003,7 @@ impl OpenCADStudio {
             Step::ListName => {
                 if text.is_empty() {
                     Some(Step::ListOption)
-                } else if self.tabs[i].scene.scale_object_handle(text).is_some() {
+                } else if self.tabs[i].scene.session.scale_object_handle(text).is_some() {
                     Some(Step::ListRedefine {
                         name: text.to_string(),
                     })
@@ -1055,7 +1055,7 @@ impl OpenCADStudio {
                 } else if !text.is_empty() {
                     let found = self.tabs[i]
                         .scene
-                        .scale_object_handle(text)
+                        .session.scale_object_handle(text)
                         .and_then(|handle| {
                             match self.tabs[i].scene.session.document.objects.get(&handle) {
                                 Some(document::objects::ObjectType::Scale(scale)) => {

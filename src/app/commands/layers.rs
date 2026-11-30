@@ -838,7 +838,7 @@ impl OpenCADStudio {
             // including objects the drawing was saved with as invisible (e.g.
             // hidden by another CAD program's HIDEOBJECTS).
             "UNISOLATEOBJECTS" => {
-                let session = self.tabs[i].scene.is_isolation_active();
+                let session = self.tabs[i].scene.session.is_isolation_active();
                 if session {
                     let before = self.tabs[i].scene.session.visibility.object_isolation.clone();
                     let selected_before = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
@@ -1114,7 +1114,7 @@ impl OpenCADStudio {
                     "LIST" | "?" => {
                         let mut rows: Vec<String> = self.tabs[i]
                             .scene
-                            .groups()
+                            .session.groups()
                             .map(|group| {
                                 format!("{} ({} object(s))", group.name, group.entities.len())
                             })
@@ -1138,14 +1138,14 @@ impl OpenCADStudio {
                             );
                         } else if !self.tabs[i]
                             .scene
-                            .groups()
+                            .session.groups()
                             .any(|group| group.name.eq_ignore_ascii_case(old))
                         {
                             self.command_line
                                 .push_error(crate::tf!("GROUP: no group named '{old}'.").as_ref());
                         } else if self.tabs[i]
                             .scene
-                            .groups()
+                            .session.groups()
                             .any(|group| group.name.eq_ignore_ascii_case(new))
                         {
                             self.command_line.push_error(
@@ -1153,7 +1153,7 @@ impl OpenCADStudio {
                             );
                         } else {
                             let undo = self.begin_group_undo(i, "GROUP RENAME");
-                            let renamed = self.tabs[i].scene.rename_group_named(old, new);
+                            let renamed = self.tabs[i].scene.session.rename_group_named(old, new);
                             self.tabs[i].dirty = true;
                             self.commit_group_undo(i, undo);
                             if renamed {
@@ -1176,7 +1176,7 @@ impl OpenCADStudio {
                             );
                         } else if !self.tabs[i]
                             .scene
-                            .groups()
+                            .session.groups()
                             .any(|group| group.name.eq_ignore_ascii_case(name))
                         {
                             self.command_line
@@ -1202,7 +1202,7 @@ impl OpenCADStudio {
                             }
                             let members = self.tabs[i]
                                 .scene
-                                .groups()
+                                .session.groups()
                                 .find(|group| group.name.eq_ignore_ascii_case(name))
                                 .map(|group| group.entities.clone())
                                 .unwrap_or_default();
@@ -1290,7 +1290,7 @@ impl OpenCADStudio {
                 use crate::modules::draw::groups::groupedit::GroupEditCommand;
                 let groups = self.tabs[i]
                     .scene
-                    .groups()
+                    .session.groups()
                     .map(|group| (group.name.clone(), group.entities.clone()))
                     .collect();
                 let selected: Vec<_> = self.tabs[i]

@@ -1439,7 +1439,7 @@ impl Scene {
             return;
         }
         for &hatch_handle in &dependents {
-            if self.is_recording_undo() {
+            if self.session.is_recording_undo() {
                 let before = self.session.document.get_entity_arc(hatch_handle);
                 self.record_undo_before(hatch_handle, before);
             }
@@ -1688,7 +1688,7 @@ impl Scene {
                 if association_changed {
                     self.caches.associative_hatch_source_cache.borrow_mut().take();
                 }
-                if self.is_recording_undo() {
+                if self.session.is_recording_undo() {
                     let before = self.session.document.get_entity_arc(handle);
                     self.record_undo_before(handle, before);
                 }

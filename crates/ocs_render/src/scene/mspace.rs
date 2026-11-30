@@ -223,7 +223,7 @@ impl Scene {
             .iter()
             .rev()
             .filter_map(|&handle| {
-                if !self.viewport_displays_content(handle)
+                if !self.session.viewport_displays_content(handle)
                     || !self.viewport_displays_paper_point(handle, paper.truncate())
                 {
                     return None;
@@ -735,34 +735,6 @@ impl Scene {
         changed
     }
 
-    /// Render mode of the active paper-space viewport, or `None` when no
-    /// viewport is active (PSPACE / model layout).
-    pub fn active_viewport_render_mode(&self) -> Option<document::entities::ViewportRenderMode> {
-        let h = self.session.active_viewport?;
-        match self.session.document.get_entity(h) {
-            Some(document::EntityType::Viewport(vp)) => Some(vp.render_mode),
-            _ => None,
-        }
-    }
-
-    /// Set the active paper-space viewport's render mode. Returns `true`
-    /// when a viewport was active and updated; `false` (no-op) otherwise,
-    /// so the caller can fall back to the model-layout render mode.
-    pub fn set_active_viewport_render_mode(
-        &mut self,
-        mode: document::entities::ViewportRenderMode,
-    ) -> bool {
-        let Some(h) = self.session.active_viewport else {
-            return false;
-        };
-        if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(h) {
-            vp.render_mode = mode;
-            true
-        } else {
-            false
-        }
-    }
-
     /// Visual style of the active Model tile (for the render-mode picker).
     pub fn active_model_tile_render_mode(&self) -> document::entities::ViewportRenderMode {
         let tiles = self.view_state.model_tiles.borrow();
@@ -818,12 +790,6 @@ impl Scene {
             .unwrap_or_else(|| self.view_state.camera.borrow().clone())
     }
 
-    pub fn navigation_locked(&self) -> bool {
-        self.session.active_viewport.is_some_and(|h| {
-            !matches!(self.session.document.get_entity(h), Some(document::EntityType::Viewport(v)) if !v.status.locked)
-        })
-    }
-
     /// The viewports the status-bar lock acts on: the one entered, else the
     /// selected viewports of the current layout.
     pub fn lockable_viewports(&self) -> Vec<Handle> {
@@ -860,7 +826,7 @@ impl Scene {
     /// Commit an externally navigated camera through the same floating-view
     /// encoding as the ViewCube. Camera coordinates already include view_center.
     pub fn apply_navigation_camera(&mut self, camera: view::camera::Camera) -> bool {
-        if self.navigation_locked() {
+        if self.session.navigation_locked() {
             return false;
         }
         if let Some(handle) = self.session.active_viewport {
@@ -965,16 +931,6 @@ impl Scene {
         }
         let (_, _, handles) = self.paper_viewport_handles();
         handles
-    }
-
-    /// `true` when this viewport's contents are displayed (VP ON). The border
-    /// layer's visibility deliberately does NOT matter: a viewport whose frame
-    /// layer is off still shows its model content, so it still snaps.
-    pub fn viewport_displays_content(&self, vp_handle: Handle) -> bool {
-        matches!(
-            self.session.document.get_entity(vp_handle),
-            Some(EntityType::Viewport(vp)) if vp.is_on()
-        )
     }
 
     /// Return the handle of the first active user viewport in the current layout,

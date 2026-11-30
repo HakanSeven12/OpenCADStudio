@@ -163,7 +163,7 @@ fn inner_answered(depth: u32) -> bool {
 }
 
 fn record_open(tab: &crate::app::DocumentTab) -> bool {
-    tab.history.pending.is_some() || tab.scene.is_recording_undo()
+    tab.history.pending.is_some() || tab.scene.session.is_recording_undo()
 }
 
 fn begin(app: &OpenCADStudio, name: String) -> Frame {

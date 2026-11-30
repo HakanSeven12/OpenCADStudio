@@ -783,7 +783,7 @@ impl OpenCADStudio {
                 if created.is_null() {
                     // The creation helper already removed its provisional
                     // result. Discard its empty undo recording as well.
-                    self.tabs[i].scene.take_undo_recording();
+                    self.tabs[i].scene.session.take_undo_recording();
                     self.tabs[i].dirty = dirty_before;
                     self.command_line.push_error(crate::t!("LOFT could not create a complete display. The source sections were preserved.").as_ref());
                     return Some(Task::none());

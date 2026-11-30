@@ -89,7 +89,7 @@ fn block_move_records_attribute_contexts_for_delta_undo() {
         &[handle],
         &EntityTransform::Translate(glam::DVec3::new(8.0, 3.0, 0.0)),
     );
-    let recording = scene.take_undo_recording().unwrap();
+    let recording = scene.session.take_undo_recording().unwrap();
     assert!(!recording.is_poisoned());
     let (_, objects, _, _, _) = recording.into_recorded_images();
     assert!(

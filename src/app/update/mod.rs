@@ -1684,7 +1684,7 @@ impl OpenCADStudio {
     fn load_scale_editor(&mut self, name: &str) {
         let i = self.active_tab;
         self.scale_list.scale_manager_selected = name.to_string();
-        match self.tabs[i].scene.scale_paper_drawing(name) {
+        match self.tabs[i].scene.session.scale_paper_drawing(name) {
             Some((p, d)) => {
                 self.scale_list.scale_manager_paper_buf = format!("{p}");
                 self.scale_list.scale_manager_drawing_buf = format!("{d}");
@@ -1733,13 +1733,13 @@ impl OpenCADStudio {
             if paper > 0.0 && drawing > 0.0 {
                 // Skip when the editor still holds the stored ratio, so merely
                 // navigating between scales doesn't dirty the drawing.
-                if let Some((cp, cd)) = self.tabs[i].scene.scale_paper_drawing(&sel) {
+                if let Some((cp, cd)) = self.tabs[i].scene.session.scale_paper_drawing(&sel) {
                     if (cp - paper).abs() < 1e-9 && (cd - drawing).abs() < 1e-9 {
                         return;
                     }
                 }
                 let changed = self.tabs[i].scene.edit_scale(&sel, &sel, paper, drawing)
-                    || (self.tabs[i].scene.scale_paper_drawing(&sel).is_none()
+                    || (self.tabs[i].scene.session.scale_paper_drawing(&sel).is_none()
                         && self.tabs[i].scene.add_scale(&sel, paper, drawing));
                 if changed {
                     self.scale_stage_mark();

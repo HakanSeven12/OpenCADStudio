@@ -4370,7 +4370,7 @@ impl OpenCADStudio {
                             );
                             return Task::none();
                         }
-                        Some(viewport) if tab.scene.viewport_display_locked(viewport) => {
+                        Some(viewport) if tab.scene.session.viewport_display_locked(viewport) => {
                             self.command_line.push_error(
                                 crate::t!("The viewport's display is locked; unlock it to change its scale.")
                                     .as_ref(),
@@ -4473,7 +4473,7 @@ impl OpenCADStudio {
                                 .into_owned(),
                         )
                     } else if !name.eq_ignore_ascii_case(&old)
-                        && self.tabs[i].scene.scale_paper_drawing(&name).is_some()
+                        && self.tabs[i].scene.session.scale_paper_drawing(&name).is_some()
                     {
                         Some(crate::tf!("{} already exists.", name).into_owned())
                     } else if units_open
@@ -4507,7 +4507,7 @@ impl OpenCADStudio {
                     if name.is_empty()
                         || paper <= 0.0
                         || drawing <= 0.0
-                        || self.tabs[i].scene.scale_paper_drawing(&name).is_some()
+                        || self.tabs[i].scene.session.scale_paper_drawing(&name).is_some()
                     {
                         return Task::none();
                     }
@@ -4527,13 +4527,13 @@ impl OpenCADStudio {
                     if !new.is_empty() && !new.eq_ignore_ascii_case(&old) {
                         let (paper, drawing) = self.tabs[i]
                             .scene
-                            .scale_paper_drawing(&old)
+                            .session.scale_paper_drawing(&old)
                             .unwrap_or((1.0, 1.0));
                         // Only fall back to add_scale for a built-in fallback (no
                         // real object); never for a real scale whose rename was
                         // rejected (name collision) — that would duplicate it.
                         let ok = self.tabs[i].scene.edit_scale(&old, &new, paper, drawing)
-                            || (self.tabs[i].scene.scale_paper_drawing(&old).is_none()
+                            || (self.tabs[i].scene.session.scale_paper_drawing(&old).is_none()
                                 && self.tabs[i].scene.add_scale(&new, paper, drawing));
                         if ok {
                             if self.tabs[i]
@@ -6814,7 +6814,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.tabs[i]
                     .scene
-                    .set_active_vport_ucs_icon(show, self.prefs.ucs_icon_at_origin);
+                    .session.set_active_vport_ucs_icon(show, self.prefs.ucs_icon_at_origin);
                 self.persist_settings_if_changed();
                 Task::none()
             }

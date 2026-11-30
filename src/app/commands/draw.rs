@@ -654,7 +654,7 @@ impl OpenCADStudio {
             "CENTERLINE" => {
                 use crate::modules::draw::draw::centerline::CenterLineCommand;
                 let settings = self.tabs[i].scene.centerline_settings();
-                let names = self.tabs[i].scene.layer_names_for_center();
+                let names = self.tabs[i].scene.session.layer_names_for_center();
                 let new_cmd = CenterLineCommand::new(settings, names);
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
@@ -730,7 +730,7 @@ impl OpenCADStudio {
                 }
                 let was_associated: Vec<(bool, bool)> = handles
                     .iter()
-                    .filter_map(|handle| self.tabs[i].scene.center_object_state(*handle))
+                    .filter_map(|handle| self.tabs[i].scene.session.center_object_state(*handle))
                     .collect();
                 self.push_undo_snapshot(i, "CENTERDISASSOCIATE");
                 let count = self.tabs[i]
@@ -761,7 +761,7 @@ impl OpenCADStudio {
             "CENTERMARK" => {
                 use crate::modules::draw::draw::dimcenter::CenterMarkCommand;
                 let settings = self.tabs[i].scene.centerline_settings();
-                let names = self.tabs[i].scene.layer_names_for_center();
+                let names = self.tabs[i].scene.session.layer_names_for_center();
                 let new_cmd = CenterMarkCommand::new(settings, names);
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
@@ -1732,7 +1732,7 @@ impl OpenCADStudio {
                 self.tabs[i]
                     .scene
                     .record_undo_parametric_constraints_before(scope, constraints_before);
-                self.tabs[i].scene.record_undo_named_parameters_before();
+                self.tabs[i].scene.session.record_undo_named_parameters_before();
                 self.tabs[i].scene.session.named_parameters = table;
                 let format = self.tabs[i].scene.parametrics.constraint_name_format;
                 let converted = conversions.len();
@@ -2020,7 +2020,7 @@ impl OpenCADStudio {
                         } else {
                             // Nothing changed, so the recording must not
                             // become an empty history step.
-                            let _ = self.tabs[i].scene.take_undo_recording();
+                            let _ = self.tabs[i].scene.session.take_undo_recording();
                         }
                     }
                     return Some(self.finish_dispatch(cmd));

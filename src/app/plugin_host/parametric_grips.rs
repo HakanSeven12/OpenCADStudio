@@ -176,7 +176,7 @@ impl<'a> HostSession<'a> {
                 .record_reference_designation_before_pending(self.tab, *handle, before);
             self.app.tabs[self.tab]
                 .scene
-                .set_reference_only_membership(*handle, true);
+                .session.set_reference_only_membership(*handle, true);
         }
         self.bump_handles_incremental(&handles);
         self.set_dirty();

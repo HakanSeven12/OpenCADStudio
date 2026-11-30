@@ -2539,7 +2539,7 @@ fn descriptor_begin_engages_and_moves_restage_in_place() {
             .is_some());
     }
     for handle in &handles {
-        assert!(app.tabs[i].scene.is_reference_only(*handle));
+        assert!(app.tabs[i].scene.session.is_reference_only(*handle));
     }
 
     // THE SETTLE: the plugin's ONE write window (the record row first, the

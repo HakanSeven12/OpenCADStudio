@@ -45,7 +45,7 @@ fn transform_delta_round_trips() {
 
     scene.begin_undo_recording();
     scene.transform_entities(&[h], &EntityTransform::Translate(DVec3::new(5.0, 3.0, 0.0)));
-    let rec = scene.take_undo_recording().unwrap();
+    let rec = scene.session.take_undo_recording().unwrap();
     assert!(!rec.is_poisoned(), "a plain move must not poison");
     let delta = build_delta(&scene, rec);
     let moved = scene.session.document.get_entity(h).cloned().unwrap();
@@ -76,7 +76,7 @@ fn erase_delta_round_trips_with_handle_and_no_dup() {
 
     scene.begin_undo_recording();
     scene.erase_entities(&[h2]);
-    let rec = scene.take_undo_recording().unwrap();
+    let rec = scene.session.take_undo_recording().unwrap();
     assert!(
         !rec.is_poisoned(),
         "erasing an ungrouped entity must not poison"
@@ -115,7 +115,7 @@ fn add_delta_round_trips() {
     let mut scene = Scene::new();
     scene.begin_undo_recording();
     let h = scene.add_entity(line(0.0, 0.0, 4.0, 4.0));
-    let rec = scene.take_undo_recording().unwrap();
+    let rec = scene.session.take_undo_recording().unwrap();
     assert!(
         !rec.is_poisoned(),
         "a plain add on an existing layer must not poison"
@@ -152,7 +152,7 @@ fn raster_add_records_only_its_image_definition_object() {
     );
     scene.begin_undo_recording();
     let handle = scene.add_entity(EntityType::RasterImage(image));
-    let rec = scene.take_undo_recording().unwrap();
+    let rec = scene.session.take_undo_recording().unwrap();
     assert!(!rec.is_poisoned());
     let (entities, objects, _parametric_constraints, _named_parameters, _designations) =
         rec.into_recorded_images();
@@ -182,7 +182,7 @@ fn grouped_erase_records_group_object_without_poisoning() {
 
     scene.begin_undo_recording();
     scene.erase_entities(&[h1]);
-    let rec = scene.take_undo_recording().unwrap();
+    let rec = scene.session.take_undo_recording().unwrap();
     assert!(!rec.is_poisoned());
     let (entities, objects, _parametric_constraints, _named_parameters, _designations) =
         rec.into_recorded_images();
@@ -207,7 +207,7 @@ fn copy_delta_round_trips() {
         &[src],
         &EntityTransform::Translate(DVec3::new(10.0, 0.0, 0.0)),
     );
-    let rec = scene.take_undo_recording().unwrap();
+    let rec = scene.session.take_undo_recording().unwrap();
     assert!(!rec.is_poisoned(), "copying a plain entity must not poison");
     assert_eq!(new_handles.len(), 1);
     let copy_h = new_handles[0];

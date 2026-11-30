@@ -254,7 +254,7 @@ impl OpenCADStudio {
         self.grip_edit.grip_history_originals = handles
             .iter()
             .filter_map(|&handle| {
-                let mut objects = self.tabs[i].scene.solid_history_objects(handle);
+                let mut objects = self.tabs[i].scene.session.solid_history_objects(handle);
                 // An annotative object's per-scale context records follow the
                 // grip too (INSERT attributes, a dimension's points), so the
                 // undo has to put them back with the entity (#3102).
@@ -1747,7 +1747,7 @@ impl OpenCADStudio {
             }
             let members: Option<Vec<Handle>> = self.tabs[i]
                 .scene
-                .groups()
+                .session.groups()
                 .find(|group| group.name.eq_ignore_ascii_case(name))
                 .map(|group| {
                     group

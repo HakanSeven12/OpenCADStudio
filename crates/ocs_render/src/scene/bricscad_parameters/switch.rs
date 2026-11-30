@@ -157,7 +157,7 @@ impl Scene {
                 .find(|record| record.handle == block)
                 .map(|record| record.name.clone())
                 .ok_or(UNSUPPORTED)?;
-            self.repoint_representation(insert, shown, block, &name);
+            self.session.repoint_representation(insert, shown, block, &name);
             follow_attribute_definitions(&mut self.session.document, insert, block);
         }
         write_entry(&mut self.session.document, insert, master, overrides)?;

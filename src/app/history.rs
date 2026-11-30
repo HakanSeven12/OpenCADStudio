@@ -1043,7 +1043,7 @@ impl OpenCADStudio {
         }
         let entities: Vec<_> = self.tabs[i]
             .scene
-            .take_undo_recording()
+            .session.take_undo_recording()
             .map(|rec| rec.into_recorded_images().0)
             .unwrap_or_default()
             .into_iter()
@@ -1236,8 +1236,8 @@ impl OpenCADStudio {
     /// structure snapshot went with the stack of the failed handler.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn close_abandoned_undo_recording(&mut self, i: usize) {
-        if !self.tabs[i].scene.open_undo_recording_is_a_plain_delta() {
-            let _ = self.tabs[i].scene.take_undo_recording();
+        if !self.tabs[i].scene.session.open_undo_recording_is_a_plain_delta() {
+            let _ = self.tabs[i].scene.session.take_undo_recording();
             return;
         }
         let pending = PendingDelta {
@@ -1256,7 +1256,7 @@ impl OpenCADStudio {
     /// stack. Called after the command's mutations (and after `dirty`/selection
     /// reach their final values).
     pub(super) fn commit_undo_delta(&mut self, i: usize, pending: PendingDelta) {
-        let Some(rec) = self.tabs[i].scene.take_undo_recording() else {
+        let Some(rec) = self.tabs[i].scene.session.take_undo_recording() else {
             return;
         };
         self.reconcile_block_edit_membership(i);
@@ -1616,7 +1616,7 @@ impl OpenCADStudio {
         // geometry bump re-stamp that entity's wires.
         for entry in &d.reference_designations {
             let value = if undo { entry.before } else { entry.after };
-            if scene.set_reference_only_membership(entry.handle, value) {
+            if scene.session.set_reference_only_membership(entry.handle, value) {
                 changes.push((entry.handle, crate::scene::ChangeKind::Modified));
             }
         }

@@ -111,7 +111,7 @@ pub(crate) fn page_setup_read(
             _ => None,
         });
     let initialized = layout.is_some_and(|layout| !crate::scene::page_setup_uninitialized(layout));
-    let ps = scene.plot_settings_for(&name).ok_or_else(|| {
+    let ps = scene.session.plot_settings_for(&name).ok_or_else(|| {
         failure(
             "layout_missing",
             format!("Layout '{name}' has no readable page setup"),
@@ -438,7 +438,7 @@ impl OpenCADStudio {
         let layout = canonical_layout_name(&self.tabs[i].scene, string(req, "layout")?)?;
         let mut ps = self.tabs[i]
             .scene
-            .plot_settings_for(&layout)
+            .session.plot_settings_for(&layout)
             .unwrap_or_else(|| document::objects::PlotSettings::new(String::new()));
         if let Some(paper) = req["paper"].as_str().filter(|p| !p.is_empty()) {
             let resolved = crate::io::paper_catalog::resolve(paper)

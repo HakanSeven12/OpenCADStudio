@@ -129,7 +129,7 @@ fn plugin_class_registry_survives_across_request_sessions() {
         .stage_plugin_class_instance("PLUGIN", &traverse_instance())
         .expect("the class outlives its declaring session");
     assert!(!handles.is_empty());
-    assert!(host.app.tabs[0].scene.is_reference_only(handles[0]));
+    assert!(host.app.tabs[0].scene.session.is_reference_only(handles[0]));
     assert!(!host.app.tabs[0].scene.native_edit_disabled(handles[0]));
     let stamp = host
         .read_record(handles[0], "PLUGIN_ALIGN_DISPLAY")
@@ -155,7 +155,7 @@ fn selectable_custom_instances_are_selectable_but_native_edit_disabled() {
         .expect("the selectable custom instance stages");
     assert!(!handles.is_empty());
     for &handle in &handles {
-        assert!(!host.app.tabs[0].scene.is_reference_only(handle));
+        assert!(!host.app.tabs[0].scene.session.is_reference_only(handle));
         assert!(host.app.tabs[0].scene.native_edit_disabled(handle));
         let stamp = host
             .read_record(handle, "PLUGIN_ALIGN_DISPLAY")
@@ -251,7 +251,7 @@ fn plugin_class_instance_stages_reference_only_with_identity_stamp() {
             assert_eq!(record, "PLUGIN_ALIGN_DISPLAY");
             assert!(host.document().app_ids.contains("PLUGIN_ALIGN_DISPLAY"));
             assert!(
-                host.app.tabs[0].scene.is_reference_only(*handle),
+                host.app.tabs[0].scene.session.is_reference_only(*handle),
                 "staged class display must be reference-only"
             );
         }

@@ -152,7 +152,7 @@ impl OpenCADStudio {
             return;
         }
         self.push_undo_snapshot(i, "DIMINSPECT");
-        self.tabs[i].scene.ensure_app_id(inspect::APP);
+        self.tabs[i].scene.session.ensure_app_id(inspect::APP);
         let app = self.tabs[i]
             .scene
             .session.document

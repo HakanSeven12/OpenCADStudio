@@ -43,5 +43,10 @@
     "repo": "AwayZz20/Property-Lines",
     "name": "Property Lines",
     "description": "Property boundaries from survey distances, quadrant bearings, arcs, and sketching, with segment tags, area labels, North block, and Rumbos y Distancias tables."
+  },
+  {
+    "repo": "yztink/opencad-lisp-and-ide",
+    "name": "OpenCAD LISP & IDE",
+    "description": "OpenCAD LISP interpreter, APPLOAD startup script manager, and standalone OCIDE editor with syntax highlighting, formatting, interactive CAD prompts, and live step debugging. English and Spanish."
   }
 ]

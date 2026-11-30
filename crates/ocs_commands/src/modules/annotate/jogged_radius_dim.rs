@@ -382,6 +382,16 @@ impl CadCommand for JoggedRadiusDimensionCommand {
         }
     }
 
+    fn dimension_input(&self) -> Option<&dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+
+    fn dimension_input_mut(&mut self) -> Option<&mut dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DimensionInput for JoggedRadiusDimensionCommand {
     fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
         let result = match self.step {
             Step::DimLine {

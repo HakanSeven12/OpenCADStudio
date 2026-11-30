@@ -638,6 +638,16 @@ impl CadCommand for QdimCommand {
         Vec::new()
     }
 
+    fn dimension_input(&self) -> Option<&dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+
+    fn dimension_input_mut(&mut self) -> Option<&mut dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DimensionInput for QdimCommand {
     fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
         (self.step == Step::Place).then(|| {
             self.build_dimensions(cursor)

@@ -206,7 +206,7 @@ impl OpenCADStudio {
                             .and_then(|t| t.active_cmd.as_mut())
                         {
                             let resp = cmd.on_dialog_action(event);
-                            let updates = cmd.take_pending_panel_updates();
+                            let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
                             (
                                 Some(resp),
                                 updates,

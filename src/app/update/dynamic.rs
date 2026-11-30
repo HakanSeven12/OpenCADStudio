@@ -217,7 +217,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .map(|c| {
-                c.needs_entity_pick() || c.needs_structure_point_pick() || c.selects_by_window()
+                c.needs_entity_pick() || c.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()) || c.selects_by_window()
             })
             .unwrap_or(false);
         let has_base = self.last_point.is_some();

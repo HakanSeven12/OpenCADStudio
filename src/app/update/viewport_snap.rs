@@ -377,12 +377,12 @@ impl OpenCADStudio {
         if self.tabs[tab]
             .active_cmd
             .as_ref()
-            .is_some_and(|cmd| cmd.measures_through_viewports())
+            .is_some_and(|cmd| cmd.dimension_input().is_some_and(|c| c.measures_through_viewports()))
         {
             if self.tabs[tab]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|cmd| cmd.dimension_placement_pending())
+                .is_some_and(|cmd| cmd.dimension_input().is_some_and(|c| c.dimension_placement_pending()))
             {
                 return true;
             }

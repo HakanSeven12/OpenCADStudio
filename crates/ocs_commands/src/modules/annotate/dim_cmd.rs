@@ -253,16 +253,6 @@ impl CadCommand for DimCommand {
         }
     }
 
-    fn ask_dim_overlap(&mut self, new: Handle, others: Vec<Handle>) -> bool {
-        let continued = match &self.inner {
-            None if !self.layer && self.overlap.is_none() => false,
-            Some((Kind::Continued, _)) => true,
-            _ => return false,
-        };
-        self.overlap = Some((new, others, continued));
-        true
-    }
-
     fn prompt(&self) -> String {
         if let Some((_, _, continued)) = &self.overlap {
             let default = match overlap_default(*continued) {
@@ -283,7 +273,7 @@ impl CadCommand for DimCommand {
         if let Some(pick) = &self.radial {
             if self
                 .inner()
-                .is_some_and(|command| command.dimension_placement_pending())
+                .is_some_and(|command| command.dimension_input().is_some_and(|c| c.dimension_placement_pending()))
             {
                 return if pick.circle {
                     crate::tr!("dim-cmd", "diameter-location")
@@ -323,7 +313,7 @@ impl CadCommand for DimCommand {
         if let Some(pick) = &self.radial {
             if self
                 .inner()
-                .is_some_and(|command| command.dimension_placement_pending())
+                .is_some_and(|command| command.dimension_input().is_some_and(|c| c.dimension_placement_pending()))
             {
                 let mut options = Vec::new();
                 if pick.circle {
@@ -468,7 +458,7 @@ impl CadCommand for DimCommand {
         }
         if let Some((kind, command)) = self.inner.as_mut() {
             // A slanted pair of points is dimensioned along itself.
-            if *kind == Kind::Linear && command.dimension_acquired_points().len() == 1 {
+            if *kind == Kind::Linear && command.dimension_input().map_or(Vec::new(), |c| c.dimension_acquired_points()).len() == 1 {
                 if let Some(first) = self.first_point {
                     let d = self.plane.to_local(pt) - self.plane.to_local(first);
                     if d.x.abs() > 1e-9 && d.y.abs() > 1e-9 {
@@ -552,7 +542,7 @@ impl CadCommand for DimCommand {
         if self.radial.is_some()
             && self
                 .inner()
-                .is_some_and(|command| command.dimension_placement_pending())
+                .is_some_and(|command| command.dimension_input().is_some_and(|c| c.dimension_placement_pending()))
         {
             let switched = match keyword.as_str() {
                 "R" | "RADIUS" => self.switch_radial(Kind::Radius),
@@ -572,7 +562,7 @@ impl CadCommand for DimCommand {
         }
         if let Some((_, command)) = self.inner.as_mut() {
             // DIM names the text angle "text aNgle".
-            let text = if command.dimension_placement_pending()
+            let text = if command.dimension_input().is_some_and(|c| c.dimension_placement_pending())
                 && matches!(keyword.as_str(), "N" | "ANGLE")
             {
                 "A"
@@ -612,25 +602,6 @@ impl CadCommand for DimCommand {
             .and_then(|(_, command)| command.on_mouse_move(pt))
     }
 
-    fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
-        self.inner()?.dimension_preview(cursor)
-    }
-
-    fn measures_through_viewports(&self) -> bool {
-        true
-    }
-
-    fn dimension_placement_pending(&self) -> bool {
-        self.inner()
-            .is_some_and(|command| command.dimension_placement_pending())
-    }
-
-    fn dimension_acquired_points(&self) -> Vec<DVec3> {
-        self.inner()
-            .map(|command| command.dimension_acquired_points())
-            .unwrap_or_default()
-    }
-
     fn on_editor_text(&mut self, value: String) {
         if let Some((_, command)) = self.inner.as_mut() {
             command.on_editor_text(value);
@@ -659,6 +630,41 @@ impl CadCommand for DimCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn dimension_input(&self) -> Option<&dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+
+    fn dimension_input_mut(&mut self) -> Option<&mut dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DimensionInput for DimCommand {
+    fn ask_dim_overlap(&mut self, new: Handle, others: Vec<Handle>) -> bool {
+        let continued = match &self.inner {
+            None if !self.layer && self.overlap.is_none() => false,
+            Some((Kind::Continued, _)) => true,
+            _ => return false,
+        };
+        self.overlap = Some((new, others, continued));
+        true
+    }
+    fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
+        self.inner()?.dimension_input().and_then(|c| c.dimension_preview(cursor))
+    }
+    fn measures_through_viewports(&self) -> bool {
+        true
+    }
+    fn dimension_placement_pending(&self) -> bool {
+        self.inner()
+            .is_some_and(|command| command.dimension_input().is_some_and(|c| c.dimension_placement_pending()))
+    }
+    fn dimension_acquired_points(&self) -> Vec<DVec3> {
+        self.inner()
+            .map(|command| command.dimension_input().map_or(Vec::new(), |c| c.dimension_acquired_points()))
+            .unwrap_or_default()
     }
 }
 

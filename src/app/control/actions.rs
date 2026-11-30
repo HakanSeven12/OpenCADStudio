@@ -5087,7 +5087,7 @@ impl OpenCADStudio {
                 if self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .and_then(|command| command.hatch_settings())
+                    .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_settings()))
                     .is_none()
                 {
                     return Err(failure("no_dialog", "No HATCH or GRADIENT is running"));

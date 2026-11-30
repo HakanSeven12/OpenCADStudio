@@ -277,7 +277,7 @@ impl OpenCADStudio {
                     let removed = self.tabs[i]
                         .active_cmd
                         .as_mut()
-                        .is_some_and(|command| command.remove_stretch_point(handle, world));
+                        .is_some_and(|command| command.stretch_edit_mut().is_some_and(|c| c.remove_stretch_point(handle, world)));
                     if removed {
                         self.tabs[i].selected_grips.remove(index);
                         self.tabs[i].selected_grip_handles.remove(index);
@@ -327,7 +327,7 @@ impl OpenCADStudio {
                 let removed = self.tabs[i]
                     .active_cmd
                     .as_mut()
-                    .is_some_and(|command| command.remove_stretch_entity(handle));
+                    .is_some_and(|command| command.stretch_edit_mut().is_some_and(|c| c.remove_stretch_entity(handle)));
                 if removed {
                     self.remove_stretch_object_feedback(i, handle);
                     return Task::none();
@@ -792,7 +792,7 @@ impl OpenCADStudio {
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
             command.set_ctrl(self.ctrl_down);
             command.set_shift(self.shift_down);
-            if command.consume_stretch_remove_release() {
+            if command.stretch_edit_mut().is_some_and(|c| c.consume_stretch_remove_release()) {
                 self.tabs[i]
                     .scene
                     .selection
@@ -984,7 +984,7 @@ impl OpenCADStudio {
             && !selection_box_active
         {
             if self.tabs[i].active_cmd.as_ref().is_some_and(|cmd| {
-                cmd.block_parameter_target().is_some() && cmd.input_kind().wants_text()
+                cmd.block_parameter_test().and_then(|c| c.block_parameter_target()).is_some() && cmd.input_kind().wants_text()
             }) {
                 if let Some(task) = self.try_dyn_commit() {
                     return task;
@@ -1339,13 +1339,13 @@ impl OpenCADStudio {
             let result = if self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .map(|c| c.needs_structure_point_pick())
+                .map(|c| c.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()))
                 .unwrap_or(false)
             {
                 let msg = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .map(|c| c.object_pick_miss_message())
+                    .map(|c| c.object_point_pick().map_or("No object near click.", |c| c.object_pick_miss_message()))
                     .unwrap_or("No object near click.");
                 if msg.is_empty() {
                     self.tabs[i]
@@ -1457,7 +1457,7 @@ impl OpenCADStudio {
                     let measures = self.tabs[i]
                         .active_cmd
                         .as_ref()
-                        .is_some_and(|c| c.measures_through_viewports());
+                        .is_some_and(|c| c.dimension_input().is_some_and(|c| c.measures_through_viewports()));
                     !measures
                         || !matches!(
                             self.tabs[i].scene.session.document.get_entity(handle),
@@ -1475,7 +1475,7 @@ impl OpenCADStudio {
                                 self.tabs[i]
                                     .active_cmd
                                     .as_ref()
-                                    .is_some_and(|command| command.entity_pick_deferred_hover())
+                                    .is_some_and(|command| command.presspull().is_some_and(|c| c.entity_pick_deferred_hover()))
                                     .then(|| {
                                         self.profile_pick_point(i, handle, &edit_cam, p, bounds)
                                     })
@@ -1485,7 +1485,7 @@ impl OpenCADStudio {
                                 let bounded_pick = self.tabs[i]
                                     .active_cmd
                                     .as_ref()
-                                    .is_some_and(|command| command.entity_pick_deferred_hover());
+                                    .is_some_and(|command| command.presspull().is_some_and(|c| c.entity_pick_deferred_hover()));
                                 if bounded_pick
                                     && matches!(
                                         self.tabs[i].scene.session.document.get_entity(handle),
@@ -1534,7 +1534,7 @@ impl OpenCADStudio {
                     let nested = if self.tabs[i]
                         .active_cmd
                         .as_ref()
-                        .is_some_and(|c| c.measures_through_viewports())
+                        .is_some_and(|c| c.dimension_input().is_some_and(|c| c.measures_through_viewports()))
                         && matches!(
                             self.tabs[i].scene.session.document.get_entity(handle),
                             Some(document::EntityType::Insert(_))
@@ -1662,7 +1662,7 @@ impl OpenCADStudio {
                     let dimension = self.tabs[i]
                         .active_cmd
                         .as_ref()
-                        .is_some_and(|c| c.measures_through_viewports());
+                        .is_some_and(|c| c.dimension_input().is_some_and(|c| c.measures_through_viewports()));
                     if dimension {
                         let per_px = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0
                             / (bounds.height as f64).max(1.0);
@@ -1826,7 +1826,7 @@ impl OpenCADStudio {
             let panel_updates = self.tabs[i]
                 .active_cmd
                 .as_mut()
-                .map(|c| c.take_pending_panel_updates())
+                .map(|c| c.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates()))
                 .unwrap_or_default();
             self.apply_panel_or_dialog_updates(panel_updates);
 
@@ -2124,13 +2124,13 @@ properties={:.1}ms picked={}",
                         let remove = self.shift_down || self.select_remove_mode;
                         let tab = &mut self.tabs[i];
                         let hit = tab.active_cmd.as_mut().and_then(|command| {
-                            command.on_selection_marker_click(
+                            command.selection_markers_mut().and_then(|c| c.on_selection_marker_click(
                                 &tab.scene,
                                 p,
                                 context,
                                 remove,
                                 !selection_pick_add,
-                            )
+                            ))
                         });
                         if let Some(name) = hit {
                             tab.scene
@@ -2325,7 +2325,7 @@ properties={:.1}ms picked={}",
                                 // empty click also drops the selection.
                                 if !selection_pick_add && !self.shift_down {
                                     if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-                                        command.clear_selection_markers();
+                                        command.selection_markers_mut().map(|c| c.clear_selection_markers());
                                     }
                                     self.tabs[i].scene.deselect_all();
                                     self.tabs[i].last_crossing_window = None;

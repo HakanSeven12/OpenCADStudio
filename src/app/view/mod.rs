@@ -2082,7 +2082,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                 vp_bounds,
                                 tab.selected_authoring == Some(handle)
                                     || tab.active_cmd.as_ref().is_some_and(|command| {
-                                        command.selection_marker_selected(handle)
+                                        command.selection_markers().is_some_and(|c| c.selection_marker_selected(handle))
                                     }),
                             ))
                         })
@@ -2251,7 +2251,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             .collect::<Option<Vec<_>>>()?;
                         Some(crate::ui::overlay::AuthoringDimension {
                             selected: tab.selected_authoring == Some(handle)
-                                || tab.active_cmd.as_ref().is_some_and(|command| command.selection_marker_selected(handle)),
+                                || tab.active_cmd.as_ref().is_some_and(|command| command.selection_markers().is_some_and(|c| c.selection_marker_selected(handle))),
                             is_action: action_handles.contains(&handle),
                             lines,
                             base_grips: graphic
@@ -2445,7 +2445,7 @@ bg={bg_ms:.1}ms n={view_count}"
         let dyn_picks_object = tab
             .active_cmd
             .as_ref()
-            .map(|c| c.needs_entity_pick() || c.needs_structure_point_pick())
+            .map(|c| c.needs_entity_pick() || c.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()))
             .unwrap_or(false);
         #[cfg(not(target_arch = "wasm32"))]
         let plugin_grip_active = tab.active_plugin_grip.is_some();
@@ -3000,7 +3000,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 if let Some(settings) = tab
                     .active_cmd
                     .as_ref()
-                    .and_then(|command| command.hatch_settings())
+                    .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_settings()))
                 {
                     let mut layers: Vec<String> = tab
                         .scene

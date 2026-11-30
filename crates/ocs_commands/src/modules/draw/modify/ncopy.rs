@@ -170,16 +170,6 @@ impl CadCommand for NcopyCommand {
             _ => Vec::new(),
         }
     }
-    fn nested_copy_bind_setting(&self) -> Option<bool> {
-        Some(self.mode == NestedCopyMode::Bind)
-    }
-    fn nested_copy_symbol_names(&self) -> Option<&NestedCopySymbolNames> {
-        Some(if self.mode == NestedCopyMode::Bind {
-            &self.bind_names
-        } else {
-            &self.insert_names
-        })
-    }
     fn preserve_commit_style(&self) -> bool {
         true
     }
@@ -336,6 +326,23 @@ impl CadCommand for NcopyCommand {
             }
             _ => None,
         }
+    }
+
+    fn nested_copy(&self) -> Option<&dyn crate::command::NestedCopy> {
+        Some(self)
+    }
+}
+
+impl crate::command::NestedCopy for NcopyCommand {
+    fn nested_copy_bind_setting(&self) -> Option<bool> {
+        Some(self.mode == NestedCopyMode::Bind)
+    }
+    fn nested_copy_symbol_names(&self) -> Option<&NestedCopySymbolNames> {
+        Some(if self.mode == NestedCopyMode::Bind {
+            &self.bind_names
+        } else {
+            &self.insert_names
+        })
     }
 }
 

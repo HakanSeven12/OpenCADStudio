@@ -33,7 +33,7 @@ impl OpenCADStudio {
         if tab
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.has_measurement_readout())
+            .is_some_and(|c| c.live_readout().is_some_and(|c| c.has_measurement_readout()))
         {
             tab.measurement.result = Some(MeasurementReadout {
                 text: text.to_owned(),
@@ -53,7 +53,7 @@ impl OpenCADStudio {
         let text = tab
             .active_cmd
             .as_ref()?
-            .measurement_readout(tab.last_cursor_world)?;
+            .live_readout().and_then(|c| c.measurement_readout(tab.last_cursor_world))?;
         Some(MeasurementReadout {
             text,
             anchor: tab.last_cursor_screen,

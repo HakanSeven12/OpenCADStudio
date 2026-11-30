@@ -987,30 +987,6 @@ impl CadCommand for InsertBlockCommand {
             .collect()
     }
 
-    fn attreq_continue(&self) -> bool {
-        self.repeat
-    }
-
-    fn attreq_set_attdefs(
-        &mut self,
-        attdefs: Vec<AttributeDefinition>,
-    ) -> Option<document::EntityType> {
-        self.step = Step::FillAttr {
-            attdefs,
-            idx: 0,
-            values: vec![],
-            phase: AttrPhase::Enter,
-            skip_verify: false,
-        };
-        self.advance_automatic_attributes()
-    }
-
-    fn attreq_from_dialog(&mut self) {
-        if let Step::FillAttr { skip_verify, .. } = &mut self.step {
-            *skip_verify = true;
-        }
-    }
-
     fn prompt_heading(&self) -> Option<String> {
         let Step::FillAttr {
             attdefs, idx, phase, ..
@@ -1031,16 +1007,46 @@ impl CadCommand for InsertBlockCommand {
         (first == Some(*idx)).then(|| heading.to_string())
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+
+    fn attribute_request(&self) -> Option<&dyn crate::command::AttributeRequest> {
+        Some(self)
+    }
+
+    fn attribute_request_mut(&mut self) -> Option<&mut dyn crate::command::AttributeRequest> {
+        Some(self)
+    }
+}
+
+impl crate::command::AttributeRequest for InsertBlockCommand {
+    fn attreq_continue(&self) -> bool {
+        self.repeat
+    }
+    fn attreq_set_attdefs(
+        &mut self,
+        attdefs: Vec<AttributeDefinition>,
+    ) -> Option<document::EntityType> {
+        self.step = Step::FillAttr {
+            attdefs,
+            idx: 0,
+            values: vec![],
+            phase: AttrPhase::Enter,
+            skip_verify: false,
+        };
+        self.advance_automatic_attributes()
+    }
+    fn attreq_from_dialog(&mut self) {
+        if let Step::FillAttr { skip_verify, .. } = &mut self.step {
+            *skip_verify = true;
+        }
+    }
     fn attreq_take_insert(&mut self) -> Option<document::EntityType> {
         self.pending_insert.take().map(EntityType::Insert)
     }
-
     fn attreq_set_block_base(&mut self, base: Vector3) {
         self.set_block_base(base);
-    }
-
-    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
-        Some(self)
     }
 }
 
@@ -1392,7 +1398,7 @@ mod cycling_tests {
             cmd.on_point(point),
             CmdResult::AttreqNeeded { .. }
         ));
-        let EntityType::Insert(insert) = cmd.attreq_set_attdefs(vec![]).unwrap() else {
+        let EntityType::Insert(insert) = cmd.attribute_request_mut().and_then(|c| c.attreq_set_attdefs(vec![])).unwrap() else {
             panic!()
         };
         let actual = crate::scene::render_graph::insert_transform_with_base(&insert, native_base)
@@ -1455,7 +1461,7 @@ mod attreq_verify_tests {
             cmd.on_text_input("0"),
             Some(CmdResult::AttreqNeeded { .. })
         ));
-        assert!(cmd.attreq_set_attdefs(attdefs).is_none());
+        assert!(cmd.attribute_request_mut().and_then(|c| c.attreq_set_attdefs(attdefs)).is_none());
         cmd
     }
 

@@ -126,7 +126,7 @@ impl OpenCADStudio {
         let mut last = None;
         if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
             // The form answered every attribute, verified ones included.
-            cmd.attreq_from_dialog();
+            cmd.attribute_request_mut().map(|c| c.attreq_from_dialog());
         }
         for row in &dialog.rows {
             if let Some(result) = self.tabs[i]

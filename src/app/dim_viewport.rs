@@ -64,7 +64,7 @@ impl OpenCADStudio {
         if !self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|c| c.measures_through_viewports())
+            .is_some_and(|c| c.dimension_input().is_some_and(|c| c.measures_through_viewports()))
         {
             return true;
         }
@@ -87,10 +87,10 @@ impl OpenCADStudio {
         if let Some(cmd) = self.tabs[i]
             .active_cmd
             .as_ref()
-            .filter(|c| c.measures_through_viewports())
+            .filter(|c| c.dimension_input().is_some_and(|c| c.measures_through_viewports()))
         {
             self.accepted_snaps
-                .truncate(cmd.dimension_acquired_points().len());
+                .truncate(cmd.dimension_input().map_or(Vec::new(), |c| c.dimension_acquired_points()).len());
         }
     }
 
@@ -106,11 +106,11 @@ impl OpenCADStudio {
         let Some(cmd) = self.tabs[i]
             .active_cmd
             .as_ref()
-            .filter(|c| c.measures_through_viewports())
+            .filter(|c| c.dimension_input().is_some_and(|c| c.measures_through_viewports()))
         else {
             return;
         };
-        let points = cmd.dimension_acquired_points();
+        let points = cmd.dimension_input().map_or(Vec::new(), |c| c.dimension_acquired_points());
         for paper_point in points.into_iter().skip(self.accepted_snaps.len()) {
             self.push_accepted_snap(AcceptedSnap {
                 paper_point,
@@ -180,12 +180,12 @@ impl OpenCADStudio {
         cursor: DVec3,
     ) -> Option<Vec<EntityType>> {
         let command = self.tabs[i].active_cmd.as_ref()?;
-        let previews = command.dimension_preview(cursor)?;
+        let previews = command.dimension_input().and_then(|c| c.dimension_preview(cursor))?;
         let scene = &self.tabs[i].scene;
-        let measure_space = if command.measures_through_viewports() {
+        let measure_space = if command.dimension_input().is_some_and(|c| c.measures_through_viewports()) {
             // The hovered model snap supplies a provisional viewport only while
             // the second definition point is still being acquired.
-            let candidate = if command.dimension_placement_pending() {
+            let candidate = if command.dimension_input().is_some_and(|c| c.dimension_placement_pending()) {
                 None
             } else {
                 self.vp_snap_frame.filter(|frame| {

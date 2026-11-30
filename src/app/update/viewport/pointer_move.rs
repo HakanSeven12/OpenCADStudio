@@ -1481,7 +1481,7 @@ impl OpenCADStudio {
             .as_ref()
             .is_some_and(|c| c.is_selection_gathering());
         let deferred_command_hover = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
-            command.needs_entity_pick() && command.entity_pick_deferred_hover()
+            command.needs_entity_pick() && command.presspull().is_some_and(|c| c.entity_pick_deferred_hover())
         });
         if !dragging
             && (self.tabs[i].active_cmd.is_none() || deferred_command_hover || is_gathering_cmd)
@@ -1524,7 +1524,7 @@ impl OpenCADStudio {
         let fast_point = (self.tabs[i].scene.session.current_layout == "Model" || edit_cam.is_some())
             && self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
                 !command.needs_entity_pick()
-                    && !command.needs_structure_point_pick()
+                    && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
                     && !command.needs_tangent_pick()
                     && !command.is_selection_gathering()
                     && !command.window_corner_pick()
@@ -1572,7 +1572,7 @@ impl OpenCADStudio {
             // unlike a point-only rubber band. Cap it to the same 60 Hz
             // preview budget rather than running full snapping each event.
             let refresh_replacement_preview = self.tabs[i].active_cmd.as_ref().is_some_and(|cmd| {
-                !cmd.preview_hidden_handles().is_empty() || cmd.block_parameter_target().is_some()
+                !cmd.preview_hidden_handles().is_empty() || cmd.block_parameter_test().and_then(|c| c.block_parameter_target()).is_some()
             }) && (run_discrete_preview
                 || self
                     .snap_dwell
@@ -1870,7 +1870,7 @@ impl OpenCADStudio {
             let needs_structure = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .map(|c| c.needs_structure_point_pick())
+                .map(|c| c.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()))
                 .unwrap_or(false);
             let is_gathering = self.tabs[i]
                 .active_cmd
@@ -2329,7 +2329,7 @@ impl OpenCADStudio {
                 let mut p = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .map(|c| c.object_pick_hover_previews(&self.tabs[i].scene, effective))
+                    .map(|c| c.object_point_pick().map_or(vec![], |c| c.object_pick_hover_previews(&self.tabs[i].scene, effective)))
                     .unwrap_or_default();
                 let live_tangent = self.tabs[i].snap_result.and_then(|s| {
                     if s.snap_type == crate::snap::SnapType::Tangent {

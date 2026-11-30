@@ -603,9 +603,9 @@ mod measuregeom_quick_tests {
         let mut command = crate::modules::draw::inquiry::measuregeom::MeasureGeomCommand::new();
         let _ = command.on_text_input("Q");
         let cursor = DVec3::new(3.0, 1.0, 0.0);
-        let wires = command.object_pick_hover_previews(scene, cursor);
+        let wires = command.object_point_pick().map_or(vec![], |c| c.object_pick_hover_previews(scene, cursor));
         let plain = |s: String| s.replace(['\u{2068}', '\u{2069}'], "");
-        let readout = plain(command.measurement_readout(cursor).expect("readout"));
+        let readout = plain(command.live_readout().and_then(|c| c.measurement_readout(cursor)).expect("readout"));
         assert!(readout.contains("Length = 10"), "{readout}");
         assert!(readout.contains("Length = 4"), "{readout}");
         assert!(wires.len() >= 4);

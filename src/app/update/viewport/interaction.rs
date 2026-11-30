@@ -455,7 +455,7 @@ impl OpenCADStudio {
         } else {
             if replace {
                 if let Some(command) = tab.active_cmd.as_mut() {
-                    command.clear_selection_markers();
+                    command.selection_markers_mut().map(|c| c.clear_selection_markers());
                 }
                 tab.last_crossing_window = None;
             }

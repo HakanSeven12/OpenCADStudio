@@ -1065,7 +1065,7 @@ fn typed(command: &mut PdfImportCommand, text: &str) -> CmdResult {
         .unwrap_or_else(|| panic!("{text:?} not taken at {:?}", command.prompt()));
     match result {
         CmdResult::ReadPdfForImport(path) => command
-            .on_pdf_import_read(&path, read_for_prompt(&path))
+            .import_read_mut().and_then(|c| c.on_pdf_import_read(&path, read_for_prompt(&path)))
             .expect("the command waits for its read"),
         other => other,
     }

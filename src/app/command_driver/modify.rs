@@ -798,7 +798,7 @@ impl OpenCADStudio {
         let edit = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.hatch_panel_edit());
+            .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_panel_edit()));
         // HATCH's own panel has no edit: its preview is the new fill.
         let Some((handle, before, after)) = edit else {
             return;

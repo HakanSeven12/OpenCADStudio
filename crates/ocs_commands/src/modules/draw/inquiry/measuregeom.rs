@@ -1585,54 +1585,6 @@ impl CadCommand for MeasureGeomCommand {
         }
     }
 
-    fn has_measurement_readout(&self) -> bool {
-        true
-    }
-
-    fn measurement_readout(&self, cursor: DVec3) -> Option<String> {
-        match self.mode {
-            Mode::Quick => self.quick.borrow().clone(),
-            Mode::Distance if !self.points.is_empty() && !self.arc && cursor.is_finite() => {
-                Some(crate::tr!(
-                    "measurement",
-                    "distance",
-                    value = length_text(self.chain_length(Some(cursor)))
-                ))
-            }
-            Mode::Area
-                if self.step == AreaStep::Points
-                    && !self.arc
-                    && self.points.len() >= 2
-                    && cursor.is_finite() =>
-            {
-                Some(Self::area_message(
-                    self.boundary_measurement(Some(cursor)),
-                    false,
-                ))
-            }
-            Mode::Angle if self.points.len() >= 2 => {
-                Self::angle_msg(self.points[0], self.points[1], cursor)
-            }
-            Mode::Radius => self
-                .hovered
-                .as_ref()
-                .and_then(|(_, e)| Self::radius_at(e, cursor))
-                .map(Self::radius_msg),
-            // As the pick reads it: a polyline's straight segment counts,
-            // another segment of the same polyline too.
-            Mode::AngleLines => {
-                use crate::modules::annotate::angular_dim::{picked_shape, PickedShape};
-                let (_, first) = self.first_line?;
-                let (_, entity) = self.hovered.as_ref()?;
-                let Some(PickedShape::Line { direction }) = picked_shape(entity, cursor) else {
-                    return None;
-                };
-                Self::line_angle(first, direction).map(Self::angle_value_msg)
-            }
-            _ => None,
-        }
-    }
-
     fn options(&self) -> Vec<CmdOption> {
         match self.mode {
             Mode::Choose | Mode::Quick => Self::option_list(),
@@ -1727,43 +1679,6 @@ impl CadCommand for MeasureGeomCommand {
 
     fn entity_pick_accepts_last(&self) -> bool {
         self.mode == Mode::Area
-    }
-
-    // QUICK reads the scene under the cursor; it never resolves an object, so
-    // every click lands in `on_point`.
-    fn needs_structure_point_pick(&self) -> bool {
-        self.mode == Mode::Quick
-    }
-
-    fn object_pick_hover_previews(
-        &self,
-        scene: &crate::scene::Scene,
-        cursor: DVec3,
-    ) -> Vec<WireModel> {
-        if self.mode != Mode::Quick || !cursor.is_finite() {
-            return Vec::new();
-        }
-        if self.quick_sources.borrow().is_none() {
-            *self.quick_sources.borrow_mut() =
-                Some(scene.boundary_sources_on_plane(self.plane, 1e-6));
-        }
-        let (hits, handles) = Self::quick_hits(scene, self.plane, cursor);
-        let (mut wires, readout) = Self::quick_result(self.plane, cursor, hits);
-        let (object_wires, object_lines) =
-            Self::quick_objects(scene, self.plane, cursor, hits, handles);
-        wires.extend(object_wires);
-        let readout = match readout {
-            Some(text) if !object_lines.is_empty() => {
-                Some(format!("{text}\n{}", object_lines.join("\n")))
-            }
-            other => other,
-        };
-        *self.quick.borrow_mut() = readout;
-        wires
-    }
-
-    fn object_pick_miss_message(&self) -> &'static str {
-        ""
     }
 
     fn inject_before_entity_pick(&self) -> bool {
@@ -2009,6 +1924,104 @@ impl CadCommand for MeasureGeomCommand {
             _ => None,
         }
     }
+
+    fn live_readout(&self) -> Option<&dyn crate::command::MeasurementReadout> {
+        Some(self)
+    }
+
+    fn object_point_pick(&self) -> Option<&dyn crate::command::ObjectPointPick> {
+        Some(self)
+    }
+
+    fn object_point_pick_mut(&mut self) -> Option<&mut dyn crate::command::ObjectPointPick> {
+        Some(self)
+    }
+}
+
+impl crate::command::ObjectPointPick for MeasureGeomCommand {
+    // QUICK reads the scene under the cursor; it never resolves an object, so
+    // every click lands in `on_point`.
+    fn needs_structure_point_pick(&self) -> bool {
+        self.mode == Mode::Quick
+    }
+    fn object_pick_hover_previews(
+        &self,
+        scene: &crate::scene::Scene,
+        cursor: DVec3,
+    ) -> Vec<WireModel> {
+        if self.mode != Mode::Quick || !cursor.is_finite() {
+            return Vec::new();
+        }
+        if self.quick_sources.borrow().is_none() {
+            *self.quick_sources.borrow_mut() =
+                Some(scene.boundary_sources_on_plane(self.plane, 1e-6));
+        }
+        let (hits, handles) = Self::quick_hits(scene, self.plane, cursor);
+        let (mut wires, readout) = Self::quick_result(self.plane, cursor, hits);
+        let (object_wires, object_lines) =
+            Self::quick_objects(scene, self.plane, cursor, hits, handles);
+        wires.extend(object_wires);
+        let readout = match readout {
+            Some(text) if !object_lines.is_empty() => {
+                Some(format!("{text}\n{}", object_lines.join("\n")))
+            }
+            other => other,
+        };
+        *self.quick.borrow_mut() = readout;
+        wires
+    }
+    fn object_pick_miss_message(&self) -> &'static str {
+        ""
+    }
+}
+
+impl crate::command::MeasurementReadout for MeasureGeomCommand {
+    fn has_measurement_readout(&self) -> bool {
+        true
+    }
+    fn measurement_readout(&self, cursor: DVec3) -> Option<String> {
+        match self.mode {
+            Mode::Quick => self.quick.borrow().clone(),
+            Mode::Distance if !self.points.is_empty() && !self.arc && cursor.is_finite() => {
+                Some(crate::tr!(
+                    "measurement",
+                    "distance",
+                    value = length_text(self.chain_length(Some(cursor)))
+                ))
+            }
+            Mode::Area
+                if self.step == AreaStep::Points
+                    && !self.arc
+                    && self.points.len() >= 2
+                    && cursor.is_finite() =>
+            {
+                Some(Self::area_message(
+                    self.boundary_measurement(Some(cursor)),
+                    false,
+                ))
+            }
+            Mode::Angle if self.points.len() >= 2 => {
+                Self::angle_msg(self.points[0], self.points[1], cursor)
+            }
+            Mode::Radius => self
+                .hovered
+                .as_ref()
+                .and_then(|(_, e)| Self::radius_at(e, cursor))
+                .map(Self::radius_msg),
+            // As the pick reads it: a polyline's straight segment counts,
+            // another segment of the same polyline too.
+            Mode::AngleLines => {
+                use crate::modules::annotate::angular_dim::{picked_shape, PickedShape};
+                let (_, first) = self.first_line?;
+                let (_, entity) = self.hovered.as_ref()?;
+                let Some(PickedShape::Line { direction }) = picked_shape(entity, cursor) else {
+                    return None;
+                };
+                Self::line_angle(first, direction).map(Self::angle_value_msg)
+            }
+            _ => None,
+        }
+    }
 }
 
 // ── Autocomplete registry ─────────────────────────────────
@@ -2072,7 +2085,7 @@ mod measurement_tests {
             let point = DVec3::X * radius;
             command.on_hover_entity(handle, point);
             assert_eq!(
-                command.measurement_readout(point),
+                command.live_readout().and_then(|c| c.measurement_readout(point)),
                 Some(MeasureGeomCommand::radius_msg(radius))
             );
             command.inject_picked_entity(region.clone());
@@ -2083,7 +2096,7 @@ mod measurement_tests {
         }
         assert_eq!(format!("{region:?}"), before);
         command.on_hover_entity(Handle::NULL, DVec3::ZERO);
-        assert!(command.measurement_readout(DVec3::ZERO).is_none());
+        assert!(command.live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO)).is_none());
     }
 
     #[test]
@@ -2189,14 +2202,14 @@ mod measurement_tests {
         let mut command = MeasureGeomCommand::angle();
         command.on_enter();
         command.on_point(DVec3::ZERO);
-        assert!(command.measurement_readout(DVec3::Y).is_none());
+        assert!(command.live_readout().and_then(|c| c.measurement_readout(DVec3::Y)).is_none());
         command.on_point(DVec3::X);
         assert!(command
-            .measurement_readout(DVec3::Y)
+            .live_readout().and_then(|c| c.measurement_readout(DVec3::Y))
             .unwrap()
             .contains("90.00°"));
         assert!(command
-            .measurement_readout(DVec3::X + DVec3::Y)
+            .live_readout().and_then(|c| c.measurement_readout(DVec3::X + DVec3::Y))
             .unwrap()
             .contains("45.00°"));
         assert_eq!(
@@ -2247,15 +2260,15 @@ mod measurement_tests {
         );
         command.on_hover_entity(handle, DVec3::ZERO);
         assert!(command
-            .measurement_readout(DVec3::ZERO)
+            .live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO))
             .unwrap()
             .contains("2.0000"));
         assert!(!command.wants_hover_entity(handle));
         assert!(command.picked.is_none());
         command.on_hover_entity(Handle::NULL, DVec3::ZERO);
-        assert!(command.measurement_readout(DVec3::ZERO).is_none());
+        assert!(command.live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO)).is_none());
         command.inject_hover_entity(handle, line(Vector3::UNIT_X));
-        assert!(command.measurement_readout(DVec3::ZERO).is_none());
+        assert!(command.live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO)).is_none());
     }
 
     #[test]

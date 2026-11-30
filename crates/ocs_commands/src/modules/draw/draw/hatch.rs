@@ -1739,27 +1739,11 @@ impl CadCommand for HatchCommand {
         self.shape.is_none() && self.mode == HatchMode::PickInside && self.step == HatchStep::Main
     }
 
-    fn hatch_gap_tolerance(&self) -> Option<f64> {
-        Some(self.gap_tolerance)
-    }
-
-    fn hatch_prefs(&self) -> Option<HatchPrefs> {
-        self.prefs_changed.then_some(self.prefs)
-    }
-
     fn point_step_accepts_keywords(&self) -> bool {
         match &self.shape {
             Some(shape) => shape.command().point_step_accepts_keywords(),
             None => self.step == HatchStep::Main && self.mode == HatchMode::Manual,
         }
-    }
-
-    fn hatch_settings(&self) -> Option<HatchSettings> {
-        Some(self.current_settings())
-    }
-
-    fn set_hatch_settings(&mut self, settings: HatchSettings) {
-        self.apply_settings(settings);
     }
 
     fn is_selection_gathering(&self) -> bool {
@@ -1794,28 +1778,6 @@ impl CadCommand for HatchCommand {
             }
             _ => None,
         }
-    }
-
-    fn hatch_preview_models(&self) -> Option<Vec<HatchModel>> {
-        let mut rings = self.combined_rings();
-        if self.mode == HatchMode::Manual && self.shape.is_none() {
-            if self.prefs.path {
-                rings.extend(
-                    self.path_loops(false)
-                        .iter()
-                        .map(|(p, b)| bulged_ring(p, b)),
-                );
-            } else if self.manual_pts.len() >= 3 {
-                rings.push(self.drawn_ring());
-            }
-        }
-        Some(if rings.is_empty() {
-            Vec::new()
-        } else {
-            let mut preview = self.make_hatch(rings);
-            preview.color = [0.15, 0.55, 1.0, 0.75];
-            vec![preview]
-        })
     }
 
     fn on_escape(&mut self) -> CmdResult {
@@ -2028,6 +1990,50 @@ impl CadCommand for HatchCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn hatch_panel(&self) -> Option<&dyn crate::command::HatchPanel> {
+        Some(self)
+    }
+
+    fn hatch_panel_mut(&mut self) -> Option<&mut dyn crate::command::HatchPanel> {
+        Some(self)
+    }
+}
+
+impl crate::command::HatchPanel for HatchCommand {
+    fn hatch_gap_tolerance(&self) -> Option<f64> {
+        Some(self.gap_tolerance)
+    }
+    fn hatch_prefs(&self) -> Option<HatchPrefs> {
+        self.prefs_changed.then_some(self.prefs)
+    }
+    fn hatch_settings(&self) -> Option<HatchSettings> {
+        Some(self.current_settings())
+    }
+    fn set_hatch_settings(&mut self, settings: HatchSettings) {
+        self.apply_settings(settings);
+    }
+    fn hatch_preview_models(&self) -> Option<Vec<HatchModel>> {
+        let mut rings = self.combined_rings();
+        if self.mode == HatchMode::Manual && self.shape.is_none() {
+            if self.prefs.path {
+                rings.extend(
+                    self.path_loops(false)
+                        .iter()
+                        .map(|(p, b)| bulged_ring(p, b)),
+                );
+            } else if self.manual_pts.len() >= 3 {
+                rings.push(self.drawn_ring());
+            }
+        }
+        Some(if rings.is_empty() {
+            Vec::new()
+        } else {
+            let mut preview = self.make_hatch(rings);
+            preview.color = [0.15, 0.55, 1.0, 0.75];
+            vec![preview]
+        })
     }
 }
 
@@ -2448,10 +2454,6 @@ impl CadCommand for BoundaryCommand {
         self.mode == BoundaryMode::PickInside
     }
 
-    fn hatch_gap_tolerance(&self) -> Option<f64> {
-        Some(self.gap_tolerance)
-    }
-
     fn is_selection_gathering(&self) -> bool {
         matches!(self.mode, BoundaryMode::SelectObjects)
     }
@@ -2521,6 +2523,20 @@ impl CadCommand for BoundaryCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn hatch_panel(&self) -> Option<&dyn crate::command::HatchPanel> {
+        Some(self)
+    }
+
+    fn hatch_panel_mut(&mut self) -> Option<&mut dyn crate::command::HatchPanel> {
+        Some(self)
+    }
+}
+
+impl crate::command::HatchPanel for BoundaryCommand {
+    fn hatch_gap_tolerance(&self) -> Option<f64> {
+        Some(self.gap_tolerance)
     }
 }
 
@@ -2672,7 +2688,7 @@ mod tests {
 
         let examined = || crate::scene::SOURCES_EXAMINED.with(std::cell::Cell::get);
         let before = examined();
-        let preview = command.hatch_preview_models().expect("a hatch preview");
+        let preview = command.hatch_panel().and_then(|c| c.hatch_preview_models()).expect("a hatch preview");
         let examined = examined() - before;
 
         // The hatch is the same whatever the search costs: one loop for each
@@ -2768,7 +2784,7 @@ mod tests {
             None,
             WorkingPlane::default(),
         );
-        let mut settings = command.hatch_settings().unwrap();
+        let mut settings = command.hatch_panel().and_then(|c| c.hatch_settings()).unwrap();
         assert_eq!(
             (settings.fill.clone(), settings.scale),
             (HatchFill::Solid, 1.0)
@@ -2778,12 +2794,12 @@ mod tests {
         settings.angle_deg = 30.0;
         settings.method = 2;
         settings.keep_boundaries = true;
-        command.set_hatch_settings(settings);
+        command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
         // Separate hatches turned on drops keeping boundaries, as at the prompt.
-        let mut settings = command.hatch_settings().unwrap();
+        let mut settings = command.hatch_panel().and_then(|c| c.hatch_settings()).unwrap();
         settings.separate = true;
-        command.set_hatch_settings(settings);
-        let settings = command.hatch_settings().unwrap();
+        command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
+        let settings = command.hatch_panel().and_then(|c| c.hatch_settings()).unwrap();
         assert_eq!(settings.method, 2);
         assert!(settings.separate && !settings.keep_boundaries);
         assert!((settings.angle_deg - 30.0).abs() < 1e-4);

@@ -2444,10 +2444,26 @@ impl CadCommand for DgnImportCommand {
         })
     }
 
+    fn on_enter(&mut self) -> CmdResult {
+        match self.step {
+            Step::Path => CmdResult::Cancel,
+            _ => self.on_text_input("").unwrap_or(CmdResult::NeedPoint),
+        }
+    }
+
+    fn import_read(&self) -> Option<&dyn crate::command::ImportRead> {
+        Some(self)
+    }
+
+    fn import_read_mut(&mut self) -> Option<&mut dyn crate::command::ImportRead> {
+        Some(self)
+    }
+}
+
+impl crate::command::ImportRead for DgnImportCommand {
     fn waits_for_read(&self) -> bool {
         self.reading.is_some()
     }
-
     fn on_dgn_import_read(
         &mut self,
         path: &str,
@@ -2460,13 +2476,6 @@ impl CadCommand for DgnImportCommand {
         let path = self.reading.take()?;
         self.step = Step::Path;
         Some(self.take_models(path, read))
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        match self.step {
-            Step::Path => CmdResult::Cancel,
-            _ => self.on_text_input("").unwrap_or(CmdResult::NeedPoint),
-        }
     }
 }
 

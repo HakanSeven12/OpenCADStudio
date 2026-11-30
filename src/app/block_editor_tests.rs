@@ -2823,7 +2823,7 @@ fn block_runtime_native_roles_drag_cancel_undo_redo_and_preserve_relocated_grips
                 app.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .and_then(|command| command.block_parameter_grip_id()),
+                    .and_then(|command| command.block_parameter_test().and_then(|c| c.block_parameter_grip_id())),
                 Some(id)
             );
             let _ = app.update(Message::CommandEscape);
@@ -2844,7 +2844,7 @@ fn block_runtime_native_roles_drag_cancel_undo_redo_and_preserve_relocated_grips
                 app.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .and_then(|command| command.block_parameter_grip_id()),
+                    .and_then(|command| command.block_parameter_test().and_then(|c| c.block_parameter_grip_id())),
                 Some(id)
             );
             let world = actions::v(to_world.apply(actions::native(desired) + offset));
@@ -4050,7 +4050,7 @@ fn block_key_point_grip_eligibility_and_pending_result_follow_reassociation() {
                 .active_cmd
                 .as_ref()
                 .unwrap()
-                .block_parameter_grip_id(),
+                .block_parameter_test().and_then(|c| c.block_parameter_grip_id()),
             Some(end_id)
         );
         let ObjectType::DynamicBlock(object) =

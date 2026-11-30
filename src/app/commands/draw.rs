@@ -3333,7 +3333,7 @@ impl OpenCADStudio {
         let Some(mut settings) = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.hatch_settings())
+            .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_settings()))
         else {
             return Task::none();
         };
@@ -3343,7 +3343,7 @@ impl OpenCADStudio {
                 let edit = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .and_then(|command| command.hatch_panel_edit());
+                    .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_panel_edit()));
                 if let Some((handle, before, after)) = edit {
                     self.apply_hatch_panel_edit(handle, &before, &after);
                     return Task::none();
@@ -3527,7 +3527,7 @@ impl OpenCADStudio {
             M::Annotative(on) => settings.annotative = on,
         }
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.set_hatch_settings(settings);
+            command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
         }
         self.refresh_area_preview(i);
         self.refresh_hatch_panel_preview(i);

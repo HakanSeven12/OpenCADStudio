@@ -378,7 +378,7 @@ impl OpenCADStudio {
         let waits = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.xattach_request())
+            .and_then(|command| command.xref_attach().and_then(|c| c.xattach_request()))
             .is_some_and(|request| {
                 crate::modules::insert::xattach::resolve_xref_store_path(&request.path, None)
                     == path
@@ -389,7 +389,7 @@ impl OpenCADStudio {
         let wires = self.tabs[i].scene.wires_for_entities(&entities);
         let unit = self.xref_unit(i, units);
         if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            command.on_xref_preview(wires, unit);
+            command.xref_attach_mut().map(|c| c.on_xref_preview(wires, unit));
         }
         Task::none()
     }

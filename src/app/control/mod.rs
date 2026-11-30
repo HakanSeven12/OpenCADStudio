@@ -489,7 +489,7 @@ pub(super) fn active_command_metadata(command: &dyn crate::command::CadCommand) 
     if command.is_selection_gathering() {
         accepts.push("selection");
     }
-    if command.needs_structure_point_pick() {
+    if command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()) {
         accepts.push("structure");
     }
     if command.needs_entity_pick() {
@@ -548,7 +548,7 @@ pub(super) fn active_command_metadata(command: &dyn crate::command::CadCommand) 
             "kind":if option.keyword.is_empty(){"enter"}else{"token"}
         })).collect::<Vec<_>>(),
         "entity_pick":command.needs_entity_pick(),
-        "structure_pick":command.needs_structure_point_pick(),
+        "structure_pick":command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick()),
         "selection":command.is_selection_gathering(),
         "tangent_pick":command.needs_tangent_pick(),
         "free_text":command.is_free_text_step()

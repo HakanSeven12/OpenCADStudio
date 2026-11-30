@@ -367,7 +367,7 @@ impl OpenCADStudio {
         if self.tabs[i]
             .active_cmd
             .as_ref()
-            .is_some_and(|command| command.entity_pick_deferred_hover())
+            .is_some_and(|command| command.presspull().is_some_and(|c| c.entity_pick_deferred_hover()))
         {
             self.tabs[i].scene.clear_preview_wire();
         }

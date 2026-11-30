@@ -3717,7 +3717,7 @@ impl OpenCADStudio {
                     (Task::none(), "selection-projection")
                 } else if self.command_picks_on_press()
                     && tab.active_cmd.as_ref().is_some_and(|command| {
-                        !command.needs_entity_pick() && !command.needs_structure_point_pick()
+                        !command.needs_entity_pick() && !command.object_point_pick().is_some_and(|c| c.needs_structure_point_pick())
                     })
                     && tab.active_grip.is_none()
                     && !tab.orbit_mode
@@ -7628,7 +7628,7 @@ impl OpenCADStudio {
                     if self.tabs[i]
                         .active_cmd
                         .as_ref()
-                        .is_some_and(|c| c.attreq_cancel_keeps_defaults())
+                        .is_some_and(|c| c.attribute_request().is_some_and(|c| c.attreq_cancel_keeps_defaults()))
                     {
                         return self.keep_insert_attr_defaults();
                     }

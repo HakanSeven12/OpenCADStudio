@@ -403,39 +403,6 @@ impl CadCommand for AreaCommand {
         self.finish_measurement(measurement, false)
     }
 
-    fn has_measurement_readout(&self) -> bool {
-        true
-    }
-
-    fn measurement_readout(&self, cursor: DVec3) -> Option<String> {
-        let measurement = if self.objects_gathering {
-            self.selection_preview?
-        } else {
-            if self.points.len() < 2 || !cursor.is_finite() {
-                return None;
-            }
-            let mut points = self.points.clone();
-            points.push(cursor);
-            Self::plane_measurement(self.plane, &points)
-        };
-        if self.mode == AreaMode::Single {
-            Some(Self::result_message(measurement))
-        } else {
-            let sign = if self.mode == AreaMode::Add {
-                1.0
-            } else {
-                -1.0
-            };
-            Some(crate::tr!(
-                "measurement",
-                "area-preview",
-                current = Self::result_message(measurement),
-                total =
-                    crate::entities::common::format_area(self.total_area + sign * measurement.area)
-            ))
-        }
-    }
-
     fn on_mouse_move(&mut self, point: DVec3) -> Option<WireModel> {
         if self.objects_gathering || self.points.is_empty() {
             return None;
@@ -482,6 +449,44 @@ impl CadCommand for AreaCommand {
         }
         Some(regions)
     }
+
+    fn live_readout(&self) -> Option<&dyn crate::command::MeasurementReadout> {
+        Some(self)
+    }
+}
+
+impl crate::command::MeasurementReadout for AreaCommand {
+    fn has_measurement_readout(&self) -> bool {
+        true
+    }
+    fn measurement_readout(&self, cursor: DVec3) -> Option<String> {
+        let measurement = if self.objects_gathering {
+            self.selection_preview?
+        } else {
+            if self.points.len() < 2 || !cursor.is_finite() {
+                return None;
+            }
+            let mut points = self.points.clone();
+            points.push(cursor);
+            Self::plane_measurement(self.plane, &points)
+        };
+        if self.mode == AreaMode::Single {
+            Some(Self::result_message(measurement))
+        } else {
+            let sign = if self.mode == AreaMode::Add {
+                1.0
+            } else {
+                -1.0
+            };
+            Some(crate::tr!(
+                "measurement",
+                "area-preview",
+                current = Self::result_message(measurement),
+                total =
+                    crate::entities::common::format_area(self.total_area + sign * measurement.area)
+            ))
+        }
+    }
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["AREA"] });
@@ -493,10 +498,10 @@ mod measurement_tests {
     fn live_area_matches_final_result_without_changing_points() {
         let mut command = AreaCommand::new();
         command.on_point(DVec3::ZERO);
-        assert!(command.measurement_readout(DVec3::Y).is_none());
+        assert!(command.live_readout().and_then(|c| c.measurement_readout(DVec3::Y)).is_none());
         command.on_point(DVec3::X * 4.0);
         let cursor = DVec3::Y * 3.0;
-        let preview = command.measurement_readout(cursor).unwrap();
+        let preview = command.live_readout().and_then(|c| c.measurement_readout(cursor)).unwrap();
         assert_eq!(command.points.len(), 2);
         command.on_point(cursor);
         let CmdResult::Measurement(text) = command.on_enter() else {
@@ -519,7 +524,7 @@ mod measurement_tests {
         command.on_point(DVec3::ZERO);
         command.on_point(DVec3::X * 2.0);
         assert!(command
-            .measurement_readout(DVec3::Y * 2.0)
+            .live_readout().and_then(|c| c.measurement_readout(DVec3::Y * 2.0))
             .unwrap()
             .contains(&crate::entities::common::format_area(4.0)));
         assert_eq!(command.total_area, 6.0);
@@ -534,9 +539,9 @@ mod measurement_tests {
             surface_area: None,
         };
         command.inject_selection_entities(vec![circle(2.0)]);
-        let first = command.measurement_readout(DVec3::ZERO).unwrap();
+        let first = command.live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO)).unwrap();
         command.inject_selection_entities(vec![circle(3.0)]);
-        let preview = command.measurement_readout(DVec3::X).unwrap();
+        let preview = command.live_readout().and_then(|c| c.measurement_readout(DVec3::X)).unwrap();
         assert_ne!(first, preview);
         let CmdResult::Measurement(result) = command.on_enter() else {
             panic!("result")
@@ -544,7 +549,7 @@ mod measurement_tests {
         assert_eq!(preview, result);
         command.on_text_input("OBJECTS");
         command.inject_selection_entities(Vec::new());
-        assert!(command.measurement_readout(DVec3::ZERO).is_none());
+        assert!(command.live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO)).is_none());
     }
 }
 

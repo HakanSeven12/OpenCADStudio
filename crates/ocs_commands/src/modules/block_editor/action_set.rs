@@ -490,6 +490,58 @@ impl CadCommand for ActionSetCommand {
         }
         CmdResult::NeedPoint
     }
+    fn is_selection_gathering(&self) -> bool {
+        matches!(
+            self.mode,
+            Some(Mode::New | Mode::Add | Mode::Remove | Mode::RotateOnly)
+        )
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        let source = self.candidates[self.chosen.unwrap()].target_source;
+        self.picked.retain(|handle| {
+            self.parameters.iter().any(|p| {
+                p.handle == *handle
+                    && source.is_some_and(|(kind, source)| p.is_action_target(kind, source))
+            })
+        });
+        self.picked.extend(handles);
+        CmdResult::NeedPoint
+    }
+    fn on_enter(&mut self) -> CmdResult {
+        if matches!(self.mode, Some(Mode::Frame)) && self.polygon_frame {
+            return self.finish_polygon();
+        }
+
+        if self.chosen.is_none() {
+            return CmdResult::Cancel;
+        }
+        if self.mode.is_none() {
+            return self.on_text_input("New").unwrap();
+        }
+        if self.is_selection_gathering() {
+            self.finish()
+        } else {
+            CmdResult::Cancel
+        }
+    }
+    fn on_preview_wires(&mut self, point: DVec3) -> Vec<crate::scene::WireModel> {
+        if self.polygon_frame {
+            super::action::polygon_preview(&self.frame, Some(point))
+        } else {
+            super::action::frame_preview(&self.frame, point)
+        }
+    }
+
+    fn selection_markers(&self) -> Option<&dyn crate::command::SelectionMarkers> {
+        Some(self)
+    }
+
+    fn selection_markers_mut(&mut self) -> Option<&mut dyn crate::command::SelectionMarkers> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionMarkers for ActionSetCommand {
     fn on_selection_marker_click(
         &mut self,
         scene: &crate::scene::Scene,
@@ -584,46 +636,5 @@ impl CadCommand for ActionSetCommand {
             }
         }
         hits.into_iter().map(|(_, name)| name).collect()
-    }
-    fn is_selection_gathering(&self) -> bool {
-        matches!(
-            self.mode,
-            Some(Mode::New | Mode::Add | Mode::Remove | Mode::RotateOnly)
-        )
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        let source = self.candidates[self.chosen.unwrap()].target_source;
-        self.picked.retain(|handle| {
-            self.parameters.iter().any(|p| {
-                p.handle == *handle
-                    && source.is_some_and(|(kind, source)| p.is_action_target(kind, source))
-            })
-        });
-        self.picked.extend(handles);
-        CmdResult::NeedPoint
-    }
-    fn on_enter(&mut self) -> CmdResult {
-        if matches!(self.mode, Some(Mode::Frame)) && self.polygon_frame {
-            return self.finish_polygon();
-        }
-
-        if self.chosen.is_none() {
-            return CmdResult::Cancel;
-        }
-        if self.mode.is_none() {
-            return self.on_text_input("New").unwrap();
-        }
-        if self.is_selection_gathering() {
-            self.finish()
-        } else {
-            CmdResult::Cancel
-        }
-    }
-    fn on_preview_wires(&mut self, point: DVec3) -> Vec<crate::scene::WireModel> {
-        if self.polygon_frame {
-            super::action::polygon_preview(&self.frame, Some(point))
-        } else {
-            super::action::frame_preview(&self.frame, point)
-        }
     }
 }

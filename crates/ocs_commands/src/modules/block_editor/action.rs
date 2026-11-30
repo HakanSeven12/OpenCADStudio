@@ -790,6 +790,57 @@ impl CadCommand for ActionCommand {
         }
     }
 
+    fn is_selection_gathering(&self) -> bool {
+        self.selecting
+    }
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        // The host calls this after every pick/window/removal, not just Enter.
+        // Retain the current set while the user gathers additional objects.
+        if self.choosing_rotation {
+            self.rotate_only = handles;
+        } else if let Some((_, _, choices)) = self.point_choices() {
+            self.targets
+                .retain(|h| choices.iter().any(|(point, _, _)| point == h));
+            self.targets.extend(handles);
+        } else {
+            self.targets = handles;
+        }
+        CmdResult::NeedPoint
+    }
+    fn on_enter(&mut self) -> CmdResult {
+        if self.polygon_frame && !self.frame_done {
+            return self.finish_frame();
+        }
+
+        if self.override_input.take().is_some() {
+            return CmdResult::NeedPoint;
+        }
+        if self.selecting {
+            if self.kind == Some(Kind::PolarStretch) && !self.choosing_rotation {
+                self.choosing_rotation = true;
+                return CmdResult::DeselectAndContinue;
+            }
+            if self.targets.is_empty() && self.rotate_only.is_empty() {
+                return CmdResult::ReportError(
+                    crate::t!("Select at least one object for the action.").into_owned(),
+                );
+            }
+            self.selecting = false;
+            return CmdResult::NeedPoint;
+        }
+        CmdResult::Cancel
+    }
+
+    fn selection_markers(&self) -> Option<&dyn crate::command::SelectionMarkers> {
+        Some(self)
+    }
+
+    fn selection_markers_mut(&mut self) -> Option<&mut dyn crate::command::SelectionMarkers> {
+        Some(self)
+    }
+}
+
+impl crate::command::SelectionMarkers for ActionCommand {
     fn on_selection_marker_click(
         &mut self,
         scene: &crate::scene::Scene,
@@ -893,46 +944,6 @@ impl CadCommand for ActionCommand {
         }
         hits.into_iter().map(|(_, name)| name).collect()
     }
-    fn is_selection_gathering(&self) -> bool {
-        self.selecting
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        // The host calls this after every pick/window/removal, not just Enter.
-        // Retain the current set while the user gathers additional objects.
-        if self.choosing_rotation {
-            self.rotate_only = handles;
-        } else if let Some((_, _, choices)) = self.point_choices() {
-            self.targets
-                .retain(|h| choices.iter().any(|(point, _, _)| point == h));
-            self.targets.extend(handles);
-        } else {
-            self.targets = handles;
-        }
-        CmdResult::NeedPoint
-    }
-    fn on_enter(&mut self) -> CmdResult {
-        if self.polygon_frame && !self.frame_done {
-            return self.finish_frame();
-        }
-
-        if self.override_input.take().is_some() {
-            return CmdResult::NeedPoint;
-        }
-        if self.selecting {
-            if self.kind == Some(Kind::PolarStretch) && !self.choosing_rotation {
-                self.choosing_rotation = true;
-                return CmdResult::DeselectAndContinue;
-            }
-            if self.targets.is_empty() && self.rotate_only.is_empty() {
-                return CmdResult::ReportError(
-                    crate::t!("Select at least one object for the action.").into_owned(),
-                );
-            }
-            self.selecting = false;
-            return CmdResult::NeedPoint;
-        }
-        CmdResult::Cancel
-    }
 }
 
 /// The label the action-type list prints for a kind. The stretch name leads
@@ -981,16 +992,6 @@ impl TestParameterCommand {
     }
 }
 impl CadCommand for TestParameterCommand {
-    fn block_parameter_preview(&self, cursor: DVec3, typed: Option<&str>) -> Option<CmdResult> {
-        let value = typed
-            .and_then(crate::entities::common::parse_length)
-            .filter(|&length| length > 0.0)
-            .and_then(|length| self.grip_input.as_ref()?.length_value(length));
-        if let Some(value) = value {
-            return Some(self.parameter_result(value));
-        }
-        Some(self.position_result(cursor))
-    }
     fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
         let input = self.grip_input.as_ref()?;
         let normal =
@@ -999,12 +1000,6 @@ impl CadCommand for TestParameterCommand {
             normal,
             actions::v(input.to_world.apply(actions::native(input.frame.base))),
         ))
-    }
-    fn block_parameter_grip_id(&self) -> Option<usize> {
-        self.grip_input.as_ref().map(|input| input.id)
-    }
-    fn block_parameter_target(&self) -> Option<(Option<Handle>, Handle)> {
-        Some((self.insert, self.parameter))
     }
     fn name(&self) -> &'static str {
         if self.insert.is_some() {
@@ -1048,6 +1043,29 @@ impl CadCommand for TestParameterCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn block_parameter_test(&self) -> Option<&dyn crate::command::BlockParameterTest> {
+        Some(self)
+    }
+}
+
+impl crate::command::BlockParameterTest for TestParameterCommand {
+    fn block_parameter_preview(&self, cursor: DVec3, typed: Option<&str>) -> Option<CmdResult> {
+        let value = typed
+            .and_then(crate::entities::common::parse_length)
+            .filter(|&length| length > 0.0)
+            .and_then(|length| self.grip_input.as_ref()?.length_value(length));
+        if let Some(value) = value {
+            return Some(self.parameter_result(value));
+        }
+        Some(self.position_result(cursor))
+    }
+    fn block_parameter_grip_id(&self) -> Option<usize> {
+        self.grip_input.as_ref().map(|input| input.id)
+    }
+    fn block_parameter_target(&self) -> Option<(Option<Handle>, Handle)> {
+        Some((self.insert, self.parameter))
     }
 }
 

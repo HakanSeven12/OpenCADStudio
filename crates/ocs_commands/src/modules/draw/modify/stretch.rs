@@ -653,39 +653,6 @@ impl CadCommand for StretchCommand {
         self.shift_down = shift;
     }
 
-    fn remove_stretch_point(&mut self, handle: Handle, world: DVec3) -> bool {
-        if !matches!(self.step, Step::WindowCorner1)
-            || !self.handles.contains(&handle)
-            || !self.windows.iter().any(|(min, max)| {
-                world.x >= min.x && world.x <= max.x && world.y >= min.y && world.y <= max.y
-            })
-        {
-            return false;
-        }
-        if !is_excluded(&self.excluded_points, handle, world) {
-            self.excluded_points.push((handle, world));
-        }
-        self.remove_release_pending = true;
-        true
-    }
-
-    fn remove_stretch_entity(&mut self, handle: Handle) -> bool {
-        if !matches!(self.step, Step::WindowCorner1) || !self.handles.contains(&handle) {
-            return false;
-        }
-        self.handles.retain(|owned| *owned != handle);
-        self.wire_models
-            .retain(|wire| crate::scene::Scene::handle_from_wire_name(&wire.name) != Some(handle));
-        self.excluded_points.retain(|(owner, _)| *owner != handle);
-        self.removed.push(handle);
-        self.remove_release_pending = true;
-        true
-    }
-
-    fn consume_stretch_remove_release(&mut self) -> bool {
-        std::mem::take(&mut self.remove_release_pending)
-    }
-
     fn window_corner_pick(&self) -> bool {
         // The two crossing-window corners are free points; Ortho/Polar must not
         // pin the opposite corner to an axis or the window becomes a line (#291).
@@ -757,14 +724,6 @@ impl CadCommand for StretchCommand {
         }
     }
 
-    fn preview_original_snap_wires(&self) -> &[WireModel] {
-        if matches!(self.step, Step::Target { .. }) {
-            &self.wire_models
-        } else {
-            &[]
-        }
-    }
-
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
         match &self.step {
             // The crossing-window rectangle is drawn as a filled selection
@@ -798,6 +757,54 @@ impl CadCommand for StretchCommand {
                 wires
             }
             _ => vec![],
+        }
+    }
+
+    fn stretch_edit(&self) -> Option<&dyn crate::command::StretchEdit> {
+        Some(self)
+    }
+
+    fn stretch_edit_mut(&mut self) -> Option<&mut dyn crate::command::StretchEdit> {
+        Some(self)
+    }
+}
+
+impl crate::command::StretchEdit for StretchCommand {
+    fn remove_stretch_point(&mut self, handle: Handle, world: DVec3) -> bool {
+        if !matches!(self.step, Step::WindowCorner1)
+            || !self.handles.contains(&handle)
+            || !self.windows.iter().any(|(min, max)| {
+                world.x >= min.x && world.x <= max.x && world.y >= min.y && world.y <= max.y
+            })
+        {
+            return false;
+        }
+        if !is_excluded(&self.excluded_points, handle, world) {
+            self.excluded_points.push((handle, world));
+        }
+        self.remove_release_pending = true;
+        true
+    }
+    fn remove_stretch_entity(&mut self, handle: Handle) -> bool {
+        if !matches!(self.step, Step::WindowCorner1) || !self.handles.contains(&handle) {
+            return false;
+        }
+        self.handles.retain(|owned| *owned != handle);
+        self.wire_models
+            .retain(|wire| crate::scene::Scene::handle_from_wire_name(&wire.name) != Some(handle));
+        self.excluded_points.retain(|(owner, _)| *owner != handle);
+        self.removed.push(handle);
+        self.remove_release_pending = true;
+        true
+    }
+    fn consume_stretch_remove_release(&mut self) -> bool {
+        std::mem::take(&mut self.remove_release_pending)
+    }
+    fn preview_original_snap_wires(&self) -> &[WireModel] {
+        if matches!(self.step, Step::Target { .. }) {
+            &self.wire_models
+        } else {
+            &[]
         }
     }
 }
@@ -886,9 +893,9 @@ mod shift_stretch_tests {
         let mut cmd =
             StretchCommand::with_windows(vec![kept, removed], vec![], vec![window], Vec::new());
 
-        assert!(!cmd.remove_stretch_entity(Handle::new(43)));
-        assert!(cmd.remove_stretch_entity(removed));
-        assert!(cmd.consume_stretch_remove_release());
+        assert!(!cmd.stretch_edit_mut().is_some_and(|c| c.remove_stretch_entity(Handle::new(43))));
+        assert!(cmd.stretch_edit_mut().is_some_and(|c| c.remove_stretch_entity(removed)));
+        assert!(cmd.stretch_edit_mut().is_some_and(|c| c.consume_stretch_remove_release()));
 
         // A further window must report the object so the host can keep it out.
         assert!(matches!(
@@ -896,7 +903,7 @@ mod shift_stretch_tests {
             CmdResult::NeedPoint
         ));
         // Only the first corner stage removes objects.
-        assert!(!cmd.remove_stretch_entity(kept));
+        assert!(!cmd.stretch_edit_mut().is_some_and(|c| c.remove_stretch_entity(kept)));
         let CmdResult::StretchWindow {
             handles,
             removed_handles,
@@ -957,9 +964,9 @@ mod shift_stretch_tests {
         let handle = Handle::new(42);
         let window = (DVec3::new(-1.0, -1.0, -1.0), DVec3::new(11.0, 1.0, 1.0));
         let mut cmd = StretchCommand::with_windows(vec![handle], vec![], vec![window], Vec::new());
-        assert!(cmd.remove_stretch_point(handle, DVec3::ZERO));
-        assert!(cmd.consume_stretch_remove_release());
-        assert!(!cmd.consume_stretch_remove_release());
+        assert!(cmd.stretch_edit_mut().is_some_and(|c| c.remove_stretch_point(handle, DVec3::ZERO)));
+        assert!(cmd.stretch_edit_mut().is_some_and(|c| c.consume_stretch_remove_release()));
+        assert!(!cmd.stretch_edit_mut().is_some_and(|c| c.consume_stretch_remove_release()));
         assert!(matches!(cmd.on_enter(), CmdResult::NeedPoint));
         assert!(matches!(cmd.on_point(DVec3::ZERO), CmdResult::NeedPoint));
         let CmdResult::StretchEntities {

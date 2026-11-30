@@ -3425,9 +3425,9 @@ impl OpenCADStudio {
             let pid = explicit_plugin_id.or_else(|| {
                 t.active_cmd
                     .as_ref()
-                    .and_then(|c| c.owner_plugin_id().map(str::to_string))
+                    .and_then(|c| c.plugin_command().and_then(|c| c.owner_plugin_id()).map(str::to_string))
             });
-            let cid = t.active_cmd.as_ref().and_then(|c| c.plugin_command_id());
+            let cid = t.active_cmd.as_ref().and_then(|c| c.plugin_command().and_then(|c| c.plugin_command_id()));
             (Some(t.id), pid, cid)
         } else {
             (None, explicit_plugin_id, None)
@@ -3531,7 +3531,7 @@ impl OpenCADStudio {
                     .and_then(|t| t.active_cmd.as_mut())
                 {
                     let resp = cmd.on_dialog_action(event);
-                    let updates = cmd.take_pending_panel_updates();
+                    let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
                     (
                         Some(resp),
                         updates,
@@ -3631,7 +3631,7 @@ impl OpenCADStudio {
             } else {
                 cmd.modal_dialog()
             };
-            let updates = cmd.take_pending_panel_updates();
+            let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
             (Some(res), next, updates)
         } else {
             (None, None, Vec::new())
@@ -3674,7 +3674,7 @@ impl OpenCADStudio {
             } else {
                 cmd.modal_dialog()
             };
-            let updates = cmd.take_pending_panel_updates();
+            let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
             (Some(res), next, updates)
         } else {
             (None, None, Vec::new())
@@ -3701,8 +3701,8 @@ impl OpenCADStudio {
         cmd: Box<dyn crate::command::CadCommand>,
     ) {
         let dialog = cmd.modal_dialog();
-        let owner_pid = cmd.owner_plugin_id().map(str::to_string);
-        let cmd_id = cmd.plugin_command_id();
+        let owner_pid = cmd.plugin_command().and_then(|c| c.owner_plugin_id()).map(str::to_string);
+        let cmd_id = cmd.plugin_command().and_then(|c| c.plugin_command_id());
         let tab_id = self.tabs.get(tab).map(|t| t.id);
         if let Some(t) = self.tabs.get_mut(tab) {
             t.active_cmd = Some(cmd);

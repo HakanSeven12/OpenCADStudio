@@ -867,7 +867,7 @@ impl OpenCADStudio {
         let plugin_command = |command: &Option<Box<dyn crate::command::CadCommand>>| {
             command
                 .as_ref()
-                .is_some_and(|command| command.owner_plugin_id().is_some())
+                .is_some_and(|command| command.plugin_command().and_then(|c| c.owner_plugin_id()).is_some())
         };
         let busy = self.plugin_dialog_state.is_some()
             || self

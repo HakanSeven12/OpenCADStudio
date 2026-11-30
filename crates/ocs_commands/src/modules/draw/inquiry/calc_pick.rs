@@ -67,17 +67,6 @@ impl CadCommand for CalcPickCommand {
         Some(if self.first.is_some() { 2 } else { 1 })
     }
 
-    fn has_measurement_readout(&self) -> bool {
-        self.kind == PickKind::Distance
-    }
-
-    fn measurement_readout(&self, cursor: DVec3) -> Option<String> {
-        let distance = measure(self.plane, self.first?, cursor).distance;
-        distance
-            .is_finite()
-            .then(|| crate::tr!("measurement", "distance", value = format_length(distance)))
-    }
-
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         let value = match (self.kind, self.first) {
             (PickKind::Point, _) => Value::Point(self.plane.to_local(pt)),
@@ -100,6 +89,22 @@ impl CadCommand for CalcPickCommand {
 
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
         Some(rubber_band(self.first?, pt))
+    }
+
+    fn live_readout(&self) -> Option<&dyn crate::command::MeasurementReadout> {
+        Some(self)
+    }
+}
+
+impl crate::command::MeasurementReadout for CalcPickCommand {
+    fn has_measurement_readout(&self) -> bool {
+        self.kind == PickKind::Distance
+    }
+    fn measurement_readout(&self, cursor: DVec3) -> Option<String> {
+        let distance = measure(self.plane, self.first?, cursor).distance;
+        distance
+            .is_finite()
+            .then(|| crate::tr!("measurement", "distance", value = format_length(distance)))
     }
 }
 

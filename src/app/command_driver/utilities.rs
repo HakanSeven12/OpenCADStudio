@@ -53,7 +53,7 @@ impl OpenCADStudio {
         let hatches = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.hatch_preview_models());
+            .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_preview_models()));
         if let Some(hatches) = hatches {
             self.tabs[i].scene.set_command_preview_hatches(hatches);
             return;
@@ -1133,14 +1133,14 @@ impl OpenCADStudio {
                     cmd.on_text_input(&s)
                 }
                 StepInput::EntityPick(h, p) => Some(cmd.on_entity_pick(h, p)),
-                StepInput::StructurePick(h, p) => Some(cmd.on_structure_pick(h, p)),
+                StepInput::StructurePick(h, p) => Some(cmd.object_point_pick_mut().map_or(crate::command::CmdResult::Cancel, |c| c.on_structure_pick(h, p))),
                 StepInput::SelectionComplete(hs) => Some(cmd.on_selection_complete(hs)),
                 StepInput::Tangent(o, p) => Some(cmd.on_tangent_point(o, p)),
                 StepInput::EditorClosed(c) => Some(cmd.on_editor_closed(c)),
                 StepInput::Enter => Some(cmd.on_enter()),
                 StepInput::Escape => Some(cmd.on_escape()),
             };
-            let updates = cmd.take_pending_panel_updates();
+            let updates = cmd.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates());
             // Text a step took without a result (a count, a toggle) still
             // moved the prompt on; read as unclaimed, it was fed again as a
             // distance into the next step (#1571).
@@ -1194,7 +1194,7 @@ impl OpenCADStudio {
             if self.tabs[tab_idx]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.waits_for_read())
+                .is_some_and(|command| command.import_read().is_some_and(|c| c.waits_for_read()))
             {
                 self.tabs[tab_idx].pending_pause_tokens = Some(tokens);
                 break;
@@ -1654,7 +1654,7 @@ impl OpenCADStudio {
             if self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| command.waits_for_read())
+                .is_some_and(|command| command.import_read().is_some_and(|c| c.waits_for_read()))
             {
                 let mut remainder: Vec<String> = tokens[1 + idx + 1..].to_vec();
                 if finish {

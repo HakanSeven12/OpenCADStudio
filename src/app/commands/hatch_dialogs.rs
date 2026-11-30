@@ -14,7 +14,7 @@ impl OpenCADStudio {
         let gap = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.hatch_gap_tolerance())
+            .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_gap_tolerance()))
             .unwrap_or(0.0);
         if self.hatch_boundary_warning_off {
             self.command_line

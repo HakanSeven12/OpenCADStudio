@@ -671,20 +671,6 @@ impl CadCommand for PdfImportCommand {
         }
     }
 
-    fn waits_for_read(&self) -> bool {
-        self.reading.is_some()
-    }
-
-    fn on_pdf_import_read(&mut self, path: &str, read: PdfPromptRead) -> Option<CmdResult> {
-        // `reading` is set only with the Reading step, and taken here.
-        if self.reading.as_ref().map(|(p, _)| p.as_str()) != Some(path) {
-            return None;
-        }
-        let (path, input) = self.reading.take()?;
-        self.step = Step::FileName;
-        Some(self.take_read(&path, &input, read))
-    }
-
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
         let ring: Vec<DVec3> = match self.step {
             Step::Opposite => {
@@ -711,6 +697,29 @@ impl CadCommand for PdfImportCommand {
             WireModel::CYAN,
             false,
         ))
+    }
+
+    fn import_read(&self) -> Option<&dyn crate::command::ImportRead> {
+        Some(self)
+    }
+
+    fn import_read_mut(&mut self) -> Option<&mut dyn crate::command::ImportRead> {
+        Some(self)
+    }
+}
+
+impl crate::command::ImportRead for PdfImportCommand {
+    fn waits_for_read(&self) -> bool {
+        self.reading.is_some()
+    }
+    fn on_pdf_import_read(&mut self, path: &str, read: PdfPromptRead) -> Option<CmdResult> {
+        // `reading` is set only with the Reading step, and taken here.
+        if self.reading.as_ref().map(|(p, _)| p.as_str()) != Some(path) {
+            return None;
+        }
+        let (path, input) = self.reading.take()?;
+        self.step = Step::FileName;
+        Some(self.take_read(&path, &input, read))
     }
 }
 

@@ -26,9 +26,6 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
     fn name(&self) -> &'static str {
         "PLUGIN"
     }
-    fn is_plugin_command(&self) -> bool {
-        true
-    }
     fn preserve_commit_style(&self) -> bool {
         true
     }
@@ -137,17 +134,6 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
         })
         .unwrap_or(ocs_plugin_api::dialog::DialogActionResponse::None)
     }
-    fn take_pending_panel_updates(
-        &mut self,
-    ) -> Vec<(
-        String,
-        std::collections::HashMap<String, ocs_plugin_api::dialog::DialogValue>,
-    )> {
-        crate::plugin::guard("InteractiveCommand::take_pending_panel_updates", || {
-            self.inner.take_pending_panel_updates()
-        })
-        .unwrap_or_default()
-    }
     fn input_kind(&self) -> crate::command::InputKind {
         crate::plugin::guard("InteractiveCommand::input_kind", || self.inner.input_kind())
             .map(plugin_input_kind_to_host)
@@ -164,6 +150,31 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
             .map(plugin_step_to_result)
             .unwrap_or(crate::command::CmdResult::Cancel),
         )
+    }
+
+    fn plugin_command(&self) -> Option<&dyn crate::command::PluginCommand> {
+        Some(self)
+    }
+
+    fn plugin_command_mut(&mut self) -> Option<&mut dyn crate::command::PluginCommand> {
+        Some(self)
+    }
+}
+
+impl crate::command::PluginCommand for PluginInteractiveAdapter {
+    fn is_plugin_command(&self) -> bool {
+        true
+    }
+    fn take_pending_panel_updates(
+        &mut self,
+    ) -> Vec<(
+        String,
+        std::collections::HashMap<String, ocs_plugin_api::dialog::DialogValue>,
+    )> {
+        crate::plugin::guard("InteractiveCommand::take_pending_panel_updates", || {
+            self.inner.take_pending_panel_updates()
+        })
+        .unwrap_or_default()
     }
 }
 
@@ -246,9 +257,6 @@ impl Drop for PluginProcessInteractiveAdapter {
 impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
     fn name(&self) -> &'static str {
         "PLUGIN"
-    }
-    fn is_plugin_command(&self) -> bool {
-        true
     }
     fn preserve_commit_style(&self) -> bool {
         true
@@ -472,6 +480,20 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             self.refresh();
         }
         Some(result)
+    }
+
+    fn plugin_command(&self) -> Option<&dyn crate::command::PluginCommand> {
+        Some(self)
+    }
+
+    fn plugin_command_mut(&mut self) -> Option<&mut dyn crate::command::PluginCommand> {
+        Some(self)
+    }
+}
+
+impl crate::command::PluginCommand for PluginProcessInteractiveAdapter {
+    fn is_plugin_command(&self) -> bool {
+        true
     }
     fn owner_plugin_id(&self) -> Option<&str> {
         Some(self.process.id())

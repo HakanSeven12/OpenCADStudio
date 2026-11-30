@@ -95,10 +95,15 @@ impl CadCommand for AtteditCommand {
         vec![]
     }
 
+    fn attribute_edit(&self) -> Option<&dyn crate::command::AttributeEdit> {
+        Some(self)
+    }
+}
+
+impl crate::command::AttributeEdit for AtteditCommand {
     fn attedit_pending_handle(&self) -> Option<document::Handle> {
         self.picked
     }
-
     fn attedit_mode(&self) -> Option<(AtteditKind, Option<document::Handle>)> {
         Some((self.kind, self.current))
     }
@@ -319,6 +324,12 @@ impl CadCommand for DashAtteditCommand {
         CmdResult::Cancel
     }
 
+    fn attribute_edit(&self) -> Option<&dyn crate::command::AttributeEdit> {
+        Some(self)
+    }
+}
+
+impl crate::command::AttributeEdit for DashAtteditCommand {
     fn attedit_pending_handle(&self) -> Option<document::Handle> {
         self.pending_handle
     }

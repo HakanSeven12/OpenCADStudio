@@ -2335,6 +2335,17 @@ mod tests {
                 }
                 DialogActionResponse::None
             }
+
+            fn plugin_command(&self) -> Option<&dyn crate::command::PluginCommand> {
+                Some(self)
+            }
+
+            fn plugin_command_mut(&mut self) -> Option<&mut dyn crate::command::PluginCommand> {
+                Some(self)
+            }
+        }
+
+        impl crate::command::PluginCommand for ChoiceRecorderCmd {
             fn take_pending_panel_updates(
                 &mut self,
             ) -> Vec<(String, HashMap<String, DialogValue>)> {

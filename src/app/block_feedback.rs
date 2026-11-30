@@ -244,7 +244,7 @@ impl OpenCADStudio {
             let active = tab
                 .active_cmd
                 .as_ref()
-                .and_then(|command| command.block_parameter_target())
+                .and_then(|command| command.block_parameter_test().and_then(|c| c.block_parameter_target()))
                 .and_then(|(insert, parameter)| {
                     let handle =
                         insert.or_else(|| tab.block_test.as_ref().map(|test| test.insert))?;
@@ -275,7 +275,7 @@ impl OpenCADStudio {
                     let active_id = tab
                         .active_cmd
                         .as_ref()
-                        .and_then(|command| command.block_parameter_grip_id());
+                        .and_then(|command| command.block_parameter_test().and_then(|c| c.block_parameter_grip_id()));
                     let grip = crate::scene::block_grips::runtime::action_grips(
                         source, definition, &p, value,
                     )

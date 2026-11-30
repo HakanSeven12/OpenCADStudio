@@ -1459,18 +1459,18 @@ fn block_move_point_targets_can_be_picked_in_the_viewport() {
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_marker_selected(child.handle));
+        .selection_markers().is_some_and(|c| c.selection_marker_selected(child.handle)));
     assert!(!app.tabs[i]
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_marker_selected(root.handle));
+        .selection_markers().is_some_and(|c| c.selection_marker_selected(root.handle)));
     click(&mut app, child.end, true);
     assert!(!app.tabs[i]
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_marker_selected(child.handle));
+        .selection_markers().is_some_and(|c| c.selection_marker_selected(child.handle)));
     let _ = app.feed_command(crate::command::StepInput::Enter);
     assert!(app.tabs[i]
         .active_cmd
@@ -1496,7 +1496,7 @@ fn block_move_point_targets_can_be_picked_in_the_viewport() {
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_marker_selected(child.handle));
+        .selection_markers().is_some_and(|c| c.selection_marker_selected(child.handle)));
     let _ = app.feed_command(crate::command::StepInput::SelectionComplete(vec![]));
     let _ = app.feed_command(crate::command::StepInput::Enter);
     assert!(app.tabs[i].active_cmd.is_none());
@@ -1650,11 +1650,11 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
         select(&mut app, false);
         let cmd = app.tabs[i].active_cmd.as_ref().unwrap();
         assert!(
-            cmd.selection_marker_selected(child.handle),
+            cmd.selection_markers().is_some_and(|c| c.selection_marker_selected(child.handle)),
             "method={method}, add={pick_add}"
         );
         assert!(
-            !cmd.selection_marker_selected(other),
+            !cmd.selection_markers().is_some_and(|c| c.selection_marker_selected(other)),
             "replaced Point method={method}"
         );
         assert!(
@@ -1666,7 +1666,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
             .active_cmd
             .as_ref()
             .unwrap()
-            .selection_marker_selected(child.handle));
+            .selection_markers().is_some_and(|c| c.selection_marker_selected(child.handle)));
         let _ = app.feed_command(crate::command::StepInput::Enter);
         assert!(
             app.tabs[i]
@@ -1758,17 +1758,17 @@ fn block_move_marker_click_respects_pickadd_replacement() {
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_marker_selected(child.handle));
+        .selection_markers().is_some_and(|c| c.selection_marker_selected(child.handle)));
     click(&mut app, DVec3::new(3., 6., 0.));
     let command = app.tabs[i].active_cmd.as_ref().unwrap();
-    assert!(!command.selection_marker_selected(child.handle));
-    assert!(command.selection_marker_selected(other));
+    assert!(!command.selection_markers().is_some_and(|c| c.selection_marker_selected(child.handle)));
+    assert!(command.selection_markers().is_some_and(|c| c.selection_marker_selected(other)));
     click(&mut app, DVec3::new(0.5, 0., 0.));
     assert!(!app.tabs[i]
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_marker_selected(other));
+        .selection_markers().is_some_and(|c| c.selection_marker_selected(other)));
     assert!(app.tabs[i].scene.session.selection_set.selected.contains(&geometry));
     click(&mut app, DVec3::new(3., 6., 0.));
     assert!(app.tabs[i].scene.selected_entities().is_empty());
@@ -1832,7 +1832,7 @@ fn block_flip_action_targets_support_commands_and_reference_history() {
             .active_cmd
             .as_ref()
             .unwrap()
-            .selection_marker_selected(linear));
+            .selection_markers().is_some_and(|c| c.selection_marker_selected(linear)));
         if complete {
             let _ = app.feed_command(StepInput::SelectionComplete(vec![member]));
         }
@@ -1897,7 +1897,7 @@ fn block_flip_action_targets_support_commands_and_reference_history() {
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_marker_selected(linear));
+        .selection_markers().is_some_and(|c| c.selection_marker_selected(linear)));
     let _ = app.feed_command(StepInput::Enter);
     assert!(
         app.tabs[i].active_cmd.is_none(),
@@ -1934,7 +1934,7 @@ fn block_flip_action_targets_support_commands_and_reference_history() {
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_marker_selected(linear));
+        .selection_markers().is_some_and(|c| c.selection_marker_selected(linear)));
     let _ = app.feed_command(StepInput::Enter);
     assert!(
         app.tabs[i].active_cmd.is_none(),
@@ -2010,7 +2010,7 @@ fn check_move_parameter_targets(flip: bool) {
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_marker_selected(handle));
+        .selection_markers().is_some_and(|c| c.selection_marker_selected(handle)));
     let _ = app.feed_command(crate::command::StepInput::SelectionComplete(vec![]));
     let _ = app.feed_command(crate::command::StepInput::Enter);
     assert!(app.tabs[i].active_cmd.is_none());
@@ -2098,7 +2098,7 @@ fn check_move_parameter_targets(flip: bool) {
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_marker_selected(handle));
+        .selection_markers().is_some_and(|c| c.selection_marker_selected(handle)));
     let _ = app.feed_command(crate::command::StepInput::Enter);
     assert_eq!(
         actions::instance::frame(&app.tabs[i].scene.session.document, insert, &target).unwrap(),
@@ -2119,7 +2119,7 @@ fn check_move_parameter_targets(flip: bool) {
         .active_cmd
         .as_ref()
         .unwrap()
-        .selection_marker_selected(handle));
+        .selection_markers().is_some_and(|c| c.selection_marker_selected(handle)));
     let _ = app.feed_command(crate::command::StepInput::Enter);
     let _ = app.feed_command(crate::command::StepInput::Point(DVec3::new(1., 1., 0.)));
     assert!(app.tabs[i].active_cmd.is_none());
@@ -2191,7 +2191,7 @@ fn block_move_linear_target_choices_reject_ambiguity_and_stale_names() {
             .active_cmd
             .as_ref()
             .unwrap()
-            .selection_marker_selected(linear));
+            .selection_markers().is_some_and(|c| c.selection_marker_selected(linear)));
         let _ = app.update(Message::CommandEscape);
         rename(&mut app, "Door width");
         start(&mut app);
@@ -2200,7 +2200,7 @@ fn block_move_linear_target_choices_reject_ambiguity_and_stale_names() {
             .active_cmd
             .as_ref()
             .unwrap()
-            .selection_marker_selected(linear));
+            .selection_markers().is_some_and(|c| c.selection_marker_selected(linear)));
         if creation {
             let _ = app.feed_command(crate::command::StepInput::Enter);
         }

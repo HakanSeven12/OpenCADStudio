@@ -750,7 +750,7 @@ impl PresspullCommand {
         self.step = PresspullStep::Pick;
         self.invalidate_preview();
         for target in targets {
-            self.on_presspull_target(target);
+            self.presspull_mut().map(|c| c.on_presspull_target(target));
         }
     }
 
@@ -951,75 +951,6 @@ impl CadCommand for PresspullCommand {
         true
     }
 
-    fn entity_pick_deferred_hover(&self) -> bool {
-        self.needs_entity_pick()
-    }
-
-    fn on_deferred_entity_hover(
-        &mut self,
-        scene: &crate::scene::Scene,
-        handle: Option<Handle>,
-        point: DVec3,
-    ) -> Vec<WireModel> {
-        if !self.needs_entity_pick() {
-            return Vec::new();
-        }
-        let key = (
-            scene.epochs.geometry_epoch,
-            handle,
-            point.to_array().map(f64::to_bits),
-            self.ctrl,
-        );
-        if self.hover_key == Some(key) {
-            return self.hover_cache.clone();
-        }
-        self.hover_key = Some(key);
-        self.hover_cache.clear();
-        let Ok(target) = crate::scene::model::presspull_model::resolve_target(
-            scene,
-            handle,
-            point,
-            self.working_plane,
-            self.ctrl,
-        ) else {
-            return Vec::new();
-        };
-        let geometry = match target.kind {
-            PresspullTargetKind::Profile { entity, .. } => {
-                crate::scene::model::presspull_model::profile_geometry(&entity)
-                    .map(|(plane, loops, _)| (plane, loops))
-            }
-            PresspullTargetKind::Face { body, face, .. } => {
-                ocs_solid::model::planar_face_profile(&body, face)
-                    .map(|profile| (profile.plane, profile.loops))
-            }
-        };
-        if let Some((plane, loops)) = geometry {
-            self.hover_cache = loops
-                .into_iter()
-                .flatten()
-                .filter_map(|curve| {
-                    let points = curve
-                        .tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE)
-                        .into_iter()
-                        .map(|point| plane.point_at(point))
-                        .collect::<Vec<_>>();
-                    (points.len() >= 2).then(|| {
-                        let mut wire = WireModel::solid_f64(
-                            "PRESSPULL-BOUNDARY-HOVER".to_owned(),
-                            points,
-                            [1.0, 0.65, 0.1, 1.0],
-                            false,
-                        );
-                        wire.line_weight_px = 2.0;
-                        wire
-                    })
-                })
-                .collect();
-        }
-        self.hover_cache.clone()
-    }
-
     fn on_entity_pick(&mut self, handle: document::Handle, point: DVec3) -> CmdResult {
         if !self.needs_entity_pick() {
             return CmdResult::NeedPoint;
@@ -1033,31 +964,6 @@ impl CadCommand for PresspullCommand {
         }
         self.height(point)
             .map_or(CmdResult::NeedPoint, |height| self.finish(height))
-    }
-
-    fn on_presspull_target(&mut self, mut target: PresspullTarget) {
-        let Some(direction) = target.direction.try_normalize() else {
-            return;
-        };
-        if !target.anchor.is_finite() || self.has_target(&target) {
-            return;
-        }
-        target.direction = direction;
-        self.targets.push(target);
-        if self.step != PresspullStep::Multiple {
-            self.step = PresspullStep::Height;
-        }
-        self.invalidate_preview();
-    }
-
-    fn on_presspull_applied(&mut self, success: bool) {
-        if success {
-            self.targets.clear();
-            self.step = PresspullStep::Pick;
-            self.invalidate_preview();
-        } else if !self.targets.is_empty() {
-            self.step = PresspullStep::Height;
-        }
     }
 
     fn wants_text_input(&self) -> bool {
@@ -1151,6 +1057,107 @@ impl CadCommand for PresspullCommand {
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
         Some(self)
+    }
+
+    fn presspull(&self) -> Option<&dyn crate::command::Presspull> {
+        Some(self)
+    }
+
+    fn presspull_mut(&mut self) -> Option<&mut dyn crate::command::Presspull> {
+        Some(self)
+    }
+}
+
+impl crate::command::Presspull for PresspullCommand {
+    fn entity_pick_deferred_hover(&self) -> bool {
+        self.needs_entity_pick()
+    }
+    fn on_deferred_entity_hover(
+        &mut self,
+        scene: &crate::scene::Scene,
+        handle: Option<Handle>,
+        point: DVec3,
+    ) -> Vec<WireModel> {
+        if !self.needs_entity_pick() {
+            return Vec::new();
+        }
+        let key = (
+            scene.epochs.geometry_epoch,
+            handle,
+            point.to_array().map(f64::to_bits),
+            self.ctrl,
+        );
+        if self.hover_key == Some(key) {
+            return self.hover_cache.clone();
+        }
+        self.hover_key = Some(key);
+        self.hover_cache.clear();
+        let Ok(target) = crate::scene::model::presspull_model::resolve_target(
+            scene,
+            handle,
+            point,
+            self.working_plane,
+            self.ctrl,
+        ) else {
+            return Vec::new();
+        };
+        let geometry = match target.kind {
+            PresspullTargetKind::Profile { entity, .. } => {
+                crate::scene::model::presspull_model::profile_geometry(&entity)
+                    .map(|(plane, loops, _)| (plane, loops))
+            }
+            PresspullTargetKind::Face { body, face, .. } => {
+                ocs_solid::model::planar_face_profile(&body, face)
+                    .map(|profile| (profile.plane, profile.loops))
+            }
+        };
+        if let Some((plane, loops)) = geometry {
+            self.hover_cache = loops
+                .into_iter()
+                .flatten()
+                .filter_map(|curve| {
+                    let points = curve
+                        .tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE)
+                        .into_iter()
+                        .map(|point| plane.point_at(point))
+                        .collect::<Vec<_>>();
+                    (points.len() >= 2).then(|| {
+                        let mut wire = WireModel::solid_f64(
+                            "PRESSPULL-BOUNDARY-HOVER".to_owned(),
+                            points,
+                            [1.0, 0.65, 0.1, 1.0],
+                            false,
+                        );
+                        wire.line_weight_px = 2.0;
+                        wire
+                    })
+                })
+                .collect();
+        }
+        self.hover_cache.clone()
+    }
+    fn on_presspull_target(&mut self, mut target: PresspullTarget) {
+        let Some(direction) = target.direction.try_normalize() else {
+            return;
+        };
+        if !target.anchor.is_finite() || self.has_target(&target) {
+            return;
+        }
+        target.direction = direction;
+        self.targets.push(target);
+        if self.step != PresspullStep::Multiple {
+            self.step = PresspullStep::Height;
+        }
+        self.invalidate_preview();
+    }
+    fn on_presspull_applied(&mut self, success: bool) {
+        if success {
+            self.targets.clear();
+            self.step = PresspullStep::Pick;
+            self.invalidate_preview();
+        } else if !self.targets.is_empty() {
+            self.step = PresspullStep::Height;
+        }
     }
 }
 
@@ -3183,7 +3190,7 @@ mod presspull_command_tests {
     #[test]
     fn new_body_option_detaches_the_target_and_can_be_switched_back() {
         let mut command = PresspullCommand::new([1.0; 4]);
-        command.on_presspull_target(attached_profile());
+        command.presspull_mut().map(|c| c.on_presspull_target(attached_profile()));
         assert_eq!(applied_owner(&mut command), Some(Handle::new(7)));
         assert!(matches!(
             command.on_text_input("NEWBODY"),

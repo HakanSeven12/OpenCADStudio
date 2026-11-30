@@ -1033,28 +1033,6 @@ impl CadCommand for MLeaderCommand {
         matches!(self.step, Step::SelectMText | Step::Layer)
     }
 
-    fn attreq_set_document(&mut self, document: &document::Document) {
-        let record = self.block_handle.and_then(|handle| {
-            document
-                .block_records
-                .iter()
-                .find(|record| record.handle == handle)
-        });
-        self.block_geom = record.map(|record| {
-            (
-                crate::entities::multileader::block_content_bounds(document, record),
-                record.base_point,
-            )
-        });
-    }
-
-    fn attreq_set_attdefs(&mut self, attdefs: Vec<AttributeDefinition>) -> Option<EntityType> {
-        self.attributes = attdefs;
-        self.attribute_values.clear();
-        self.attribute_index = 0;
-        self.advance_attributes()
-    }
-
     fn prompt_heading(&self) -> Option<String> {
         let first = self
             .attributes
@@ -1062,14 +1040,6 @@ impl CadCommand for MLeaderCommand {
             .position(|ad| !ad.flags.constant && !ad.flags.preset);
         (self.step == Step::Attribute && first == Some(self.attribute_index))
             .then(|| "Enter attribute values".to_string())
-    }
-
-    fn attreq_cancel_keeps_defaults(&self) -> bool {
-        true
-    }
-
-    fn attreq_take_insert(&mut self) -> Option<EntityType> {
-        self.advance_attributes()
     }
 
     fn drawing_variable_update(&self) -> Option<(&'static str, String)> {
@@ -1115,6 +1085,43 @@ impl CadCommand for MLeaderCommand {
         self.order = CreationOrder::ContentFirst;
         self.step = Step::PickPoints;
         CmdResult::NeedPoint
+    }
+
+    fn attribute_request(&self) -> Option<&dyn crate::command::AttributeRequest> {
+        Some(self)
+    }
+
+    fn attribute_request_mut(&mut self) -> Option<&mut dyn crate::command::AttributeRequest> {
+        Some(self)
+    }
+}
+
+impl crate::command::AttributeRequest for MLeaderCommand {
+    fn attreq_set_document(&mut self, document: &document::Document) {
+        let record = self.block_handle.and_then(|handle| {
+            document
+                .block_records
+                .iter()
+                .find(|record| record.handle == handle)
+        });
+        self.block_geom = record.map(|record| {
+            (
+                crate::entities::multileader::block_content_bounds(document, record),
+                record.base_point,
+            )
+        });
+    }
+    fn attreq_set_attdefs(&mut self, attdefs: Vec<AttributeDefinition>) -> Option<EntityType> {
+        self.attributes = attdefs;
+        self.attribute_values.clear();
+        self.attribute_index = 0;
+        self.advance_attributes()
+    }
+    fn attreq_cancel_keeps_defaults(&self) -> bool {
+        true
+    }
+    fn attreq_take_insert(&mut self) -> Option<EntityType> {
+        self.advance_attributes()
     }
 }
 

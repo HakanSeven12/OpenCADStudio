@@ -19,7 +19,7 @@ fn hatching() -> OpenCADStudio {
         app.tabs[1]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.hatch_settings())
+            .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_settings()))
             .is_some(),
         "HATCH runs"
     );
@@ -30,7 +30,7 @@ fn kind(app: &OpenCADStudio) -> u8 {
     let settings = app.tabs[app.active_tab]
         .active_cmd
         .as_ref()
-        .and_then(|command| command.hatch_settings())
+        .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_settings()))
         .expect("HATCH still runs");
     crate::ui::window::hatch_panel::kind_code(&settings.fill)
 }
@@ -178,7 +178,7 @@ fn hatchedit_shows_the_hatch_panel_for_the_hatch() {
     let i = app.active_tab;
     let command = app.tabs[i].active_cmd.as_ref().expect("HATCHEDIT runs");
     assert_eq!(command.name(), "HATCHEDIT");
-    let settings = command.hatch_settings().expect("HATCHEDIT shows the panel");
+    let settings = command.hatch_panel().and_then(|c| c.hatch_settings()).expect("HATCHEDIT shows the panel");
     assert_eq!(
         kind(&app),
         0,

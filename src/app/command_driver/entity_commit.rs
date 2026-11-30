@@ -96,7 +96,7 @@ impl OpenCADStudio {
         let symbol_names = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.nested_copy_symbol_names())
+            .and_then(|command| command.nested_copy().and_then(|c| c.nested_copy_symbol_names()))
             .cloned();
         let delta_safe =
             symbol_names.is_none() && entities.iter().all(|entity| self.delta_add_safe(i, entity));
@@ -159,7 +159,7 @@ impl OpenCADStudio {
         let symbol_names = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.nested_copy_symbol_names())
+            .and_then(|command| command.nested_copy().and_then(|c| c.nested_copy_symbol_names()))
             .cloned();
         let delta_safe =
             symbol_names.is_none() && entities.iter().all(|entity| self.delta_add_safe(i, entity));
@@ -208,7 +208,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_ref()
             .filter(|cmd| cmd.name() == "XATTACH")
-            .and_then(|cmd| cmd.xattach_request());
+            .and_then(|cmd| cmd.xref_attach().and_then(|c| c.xattach_request()));
         if let Some(request) = xattach_request {
             return Some(self.commit_xref_attach(i, request, entity));
         }
@@ -492,7 +492,7 @@ impl OpenCADStudio {
                 let asked = self.tabs[i]
                     .active_cmd
                     .as_mut()
-                    .is_some_and(|command| command.ask_dim_overlap(handle, overlapped));
+                    .is_some_and(|command| command.dimension_input_mut().is_some_and(|c| c.ask_dim_overlap(handle, overlapped)));
                 if asked {
                     if let Some(command) = self.tabs[i].active_cmd.as_ref() {
                         let (prompt, options) = (command.prompt(), command.options());
@@ -869,7 +869,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.hatch_settings())
+            .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_settings()))
             .is_none_or(|settings| settings.draw_order == 0)
     }
 
@@ -885,7 +885,7 @@ impl OpenCADStudio {
         let settings = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.hatch_settings());
+            .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_settings()));
         let layer = settings
             .as_ref()
             .and_then(|settings| settings.layer.clone())
@@ -1305,7 +1305,7 @@ impl OpenCADStudio {
         {
             let tab = &mut self.tabs[i];
             if let Some(cmd) = tab.active_cmd.as_mut() {
-                cmd.attreq_set_document(&tab.scene.session.document);
+                cmd.attribute_request_mut().map(|c| c.attreq_set_document(&tab.scene.session.document));
             }
         }
         // Collect the full AttributeDefinitions owned by this block
@@ -1341,7 +1341,7 @@ impl OpenCADStudio {
             let entity = self.tabs[i]
                 .active_cmd
                 .as_mut()
-                .and_then(|c| c.attreq_take_insert());
+                .and_then(|c| c.attribute_request_mut().and_then(|c| c.attreq_take_insert()));
             // A leader's block content ends its command like any other leader.
             if let Some(entity) = entity
                 .as_ref()
@@ -1371,7 +1371,7 @@ impl OpenCADStudio {
                 let keep = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|c| c.attreq_continue());
+                    .is_some_and(|c| c.attribute_request().is_some_and(|c| c.attreq_continue()));
                 if keep {
                     let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
                     if let Some(p) = prompt {
@@ -1397,7 +1397,7 @@ impl OpenCADStudio {
                 &block_name,
             );
             if let Some(cmd) = self.tabs[i].active_cmd.as_mut() {
-                cmd.attreq_set_block_base(block_base);
+                cmd.attribute_request_mut().map(|c| c.attreq_set_block_base(block_base));
             }
             // A control client answers the attribute prompts itself; a form
             // would sit over the command it feeds.
@@ -1418,7 +1418,7 @@ impl OpenCADStudio {
             let completed = self.tabs[i]
                 .active_cmd
                 .as_mut()
-                .and_then(|cmd| cmd.attreq_set_attdefs(attdefs));
+                .and_then(|cmd| cmd.attribute_request_mut().and_then(|c| c.attreq_set_attdefs(attdefs)));
             if let Some(entity) = completed {
                 if let document::EntityType::Insert(ins) = &entity {
                     let name = ins.block_name.clone();
@@ -1427,7 +1427,7 @@ impl OpenCADStudio {
                 let keep = self.tabs[i]
                     .active_cmd
                     .as_ref()
-                    .is_some_and(|c| c.attreq_continue());
+                    .is_some_and(|c| c.attribute_request().is_some_and(|c| c.attreq_continue()));
                 return Some(self.apply_cmd_result(if keep {
                     CmdResult::CommitEntity(entity)
                 } else {
@@ -1597,9 +1597,9 @@ mod hatch_transparency_tests {
 
         let _ = app.dispatch_command("HATCH");
         let command = app.tabs[i].active_cmd.as_mut().expect("HATCH runs");
-        let mut settings = command.hatch_settings().expect("HATCH has panel settings");
+        let mut settings = command.hatch_panel().and_then(|c| c.hatch_settings()).expect("HATCH has panel settings");
         settings.transparency = Some(50);
-        command.set_hatch_settings(settings);
+        command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
         let _ = app.feed_command(StepInput::Point(DVec3::new(5.0, 5.0, 0.0)));
         if app.tabs[i].active_cmd.is_some() {
             let _ = app.feed_command(StepInput::Enter);

@@ -530,10 +530,19 @@ impl CadCommand for XAttachCommand {
         self.preview.iter().map(|wire| wire.mapped(place)).collect()
     }
 
+    fn xref_attach(&self) -> Option<&dyn crate::command::XrefAttach> {
+        Some(self)
+    }
+
+    fn xref_attach_mut(&mut self) -> Option<&mut dyn crate::command::XrefAttach> {
+        Some(self)
+    }
+}
+
+impl crate::command::XrefAttach for XAttachCommand {
     fn xattach_request(&self) -> Option<XrefAttachRequest> {
         Some(self.request.clone())
     }
-
     fn on_xref_preview(&mut self, wires: Vec<WireModel>, unit: f64) {
         self.set_preview(wires, unit);
     }

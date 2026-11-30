@@ -95,7 +95,7 @@ fn block_alignment_insertion_preview_matches_placement_for_native_modes_scales_a
                         cmd.on_point(point),
                         CmdResult::AttreqNeeded { .. }
                     ));
-                    let EntityType::Insert(insert) = cmd.attreq_set_attdefs(vec![]).unwrap() else {
+                    let EntityType::Insert(insert) = cmd.attribute_request_mut().and_then(|c| c.attreq_set_attdefs(vec![])).unwrap() else {
                         panic!()
                     };
                     let transform =

@@ -266,35 +266,6 @@ impl CadCommand for HatcheditCommand {
         "HATCHEDIT"
     }
 
-    /// The Hatch panel shows on the picked hatch while no option is being
-    /// answered at the prompt.
-    fn hatch_settings(&self) -> Option<crate::modules::draw::draw::hatch::HatchSettings> {
-        if !matches!(self.step, HatcheditStep::EditOptions { .. }) || self.input.is_some() {
-            return None;
-        }
-        self.panel.as_ref().map(|(_, now)| now.clone())
-    }
-
-    fn set_hatch_settings(&mut self, settings: crate::modules::draw::draw::hatch::HatchSettings) {
-        if let Some((_, now)) = self.panel.as_mut() {
-            *now = settings;
-        }
-    }
-
-    fn hatch_panel_edit(
-        &self,
-    ) -> Option<(
-        Handle,
-        crate::modules::draw::draw::hatch::HatchSettings,
-        crate::modules::draw::draw::hatch::HatchSettings,
-    )> {
-        let HatcheditStep::EditOptions { handle, .. } = &self.step else {
-            return None;
-        };
-        let (before, after) = self.panel.as_ref()?;
-        Some((*handle, before.clone(), after.clone()))
-    }
-
     /// The panel's edit draws in place of the hatch, so the original hides.
     fn preview_hidden_handles(&self) -> &[Handle] {
         match (&self.step, &self.panel) {
@@ -959,6 +930,43 @@ impl CadCommand for HatcheditCommand {
     }
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
+    }
+
+    fn hatch_panel(&self) -> Option<&dyn crate::command::HatchPanel> {
+        Some(self)
+    }
+
+    fn hatch_panel_mut(&mut self) -> Option<&mut dyn crate::command::HatchPanel> {
+        Some(self)
+    }
+}
+
+impl crate::command::HatchPanel for HatcheditCommand {
+    /// The Hatch panel shows on the picked hatch while no option is being
+    /// answered at the prompt.
+    fn hatch_settings(&self) -> Option<crate::modules::draw::draw::hatch::HatchSettings> {
+        if !matches!(self.step, HatcheditStep::EditOptions { .. }) || self.input.is_some() {
+            return None;
+        }
+        self.panel.as_ref().map(|(_, now)| now.clone())
+    }
+    fn set_hatch_settings(&mut self, settings: crate::modules::draw::draw::hatch::HatchSettings) {
+        if let Some((_, now)) = self.panel.as_mut() {
+            *now = settings;
+        }
+    }
+    fn hatch_panel_edit(
+        &self,
+    ) -> Option<(
+        Handle,
+        crate::modules::draw::draw::hatch::HatchSettings,
+        crate::modules::draw::draw::hatch::HatchSettings,
+    )> {
+        let HatcheditStep::EditOptions { handle, .. } = &self.step else {
+            return None;
+        };
+        let (before, after) = self.panel.as_ref()?;
+        Some((*handle, before.clone(), after.clone()))
     }
 }
 

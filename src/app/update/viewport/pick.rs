@@ -50,7 +50,7 @@ impl OpenCADStudio {
             .active_cmd
             .as_mut()
             .map(|command| {
-                command.on_selection_marker_region(
+                command.selection_markers_mut().map_or(Vec::new(), |c| c.on_selection_marker_region(
                     &tab.scene,
                     polygon,
                     context,
@@ -58,7 +58,7 @@ impl OpenCADStudio {
                     remove,
                     replace,
                     geometry_hit,
-                )
+                ))
             })
             .unwrap_or_default();
         for name in &names {
@@ -1075,7 +1075,7 @@ impl OpenCADStudio {
         let originals = self.tabs[i]
             .active_cmd
             .as_ref()?
-            .preview_original_snap_wires();
+            .stretch_edit().map_or(&[][..], |c| c.preview_original_snap_wires());
         if originals.is_empty() {
             return None;
         }

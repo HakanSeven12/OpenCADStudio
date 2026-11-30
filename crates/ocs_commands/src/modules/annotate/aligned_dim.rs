@@ -164,24 +164,6 @@ impl CadCommand for AlignedDimensionCommand {
         CmdResult::Cancel
     }
 
-    /// Points and object picks may come through a paper-space viewport;
-    /// the committed dimension then reports the model measurement.
-    fn measures_through_viewports(&self) -> bool {
-        true
-    }
-
-    fn dimension_acquired_points(&self) -> Vec<DVec3> {
-        match self.step {
-            Step::First => vec![],
-            Step::Second(p) => vec![p],
-            Step::DimLine { p1, p2 } => vec![p1, p2],
-        }
-    }
-
-    fn dimension_placement_pending(&self) -> bool {
-        matches!(self.step, Step::DimLine { .. })
-    }
-
     fn input_kind(&self) -> InputKind {
         if self.awaiting_text {
             InputKind::FreeText
@@ -310,6 +292,35 @@ impl CadCommand for AlignedDimensionCommand {
         Some(preview_wire(vec![p1, p2]))
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+
+    fn dimension_input(&self) -> Option<&dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+
+    fn dimension_input_mut(&mut self) -> Option<&mut dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DimensionInput for AlignedDimensionCommand {
+    /// Points and object picks may come through a paper-space viewport;
+    /// the committed dimension then reports the model measurement.
+    fn measures_through_viewports(&self) -> bool {
+        true
+    }
+    fn dimension_acquired_points(&self) -> Vec<DVec3> {
+        match self.step {
+            Step::First => vec![],
+            Step::Second(p) => vec![p],
+            Step::DimLine { p1, p2 } => vec![p1, p2],
+        }
+    }
+    fn dimension_placement_pending(&self) -> bool {
+        matches!(self.step, Step::DimLine { .. })
+    }
     fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
         if self.selecting_object {
             return None;
@@ -325,10 +336,6 @@ impl CadCommand for AlignedDimensionCommand {
         Some(vec![DimensionPreview::current_style(
             self.build_dimension(first, second, cursor),
         )])
-    }
-
-    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
-        Some(self)
     }
 }
 

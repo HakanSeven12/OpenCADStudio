@@ -456,6 +456,16 @@ impl CadCommand for DimContinueCommand {
             .map(|dimension| preview_for_dimension(&dimension))
     }
 
+    fn dimension_input(&self) -> Option<&dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+
+    fn dimension_input_mut(&mut self) -> Option<&mut dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DimensionInput for DimContinueCommand {
     fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
         self.build_dimension(cursor).map(|dimension| {
             vec![DimensionPreview {

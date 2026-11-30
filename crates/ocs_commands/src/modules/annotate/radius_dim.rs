@@ -154,23 +154,6 @@ impl CadCommand for RadiusDimensionCommand {
         CmdResult::Cancel
     }
 
-    /// Points and object picks may come through a paper-space viewport;
-    /// the committed dimension then reports the model measurement.
-    fn measures_through_viewports(&self) -> bool {
-        true
-    }
-
-    fn dimension_acquired_points(&self) -> Vec<DVec3> {
-        match self.step {
-            Step::SelectObject => vec![],
-            Step::DimLine(source) => vec![dvec(source.point_at_angle(source.start_angle))],
-        }
-    }
-
-    fn dimension_placement_pending(&self) -> bool {
-        matches!(self.step, Step::DimLine(_))
-    }
-
     fn on_escape(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
@@ -307,6 +290,30 @@ impl CadCommand for RadiusDimensionCommand {
         }
     }
 
+    fn dimension_input(&self) -> Option<&dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+
+    fn dimension_input_mut(&mut self) -> Option<&mut dyn crate::command::DimensionInput> {
+        Some(self)
+    }
+}
+
+impl crate::command::DimensionInput for RadiusDimensionCommand {
+    /// Points and object picks may come through a paper-space viewport;
+    /// the committed dimension then reports the model measurement.
+    fn measures_through_viewports(&self) -> bool {
+        true
+    }
+    fn dimension_acquired_points(&self) -> Vec<DVec3> {
+        match self.step {
+            Step::SelectObject => vec![],
+            Step::DimLine(source) => vec![dvec(source.point_at_angle(source.start_angle))],
+        }
+    }
+    fn dimension_placement_pending(&self) -> bool {
+        matches!(self.step, Step::DimLine(_))
+    }
     fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
         let Step::DimLine(source) = self.step else {
             return None;

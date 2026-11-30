@@ -180,7 +180,7 @@ fn insert_via_command(scene: &mut Scene) -> Insert {
     let attdefs = block_attdefs(&scene.session.document, BP_TEST);
     assert_eq!(attdefs.len(), 1, "one ATTDEF is expected in the block");
     cmd.set_block_base(block_base_point(&scene.session.document, BP_TEST));
-    assert!(cmd.attreq_set_attdefs(attdefs).is_none());
+    assert!(cmd.attribute_request_mut().and_then(|c| c.attreq_set_attdefs(attdefs)).is_none());
     match cmd.on_text_input("VALUE1") {
         Some(CmdResult::CommitAndExit(EntityType::Insert(insert)))
         | Some(CmdResult::CommitEntity(EntityType::Insert(insert))) => {

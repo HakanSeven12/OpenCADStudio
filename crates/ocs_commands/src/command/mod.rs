@@ -3233,9 +3233,11 @@ pub trait CadCommand: Send {
     fn preserve_commit_style(&self) -> bool {
         false
     }
-    fn nested_copy_bind_setting(&self) -> Option<bool> {
+    /// NCOPY: the bind setting and the names of the symbol tables copied with nested objects.
+    fn nested_copy(&self) -> Option<&dyn NestedCopy> {
         None
     }
+
     /// The command has taken its first point: MLEADER asks for the
     /// annotation scale then, not when it starts.
     fn has_first_point(&self) -> bool {
@@ -3244,10 +3246,6 @@ pub trait CadCommand: Send {
     /// The surfaces the command asks to pick from in the surface list
     /// window (its answer comes back as the typed name).
     fn surface_list(&self) -> Option<(Vec<String>, usize)> {
-        None
-    }
-    /// Symbol localization is committed together with the extracted entities.
-    fn nested_copy_symbol_names(&self) -> Option<&document::nested_copy::NestedCopySymbolNames> {
         None
     }
     /// Keep the layer already carried by entities committed by this command
@@ -3303,20 +3301,14 @@ pub trait CadCommand: Send {
     /// during TRIM and trims during EXTEND, #336). Default no-op.
     fn set_shift(&mut self, _shift: bool) {}
 
-    /// Remove one selected vertex in STRETCH's crossing-window collection stage.
-    /// Other commands keep the normal Shift+grip behavior.
-    fn remove_stretch_point(&mut self, _handle: Handle, _world: DVec3) -> bool {
-        false
+    /// STRETCH: points and objects taken out of the stretch, and the snap wires of the original geometry.
+    fn stretch_edit(&self) -> Option<&dyn StretchEdit> {
+        None
     }
 
-    /// Remove a whole object in STRETCH's crossing-window collection stage.
-    fn remove_stretch_entity(&mut self, _handle: Handle) -> bool {
-        false
-    }
-
-    /// Consume the matching release after STRETCH removed a selected grip.
-    fn consume_stretch_remove_release(&mut self) -> bool {
-        false
+    /// [`Self::stretch_edit`], for the steps that change the command.
+    fn stretch_edit_mut(&mut self) -> Option<&mut dyn StretchEdit> {
+        None
     }
 
     /// Constrain the cursor to a construction axis for this step.
@@ -3378,26 +3370,13 @@ pub trait CadCommand: Send {
         CmdResult::Cancel
     }
 
-    /// Supports acquiring dimension geometry through a paper-space viewport.
-    fn measures_through_viewports(&self) -> bool {
-        false
+    /// Dimension placement: the points acquired so far, the preview and the overlap question (DIM and the dimension commands).
+    fn dimension_input(&self) -> Option<&dyn DimensionInput> {
+        None
     }
 
-    /// Definition points acquired so far, in the command's working space.
-    /// Used to retain references only for accepted measuring inputs.
-    fn dimension_acquired_points(&self) -> Vec<DVec3> {
-        Vec::new()
-    }
-
-    /// The next point places annotation rather than acquiring geometry.
-    fn dimension_placement_pending(&self) -> bool {
-        false
-    }
-
-    /// Dimensions the command would commit if the cursor were clicked now.
-    /// `None` means this stage has no committable dimension; an empty list
-    /// means the geometry is degenerate and nothing styled should be shown.
-    fn dimension_preview(&self, _cursor: DVec3) -> Option<Vec<DimensionPreview>> {
+    /// [`Self::dimension_input`], for the steps that change the command.
+    fn dimension_input_mut(&mut self) -> Option<&mut dyn DimensionInput> {
         None
     }
 
@@ -3470,20 +3449,14 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// Expensive bounded-area acquisition runs once after cursor dwell, not
-    /// from every pointer event. The host supplies the same WCS surface pick
-    /// used for clicks, and clears the overlay when movement resumes.
-    fn entity_pick_deferred_hover(&self) -> bool {
-        false
+    /// PRESSPULL: the face or region pulled, the deferred hover and the result of an apply.
+    fn presspull(&self) -> Option<&dyn Presspull> {
+        None
     }
 
-    fn on_deferred_entity_hover(
-        &mut self,
-        _scene: &Scene,
-        _handle: Option<Handle>,
-        _point: DVec3,
-    ) -> Vec<WireModel> {
-        Vec::new()
+    /// [`Self::presspull`], for the steps that change the command.
+    fn presspull_mut(&mut self) -> Option<&mut dyn Presspull> {
+        None
     }
 
     /// Called when the text editor closes, either because the user committed or cancelled the edit.
@@ -3507,31 +3480,13 @@ pub trait CadCommand: Send {
         None
     }
 
-    /// The command waits for a read that it asked for (it reads no input
-    /// until then): a script line or a typed line keeps its remaining
-    /// answers, as at a PAUSE, and the host feeds them when the read ends.
-    fn waits_for_read(&self) -> bool {
-        false
-    }
-
-    /// The end of a read asked for with `CmdResult::ReadPdfForImport`:
-    /// `None` when the command does not wait for that file.
-    fn on_pdf_import_read(
-        &mut self,
-        _path: &str,
-        _read: requests::PdfPromptRead,
-    ) -> Option<CmdResult> {
+    /// A file read the host runs for the command (PDFIMPORT, DGNIMPORT) and hands back when it ends.
+    fn import_read(&self) -> Option<&dyn ImportRead> {
         None
     }
 
-    /// The end of a read asked for with `CmdResult::ReadDgnForImport`: the
-    /// file's models or the error. `None` when the command does not wait
-    /// for that file.
-    fn on_dgn_import_read(
-        &mut self,
-        _path: &str,
-        _read: Result<Vec<String>, String>,
-    ) -> Option<CmdResult> {
+    /// [`Self::import_read`], for the steps that change the command.
+    fn import_read_mut(&mut self) -> Option<&mut dyn ImportRead> {
         None
     }
 
@@ -3557,41 +3512,19 @@ pub trait CadCommand: Send {
         CmdResult::Cancel
     }
 
-    /// Supply a resolved PRESSPULL target after an object or bounded-area pick.
-    fn on_presspull_target(
-        &mut self,
-        _target: crate::scene::model::presspull_model::PresspullTarget,
-    ) {
-    }
-
-    /// Resume PRESSPULL after an atomic apply attempt. A failed operation keeps
-    /// the current targets available for another distance or selection undo.
-    fn on_presspull_applied(&mut self, _success: bool) {}
-
     /// Host callback after `CmdResult::CommitLiveEntity`: records the handle the
     /// new live entity was assigned so later `UpdateLiveEntity` results can
     /// target it.
     fn set_live_handle(&mut self, _handle: Handle) {}
 
-    /// Point-click pick of domain objects (wire hit-test often misses small markers).
-    fn needs_structure_point_pick(&self) -> bool {
-        false
+    /// Picking a domain object by a point near it rather than by its wires (MEASUREGEOM's object mode).
+    fn object_point_pick(&self) -> Option<&dyn ObjectPointPick> {
+        None
     }
 
-    /// Preview wires while hovering during object-point pick.
-    fn object_pick_hover_previews(&self, _scene: &Scene, _cursor: DVec3) -> Vec<WireModel> {
-        vec![]
-    }
-
-    /// Message for a click during object-point pick; an empty one passes
-    /// the click to `on_point` instead.
-    fn object_pick_miss_message(&self) -> &'static str {
-        "No object near click."
-    }
-
-    /// Called when `needs_structure_point_pick()` is true and a structure is found near the click.
-    fn on_structure_pick(&mut self, _handle: Handle, _pt: DVec3) -> CmdResult {
-        CmdResult::Cancel
+    /// [`Self::object_point_pick`], for the steps that change the command.
+    fn object_point_pick_mut(&mut self) -> Option<&mut dyn ObjectPointPick> {
+        None
     }
 
     /// Extra acquisition previews during entity pick (besides `on_hover_entity`).
@@ -3702,28 +3635,18 @@ pub trait CadCommand: Send {
         false
     }
 
-    /// True for plugin-owned interactive commands (`PluginInteractiveAdapter`
-    /// and `PluginProcessInteractiveAdapter`) so their entity commits join an
-    /// open held plugin undo group instead of splitting it.
-    fn is_plugin_command(&self) -> bool {
-        false
+    /// A command a plugin runs out of process: which plugin and command it is, and the panel updates it sends.
+    fn plugin_command(&self) -> Option<&dyn PluginCommand> {
+        None
     }
 
-    /// DIM asks how to handle the dimensions `new` was placed over; false
-    /// when the command is at no step that asks (DIM asks at its own prompt
-    /// and in its continued series, not in a baseline series).
-    fn ask_dim_overlap(&mut self, _new: Handle, _others: Vec<Handle>) -> bool {
-        false
+    /// [`Self::plugin_command`], for the steps that change the command.
+    fn plugin_command_mut(&mut self) -> Option<&mut dyn PluginCommand> {
+        None
     }
 
-    /// Opt in to transient measurement text; unrelated Measurement users keep
-    /// their existing command-line-only behavior.
-    fn has_measurement_readout(&self) -> bool {
-        false
-    }
-
-    /// Live inquiry text at the same full-precision point as the preview.
-    fn measurement_readout(&self, _cursor: DVec3) -> Option<String> {
+    /// A live inquiry readout beside the cursor (MEASUREGEOM).
+    fn live_readout(&self) -> Option<&dyn MeasurementReadout> {
         None
     }
 
@@ -3785,13 +3708,6 @@ pub trait CadCommand: Send {
     /// these from the resident render until the command commits or cancels.
     /// Commands such as COPY keep their sources visible and use the default.
     fn preview_hidden_handles(&self) -> &[Handle] {
-        &[]
-    }
-
-    /// Original, stationary wires available as discrete snap references while
-    /// a command shows replacement geometry. Never includes the moving preview.
-    /// The default leaves every other command's snapping unchanged.
-    fn preview_original_snap_wires(&self) -> &[WireModel] {
         &[]
     }
 
@@ -3868,17 +3784,8 @@ pub trait CadCommand: Send {
         false
     }
 
-    /// Native parameter being edited, for read-only grip feedback. A missing
-    /// reference denotes the editor's temporary Test Block reference.
-    fn block_parameter_target(&self) -> Option<(Option<document::Handle>, document::Handle)> {
-        None
-    }
-    fn block_parameter_grip_id(&self) -> Option<usize> {
-        None
-    }
-
-    /// Non-mutating parameter input for the host's staged geometry preview.
-    fn block_parameter_preview(&self, _cursor: DVec3, _typed: Option<&str>) -> Option<CmdResult> {
+    /// Testing a block parameter in the Block Editor: the parameter dragged and its preview.
+    fn block_parameter_test(&self) -> Option<&dyn BlockParameterTest> {
         None
     }
 
@@ -3917,39 +3824,14 @@ pub trait CadCommand: Send {
         false
     }
 
-    /// Consume an eligible Block Editor marker click while gathering a selection.
-    /// The returned name is drawing-authored and is shown as selection feedback.
-    fn on_selection_marker_click(
-        &mut self,
-        _scene: &Scene,
-        _position: iced::Point,
-        _context: PointPickContext,
-        _remove: bool,
-        _replace: bool,
-    ) -> Option<String> {
+    /// Block Editor markers a selection step picks among (parameters, actions).
+    fn selection_markers(&self) -> Option<&dyn SelectionMarkers> {
         None
     }
 
-    /// Whether a Point marker is in this command's pending target selection.
-    fn selection_marker_selected(&self, _handle: Handle) -> bool {
-        false
-    }
-
-    /// Clear pending marker selections when an entity pick replaces the set.
-    fn clear_selection_markers(&mut self) {}
-
-    /// Gather eligible Block Editor markers within a viewport selection region.
-    fn on_selection_marker_region(
-        &mut self,
-        _scene: &Scene,
-        _polygon: &[iced::Point],
-        _context: PointPickContext,
-        _crossing: bool,
-        _remove: bool,
-        _replace: bool,
-        _geometry_hit: bool,
-    ) -> Vec<String> {
-        Vec::new()
+    /// [`Self::selection_markers`], for the steps that change the command.
+    fn selection_markers_mut(&mut self) -> Option<&mut dyn SelectionMarkers> {
+        None
     }
 
     /// The command takes associative dimensions only. The host drops every
@@ -4010,7 +3892,13 @@ pub trait CadCommand: Send {
         None
     }
 
-    fn hatch_preview_models(&self) -> Option<Vec<crate::scene::model::hatch_model::HatchModel>> {
+    /// The Hatch panel: the settings and previews a command shows in it while it runs (HATCH, HATCHEDIT).
+    fn hatch_panel(&self) -> Option<&dyn HatchPanel> {
+        None
+    }
+
+    /// [`Self::hatch_panel`], for the steps that change the command.
+    fn hatch_panel_mut(&mut self) -> Option<&mut dyn HatchPanel> {
         None
     }
 
@@ -4045,38 +3933,6 @@ pub trait CadCommand: Send {
         false
     }
 
-    /// HPGAPTOL as the command currently has it, so a gap tolerance changed
-    /// at its prompt is kept for later boundary picks. Default `None`.
-    fn hatch_gap_tolerance(&self) -> Option<f64> {
-        None
-    }
-
-    /// HATCH / GRADIENT's boundary method and draw mode after a change at a
-    /// prompt, kept for the next start. Default `None`.
-    fn hatch_prefs(&self) -> Option<crate::entities::hatch::HatchPrefs> {
-        None
-    }
-
-    /// HATCH's settings for the Hatch panel; `None` for other commands.
-    fn hatch_settings(&self) -> Option<crate::entities::hatch::HatchSettings> {
-        None
-    }
-
-    /// Settings edited in the Hatch panel.
-    fn set_hatch_settings(&mut self, _settings: crate::entities::hatch::HatchSettings) {}
-
-    /// HATCHEDIT's panel edit: the hatch, the settings the panel opened
-    /// with, and the settings it shows now. Default `None`.
-    fn hatch_panel_edit(
-        &self,
-    ) -> Option<(
-        Handle,
-        crate::entities::hatch::HatchSettings,
-        crate::entities::hatch::HatchSettings,
-    )> {
-        None
-    }
-
     /// The step draws a window that selects objects rather than placing
     /// geometry: no coordinate boxes at the cursor. Default `false`.
     fn selects_by_window(&self) -> bool {
@@ -4097,76 +3953,34 @@ pub trait CadCommand: Send {
         false
     }
 
-    /// If this command is XATTACH, what it attaches and how the reference is
-    /// stored. Default: None.
-    fn xattach_request(&self) -> Option<requests::XrefAttachRequest> {
+    /// XATTACH: the reference it attaches and its placement preview.
+    fn xref_attach(&self) -> Option<&dyn XrefAttach> {
         None
     }
 
-    /// The placement ghost of an XATTACH whose reference was read off the
-    /// UI thread: the reference's wires and its unit scale. Default: ignored.
-    fn on_xref_preview(&mut self, _wires: Vec<WireModel>, _unit: f64) {}
-
-    /// The block reference an ATTEDIT pick has resolved to, awaiting the
-    /// attribute editor dialog; else None.
-    fn attedit_pending_handle(&self) -> Option<document::Handle> {
+    /// [`Self::xref_attach`], for the steps that change the command.
+    fn xref_attach_mut(&mut self) -> Option<&mut dyn XrefAttach> {
         None
     }
 
-    /// An EATTEDIT / ATTEDIT block pick: the window it opens and the block
-    /// an open window is on (Select block).
-    fn attedit_mode(
-        &self,
-    ) -> Option<(
-        requests::AtteditKind,
-        Option<document::Handle>,
-    )> {
+    /// ATTEDIT: the block reference picked and the editing mode.
+    fn attribute_edit(&self) -> Option<&dyn AttributeEdit> {
         None
     }
 
-    /// Inject block attribute definitions after the INSERT point is picked.
-    fn attreq_set_attdefs(
-        &mut self,
-        _attdefs: Vec<document::entities::AttributeDefinition>,
-    ) -> Option<document::EntityType> {
+    /// Attribute requests: an insert that asks for its attribute values before it is committed (ATTREQ).
+    fn attribute_request(&self) -> Option<&dyn AttributeRequest> {
         None
     }
 
-    /// Supply the referenced block's insertion base point so the attributes
-    /// the command now owns are placed through the same base-point convention
-    /// as the render path. Default: no-op (no base point).
-    fn attreq_set_block_base(&mut self, _base: document::types::Vector3) {}
-
-    /// The host hands a parked block placement the drawing before the
-    /// attribute questions, so it can measure the block. Default: no-op.
-    fn attreq_set_document(&mut self, _document: &document::Document) {}
-
-    /// Cancel on the attribute form keeps the defaults instead of dropping
-    /// the placement. Default: false.
-    fn attreq_cancel_keeps_defaults(&self) -> bool {
-        false
+    /// [`Self::attribute_request`], for the steps that change the command.
+    fn attribute_request_mut(&mut self) -> Option<&mut dyn AttributeRequest> {
+        None
     }
-
-    /// The host answers this placement's attribute questions from a form, so
-    /// the verify pass is not asked a second time. Default: no-op.
-    fn attreq_from_dialog(&mut self) {}
 
     /// A section line printed once above the command's current prompt, such as
     /// the heading of a block placement's attribute pass. Default: none.
     fn prompt_heading(&self) -> Option<String> {
-        None
-    }
-
-    /// After the host commits an ATTREQ insert: keep the command running
-    /// (repeated placement) instead of ending it.
-    fn attreq_continue(&self) -> bool {
-        false
-    }
-
-    /// Returns the INSERT entity built so far (pending attr fill) if this is an
-    /// ATTREQ-aware INSERT command waiting for attdef injection.
-    /// Called by the host after `AttreqNeeded` to commit the completed Insert.
-    fn attreq_take_insert(&mut self) -> Option<document::EntityType> {
         None
     }
 
@@ -4272,6 +4086,263 @@ pub trait CadCommand: Send {
         None
     }
 
+}
+
+/// A file read the host runs for the command (PDFIMPORT, DGNIMPORT) and hands back when it ends.
+/// A command without it answers `None` from [`CadCommand::import_read`].
+pub trait ImportRead {
+    /// The command waits for a read that it asked for (it reads no input
+    /// until then): a script line or a typed line keeps its remaining
+    /// answers, as at a PAUSE, and the host feeds them when the read ends.
+    fn waits_for_read(&self) -> bool {
+        false
+    }
+    /// The end of a read asked for with `CmdResult::ReadPdfForImport`:
+    /// `None` when the command does not wait for that file.
+    fn on_pdf_import_read(
+        &mut self,
+        _path: &str,
+        _read: requests::PdfPromptRead,
+    ) -> Option<CmdResult> {
+        None
+    }
+    /// The end of a read asked for with `CmdResult::ReadDgnForImport`: the
+    /// file's models or the error. `None` when the command does not wait
+    /// for that file.
+    fn on_dgn_import_read(
+        &mut self,
+        _path: &str,
+        _read: Result<Vec<String>, String>,
+    ) -> Option<CmdResult> {
+        None
+    }
+}
+
+/// NCOPY: the bind setting and the names of the symbol tables copied with nested objects.
+/// A command without it answers `None` from [`CadCommand::nested_copy`].
+pub trait NestedCopy {
+    fn nested_copy_bind_setting(&self) -> Option<bool> {
+        None
+    }
+    /// Symbol localization is committed together with the extracted entities.
+    fn nested_copy_symbol_names(&self) -> Option<&document::nested_copy::NestedCopySymbolNames> {
+        None
+    }
+}
+
+/// ATTEDIT: the block reference picked and the editing mode.
+/// A command without it answers `None` from [`CadCommand::attribute_edit`].
+pub trait AttributeEdit {
+    /// The block reference an ATTEDIT pick has resolved to, awaiting the
+    /// attribute editor dialog; else None.
+    fn attedit_pending_handle(&self) -> Option<document::Handle> {
+        None
+    }
+    /// An EATTEDIT / ATTEDIT block pick: the window it opens and the block
+    /// an open window is on (Select block).
+    fn attedit_mode(
+        &self,
+    ) -> Option<(
+        requests::AtteditKind,
+        Option<document::Handle>,
+    )> {
+        None
+    }
+}
+
+/// XATTACH: the reference it attaches and its placement preview.
+/// A command without it answers `None` from [`CadCommand::xref_attach`].
+pub trait XrefAttach {
+    /// If this command is XATTACH, what it attaches and how the reference is
+    /// stored. Default: None.
+    fn xattach_request(&self) -> Option<requests::XrefAttachRequest> {
+        None
+    }
+    /// The placement ghost of an XATTACH whose reference was read off the
+    /// UI thread: the reference's wires and its unit scale. Default: ignored.
+    fn on_xref_preview(&mut self, _wires: Vec<WireModel>, _unit: f64) {}
+}
+
+/// Picking a domain object by a point near it rather than by its wires (MEASUREGEOM's object mode).
+/// A command without it answers `None` from [`CadCommand::object_point_pick`].
+pub trait ObjectPointPick {
+    /// Point-click pick of domain objects (wire hit-test often misses small markers).
+    fn needs_structure_point_pick(&self) -> bool {
+        false
+    }
+    /// Preview wires while hovering during object-point pick.
+    fn object_pick_hover_previews(&self, _scene: &Scene, _cursor: DVec3) -> Vec<WireModel> {
+        vec![]
+    }
+    /// Message for a click during object-point pick; an empty one passes
+    /// the click to `on_point` instead.
+    fn object_pick_miss_message(&self) -> &'static str {
+        "No object near click."
+    }
+    /// Called when `needs_structure_point_pick()` is true and a structure is found near the click.
+    fn on_structure_pick(&mut self, _handle: Handle, _pt: DVec3) -> CmdResult {
+        CmdResult::Cancel
+    }
+}
+
+/// A live inquiry readout beside the cursor (MEASUREGEOM).
+/// A command without it answers `None` from [`CadCommand::live_readout`].
+pub trait MeasurementReadout {
+    /// Opt in to transient measurement text; unrelated Measurement users keep
+    /// their existing command-line-only behavior.
+    fn has_measurement_readout(&self) -> bool {
+        false
+    }
+    /// Live inquiry text at the same full-precision point as the preview.
+    fn measurement_readout(&self, _cursor: DVec3) -> Option<String> {
+        None
+    }
+}
+
+/// Block Editor markers a selection step picks among (parameters, actions).
+/// A command without it answers `None` from [`CadCommand::selection_markers`].
+pub trait SelectionMarkers {
+    /// Consume an eligible Block Editor marker click while gathering a selection.
+    /// The returned name is drawing-authored and is shown as selection feedback.
+    fn on_selection_marker_click(
+        &mut self,
+        _scene: &Scene,
+        _position: iced::Point,
+        _context: PointPickContext,
+        _remove: bool,
+        _replace: bool,
+    ) -> Option<String> {
+        None
+    }
+    /// Whether a Point marker is in this command's pending target selection.
+    fn selection_marker_selected(&self, _handle: Handle) -> bool {
+        false
+    }
+    /// Clear pending marker selections when an entity pick replaces the set.
+    fn clear_selection_markers(&mut self) {}
+    /// Gather eligible Block Editor markers within a viewport selection region.
+    fn on_selection_marker_region(
+        &mut self,
+        _scene: &Scene,
+        _polygon: &[iced::Point],
+        _context: PointPickContext,
+        _crossing: bool,
+        _remove: bool,
+        _replace: bool,
+        _geometry_hit: bool,
+    ) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// Dimension placement: the points acquired so far, the preview and the overlap question (DIM and the dimension commands).
+/// A command without it answers `None` from [`CadCommand::dimension_input`].
+pub trait DimensionInput {
+    /// Supports acquiring dimension geometry through a paper-space viewport.
+    fn measures_through_viewports(&self) -> bool {
+        false
+    }
+    /// Definition points acquired so far, in the command's working space.
+    /// Used to retain references only for accepted measuring inputs.
+    fn dimension_acquired_points(&self) -> Vec<DVec3> {
+        Vec::new()
+    }
+    /// The next point places annotation rather than acquiring geometry.
+    fn dimension_placement_pending(&self) -> bool {
+        false
+    }
+    /// Dimensions the command would commit if the cursor were clicked now.
+    /// `None` means this stage has no committable dimension; an empty list
+    /// means the geometry is degenerate and nothing styled should be shown.
+    fn dimension_preview(&self, _cursor: DVec3) -> Option<Vec<DimensionPreview>> {
+        None
+    }
+    /// DIM asks how to handle the dimensions `new` was placed over; false
+    /// when the command is at no step that asks (DIM asks at its own prompt
+    /// and in its continued series, not in a baseline series).
+    fn ask_dim_overlap(&mut self, _new: Handle, _others: Vec<Handle>) -> bool {
+        false
+    }
+}
+
+/// PRESSPULL: the face or region pulled, the deferred hover and the result of an apply.
+/// A command without it answers `None` from [`CadCommand::presspull`].
+pub trait Presspull {
+    /// Expensive bounded-area acquisition runs once after cursor dwell, not
+    /// from every pointer event. The host supplies the same WCS surface pick
+    /// used for clicks, and clears the overlay when movement resumes.
+    fn entity_pick_deferred_hover(&self) -> bool {
+        false
+    }
+    fn on_deferred_entity_hover(
+        &mut self,
+        _scene: &Scene,
+        _handle: Option<Handle>,
+        _point: DVec3,
+    ) -> Vec<WireModel> {
+        Vec::new()
+    }
+    /// Supply a resolved PRESSPULL target after an object or bounded-area pick.
+    fn on_presspull_target(
+        &mut self,
+        _target: crate::scene::model::presspull_model::PresspullTarget,
+    ) {
+    }
+    /// Resume PRESSPULL after an atomic apply attempt. A failed operation keeps
+    /// the current targets available for another distance or selection undo.
+    fn on_presspull_applied(&mut self, _success: bool) {}
+}
+
+/// STRETCH: points and objects taken out of the stretch, and the snap wires of the original geometry.
+/// A command without it answers `None` from [`CadCommand::stretch_edit`].
+pub trait StretchEdit {
+    /// Remove one selected vertex in STRETCH's crossing-window collection stage.
+    /// Other commands keep the normal Shift+grip behavior.
+    fn remove_stretch_point(&mut self, _handle: Handle, _world: DVec3) -> bool {
+        false
+    }
+    /// Remove a whole object in STRETCH's crossing-window collection stage.
+    fn remove_stretch_entity(&mut self, _handle: Handle) -> bool {
+        false
+    }
+    /// Consume the matching release after STRETCH removed a selected grip.
+    fn consume_stretch_remove_release(&mut self) -> bool {
+        false
+    }
+    /// Original, stationary wires available as discrete snap references while
+    /// a command shows replacement geometry. Never includes the moving preview.
+    /// The default leaves every other command's snapping unchanged.
+    fn preview_original_snap_wires(&self) -> &[WireModel] {
+        &[]
+    }
+}
+
+/// Testing a block parameter in the Block Editor: the parameter dragged and its preview.
+/// A command without it answers `None` from [`CadCommand::block_parameter_test`].
+pub trait BlockParameterTest {
+    /// Native parameter being edited, for read-only grip feedback. A missing
+    /// reference denotes the editor's temporary Test Block reference.
+    fn block_parameter_target(&self) -> Option<(Option<document::Handle>, document::Handle)> {
+        None
+    }
+    fn block_parameter_grip_id(&self) -> Option<usize> {
+        None
+    }
+    /// Non-mutating parameter input for the host's staged geometry preview.
+    fn block_parameter_preview(&self, _cursor: DVec3, _typed: Option<&str>) -> Option<CmdResult> {
+        None
+    }
+}
+
+/// A command a plugin runs out of process: which plugin and command it is, and the panel updates it sends.
+/// A command without it answers `None` from [`CadCommand::plugin_command`].
+pub trait PluginCommand {
+    /// True for plugin-owned interactive commands (`PluginInteractiveAdapter`
+    /// and `PluginProcessInteractiveAdapter`) so their entity commits join an
+    /// open held plugin undo group instead of splitting it.
+    fn is_plugin_command(&self) -> bool {
+        false
+    }
     /// Pending panel updates buffered during interactive command execution.
     fn take_pending_panel_updates(
         &mut self,
@@ -4281,14 +4352,85 @@ pub trait CadCommand: Send {
     )> {
         Vec::new()
     }
-
     /// For out-of-process plugin commands, the owning plugin's manifest ID.
     fn owner_plugin_id(&self) -> Option<&str> {
         None
     }
-
     /// For out-of-process plugin commands, the interactive command ID in the runner.
     fn plugin_command_id(&self) -> Option<u64> {
+        None
+    }
+}
+
+/// The Hatch panel: the settings and previews a command shows in it while it runs (HATCH, HATCHEDIT).
+/// A command without it answers `None` from [`CadCommand::hatch_panel`].
+pub trait HatchPanel {
+    fn hatch_preview_models(&self) -> Option<Vec<crate::scene::model::hatch_model::HatchModel>> {
+        None
+    }
+    /// HPGAPTOL as the command currently has it, so a gap tolerance changed
+    /// at its prompt is kept for later boundary picks. Default `None`.
+    fn hatch_gap_tolerance(&self) -> Option<f64> {
+        None
+    }
+    /// HATCH / GRADIENT's boundary method and draw mode after a change at a
+    /// prompt, kept for the next start. Default `None`.
+    fn hatch_prefs(&self) -> Option<crate::entities::hatch::HatchPrefs> {
+        None
+    }
+    /// HATCH's settings for the Hatch panel; `None` for other commands.
+    fn hatch_settings(&self) -> Option<crate::entities::hatch::HatchSettings> {
+        None
+    }
+    /// Settings edited in the Hatch panel.
+    fn set_hatch_settings(&mut self, _settings: crate::entities::hatch::HatchSettings) {}
+    /// HATCHEDIT's panel edit: the hatch, the settings the panel opened
+    /// with, and the settings it shows now. Default `None`.
+    fn hatch_panel_edit(
+        &self,
+    ) -> Option<(
+        Handle,
+        crate::entities::hatch::HatchSettings,
+        crate::entities::hatch::HatchSettings,
+    )> {
+        None
+    }
+}
+
+/// Attribute requests: an insert that asks for its attribute values before it is committed (ATTREQ).
+/// A command without it answers `None` from [`CadCommand::attribute_request`].
+pub trait AttributeRequest {
+    /// Inject block attribute definitions after the INSERT point is picked.
+    fn attreq_set_attdefs(
+        &mut self,
+        _attdefs: Vec<document::entities::AttributeDefinition>,
+    ) -> Option<document::EntityType> {
+        None
+    }
+    /// Supply the referenced block's insertion base point so the attributes
+    /// the command now owns are placed through the same base-point convention
+    /// as the render path. Default: no-op (no base point).
+    fn attreq_set_block_base(&mut self, _base: document::types::Vector3) {}
+    /// The host hands a parked block placement the drawing before the
+    /// attribute questions, so it can measure the block. Default: no-op.
+    fn attreq_set_document(&mut self, _document: &document::Document) {}
+    /// Cancel on the attribute form keeps the defaults instead of dropping
+    /// the placement. Default: false.
+    fn attreq_cancel_keeps_defaults(&self) -> bool {
+        false
+    }
+    /// The host answers this placement's attribute questions from a form, so
+    /// the verify pass is not asked a second time. Default: no-op.
+    fn attreq_from_dialog(&mut self) {}
+    /// After the host commits an ATTREQ insert: keep the command running
+    /// (repeated placement) instead of ending it.
+    fn attreq_continue(&self) -> bool {
+        false
+    }
+    /// Returns the INSERT entity built so far (pending attr fill) if this is an
+    /// ATTREQ-aware INSERT command waiting for attdef injection.
+    /// Called by the host after `AttreqNeeded` to commit the completed Insert.
+    fn attreq_take_insert(&mut self) -> Option<document::EntityType> {
         None
     }
 }

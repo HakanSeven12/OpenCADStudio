@@ -98,7 +98,7 @@ fn a_typed_hatch_pattern_starts_hatch_with_that_pattern() {
     let i = app.active_tab;
     let command = app.tabs[i].active_cmd.as_ref().expect("HATCH runs");
     assert_eq!(command.name(), "HATCH");
-    let settings = command.hatch_settings().expect("HATCH has panel settings");
+    let settings = command.hatch_panel().and_then(|c| c.hatch_settings()).expect("HATCH has panel settings");
     assert!(
         matches!(
             &settings.fill,
@@ -201,9 +201,9 @@ fn a_typed_hatch_pattern_wins_over_the_pattern_of_a_selected_hatch() {
         .add_entity(document::EntityType::LwPolyline(square));
     let _ = app.dispatch_command("HATCH");
     let command = app.tabs[i].active_cmd.as_mut().expect("HATCH runs");
-    let mut settings = command.hatch_settings().expect("HATCH has panel settings");
+    let mut settings = command.hatch_panel().and_then(|c| c.hatch_settings()).expect("HATCH has panel settings");
     settings.fill = HatchFill::Pattern("ANSI37".to_string());
-    command.set_hatch_settings(settings);
+    command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
     let _ = app.feed_command(StepInput::Point(DVec3::new(5.0, 5.0, 0.0)));
     if app.tabs[i].active_cmd.is_some() {
         let _ = app.feed_command(StepInput::Enter);
@@ -221,7 +221,7 @@ fn a_typed_hatch_pattern_wins_over_the_pattern_of_a_selected_hatch() {
 
     type_and_enter(&mut app, "ansi31");
     let command = app.tabs[i].active_cmd.as_ref().expect("HATCH runs");
-    let settings = command.hatch_settings().expect("HATCH has panel settings");
+    let settings = command.hatch_panel().and_then(|c| c.hatch_settings()).expect("HATCH has panel settings");
     assert!(
         matches!(&settings.fill, HatchFill::Pattern(name) if name == "ANSI31"),
         "{:?}",

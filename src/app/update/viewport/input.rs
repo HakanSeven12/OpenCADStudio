@@ -8,7 +8,7 @@ impl OpenCADStudio {
             || self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .is_some_and(|command| !command.entity_pick_deferred_hover())
+                .is_some_and(|command| !command.presspull().is_some_and(|c| c.entity_pick_deferred_hover()))
         {
             return;
         }
@@ -638,7 +638,7 @@ impl OpenCADStudio {
             command.set_shift(self.shift_down);
         }
         let deferred_command = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
-            command.needs_entity_pick() && command.entity_pick_deferred_hover()
+            command.needs_entity_pick() && command.presspull().is_some_and(|c| c.entity_pick_deferred_hover())
         });
         let is_gathering = self.tabs[i]
             .active_cmd
@@ -846,7 +846,7 @@ impl OpenCADStudio {
                 let tab = &mut self.tabs[i];
                 tab.active_cmd
                     .as_mut()
-                    .map(|command| command.on_deferred_entity_hover(&tab.scene, hovered, point))
+                    .map(|command| command.presspull_mut().map_or(Vec::new(), |c| c.on_deferred_entity_hover(&tab.scene, hovered, point)))
                     .unwrap_or_default()
             } else {
                 Vec::new()

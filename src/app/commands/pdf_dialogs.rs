@@ -755,7 +755,7 @@ impl OpenCADStudio {
         let Some(result) = self.tabs[j]
             .active_cmd
             .as_mut()
-            .and_then(|command| command.on_pdf_import_read(path, read))
+            .and_then(|command| command.import_read_mut().and_then(|c| c.on_pdf_import_read(path, read)))
         else {
             return Task::none();
         };

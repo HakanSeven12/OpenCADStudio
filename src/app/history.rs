@@ -585,7 +585,7 @@ impl OpenCADStudio {
                         && self.tabs[i]
                             .active_cmd
                             .as_ref()
-                            .is_some_and(|cmd| cmd.is_plugin_command())))
+                            .is_some_and(|cmd| cmd.plugin_command().is_some_and(|c| c.is_plugin_command()))))
         })
     }
 

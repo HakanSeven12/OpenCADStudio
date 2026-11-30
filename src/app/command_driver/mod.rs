@@ -143,7 +143,7 @@ impl OpenCADStudio {
         let panel_updates = self.tabs[i]
             .active_cmd
             .as_mut()
-            .map(|c| c.take_pending_panel_updates())
+            .map(|c| c.plugin_command_mut().map_or(Vec::new(), |c| c.take_pending_panel_updates()))
             .unwrap_or_default();
         self.apply_panel_or_dialog_updates(panel_updates);
         if let CmdResult::ReturnPoint(pt) = result {
@@ -190,7 +190,7 @@ impl OpenCADStudio {
         let gap_tolerance = self.tabs[self.active_tab]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.hatch_gap_tolerance());
+            .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_gap_tolerance()));
         if let Some(gap_tolerance) = gap_tolerance {
             if gap_tolerance != self.hatch_gap_tolerance {
                 self.hatch_gap_tolerance = gap_tolerance;
@@ -200,7 +200,7 @@ impl OpenCADStudio {
         let hatch_prefs = self.tabs[self.active_tab]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.hatch_prefs());
+            .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_prefs()));
         if let Some(prefs) = hatch_prefs.filter(|prefs| *prefs != self.hatch_prefs) {
             self.hatch_prefs = prefs;
             self.persist_settings_if_changed();
@@ -646,7 +646,7 @@ impl OpenCADStudio {
         if let Some(bind) = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|command| command.nested_copy_bind_setting())
+            .and_then(|command| command.nested_copy().and_then(|c| c.nested_copy_bind_setting()))
         {
             if self.ncopy_bind != bind {
                 self.ncopy_bind = bind;
@@ -1686,12 +1686,12 @@ impl OpenCADStudio {
         let attedit_handle = self.tabs[i]
             .active_cmd
             .as_ref()
-            .and_then(|c| c.attedit_pending_handle());
+            .and_then(|c| c.attribute_edit().and_then(|c| c.attedit_pending_handle()));
         if let Some(ins_handle) = attedit_handle {
             let mode = self.tabs[i]
                 .active_cmd
                 .as_ref()
-                .and_then(|c| c.attedit_mode());
+                .and_then(|c| c.attribute_edit().and_then(|c| c.attedit_mode()));
             if let Some((kind, current)) = mode {
                 // Back to the window's block (Enter / Esc at Select block),
                 // or a pick the prompt refuses: say why and ask again.

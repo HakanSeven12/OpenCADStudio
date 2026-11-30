@@ -8,13 +8,17 @@
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="#0b1016" />
     <meta name="color-scheme" content="dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://www.google-analytics.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    />
     <link rel="canonical" href="{{url}}" />
     {{alternates}}
     {{icons}}
     <link rel="manifest" href="{{path}}site.webmanifest" />
     <link rel="stylesheet" href="/site.css?v={{css_version}}" />
     <script src="/site.js?v={{js_version}}"></script>
-    <script id="openaec-analytics-loader" src="https://open-aec.com/shared/analytics.js?v=20261026" defer></script>
+    <script id="openaec-analytics" src="/analytics.js?v={{analytics_version}}" defer></script>
     <link rel="preload" as="image" href="{{workspace}}" fetchpriority="high" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Open CAD Studio" />

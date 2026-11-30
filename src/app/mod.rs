@@ -774,6 +774,9 @@ pub(super) struct OpenCADStudio {
     /// scene gets a copy of (`set_pick_locked`, `set_layout_create_viewport`).
     pick_locked: bool,
     layout_create_viewport: bool,
+    /// SURFACEASSOCIATIVITY: whether new surfaces stay associative to the
+    /// objects they were made from. A profile setting (`set_surface_associativity`).
+    surface_associativity: bool,
     /// Frame-budget HUD (Phase 5.3): overlays the last wire re-tessellation
     /// cost and the shared performance trace on the active viewport. Toggled
     /// by the `PERF` command.
@@ -2637,6 +2640,7 @@ impl OpenCADStudio {
             anno_monitor: -2,
             pick_locked: true,
             layout_create_viewport: true,
+            surface_associativity: true,
             perf_hud: false,
             cycle_candidates: None,
             pre_cmd_tangent: None,

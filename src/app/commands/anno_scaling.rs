@@ -273,6 +273,12 @@ impl OpenCADStudio {
         }
     }
 
+    /// SURFACEASSOCIATIVITY, a profile setting; the ribbon shows it.
+    pub(crate) fn set_surface_associativity(&mut self, on: bool) {
+        self.surface_associativity = on;
+        self.ribbon.surface_associativity = on;
+    }
+
     /// ANNOMONITOR, a profile setting every drawing's scene follows.
     pub(crate) fn set_anno_monitor(&mut self, value: i16) {
         self.anno_monitor = value.clamp(-2, 2);

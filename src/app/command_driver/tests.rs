@@ -177,9 +177,8 @@ mod delobj_tests {
         }
         // A swept surface is associative by default (SURFACEASSOCIATIVITY 1)
         // and keeps the profile and path it follows, whatever DELOBJ says;
-        // DELOBJ reaches surfaces only with associativity off, a profile-wide
-        // switch this parallel test leaves alone.
-        assert!(crate::scene::model::sweep_model::surface_associativity());
+        // DELOBJ reaches surfaces only with associativity off.
+        assert!(OpenCADStudio::new_for_test().surface_associativity);
         for value in [2, 3] {
             assert_eq!(
                 sweep_source_presence(value, crate::command::ExtrudeMode::Surface),

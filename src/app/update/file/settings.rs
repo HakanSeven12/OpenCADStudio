@@ -209,7 +209,7 @@ impl OpenCADStudio {
             #[cfg(target_arch = "wasm32")]
             plot_styles_folder: None,
             attach_filter: crate::sys::attach_filter(),
-            surface_associativity: crate::scene::model::sweep_model::surface_associativity(),
+            surface_associativity: self.surface_associativity,
             ucs_ortho: crate::modules::view::view_cmd::ucs_ortho(),
             ucs_view: crate::modules::view::view_cmd::ucs_view(),
             layout_create_viewport: self.layout_create_viewport,
@@ -468,7 +468,7 @@ impl OpenCADStudio {
             crate::io::font_repo::set_support_folder(s.support_folder.as_ref().map(Into::into));
         }
         crate::sys::set_attach_filter(s.attach_filter);
-        crate::scene::model::sweep_model::set_surface_associativity(s.surface_associativity);
+        self.set_surface_associativity(s.surface_associativity);
         crate::modules::view::view_cmd::set_ucs_ortho(s.ucs_ortho);
         crate::modules::view::view_cmd::set_ucs_view(s.ucs_view);
         self.set_layout_create_viewport(s.layout_create_viewport);

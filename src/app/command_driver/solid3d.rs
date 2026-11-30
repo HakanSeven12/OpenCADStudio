@@ -118,7 +118,7 @@ impl OpenCADStudio {
                     None => self.add_surface_model(surface, body),
                 };
                 // An associative surface keeps reading its profile.
-                if sweep_model::surface_associativity() && path.is_none() && !created.is_null() {
+                if self.surface_associativity && path.is_none() && !created.is_null() {
                     use crate::scene::model::surface_sources::{
                         link_surface_sources, SurfaceSources,
                     };
@@ -394,7 +394,7 @@ impl OpenCADStudio {
                     body,
                 );
                 // An associative surface keeps reading its profile and axis.
-                if sweep_model::surface_associativity() && !created.is_null() {
+                if self.surface_associativity && !created.is_null() {
                     use crate::scene::model::surface_sources::{
                         link_surface_sources, SurfaceSources,
                     };
@@ -576,7 +576,7 @@ impl OpenCADStudio {
                 }
             };
             // An associative surface keeps the profile and path it reads.
-            let associative = surface && sweep_model::surface_associativity();
+            let associative = surface && self.surface_associativity;
             let deletes_path =
                 !associative && crate::app::delobj_deletes_auxiliary(delete_objects, surface);
             if deletes_path && self.tabs[i].scene.is_layer_locked(path_handle) {
@@ -756,7 +756,7 @@ impl OpenCADStudio {
                             })
                             .collect();
                         if let Some(single) = single.filter(|_| {
-                            crate::scene::model::sweep_model::surface_associativity()
+                            self.surface_associativity
                                 && guides.is_empty()
                                 && path.is_none()
                         }) {

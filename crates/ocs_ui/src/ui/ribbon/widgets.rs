@@ -51,6 +51,7 @@ pub(super) struct ToggleState {
     pub show_file_tabs: bool,
     pub show_layout_tabs: bool,
     pub group_selection: bool,
+    pub surface_associativity: bool,
 }
 
 // ── Layout constants ──────────────────────────────────────────────────────
@@ -495,7 +496,7 @@ pub(super) fn is_active_tool(id: &str, active_tool: &Option<String>, state: &Tog
         "FILETAB" => state.show_file_tabs,
         "LAYOUTTAB" => state.show_layout_tabs,
         "TOGGLEGROUPS" => state.group_selection,
-        "SURFACEASSOCIATIVITY" => crate::scene::model::sweep_model::surface_associativity(),
+        "SURFACEASSOCIATIVITY" => state.surface_associativity,
         "SURFACEMODELINGMODE" => crate::modules::surface::modeling_mode() == 1,
         "SURFACEAUTOTRIM" => crate::modules::mesh::var("SURFACEAUTOTRIM") != 0.0,
         id => active_tool.as_deref() == Some(id) || super::text_editor::lit(id),

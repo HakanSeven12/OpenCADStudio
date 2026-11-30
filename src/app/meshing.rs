@@ -101,7 +101,7 @@ impl OpenCADStudio {
         match name {
             "SURFACEASSOCIATIVITY" => {
                 use crate::scene::model::sweep_model;
-                sweep_model::set_surface_associativity(!sweep_model::surface_associativity());
+                self.set_surface_associativity(!self.surface_associativity);
                 self.save_config();
             }
             "SURFACEMODELINGMODE" => {

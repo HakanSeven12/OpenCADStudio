@@ -401,6 +401,8 @@ pub struct Ribbon {
     /// PICKSTYLE group selection of the drawing — drives the Group Selection
     /// button highlight.
     pub group_selection: bool,
+    /// SURFACEASSOCIATIVITY, for its button on the Surface tab.
+    pub surface_associativity: bool,
     pub open_dropdown: Option<String>,
     /// Title of the collapsed or minimized panel whose peek is open, if any.
     pub collapsed_open: Option<String>,
@@ -646,6 +648,7 @@ impl Ribbon {
             status_bar_hidden: false,
             show_layout_tabs: true,
             group_selection: true,
+            surface_associativity: true,
             open_dropdown: None,
             collapsed_open: None,
             last_cmd: HashMap::default(),
@@ -1290,6 +1293,7 @@ impl Ribbon {
             show_file_tabs: self.show_file_tabs,
             show_layout_tabs: self.show_layout_tabs,
             group_selection: self.group_selection,
+            surface_associativity: self.surface_associativity,
         }
     }
 

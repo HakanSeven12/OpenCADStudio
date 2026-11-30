@@ -459,20 +459,6 @@ pub fn link_sweep_expressions(
     );
 }
 
-/// SURFACEASSOCIATIVITY: whether new surfaces stay associative to the
-/// objects they were made from. A profile setting, so one value for every
-/// drawing.
-static SURFACE_ASSOCIATIVITY: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(true);
-
-pub fn surface_associativity() -> bool {
-    SURFACE_ASSOCIATIVITY.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub fn set_surface_associativity(on: bool) {
-    SURFACE_ASSOCIATIVITY.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
 /// The application name under which an associative swept surface keeps
 /// the profile and path it was swept from.
 pub const SWEEP_SOURCES_APP: &str = "OCS_SWEEP_SOURCES";

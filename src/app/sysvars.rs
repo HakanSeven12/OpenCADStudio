@@ -2208,14 +2208,14 @@ fn setvar_surfaceassociativity(
     cmd: &str,
 ) -> Option<Task<Message>> {
     use crate::scene::model::sweep_model;
-    let current = i16::from(sweep_model::surface_associativity());
+    let current = i16::from(app.surface_associativity);
     match value
         .as_deref()
         .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
     {
         Some(Some(mode)) => {
             if current != mode {
-                sweep_model::set_surface_associativity(mode == 1);
+                app.set_surface_associativity(mode == 1);
                 app.save_config();
             }
         }

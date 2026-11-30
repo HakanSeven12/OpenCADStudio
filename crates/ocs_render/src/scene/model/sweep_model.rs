@@ -14,8 +14,8 @@ use ocs_geom::space::{Plane, Vec3};
 pub use super::sweep_command_model::{
     assoc_edge_curve, assoc_source_supported, is_sweep_path, is_sweep_profile,
     link_sweep_expressions, link_sweep_sources, region_edge_curves, resweep_from_sources,
-    scaled_sweep_path_refusal, set_surface_associativity, spatial_profile, spatial_sweep_record,
-    surface_associativity, surface_sweep_record, sweep_expressions, sweep_record,
+    scaled_sweep_path_refusal, spatial_profile, spatial_sweep_record,
+    surface_sweep_record, sweep_expressions, sweep_record,
     sweep_refusal_code, sweep_selection_options, sweep_sources, swept_surface_entity,
     swept_with_options, AssocCurve, SWEEP_SOURCES_APP,
 };

@@ -2472,15 +2472,17 @@ const QSELECT_ANY_PROP: &str = "(Any property)";
 pub(super) fn qselect_overlay<'a>(
     state: &'a crate::app::QSelectState,
     transparent_for: Option<&'a str>,
-    types: &[(String, usize)],
-    properties: &[crate::app::QSelectPropertyChoice],
-    candidate_count: usize,
+    set_target: Option<crate::app::commands::SetTargetRow>,
     modal_offset: iced::Vector,
     modal_resize: iced::Vector,
 ) -> Element<'a, Message> {
+    let types = &state.available_types;
+    let properties = &state.available_properties;
+    let candidate_count = state.candidate_count;
     let measurement = qselect_content(
         state,
         transparent_for,
+        set_target.clone(),
         types,
         properties,
         candidate_count,
@@ -2489,6 +2491,7 @@ pub(super) fn qselect_overlay<'a>(
     let content = qselect_content(
         state,
         transparent_for,
+        set_target,
         types,
         properties,
         candidate_count,
@@ -2527,6 +2530,7 @@ fn qselect_type_label(name: &str) -> String {
 fn qselect_content<'a>(
     state: &'a crate::app::QSelectState,
     transparent_for: Option<&'a str>,
+    set_target: Option<crate::app::commands::SetTargetRow>,
     types: &[(String, usize)],
     properties: &[crate::app::QSelectPropertyChoice],
     candidate_count: usize,
@@ -3053,6 +3057,49 @@ fn qselect_content<'a>(
                 }))
             }),
     ];
+    // ── Target: the selection or a saved set ───────────────────────────
+    let result = match &set_target {
+        None => result,
+        Some(row_info) => {
+            use crate::app::QSelectTarget;
+            let mut result = result
+                .push(Space::new().height(10))
+                .push(heading(t!("Target")));
+            result = result.push(Space::new().height(5)).push(segmented(vec![
+                (
+                    Message::QSelect(QSelectMsg::SetTarget(QSelectTarget::Selection)),
+                    t!("Selection"),
+                    state.target == QSelectTarget::Selection,
+                ),
+                (
+                    Message::QSelect(QSelectMsg::SetTarget(QSelectTarget::Set)),
+                    t!("Selection set"),
+                    state.target == QSelectTarget::Set,
+                ),
+            ]));
+            if state.target == QSelectTarget::Set {
+                result = result.push(Space::new().height(5)).push(
+                    text_input(t!("Name of the set").as_ref(), &state.set_name)
+                        .on_input(|name| Message::QSelect(QSelectMsg::SetSetName(name)))
+                        .size(12)
+                        .width(field_width),
+                );
+                if !row_info.suggestions.is_empty() {
+                    let mut names = row![].spacing(4);
+                    for name in &row_info.suggestions {
+                        names = names.push(
+                            button(text(name.clone()).size(11))
+                                .on_press(Message::QSelect(QSelectMsg::SetSetName(name.clone())))
+                                .style(button_style(false))
+                                .padding([2, 8]),
+                        );
+                    }
+                    result = result.push(Space::new().height(4)).push(names);
+                }
+            }
+            result
+        }
+    };
 
     // ── Footer ─────────────────────────────────────────────────────────
     // A half-made draft beside finished conditions is no error: Add stays
@@ -3082,13 +3129,27 @@ fn qselect_content<'a>(
         && state.property.is_some()
         && state.value.is_empty()
         && !matches!(state.operator, QSelectOp::Any);
+    // With the Set target the button names the set, or says why it cannot.
+    let to_set = set_target
+        .as_ref()
+        .filter(|_| state.target == crate::app::QSelectTarget::Set);
+    let set_blocked = to_set.is_some_and(|row_info| row_info.problem.is_some());
     let select = dialog_button_styled_opt(
-        match transparent_for {
+        match (transparent_for, to_set) {
             _ if waiting_for_value => t!("Choose a value first"),
-            Some(command) => crate::tf!("Use {} in {}", state.live_count, command),
-            None => crate::tf!("Select {}", state.live_count),
+            (_, Some(row_info)) => {
+                std::borrow::Cow::Owned(row_info.problem.clone().unwrap_or_else(|| {
+                    crate::app::commands::set_target_caption(
+                        state.result,
+                        state.live_count,
+                        &state.set_name,
+                    )
+                }))
+            }
+            (Some(command), None) => crate::tf!("Use {} in {}", state.live_count, command),
+            (None, None) => crate::tf!("Select {}", state.live_count),
         },
-        can_select.then_some(Message::QSelect(QSelectMsg::Apply)),
+        (can_select && !set_blocked).then_some(Message::QSelect(QSelectMsg::Apply)),
         button::primary,
     );
     // The same conditions in FILTER, with groups and NOT (#2611).

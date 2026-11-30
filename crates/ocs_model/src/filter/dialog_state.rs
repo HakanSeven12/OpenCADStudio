@@ -4,6 +4,7 @@
 
 use super::{
     Condition, Filter, Item, Op, QSelectPropertyChoice, QSelectResult, QSelectSample, QSelectScope,
+    QSelectTarget,
 };
 
 /// A row of the editor: one at the root, or one inside a group.
@@ -26,6 +27,8 @@ pub struct FilterSeed {
     pub filter: Filter,
     pub scope: QSelectScope,
     pub result: QSelectResult,
+    pub target: QSelectTarget,
+    pub set_name: String,
     pub invert: bool,
     pub show: bool,
 }
@@ -35,6 +38,8 @@ pub struct FilterDialogState {
     pub filter: Filter,
     pub scope: QSelectScope,
     pub result: QSelectResult,
+    pub target: QSelectTarget,
+    pub set_name: String,
     pub invert: bool,
     pub show: bool,
     pub candidate_count: usize,

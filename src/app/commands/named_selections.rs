@@ -28,7 +28,124 @@ pub(in crate::app) fn valid_named_selection_name(name: &str) -> bool {
         && crate::scene::valid_block_name(name)
 }
 
+/// What the Target row of Quick Select and FILTER shows besides their own
+/// state: the saved names that start with the typed name, and what stops the
+/// matches from going to the set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::app) struct SetTargetRow {
+    pub suggestions: Vec<String>,
+    pub problem: Option<String>,
+}
+
+/// The saved names that a Target row suggests at most.
+const SET_SUGGESTIONS: usize = 6;
+
+/// The Select button's text for the Set target.
+pub(in crate::app) fn set_target_caption(
+    result: crate::app::QSelectResult,
+    count: usize,
+    name: &str,
+) -> String {
+    match result {
+        crate::app::QSelectResult::New => crate::tf!("Save {} as {}", count, name).into_owned(),
+        crate::app::QSelectResult::Add => crate::tf!("Add {} to {}", count, name).into_owned(),
+        crate::app::QSelectResult::Remove => {
+            crate::tf!("Remove {} from {}", count, name).into_owned()
+        }
+    }
+}
+
 impl OpenCADStudio {
+    /// The Target row of the active tab's Quick Select or FILTER; `None`
+    /// when the dialog works for another command or a block dialog, which
+    /// take the matches as the selection.
+    pub(in crate::app) fn set_target_row(
+        &self,
+        target: crate::app::QSelectTarget,
+        result: crate::app::QSelectResult,
+        name: &str,
+    ) -> Option<SetTargetRow> {
+        if self.transparent_select.is_some() || self.block_dialog_waits() {
+            return None;
+        }
+        if target == crate::app::QSelectTarget::Selection {
+            return Some(SetTargetRow::default());
+        }
+        let i = self.active_tab;
+        let typed = name.to_lowercase();
+        let suggestions = self.tabs[i]
+            .scene
+            .named_selection_names()
+            .into_iter()
+            .filter(|saved| {
+                let saved = saved.to_lowercase();
+                saved.starts_with(&typed) && saved != typed
+            })
+            .take(SET_SUGGESTIONS)
+            .collect();
+        let problem = self
+            .set_target_problem_in(i, target, result, name)
+            .map(|problem| Self::set_target_problem_text(problem, name));
+        Some(SetTargetRow {
+            suggestions,
+            problem,
+        })
+    }
+
+    /// What stops Quick Select or FILTER from sending its matches to the
+    /// target in tab `i`.
+    pub(in crate::app) fn set_target_problem_in(
+        &self,
+        i: usize,
+        target: crate::app::QSelectTarget,
+        result: crate::app::QSelectResult,
+        name: &str,
+    ) -> Option<crate::app::SetTargetProblem> {
+        crate::app::set_target_problem(
+            target,
+            result,
+            name,
+            valid_named_selection_name(name),
+            self.tabs[i].scene.has_named_selection(name),
+        )
+    }
+
+    /// What the dialogs say for `problem` with the set `name`.
+    pub(in crate::app) fn set_target_problem_text(
+        problem: crate::app::SetTargetProblem,
+        name: &str,
+    ) -> String {
+        use crate::app::SetTargetProblem as P;
+        match problem {
+            P::NoName => crate::t!("Name the set first").into_owned(),
+            P::HasSpace => crate::t!("NAMEDSEL: a selection set name has no spaces.").into_owned(),
+            P::InvalidName => crate::tf!("NAMEDSEL: '{name}' is not a valid name.").into_owned(),
+            P::NoSuchSet => crate::tf!("NAMEDSEL: no selection set named '{name}'.").into_owned(),
+        }
+    }
+
+    /// Send Quick Select's or FILTER's matches to the set `name`: New saves
+    /// them as the set, Add and Remove change it. The typed form of NAMEDSEL,
+    /// as at the command line, so each is one undo step.
+    pub(in crate::app) fn send_matches_to_set(
+        &mut self,
+        result: crate::app::QSelectResult,
+        name: &str,
+        matches: &[Handle],
+    ) -> Task<Message> {
+        use std::fmt::Write;
+        let sub = match result {
+            crate::app::QSelectResult::New => "SAVE",
+            crate::app::QSelectResult::Add => "ADD",
+            crate::app::QSelectResult::Remove => "REMOVE",
+        };
+        let mut text = format!("NAMEDSEL {sub} {name}");
+        for handle in matches {
+            let _ = write!(text, " {:X}", handle.value());
+        }
+        self.dispatch_command(&text)
+    }
+
     /// Save a set in one undo step. Returns whether a set was replaced and
     /// how many members the set holds.
     pub(in crate::app) fn save_named_selection_step(

@@ -134,6 +134,8 @@ mod mtext_follows_style_tests;
 mod mtext_import_tests;
 #[cfg(test)]
 mod mtext_style_from_selection_tests;
+#[cfg(test)]
+mod named_selection_filters_tests;
 mod navigation;
 pub(crate) mod node_graph;
 #[cfg(test)]

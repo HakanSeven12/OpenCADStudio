@@ -9,6 +9,7 @@ use crate::filter::QSelectOp;
 use crate::filter::QSelectPropertyChoice;
 use crate::filter::QSelectResult;
 use crate::filter::QSelectScope;
+use crate::filter::QSelectTarget;
 use crate::filter::dialog_state::FilterBucket;
 use crate::filter::dialog_state::FilterRow;
 use crate::filter::dialog_state::FilterSeed;
@@ -444,6 +445,10 @@ pub enum FilterMsg {
     Edit(FilterRow, FilterRowEdit),
     Scope(QSelectScope),
     Result(QSelectResult),
+    /// Where the matches go: the selection or a saved set.
+    Target(QSelectTarget),
+    /// The name of the set the matches go to.
+    SetName(String),
     Invert(bool),
     Show(bool),
     Focus(Option<FilterBucket>),
@@ -526,6 +531,10 @@ pub enum QSelectMsg {
     /// Include or exclude objects matching the filter.
     SetMode(QSelectMode),
     SetResult(QSelectResult),
+    /// Where the matches go: the selection or a saved set.
+    SetTarget(QSelectTarget),
+    /// The name of the set the matches go to.
+    SetSetName(String),
     /// Highlight the matches in the drawing.
     SetShow(bool),
     /// Tick or untick a picked object's property.

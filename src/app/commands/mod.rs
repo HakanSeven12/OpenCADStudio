@@ -52,7 +52,9 @@ mod named_selections_palette_tests;
 mod named_selections_tests;
 pub(in crate::app) use dgn_import::read_reference_drawings;
 pub(in crate::app) use geometry_cleanup::SCAN_TASK as GEOMETRY_CLEANUP_SCAN_TASK;
-pub(in crate::app) use named_selections::NamedSelectionSaveError;
+pub(in crate::app) use named_selections::{
+    set_target_caption, NamedSelectionSaveError, SetTargetRow,
+};
 mod dim;
 mod dim_cmd;
 mod dim_inspect;

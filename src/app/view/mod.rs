@@ -4161,19 +4161,9 @@ bg={bg_ms:.1}ms n={view_count}"
             Some(state) => self.layer_import_overlay(state),
             None => iced::widget::Space::new().width(0).height(0).into(),
         };
-        let qselect_layer: Element<'_, Message> = if let Some(state) = &self.qselect {
-            qselect_overlay(
-                state,
-                self.transparent_select.as_deref(),
-                &state.available_types,
-                &state.available_properties,
-                state.candidate_count,
-                self.modal_offset,
-                self.modal_resize,
-            )
-        } else {
-            iced::widget::Space::new().width(0).height(0).into()
-        };
+        let qselect_layer: Element<'_, Message> = self
+            .qselect_dialog()
+            .unwrap_or_else(|| iced::widget::Space::new().width(0).height(0).into());
 
         let open_progress_layer: Element<'_, Message> = if let Some(p) = self
             .opening
@@ -6938,4 +6928,18 @@ pub fn keypad_decimal_point() -> bool {
 
 pub fn set_keypad_decimal_point(on: bool) {
     KEYPAD_DECIMAL_POINT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+impl OpenCADStudio {
+    /// The Quick Select dialog, when it is open.
+    pub(in crate::app) fn qselect_dialog(&self) -> Option<Element<'_, Message>> {
+        let state = self.qselect.as_ref()?;
+        Some(qselect_overlay(
+            state,
+            self.transparent_select.as_deref(),
+            self.set_target_row(state.target, state.result, &state.set_name),
+            self.modal_offset,
+            self.modal_resize,
+        ))
+    }
 }

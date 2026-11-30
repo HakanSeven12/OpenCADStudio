@@ -8726,6 +8726,12 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "No selection sets. Select objects and click Save…" => Some(("named-selection-palette", "empty")),
         "{} of {} members cannot be picked now" => Some(("named-selection-palette", "out-of-reach")),
         "Show hidden and locked" => Some(("named-selection-palette", "show-hidden")),
+        "Save {} as {}" => Some(("named-selection-target", "save-as")),
+        "Add {} to {}" => Some(("named-selection-target", "add-to")),
+        "Remove {} from {}" => Some(("named-selection-target", "remove-from")),
+        "Name of the set" => Some(("named-selection-target", "name")),
+        "Name the set first" => Some(("named-selection-target", "name-first")),
+        "Selection set" => Some(("named-selection-target", "selection-set")),
         _ => None,
     }
 }

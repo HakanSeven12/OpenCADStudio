@@ -56,6 +56,51 @@ pub enum QSelectResult {
     Remove,
 }
 
+/// Where Quick Select and FILTER send what they find: the selection, or a
+/// selection set saved by name (NAMEDSEL), which the result saves, adds to
+/// or removes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QSelectTarget {
+    #[default]
+    Selection,
+    Set,
+}
+
+/// Why the matches cannot go to the set named as the target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetTargetProblem {
+    NoName,
+    HasSpace,
+    InvalidName,
+    /// Add and Remove need a saved set; New makes it.
+    NoSuchSet,
+}
+
+/// What stops the matches from going to the target. `name_valid` is the
+/// NAMEDSEL name rule for `name`; `set_exists` whether a set has that name.
+pub fn set_target_problem(
+    target: QSelectTarget,
+    result: QSelectResult,
+    name: &str,
+    name_valid: bool,
+    set_exists: bool,
+) -> Option<SetTargetProblem> {
+    if target == QSelectTarget::Selection {
+        return None;
+    }
+    if name.trim().is_empty() {
+        Some(SetTargetProblem::NoName)
+    } else if name.contains(char::is_whitespace) {
+        Some(SetTargetProblem::HasSpace)
+    } else if !name_valid {
+        Some(SetTargetProblem::InvalidName)
+    } else if result != QSelectResult::New && !set_exists {
+        Some(SetTargetProblem::NoSuchSet)
+    } else {
+        None
+    }
+}
+
 /// A picked object's properties ticked from the start: what describes it,
 /// not where it sits (#2611).
 pub const SAMPLE_TICKED_FIELDS: &[&str] = &["layer", "color", "linetype"];
@@ -189,6 +234,10 @@ pub struct QSelectState {
     pub value: String,
     pub mode: QSelectMode,
     pub result: QSelectResult,
+    /// The selection, or a saved set (`set_name`). Not remembered between
+    /// opens.
+    pub target: QSelectTarget,
+    pub set_name: String,
     pub error: Option<String>,
     /// Objects the conditions find right now.
     pub live_count: usize,

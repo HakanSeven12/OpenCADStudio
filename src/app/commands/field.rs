@@ -328,9 +328,24 @@ impl OpenCADStudio {
             &self.tabs[self.active_tab].scene.document,
             code,
             objects,
-            None,
+            self.field_preview_host(),
         )
         .unwrap_or_else(|| "----".to_string())
+    }
+
+    /// The entity a field being edited sits in: a cell formula reads the
+    /// other cells of its table, so `B5` has a value in the preview.
+    fn field_preview_host(&self) -> Option<document::Handle> {
+        let target = |state: &FieldDialogState| match state.target {
+            FieldTarget::TableCell(table, ..) => Some(table),
+            FieldTarget::EditText(host) => Some(host),
+            _ => None,
+        };
+        let state = self.field_dialog.as_ref()?;
+        match state.target {
+            FieldTarget::FormulaOperand => self.field_formula_parent.as_ref().and_then(target),
+            _ => target(state),
+        }
     }
 
     fn refresh_field_preview(&mut self) {
@@ -522,7 +537,9 @@ impl OpenCADStudio {
             FieldDialogMsg::DecimalSeparator(k) => state.decimal_separator = k,
             FieldDialogMsg::ThousandsSeparator(k) => state.thousands_separator = k,
             FieldDialogMsg::Coordinates(k) => state.coordinates = k,
+            // The preview is evaluated again below, as after every change.
             FieldDialogMsg::Evaluate => {}
+            FieldDialogMsg::FormulaCaret(at) => state.formula_caret = Some(at),
             FieldDialogMsg::HyperlinkText(v) => state.hyperlink_text = v,
             FieldDialogMsg::HyperlinkUrl(v) => state.hyperlink_url = v,
             FieldDialogMsg::BrowseHyperlink => {
@@ -565,8 +582,12 @@ impl OpenCADStudio {
             FieldDialogMsg::InsertField => {
                 // The formula waits beneath the dialog that picks its operand.
                 if state.target != FieldTarget::FormulaOperand {
+                    let shown = formula_with_marker(state);
                     self.field_formula_parent = self.field_dialog.take();
                     self.open_field_dialog(FieldTarget::FormulaOperand);
+                    if let Some(operand) = self.field_dialog.as_mut() {
+                        operand.parent_formula = Some(shown);
+                    }
                 }
                 return Task::none();
             }
@@ -677,8 +698,10 @@ impl OpenCADStudio {
                 // The field goes into the formula as an operand, `%<code>%`.
                 let (code, objects) = field.expect("set above");
                 if let Some(mut formula) = self.field_formula_parent.take() {
-                    let operand = typed_object_ids(&code, &objects);
-                    formula.formula.push_str(&format!("%<{operand}>%"));
+                    let operand = format!("%<{}>%", typed_object_ids(&code, &objects));
+                    let at = insertion_point(&formula);
+                    formula.formula.insert_str(at, &operand);
+                    formula.formula_caret = Some(at + operand.len());
                     self.field_dialog = Some(formula);
                     self.active_modal = Some(crate::app::ModalKind::Field);
                     self.refresh_field_preview();
@@ -732,6 +755,59 @@ pub(super) fn column_letters(mut column: usize) -> String {
 /// The short name a formula operand shows as in the formula box: its
 /// object's type and property ("Polyline Area"), the object a reference
 /// reads (a table), or the field's own name.
+/// Where Insert Field puts its operand: the caret of the formula box, else
+/// the end; never inside an operand or a character.
+fn insertion_point(state: &FieldDialogState) -> usize {
+    let formula = &state.formula;
+    let mut at = state
+        .formula_caret
+        .unwrap_or(formula.len())
+        .min(formula.len());
+    if let Some(span) = crate::ui::formula_input::operand_spans(formula)
+        .into_iter()
+        .find(|span| span.start < at && at < span.end)
+    {
+        at = span.end;
+    }
+    while !formula.is_char_boundary(at) {
+        at += 1;
+    }
+    at
+}
+
+/// The formula as its box shows it, each operand by its label, with `▮`
+/// where Insert Field puts the new operand.
+fn formula_with_marker(state: &FieldDialogState) -> String {
+    let formula = &state.formula;
+    let at = insertion_point(state);
+    let mut shown = String::new();
+    let mut from = 0;
+    for (i, span) in crate::ui::formula_input::operand_spans(formula)
+        .into_iter()
+        .enumerate()
+    {
+        if (from..=span.start).contains(&at) {
+            shown.push_str(&formula[from..at]);
+            shown.push('▮');
+            from = at;
+        }
+        shown.push_str(&formula[from..span.start]);
+        let label = state
+            .operand_labels
+            .get(i)
+            .map_or(&formula[span.clone()], String::as_str);
+        shown.push_str(&format!("[{label}]"));
+        from = span.end;
+    }
+    if from <= at {
+        shown.push_str(&formula[from..at]);
+        shown.push('▮');
+        from = at;
+    }
+    shown.push_str(&formula[from..]);
+    shown
+}
+
 fn operand_label(operand: &str, document: &document::Document) -> String {
     let inner = operand
         .strip_prefix("%<")
@@ -1107,6 +1183,65 @@ mod tests {
         assert_eq!(formula.name, "Formula");
         assert_eq!(formula.formula, format!("2*{}", area_operand(room)));
         assert_eq!(formula.preview, "8.000000");
+    }
+
+    #[test]
+    fn insert_field_goes_in_at_the_caret_with_the_formula_in_sight() {
+        let (mut app, i) = formula_dialog("(*2)");
+        let room = app.tabs[i]
+            .scene
+            .document
+            .add_entity(rectangle(2.0, 2.0))
+            .unwrap();
+        let _ = app.on_field_dialog(FieldDialogMsg::FormulaCaret(1));
+
+        let _ = app.on_field_dialog(FieldDialogMsg::InsertField);
+        let operand = app.field_dialog.as_ref().unwrap();
+        assert_eq!(operand.parent_formula.as_deref(), Some("(▮*2)"));
+        let _ = app.on_field_dialog(FieldDialogMsg::Name("Object"));
+        let _ = app.dispatch_field(&format!("_FIELD_OBJECT {:X}", room.value()), i);
+        let _ = app.on_field_dialog(FieldDialogMsg::ObjectProp("Area"));
+        let _ = app.on_field_dialog(FieldDialogMsg::Ok);
+
+        let formula = app.field_dialog.as_ref().expect("the formula comes back");
+        assert_eq!(formula.formula, format!("({}*2)", area_operand(room)));
+        assert_eq!(formula.preview, "8.000000");
+        assert_eq!(formula.parent_formula, None);
+
+        // A second field goes after the first, where the caret now is,
+        // and the picker shows the first by its label.
+        let _ = app.on_field_dialog(FieldDialogMsg::InsertField);
+        let shown = app.field_dialog.as_ref().unwrap().parent_formula.clone();
+        assert_eq!(shown.as_deref(), Some("([Polyline Area]▮*2)"));
+    }
+
+    #[test]
+    fn a_cell_formula_previews_its_cells_with_several_tables_in_the_drawing() {
+        use document::entities::Table;
+        use document::types::Vector3;
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let mut cells = Table::new(Vector3::ZERO, 4, 3);
+        cells.set_cell_text(2, 1, "5");
+        let scene = &mut app.tabs[i].scene;
+        let other = Table::new(Vector3::new(100.0, 0.0, 0.0), 4, 3);
+        scene.add_entity(EntityType::Table(Box::new(other)));
+        let table = scene.add_entity(EntityType::Table(Box::new(cells)));
+
+        app.open_field_dialog(FieldTarget::TableCell(table, 3, 2));
+        let _ = app.on_field_dialog(FieldDialogMsg::Name("Formula"));
+        let _ = app.on_field_dialog(FieldDialogMsg::Formula("B3*2".into()));
+        assert_eq!(app.field_dialog.as_ref().unwrap().preview, "10");
+
+        // Evaluate gives the same value, and so does an operand picked
+        // for that formula.
+        let _ = app.on_field_dialog(FieldDialogMsg::Evaluate);
+        assert_eq!(app.field_dialog.as_ref().unwrap().preview, "10");
+        let _ = app.on_field_dialog(FieldDialogMsg::InsertField);
+        let _ = app.on_field_dialog(FieldDialogMsg::Name("Formula"));
+        let _ = app.on_field_dialog(FieldDialogMsg::Formula("B3+1".into()));
+        assert_eq!(app.field_dialog.as_ref().unwrap().preview, "6");
     }
 
     /// A hatch has no boundary wire, so Select object must hit-test fills

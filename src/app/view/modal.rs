@@ -937,7 +937,9 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::Field => {
                 let state = self.field_dialog.as_ref()?;
-                sized_flow(ex, 760, 660, |flow| {
+                // An operand picker also shows the formula it goes into.
+                let h = if state.parent_formula.is_some() { 730 } else { 660 };
+                sized_flow(ex, 760, h, |flow| {
                     crate::ui::window::field_dialog::view(state, flow)
                 })
             }

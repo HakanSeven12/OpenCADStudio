@@ -2162,6 +2162,45 @@ impl Snapper {
         // wire has no finite box, so it is in range everywhere; hundreds of
         // thousands of them made those passes quadratic and froze (#1952).
         let can_cross = |w: &WireModel| w.points.len() >= 2 || !w.tangent_geoms.is_empty();
+        // A circle's box holds its centre, so a huge circle whose curve runs far
+        // outside the aperture is still "in range". It cannot cross anything
+        // here, and its thousands of tessellated points closed the pairwise
+        // gate below for every other wire in the drawing (#3858).
+        let curve_far_from_cursor = |w: &WireModel| {
+            flat_ortho
+                && !w.tangent_geoms.is_empty()
+                && w.tangent_geoms.iter().all(|geom| {
+                    let (center, radius) = match *geom {
+                        TangentGeom::Circle { center, radius } => {
+                            (DVec3::from(center.map(f64::from)), radius as f64)
+                        }
+                        TangentGeom::PlanarCircle {
+                            center,
+                            axis_x,
+                            axis_y,
+                            radius,
+                        }
+                        | TangentGeom::Arc {
+                            center,
+                            axis_x,
+                            axis_y,
+                            radius,
+                            ..
+                        } => {
+                            let normal = DVec3::from(axis_x).cross(DVec3::from(axis_y));
+                            if normal.x.abs() > 1e-9 || normal.y.abs() > 1e-9 {
+                                return false;
+                            }
+                            (DVec3::from(center), radius)
+                        }
+                        _ => return false,
+                    };
+                    let ring = (cursor_world.truncate().distance(center.truncate()) - radius.abs())
+                        .abs();
+                    let pad = (center.x.abs().max(center.y.abs()) + radius.abs()) * 1e-9;
+                    ring.is_finite() && ring > 2.0 * world_snap_r as f64 + pad
+                })
+        };
         let mut pairwise_wires: Vec<&WireModel> = Vec::new();
         // POINT wires offer only their Node; their glyph strokes stay out of
         // every geometric snap below.
@@ -2174,7 +2213,7 @@ impl Snapper {
                         in_range_nodes.push(w);
                     }
                 } else if !w.is_display_only() && wire_in_range(w) {
-                    if can_cross(w) {
+                    if can_cross(w) && !curve_far_from_cursor(w) {
                         // At least one unit each: a pair costs work even
                         // when neither wire carries points.
                         in_range_pts += w.points.len().max(1);
@@ -2495,7 +2534,7 @@ impl Snapper {
             // Unindexed fallback: also test non-adjacent segments belonging to the
             // same wire. A polyline is one entity but its own segments may cross.
             if local_segments.is_none() {
-                for wire in in_range_wires.iter() {
+                for &wire in &pairwise_wires {
                     let src = wire_source(wire);
                     let segment_count = wire.points.len().saturating_sub(1);
 
@@ -2537,7 +2576,9 @@ impl Snapper {
             if let Some(segments) = &local_segments {
                 let local_wires: Vec<_> = wires
                     .iter()
-                    .filter(|wire| can_cross(wire) && wire_in_range(wire))
+                    .filter(|wire| {
+                        can_cross(wire) && wire_in_range(wire) && !curve_far_from_cursor(wire)
+                    })
                     .collect();
                 // The indexed segment sweep below already handles line-line
                 // intersections. Exact curve solving is needed only when at

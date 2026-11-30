@@ -57,7 +57,7 @@ mod dim_update_regen_tests {
         let (mut app, line, dimension) = app_with_associative_dimension();
         let i = app.active_tab;
         if let Some(document::EntityType::Line(line)) =
-            app.tabs[i].scene.document.get_entity_mut(line)
+            app.tabs[i].scene.session.document.get_entity_mut(line)
         {
             line.start = Vector3::new(10.0, 0.0, 0.0);
             line.end = Vector3::new(60.0, 0.0, 0.0);
@@ -68,7 +68,7 @@ mod dim_update_regen_tests {
         let dimension = as_dimension(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(dimension)
                 .expect("dimension"),
         )
@@ -87,8 +87,8 @@ mod dim_update_regen_tests {
         let i = app.active_tab;
         let mut style = document::tables::DimStyle::new("TALL");
         style.dimtxt = 5.0;
-        let _ = app.tabs[i].scene.document.dim_styles.add(style);
-        app.tabs[i].scene.document.header.current_dimstyle_name = "TALL".into();
+        let _ = app.tabs[i].scene.session.document.dim_styles.add(style);
+        app.tabs[i].scene.session.document.header.current_dimstyle_name = "TALL".into();
 
         app.tabs[i].scene.select_entity(dimension, false);
         let _ = app.run_command_line("DIMUPDATE");
@@ -96,7 +96,7 @@ mod dim_update_regen_tests {
         let dimension = as_dimension(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(dimension)
                 .expect("dimension"),
         )
@@ -113,7 +113,7 @@ mod dim_update_regen_tests {
     fn dimregen_reports_a_broken_association_instead_of_skipping_it() {
         let (mut app, line, _) = app_with_associative_dimension();
         let i = app.active_tab;
-        app.tabs[i].scene.document.remove_entity(line);
+        app.tabs[i].scene.session.document.remove_entity(line);
 
         let _ = app.run_command_line("DIMREGEN");
 

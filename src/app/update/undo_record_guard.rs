@@ -180,7 +180,7 @@ fn begin(app: &OpenCADStudio, name: String) -> Frame {
             .iter()
             .map(|tab| TabBefore {
                 id: tab.id,
-                document: tab.scene.document.clone(),
+                document: tab.scene.session.document.clone(),
                 undo_len: tab.history.undo_stack.len(),
                 redo_len: tab.history.redo_stack.len(),
                 edit_revision: tab.edit_revision,
@@ -307,7 +307,7 @@ pub(super) fn check(
         let Some(tab) = app.tabs.iter_mut().find(|tab| tab.id == before.id) else {
             continue;
         };
-        let Some(what) = difference(&mut before.document, &mut tab.scene.document) else {
+        let Some(what) = difference(&mut before.document, &mut tab.scene.session.document) else {
             continue;
         };
         let evidence = Evidence {

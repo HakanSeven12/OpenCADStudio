@@ -9,11 +9,11 @@ impl Scene {
     /// when there is no active viewport.
     /// Convert a paper-space point to model space (precise at UTM scale).
     pub fn paper_to_model(&self, paper_pt: glam::DVec3) -> glam::DVec3 {
-        let vp_handle = match self.active_viewport {
+        let vp_handle = match self.session.active_viewport {
             Some(h) => h,
             None => return paper_pt,
         };
-        let vp = match self.document.get_entity(vp_handle) {
+        let vp = match self.session.document.get_entity(vp_handle) {
             Some(document::EntityType::Viewport(vp)) => vp,
             _ => return paper_pt,
         };
@@ -43,11 +43,11 @@ impl Scene {
     /// camera ([`viewport_edit_frame`]) rather than mapping onto the sheet.
     #[allow(dead_code)]
     pub fn model_to_paper(&self, model_pt: glam::DVec3) -> glam::DVec3 {
-        let vp_handle = match self.active_viewport {
+        let vp_handle = match self.session.active_viewport {
             Some(h) => h,
             None => return model_pt,
         };
-        let vp = match self.document.get_entity(vp_handle) {
+        let vp = match self.session.document.get_entity(vp_handle) {
             Some(document::EntityType::Viewport(vp)) => vp,
             _ => return model_pt,
         };
@@ -80,7 +80,7 @@ impl Scene {
         &self,
         canvas_px: (f32, f32),
     ) -> Option<(view::camera::Camera, iced::Rectangle)> {
-        self.viewport_edit_frame_for(self.active_viewport?, canvas_px)
+        self.viewport_edit_frame_for(self.session.active_viewport?, canvas_px)
     }
 
     /// Camera and canvas rectangle for snapping through an inactive viewport.
@@ -102,7 +102,7 @@ impl Scene {
     ) -> Option<crate::scene::viewport_ref::ViewportFrame> {
         use crate::scene::viewport_ref::ViewportFrame;
 
-        let (paper_center, vp_height, locked) = match self.document.get_entity(vp_handle) {
+        let (paper_center, vp_height, locked) = match self.session.document.get_entity(vp_handle) {
             Some(EntityType::Viewport(vp)) => (
                 glam::DVec2::new(vp.center.x, vp.center.y),
                 vp.height,
@@ -194,7 +194,7 @@ impl Scene {
             ..frame
         }
         .paper_to_model(frame.paper_center.extend(0.0));
-        let Some(EntityType::Viewport(vp)) = self.document.get_entity_mut(vp_handle) else {
+        let Some(EntityType::Viewport(vp)) = self.session.document.get_entity_mut(vp_handle) else {
             return false;
         };
         vp.view_target.x = target.x;
@@ -216,7 +216,7 @@ impl Scene {
         &self,
         paper: glam::DVec3,
     ) -> Vec<crate::scene::viewport_ref::ViewportFrame> {
-        if self.current_layout == "Model" || self.active_viewport.is_some() {
+        if self.session.current_layout == "Model" || self.session.active_viewport.is_some() {
             return Vec::new();
         }
         self.layout_content_viewports()
@@ -235,7 +235,7 @@ impl Scene {
 
     /// Test the viewport rectangle and optional nonrectangular clip boundary.
     pub fn viewport_displays_paper_point(&self, vp_handle: Handle, paper: glam::DVec2) -> bool {
-        let Some(EntityType::Viewport(vp)) = self.document.get_entity(vp_handle) else {
+        let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(vp_handle) else {
             return false;
         };
         let hw = (vp.width * 0.5).abs();
@@ -250,7 +250,7 @@ impl Scene {
             return true;
         }
         let Some(boundary) = self
-            .document
+            .session.document
             .get_entity(vp.clip_boundary_handle)
             .and_then(crate::entities::curve::entity_curve)
         else {
@@ -343,9 +343,9 @@ mod viewport_zoom_tests {
         viewport.height = 100.0;
         viewport.view_height = 200.0;
         let handle = scene.add_entity(EntityType::Viewport(Box::new(viewport)));
-        scene.active_viewport = Some(handle);
+        scene.session.active_viewport = Some(handle);
 
-        let view_height = |scene: &Scene| match scene.document.get_entity(handle) {
+        let view_height = |scene: &Scene| match scene.session.document.get_entity(handle) {
             Some(EntityType::Viewport(vp)) => vp.view_height,
             _ => panic!("the viewport is still there"),
         };
@@ -418,14 +418,14 @@ impl Scene {
     /// target left the camera auto-fitting to the model centre while the cursor
     /// math used the origin, and pan toggled the two (jitter).
     pub fn normalize_active_viewport_view(&mut self) {
-        let Some(vp_handle) = self.active_viewport else {
+        let Some(vp_handle) = self.session.active_viewport else {
             return;
         };
         let Some(cam) = self.camera_for_viewport(vp_handle) else {
             return;
         };
         let eff_h = cam.ortho_size() as f64 * 2.0;
-        if let Some(document::EntityType::Viewport(vp)) = self.document.get_entity_mut(vp_handle) {
+        if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(vp_handle) {
             vp.view_target.x = cam.target.x;
             vp.view_target.y = cam.target.y;
             vp.view_center.x = 0.0;
@@ -458,10 +458,10 @@ impl Scene {
         max: glam::Vec3,
         bordered: bool,
     ) -> bool {
-        let Some(viewport_handle) = self.active_viewport else {
+        let Some(viewport_handle) = self.session.active_viewport else {
             return false;
         };
-        let (width, height, locked) = match self.document.get_entity(viewport_handle) {
+        let (width, height, locked) = match self.session.document.get_entity(viewport_handle) {
             Some(document::EntityType::Viewport(viewport)) => {
                 (viewport.width, viewport.height, viewport.status.locked)
             }
@@ -481,7 +481,7 @@ impl Scene {
             .then(|| ((width / paper_wpp) as f32, (height / paper_wpp) as f32));
         camera.fit_to_bounds_bordered_f32(min, max, (width / height.max(1e-9)) as f32, pixels);
         if let Some(document::EntityType::Viewport(viewport)) =
-            self.document.get_entity_mut(viewport_handle)
+            self.session.document.get_entity_mut(viewport_handle)
         {
             viewport.view_target.x = camera.target.x;
             viewport.view_target.y = camera.target.y;
@@ -502,7 +502,7 @@ impl Scene {
     /// The delta is converted to model-space units using the camera and viewport scale.
     /// No-op when there is no active viewport.
     pub fn pan_active_viewport(&mut self, screen_dx: f32, screen_dy: f32, bounds: iced::Rectangle) {
-        let vp_handle = match self.active_viewport {
+        let vp_handle = match self.session.active_viewport {
             Some(h) => h,
             None => return,
         };
@@ -513,7 +513,7 @@ impl Scene {
         };
 
         // Read viewport dims (immutable borrow ends here).
-        let (view_height, vp_height, locked) = match self.document.get_entity(vp_handle) {
+        let (view_height, vp_height, locked) = match self.session.document.get_entity(vp_handle) {
             Some(document::EntityType::Viewport(vp)) => {
                 (vp.view_height as f32, vp.height as f32, vp.status.locked)
             }
@@ -540,7 +540,7 @@ impl Scene {
         let cam_up = vp_cam.rotation * glam::Vec3::Y;
         let model_delta = -(cam_right * screen_dx * speed) + (cam_up * screen_dy * speed);
 
-        if let Some(document::EntityType::Viewport(vp)) = self.document.get_entity_mut(vp_handle) {
+        if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(vp_handle) {
             vp.view_target.x += model_delta.x as f64;
             vp.view_target.y += model_delta.y as f64;
             vp.view_target.z += model_delta.z as f64;
@@ -558,11 +558,11 @@ impl Scene {
     }
 
     pub(super) fn scale_active_viewport(&mut self, factor: f64, cursor_paper: Option<glam::Vec2>) {
-        let vp_handle = match self.active_viewport {
+        let vp_handle = match self.session.active_viewport {
             Some(h) => h,
             None => return,
         };
-        if let Some(document::EntityType::Viewport(vp)) = self.document.get_entity_mut(vp_handle) {
+        if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(vp_handle) {
             if vp.status.locked {
                 return;
             }
@@ -602,7 +602,7 @@ impl Scene {
     /// Orbit the active viewport's view direction by the given screen-pixel delta.
     /// No-op when there is no active viewport or it is locked.
     pub fn orbit_active_viewport(&mut self, delta_x: f32, delta_y: f32) {
-        let vp_handle = match self.active_viewport {
+        let vp_handle = match self.session.active_viewport {
             Some(h) => h,
             None => return,
         };
@@ -619,7 +619,7 @@ impl Scene {
         // negating Y here made each drag step read back a Y-mirrored camera,
         // flipping the model between a rotation and its opposite every frame.
         let eye = cam.rotation * glam::Vec3::Z;
-        if let Some(document::EntityType::Viewport(vp)) = self.document.get_entity_mut(vp_handle) {
+        if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(vp_handle) {
             if vp.status.locked {
                 return;
             }
@@ -634,7 +634,7 @@ impl Scene {
     /// current value so the up-sense is preserved across successive
     /// snaps. No-op when there is no active viewport or it is locked.
     pub fn snap_active_viewport_to_direction(&mut self, eye_dir: glam::Vec3, ucs: glam::Mat4) {
-        let vp_handle = match self.active_viewport {
+        let vp_handle = match self.session.active_viewport {
             Some(h) => h,
             None => return,
         };
@@ -665,7 +665,7 @@ impl Scene {
             .normalize_or(glam::Vec3::Y);
         let roll = up0.cross(desired_up).dot(dir).atan2(up0.dot(desired_up));
         let twist = -roll as f64;
-        if let Some(document::EntityType::Viewport(vp)) = self.document.get_entity_mut(vp_handle) {
+        if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(vp_handle) {
             if vp.status.locked {
                 return;
             }
@@ -686,7 +686,7 @@ impl Scene {
         &mut self,
         f: impl FnOnce(&mut view::camera::Camera),
     ) -> bool {
-        let Some(vp_handle) = self.active_viewport else {
+        let Some(vp_handle) = self.session.active_viewport else {
             return false;
         };
         let mut tmp = self.camera_for_viewport(vp_handle).unwrap_or_default();
@@ -704,7 +704,7 @@ impl Scene {
         let roll = up0.cross(desired_up).dot(dir).atan2(up0.dot(desired_up));
         let twist = -roll as f64;
         let mut changed = false;
-        if let Some(document::EntityType::Viewport(vp)) = self.document.get_entity_mut(vp_handle) {
+        if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(vp_handle) {
             if vp.status.locked {
                 return false;
             }
@@ -725,8 +725,8 @@ impl Scene {
     /// Render mode of the active paper-space viewport, or `None` when no
     /// viewport is active (PSPACE / model layout).
     pub fn active_viewport_render_mode(&self) -> Option<document::entities::ViewportRenderMode> {
-        let h = self.active_viewport?;
-        match self.document.get_entity(h) {
+        let h = self.session.active_viewport?;
+        match self.session.document.get_entity(h) {
             Some(document::EntityType::Viewport(vp)) => Some(vp.render_mode),
             _ => None,
         }
@@ -739,10 +739,10 @@ impl Scene {
         &mut self,
         mode: document::entities::ViewportRenderMode,
     ) -> bool {
-        let Some(h) = self.active_viewport else {
+        let Some(h) = self.session.active_viewport else {
             return false;
         };
-        if let Some(document::EntityType::Viewport(vp)) = self.document.get_entity_mut(h) {
+        if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(h) {
             vp.render_mode = mode;
             true
         } else {
@@ -781,7 +781,7 @@ impl Scene {
     /// check, which must test the camera the cube actually reflects (the paper
     /// camera always looks straight down, so testing it flipped every snap).
     pub fn active_gaze_dir(&self) -> glam::Vec3 {
-        if let Some(h) = self.active_viewport {
+        if let Some(h) = self.session.active_viewport {
             if let Some(cam) = self.camera_for_viewport(h) {
                 return cam.rotation * glam::Vec3::Z;
             }
@@ -790,7 +790,7 @@ impl Scene {
     }
 
     pub fn active_camera_rotation(&self) -> glam::Quat {
-        if let Some(handle) = self.active_viewport {
+        if let Some(handle) = self.session.active_viewport {
             if let Some(camera) = self.camera_for_viewport(handle) {
                 return camera.rotation;
             }
@@ -800,33 +800,33 @@ impl Scene {
 
     /// Camera owning navigation, including an entered paper-space viewport.
     pub fn navigation_camera(&self) -> view::camera::Camera {
-        self.active_viewport
+        self.session.active_viewport
             .and_then(|h| self.camera_for_viewport(h))
             .unwrap_or_else(|| self.view_state.camera.borrow().clone())
     }
 
     pub fn navigation_locked(&self) -> bool {
-        self.active_viewport.is_some_and(|h| {
-            !matches!(self.document.get_entity(h), Some(document::EntityType::Viewport(v)) if !v.status.locked)
+        self.session.active_viewport.is_some_and(|h| {
+            !matches!(self.session.document.get_entity(h), Some(document::EntityType::Viewport(v)) if !v.status.locked)
         })
     }
 
     /// The viewports the status-bar lock acts on: the one entered, else the
     /// selected viewports of the current layout.
     pub fn lockable_viewports(&self) -> Vec<Handle> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return Vec::new();
         }
         let is_viewport = |handle: &Handle| {
             matches!(
-                self.document.get_entity(*handle),
+                self.session.document.get_entity(*handle),
                 Some(document::EntityType::Viewport(vp))
-                    if !Self::is_sheet_viewport(&self.document, vp)
+                    if !Self::is_sheet_viewport(&self.session.document, vp)
             )
         };
-        match self.active_viewport.filter(is_viewport) {
+        match self.session.active_viewport.filter(is_viewport) {
             Some(active) => vec![active],
-            None => self.selection_set.selected.iter().copied().filter(is_viewport).collect(),
+            None => self.session.selection_set.selected.iter().copied().filter(is_viewport).collect(),
         }
     }
 
@@ -837,7 +837,7 @@ impl Scene {
         (!handles.is_empty()).then(|| {
             handles.iter().all(|handle| {
                 matches!(
-                    self.document.get_entity(*handle),
+                    self.session.document.get_entity(*handle),
                     Some(document::EntityType::Viewport(vp)) if vp.status.locked
                 )
             })
@@ -850,8 +850,8 @@ impl Scene {
         if self.navigation_locked() {
             return false;
         }
-        if let Some(handle) = self.active_viewport {
-            if let Some(document::EntityType::Viewport(vp)) = self.document.get_entity_mut(handle) {
+        if let Some(handle) = self.session.active_viewport {
+            if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(handle) {
                 vp.view_target.x = camera.target.x;
                 vp.view_target.y = camera.target.y;
                 vp.view_target.z = camera.target.z;
@@ -872,7 +872,7 @@ impl Scene {
     }
 
     pub fn active_camera_projection(&self) -> view::camera::Projection {
-        if let Some(handle) = self.active_viewport {
+        if let Some(handle) = self.session.active_viewport {
             if let Some(camera) = self.camera_for_viewport(handle) {
                 return camera.projection;
             }
@@ -888,7 +888,7 @@ impl Scene {
         // `cam_rotation`): the active context's camera composed with the
         // ViewCube UCS. Inside a floating viewport that's the viewport's own
         // camera; the UCS factor applies in both cases.
-        if let Some(h) = self.active_viewport {
+        if let Some(h) = self.session.active_viewport {
             if let Some(cam) = self.camera_for_viewport(h) {
                 return cam.view_rotation_mat() * self.viewcube_ucs_mat();
             }
@@ -902,7 +902,7 @@ impl Scene {
     pub fn viewcube_ucs_mat(&self) -> glam::Mat4 {
         // UCS applies in model space and inside a floating viewport (MSPACE);
         // plain paper space stays WCS.
-        if self.current_layout == "Model" || self.active_viewport.is_some() {
+        if self.session.current_layout == "Model" || self.session.active_viewport.is_some() {
             self.view_state.viewcube_ucs
         } else {
             glam::Mat4::IDENTITY
@@ -920,7 +920,7 @@ impl Scene {
         handles
             .iter()
             .filter_map(|handle| {
-                let Some(EntityType::Viewport(vp)) = self.document.get_entity(*handle) else {
+                let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(*handle) else {
                     return None;
                 };
                 if !vp.is_on() {
@@ -947,7 +947,7 @@ impl Scene {
     /// Content (floating) viewports of the current paper layout, in draw order
     /// (the last entry draws on top). Empty in the Model layout.
     pub fn layout_content_viewports(&self) -> Arc<Vec<Handle>> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return Arc::new(Vec::new());
         }
         let (_, _, handles) = self.paper_viewport_handles();
@@ -959,7 +959,7 @@ impl Scene {
     /// layer is off still shows its model content, so it still snaps.
     pub fn viewport_displays_content(&self, vp_handle: Handle) -> bool {
         matches!(
-            self.document.get_entity(vp_handle),
+            self.session.document.get_entity(vp_handle),
             Some(EntityType::Viewport(vp)) if vp.is_on()
         )
     }
@@ -969,7 +969,7 @@ impl Scene {
     pub fn first_user_viewport(&self) -> Option<Handle> {
         let (_, _, handles) = self.paper_viewport_handles();
         handles.iter().find_map(|handle| {
-            let Some(EntityType::Viewport(vp)) = self.document.get_entity(*handle) else {
+            let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(*handle) else {
                 return None;
             };
             if vp.is_on() {

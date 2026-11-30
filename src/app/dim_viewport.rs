@@ -33,7 +33,7 @@ impl OpenCADStudio {
         candidate: Option<ViewportFrame>,
     ) -> DimensionMeasureSpace {
         let scene = &self.tabs[i].scene;
-        if scene.current_layout == "Model" || scene.active_viewport.is_some() {
+        if scene.session.current_layout == "Model" || scene.session.active_viewport.is_some() {
             return DimensionMeasureSpace::Direct;
         }
         let mut frame: Option<ViewportFrame> = None;
@@ -209,7 +209,7 @@ impl OpenCADStudio {
         {
             if !preserve_base_style {
                 crate::scene::creation_style::apply_current_creation_styles(
-                    &scene.document,
+                    &scene.session.document,
                     &mut entity,
                 );
             }
@@ -290,7 +290,7 @@ impl OpenCADStudio {
         .or_else(|| {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .dim_styles
                 .iter()
                 .find(|s| s.name.eq_ignore_ascii_case(&dimension.base().style_name))

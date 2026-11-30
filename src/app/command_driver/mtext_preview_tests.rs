@@ -32,7 +32,7 @@ fn mtext_preview_cleared_after_commit() {
     let _ = app.update(Message::MTextOk);
     assert!(app.mtext_editor.is_none());
     assert_eq!(
-        app.tabs[app.active_tab].scene.document.entities().count(),
+        app.tabs[app.active_tab].scene.session.document.entities().count(),
         1
     );
     assert!(
@@ -56,7 +56,7 @@ fn mtext_preview_cleared_after_editor_escape() {
     open_editor(&mut app);
     let _ = app.update(Message::CommandEscape);
     assert!(app.mtext_editor.is_none());
-    assert_eq!(app.tabs[i].scene.document.entities().count(), 0);
+    assert_eq!(app.tabs[i].scene.session.document.entities().count(), 0);
     assert!(
         app.tabs[i].scene.previews.preview_wires.is_empty(),
         "MTEXT corner rectangle remains after editor Esc"

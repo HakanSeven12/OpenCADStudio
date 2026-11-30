@@ -293,7 +293,7 @@ pub fn collect_flatten_handles(scene: &Scene) -> Vec<Handle> {
 pub fn plan_flatten(scene: &Scene, handles: &[Handle]) -> Vec<EntityType> {
     let mut out = Vec::with_capacity(handles.len());
     for &handle in handles {
-        if let Some(entity) = scene.document.get_entity(handle) {
+        if let Some(entity) = scene.session.document.get_entity(handle) {
             if let Some(flattened) = flatten_entity_z(entity) {
                 out.push(flattened);
             }

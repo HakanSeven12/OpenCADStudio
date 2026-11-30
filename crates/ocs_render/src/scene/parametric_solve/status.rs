@@ -93,7 +93,7 @@ impl Scene {
         let scope = super::super::parametric_constraints::ParametricScope::Block(definition);
         let empty = super::super::parametric_constraints::ParametricConstraintSet::new(scope);
         let set = self
-            .parametrics.parametric_constraints
+            .session.parametric_constraints
             .iter()
             .find(|set| set.scope == scope)
             .unwrap_or(&empty);
@@ -103,14 +103,14 @@ impl Scene {
                 if entry.definition == definition
                     && entry.epoch == self.epochs.geometry_epoch
                     && entry.constraints == set.constraints
-                    && entry.parameters == self.parametrics.named_parameters
+                    && entry.parameters == self.session.named_parameters
                     && entry.local == set.local_parameters
                 {
                     return std::sync::Arc::clone(&entry.report);
                 }
             }
         }
-        let report = std::sync::Arc::new(analyze(&self.document, &self.parametrics.named_parameters, set));
+        let report = std::sync::Arc::new(analyze(&self.session.document, &self.session.named_parameters, set));
         let changed = self
             .caches.constraint_status_cache
             .borrow()
@@ -126,7 +126,7 @@ impl Scene {
             definition,
             epoch: self.epochs.geometry_epoch,
             constraints: set.constraints.clone(),
-            parameters: self.parametrics.named_parameters.clone(),
+            parameters: self.session.named_parameters.clone(),
             local: set.local_parameters.clone(),
             report: std::sync::Arc::clone(&report),
         });
@@ -158,7 +158,7 @@ impl Scene {
     ) -> Option<[f32; 4]> {
         let definition = self.block_edit.block_edit_block?;
         if !self.constraint_shading_active()
-            || self.document.get_entity(handle)?.common().owner_handle != definition
+            || self.session.document.get_entity(handle)?.common().owner_handle != definition
         {
             return None;
         }
@@ -240,7 +240,7 @@ impl Scene {
         entity: Handle,
     ) -> Status {
         if self
-            .document
+            .session.document
             .get_entity(entity)
             .is_none_or(|e| e.common().owner_handle != definition)
         {

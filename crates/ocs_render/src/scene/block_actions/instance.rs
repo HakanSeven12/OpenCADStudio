@@ -1953,15 +1953,15 @@ pub fn materialize(
     evaluated: &Document,
 ) -> Result<Document, &'static str> {
     let mut scene = crate::scene::Scene::new();
-    scene.document = doc.clone();
-    authoring::tag_members(&mut scene.document, def);
+    scene.session.document = doc.clone();
+    authoring::tag_members(&mut scene.session.document, def);
     scene.dynamic_representation(insert);
-    let Some(EntityType::Insert(reference)) = scene.document.get_entity(insert) else {
+    let Some(EntityType::Insert(reference)) = scene.session.document.get_entity(insert) else {
         return Err("Missing block reference.");
     };
     let name = reference.block_name.clone();
     if scene
-        .document
+        .session.document
         .block_records
         .get(&name)
         .is_none_or(|b| b.handle == def)
@@ -1995,13 +1995,13 @@ pub fn materialize(
         if !position.is_finite() {
             return Err("The parameter value produces non-finite geometry.");
         }
-        let Some(EntityType::Insert(reference)) = scene.document.get_entity_mut(insert) else {
+        let Some(EntityType::Insert(reference)) = scene.session.document.get_entity_mut(insert) else {
             unreachable!()
         };
         reference.insert_point = native(position);
         let id = basepoint.parameter.parameter.element.eval.node_id;
-        if let Some(handle) = cache(&scene.document, insert, id)? {
-            let Some(ObjectType::XRecord(record)) = scene.document.objects.get_mut(&handle) else {
+        if let Some(handle) = cache(&scene.session.document, insert, id)? {
+            let Some(ObjectType::XRecord(record)) = scene.session.document.objects.get_mut(&handle) else {
                 return Err("The reference contains an invalid parameter record.");
             };
             let mut points = record
@@ -2020,7 +2020,7 @@ pub fn materialize(
             }
         }
     }
-    Ok(scene.document)
+    Ok(scene.session.document)
 }
 
 pub(super) fn save_resolved_frames(

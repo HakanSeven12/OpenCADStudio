@@ -27,7 +27,7 @@ impl OpenCADStudio {
 
     /// The selected xrefs, or nothing when anything else is selected.
     pub(in crate::app) fn selected_xrefs(&self, i: usize) -> Vec<document::Handle> {
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let mut out = Vec::new();
         for (handle, entity) in self.tabs[i].scene.selected_entities() {
             let xref = match entity {
@@ -101,7 +101,7 @@ impl OpenCADStudio {
             if self.tabs[i].scene.is_layer_locked(handle) {
                 continue;
             }
-            let document = &self.tabs[i].scene.document;
+            let document = &self.tabs[i].scene.session.document;
             let Some(document::EntityType::Extended(extended)) = document.get_entity(handle) else {
                 continue;
             };
@@ -131,7 +131,7 @@ impl OpenCADStudio {
             self.push_undo_snapshot(i, "POINTCLOUDSTYLIZE");
             for handle in &done {
                 if let Some(document::EntityType::Extended(extended)) =
-                    self.tabs[i].scene.document.get_entity_mut(*handle)
+                    self.tabs[i].scene.session.document.get_entity_mut(*handle)
                 {
                     if let document::entities::ExtendedEntityData::PointCloudEx(data) =
                         &mut extended.data
@@ -171,7 +171,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, label);
         for handle in &handles {
             if let Some(document::EntityType::Extended(extended)) =
-                self.tabs[i].scene.document.get_entity_mut(*handle)
+                self.tabs[i].scene.session.document.get_entity_mut(*handle)
             {
                 if let document::entities::ExtendedEntityData::PointCloudEx(data) =
                     &mut extended.data
@@ -200,7 +200,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         match message {
             PcManagerMsg::Toggle(handle, row) => {
-                let Some(cloud) = pc_manager::clouds(&self.tabs[i].scene.document, &[])
+                let Some(cloud) = pc_manager::clouds(&self.tabs[i].scene.session.document, &[])
                     .into_iter()
                     .find(|c| c.handle == handle)
                 else {
@@ -223,7 +223,7 @@ impl OpenCADStudio {
                 let hidden = pc_manager::toggled(&cloud.hidden, &cloud.scans, &row);
                 self.push_undo_snapshot(i, "POINTCLOUDMANAGER");
                 if let Some(document::EntityType::Extended(extended)) =
-                    self.tabs[i].scene.document.get_entity_mut(handle)
+                    self.tabs[i].scene.session.document.get_entity_mut(handle)
                 {
                     if let document::entities::ExtendedEntityData::PointCloudEx(data) =
                         &mut extended.data
@@ -250,7 +250,7 @@ impl OpenCADStudio {
             PcManagerMsg::Select(key) => self.pc_manager.selected = Some(key),
             PcManagerMsg::Search(text) => self.pc_manager.search = text,
             PcManagerMsg::CollapseAll => {
-                let clouds = pc_manager::clouds(&self.tabs[i].scene.document, &[]);
+                let clouds = pc_manager::clouds(&self.tabs[i].scene.session.document, &[]);
                 self.pc_manager
                     .collapsed
                     .extend(pc_manager::folding_keys(&clouds));
@@ -274,7 +274,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, label);
         for handle in &handles {
             if let Some(document::EntityType::Underlay(u)) =
-                self.tabs[i].scene.document.get_entity_mut(*handle)
+                self.tabs[i].scene.session.document.get_entity_mut(*handle)
             {
                 edit(u);
             }
@@ -338,7 +338,7 @@ impl OpenCADStudio {
                     return Some(Task::none());
                 }
                 let clipped = inserts.iter().any(|h| {
-                    crate::scene::pick::xclip::filter_handle(&self.tabs[i].scene.document, *h)
+                    crate::scene::pick::xclip::filter_handle(&self.tabs[i].scene.session.document, *h)
                         .is_some()
                 });
                 let (command, first) =
@@ -374,7 +374,7 @@ impl OpenCADStudio {
                     return Some(Task::none());
                 }
                 let Some(document::EntityType::Extended(cloud)) =
-                    self.tabs[i].scene.document.get_entity(handle).cloned()
+                    self.tabs[i].scene.session.document.get_entity(handle).cloned()
                 else {
                     return Some(Task::none());
                 };

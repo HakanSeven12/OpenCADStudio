@@ -18,7 +18,7 @@ use glam::DVec3;
 fn editing(raw: &str, height: f64) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     let mut notes = TextStyle::new("Notes");
     notes.height = 2.5;
     notes.width_factor = 0.8;
@@ -44,7 +44,7 @@ fn ed(app: &OpenCADStudio) -> &MTextEditorState {
 fn style(app: &OpenCADStudio, name: &str) -> Option<TextStyle> {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .text_styles
         .get(name)
         .cloned()
@@ -54,7 +54,7 @@ fn style(app: &OpenCADStudio, name: &str) -> Option<TextStyle> {
 fn text_values(app: &OpenCADStudio) -> (f64, f64, f64) {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .entities()
         .find_map(|e| match e {
             EntityType::Text(t) => Some((t.height, t.width_factor, t.oblique_angle.to_degrees())),
@@ -183,7 +183,7 @@ fn a_taken_name_and_a_referenced_style_are_refused() {
     let _ = app.update(Message::MTextNewStyleCreate);
     assert!(!app.tabs[app.active_tab].dirty);
 
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     doc.text_styles.get_mut("Notes").unwrap().xref_dependent = true;
     let _ = app.update(Message::MTextStyle("Notes".into()));
     // With nothing selected the style change is asked about first.
@@ -205,7 +205,7 @@ fn the_editor_follows_an_apply_in_the_style_manager() {
     assert_eq!(app.textstyle_selected, "Notes");
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .text_styles
         .get_mut("Notes")
         .unwrap()

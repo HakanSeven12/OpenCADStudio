@@ -34,7 +34,7 @@ fn layer_rename_allows_ascii_case_only_change() {
     rename_layer(&mut app, &old_name, "TEST");
     let handle = app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get("TEST")
         .unwrap()
@@ -42,7 +42,7 @@ fn layer_rename_allows_ascii_case_only_change() {
 
     rename_layer(&mut app, "TEST", "test");
 
-    let layer = app.tabs[i].scene.document.layers.get("test").unwrap();
+    let layer = app.tabs[i].scene.session.document.layers.get("test").unwrap();
     assert_eq!(layer.name, "test");
     assert_eq!(layer.handle, handle);
 }
@@ -57,7 +57,7 @@ fn layer_rename_allows_unicode_case_only_change() {
     rename_layer(&mut app, "é", "É");
 
     assert_eq!(
-        app.tabs[i].scene.document.layers.get("É").unwrap().name,
+        app.tabs[i].scene.session.document.layers.get("É").unwrap().name,
         "É"
     );
 }
@@ -79,7 +79,7 @@ fn current_layer_rename_updates_name_and_allocated_handle() {
         .expect("editing layer in panel");
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .layers
         .get_mut(&old_name)
         .unwrap()
@@ -89,17 +89,17 @@ fn current_layer_rename_updates_name_and_allocated_handle() {
 
     rename_layer(&mut app, &old_name, "Renamed");
 
-    let layer = app.tabs[i].scene.document.layers.get("Renamed").unwrap();
+    let layer = app.tabs[i].scene.session.document.layers.get("Renamed").unwrap();
     assert!(layer.handle.is_valid());
     assert_eq!(app.tabs[i].active_layer, "Renamed");
     assert_eq!(app.tabs[i].layers.current_layer, "Renamed");
     assert_eq!(app.ribbon.active_layer, "Renamed");
     assert_eq!(
-        app.tabs[i].scene.document.header.current_layer_name,
+        app.tabs[i].scene.session.document.header.current_layer_name,
         "Renamed"
     );
     assert_eq!(
-        app.tabs[i].scene.document.header.current_layer_handle,
+        app.tabs[i].scene.session.document.header.current_layer_handle,
         layer.handle
     );
 }
@@ -125,13 +125,13 @@ fn layer_rename_undo_redo_restores_active_layer() {
     rename_layer(&mut app, &old_name, "Renamed");
     app.undo_active_tab();
 
-    assert!(app.tabs[i].scene.document.layers.contains(&old_name));
+    assert!(app.tabs[i].scene.session.document.layers.contains(&old_name));
     assert_eq!(app.tabs[i].active_layer, old_name);
     assert_eq!(app.ribbon.active_layer, app.tabs[i].active_layer);
 
     app.redo_active_tab();
 
-    assert!(app.tabs[i].scene.document.layers.contains("Renamed"));
+    assert!(app.tabs[i].scene.session.document.layers.contains("Renamed"));
     assert_eq!(app.tabs[i].active_layer, "Renamed");
     assert_eq!(app.ribbon.active_layer, "Renamed");
 }
@@ -156,19 +156,19 @@ fn layer_rename_keeps_independent_current_layer_mirrors() {
         .expect("editing layer in panel");
     app.tabs[i].layers.selected = Some(b_idx);
     let _ = app.on_layer_set_current();
-    let header_name = app.tabs[i].scene.document.header.current_layer_name.clone();
-    let header_handle = app.tabs[i].scene.document.header.current_layer_handle;
+    let header_name = app.tabs[i].scene.session.document.header.current_layer_name.clone();
+    let header_handle = app.tabs[i].scene.session.document.header.current_layer_handle;
     app.tabs[i].active_layer = "A".to_string();
 
     rename_layer(&mut app, "A", "Renamed");
 
     assert_eq!(app.tabs[i].active_layer, "Renamed");
     assert_eq!(
-        app.tabs[i].scene.document.header.current_layer_name,
+        app.tabs[i].scene.session.document.header.current_layer_name,
         header_name
     );
     assert_eq!(
-        app.tabs[i].scene.document.header.current_layer_handle,
+        app.tabs[i].scene.session.document.header.current_layer_handle,
         header_handle
     );
 }
@@ -191,7 +191,7 @@ fn layer_rename_updates_mixed_case_entity_references() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .common()

@@ -10,7 +10,7 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 fn table(scene: &Scene, handle: Handle) -> &Table {
-    match scene.document.get_entity(handle) {
+    match scene.session.document.get_entity(handle) {
         Some(EntityType::Table(table)) => table,
         other => panic!("expected TABLE, got {other:?}"),
     }
@@ -31,13 +31,13 @@ fn picture(scene: &Scene, handle: Handle) -> (Handle, String, Vec<String>) {
     let table = table(scene, handle);
     let record = table
         .block_record_handle
-        .and_then(|h| scene.document.block_records.iter().find(|r| r.handle == h))
-        .or_else(|| scene.document.block_records.get(&table.block_name))
+        .and_then(|h| scene.session.document.block_records.iter().find(|r| r.handle == h))
+        .or_else(|| scene.session.document.block_records.get(&table.block_name))
         .expect("table resolves to a picture block");
     let texts = record
         .entity_handles
         .iter()
-        .filter_map(|h| match scene.document.get_entity(*h) {
+        .filter_map(|h| match scene.session.document.get_entity(*h) {
             Some(EntityType::MText(text)) => Some(text.value.clone()),
             _ => None,
         })
@@ -99,9 +99,9 @@ fn editing_a_legacy_shared_picture_detaches_its_name() {
     let before = picture(&scene, source);
     // Simulate a drawing already containing shared references, bypassing
     // the clone helper to exercise the independent edit-time protection.
-    let mut copy = scene.document.get_entity(source).unwrap().clone();
+    let mut copy = scene.session.document.get_entity(source).unwrap().clone();
     copy.common_mut().handle = Handle::NULL;
-    let copy = scene.document.add_entity(copy).unwrap();
+    let copy = scene.session.document.add_entity(copy).unwrap();
     edit_copy(&mut scene, copy);
     assert_ne!(picture(&scene, copy).0, before.0);
     assert_eq!(picture(&scene, source), before);
@@ -111,8 +111,8 @@ fn editing_a_legacy_shared_picture_detaches_its_name() {
 fn clone_helper_drops_both_table_picture_references() {
     let mut scene = Scene::new();
     let source = source_table(&mut scene);
-    let mut copy = scene.document.get_entity(source).unwrap().clone();
-    Scene::reset_clone_subhandles(&mut scene.document, &mut copy);
+    let mut copy = scene.session.document.get_entity(source).unwrap().clone();
+    Scene::reset_clone_subhandles(&mut scene.session.document, &mut copy);
     let EntityType::Table(copy) = copy else {
         unreachable!()
     };

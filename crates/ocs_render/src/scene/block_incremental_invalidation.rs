@@ -32,7 +32,7 @@ fn bump_entities_with_block_deps_preserves_unrelated_caches() {
         ))],
     );
     let child_line = scene
-        .document
+        .session.document
         .block_records
         .get("Child")
         .unwrap()
@@ -66,7 +66,7 @@ fn bump_entities_with_block_deps_preserves_unrelated_caches() {
     let child_defn_before = before_cache.defn_ptr("Child").unwrap();
     let epoch_before = scene.epochs.geometry_epoch;
 
-    if let Some(EntityType::Line(line)) = scene.document.get_entity_mut(child_line) {
+    if let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(child_line) {
         line.end.x = 6.0;
     }
     scene.bump_entities_with_block_deps(&[(child_line, ChangeKind::Modified)], &[], &[], false);
@@ -124,8 +124,8 @@ fn with_rebuilt_blocks_drops_deleted_block_definitions() {
     let keep_before = before_cache.defn_ptr("KeepBlock").unwrap();
     assert!(before_cache.defn_ptr("TempBlock").is_some());
 
-    scene.document.block_records.remove("TempBlock");
-    if let Some(EntityType::Insert(ins)) = scene.document.get_entity_mut(temp_ins) {
+    scene.session.document.block_records.remove("TempBlock");
+    if let Some(EntityType::Insert(ins)) = scene.session.document.get_entity_mut(temp_ins) {
         ins.block_name = "KeepBlock".to_string();
     }
     scene.bump_entities_with_block_deps(

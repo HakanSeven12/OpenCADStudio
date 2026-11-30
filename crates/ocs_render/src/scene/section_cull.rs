@@ -63,7 +63,7 @@ impl Scene {
     pub fn cull_section(&self) -> Option<Handle> {
         let is_section = |handle: &Handle| {
             matches!(
-                self.document.get_entity(*handle),
+                self.session.document.get_entity(*handle),
                 Some(EntityType::Extended(extended))
                     if matches!(
                         extended.data,
@@ -79,7 +79,7 @@ impl Scene {
             return Some(handle);
         }
         let block = self.current_layout_block_handle();
-        self.document
+        self.session.document
             .entities()
             .filter(|entity| match entity {
                 EntityType::Extended(extended) => match &extended.data {
@@ -100,7 +100,7 @@ impl Scene {
     /// Plan culling the current space to section object `section`; `None`
     /// when it is not a section object.
     pub fn section_cull(&self, section: Handle) -> Option<SectionCull> {
-        let Some(EntityType::Extended(extended)) = self.document.get_entity(section) else {
+        let Some(EntityType::Extended(extended)) = self.session.document.get_entity(section) else {
             return None;
         };
         let document::entities::ExtendedEntityData::SectionObject(data) = &extended.data else {
@@ -155,7 +155,7 @@ impl Scene {
             .keys()
             .copied()
             .chain(
-                self.document
+                self.session.document
                     .entities()
                     .filter(|entity| entity.common().owner_handle == block)
                     .map(|entity| entity.common().handle),
@@ -167,7 +167,7 @@ impl Scene {
             if handle == section || self.is_layer_locked(handle) {
                 continue;
             }
-            let Some(entity) = self.document.get_entity(handle) else {
+            let Some(entity) = self.session.document.get_entity(handle) else {
                 continue;
             };
             // Bodies are cut with the kernel: their drawn wires may already

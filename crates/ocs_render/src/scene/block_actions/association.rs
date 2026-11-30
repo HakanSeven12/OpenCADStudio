@@ -156,18 +156,18 @@ mod tests {
                 ))],
             );
             let definition = scene
-                .document
+                .session.document
                 .block_records
                 .get("ASSOCIATE")
                 .unwrap()
                 .handle;
             let target = scene
-                .document
+                .session.document
                 .block_records
                 .get("ASSOCIATE")
                 .unwrap()
                 .entity_handles[0];
-            let mut doc = scene.document;
+            let mut doc = scene.session.document;
             let original = parameter(&mut doc, definition, kind);
             let replacement = parameter(&mut doc, definition, kind);
             let action = create_with_options(

@@ -32,7 +32,7 @@ fn block_constraint_display_variable_is_transient_validated_and_resets_on_entry(
     let (mut app, reference) = fixture();
     begin(&mut app, reference);
     let i = app.active_tab;
-    let doc = app.tabs[i].scene.document.clone();
+    let doc = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let dirty = app.tabs[i].dirty;
     assert!(!app.tabs[i].scene.block_edit.block_constraint_status_mode);
@@ -47,7 +47,7 @@ fn block_constraint_display_variable_is_transient_validated_and_resets_on_entry(
     assert!(!app.tabs[i].scene.block_edit.block_constraint_status_mode);
     let _ = app.update(Message::ToggleBlockConstraintStatus);
     assert!(app.tabs[i].scene.block_edit.block_constraint_status_mode);
-    assert_eq!(app.tabs[i].scene.document, doc);
+    assert_eq!(app.tabs[i].scene.session.document, doc);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert_eq!(app.tabs[i].dirty, dirty);
     let _ = app.open_block_test(i);
@@ -82,7 +82,7 @@ fn block_constraint_colors_are_staged_validated_and_do_not_write_drawing_history
     let report = app.tabs[i].scene.block_constraint_report(definition);
     let _ = app.tabs[i].scene.entity_wires();
     let original = app.block_editor_preferences.clone();
-    let doc = app.tabs[i].scene.document.clone();
+    let doc = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BESETTINGS");
     let _ = app.update(Message::BlockConstraintColorInput(2, "RGB:10,20,30".into()));
@@ -110,7 +110,7 @@ fn block_constraint_colors_are_staged_validated_and_do_not_write_drawing_history
         .filter(|wire| wire.name == handle.value().to_string())
         .any(|wire| wire.color == [10. / 255., 20. / 255., 30. / 255., 1.]));
     assert!(app.tabs[i].scene.block_edit.block_constraint_status_mode);
-    assert_eq!(app.tabs[i].scene.document, doc);
+    assert_eq!(app.tabs[i].scene.session.document, doc);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     let json = serde_json::to_value(&app.block_editor_preferences).unwrap();
     assert!(json.get("constraint_colors").is_some());
@@ -156,13 +156,13 @@ fn block_constraint_status_properties_are_scope_local_read_only_and_refresh_afte
             vec![ParametricRef::whole(handle)],
             None,
         );
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     app.refresh_properties();
     assert_eq!(value(&app), "Fully constrained");
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
-    for set in &mut app.tabs[i].scene.parametrics.parametric_constraints {
+    for set in &mut app.tabs[i].scene.session.parametric_constraints {
         for constraint in &mut set.constraints {
             constraint.enabled = false;
         }
@@ -193,14 +193,14 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
     begin(&mut app, reference);
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let handles = members(&app);
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BCONSTRUCTION");
     let _ = app.feed_command(crate::command::StepInput::SelectionComplete(
         handles.clone(),
     ));
     let _ = app.update(Message::CommandEscape);
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     app.tabs[i].scene.select_entity(handles[0], true);
     app.refresh_properties();
@@ -209,7 +209,7 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
     assert!(construction::is_construction(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handles[0])
             .unwrap()
             .common()
@@ -243,10 +243,10 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
         assert_eq!(if redo { redo_label } else { undo_label }, Some(expected));
     };
     assert_history_label(&app, false);
-    let changed = app.tabs[i].scene.document.clone();
+    let changed = app.tabs[i].scene.session.document.clone();
     for command in ["BCONSTRUCTION HIDE", "BCONSTRUCTION SHOW ALL"] {
         let _ = app.dispatch_command(command);
-        assert_eq!(app.tabs[i].scene.document, changed);
+        assert_eq!(app.tabs[i].scene.session.document, changed);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     }
     app.tabs[i].scene.select_entity(handles[0], true);
@@ -268,12 +268,12 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
         handles: handles.clone(),
         operation: Operation::Revert,
     });
-    assert_eq!(app.tabs[i].scene.document, changed);
+    assert_eq!(app.tabs[i].scene.session.document, changed);
     let _ = app.dispatch_command("BCONSTRUCTION REVERT");
     assert!(!construction::is_construction(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handles[0])
             .unwrap()
             .common()
@@ -283,7 +283,7 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
     assert!(construction::is_construction(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handles[0])
             .unwrap()
             .common()
@@ -292,7 +292,7 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
     assert!(!construction::is_construction(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handles[0])
             .unwrap()
             .common()
@@ -302,20 +302,20 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
     assert!(!construction::is_construction(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handles[0])
             .unwrap()
             .common()
     ));
     let _ = app.dispatch_command("BEDIT_DISCARD");
-    let closed = app.tabs[i].scene.document.clone();
+    let closed = app.tabs[i].scene.session.document.clone();
     let _ = app.set_block_construction(crate::command::CmdResult::SetBlockConstruction {
         document: app.tabs[i].id,
         definition,
         handles,
         operation: Operation::Convert,
     });
-    assert_eq!(app.tabs[i].scene.document, closed);
+    assert_eq!(app.tabs[i].scene.session.document, closed);
 }
 
 #[test]
@@ -328,7 +328,7 @@ fn block_construction_save_discard_test_block_and_reopen_preserve_membership() {
         let handle = members(&app)[0];
         app.tabs[i].scene.select_entity(handle, true);
         let _ = app.dispatch_command("BCONSTRUCTION CONVERT");
-        let source = app.tabs[i].scene.document.clone();
+        let source = app.tabs[i].scene.session.document.clone();
         let _ = app.open_block_test(i);
         let test = app.active_tab;
         assert!(app.tabs[test].block_test.is_some());
@@ -336,12 +336,12 @@ fn block_construction_save_discard_test_block_and_reopen_preserve_membership() {
         assert!(app.tabs[test].scene.display_entity_invisible(
             app.tabs[test]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .unwrap()
                 .common()
         ));
-        assert_eq!(app.tabs[i].scene.document, source);
+        assert_eq!(app.tabs[i].scene.session.document, source);
         let _ = app.dispatch_command("BCLOSETESTBLOCK");
         assert_eq!(app.active_tab, i);
         if save {
@@ -354,7 +354,7 @@ fn block_construction_save_discard_test_block_and_reopen_preserve_membership() {
             construction::is_construction(
                 app.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(handle)
                     .unwrap()
                     .common()
@@ -363,7 +363,7 @@ fn block_construction_save_discard_test_block_and_reopen_preserve_membership() {
         );
         if save {
             for extension in ["dwg", "dxf"] {
-                let doc = &app.tabs[i].scene.document;
+                let doc = &app.tabs[i].scene.session.document;
                 let data = crate::io::save_to_bytes(doc, extension, doc.version).unwrap();
                 let reopened =
                     crate::io::load_bytes(&format!("construction-editor.{extension}"), data)

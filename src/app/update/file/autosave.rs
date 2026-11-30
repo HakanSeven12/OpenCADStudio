@@ -136,7 +136,7 @@ impl OpenCADStudio {
                 continue;
             }
             self.prepare_snapshot_save(i);
-            let version = self.tabs[i].scene.document.version;
+            let version = self.tabs[i].scene.session.document.version;
             let target = self.autosave_target(i);
             tasks.push(self.queue_native_save(
                 i,
@@ -189,10 +189,10 @@ impl OpenCADStudio {
             // the boot scan can compare the two; untitled tabs use the tab
             // title, which is what Save would download as.
             let name = Self::web_autosave_key(tab);
-            let is_dxf = crate::io::source_is_dxf(tab.current_path.as_deref(), &tab.scene.document);
+            let is_dxf = crate::io::source_is_dxf(tab.current_path.as_deref(), &tab.scene.session.document);
             let ext = if is_dxf { "dxf" } else { "dwg" }.to_string();
-            let version = tab.scene.document.version;
-            pending.push(((name, ext), tab.scene.document.clone(), version));
+            let version = tab.scene.session.document.version;
+            pending.push(((name, ext), tab.scene.session.document.clone(), version));
         }
         if pending.is_empty() {
             return Task::none();

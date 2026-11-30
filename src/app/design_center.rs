@@ -140,7 +140,7 @@ impl OpenCADStudio {
                 .tabs
                 .iter()
                 .find(|t| t.id == *id)
-                .map(|t| &t.scene.document),
+                .map(|t| &t.scene.session.document),
             Source::File(doc) => Some(doc),
         }
     }
@@ -234,7 +234,7 @@ impl OpenCADStudio {
             .filter_map(|name| probe(source, kind, name))
             .collect();
         let deps = crate::app::ClipboardDeps::capture(source, &probes);
-        let target = &self.tabs[i].scene.document;
+        let target = &self.tabs[i].scene.session.document;
         let existing = items(target, kind);
         let skipped = picked
             .iter()
@@ -243,9 +243,9 @@ impl OpenCADStudio {
 
         self.push_undo_snapshot(i, "ADCENTER");
         let scene = &mut self.tabs[i].scene;
-        let blocks_before = scene.document.block_records.len();
-        crate::app::command_driver::clipboard::merge_named_content(&mut scene.document, &deps);
-        if scene.document.block_records.len() > blocks_before {
+        let blocks_before = scene.session.document.block_records.len();
+        crate::app::command_driver::clipboard::merge_named_content(&mut scene.session.document, &deps);
+        if scene.session.document.block_records.len() > blocks_before {
             scene.populate_meshes_from_document();
             scene.bump_geometry();
         }

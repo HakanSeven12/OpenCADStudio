@@ -17,7 +17,7 @@ use crate::ui::window::quick_calc::{full_text, FormMsg, QuickCalcMsg, VarMsg, IN
 
 /// The drawing's system variables `getvar` can read, as of now.
 pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
-    let h = &tab.scene.document.header;
+    let h = &tab.scene.session.document.header;
     let n = |v: f64| SysVar::Number(v);
     let i = |v: i16| SysVar::Number(f64::from(v));
     let mut map: HashMap<&'static str, SysVar> = HashMap::from([
@@ -77,12 +77,12 @@ pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
 
 /// Millimetres per drawing unit; a unitless drawing counts as millimetres.
 pub(super) fn base_unit(tab: &DocumentTab) -> f64 {
-    super::properties::insunits_to_mm(tab.scene.document.header.insertion_units).unwrap_or(1.0)
+    super::properties::insunits_to_mm(tab.scene.session.document.header.insertion_units).unwrap_or(1.0)
 }
 
 /// The drawing unit as the preview names it (`in mm`).
 fn unit_label(tab: &DocumentTab) -> &'static str {
-    match tab.scene.document.header.insertion_units {
+    match tab.scene.session.document.header.insertion_units {
         1 => "in",
         2 => "ft",
         3 => "mi",
@@ -491,7 +491,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        app.tabs[i].scene.document.header.insertion_units = 4;
+        app.tabs[i].scene.session.document.header.insertion_units = 4;
         app
     }
 
@@ -579,7 +579,7 @@ mod tests {
         assert!(app.current_settings().quick_calc.variables.is_empty());
         assert!(app.quick_calc.flash.is_some());
         enter(&mut app, "getvar(insunits) + getvar(luprec)");
-        let expected = 4.0 + f64::from(app.tabs[i].scene.document.header.linear_unit_precision);
+        let expected = 4.0 + f64::from(app.tabs[i].scene.session.document.header.linear_unit_precision);
         assert_eq!(app.quick_calc.ans, Some(Value::Number(expected)));
     }
 

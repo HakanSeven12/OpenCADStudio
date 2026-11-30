@@ -258,7 +258,7 @@ impl OpenCADStudio {
         let mut task = Task::none();
         if !result
             .location
-            .eq_ignore_ascii_case(&self.tabs[i].scene.current_layout)
+            .eq_ignore_ascii_case(&self.tabs[i].scene.session.current_layout)
         {
             task = self.on_layout_switch(result.location.clone());
         }
@@ -282,7 +282,7 @@ impl OpenCADStudio {
         }
         scene.deselect_all();
         let quads = match_quads(
-            &scene.document,
+            &scene.session.document,
             key,
             &self.find_replace.search,
             &self.find_replace.options.matching(),
@@ -329,7 +329,7 @@ impl OpenCADStudio {
         }
         let i = self.active_tab;
         let mut task = Task::none();
-        if !first.eq_ignore_ascii_case(&self.tabs[i].scene.current_layout) {
+        if !first.eq_ignore_ascii_case(&self.tabs[i].scene.session.current_layout) {
             task = self.on_layout_switch(first);
         }
         self.clear_find_highlight();
@@ -428,7 +428,7 @@ impl OpenCADStudio {
         while run.next < run.matches.len() {
             let result = run.matches[run.next].clone();
             let key = result.key;
-            let doc = &self.tabs[i].scene.document;
+            let doc = &self.tabs[i].scene.session.document;
             // Locked layers.
             let layer = doc.get_entity(key.target).map(|e| e.common().layer.clone());
             let locked = [key.target, key.owner]
@@ -448,14 +448,14 @@ impl OpenCADStudio {
                     Some(LockChoice::Unlock) => {
                         self.ensure_find_undo(i);
                         let layer_names: Vec<String> = {
-                            let doc = &self.tabs[i].scene.document;
+                            let doc = &self.tabs[i].scene.session.document;
                             layer
                                 .iter()
                                 .chain(doc.get_entity(key.owner).map(|e| &e.common().layer))
                                 .cloned()
                                 .collect()
                         };
-                        let doc = &mut self.tabs[i].scene.document;
+                        let doc = &mut self.tabs[i].scene.session.document;
                         for name in &layer_names {
                             if let Some(l) = doc.layers.get_mut(name) {
                                 if l.flags.locked {
@@ -483,7 +483,7 @@ impl OpenCADStudio {
                 let (all, answers, prompt) = if result.kind == FindKind::Xref {
                     let path = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .block_records
                         .get(&name)
                         .map(|r| r.xref_path.clone())
@@ -514,7 +514,7 @@ impl OpenCADStudio {
                 }
             }
             self.ensure_find_undo(i);
-            let doc = &mut self.tabs[i].scene.document;
+            let doc = &mut self.tabs[i].scene.session.document;
             if let Some(value) = field_text(doc, key) {
                 let mut ranges = crate::app::text_match::str_ranges(&value, &pattern, &opts);
                 if run.single {
@@ -588,7 +588,7 @@ impl OpenCADStudio {
             return self.show_find_match(next);
         }
         // The list keeps its rows and shows their new texts.
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         for row in &mut self.find_replace.results {
             if let Some(value) = field_text(doc, row.key) {
                 row.text = one_line(&shown_text(doc, row.key.target, row.key.part, &value));
@@ -656,7 +656,7 @@ impl OpenCADStudio {
     fn write_back_find_xref(&mut self, i: usize, block: &str, pattern: &str, with: &str) {
         let Some(raw) = self.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get(block)
             .map(|r| r.xref_path.clone())
@@ -705,7 +705,7 @@ impl OpenCADStudio {
         if crate::io::save(&source, &path).is_ok() {
             let insert_keys: rustc_hash::FxHashSet<Handle> = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter_map(|e| match e {
                     EntityType::Insert(ins) if ins.block_name.eq_ignore_ascii_case(block) => {
@@ -719,7 +719,7 @@ impl OpenCADStudio {
             }
             let xref_session = self.tabs[i].ifccad_session.clone();
             let _ = crate::io::xref::resolve_xrefs_for_keys_in_session(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 &base_dir,
                 &insert_keys,
                 xref_session.as_ref(),
@@ -742,7 +742,7 @@ impl OpenCADStudio {
         }
         let spaces = space_blocks(scene);
         let active = active_space_block(scene, &spaces);
-        let doc = &scene.document;
+        let doc = &scene.session.document;
         let mut tops: Vec<(usize, Handle)> = Vec::new();
         for entity in doc.entities() {
             let owner = entity.common().owner_handle;
@@ -795,7 +795,7 @@ fn new_run(matches: Vec<FindResult>, single: bool) -> ReplaceRun {
 
 /// Model space then the paper layouts in tab order, as (block, name).
 fn space_blocks(scene: &Scene) -> Vec<(Handle, String)> {
-    let doc = &scene.document;
+    let doc = &scene.session.document;
     let mut out = vec![(scene.model_space_block_handle(), "Model".to_string())];
     let mut layouts: Vec<(i16, String, Handle)> = doc
         .objects
@@ -833,12 +833,12 @@ fn space_blocks(scene: &Scene) -> Vec<(Handle, String)> {
 }
 
 fn active_space_block(scene: &Scene, spaces: &[(Handle, String)]) -> Option<usize> {
-    if scene.current_layout.eq_ignore_ascii_case("Model") || scene.active_viewport.is_some() {
+    if scene.session.current_layout.eq_ignore_ascii_case("Model") || scene.session.active_viewport.is_some() {
         return Some(0);
     }
     spaces
         .iter()
-        .position(|(_, name)| name.eq_ignore_ascii_case(&scene.current_layout))
+        .position(|(_, name)| name.eq_ignore_ascii_case(&scene.session.current_layout))
 }
 
 /// The block definition holding a match's text, when the text is not in a
@@ -847,7 +847,7 @@ fn block_name_of(scene: &Scene, key: FindMatchKey) -> Option<String> {
     if key.owner == key.target {
         return None;
     }
-    let doc = &scene.document;
+    let doc = &scene.session.document;
     let owner = doc.get_entity(key.target)?.common().owner_handle;
     doc.block_records
         .iter()

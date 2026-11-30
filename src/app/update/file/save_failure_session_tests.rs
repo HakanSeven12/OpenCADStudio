@@ -61,7 +61,7 @@ fn finished(task: iced::Task<Message>) -> SaveOutcome {
 
 fn save(app: &mut OpenCADStudio, path: &Path, purpose: SavePurpose) -> SaveOutcome {
     let i = app.active_tab;
-    let version = app.tabs[i].scene.document.version;
+    let version = app.tabs[i].scene.session.document.version;
     finished(app.queue_native_save(
         i,
         path.to_path_buf(),
@@ -391,7 +391,7 @@ fn a_save_during_an_autosave_writes_the_drawing_after_it() {
     let i = app.active_tab;
     let autosave = autosave_running(&mut app);
 
-    let version = app.tabs[i].scene.document.version;
+    let version = app.tabs[i].scene.session.document.version;
     let refused = app.queue_native_save(
         i,
         drawing.clone(),
@@ -456,7 +456,7 @@ fn a_save_during_a_save_of_the_same_drawing_is_refused() {
     let scratch = Scratch::new("save-during-save");
     let (mut app, drawing) = app_with_saved_drawing(&scratch);
     let i = app.active_tab;
-    let version = app.tabs[i].scene.document.version;
+    let version = app.tabs[i].scene.session.document.version;
     let save = |app: &mut OpenCADStudio| {
         app.queue_native_save(
             i,

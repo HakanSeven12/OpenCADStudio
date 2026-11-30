@@ -185,9 +185,9 @@ mod tests {
         use crate::scene::block_distance_parameter::{self as distance, Kind};
         let mut scene = crate::scene::Scene::new();
         scene.define_block_raw("MARKERS", Vector3::ZERO, vec![]);
-        let definition = scene.document.block_records.get("MARKERS").unwrap().handle;
+        let definition = scene.session.document.block_records.get("MARKERS").unwrap().handle;
         let polar = distance::create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Kind::Polar,
             Vector3::new(2.0, 3.0, 0.0),
@@ -195,7 +195,7 @@ mod tests {
             Vector3::new(7.0, 5.0, 0.0),
         )
         .unwrap();
-        let Some(ObjectType::DynamicBlock(object)) = scene.document.objects.get_mut(&polar) else {
+        let Some(ObjectType::DynamicBlock(object)) = scene.session.document.objects.get_mut(&polar) else {
             panic!()
         };
         let DynamicBlockData::PolarParameter(native) = &mut object.data else {
@@ -211,18 +211,18 @@ mod tests {
             values: vec![0.0, std::f64::consts::FRAC_PI_2],
             ..Default::default()
         };
-        let p = all_parameters(&scene.document, definition)
+        let p = all_parameters(&scene.session.document, definition)
             .into_iter()
             .find(|p| p.handle == polar)
             .unwrap();
-        let points = value_markers(&scene.document, &p, Value::Point(p.end));
+        let points = value_markers(&scene.session.document, &p, Value::Point(p.end));
         assert_eq!(points.len(), 4);
         assert!(points.contains(&DVec3::new(7.0, 3.0, 0.0)));
         assert!(points
             .iter()
             .any(|v| v.distance(DVec3::new(2.0, 13.0, 0.0)) < 1e-12));
         let xy = distance::create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Kind::XY,
             Vector3::new(2.0, 3.0, 0.0),
@@ -230,7 +230,7 @@ mod tests {
             Vector3::new(7.0, 8.0, 0.0),
         )
         .unwrap();
-        let Some(ObjectType::DynamicBlock(object)) = scene.document.objects.get_mut(&xy) else {
+        let Some(ObjectType::DynamicBlock(object)) = scene.session.document.objects.get_mut(&xy) else {
             panic!()
         };
         let DynamicBlockData::XYParameter(native) = &mut object.data else {
@@ -246,12 +246,12 @@ mod tests {
             values: vec![0.0, 5.0],
             ..Default::default()
         };
-        let p = all_parameters(&scene.document, definition)
+        let p = all_parameters(&scene.session.document, definition)
             .into_iter()
             .find(|p| p.handle == xy)
             .unwrap();
         assert_eq!(
-            value_markers(&scene.document, &p, Value::Point(p.end)),
+            value_markers(&scene.session.document, &p, Value::Point(p.end)),
             vec![
                 DVec3::new(-3.0, 13.0, 0.0),
                 DVec3::new(2.0, 13.0, 0.0),

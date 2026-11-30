@@ -11,25 +11,25 @@ fn annotative_insert_move_preserves_displayed_scale_placement_and_factor() {
         &EntityTransform::Translate(glam::DVec3::new(10.0, 20.0, 0.0)),
     );
 
-    let (pos_100, scale_100) = blkref_context(&scene.document, handle, at_100);
-    let (pos_50, scale_50) = blkref_context(&scene.document, handle, at_50);
+    let (pos_100, scale_100) = blkref_context(&scene.session.document, handle, at_100);
+    let (pos_50, scale_50) = blkref_context(&scene.session.document, handle, at_50);
     assert!((pos_100.x - 90.0).abs() < 1e-9 && (pos_100.y - 80.0).abs() < 1e-9);
     assert!((scale_100.x - 100.0).abs() < 1e-9 && (scale_100.y - 100.0).abs() < 1e-9);
     assert!((pos_50.x - 110.0).abs() < 1e-9 && (pos_50.y - 70.0).abs() < 1e-9);
     assert!((scale_50.x - 50.0).abs() < 1e-9 && (scale_50.y - 50.0).abs() < 1e-9);
 
-    let EntityType::Insert(insert) = scene.document.get_entity(handle).unwrap() else {
+    let EntityType::Insert(insert) = scene.session.document.get_entity(handle).unwrap() else {
         panic!("expected INSERT")
     };
-    assert!((painted_attribute(&scene.document, insert, at_100).0 - 22.4).abs() < 1e-9);
-    assert!((painted_attribute(&scene.document, insert, at_50).0 - 20.2).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_100).0 - 22.4).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_50).0 - 20.2).abs() < 1e-9);
 }
 
 #[test]
 fn annotative_insert_copy_preserves_per_scale_contexts_and_disjoint_handles() {
     let (mut scene, handle, at_50, at_100) = multiscale_annotative_insert();
     let src_xdict = scene
-        .document
+        .session.document
         .get_entity(handle)
         .unwrap()
         .common()
@@ -41,7 +41,7 @@ fn annotative_insert_copy_preserves_per_scale_contexts_and_disjoint_handles() {
     assert_eq!(copies.len(), 1);
     let copy = copies[0];
     let copy_xdict = scene
-        .document
+        .session.document
         .get_entity(copy)
         .unwrap()
         .common()
@@ -50,31 +50,31 @@ fn annotative_insert_copy_preserves_per_scale_contexts_and_disjoint_handles() {
     assert_ne!(copy_xdict, src_xdict);
 
     // Copy keeps distinct 1:100 and 1:50 placements & scale factors.
-    let (pos_100, scale_100) = blkref_context(&scene.document, copy, at_100);
-    let (pos_50, scale_50) = blkref_context(&scene.document, copy, at_50);
+    let (pos_100, scale_100) = blkref_context(&scene.session.document, copy, at_100);
+    let (pos_50, scale_50) = blkref_context(&scene.session.document, copy, at_50);
     assert!((pos_100.x - 110.0).abs() < 1e-9 && (pos_100.y - 50.0).abs() < 1e-9);
     assert!((scale_100.x - 100.0).abs() < 1e-9 && (scale_100.y - 100.0).abs() < 1e-9);
     assert!((pos_50.x - 130.0).abs() < 1e-9 && (pos_50.y - 40.0).abs() < 1e-9);
     assert!((scale_50.x - 50.0).abs() < 1e-9 && (scale_50.y - 50.0).abs() < 1e-9);
 
     // Source is untouched.
-    let (src_100, src_scale_100) = blkref_context(&scene.document, handle, at_100);
+    let (src_100, src_scale_100) = blkref_context(&scene.session.document, handle, at_100);
     assert!((src_100.x - 80.0).abs() < 1e-9 && (src_100.y - 60.0).abs() < 1e-9);
     assert!((src_scale_100.x - 100.0).abs() < 1e-9);
 
     // Copy's attribute contexts are disjoint and translated.
-    let EntityType::Insert(src_ins) = scene.document.get_entity(handle).unwrap() else {
+    let EntityType::Insert(src_ins) = scene.session.document.get_entity(handle).unwrap() else {
         panic!("expected INSERT")
     };
-    let EntityType::Insert(copy_ins) = scene.document.get_entity(copy).unwrap() else {
+    let EntityType::Insert(copy_ins) = scene.session.document.get_entity(copy).unwrap() else {
         panic!("expected INSERT")
     };
     assert_ne!(
         copy_ins.attributes[0].common.xdictionary_handle,
         src_ins.attributes[0].common.xdictionary_handle
     );
-    assert!((painted_attribute(&scene.document, copy_ins, at_100).0 - 42.4).abs() < 1e-9);
-    assert!((painted_attribute(&scene.document, src_ins, at_100).0 - 12.4).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, copy_ins, at_100).0 - 42.4).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, src_ins, at_100).0 - 12.4).abs() < 1e-9);
 }
 
 #[test]
@@ -87,18 +87,18 @@ fn annotative_insert_grip_drag_preserves_displayed_scale_and_moves_all_scales() 
         GripApply::Absolute(glam::DVec3::new(90.0, 80.0, 0.0)),
     );
 
-    let (pos_100, scale_100) = blkref_context(&scene.document, handle, at_100);
-    let (pos_50, scale_50) = blkref_context(&scene.document, handle, at_50);
+    let (pos_100, scale_100) = blkref_context(&scene.session.document, handle, at_100);
+    let (pos_50, scale_50) = blkref_context(&scene.session.document, handle, at_50);
     assert!((pos_100.x - 90.0).abs() < 1e-9 && (pos_100.y - 80.0).abs() < 1e-9);
     assert!((scale_100.x - 100.0).abs() < 1e-9 && (scale_100.y - 100.0).abs() < 1e-9);
     assert!((pos_50.x - 110.0).abs() < 1e-9 && (pos_50.y - 70.0).abs() < 1e-9);
     assert!((scale_50.x - 50.0).abs() < 1e-9 && (scale_50.y - 50.0).abs() < 1e-9);
 
-    let EntityType::Insert(insert) = scene.document.get_entity(handle).unwrap() else {
+    let EntityType::Insert(insert) = scene.session.document.get_entity(handle).unwrap() else {
         panic!("expected INSERT")
     };
-    assert!((painted_attribute(&scene.document, insert, at_100).0 - 22.4).abs() < 1e-9);
-    assert!((painted_attribute(&scene.document, insert, at_50).0 - 20.2).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_100).0 - 22.4).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_50).0 - 20.2).abs() < 1e-9);
 }
 
 fn multiscale_annotative_insert() -> (crate::scene::Scene, Handle, Handle, Handle) {
@@ -112,18 +112,18 @@ fn multiscale_annotative_insert() -> (crate::scene::Scene, Handle, Handle, Handl
     document.header.current_annotation_scale = "1:100".into();
 
     let mut scene = crate::scene::Scene::new();
-    scene.document = document;
-    scene.current_layout = "Model".into();
+    scene.session.document = document;
+    scene.session.current_layout = "Model".into();
     let handle = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(insert))
         .unwrap();
 
-    let xdict_h = scene.document.allocate_handle();
-    let mgr_h = scene.document.allocate_handle();
-    let coll_h = scene.document.allocate_handle();
-    let leaf_50_h = scene.document.allocate_handle();
-    let leaf_100_h = scene.document.allocate_handle();
+    let xdict_h = scene.session.document.allocate_handle();
+    let mgr_h = scene.session.document.allocate_handle();
+    let coll_h = scene.session.document.allocate_handle();
+    let leaf_50_h = scene.session.document.allocate_handle();
+    let leaf_100_h = scene.session.document.allocate_handle();
 
     let mut xdict = Dictionary::new();
     xdict.handle = xdict_h;
@@ -162,26 +162,26 @@ fn multiscale_annotative_insert() -> (crate::scene::Scene, Handle, Handle, Handl
     };
 
     scene
-        .document
+        .session.document
         .objects
         .insert(xdict_h, ObjectType::Dictionary(xdict));
     scene
-        .document
+        .session.document
         .objects
         .insert(mgr_h, ObjectType::Dictionary(mgr));
     scene
-        .document
+        .session.document
         .objects
         .insert(coll_h, ObjectType::Dictionary(coll));
-    scene.document.objects.insert(
+    scene.session.document.objects.insert(
         leaf_50_h,
         mk_blkref(leaf_50_h, at_50, true, Vector3::new(100.0, 50.0, 0.0), 50.0),
     );
-    scene.document.objects.insert(
+    scene.session.document.objects.insert(
         leaf_100_h,
         mk_blkref(leaf_100_h, at_100, false, Vector3::new(80.0, 60.0, 0.0), 100.0),
     );
-    if let Some(entity) = scene.document.get_entity_mut(handle) {
+    if let Some(entity) = scene.session.document.get_entity_mut(handle) {
         entity.common_mut().xdictionary_handle = Some(xdict_h);
     }
 

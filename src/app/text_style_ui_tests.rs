@@ -20,7 +20,7 @@ fn style(name: &str, font_file: &str, family: &str) -> TextStyle {
 fn app_with(styles: Vec<TextStyle>) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     for mut style in styles {
         style.handle = doc.allocate_handle();
         doc.text_styles.add(style).unwrap();
@@ -154,7 +154,7 @@ fn mtext_editor(raw: &str) -> OpenCADStudio {
     let mut app = app_with(vec![notes, style("Roman", "romans.shx", "")]);
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .header
         .current_text_style_name = "Notes".into();
     app.tabs[app.active_tab].scene.selection.borrow_mut().view.vp_size = (1280.0, 650.0);

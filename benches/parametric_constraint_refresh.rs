@@ -132,7 +132,7 @@ fn constraints_count(fixture: &Fixture) -> usize {
 fn perturb(scene: &mut Scene, changes: &[(Handle, ChangeKind)], counter: u64) {
     let step = 0.05 + (counter % 8) as f64 * 0.01;
     for (handle, _) in changes {
-        if let Some(EntityType::Line(line)) = scene.document.get_entity_mut(*handle) {
+        if let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(*handle) {
             line.end.x += step;
         }
     }

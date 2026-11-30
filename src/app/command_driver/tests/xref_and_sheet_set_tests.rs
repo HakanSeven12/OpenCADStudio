@@ -20,7 +20,7 @@ mod xref_and_sheet_set_tests {
         let dimension = app
             .tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Dimension(dimension) => Some(dimension.base().common.handle),
@@ -45,7 +45,7 @@ mod xref_and_sheet_set_tests {
         // The style itself never changed.
         let style = app.tabs[i]
             .scene
-            .document
+            .session.document
             .dim_styles
             .get("ISO-25")
             .unwrap();
@@ -299,7 +299,7 @@ mod xref_and_sheet_set_tests {
         use document::entities::Line;
         use document::types::Vector3;
         let i = app.active_tab;
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         let line = Line::from_points(Vector3::new(x1, y1, 0.0), Vector3::new(x2, y2, 0.0));
         doc.add_entity(document::EntityType::Line(line)).unwrap()
     }
@@ -423,7 +423,7 @@ mod xref_and_sheet_set_tests {
         }
         let record = app.tabs[idx]
             .scene
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|br| br.flags.is_xref || br.flags.is_xref_overlay)
@@ -439,7 +439,7 @@ mod xref_and_sheet_set_tests {
     ) -> usize {
         app.tabs[tab]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| entity.common().owner_handle == record)
             .count()
@@ -518,7 +518,7 @@ mod xref_and_sheet_set_tests {
 
         let insert = app.tabs[host]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::Insert(insert) => Some(insert.common.handle),
@@ -645,7 +645,7 @@ mod xref_and_sheet_set_tests {
     fn xref_name(app: &OpenCADStudio, tab: usize) -> String {
         app.tabs[tab]
             .scene
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|br| br.flags.is_xref || br.flags.is_xref_overlay)
@@ -738,7 +738,7 @@ mod xref_and_sheet_set_tests {
     /// drawing's file name. The drawing is named first so the field resolves.
     fn file_name_field_text(app: &mut OpenCADStudio, name: &str) -> document::Handle {
         let i = app.active_tab;
-        app.tabs[i].scene.document.source_path = Some(format!(r"C:\work\{name}.dwg"));
+        app.tabs[i].scene.session.document.source_path = Some(format!(r"C:\work\{name}.dwg"));
         let text = app.tabs[i]
             .scene
             .add_entity(document::EntityType::Text(
@@ -749,7 +749,7 @@ mod xref_and_sheet_set_tests {
     }
 
     fn field_text_value(app: &OpenCADStudio, handle: document::Handle) -> String {
-        match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Text(text)) => text.value.clone(),
             _ => panic!("the field host disappeared"),
         }
@@ -768,12 +768,12 @@ mod xref_and_sheet_set_tests {
         let _ = app.run_command_line("FIELDEVAL 0");
         let out = out_text(&app);
         assert_eq!(
-            crate::entities::field::fieldeval(&app.tabs[i].scene.document),
+            crate::entities::field::fieldeval(&app.tabs[i].scene.session.document),
             0,
             "{out}"
         );
 
-        app.tabs[i].scene.document.source_path = Some(r"C:\work\TWO.dwg".into());
+        app.tabs[i].scene.session.document.source_path = Some(r"C:\work\TWO.dwg".into());
         assert_eq!(
             app.tabs[i].scene.update_fields(2, None),
             (0, 0),
@@ -799,11 +799,11 @@ mod xref_and_sheet_set_tests {
         // The SETVAR spelling takes the same path as the bare variable.
         let _ = app.run_command_line("SETVAR FIELDEVAL 2");
         assert_eq!(
-            crate::entities::field::fieldeval(&app.tabs[i].scene.document),
+            crate::entities::field::fieldeval(&app.tabs[i].scene.session.document),
             2
         );
 
-        app.tabs[i].scene.document.source_path = Some(r"C:\work\THREE.dwg".into());
+        app.tabs[i].scene.session.document.source_path = Some(r"C:\work\THREE.dwg".into());
         assert_eq!(
             app.tabs[i].scene.update_fields(1, None),
             (0, 0),
@@ -856,7 +856,7 @@ mod xref_and_sheet_set_tests {
         let after = out_text(&app);
         let image = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::RasterImage(image) => Some(image.clone()),
@@ -904,7 +904,7 @@ mod xref_and_sheet_set_tests {
         assert!(out.contains("TABLE CELL  Enter text for [0,0]"), "{out}");
 
         let Some(document::EntityType::Table(table)) =
-            app.tabs[i].scene.document.get_entity(handle)
+            app.tabs[i].scene.session.document.get_entity(handle)
         else {
             panic!("the table disappeared");
         };

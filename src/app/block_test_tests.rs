@@ -20,14 +20,14 @@ fn fixture() -> (OpenCADStudio, usize, Handle) {
     );
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get_mut("SAMPLE")
         .unwrap()
         .base_point = Vector3::new(10.0, 20.0, 0.0);
     let reference = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new(
             "SAMPLE",
             Vector3::new(100.0, 200.0, 0.0),
@@ -45,7 +45,7 @@ fn block_test_uses_unsaved_definition_and_preserves_editor_history_and_view() {
         true
     );
     app.finish_pending_history(source);
-    let document = app.tabs[source].scene.document.clone();
+    let document = app.tabs[source].scene.session.document.clone();
     let depth = app.tabs[source].history.undo_stack.len();
     let camera = app.tabs[source].scene.view_state.camera.borrow().clone();
     let source_id = app.tabs[source].id;
@@ -57,17 +57,17 @@ fn block_test_uses_unsaved_definition_and_preserves_editor_history_and_view() {
     assert_ne!(app.tabs[test].id, source_id);
     assert!(app.tabs[test].active_block_edit.is_none());
     assert_eq!(
-        app.tabs[test].scene.document.block_records.get("SAMPLE"),
+        app.tabs[test].scene.session.document.block_records.get("SAMPLE"),
         document.block_records.get("SAMPLE")
     );
     let model = app.tabs[test]
         .scene
-        .document
+        .session.document
         .header
         .model_space_block_handle;
     let top: Vec<_> = app.tabs[test]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|e| {
             e.common().owner_handle == model
@@ -90,7 +90,7 @@ fn block_test_uses_unsaved_definition_and_preserves_editor_history_and_view() {
         true
     );
     assert_eq!(app.active_tab, source);
-    assert_eq!(app.tabs[source].scene.document, document);
+    assert_eq!(app.tabs[source].scene.session.document, document);
     assert_eq!(app.tabs[source].history.undo_stack.len(), depth);
     assert_eq!(app.tabs[source].scene.view_state.camera.borrow().target, camera.target);
     assert!(app.active_modal.is_none());
@@ -98,7 +98,7 @@ fn block_test_uses_unsaved_definition_and_preserves_editor_history_and_view() {
     assert_eq!(
         app.tabs[source]
             .scene
-            .document
+            .session.document
             .entities_in_block("SAMPLE")
             .count(),
         1
@@ -116,12 +116,12 @@ fn block_test_initial_extents_include_dynamic_action_grips() {
         .br_handle;
     let line = app.tabs[source]
         .scene
-        .document
+        .session.document
         .block_records
         .get("SAMPLE")
         .unwrap()
         .entity_handles[0];
-    let document = &mut app.tabs[source].scene.document;
+    let document = &mut app.tabs[source].scene.session.document;
     let parameter_handle = distance::create(
         document,
         definition,
@@ -146,19 +146,19 @@ fn block_test_initial_extents_include_dynamic_action_grips() {
     let session = app.tabs[test].block_test.as_ref().unwrap();
     let EntityType::Insert(insert) = app.tabs[test]
         .scene
-        .document
+        .session.document
         .get_entity(session.insert)
         .unwrap()
     else {
         panic!("Test Block reference missing")
     };
     let transform =
-        crate::scene::render_graph::insert_transform(&app.tabs[test].scene.document, insert);
-    let p = block_actions::all_parameters(&app.tabs[test].scene.document, definition)
+        crate::scene::render_graph::insert_transform(&app.tabs[test].scene.session.document, insert);
+    let p = block_actions::all_parameters(&app.tabs[test].scene.session.document, definition)
         .into_iter()
         .find(|parameter| parameter.handle == parameter_handle)
         .expect("authored parameter missing");
-    let value = block_actions::value(&app.tabs[test].scene.document, &p).unwrap();
+    let value = block_actions::value(&app.tabs[test].scene.session.document, &p).unwrap();
     let grip = block_actions::v(transform.apply(block_actions::native(
         block_actions::grip_position(&p, value),
     )));
@@ -325,7 +325,7 @@ fn block_test_reordering_before_its_source_keeps_close_targets_stable() {
 #[test]
 fn block_test_unsaved_visibility_states_work_without_changing_the_editor() {
     let (mut app, source, _) = fixture();
-    let doc = &mut app.tabs[source].scene.document;
+    let doc = &mut app.tabs[source].scene.session.document;
     let owner = doc.block_records.get("SAMPLE").unwrap().handle;
     let first = doc.block_records.get("SAMPLE").unwrap().entity_handles[0];
     let mut line = Line::from_points(Vector3::new(10.0, 23.0, 0.0), Vector3::new(15.0, 23.0, 0.0));
@@ -335,10 +335,10 @@ fn block_test_unsaved_visibility_states_work_without_changing_the_editor() {
     crate::scene::block_visibility::add_state(doc, parameter, "Alternative", 0).unwrap();
     crate::scene::block_visibility::set_visible(doc, parameter, 0, &[second], false);
     crate::scene::block_visibility::set_visible(doc, parameter, 1, &[first], false);
-    let original = app.tabs[source].scene.document.clone();
+    let original = app.tabs[source].scene.session.document.clone();
     let _ = app.open_block_test(source);
     let test = app.active_tab;
-    let doc = &app.tabs[test].scene.document;
+    let doc = &app.tabs[test].scene.session.document;
     let model = doc.header.model_space_block_handle;
     let reference = doc
         .entities()
@@ -349,7 +349,7 @@ fn block_test_unsaved_visibility_states_work_without_changing_the_editor() {
     assert!(doc.dynamic_visibility_for_insert(reference).is_some());
     app.apply_visibility_state(reference, 1);
     app.finish_pending_history(test);
-    let doc = &app.tabs[test].scene.document;
+    let doc = &app.tabs[test].scene.session.document;
     let EntityType::Insert(insert) = doc.get_entity(reference).unwrap() else {
         unreachable!()
     };
@@ -363,7 +363,7 @@ fn block_test_unsaved_visibility_states_work_without_changing_the_editor() {
         panic!("expected the alternative line")
     };
     assert_eq!(line.start.y, 23.0);
-    assert_eq!(app.tabs[source].scene.document, original);
+    assert_eq!(app.tabs[source].scene.session.document, original);
     app.visibility_popup = Some(super::visibility::VisibilityPopup {
         insert_handle: reference,
         anchor: iced::Point::ORIGIN,
@@ -372,7 +372,7 @@ fn block_test_unsaved_visibility_states_work_without_changing_the_editor() {
     });
     let _ = app.close_block_test(test);
     assert!(app.visibility_popup.is_none());
-    assert_eq!(app.tabs[source].scene.document, original);
+    assert_eq!(app.tabs[source].scene.session.document, original);
 }
 
 /// A door, a window frame and a cat in `SAMPLE`, edited in a block test, with
@@ -380,7 +380,7 @@ fn block_test_unsaved_visibility_states_work_without_changing_the_editor() {
 /// its model-space reference and the hidden state's index.
 fn visibility_reference() -> (OpenCADStudio, usize, Handle, usize) {
     let (mut app, source, _) = fixture();
-    let doc = &mut app.tabs[source].scene.document;
+    let doc = &mut app.tabs[source].scene.session.document;
     let owner = doc.block_records.get("SAMPLE").unwrap().handle;
     let mut frame = Line::from_points(Vector3::new(10.0, 21.0, 0.0), Vector3::new(15.0, 21.0, 0.0));
     frame.common.owner_handle = owner;
@@ -397,12 +397,12 @@ fn visibility_reference() -> (OpenCADStudio, usize, Handle, usize) {
     let test = app.active_tab;
     let model = app.tabs[test]
         .scene
-        .document
+        .session.document
         .header
         .model_space_block_handle;
     let reference = app.tabs[test]
         .scene
-        .document
+        .session.document
         .entities()
         .find(|e| e.common().owner_handle == model && matches!(e, EntityType::Insert(_)))
         .unwrap()
@@ -449,7 +449,7 @@ fn block_visibility_state_leaves_a_definition_hidden_member_hidden() {
     use crate::scene::block_visibility;
     let (mut app, source, _) = fixture();
     let (shutter, hidden) = {
-        let doc = &mut app.tabs[source].scene.document;
+        let doc = &mut app.tabs[source].scene.session.document;
         let owner = doc.block_records.get("SAMPLE").unwrap().handle;
         let mut shutter =
             Line::from_points(Vector3::new(10.0, 24.0, 0.0), Vector3::new(15.0, 24.0, 0.0));
@@ -476,7 +476,7 @@ fn block_visibility_state_leaves_a_definition_hidden_member_hidden() {
     let _ = app.open_block_test(source);
     let test = app.active_tab;
     let reference = {
-        let doc = &app.tabs[test].scene.document;
+        let doc = &app.tabs[test].scene.session.document;
         let model = doc.header.model_space_block_handle;
         doc.entities()
             .find(|entity| {
@@ -489,7 +489,7 @@ fn block_visibility_state_leaves_a_definition_hidden_member_hidden() {
     app.apply_visibility_state(reference, hidden);
     app.finish_pending_history(test);
 
-    let doc = &app.tabs[test].scene.document;
+    let doc = &app.tabs[test].scene.session.document;
     let EntityType::Insert(insert) = doc.get_entity(reference).unwrap() else {
         unreachable!()
     };
@@ -527,7 +527,7 @@ fn block_test_visibility_state_hides_only_the_controlled_member() {
     app.apply_visibility_state(reference, hidden);
     app.finish_pending_history(test);
 
-    let doc = &app.tabs[test].scene.document;
+    let doc = &app.tabs[test].scene.session.document;
     let EntityType::Insert(insert) = doc.get_entity(reference).unwrap() else {
         unreachable!()
     };
@@ -620,12 +620,12 @@ fn block_test_lookup_choice_evaluates_temporary_reference_only() {
         .br_handle;
     let line = app.tabs[source]
         .scene
-        .document
+        .session.document
         .block_records
         .get("SAMPLE")
         .unwrap()
         .entity_handles[0];
-    let doc = &mut app.tabs[source].scene.document;
+    let doc = &mut app.tabs[source].scene.session.document;
     let parameter = distance::create(
         doc,
         definition,
@@ -662,11 +662,11 @@ fn block_test_lookup_choice_evaluates_temporary_reference_only() {
     table.expressions = vec!["2".into(), "Small".into(), "4".into(), "Large".into()];
     block_lookup::apply_table(doc, definition, lookup_parameter, table).unwrap();
 
-    let source_before = app.tabs[source].scene.document.clone();
+    let source_before = app.tabs[source].scene.session.document.clone();
     let _ = app.open_block_test(source);
     let test = app.active_tab;
     let insert = app.tabs[test].block_test.as_ref().unwrap().insert;
-    app.tabs[test].scene.selection_set.selected.insert(insert);
+    app.tabs[test].scene.session.selection_set.selected.insert(insert);
     app.tabs[test].selected_handle = Some(insert);
     app.refresh_properties();
     let lookup_property = app.tabs[test]
@@ -690,26 +690,26 @@ fn block_test_lookup_choice_evaluates_temporary_reference_only() {
 
     let key = *key;
     let _ = app.update(super::Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
-    let EntityType::Insert(evaluated) = app.tabs[test].scene.document.get_entity(insert).unwrap()
+    let EntityType::Insert(evaluated) = app.tabs[test].scene.session.document.get_entity(insert).unwrap()
     else {
         panic!("expected the temporary Test Block reference")
     };
     assert_ne!(evaluated.block_name, "SAMPLE");
     let member = app.tabs[test]
         .scene
-        .document
+        .session.document
         .block_records
         .get(&evaluated.block_name)
         .unwrap()
         .entity_handles[0];
-    let EntityType::Line(line) = app.tabs[test].scene.document.get_entity(member).unwrap() else {
+    let EntityType::Line(line) = app.tabs[test].scene.session.document.get_entity(member).unwrap() else {
         panic!("expected the materialized line")
     };
     assert_eq!(line.start, Vector3::new(12.0, 20.0, 0.0));
     assert_eq!(line.end, Vector3::new(17.0, 20.0, 0.0));
-    assert_eq!(app.tabs[source].scene.document, source_before);
+    assert_eq!(app.tabs[source].scene.session.document, source_before);
     assert!(matches!(
-        block_lookup::table(&app.tabs[test].scene.document, definition, lookup_parameter).unwrap(),
+        block_lookup::table(&app.tabs[test].scene.session.document, definition, lookup_parameter).unwrap(),
         Some((_, BlockLookupAction { row_count: 2, .. }))
     ));
 }
@@ -728,12 +728,12 @@ fn window_widgets_apply_visibility_and_lookup_to_the_reference() {
         .br_handle;
     let line = app.tabs[source]
         .scene
-        .document
+        .session.document
         .block_records
         .get("SAMPLE")
         .unwrap()
         .entity_handles[0];
-    let doc = &mut app.tabs[source].scene.document;
+    let doc = &mut app.tabs[source].scene.session.document;
     let mut frame = Line::from_points(Vector3::new(10.0, 21.0, 0.0), Vector3::new(15.0, 21.0, 0.0));
     frame.common.owner_handle = definition;
     let frame = doc.add_entity(EntityType::Line(frame)).unwrap();
@@ -777,7 +777,7 @@ fn window_widgets_apply_visibility_and_lookup_to_the_reference() {
     table.expressions = vec!["2".into(), "Small".into(), "4".into(), "Large".into()];
     block_lookup::apply_table(doc, definition, lookup, table).unwrap();
 
-    let original = app.tabs[source].scene.document.clone();
+    let original = app.tabs[source].scene.session.document.clone();
     let _ = app.open_block_test(source);
     let test = app.active_tab;
     let reference = app.tabs[test].block_test.as_ref().unwrap().insert;
@@ -805,7 +805,7 @@ fn window_widgets_apply_visibility_and_lookup_to_the_reference() {
             .current,
         Some(hidden)
     );
-    assert_eq!(app.tabs[source].scene.document, original);
+    assert_eq!(app.tabs[source].scene.session.document, original);
 
     let _ = app.update(Message::TestLookupPick(1));
     assert_eq!(
@@ -816,18 +816,18 @@ fn window_widgets_apply_visibility_and_lookup_to_the_reference() {
             .current,
         Some(1)
     );
-    let EntityType::Insert(insert) = app.tabs[test].scene.document.get_entity(reference).unwrap()
+    let EntityType::Insert(insert) = app.tabs[test].scene.session.document.get_entity(reference).unwrap()
     else {
         panic!("expected the temporary Test Block reference")
     };
     let member = app.tabs[test]
         .scene
-        .document
+        .session.document
         .block_records
         .get(&insert.block_name)
         .unwrap()
         .entity_handles[0];
-    let EntityType::Line(line) = app.tabs[test].scene.document.get_entity(member).unwrap() else {
+    let EntityType::Line(line) = app.tabs[test].scene.session.document.get_entity(member).unwrap() else {
         panic!("expected the materialized line")
     };
     assert_eq!(line.start, Vector3::new(12.0, 20.0, 0.0));
@@ -835,23 +835,23 @@ fn window_widgets_apply_visibility_and_lookup_to_the_reference() {
     assert_eq!(
         app.tabs[test]
             .scene
-            .document
+            .session.document
             .entities_in_block(&insert.block_name)
             .filter(|entity| entity.common().invisible)
             .count(),
         1,
         "the lookup pick keeps the hidden member hidden"
     );
-    assert_eq!(app.tabs[source].scene.document, original);
+    assert_eq!(app.tabs[source].scene.session.document, original);
 
     // Picks routed while a drawing tab is in front must not touch either the
     // source drawing or the Test Block window.
-    let test_before = app.tabs[test].scene.document.clone();
+    let test_before = app.tabs[test].scene.session.document.clone();
     app.active_tab = source;
     let _ = app.update(Message::TestVisibilityPick(0));
     let _ = app.update(Message::TestLookupPick(0));
-    assert_eq!(app.tabs[test].scene.document, test_before);
-    assert_eq!(app.tabs[source].scene.document, original);
+    assert_eq!(app.tabs[test].scene.session.document, test_before);
+    assert_eq!(app.tabs[source].scene.session.document, original);
     app.active_tab = test;
 
     // The floating lists live in the active viewport, so laying the whole
@@ -888,10 +888,10 @@ fn window_widgets_apply_visibility_and_lookup_to_the_reference() {
 #[test]
 fn widget_picks_on_a_drawing_tab_do_nothing() {
     let (mut app, source, _) = fixture();
-    let before = app.tabs[source].scene.document.clone();
+    let before = app.tabs[source].scene.session.document.clone();
     let _ = app.update(Message::TestVisibilityPick(0));
     let _ = app.update(Message::TestLookupPick(0));
-    assert_eq!(app.tabs[source].scene.document, before);
+    assert_eq!(app.tabs[source].scene.session.document, before);
     assert!(app.tabs[source].block_test.is_none());
 }
 
@@ -899,7 +899,7 @@ fn widget_picks_on_a_drawing_tab_do_nothing() {
 fn block_test_attributes_use_defaults_and_the_stored_base_point() {
     use document::entities::AttributeDefinition;
     let (mut app, source, _) = fixture();
-    let doc = &mut app.tabs[source].scene.document;
+    let doc = &mut app.tabs[source].scene.session.document;
     let owner = doc.block_records.get("SAMPLE").unwrap().handle;
     let mut attribute = AttributeDefinition::new("TAG".into(), "Value".into(), "default".into());
     attribute.insertion_point = Vector3::new(12.0, 23.0, 0.0);
@@ -914,7 +914,7 @@ fn block_test_attributes_use_defaults_and_the_stored_base_point() {
     doc.add_entity(EntityType::AttributeDefinition(fixed))
         .unwrap();
     let _ = app.open_block_test(source);
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     let model = doc.header.model_space_block_handle;
     let insert = doc
         .entities()
@@ -969,12 +969,12 @@ fn lookup_choice_tab() -> (OpenCADStudio, usize) {
         .br_handle;
     let line = app.tabs[source]
         .scene
-        .document
+        .session.document
         .block_records
         .get("SAMPLE")
         .unwrap()
         .entity_handles[0];
-    let doc = &mut app.tabs[source].scene.document;
+    let doc = &mut app.tabs[source].scene.session.document;
     let parameter = distance::create(
         doc,
         definition,
@@ -1014,7 +1014,7 @@ fn lookup_choice_tab() -> (OpenCADStudio, usize) {
     let _ = app.open_block_test(source);
     let test = app.active_tab;
     let insert = app.tabs[test].block_test.as_ref().unwrap().insert;
-    app.tabs[test].scene.selection_set.selected.insert(insert);
+    app.tabs[test].scene.session.selection_set.selected.insert(insert);
     app.tabs[test].selected_handle = Some(insert);
     app.refresh_properties();
     (app, test)
@@ -1065,7 +1065,7 @@ fn dynamic_value_list_stays_open_across_a_rebuild_of_the_same_rows() {
 fn dynamic_value_list_closes_when_its_row_leaves_the_panel() {
     let (mut app, test) = lookup_choice_tab();
     open_lookup_list(&mut app, test);
-    app.tabs[test].scene.selection_set.selected.clear();
+    app.tabs[test].scene.session.selection_set.selected.clear();
     app.tabs[test].selected_handle = None;
     app.refresh_properties();
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
@@ -1134,7 +1134,7 @@ fn the_overlay_escape_is_not_repeated_onto_the_selection() {
     let _ = app.update(Message::Prop(PropMsg::BlockPickerDismiss { key, quick: false }));
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(!app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(!app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// A list whose panel is hidden is not on screen; its guard must let the keys
@@ -1145,7 +1145,7 @@ fn a_hidden_properties_panel_does_not_swallow_escape() {
     open_lookup_list(&mut app, test);
     app.show_properties = false;
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// The same rule for the Quick Properties copy, whose visibility is its own
@@ -1161,7 +1161,7 @@ fn a_hidden_quick_properties_copy_does_not_swallow_escape() {
     );
     assert!(!app.quick_properties);
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// A pallet on a collapsed auto-hiding edge is not painted; its open list
@@ -1183,7 +1183,7 @@ fn a_collapsed_auto_hiding_edge_does_not_swallow_escape() {
     );
 
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// The same edge, expanded by a hover, draws its pallet again; its open list
@@ -1201,7 +1201,7 @@ fn an_expanded_auto_hiding_edge_still_owns_its_list_keys() {
 
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
-    assert!(!app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(!app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// A docked group behind another group's tab is not painted either, so its
@@ -1220,7 +1220,7 @@ fn a_list_behind_another_group_tab_does_not_swallow_escape() {
     assert!(!app.dock_panel_on_screen(PanelId::Properties));
 
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// A floating pallet collapsed by its own toggle is not painted; its open
@@ -1244,7 +1244,7 @@ fn a_collapsed_floating_properties_pallet_does_not_swallow_escape() {
     assert!(!app.dock_panel_on_screen(PanelId::Properties));
 
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
-    assert!(app.tabs[test].scene.selection_set.selected.is_empty());
+    assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
 
 /// Quick Properties switched off in Drafting Settings takes its list with it,

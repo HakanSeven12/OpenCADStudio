@@ -119,7 +119,7 @@ fn last_undo_label(app: &OpenCADStudio) -> Option<String> {
 fn serialized(app: &OpenCADStudio, handle: Handle) -> Vec<u8> {
     let entity = app.tabs[tab(app)]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .expect("entity exists")
         .clone();
@@ -129,7 +129,7 @@ fn serialized(app: &OpenCADStudio, handle: Handle) -> Vec<u8> {
 fn radius_of(app: &OpenCADStudio, handle: Handle) -> f64 {
     match app.tabs[tab(app)]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .expect("entity exists")
     {
@@ -480,7 +480,7 @@ fn grip_drag_composes_one_undo_step_with_byte_exact_restore() {
     assert_eq!(last_undo_label(&app).as_deref(), Some("GRIP"));
     match app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .expect("entity exists")
     {
@@ -528,11 +528,11 @@ fn grip_drag_refusal_parity() {
     let i = tab(&app);
     let layer_name = app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity(locked)
         .map(|entity| entity.common().layer.clone())
         .expect("entity layer");
-    if let Some(layer) = app.tabs[i].scene.document.layers.get_mut(&layer_name) {
+    if let Some(layer) = app.tabs[i].scene.session.document.layers.get_mut(&layer_name) {
         layer.flags.locked = true;
     }
 
@@ -547,7 +547,7 @@ fn grip_drag_refusal_parity() {
     drop(host);
 
     // Unlock, then the unknown-grip/unknown-handle refusals behave normally.
-    if let Some(layer) = app.tabs[i].scene.document.layers.get_mut(&layer_name) {
+    if let Some(layer) = app.tabs[i].scene.session.document.layers.get_mut(&layer_name) {
         layer.flags.locked = false;
     }
     let plain = add(&mut app, arc([100.0, 0.0, 0.0], 5.0, 0.0, 1.0));
@@ -1199,7 +1199,7 @@ fn custom_grip_point_is_absolute_while_the_anchor_moves() {
     // anchor entity's move delivers no events at all.
     state.events.borrow_mut().clear();
     // Move the anchor entity: the declared point does not follow.
-    let moved = match app.tabs[i].scene.document.get_entity(spline).cloned() {
+    let moved = match app.tabs[i].scene.session.document.get_entity(spline).cloned() {
         Some(EntityType::Spline(spline)) => spline,
         other => panic!("not a spline: {other:?}"),
     };
@@ -1422,7 +1422,7 @@ fn hover_hits_through_two_thousand_declared_grips() {
 fn live_arc(anchor: Handle, radius: f64, app: &OpenCADStudio) -> document::EntityType {
     match app.tabs[tab(app)]
         .scene
-        .document
+        .session.document
         .get_entity(anchor)
         .expect("anchor exists")
     {
@@ -1861,7 +1861,7 @@ fn run_quiet_suppresses_the_command_line_echo() {
     // And the command actually ran: a second circle exists.
     let circles = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|entity| matches!(entity, EntityType::Circle(_)))
         .count();
@@ -2002,7 +2002,7 @@ fn live_geometry_does_not_trigger_the_constraint_solver() {
     // it returns exactly what its settle will commit).
     let state = install_sink(TEST_PLUGIN);
     declare(&mut app, TEST_PLUGIN, vec![declared(1, [5.0, 0.0, 0.0])]);
-    let moved_a = match app.tabs[i].scene.document.get_entity(a).cloned() {
+    let moved_a = match app.tabs[i].scene.session.document.get_entity(a).cloned() {
         Some(EntityType::Line(line)) => {
             let mut moved = line.clone();
             moved.start = document::types::Vector3::new(2.0, 0.0, 0.0);

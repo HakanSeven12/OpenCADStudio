@@ -119,7 +119,7 @@ impl OpenCADStudio {
                 _ => vec![crate::tr!("center-cmd", "var-markexe")],
             },
             "CENTERLTYPE" => {
-                let document = &mut self.tabs[i].scene.document;
+                let document = &mut self.tabs[i].scene.session.document;
                 let known = value.is_empty()
                     || value == "."
                     || value.eq_ignore_ascii_case("ByLayer")
@@ -153,7 +153,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Ok(source) = std::fs::read_to_string(&value) {
                     crate::io::linetypes::populate_document_from_source(
-                        &mut self.tabs[i].scene.document,
+                        &mut self.tabs[i].scene.session.document,
                         &source,
                         std::path::Path::new(&value).parent(),
                     );

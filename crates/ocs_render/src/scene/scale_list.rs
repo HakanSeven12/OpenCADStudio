@@ -2,10 +2,10 @@ use super::*;
 
 impl Scene {
     pub fn prefers_imperial_scales(&self) -> Option<bool> {
-        match self.document.header.insertion_units {
+        match self.session.document.header.insertion_units {
             1..=3 | 8..=10 | 21..=24 => Some(true),
             4..=7 | 11..=20 => Some(false),
-            0 if self.document.header.measurement == 1 => Some(false),
+            0 if self.session.document.header.measurement == 1 => Some(false),
             _ => None,
         }
     }
@@ -29,12 +29,12 @@ impl Scene {
     /// metre drawing's 1:50 as 1 = 0.05) gets its conversion from them.
     pub fn sync_annotation_scale_from_header(&mut self) {
         let cannoscale_value = self
-            .scale_object_handle(&self.document.header.current_annotation_scale)
-            .and_then(|handle| match self.document.objects.get(&handle) {
+            .scale_object_handle(&self.session.document.header.current_annotation_scale)
+            .and_then(|handle| match self.session.document.objects.get(&handle) {
                 Some(ObjectType::Scale(scale)) => Some(scale.factor()),
                 _ => None,
             })
-            .unwrap_or(self.document.header.annotation_scale_value);
+            .unwrap_or(self.session.document.header.annotation_scale_value);
         self.display_settings.annotation_scale = if cannoscale_value > 1e-9 {
             (1.0 / cannoscale_value) as f32
         } else {
@@ -54,7 +54,7 @@ impl Scene {
             4 // Millimeters
         };
         crate::entities::units::conversion_factor(
-            self.document.header.insertion_units,
+            self.session.document.header.insertion_units,
             paper_unit,
         )
         .filter(|factor| factor.is_finite() && *factor > 0.0)
@@ -102,7 +102,7 @@ impl Scene {
     /// True when the drawing owns at least one annotation scale of its own
     /// (i.e. `scale_list` returns real objects rather than the fallback set).
     pub fn has_own_scales(&self) -> bool {
-        self.document.objects.values().any(|o| {
+        self.session.document.objects.values().any(|o| {
             matches!(o, ObjectType::Scale(s)
                 if !s.is_temporary
                     && !s.name.contains('|')
@@ -136,14 +136,14 @@ impl Scene {
     /// not 0.05x (#1939). A scale edited away from that stored ratio keeps
     /// its own. The annotation multiplier follows.
     pub fn insertion_units_changed(&mut self, from: i16) {
-        let to = self.document.header.insertion_units;
-        self.document.header.insertion_units = from;
+        let to = self.session.document.header.insertion_units;
+        self.session.document.header.insertion_units = from;
         let (old_factor, old_scales) = (self.default_scale_unit_factor(), self.default_scales());
-        self.document.header.insertion_units = to;
+        self.session.document.header.insertion_units = to;
         let (new_factor, new_scales) = (self.default_scale_unit_factor(), self.default_scales());
         let mut converted = false;
         if std::ptr::eq(old_scales, new_scales) && (old_factor - new_factor).abs() > 1e-12 {
-            for object in self.document.objects.values_mut() {
+            for object in self.session.document.objects.values_mut() {
                 let ObjectType::Scale(scale) = object else {
                     continue;
                 };
@@ -174,7 +174,7 @@ impl Scene {
         }
         if converted {
             self.bump_scale_epoch();
-            let current = self.document.header.current_annotation_scale.clone();
+            let current = self.session.document.header.current_annotation_scale.clone();
             if self.set_annotation_scale_named(&current).is_some() {
                 return;
             }
@@ -292,7 +292,7 @@ impl Scene {
         let unit_name = Self::unit_scale_name_for(self.default_scale_unit_factor());
         if self.add_scale(&unit_name, 1.0, 1.0) {
             if let Some(handle) = self.scale_object_handle(&unit_name) {
-                if let Some(ObjectType::Scale(scale)) = self.document.objects.get_mut(&handle) {
+                if let Some(ObjectType::Scale(scale)) = self.session.document.objects.get_mut(&handle) {
                     scale.is_unit_scale = true;
                 }
             }
@@ -310,7 +310,7 @@ impl Scene {
         let Some(handle) = self.scale_object_handle(name) else {
             return false;
         };
-        let Some(ObjectType::Dictionary(dictionary)) = self.document.objects.get_mut(&list) else {
+        let Some(ObjectType::Dictionary(dictionary)) = self.session.document.objects.get_mut(&list) else {
             return false;
         };
         let Some(at) = dictionary.entries.iter().position(|(_, h)| *h == handle) else {
@@ -351,12 +351,12 @@ impl Scene {
     pub fn scale_names_in_list_order(&self) -> Vec<String> {
         let listed: Vec<String> = self
             .scalelist_dict_handle()
-            .and_then(|handle| match self.document.objects.get(&handle) {
+            .and_then(|handle| match self.session.document.objects.get(&handle) {
                 Some(ObjectType::Dictionary(dictionary)) => Some(
                     dictionary
                         .entries
                         .iter()
-                        .filter_map(|(_, handle)| match self.document.objects.get(handle) {
+                        .filter_map(|(_, handle)| match self.session.document.objects.get(handle) {
                             Some(ObjectType::Scale(scale))
                                 if !scale.is_temporary
                                     && !scale.name.contains('|')
@@ -386,7 +386,7 @@ impl Scene {
         let Some(handle) = self.scale_object_handle(name) else {
             return false;
         };
-        if let Some(ObjectType::Scale(scale)) = self.document.objects.get_mut(&handle) {
+        if let Some(ObjectType::Scale(scale)) = self.session.document.objects.get_mut(&handle) {
             scale.paper_units = paper;
             scale.drawing_units = drawing;
         }
@@ -397,7 +397,7 @@ impl Scene {
 
     pub fn scale_list(&self) -> Vec<(String, f32, f64)> {
         let mut list: Vec<(String, f32, f64)> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|o| match o {
@@ -481,7 +481,7 @@ impl Scene {
         // equivalent factor in the visible family, keep that one active entry
         // visible instead of silently hiding the drawing's current state.
         if let Some(active) = all.iter().find(|(name, _, _)| {
-            name.eq_ignore_ascii_case(&self.document.header.current_annotation_scale)
+            name.eq_ignore_ascii_case(&self.session.document.header.current_annotation_scale)
         }) {
             let has_equivalent = visible
                 .iter()
@@ -504,18 +504,18 @@ impl Scene {
     /// Returns `None` only when the drawing genuinely has no scale list.
     pub fn scalelist_dict_handle(&self) -> Option<Handle> {
         use document::objects::ObjectType;
-        let root_h = self.document.header.named_objects_dict_handle;
-        if let Some(h) = crate::scene::annotative::as_dict(&self.document, root_h)
+        let root_h = self.session.document.header.named_objects_dict_handle;
+        if let Some(h) = crate::scene::annotative::as_dict(&self.session.document, root_h)
             .and_then(|d| d.get("ACAD_SCALELIST"))
         {
             return Some(h);
         }
-        let owner = self.document.objects.values().find_map(|o| match o {
+        let owner = self.session.document.objects.values().find_map(|o| match o {
             ObjectType::Scale(s) if !s.is_temporary => Some(s.owner_handle),
             _ => None,
         })?;
         matches!(
-            self.document.objects.get(&owner),
+            self.session.document.objects.get(&owner),
             Some(ObjectType::Dictionary(_))
         )
         .then_some(owner)
@@ -541,7 +541,7 @@ impl Scene {
     /// (`1 : 250` rather than `0.004 : 1`).
     pub fn scale_ratio(&self, name: &str) -> Option<(f64, f64)> {
         use document::objects::ObjectType;
-        let stored = self.document.objects.values().find_map(|o| match o {
+        let stored = self.session.document.objects.values().find_map(|o| match o {
             ObjectType::Scale(s) if !s.is_temporary && s.name.eq_ignore_ascii_case(name) => {
                 Some((s.paper_units, s.drawing_units))
             }
@@ -599,7 +599,7 @@ impl Scene {
     /// bears no relation to the scale name.
     pub fn scale_object_handle(&self, name: &str) -> Option<Handle> {
         use document::objects::ObjectType;
-        self.document.objects.iter().find_map(|(h, o)| match o {
+        self.session.document.objects.iter().find_map(|(h, o)| match o {
             ObjectType::Scale(s) if !s.is_temporary && s.name.eq_ignore_ascii_case(name) => {
                 Some(*h)
             }
@@ -614,7 +614,7 @@ impl Scene {
     /// per-object annotation context (the context's `340` must point at a real
     /// `AcDbScale`).
     pub fn current_annotation_scale_handle(&mut self) -> Option<Handle> {
-        let name = self.document.header.current_annotation_scale.clone();
+        let name = self.session.document.header.current_annotation_scale.clone();
         if name.trim().is_empty() {
             return None;
         }
@@ -623,7 +623,7 @@ impl Scene {
 
     pub fn paper_annotation_scale_handle(&self) -> Option<Handle> {
         self.scale_object_handle("1:1").or_else(|| {
-            self.document
+            self.session.document
                 .objects
                 .iter()
                 .find_map(|(handle, object)| match object {
@@ -638,10 +638,10 @@ impl Scene {
     }
 
     pub fn creation_annotation_scale_handle(&mut self) -> Option<Handle> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return self.current_annotation_scale_handle();
         }
-        if let Some(viewport) = self.active_viewport {
+        if let Some(viewport) = self.session.active_viewport {
             if let Some(scale) = self.viewport_scale_handle(viewport) {
                 return Some(scale);
             }
@@ -653,13 +653,13 @@ impl Scene {
     }
 
     pub fn creation_annotation_multiplier(&self) -> f64 {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return self.display_settings.annotation_scale.max(1.0e-9) as f64;
         }
-        let Some(handle) = self.active_viewport else {
+        let Some(handle) = self.session.active_viewport else {
             return 1.0;
         };
-        let Some(EntityType::Viewport(viewport)) = self.document.get_entity(handle) else {
+        let Some(EntityType::Viewport(viewport)) = self.session.document.get_entity(handle) else {
             return 1.0;
         };
         let paper_to_model =
@@ -675,7 +675,7 @@ impl Scene {
         let handle = self.scale_handle_ensuring(name)?;
 
         let (scale_name, scale_factor, multiplier) = {
-            let ObjectType::Scale(scale) = self.document.objects.get(&handle)? else {
+            let ObjectType::Scale(scale) = self.session.document.objects.get(&handle)? else {
                 return None;
             };
 
@@ -684,20 +684,20 @@ impl Scene {
         };
 
         self.display_settings.annotation_scale = multiplier as f32;
-        self.document.header.current_annotation_scale = scale_name;
-        self.document.header.annotation_scale_value = scale_factor;
+        self.session.document.header.current_annotation_scale = scale_name;
+        self.session.document.header.annotation_scale_value = scale_factor;
         self.invalidate_annotation_dependencies();
 
         Some(handle)
     }
 
     pub fn current_layout_object_handle(&self) -> Option<Handle> {
-        self.document
+        self.session.document
             .objects
             .iter()
             .find_map(|(handle, object)| match object {
                 ObjectType::Layout(layout)
-                    if layout.name.eq_ignore_ascii_case(&self.current_layout) =>
+                    if layout.name.eq_ignore_ascii_case(&self.session.current_layout) =>
                 {
                     Some(*handle)
                 }
@@ -714,7 +714,7 @@ impl Scene {
         // nothing to read otherwise, and is off.
         let layout = self.current_layout_object_handle();
         let set_here = layout
-            .and_then(|layout| self.document.xrecord(layout, "OPEN_CAD_ANNOTATION_STATE"))
+            .and_then(|layout| self.session.document.xrecord(layout, "OPEN_CAD_ANNOTATION_STATE"))
             .and_then(|record| {
                 record.entries.iter().find_map(|entry| match entry.value {
                     XRecordValue::Bool(value) if entry.code == 290 => Some(value),
@@ -724,15 +724,15 @@ impl Scene {
         if let Some(value) = set_here {
             return value;
         }
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return self
-                .document
+                .session.document
                 .drawing_variable("ANNOALLVISIBLE")
                 .and_then(|value| value.trim().parse::<i32>().ok())
                 .is_none_or(|value| value != 0);
         }
         layout
-            .and_then(|layout| self.document.object_xdata.get(&layout))
+            .and_then(|layout| self.session.document.object_xdata.get(&layout))
             .and_then(|xdata| xdata.get_record(LAYOUT_ANNOTATION_VISIBILITY_APP))
             .is_some_and(|record| {
                 record
@@ -744,14 +744,14 @@ impl Scene {
 
     /// MSLTSCALE: whether model-space linetypes follow the annotation scale.
     pub fn model_linetype_scaling(&self) -> bool {
-        annotative::model_linetypes_follow_annotation(&self.document)
+        annotative::model_linetypes_follow_annotation(&self.session.document)
     }
 
     /// Set MSLTSCALE. The shader reads it every frame; complex linetypes have
     /// it baked into their wires, so those are re-tessellated.
     pub fn set_model_linetype_scaling(&mut self, on: bool) {
         crate::scene::drawing_vars::set_drawing_variable(
-            &mut self.document,
+            &mut self.session.document,
             "MSLTSCALE",
             if on { "1" } else { "0" },
         );
@@ -763,10 +763,10 @@ impl Scene {
         let Some(layout) = self.current_layout_object_handle() else {
             return;
         };
-        self.document
+        self.session.document
             .ensure_xrecord(layout, "OPEN_CAD_ANNOTATION_STATE");
         if let Some(record) = self
-            .document
+            .session.document
             .xrecord_mut(layout, "OPEN_CAD_ANNOTATION_STATE")
         {
             if let Some(entry) = record.entries.iter_mut().find(|entry| entry.code == 290) {
@@ -783,24 +783,24 @@ impl Scene {
     /// drawing outside this program: see [`Self::annotation_all_visible`].
     pub fn write_annotation_visibility_to_drawing(&mut self, layout: Handle, value: bool) {
         use document::xdata::{ExtendedDataRecord, XDataValue};
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             let value = if value { "1" } else { "0" };
-            crate::scene::drawing_vars::set_drawing_variable(&mut self.document, "ANNOALLVISIBLE", value);
+            crate::scene::drawing_vars::set_drawing_variable(&mut self.session.document, "ANNOALLVISIBLE", value);
             return;
         }
         if value {
-            let _ = self.document.app_ids.add(document::tables::AppId::new(
+            let _ = self.session.document.app_ids.add(document::tables::AppId::new(
                 LAYOUT_ANNOTATION_VISIBILITY_APP,
             ));
             let mut record = ExtendedDataRecord::new(LAYOUT_ANNOTATION_VISIBILITY_APP);
             record.add_value(XDataValue::Integer16(1));
-            let xdata = self.document.object_xdata.entry(layout).or_default();
+            let xdata = self.session.document.object_xdata.entry(layout).or_default();
             xdata.remove_record(LAYOUT_ANNOTATION_VISIBILITY_APP);
             xdata.add_record(record);
-        } else if let Some(xdata) = self.document.object_xdata.get_mut(&layout) {
+        } else if let Some(xdata) = self.session.document.object_xdata.get_mut(&layout) {
             xdata.remove_record(LAYOUT_ANNOTATION_VISIBILITY_APP);
             if xdata.is_empty() {
-                self.document.object_xdata.remove(&layout);
+                self.session.document.object_xdata.remove(&layout);
             }
         }
     }
@@ -816,7 +816,7 @@ impl Scene {
         }
         let viewport_frozen: HashSet<Handle> = self
             .target_viewport_handle()
-            .and_then(|handle| match self.document.get_entity(handle) {
+            .and_then(|handle| match self.session.document.get_entity(handle) {
                 Some(EntityType::Viewport(viewport)) => {
                     Some(viewport.frozen_layers.iter().copied().collect())
                 }
@@ -824,14 +824,14 @@ impl Scene {
             })
             .unwrap_or_default();
         let handles: Vec<_> = self
-            .document
+            .session.document
             .entities()
             .filter(|entity| {
-                if !crate::scene::annotative::is_annotative(&self.document, entity) {
+                if !crate::scene::annotative::is_annotative(&self.session.document, entity) {
                     return false;
                 }
                 let memberships = crate::scene::annotative::object_scale_memberships(
-                    &self.document,
+                    &self.session.document,
                     entity.common().handle,
                 );
                 if !previous_scale
@@ -839,7 +839,7 @@ impl Scene {
                 {
                     return false;
                 }
-                let layer = self.document.layers.get(&entity.common().layer);
+                let layer = self.session.document.layers.get(&entity.common().layer);
                 let (off, frozen, locked, viewport_frozen) = layer
                     .map(|layer| {
                         (
@@ -863,12 +863,12 @@ impl Scene {
         let mut added = 0;
         for handle in handles {
             let existed =
-                crate::scene::annotative::object_scale_memberships(&self.document, handle)
+                crate::scene::annotative::object_scale_memberships(&self.session.document, handle)
                     .iter()
                     .any(|(_, member)| *member == scale);
             if !existed
                 && crate::scene::annotative::create_annotation_context(
-                    &mut self.document,
+                    &mut self.session.document,
                     handle,
                     scale,
                 )
@@ -886,30 +886,30 @@ impl Scene {
     /// height at the displayed scale (the stored height is the model height
     /// of its default representation). `None` for anything else.
     pub fn annotative_text_height_factor(&self, handle: Handle) -> Option<f64> {
-        let entity = self.document.get_entity(handle)?;
+        let entity = self.session.document.get_entity(handle)?;
         if !matches!(
             entity,
             EntityType::Text(_) | EntityType::MText(_) | EntityType::AttributeDefinition(_)
-        ) || !crate::scene::annotative::is_annotative(&self.document, entity)
+        ) || !crate::scene::annotative::is_annotative(&self.session.document, entity)
         {
             return None;
         }
         // The representation shown: the current scale's, else the object's
         // default one (a scale the object lacks shows it at that scale).
         let scale = crate::scene::annotative::active_object_context_for_scale(
-            &self.document,
+            &self.session.document,
             handle,
             self.displayed_annotation_scale_handle(),
         )
         .map(|context| context.scale)
         .or_else(|| self.displayed_annotation_scale_handle());
         let model_per_paper = scale
-            .and_then(|scale| match self.document.objects.get(&scale) {
+            .and_then(|scale| match self.session.document.objects.get(&scale) {
                 Some(ObjectType::Scale(scale)) => Some(scale.inverse_factor()),
                 _ => None,
             })
             .unwrap_or(self.display_settings.annotation_scale as f64);
-        let ratio = crate::scene::annotative::text_context_ratio(&self.document, handle, scale)
+        let ratio = crate::scene::annotative::text_context_ratio(&self.session.document, handle, scale)
             .unwrap_or(1.0);
         Some(model_per_paper / ratio)
     }
@@ -918,20 +918,20 @@ impl Scene {
     /// representation it shows (the current scale's, else its default
     /// one). Its Properties give the pattern scale on paper.
     pub fn annotative_hatch_model_per_paper(&self, handle: Handle) -> Option<f64> {
-        let entity = self.document.get_entity(handle)?;
+        let entity = self.session.document.get_entity(handle)?;
         if !matches!(entity, EntityType::Hatch(_))
-            || !crate::scene::annotative::is_annotative(&self.document, entity)
+            || !crate::scene::annotative::is_annotative(&self.session.document, entity)
         {
             return None;
         }
         let scale = crate::scene::annotative::active_object_context_for_scale(
-            &self.document,
+            &self.session.document,
             handle,
             self.displayed_annotation_scale_handle(),
         )
         .map(|context| context.scale)
         .or_else(|| self.displayed_annotation_scale_handle())?;
-        match self.document.objects.get(&scale) {
+        match self.session.document.objects.get(&scale) {
             Some(ObjectType::Scale(scale)) => {
                 let factor = self.effective_scale_factor(scale);
                 (factor > 1.0e-12).then(|| 1.0 / factor)
@@ -941,8 +941,8 @@ impl Scene {
     }
 
     pub fn displayed_annotation_scale_handle(&self) -> Option<Handle> {
-        if self.current_layout == "Model" {
-            return self.scale_object_handle(&self.document.header.current_annotation_scale);
+        if self.session.current_layout == "Model" {
+            return self.scale_object_handle(&self.session.document.header.current_annotation_scale);
         }
         self.explicit_viewport_handle()
             .and_then(|viewport| self.viewport_scale_handle(viewport))
@@ -1008,24 +1008,24 @@ impl Scene {
                 // header root pointer is unresolvable would otherwise register
                 // the new dictionary against a missing root and silently orphan
                 // it. See `annotative::root_named_dict_handle`.
-                let root_h = crate::scene::annotative::root_named_dict_handle(&mut self.document);
-                let h = self.document.allocate_handle();
+                let root_h = crate::scene::annotative::root_named_dict_handle(&mut self.session.document);
+                let h = self.session.document.allocate_handle();
                 let mut d = Dictionary::new();
                 d.handle = h;
                 d.owner = root_h;
-                self.document.objects.insert(h, ObjectType::Dictionary(d));
-                if let Some(ObjectType::Dictionary(root)) = self.document.objects.get_mut(&root_h) {
+                self.session.document.objects.insert(h, ObjectType::Dictionary(d));
+                if let Some(ObjectType::Dictionary(root)) = self.session.document.objects.get_mut(&root_h) {
                     root.add_entry("ACAD_SCALELIST", h);
                 }
                 h
             }
         };
-        let sh = self.document.allocate_handle();
+        let sh = self.session.document.allocate_handle();
         let mut s = Scale::new(name, paper, drawing);
         s.handle = sh;
         s.owner_handle = scalelist_h;
-        self.document.objects.insert(sh, ObjectType::Scale(s));
-        if let Some(ObjectType::Dictionary(sl)) = self.document.objects.get_mut(&scalelist_h) {
+        self.session.document.objects.insert(sh, ObjectType::Scale(s));
+        if let Some(ObjectType::Dictionary(sl)) = self.session.document.objects.get_mut(&scalelist_h) {
             sl.add_entry(name, sh);
         }
         self.bump_scale_epoch();
@@ -1039,11 +1039,11 @@ impl Scene {
         let Some(handle) = self.scale_object_handle(name) else {
             return 0;
         };
-        self.document
+        self.session.document
             .entities()
             .filter(|entity| {
                 crate::scene::annotative::object_scale_memberships(
-                    &self.document,
+                    &self.session.document,
                     entity.common().handle,
                 )
                 .iter()
@@ -1062,7 +1062,7 @@ impl Scene {
             return false;
         };
         if self
-            .document
+            .session.document
             .header
             .current_annotation_scale
             .eq_ignore_ascii_case(name)
@@ -1070,19 +1070,19 @@ impl Scene {
             return false;
         }
         let entity_handles: Vec<_> = self
-            .document
+            .session.document
             .entities()
             .map(|entity| entity.common().handle)
             .collect();
         for entity in entity_handles {
             crate::scene::annotative::remove_annotation_context_for_scale(
-                &mut self.document,
+                &mut self.session.document,
                 entity,
                 sh,
             );
         }
         let replacement = self
-            .document
+            .session.document
             .objects
             .iter()
             .find_map(|(handle, object)| match object {
@@ -1090,12 +1090,12 @@ impl Scene {
                 _ => None,
             });
         let viewports: Vec<_> = self
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 EntityType::Viewport(viewport)
                     if self
-                        .document
+                        .session.document
                         .viewport_annotation_scale(viewport.common.handle)
                         == Some(sh) =>
                 {
@@ -1106,10 +1106,10 @@ impl Scene {
             .collect();
         for viewport in viewports {
             if let Some(replacement) = replacement {
-                self.document
+                self.session.document
                     .set_viewport_annotation_scale(viewport, replacement);
             } else if let Some(record) = self
-                .document
+                .session.document
                 .xrecord_mut(viewport, "ASDK_XREC_ANNOTATION_SCALE_INFO")
             {
                 record.entries.retain(|entry| entry.code != 340);
@@ -1118,9 +1118,9 @@ impl Scene {
         // Resolve the dictionary before removing the object (the fallback lookup
         // reads a surviving scale's owner).
         let dict_h = self.scalelist_dict_handle();
-        self.document.objects.remove(&sh);
+        self.session.document.objects.remove(&sh);
         if let Some(dict_h) = dict_h {
-            if let Some(ObjectType::Dictionary(sl)) = self.document.objects.get_mut(&dict_h) {
+            if let Some(ObjectType::Dictionary(sl)) = self.session.document.objects.get_mut(&dict_h) {
                 // Match by handle — the entry key is not necessarily the name.
                 sl.entries.retain(|(_, h)| *h != sh);
             }
@@ -1145,7 +1145,7 @@ impl Scene {
                 }
             }
         }
-        if let Some(ObjectType::Scale(s)) = self.document.objects.get_mut(&sh) {
+        if let Some(ObjectType::Scale(s)) = self.session.document.objects.get_mut(&sh) {
             s.name = new_name.to_string();
             s.paper_units = paper;
             s.drawing_units = drawing;
@@ -1153,7 +1153,7 @@ impl Scene {
         }
         // Keep the owning dictionary's entry key in sync, matched by handle.
         if let Some(dict_h) = self.scalelist_dict_handle() {
-            if let Some(ObjectType::Dictionary(sl)) = self.document.objects.get_mut(&dict_h) {
+            if let Some(ObjectType::Dictionary(sl)) = self.session.document.objects.get_mut(&dict_h) {
                 if let Some(e) = sl.entries.iter_mut().find(|(_, h)| *h == sh) {
                     e.0 = new_name.to_string();
                 }
@@ -1165,7 +1165,7 @@ impl Scene {
 
     /// The (paper_units, drawing_units) of a named scale, for the editor.
     pub fn scale_paper_drawing(&self, name: &str) -> Option<(f64, f64)> {
-        self.document.objects.values().find_map(|o| match o {
+        self.session.document.objects.values().find_map(|o| match o {
             ObjectType::Scale(s) if !s.is_temporary && s.name.eq_ignore_ascii_case(name) => {
                 Some((s.paper_units, s.drawing_units))
             }
@@ -1175,7 +1175,7 @@ impl Scene {
 
     /// List of user viewports in the current layout: (handle, label, frozen_layer_handles).
     pub fn viewport_list(&self) -> Vec<ViewportLayers> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return vec![];
         }
         let (layout_block, _, content) = self.paper_viewport_handles();
@@ -1185,7 +1185,7 @@ impl Scene {
         let mut result: Vec<(document::Handle, String, Vec<document::Handle>)> = content
             .iter()
             .filter_map(|handle| {
-                let Some(EntityType::Viewport(vp)) = self.document.get_entity(*handle) else {
+                let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(*handle) else {
                     return None;
                 };
                 Some((vp.common.handle, vp.id, vp.frozen_layers.clone()))
@@ -1207,11 +1207,11 @@ impl Scene {
             .into_iter()
             .map(|(handle, label, frozen)| {
                 let colors = self
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .filter_map(|layer| {
-                        self.document
+                        self.session.document
                             .layer_viewport_overrides(
                                 layer.handle,
                                 document::objects::KnownXRecordKind::LayerViewportColorOverride,
@@ -1228,7 +1228,7 @@ impl Scene {
                     })
                     .collect();
                 let overridden = self
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .filter(|layer| {
@@ -1240,7 +1240,7 @@ impl Scene {
                         ]
                         .into_iter()
                         .any(|kind| {
-                            self.document
+                            self.session.document
                                 .layer_viewport_overrides(layer.handle, kind)
                                 .into_iter()
                                 .any(|(viewport, _)| viewport == handle)
@@ -1261,7 +1261,7 @@ impl Scene {
 
     /// Count of user viewports (id > 1) in the current layout.
     pub fn viewport_count(&self) -> usize {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return 0;
         }
         let (layout_block, _, content) = self.paper_viewport_handles();
@@ -1273,7 +1273,7 @@ impl Scene {
 
     /// True when ISOLATEOBJECTS or HIDEOBJECTS has an active session filter.
     pub fn is_isolation_active(&self) -> bool {
-        self.visibility.object_isolation.is_active()
+        self.session.visibility.object_isolation.is_active()
     }
 
 }

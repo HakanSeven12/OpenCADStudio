@@ -152,7 +152,7 @@ impl OpenCADStudio {
         for handle in picked {
             let matches = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .is_some_and(|entity| {
                     session
@@ -189,11 +189,11 @@ impl OpenCADStudio {
             .filter_map(|handle| {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(*handle)
                     .map(|entity| {
                         let mut json = entity_json(
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             entity,
                             &session.detail,
                             crate::plugin::entity_labels::custom_entity_class_label(
@@ -391,9 +391,9 @@ impl OpenCADStudio {
             .selected_handles_in_order()
             .iter()
             .filter_map(|handle| {
-                scene.document.get_entity(*handle).map(|entity| {
+                scene.session.document.get_entity(*handle).map(|entity| {
                     let full = entity_json(
-                        &scene.document,
+                        &scene.session.document,
                         entity,
                         "full",
                         crate::plugin::entity_labels::custom_entity_class_label(

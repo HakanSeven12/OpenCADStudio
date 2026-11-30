@@ -75,7 +75,7 @@ mod copy_and_viewport_commands {
         let layout_block = app.tabs[i].scene.current_layout_block_handle_pub();
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 document::EntityType::Viewport(vp)
@@ -89,7 +89,7 @@ mod copy_and_viewport_commands {
     }
 
     fn vp(app: &OpenCADStudio, handle: document::Handle) -> &document::entities::Viewport {
-        match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Viewport(vp)) => vp,
             _ => panic!("viewport missing"),
         }
@@ -145,7 +145,7 @@ mod copy_and_viewport_commands {
         let handles = layout_viewport_handles(&app);
         assert_eq!(handles.len(), 1, "{}", out(&app));
         let i = app.active_tab;
-        app.tabs[i].scene.document.header.insertion_units = 6; // metres
+        app.tabs[i].scene.session.document.header.insertion_units = 6; // metres
         let unit = app.tabs[i].scene.default_scale_unit_factor();
         assert_eq!(unit, 1000.0, "millimetres of paper to a metre");
 
@@ -193,7 +193,7 @@ mod copy_and_viewport_commands {
             (21, "US survey feet", survey_foot_in_inches),
             (14, "decimeters", 100.0),
         ] {
-            app.tabs[i].scene.document.header.insertion_units = code;
+            app.tabs[i].scene.session.document.header.insertion_units = code;
             let unit = app.tabs[i].scene.default_scale_unit_factor();
             assert!(
                 (unit - expected_unit).abs() < 1e-9 * expected_unit,
@@ -217,7 +217,7 @@ mod copy_and_viewport_commands {
     fn dwgunits_converts_a_drawing_in_us_survey_feet() {
         let mut app = new_app();
         let i = app.active_tab;
-        app.tabs[i].scene.document.header.insertion_units = 21;
+        app.tabs[i].scene.session.document.header.insertion_units = 21;
         let _ = app.run_command_line("LINE 0,0 10,0 ");
         assert_eq!(
             lines(&mut app),
@@ -229,7 +229,7 @@ mod copy_and_viewport_commands {
         let _ = app.run_command_line("DWGUNITS m Yes");
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
 
-        assert_eq!(app.tabs[i].scene.document.header.insertion_units, 6);
+        assert_eq!(app.tabs[i].scene.session.document.header.insertion_units, 6);
         let converted = lines(&mut app);
         let expected = 10.0 * 1_200.0 / 3_937.0;
         assert!(
@@ -250,10 +250,10 @@ mod copy_and_viewport_commands {
     fn dwgunits_converts_paper_space_laid_out_in_the_drawing_unit() {
         let mut app = new_app();
         let i = app.active_tab;
-        app.tabs[i].scene.document.header.insertion_units = 1;
+        app.tabs[i].scene.session.document.header.insertion_units = 1;
         enter_layout(&mut app);
-        let name = app.tabs[i].scene.current_layout.clone();
-        for object in app.tabs[i].scene.document.objects.values_mut() {
+        let name = app.tabs[i].scene.session.current_layout.clone();
+        for object in app.tabs[i].scene.session.document.objects.values_mut() {
             if let document::objects::ObjectType::Layout(l) = object {
                 if l.name == name {
                     l.plot_paper_units = 0;
@@ -279,7 +279,7 @@ mod copy_and_viewport_commands {
         assert!((v.scale() - s0).abs() < 1e-9, "{}", out(&app));
         let page = app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {
@@ -349,7 +349,7 @@ mod copy_and_viewport_commands {
         let _ = app.run_command_line("OBJECTSCALE ADD 1:100");
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
         let after_add =
-            crate::scene::annotative::object_scale_memberships(&app.tabs[i].scene.document, handle);
+            crate::scene::annotative::object_scale_memberships(&app.tabs[i].scene.session.document, handle);
         assert!(
             after_add.iter().any(|(name, _)| name == "1:100"),
             "{after_add:?}"
@@ -358,7 +358,7 @@ mod copy_and_viewport_commands {
         let _ = app.run_command_line("OBJECTSCALE DELETE 1:100");
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
         let after_del =
-            crate::scene::annotative::object_scale_memberships(&app.tabs[i].scene.document, handle);
+            crate::scene::annotative::object_scale_memberships(&app.tabs[i].scene.session.document, handle);
         assert!(
             !after_del.iter().any(|(name, _)| name == "1:100"),
             "{after_del:?}"
@@ -374,7 +374,7 @@ mod copy_and_viewport_commands {
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
         let current = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .header
             .current_table_style_name
             .clone();
@@ -385,7 +385,7 @@ mod copy_and_viewport_commands {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Line(line) => Some(line.common.handle),
@@ -421,7 +421,7 @@ mod copy_and_viewport_commands {
         assert_eq!(renamed.entities.len(), 2, "{:?}", renamed.entities);
         let keyed = app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {
@@ -603,7 +603,7 @@ mod copy_and_viewport_commands {
         let mut app = new_app();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
 
         let mut record = document::tables::BlockRecord::new("TAGBLOCK");
         record.handle = doc.allocate_handle();
@@ -651,7 +651,7 @@ mod copy_and_viewport_commands {
         let _ = app.run_command_line("BURST");
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
 
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         assert!(
             doc.get_entity(insert_handle).is_none(),
             "the reference itself must be gone"
@@ -691,7 +691,7 @@ mod copy_and_viewport_commands {
         let mut app = new_app();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
 
         let mut record = document::tables::BlockRecord::new("TAGBLOCK");
         record.handle = doc.allocate_handle();
@@ -739,7 +739,7 @@ mod copy_and_viewport_commands {
         let _ = app.run_command_line("ATTREDEF TAGBLOCK");
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
 
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let definitions: Vec<_> = doc
             .entities()
             .filter_map(|entity| match entity {
@@ -784,7 +784,7 @@ mod copy_and_viewport_commands {
         use document::types::Vector3;
 
         let i = app.active_tab;
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         let mut record = document::tables::BlockRecord::new(name);
         record.handle = doc.allocate_handle();
         let owner = record.handle;
@@ -821,7 +821,7 @@ mod copy_and_viewport_commands {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         block_with_attributes(&mut app, "XUNIT", &[]);
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         doc.layers
             .add(document::tables::Layer::new("DEST"))
             .unwrap();
@@ -829,12 +829,12 @@ mod copy_and_viewport_commands {
         let insert_handle = doc
             .add_entity(document::EntityType::Insert(insert))
             .unwrap();
-        app.tabs[i].scene.selection_set.selected.insert(insert_handle);
+        app.tabs[i].scene.session.selection_set.selected.insert(insert_handle);
 
         let _ = app.run_command_line("XPLODE COLOR 1 LAYER DEST LINETYPE DASHED LINEWEIGHT 0.50");
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
 
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         assert!(
             doc.get_entity(insert_handle).is_none(),
             "the reference itself must be gone"
@@ -876,7 +876,7 @@ mod copy_and_viewport_commands {
             &[("TAG", "Tag?", "NEW"), ("NEWONLY", "New?", "D")],
         );
 
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         let definition =
             match doc.get_entity(doc.block_records.get("OLDBLOCK").unwrap().entity_handles[1]) {
                 Some(document::EntityType::AttributeDefinition(definition)) => definition.clone(),
@@ -896,7 +896,7 @@ mod copy_and_viewport_commands {
         let _ = app.feed_active_cmd("NEWBLOCK");
         assert!(app.command_line.last_error.is_none(), "{}", out(&app));
 
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let Some(document::EntityType::Insert(insert)) = doc.get_entity(insert_handle) else {
             panic!("the reference is still there");
         };

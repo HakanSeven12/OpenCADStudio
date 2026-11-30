@@ -204,7 +204,7 @@ impl OpenCADStudio {
         if cfg!(target_os = "macos")
             && self.command_line.input.is_empty()
             && self.tabs[i].active_cmd.is_none()
-            && !self.tabs[i].scene.selection_set.selected.is_empty()
+            && !self.tabs[i].scene.session.selection_set.selected.is_empty()
         {
             return Task::done(Message::DeleteSelected);
         }
@@ -857,15 +857,15 @@ fn layer_tree_key(scene: &Scene, ribbon_follows: bool) -> u64 {
     // the key folds that set: one more object on a layer already listed changes
     // nothing, while the set itself hashes in order like the rebuilt row does.
     let mut selected: Vec<String> = scene
-        .selection_set.selected
+        .session.selection_set.selected
         .iter()
-        .filter_map(|handle| scene.document.get_entity(*handle))
+        .filter_map(|handle| scene.session.document.get_entity(*handle))
         .map(|entity| entity.common().layer.to_lowercase())
         .collect();
     selected.sort();
     selected.dedup();
     selected.hash(&mut hasher);
-    for layer in scene.document.layers.iter() {
+    for layer in scene.session.document.layers.iter() {
         layer.name.hash(&mut hasher);
         layer.description.hash(&mut hasher);
         layer.color.index().hash(&mut hasher);
@@ -876,7 +876,7 @@ fn layer_tree_key(scene: &Scene, ribbon_follows: bool) -> u64 {
         layer.is_plottable.hash(&mut hasher);
         layer.flags.xref_dependent.hash(&mut hasher);
     }
-    super::super::layer_filter_store::filter_table_fingerprint(&scene.document).hash(&mut hasher);
+    super::super::layer_filter_store::filter_table_fingerprint(&scene.session.document).hash(&mut hasher);
     hasher.finish()
 }
 

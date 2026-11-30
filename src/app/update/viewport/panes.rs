@@ -53,7 +53,7 @@ impl OpenCADStudio {
         crate::scene::parametric_constraints::ConstraintKind,
         Vec<crate::scene::parametric_constraints::ParametricRef>,
     )> {
-        if self.tabs[i].scene.current_layout != "Model" {
+        if self.tabs[i].scene.session.current_layout != "Model" {
             return None;
         }
         let vp_size = self.tabs[i].scene.selection.borrow().view.vp_size;
@@ -80,7 +80,7 @@ impl OpenCADStudio {
         edit_cam: &Option<crate::scene::view::camera::Camera>,
     ) -> bool {
         self.object_under(i, p, bounds, edit_cam)
-            .is_some_and(|handle| self.tabs[i].scene.selection_set.selected.contains(&handle))
+            .is_some_and(|handle| self.tabs[i].scene.session.selection_set.selected.contains(&handle))
     }
 
     /// The table cell under `p` (clear of the grid lines by `margin`), unless
@@ -124,7 +124,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            self.tabs[i].scene.document.header.lineweight_display,
+            self.tabs[i].scene.session.document.header.lineweight_display,
             pick_aperture,
             &self.tabs[i].scene.draw_depth_map(),
         )
@@ -188,7 +188,7 @@ impl OpenCADStudio {
         }
         let hit_hatch = hit.is_some_and(|handle| {
             matches!(
-                self.tabs[i].scene.document.get_entity(handle),
+                self.tabs[i].scene.session.document.get_entity(handle),
                 Some(document::EntityType::Hatch(_))
             )
         });
@@ -262,7 +262,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            scene.document.header.lineweight_display,
+            scene.session.document.header.lineweight_display,
             aperture,
             &scene.draw_depth_map(),
         )
@@ -320,7 +320,7 @@ impl OpenCADStudio {
             .or_else(|| {
                 self.tabs[i]
                     .scene
-                    .selection_set.table_cells
+                    .session.selection_set.table_cells
                     .filter(|cells| cells.table == table)
                     .map(|cells| cells.end)
             })
@@ -333,7 +333,7 @@ impl OpenCADStudio {
             sel.gesture.box_anchor = None;
             sel.gesture.box_current = None;
         }
-        if self.tabs[i].scene.selection_set.table_cells != Some(cells) {
+        if self.tabs[i].scene.session.selection_set.table_cells != Some(cells) {
             self.tabs[i].scene.select_table_cells(cells);
             self.refresh_properties();
         }

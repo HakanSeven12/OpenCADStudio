@@ -31,7 +31,7 @@ pub(crate) fn pick_point_marker(
         let t = (ap.dot(ab) / ab.length_squared().max(1e-12)).clamp(0., 1.);
         (ap - ab * t).length()
     };
-    crate::scene::block_authoring::edit::items(&scene.document, definition)
+    crate::scene::block_authoring::edit::items(&scene.session.document, definition)
         .into_iter()
         .filter(|item| eligible(item.handle))
         .filter_map(|item| {
@@ -80,7 +80,7 @@ pub(crate) fn point_markers_in_region(
             p.x >= 0. && p.x <= context.bounds.width && p.y >= 0. && p.y <= context.bounds.height
         })
     };
-    crate::scene::block_authoring::edit::items(&scene.document, definition)
+    crate::scene::block_authoring::edit::items(&scene.session.document, definition)
         .into_iter()
         .filter(|item| eligible(item.handle))
         .filter_map(|item| {

@@ -393,9 +393,9 @@ pub fn delete(
     name: &str,
     opts: DeleteOptions<'_>,
 ) -> Result<DeleteOutcome, BlockServiceError> {
-    let record = record_of(&scene.document, name)?;
-    let dynamic = dynamic_block_handles(&scene.document);
-    if let Some(reason) = protected_reason(&scene.document, record, &dynamic) {
+    let record = record_of(&scene.session.document, name)?;
+    let dynamic = dynamic_block_handles(&scene.session.document);
+    if let Some(reason) = protected_reason(&scene.session.document, record, &dynamic) {
         return Err(BlockServiceError::Protected(reason));
     }
     if record.is_anonymous() {
@@ -409,7 +409,7 @@ pub fn delete(
     }
     let stored = record.name.clone();
     let handle = record.handle;
-    let references = references_of(&scene.document, &stored);
+    let references = references_of(&scene.session.document, &stored);
     if !references.is_empty() && !opts.force {
         return Err(BlockServiceError::Referenced {
             name: stored,
@@ -430,8 +430,8 @@ pub fn delete(
 /// there. This is the one erase every path shares, so a purge, a delete and a
 /// force delete leave the same document behind.
 pub fn erase(scene: &mut Scene, name: &str) -> Option<usize> {
-    let stored = scene.document.block_records.get(name.trim())?.name.clone();
-    let references = references_of(&scene.document, &stored);
+    let stored = scene.session.document.block_records.get(name.trim())?.name.clone();
+    let references = references_of(&scene.session.document, &stored);
     let inserts: Vec<Handle> = references
         .iter()
         .filter(|reference| reference.kind == BlockReferenceKind::Insert)
@@ -446,7 +446,7 @@ pub fn erase(scene: &mut Scene, name: &str) -> Option<usize> {
 pub fn erase_unreferenced(scene: &mut Scene, names: &[String]) -> usize {
     let stored: Vec<String> = names
         .iter()
-        .filter_map(|name| scene.document.block_records.get(name.trim()))
+        .filter_map(|name| scene.session.document.block_records.get(name.trim()))
         .map(|record| record.name.clone())
         .collect();
     erase_definitions(scene, &stored, &[]);
@@ -458,7 +458,7 @@ pub fn erase_unreferenced(scene: &mut Scene, names: &[String]) -> usize {
 fn erase_definitions(scene: &mut Scene, stored: &[String], inserts: &[Handle]) -> usize {
     let mut victims: Vec<Handle> = inserts.to_vec();
     for name in stored {
-        if let Some(record) = scene.document.block_records.get(name) {
+        if let Some(record) = scene.session.document.block_records.get(name) {
             victims.extend_from_slice(&record.entity_handles);
             victims.push(record.block_entity_handle);
             victims.push(record.block_end_handle);
@@ -472,7 +472,7 @@ fn erase_definitions(scene: &mut Scene, stored: &[String], inserts: &[Handle]) -
     let present: Vec<Handle> = victims
         .iter()
         .copied()
-        .filter(|h| scene.document.get_entity(*h).is_some())
+        .filter(|h| scene.session.document.get_entity(*h).is_some())
         .collect();
     let erased = present.len();
     let removed_changes: Vec<(Handle, crate::scene::ChangeKind)> = present
@@ -486,17 +486,17 @@ fn erase_definitions(scene: &mut Scene, stored: &[String], inserts: &[Handle]) -
     let survivors: Vec<Handle> = present
         .iter()
         .copied()
-        .filter(|h| scene.document.get_entity(*h).is_some())
+        .filter(|h| scene.session.document.get_entity(*h).is_some())
         .collect();
     for handle in survivors {
         scene.remove_image_definition_reactor(handle);
-        scene.document.remove_entity(handle);
+        scene.session.document.remove_entity(handle);
         scene.clear_derived_caches_for(handle);
     }
     for name in stored {
-        scene.document.block_records.remove(name);
+        scene.session.document.block_records.remove(name);
     }
-    drop_orphaned_draw_order_tables(&mut scene.document);
+    drop_orphaned_draw_order_tables(&mut scene.session.document);
     scene.invalidate_dependency_index();
     scene.bump_entities_restyled_with_block_deps(&removed_changes, &[], stored);
     erased
@@ -531,9 +531,9 @@ pub fn rename(
     new: &str,
     open_edits: &[Handle],
 ) -> Result<Handle, BlockServiceError> {
-    let record = record_of(&scene.document, old)?;
-    let dynamic = dynamic_block_handles(&scene.document);
-    if let Some(reason) = protected_reason(&scene.document, record, &dynamic) {
+    let record = record_of(&scene.session.document, old)?;
+    let dynamic = dynamic_block_handles(&scene.session.document);
+    if let Some(reason) = protected_reason(&scene.session.document, record, &dynamic) {
         return Err(BlockServiceError::Protected(reason));
     }
     if record.is_anonymous() {
@@ -553,21 +553,21 @@ pub fn rename(
                 .to_owned(),
         ));
     }
-    if scene.document.block_records.get(&new).is_some() {
+    if scene.session.document.block_records.get(&new).is_some() {
         return Err(BlockServiceError::NameExists(new));
     }
     let handle = record.handle;
     let marker = record.block_entity_handle;
     let mut record = scene
-        .document
+        .session.document
         .block_records
         .remove(&stored)
         .ok_or_else(|| missing(&stored))?;
     record.name = new.clone();
-    if scene.document.block_records.add(record).is_err() {
+    if scene.session.document.block_records.add(record).is_err() {
         return Err(BlockServiceError::NameExists(new));
     }
-    if let Some(EntityType::Block(block)) = scene.document.get_entity_mut(marker) {
+    if let Some(EntityType::Block(block)) = scene.session.document.get_entity_mut(marker) {
         block.name = new.clone();
     }
     let (repointed, changed_dim_styles) = repoint_name_references(scene, &stored, &new);
@@ -587,7 +587,7 @@ fn repoint_name_references(
     new: &str,
 ) -> (Vec<(Handle, crate::scene::ChangeKind)>, Vec<String>) {
     let mut repointed = Vec::new();
-    for entity in scene.document.entities_mut() {
+    for entity in scene.session.document.entities_mut() {
         match entity {
             EntityType::Insert(insert) if insert.block_name.eq_ignore_ascii_case(stored) => {
                 insert.block_name = new.to_owned();
@@ -604,7 +604,7 @@ fn repoint_name_references(
         }
     }
     let mut changed_dim_styles = Vec::new();
-    for style in scene.document.dim_styles.iter_mut() {
+    for style in scene.session.document.dim_styles.iter_mut() {
         let mut touched = false;
         for field in [
             &mut style.dimblk_name,
@@ -736,28 +736,28 @@ mod tests {
     /// markers registered in the table (the codec's `add_entity` files the
     /// member under the record's `entity_handles` by owner).
     fn define(scene: &mut Scene, name: &str) -> Handle {
-        let record = scene.document.allocate_handle();
-        let marker = scene.document.allocate_handle();
-        let end = scene.document.allocate_handle();
+        let record = scene.session.document.allocate_handle();
+        let marker = scene.session.document.allocate_handle();
+        let end = scene.session.document.allocate_handle();
         let mut block_record = BlockRecord::new(name);
         block_record.handle = record;
         block_record.block_entity_handle = marker;
         block_record.block_end_handle = end;
-        scene.document.block_records.add(block_record).unwrap();
+        scene.session.document.block_records.add(block_record).unwrap();
         let mut block = BlockEntity::new(name, Vector3::ZERO);
         block.common.handle = marker;
         block.common.owner_handle = record;
-        scene.document.add_entity(EntityType::Block(block)).unwrap();
+        scene.session.document.add_entity(EntityType::Block(block)).unwrap();
         let mut block_end = BlockEnd::new();
         block_end.common.handle = end;
         block_end.common.owner_handle = record;
         scene
-            .document
+            .session.document
             .add_entity(EntityType::BlockEnd(block_end))
             .unwrap();
         let mut line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
         line.common.owner_handle = record;
-        scene.document.add_entity(EntityType::Line(line)).unwrap();
+        scene.session.document.add_entity(EntityType::Line(line)).unwrap();
         record
     }
 
@@ -767,7 +767,7 @@ mod tests {
             insert.common.owner_handle = owner;
         }
         scene
-            .document
+            .session.document
             .add_entity(EntityType::Insert(insert))
             .unwrap();
     }
@@ -779,7 +779,7 @@ mod tests {
     /// The table is keyed by name, so a record handle is checked by scanning.
     fn record_exists(scene: &Scene, handle: Handle) -> bool {
         scene
-            .document
+            .session.document
             .block_records
             .iter()
             .any(|record| record.handle == handle)
@@ -800,7 +800,7 @@ mod tests {
             DimensionAligned::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0));
         dimension.base.block_name = "SVC_TARGET".to_string();
         scene
-            .document
+            .session.document
             .add_entity(EntityType::Dimension(Box::new(Dimension::Aligned(
                 dimension,
             ))))
@@ -813,7 +813,7 @@ mod tests {
         cell.contents
             .push(document::entities::table::CellContent::block(target));
         scene
-            .document
+            .session.document
             .add_entity(EntityType::Table(Box::new(table)))
             .unwrap();
 
@@ -824,7 +824,7 @@ mod tests {
         leader.block_content_handle = Some(target);
         leader.arrowhead_handle = Some(target);
         scene
-            .document
+            .session.document
             .add_entity(EntityType::MultiLeader(Box::new(leader)))
             .unwrap();
 
@@ -834,12 +834,12 @@ mod tests {
         style.dimblk = target;
         style.dimblk1_name = "SVC_TARGET".to_string();
         style.handle = Handle::new(900);
-        scene.document.dim_styles.add(style).unwrap();
+        scene.session.document.dim_styles.add(style).unwrap();
         let mut mleader_style = MultiLeaderStyle::new("SVC_MLSTYLE");
         mleader_style.handle = Handle::new(901);
         mleader_style.block_content_handle = Some(target);
         mleader_style.arrowhead_handle = Some(target);
-        scene.document.objects.insert(
+        scene.session.document.objects.insert(
             mleader_style.handle,
             ObjectType::MultiLeaderStyle(mleader_style),
         );
@@ -847,7 +847,7 @@ mod tests {
         // A DGN line-style symbol block: the linetype name reaches the
         // definition, whose compound component points at the block.
         let (definition, root, symbol) = (Handle::new(910), Handle::new(911), Handle::new(912));
-        scene.document.dgn_ls_definitions.insert(
+        scene.session.document.dgn_ls_definitions.insert(
             definition,
             DgnLsDefinition {
                 handle: definition,
@@ -859,7 +859,7 @@ mod tests {
             (root, DgnLsComponentType::Compound, vec![symbol]),
             (symbol, DgnLsComponentType::Symbol, vec![target]),
         ] {
-            scene.document.dgn_ls_components.insert(
+            scene.session.document.dgn_ls_components.insert(
                 handle,
                 DgnLsComponent {
                     handle,
@@ -872,9 +872,9 @@ mod tests {
         }
         let mut line_type = LineType::new("SVC_PIPE");
         line_type.handle = Handle::new(902);
-        scene.document.line_types.add(line_type).unwrap();
+        scene.session.document.line_types.add(line_type).unwrap();
 
-        let references = references_of(&scene.document, "SVC_TARGET");
+        let references = references_of(&scene.session.document, "SVC_TARGET");
         for kind in [
             BlockReferenceKind::Insert,
             BlockReferenceKind::DimensionPicture,
@@ -908,7 +908,7 @@ mod tests {
             DimensionAligned::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0));
         dimension.base.block_name = "SVC_RENAMED".to_string();
         scene
-            .document
+            .session.document
             .add_entity(EntityType::Dimension(Box::new(Dimension::Aligned(
                 dimension,
             ))))
@@ -916,12 +916,12 @@ mod tests {
         let mut style = DimStyle::new("SVC_STYLE");
         style.dimblk = target;
         style.dimblk_name = "SVC_RENAMED".to_string();
-        scene.document.dim_styles.add(style).unwrap();
+        scene.session.document.dim_styles.add(style).unwrap();
 
         rename(&mut scene, "SVC_RENAMED", "SVC_RENAMED_NEW", &[]).expect("rename should work");
 
         let names: Vec<String> = scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 EntityType::Insert(insert) => Some(insert.block_name.clone()),
@@ -933,13 +933,13 @@ mod tests {
             names.iter().all(|name| name == "SVC_RENAMED_NEW"),
             "a name-based reference was left behind: {names:?}"
         );
-        let style = scene.document.dim_styles.get("SVC_STYLE").unwrap();
+        let style = scene.session.document.dim_styles.get("SVC_STYLE").unwrap();
         assert_eq!(style.dimblk_name, "SVC_RENAMED_NEW");
         assert_eq!(
             style.dimblk, target,
             "a handle-based reference must survive a rename"
         );
-        assert!(scene.document.block_records.get("SVC_RENAMED").is_none());
+        assert!(scene.session.document.block_records.get("SVC_RENAMED").is_none());
     }
 
     #[test]
@@ -949,7 +949,7 @@ mod tests {
         define(&mut scene, "*SVC_ANON");
         define(&mut scene, "SVC_XREF");
         scene
-            .document
+            .session.document
             .block_records
             .get_mut("SVC_XREF")
             .unwrap()
@@ -957,7 +957,7 @@ mod tests {
             .is_xref = true;
         define(&mut scene, "*Paper_Space1");
         scene
-            .document
+            .session.document
             .block_records
             .get_mut("*Paper_Space1")
             .unwrap()
@@ -991,26 +991,26 @@ mod tests {
                 .to_string(),
             "block \"SVC_FREE\" does not exist"
         );
-        assert!(scene.document.block_records.get("SVC_FREE").is_none());
-        assert!(scene.document.block_records.get("*SVC_ANON").is_some());
-        assert!(scene.document.block_records.get("SVC_XREF").is_some());
-        assert!(scene.document.block_records.get("*Paper_Space1").is_some());
+        assert!(scene.session.document.block_records.get("SVC_FREE").is_none());
+        assert!(scene.session.document.block_records.get("*SVC_ANON").is_some());
+        assert!(scene.session.document.block_records.get("SVC_XREF").is_some());
+        assert!(scene.session.document.block_records.get("*Paper_Space1").is_some());
         assert!(!record_exists(&scene, free));
     }
 
     /// A record whose extension dictionary carries an `ACAD_ENHANCEDBLOCK`
     /// key, plus the `*U` anonymous record its variants dictionary points at.
     fn attach_dynamic_block(scene: &mut Scene, record: &str) -> Handle {
-        let record_handle = scene.document.block_records.get(record).unwrap().handle;
+        let record_handle = scene.session.document.block_records.get(record).unwrap().handle;
         let variant = define(scene, "*U_VARIANT");
-        let xdict = scene.document.allocate_handle();
-        let variants = scene.document.allocate_handle();
+        let xdict = scene.session.document.allocate_handle();
+        let variants = scene.session.document.allocate_handle();
         let mut dictionary = Dictionary::new();
         dictionary.handle = xdict;
         dictionary.owner = record_handle;
         dictionary.add_entry("ACAD_ENHANCEDBLOCK", variants);
         scene
-            .document
+            .session.document
             .objects
             .insert(xdict, ObjectType::Dictionary(dictionary));
         let mut variants_dictionary = Dictionary::new();
@@ -1018,7 +1018,7 @@ mod tests {
         variants_dictionary.owner = xdict;
         variants_dictionary.add_entry("VisibilityState1", variant);
         scene
-            .document
+            .session.document
             .objects
             .insert(variants, ObjectType::Dictionary(variants_dictionary));
         record_handle
@@ -1029,11 +1029,11 @@ mod tests {
         let mut scene = scene();
         define(&mut scene, "SVC_DYN");
         let record = attach_dynamic_block(&mut scene, "SVC_DYN");
-        let dynamic = dynamic_block_handles(&scene.document);
+        let dynamic = dynamic_block_handles(&scene.session.document);
         assert!(dynamic.contains(&record), "the enhanced-block record");
         assert!(
             scene
-                .document
+                .session.document
                 .block_records
                 .get("*U_VARIANT")
                 .is_some_and(|r| dynamic.contains(&r.handle)),
@@ -1053,8 +1053,8 @@ mod tests {
             "block \"SVC_DYN\" holds dynamic-block data"
         );
         assert!(
-            !purge_candidates(&scene.document, &[]).contains(&"SVC_DYN".to_string())
-                && !purge_candidates(&scene.document, &[]).contains(&"*U_VARIANT".to_string()),
+            !purge_candidates(&scene.session.document, &[]).contains(&"SVC_DYN".to_string())
+                && !purge_candidates(&scene.session.document, &[]).contains(&"*U_VARIANT".to_string()),
             "purge took a dynamic block or its variant"
         );
     }
@@ -1069,7 +1069,7 @@ mod tests {
         let referenced_anonymous = define(&mut scene, "*SVC_ANON2");
         add_insert(&mut scene, "*SVC_ANON2", None);
 
-        let candidates = purge_candidates(&scene.document, &[]);
+        let candidates = purge_candidates(&scene.session.document, &[]);
         assert!(candidates.contains(&"SVC_PURGE_ME".to_string()));
         assert!(candidates.contains(&"*SVC_ANON".to_string()));
         assert!(!candidates.contains(&"SVC_KEEP".to_string()));
@@ -1078,16 +1078,16 @@ mod tests {
         for name in &candidates {
             erase(&mut scene, name).expect("a candidate erases");
         }
-        assert!(scene.document.block_records.get("SVC_PURGE_ME").is_none());
-        assert!(scene.document.block_records.get("*SVC_ANON").is_none());
-        assert!(scene.document.block_records.get("SVC_KEEP").is_some());
-        assert!(scene.document.block_records.get("*SVC_ANON2").is_some());
+        assert!(scene.session.document.block_records.get("SVC_PURGE_ME").is_none());
+        assert!(scene.session.document.block_records.get("*SVC_ANON").is_none());
+        assert!(scene.session.document.block_records.get("SVC_KEEP").is_some());
+        assert!(scene.session.document.block_records.get("*SVC_ANON2").is_some());
         assert!(!record_exists(&scene, free));
         assert!(!record_exists(&scene, anonymous));
         assert!(record_exists(&scene, referenced));
         assert!(record_exists(&scene, referenced_anonymous));
         // A second pass finds nothing, so the caller's loop ends.
-        assert!(purge_candidates(&scene.document, &[]).is_empty());
+        assert!(purge_candidates(&scene.session.document, &[]).is_empty());
     }
 
     #[test]
@@ -1113,7 +1113,7 @@ mod tests {
             BlockServiceError::InEditSession("SVC_EDIT_ONE".to_string())
         );
         assert!(
-            !purge_candidates(&scene.document, &open).contains(&"SVC_EDIT_ONE".to_string()),
+            !purge_candidates(&scene.session.document, &open).contains(&"SVC_EDIT_ONE".to_string()),
             "purge skipped the open session"
         );
         // A different block is untouched by another block's session.
@@ -1126,7 +1126,7 @@ mod tests {
             }
         )
         .is_ok());
-        assert!(scene.document.block_records.get("SVC_EDIT_TWO").is_none());
+        assert!(scene.session.document.block_records.get("SVC_EDIT_TWO").is_none());
         assert!(!record_exists(&scene, second));
     }
 
@@ -1179,17 +1179,17 @@ mod tests {
         assert_eq!(outcome.references.len(), 2);
         // 2 INSERTs, the member LINE and both markers.
         assert_eq!(outcome.erased, 5);
-        assert!(scene.document.block_records.get("SVC_FORCED").is_none());
+        assert!(scene.session.document.block_records.get("SVC_FORCED").is_none());
         assert_eq!(
             scene
-                .document
+                .session.document
                 .entities()
                 .filter(|entity| matches!(entity, EntityType::Insert(insert) if insert.block_name == "SVC_FORCED"))
                 .count(),
             0
         );
         assert!(scene
-            .document
+            .session.document
             .block_records
             .get("SVC_FORCED_WRAPPER")
             .is_some());
@@ -1223,9 +1223,9 @@ mod tests {
     fn locked_would_create_cycle_self_insert() {
         let mut scene = scene();
         define(&mut scene, "BLK_A");
-        assert!(would_create_cycle(&scene.document, "BLK_A", "BLK_A"));
-        assert!(would_create_cycle(&scene.document, "blk_a", "BLK_A"));
-        assert!(would_create_cycle(&scene.document, "BLK_A", "blk_a"));
+        assert!(would_create_cycle(&scene.session.document, "BLK_A", "BLK_A"));
+        assert!(would_create_cycle(&scene.session.document, "blk_a", "BLK_A"));
+        assert!(would_create_cycle(&scene.session.document, "BLK_A", "blk_a"));
     }
 
     #[test]
@@ -1236,9 +1236,9 @@ mod tests {
         // A contains B
         add_insert(&mut scene, "BLK_B", Some(blk_a));
         // Inserting A into B would create a cycle
-        assert!(would_create_cycle(&scene.document, "BLK_B", "BLK_A"));
+        assert!(would_create_cycle(&scene.session.document, "BLK_B", "BLK_A"));
         // Inserting B into A is not allowed either since A already inserts B
-        assert!(!would_create_cycle(&scene.document, "BLK_A", "BLK_B"));
+        assert!(!would_create_cycle(&scene.session.document, "BLK_A", "BLK_B"));
     }
 
     #[test]
@@ -1251,9 +1251,9 @@ mod tests {
         add_insert(&mut scene, "BLK_B", Some(blk_a));
         add_insert(&mut scene, "BLK_C", Some(blk_b));
         // Inserting A into C creates cycle C -> A -> B -> C
-        assert!(would_create_cycle(&scene.document, "BLK_C", "BLK_A"));
+        assert!(would_create_cycle(&scene.session.document, "BLK_C", "BLK_A"));
         // Inserting B into C creates cycle C -> B -> C
-        assert!(would_create_cycle(&scene.document, "BLK_C", "BLK_B"));
+        assert!(would_create_cycle(&scene.session.document, "BLK_C", "BLK_B"));
     }
 
     #[test]
@@ -1265,8 +1265,8 @@ mod tests {
         // A contains SHARED, B contains SHARED. Inserting B into A is fine (diamond/DAG, not cycle).
         add_insert(&mut scene, "BLK_SHARED", Some(blk_a));
         add_insert(&mut scene, "BLK_SHARED", Some(blk_b));
-        assert!(!would_create_cycle(&scene.document, "BLK_A", "BLK_B"));
-        assert!(!would_create_cycle(&scene.document, "BLK_B", "BLK_A"));
+        assert!(!would_create_cycle(&scene.session.document, "BLK_A", "BLK_B"));
+        assert!(!would_create_cycle(&scene.session.document, "BLK_B", "BLK_A"));
     }
 
     #[test]
@@ -1275,8 +1275,8 @@ mod tests {
         let blk_a = define(&mut scene, "BlockA");
         let _blk_b = define(&mut scene, "BlockB");
         add_insert(&mut scene, "BlockB", Some(blk_a));
-        assert!(would_create_cycle(&scene.document, "blockb", "BLOCKA"));
-        assert!(!would_create_cycle(&scene.document, "blocka", "BLOCKB"));
+        assert!(would_create_cycle(&scene.session.document, "blockb", "BLOCKA"));
+        assert!(!would_create_cycle(&scene.session.document, "blocka", "BLOCKB"));
     }
 
     #[test]
@@ -1290,20 +1290,20 @@ mod tests {
         let mut anon = BlockRecord::new("*U1");
         anon.handle = Handle::new(9901);
         anon.flags.anonymous = true;
-        scene.document.block_records.add(anon).unwrap();
+        scene.session.document.block_records.add(anon).unwrap();
 
         // Xref block
         let mut xref = BlockRecord::new("XrefBlock");
         xref.handle = Handle::new(9902);
         xref.flags.is_xref = true;
-        scene.document.block_records.add(xref).unwrap();
+        scene.session.document.block_records.add(xref).unwrap();
 
         // Xref dependent symbol
         let mut xref_dep = BlockRecord::new("HOST|CHILD");
         xref_dep.handle = Handle::new(9903);
-        scene.document.block_records.add(xref_dep).unwrap();
+        scene.session.document.block_records.add(xref_dep).unwrap();
 
-        let candidates = bedit_candidate_block_names(&scene.document);
+        let candidates = bedit_candidate_block_names(&scene.session.document);
         assert_eq!(candidates, vec!["Alpha", "Beta", "zebra"]);
     }
 
@@ -1316,13 +1316,13 @@ mod tests {
         let mut anon = BlockRecord::new("*U1");
         anon.handle = Handle::new(9904);
         anon.flags.anonymous = true;
-        scene.document.block_records.add(anon).unwrap();
+        scene.session.document.block_records.add(anon).unwrap();
         // The flag alone marks a record anonymous, whether or not its name
         // carries the `*` prefix the generated records use.
         let mut flagged = BlockRecord::new("VARIANT");
         flagged.handle = Handle::new(9905);
         flagged.flags.anonymous = true;
-        scene.document.block_records.add(flagged).unwrap();
+        scene.session.document.block_records.add(flagged).unwrap();
 
         let names = scene.custom_block_names();
         assert_eq!(names, vec!["ROT_AUDIT"]);

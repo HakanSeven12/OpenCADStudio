@@ -71,7 +71,7 @@ impl OpenCADStudio {
             return false;
         }
         let scene = &self.tabs[i].scene;
-        let Some(EntityType::Table(table)) = scene.document.get_entity(handle) else {
+        let Some(EntityType::Table(table)) = scene.session.document.get_entity(handle) else {
             return false;
         };
         let (row, column, _, _) =
@@ -87,14 +87,14 @@ impl OpenCADStudio {
             return false;
         }
         let Some(picture) =
-            crate::entities::table::cell_picture(&scene.document, table, row, column)
+            crate::entities::table::cell_picture(&scene.session.document, table, row, column)
         else {
             return false;
         };
         // A formula cell opens with its formula, like the reference does;
         // the value stays on screen everywhere else.
         let formula =
-            crate::entities::table::cell_formula_text(&scene.document, table, row, column);
+            crate::entities::table::cell_formula_text(&scene.session.document, table, row, column);
         let initial = formula
             .clone()
             .unwrap_or_else(|| picture.text.value.clone());
@@ -140,13 +140,13 @@ impl OpenCADStudio {
         };
         let i = self.active_tab;
         let scene = &mut self.tabs[i].scene;
-        let Some(entity) = scene.document.get_entity(cell.handle) else {
+        let Some(entity) = scene.session.document.get_entity(cell.handle) else {
             return;
         };
         let preview = if let Some(name) = cell.picture.block_name.as_deref() {
             let excluded = cell.picture.members.iter().copied().collect();
             let cache = crate::scene::cache::block_cache::BlockCache::build_for_block_excluding(
-                &scene.document,
+                &scene.session.document,
                 name,
                 1.0,
                 None,
@@ -157,7 +157,7 @@ impl OpenCADStudio {
                 &excluded,
             );
             crate::scene::tessellate_entity(
-                &scene.document,
+                &scene.session.document,
                 &Default::default(),
                 None,
                 scene.view_state.bg_color,
@@ -177,7 +177,7 @@ impl OpenCADStudio {
             }
             crate::entities::table::tessellate_table(
                 &table,
-                &scene.document,
+                &scene.session.document,
                 false,
                 [0.92, 0.92, 0.92, 1.0],
                 1.0,
@@ -237,14 +237,14 @@ impl OpenCADStudio {
             self.close_table_cell_editor();
             return true;
         }
-        let Some(EntityType::Table(table)) = self.tabs[i].scene.document.get_entity(handle) else {
+        let Some(EntityType::Table(table)) = self.tabs[i].scene.session.document.get_entity(handle) else {
             self.close_table_cell_editor();
             return true;
         };
         if !self.table_cell_entry_typed
             && fields.is_none()
             && !crate::entities::table::typed_text_fits(
-                &self.tabs[i].scene.document,
+                &self.tabs[i].scene.session.document,
                 table,
                 row,
                 column,
@@ -276,18 +276,18 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "TABLE CELL");
         self.close_table_cell_editor();
         if let Some(fields) = fields {
-            if let Some(target) = self.tabs[i].scene.document.get_entity_mut(handle) {
+            if let Some(target) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
                 *target = entity;
             }
             fields.save_table_cell(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 handle,
                 row,
                 column,
                 &value,
             );
             if let Some(EntityType::Table(table)) =
-                self.tabs[i].scene.document.get_entity_mut(handle)
+                self.tabs[i].scene.session.document.get_entity_mut(handle)
             {
                 table.block_record_handle = None;
             }
@@ -295,14 +295,27 @@ impl OpenCADStudio {
                 .scene
                 .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
         } else {
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
+            // An edited formula keeps the number format the old one had.
+            let format = match document.get_entity(handle) {
+                Some(EntityType::Table(table)) => {
+                    crate::entities::table::cell_formula_format(document, table, row, column)
+                }
+                _ => None,
+            };
             if let Some(target) = document.get_entity_mut(handle) {
                 *target = entity;
             }
             // The typed text replaced any old formula field: drop its objects,
             // then a typed formula is stored as a formula field.
             document.prune_table_fields(handle);
-            crate::entities::table::typed_formula_to_field(document, handle, row, column);
+            crate::entities::table::typed_formula_to_field_with_format(
+                document,
+                handle,
+                row,
+                column,
+                format.as_deref(),
+            );
             if let Some(EntityType::Table(table)) = document.get_entity_mut(handle) {
                 table.block_record_handle = None;
             }
@@ -320,7 +333,7 @@ impl OpenCADStudio {
     /// a tab- and line-separated block fills from the top-left one.
     pub(in crate::app) fn paste_into_table_cells(&mut self, text: &str) {
         let i = self.active_tab;
-        let Some(sel) = self.tabs[i].scene.selection_set.table_cells else {
+        let Some(sel) = self.tabs[i].scene.session.selection_set.table_cells else {
             return;
         };
         let handle = sel.table;
@@ -352,7 +365,7 @@ impl OpenCADStudio {
         };
         let mut changed = false;
         for (row, column, value) in targets {
-            let document = &self.tabs[i].scene.document;
+            let document = &self.tabs[i].scene.session.document;
             let Some(EntityType::Table(table)) = document.get_entity(handle) else {
                 break;
             };
@@ -383,7 +396,7 @@ impl OpenCADStudio {
                 self.push_undo_snapshot(i, "TABLE CELL");
                 changed = true;
             }
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             if let Some(target) = document.get_entity_mut(handle) {
                 *target = entity;
             }
@@ -393,7 +406,7 @@ impl OpenCADStudio {
         if !changed {
             return;
         }
-        if let Some(EntityType::Table(table)) = self.tabs[i].scene.document.get_entity_mut(handle)
+        if let Some(EntityType::Table(table)) = self.tabs[i].scene.session.document.get_entity_mut(handle)
         {
             table.block_record_handle = None;
         }
@@ -420,7 +433,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         let i = self.active_tab;
-        let Some(EntityType::Table(table)) = self.tabs[i].scene.document.get_entity(handle) else {
+        let Some(EntityType::Table(table)) = self.tabs[i].scene.session.document.get_entity(handle) else {
             return Task::none();
         };
         let columns = table.column_count();
@@ -547,12 +560,12 @@ impl OpenCADStudio {
             )
         });
         let world = camera.pick_on_target_plane(point, bounds);
-        let next = match scene.document.get_entity(handle) {
+        let next = match scene.session.document.get_entity(handle) {
             Some(EntityType::Table(table)) => {
                 let style =
                     table
                         .table_style_handle
-                        .and_then(|h| match scene.document.objects.get(&h) {
+                        .and_then(|h| match scene.session.document.objects.get(&h) {
                             Some(document::objects::ObjectType::TableStyle(s)) => Some(s),
                             _ => None,
                         });

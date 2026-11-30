@@ -19,7 +19,7 @@ fn fixture() -> (OpenCADStudio, usize, Handle, Handle) {
     app.tabs[i].scene.parametrics.constraint_name_format = 2;
     let line = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .find(|entity| matches!(entity, EntityType::Line(_)))
         .map(|entity| entity.common().handle)
@@ -45,7 +45,7 @@ fn horizontal(length: f64) -> EntityType {
 fn printed(app: &OpenCADStudio, tab: usize, handle: Handle) -> String {
     let entity = app.tabs[tab]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .expect("there");
     crate::entities::dimension::as_dimension(entity)
@@ -59,7 +59,7 @@ fn printed(app: &OpenCADStudio, tab: usize, handle: Handle) -> String {
 fn layer(app: &OpenCADStudio, tab: usize, handle: Handle) -> String {
     app.tabs[tab]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .expect("there")
         .common()
@@ -133,7 +133,7 @@ fn converting_an_associative_dimension_makes_it_the_constraints_dimension() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(dimension)
             .expect("there")
             .common()
@@ -162,7 +162,7 @@ fn only_dimensions_drawn_from_geometry_are_converted() {
     let plain = app.tabs[i].scene.add_entity(horizontal(15.0));
     assert!(
         !crate::scene::dimension_assoc::dimension_is_associative(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             plain
         ),
         "the second dimension is drawn, not associated"
@@ -201,7 +201,7 @@ fn an_annotational_conversion_leaves_the_dimension_where_it_is() {
     let drawn_layer = layer(&app, i, dimension);
     let drawn_color = app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity(dimension)
         .expect("there")
         .common()
@@ -228,7 +228,7 @@ fn an_annotational_conversion_leaves_the_dimension_where_it_is() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(dimension)
             .expect("there")
             .common()
@@ -260,7 +260,7 @@ fn angular_fixture() -> (OpenCADStudio, usize, Handle) {
     app.tabs[i].scene.parametrics.constraint_name_format = 2;
     let mut legs: Vec<Handle> = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|entity| matches!(entity, EntityType::Line(_)))
         .map(|entity| entity.common().handle)
@@ -272,7 +272,7 @@ fn angular_fixture() -> (OpenCADStudio, usize, Handle) {
     // The dimension is drawn in a style asking for three decimals while the
     // drawing's current style asks for none.
     {
-        let document = &mut app.tabs[i].scene.document;
+        let document = &mut app.tabs[i].scene.session.document;
         let standard = document
             .dim_styles
             .iter()
@@ -289,7 +289,7 @@ fn angular_fixture() -> (OpenCADStudio, usize, Handle) {
         document.dim_styles.add(loose).unwrap();
         document.header.current_dimstyle_name = "ANG0".to_string();
     }
-    let document = &app.tabs[i].scene.document;
+    let document = &app.tabs[i].scene.session.document;
     assert_eq!(
         crate::scene::parametric_constraints::angle_decimals(document, Some("ANG3")),
         3,
@@ -330,7 +330,7 @@ fn converting_an_angular_dimension_keeps_its_own_styles_precision() {
     let (mut app, i, dimension) = angular_fixture();
     assert!(
         crate::scene::dimension_assoc::dimension_is_associative(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             dimension
         ),
         "the dimension is drawn from both legs"
@@ -380,7 +380,7 @@ fn converting_a_dimension_names_every_line_the_network_moves() {
     let _ = app.automation_op(r#"{"op":"run","cmd":"LINE 0,100 10,110"}"#);
     let mut slanted: Vec<Handle> = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|entity| matches!(entity, EntityType::Line(_)))
         .map(|entity| entity.common().handle)

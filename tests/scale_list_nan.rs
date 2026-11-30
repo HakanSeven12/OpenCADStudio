@@ -48,7 +48,7 @@ fn a_nan_scale_factor_read_from_dxf_does_not_panic_the_scale_list() {
 
 fn nan_scale_round_trip(insertion_units: i16, label: &str) {
     let mut scene = Scene::new();
-    scene.document.header.insertion_units = insertion_units;
+    scene.session.document.header.insertion_units = insertion_units;
     scene.reset_scale_list_to(&[], true, true);
     let count = scene.scale_list().len();
     assert!(count > 21, "only {count} scales");
@@ -56,7 +56,7 @@ fn nan_scale_round_trip(insertion_units: i16, label: &str) {
     let dir = std::env::temp_dir().join(format!("ocs-scale-nan-{label}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let clean = dir.join("clean.dxf");
-    OpenCADStudio::io::save(&scene.document, &clean).unwrap();
+    OpenCADStudio::io::save(&scene.session.document, &clean).unwrap();
     let dxf = std::fs::read_to_string(&clean).unwrap();
 
     // Every position for the NaN: whether a given list panics depends on
@@ -65,7 +65,7 @@ fn nan_scale_round_trip(insertion_units: i16, label: &str) {
         let path = dir.join(format!("nan-{which}.dxf"));
         std::fs::write(&path, with_nan_paper_units(&dxf, which)).unwrap();
         let mut opened = Scene::new();
-        opened.document = OpenCADStudio::io::load_file(&path).unwrap();
+        opened.session.document = OpenCADStudio::io::load_file(&path).unwrap();
 
         let list = opened.scale_list();
         assert_eq!(list.len(), count, "NaN at {which}");

@@ -18,7 +18,7 @@ fn expanded_block_wire_keeps_its_resolved_effective_aci() {
     };
 
     let insert_handle = scene
-        .document
+        .session.document
         .add_entity(document::EntityType::Insert(insert))
         .expect("insert must be added");
 
@@ -49,7 +49,7 @@ fn direct_entity_still_refreshes_aci_from_its_owner() {
     line.common.color = document::types::Color::Index(1);
 
     let line_handle = scene
-        .document
+        .session.document
         .add_entity(document::EntityType::Line(line))
         .expect("line must be added");
 

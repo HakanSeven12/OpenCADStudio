@@ -15,7 +15,7 @@ impl OpenCADStudio {
     pub(super) fn dispatch_attdef(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         if matches!(cmd, "ATTDEF" | "-ATTDEF") {
             // Placement measures the tag with its style's font.
-            crate::entities::common::set_fixed_text_heights(&self.tabs[i].scene.document);
+            crate::entities::common::set_fixed_text_heights(&self.tabs[i].scene.session.document);
         }
         match cmd {
             "ATTDEF" => {
@@ -24,11 +24,11 @@ impl OpenCADStudio {
             }
             "-ATTDEF" => {
                 let defaults = crate::scene::creation_style::current_text_defaults(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                 );
                 let styles: Vec<_> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .text_styles
                     .iter()
                     .cloned()
@@ -112,7 +112,7 @@ impl OpenCADStudio {
     }
 
     fn open_attdef_dialog(&mut self, i: usize) {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let defaults = crate::scene::creation_style::current_text_defaults(document);
         let mut styles: Vec<String> = document
             .text_styles
@@ -155,7 +155,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn open_attdef_edit(&mut self, handle: document::Handle) {
         let i = self.active_tab;
         let Some(document::EntityType::AttributeDefinition(a)) =
-            self.tabs[i].scene.document.get_entity(handle)
+            self.tabs[i].scene.session.document.get_entity(handle)
         else {
             return;
         };
@@ -298,7 +298,7 @@ impl OpenCADStudio {
         };
         let width = number(&state.width).unwrap_or(0.0).max(0.0);
         let defaults =
-            crate::scene::creation_style::current_text_defaults(&self.tabs[i].scene.document);
+            crate::scene::creation_style::current_text_defaults(&self.tabs[i].scene.session.document);
         let spec = AttdefSpec {
             aflags: state.aflags,
             annotative: state.annotative,
@@ -372,14 +372,14 @@ impl OpenCADStudio {
         self.attdef_edit = None;
         self.close_active_modal();
         let changed = matches!(
-            self.tabs[i].scene.document.get_entity(state.handle),
+            self.tabs[i].scene.session.document.get_entity(state.handle),
             Some(document::EntityType::AttributeDefinition(a))
                 if a.tag != attdef::normalize_tag(&state.tag) || a.prompt != state.prompt || a.default_value != state.default
         ) || state.field_changed;
         if changed && !self.reject_locked_edit(i, state.handle) {
             self.push_undo_snapshot(i, "DDEDIT");
             if let Some(document::EntityType::AttributeDefinition(a)) =
-                self.tabs[i].scene.document.get_entity_mut(state.handle)
+                self.tabs[i].scene.session.document.get_entity_mut(state.handle)
             {
                 a.tag = attdef::normalize_tag(&state.tag);
                 if !a.flags.constant {
@@ -389,7 +389,7 @@ impl OpenCADStudio {
             }
             if state.field_changed {
                 crate::entities::field::set_text_field(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     state.handle,
                     state.field.clone(),
                     &state.default,

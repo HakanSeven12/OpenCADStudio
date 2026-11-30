@@ -26,12 +26,12 @@ impl Scene {
     }
 
     pub fn sheet_viewport_handles(&self) -> std::collections::HashSet<Handle> {
-        self.document
+        self.session.document
             .objects
             .values()
             .filter_map(|object| match object {
                 ObjectType::Layout(layout) => {
-                    let handle = Self::layout_sheet_viewport_handle(&self.document, layout);
+                    let handle = Self::layout_sheet_viewport_handle(&self.session.document, layout);
                     handle.is_valid().then_some(handle)
                 }
                 _ => None,
@@ -44,7 +44,7 @@ impl Scene {
     pub fn without_sheet_viewports(&self, handles: &[Handle]) -> Vec<Handle> {
         let any_viewport = handles.iter().any(|handle| {
             matches!(
-                self.document.get_entity(*handle),
+                self.session.document.get_entity(*handle),
                 Some(EntityType::Viewport(_))
             )
         });
@@ -52,12 +52,12 @@ impl Scene {
             return handles.to_vec();
         }
         let sheets: std::collections::HashSet<Handle> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|object| match object {
                 ObjectType::Layout(layout) if layout.name != "Model" => {
-                    Some(Self::layout_sheet_viewport_handle(&self.document, layout))
+                    Some(Self::layout_sheet_viewport_handle(&self.session.document, layout))
                 }
                 _ => None,
             })
@@ -70,15 +70,15 @@ impl Scene {
     }
 
     pub fn current_layout_sheet_viewport_handle(&self) -> Handle {
-        self.document
+        self.session.document
             .objects
             .values()
             .find_map(|obj| {
                 let ObjectType::Layout(layout) = obj else {
                     return None;
                 };
-                if layout.name == self.current_layout {
-                    Some(Self::layout_sheet_viewport_handle(&self.document, layout))
+                if layout.name == self.session.current_layout {
+                    Some(Self::layout_sheet_viewport_handle(&self.session.document, layout))
                 } else {
                     None
                 }
@@ -89,7 +89,7 @@ impl Scene {
     /// Ensure a paper layout has its overall (`id == 1`) viewport; true when
     /// it had none (the layout opens for the first time).
     pub fn ensure_sheet_viewport(&mut self, layout_name: &str) -> bool {
-        Self::ensure_layout_sheet_viewport(&mut self.document, layout_name)
+        Self::ensure_layout_sheet_viewport(&mut self.session.document, layout_name)
     }
 
     /// [`Self::ensure_sheet_viewport`] on a document, for the copy a save
@@ -105,7 +105,7 @@ impl Scene {
     /// instead would leave a viewport onto the model looking like the sheet.)
     pub fn fit_layout_sheet(&mut self, layout_name: &str) {
         let layout = self
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {
@@ -115,8 +115,8 @@ impl Scene {
         let Some(layout) = layout else {
             return;
         };
-        let sheet = Self::layout_sheet_viewport_handle(&self.document, &layout);
-        if let Some(EntityType::Viewport(vp)) = self.document.get_entity_mut(sheet) {
+        let sheet = Self::layout_sheet_viewport_handle(&self.session.document, &layout);
+        if let Some(EntityType::Viewport(vp)) = self.session.document.get_entity_mut(sheet) {
             crate::entities::layout_sheet::fit_sheet_viewport(
                 vp,
                 layout.min_limits,
@@ -130,7 +130,7 @@ impl Scene {
     /// opened) the default page setup; true when it did.
     pub fn initialize_layout_page_setup(&mut self, layout_name: &str) -> bool {
         let plot_style = self.layout_setup.new_layout_plot_style.clone();
-        for object in self.document.objects.values_mut() {
+        for object in self.session.document.objects.values_mut() {
             if let ObjectType::Layout(layout) = object {
                 if layout.name == layout_name {
                     if !page_setup_uninitialized(layout) {
@@ -165,7 +165,7 @@ impl Scene {
         viewport.id = 2;
         viewport.status = document::entities::ViewportStatusFlags::default_on();
         if let Ok(handle) = self
-            .document
+            .session.document
             .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), layout_name)
         {
             // The reference zooms the new viewport to the model's extents
@@ -188,7 +188,7 @@ impl Scene {
         if sheet_handle.is_valid() {
             vp.common.handle != sheet_handle
         } else {
-            !Self::is_sheet_viewport(&self.document, vp)
+            !Self::is_sheet_viewport(&self.session.document, vp)
         }
     }
 
@@ -204,7 +204,7 @@ impl Scene {
     pub fn next_viewport_id(&self) -> i16 {
         let layout_block = self.current_layout_block_handle();
         let max_id = self
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 document::EntityType::Viewport(v) if v.common.owner_handle == layout_block => {
@@ -247,7 +247,7 @@ impl Scene {
         if self.display_entity_invisible(common) || self.entity_temporarily_hidden(common.handle) {
             return false;
         }
-        let layer = self.document.layers.get(&common.layer);
+        let layer = self.session.document.layers.get(&common.layer);
         if layer.is_some_and(|l| l.flags.off || l.flags.frozen) {
             return false;
         }
@@ -261,7 +261,7 @@ impl Scene {
             return false;
         }
         !super::annotative::annotative_offscale_for(
-            &self.document,
+            &self.session.document,
             common,
             scale_handle,
             self.annotation_all_visible(),
@@ -301,7 +301,7 @@ impl Scene {
 
         impl Drop for RestoreGuard<'_> {
             fn drop(&mut self) {
-                let header = &mut self.scene.document.header;
+                let header = &mut self.scene.session.document.header;
                 header.paper_space_linetype_scaling = self.original_ps_linetype_scaling;
                 header.paper_space_limit_check = self.original_ps_limit_check;
                 header.paper_space_insertion_base = self.original_ps_insertion_base;
@@ -310,8 +310,8 @@ impl Scene {
                 header.paper_space_limits_min = self.original_ps_limits_min;
                 header.paper_space_limits_max = self.original_ps_limits_max;
 
-                self.scene.current_layout = std::mem::take(&mut self.original_layout);
-                self.scene.active_viewport = self.original_viewport;
+                self.scene.session.current_layout = std::mem::take(&mut self.original_layout);
+                self.scene.session.active_viewport = self.original_viewport;
                 self.scene.block_edit.block_edit_block = self.original_block_edit;
                 *self.scene.view_state.camera.borrow_mut() = self.original_camera.clone();
                 self.scene.epochs.camera_generation = self.original_camera_generation;
@@ -331,8 +331,8 @@ impl Scene {
             }
         }
 
-        let original_layout = self.current_layout.clone();
-        let original_viewport = self.active_viewport;
+        let original_layout = self.session.current_layout.clone();
+        let original_viewport = self.session.active_viewport;
         let original_block_edit = self.block_edit.block_edit_block;
         let layout_changed = original_layout != layout;
         let mode_disengaged = original_viewport.is_some() || original_block_edit.is_some();
@@ -359,7 +359,7 @@ impl Scene {
             original_ps_limits_min,
             original_ps_limits_max,
         ) = {
-            let header = &self.document.header;
+            let header = &self.session.document.header;
             (
                 header.paper_space_linetype_scaling,
                 header.paper_space_limit_check,
@@ -394,11 +394,11 @@ impl Scene {
 
         guard.scene.tessellation.transient_prune_floor.set(protected_resident_len);
         if layout_changed {
-            guard.scene.current_layout = layout.to_string();
+            guard.scene.session.current_layout = layout.to_string();
             guard.scene.load_layout_header_fields();
         }
         if mode_disengaged {
-            guard.scene.active_viewport = None;
+            guard.scene.session.active_viewport = None;
             guard.scene.block_edit.block_edit_block = None;
         }
         if crossing_space {
@@ -415,7 +415,7 @@ impl Scene {
     /// lists the entity. Keep command validation aligned with the same
     /// ownership fallback used by rendering and hit-testing.
     pub fn entity_belongs_to_current_layout(&self, handle: Handle) -> bool {
-        let Some(entity) = self.document.get_entity(handle) else {
+        let Some(entity) = self.session.document.get_entity(handle) else {
             return false;
         };
         self.belongs_to_visible_block(
@@ -428,12 +428,12 @@ impl Scene {
     /// True when an entity belongs to the space receiving newly drawn
     /// entities: BEDIT's block, paper space, or model space (including MSPACE).
     pub fn entity_belongs_to_active_space(&self, handle: Handle) -> bool {
-        let Some(entity) = self.document.get_entity(handle) else {
+        let Some(entity) = self.session.document.get_entity(handle) else {
             return false;
         };
         let block = if let Some(block) = self.block_edit.block_edit_block {
             block
-        } else if self.current_layout != "Model" && self.active_viewport.is_none() {
+        } else if self.session.current_layout != "Model" && self.session.active_viewport.is_none() {
             self.current_layout_block_handle()
         } else {
             self.model_space_block_handle()
@@ -462,9 +462,9 @@ impl Scene {
             }
         }
         // Locate the Layout object for the active layout name.
-        let layout = self.document.objects.values().find_map(|obj| {
+        let layout = self.session.document.objects.values().find_map(|obj| {
             if let ObjectType::Layout(l) = obj {
-                if l.name == self.current_layout {
+                if l.name == self.session.current_layout {
                     Some(l)
                 } else {
                     None
@@ -481,7 +481,7 @@ impl Scene {
             }
 
             // Fallback: resolve via conventional DXF block-record name.
-            let br_name: String = if self.current_layout == "Model" {
+            let br_name: String = if self.session.current_layout == "Model" {
                 "*Model_Space".into()
             } else {
                 // tab_order 1 → "*Paper_Space",  2 → "*Paper_Space0", etc.
@@ -493,15 +493,15 @@ impl Scene {
                 }
             };
 
-            if let Some(br) = self.document.block_records.get(&br_name) {
+            if let Some(br) = self.session.document.block_records.get(&br_name) {
                 return br.handle;
             }
 
             // Last resort: match by position among paper layouts when tab_order
             // is unreliable (some exporters set it to 0 for all layouts).
-            if self.current_layout != "Model" {
+            if self.session.current_layout != "Model" {
                 let mut ps_brs: Vec<_> = self
-                    .document
+                    .session.document
                     .block_records
                     .iter()
                     .filter(|br| br.is_paper_space())
@@ -509,7 +509,7 @@ impl Scene {
                 ps_brs.sort_by(|a, b| a.name.cmp(&b.name));
 
                 let mut paper_layouts: Vec<(i16, &str)> = self
-                    .document
+                    .session.document
                     .objects
                     .values()
                     .filter_map(|obj| {
@@ -528,13 +528,13 @@ impl Scene {
 
                 if let Some(pos) = paper_layouts
                     .iter()
-                    .position(|(_, n)| *n == self.current_layout)
+                    .position(|(_, n)| *n == self.session.current_layout)
                 {
                     if let Some(br) = ps_brs.get(pos) {
                         return br.handle;
                     }
                 }
-            } else if let Some(br) = self.document.block_records.get("*Model_Space") {
+            } else if let Some(br) = self.session.document.block_records.get("*Model_Space") {
                 return br.handle;
             }
         }
@@ -585,13 +585,13 @@ impl Scene {
     /// layout's plot margins. `None` in model space, when
     /// the layout has no margins, or when the inset would be degenerate.
     pub fn printable_area_wire(&self) -> Option<WireModel> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return None;
         }
         let ((x0, y0), (x1, y1)) = self.paper_limits()?;
-        let (left, bottom, right, top, rot) = self.document.objects.values().find_map(|obj| {
+        let (left, bottom, right, top, rot) = self.session.document.objects.values().find_map(|obj| {
             if let ObjectType::Layout(l) = obj {
-                if l.name == self.current_layout {
+                if l.name == self.session.current_layout {
                     return Some((
                         l.plot_margin_left,
                         l.plot_margin_bottom,
@@ -644,7 +644,7 @@ impl Scene {
 
     /// The effective plot settings embedded in the current layout.
     pub fn effective_plot_settings(&self) -> Option<document::objects::PlotSettings> {
-        self.plot_settings_for(&self.current_layout)
+        self.plot_settings_for(&self.session.current_layout)
     }
 
     /// Plot settings embedded in a specific layout.
@@ -653,7 +653,7 @@ impl Scene {
             ObjectType, PaperMargin, PlotPaperUnits, PlotRotation, PlotSettings, PlotType,
             PlotWindow, ScaledType, ShadePlotMode, ShadePlotResolutionLevel,
         };
-        self.document.objects.values().find_map(|o| {
+        self.session.document.objects.values().find_map(|o| {
             let ObjectType::Layout(l) = o else {
                 return None;
             };
@@ -706,7 +706,7 @@ impl Scene {
         name: &str,
         ps: &document::objects::PlotSettings,
     ) -> bool {
-        let Some(layout) = self.document.objects.values_mut().find_map(|object| {
+        let Some(layout) = self.session.document.objects.values_mut().find_map(|object| {
             let ObjectType::Layout(layout) = object else {
                 return None;
             };
@@ -791,7 +791,7 @@ impl Scene {
         let scale3 = |p: &mut (f64, f64, f64)| *p = (p.0 * factor, p.1 * factor, p.2 * factor);
         let mut blocks = Vec::new();
         let mut names = Vec::new();
-        for object in self.document.objects.values_mut() {
+        for object in self.session.document.objects.values_mut() {
             let ObjectType::Layout(l) = object else {
                 continue;
             };
@@ -828,12 +828,12 @@ impl Scene {
             names.push(l.name.clone());
         }
         let paper_space = self
-            .document
+            .session.document
             .block_records
             .get("*Paper_Space")
             .map(|record| record.handle);
         if paper_space.is_some_and(|handle| blocks.contains(&handle)) {
-            let header = &mut self.document.header;
+            let header = &mut self.session.document.header;
             header.paper_space_limits_min = header.paper_space_limits_min * factor;
             header.paper_space_limits_max = header.paper_space_limits_max * factor;
             header.paper_space_extents_min = header.paper_space_extents_min * factor;
@@ -844,7 +844,7 @@ impl Scene {
             self.caches.paper_viewport_cache.borrow_mut().remove(name);
             self.caches.paper_sheet_render_cache.borrow_mut().remove(name);
         }
-        self.document
+        self.session.document
             .entities()
             .filter(|entity| blocks.contains(&entity.common().owner_handle))
             .map(|entity| entity.common().handle)
@@ -867,14 +867,14 @@ impl Scene {
     /// scale 1:25.4 is a millimetre paper space). Falls back to `1.0` when the
     /// scale is missing or degenerate.
     pub fn paper_space_unit_factor(&self) -> f64 {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return 1.0;
         }
-        self.document
+        self.session.document
             .objects
             .values()
             .find_map(|obj| match obj {
-                ObjectType::Layout(l) if l.name == self.current_layout => {
+                ObjectType::Layout(l) if l.name == self.session.current_layout => {
                     Some(Self::layout_unit_factor(l))
                 }
                 _ => None,
@@ -904,22 +904,22 @@ impl Scene {
     }
 
     pub fn paper_limits(&self) -> Option<((f64, f64), (f64, f64))> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return None;
         }
 
-        if let Some(cache) = self.caches.paper_viewport_cache.borrow().get(&self.current_layout) {
-            if cache.epoch == self.epochs.geometry_epoch && cache.layout == self.current_layout {
+        if let Some(cache) = self.caches.paper_viewport_cache.borrow().get(&self.session.current_layout) {
+            if cache.epoch == self.epochs.geometry_epoch && cache.layout == self.session.current_layout {
                 return cache.paper_limits;
             }
         }
 
-        self.document
+        self.session.document
             .objects
             .values()
             .find_map(|obj| {
                 if let ObjectType::Layout(l) = obj {
-                    if l.name != self.current_layout {
+                    if l.name != self.session.current_layout {
                         return None;
                     }
 
@@ -946,9 +946,9 @@ impl Scene {
     /// Falls back to the whole sheet when the layout has no usable margins.
     pub fn printable_area_limits(&self) -> Option<((f64, f64), (f64, f64))> {
         let ((x0, y0), (x1, y1)) = self.paper_limits()?;
-        let margins = self.document.objects.values().find_map(|object| {
+        let margins = self.session.document.objects.values().find_map(|object| {
             if let ObjectType::Layout(layout) = object {
-                if layout.name == self.current_layout {
+                if layout.name == self.session.current_layout {
                     return Some((
                         layout.plot_margin_left,
                         layout.plot_margin_bottom,
@@ -981,7 +981,7 @@ impl Scene {
     /// paper layout. Returns `None` in Model space or when no viewport exists.
     pub fn first_viewport_scale(&self) -> Option<f64> {
         let handle = self.target_viewport_handle()?;
-        let EntityType::Viewport(vp) = self.document.get_entity(handle)? else {
+        let EntityType::Viewport(vp) = self.session.document.get_entity(handle)? else {
             return None;
         };
         Some(vp_effective_scale(

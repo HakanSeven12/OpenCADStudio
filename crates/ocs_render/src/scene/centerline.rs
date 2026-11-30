@@ -94,7 +94,7 @@ pub struct CenterLineSourceIndex {
 
 impl Scene {
     fn centerline_settings_owner(&self) -> Option<Handle> {
-        self.document
+        self.session.document
             .objects
             .iter()
             .find_map(|(handle, object)| match object {
@@ -112,12 +112,12 @@ impl Scene {
     /// drawing saved by an earlier release keeps its settings record.
     pub fn centerline_settings(&self) -> CenterLineSettings {
         let mut defaults = CenterLineSettings::default();
-        if self.document.header.measurement == 1
-            || matches!(self.document.header.insertion_units, 4..=7 | 11..=17)
+        if self.session.document.header.measurement == 1
+            || matches!(self.session.document.header.insertion_units, 4..=7 | 11..=17)
         {
             defaults.extension = 3.5;
         }
-        defaults.linetype_file = if self.document.header.measurement == 1 {
+        defaults.linetype_file = if self.session.document.header.measurement == 1 {
             "acadiso.lin"
         } else {
             "acad.lin"
@@ -125,7 +125,7 @@ impl Scene {
         .to_owned();
         let legacy = self
             .centerline_settings_owner()
-            .and_then(|owner| self.document.xrecord(owner, SETTINGS_RECORD));
+            .and_then(|owner| self.session.document.xrecord(owner, SETTINGS_RECORD));
         let legacy_value = |code| {
             legacy.and_then(|record| {
                 record
@@ -135,7 +135,7 @@ impl Scene {
                     .map(|entry| &entry.value)
             })
         };
-        let variable = |name: &str| crate::entities::drawing_vars::drawing_variable(&self.document, name);
+        let variable = |name: &str| crate::entities::drawing_vars::drawing_variable(&self.session.document, name);
         let number = |name: &str, code, fallback: f64| {
             variable(name)
                 .and_then(|value| value.trim().parse::<f64>().ok())
@@ -185,7 +185,7 @@ impl Scene {
                 .unwrap_or_else(|_| value.to_owned()),
             _ => value.to_owned(),
         };
-        crate::entities::drawing_vars::set_drawing_variable(&mut self.document, name, &stored);
+        crate::entities::drawing_vars::set_drawing_variable(&mut self.session.document, name, &stored);
     }
 
     /// Centre-line carriers attached to the changed source handles, read from
@@ -200,7 +200,7 @@ impl Scene {
         if self.associative_centerline_source_cache.borrow().is_none() {
             let mut by_source: HashMap<Handle, Vec<Handle>> = HashMap::default();
             let mut order: HashMap<Handle, usize> = HashMap::default();
-            for (position, entity) in self.document.entities().enumerate() {
+            for (position, entity) in self.session.document.entities().enumerate() {
                 let EntityType::Line(line) = entity else {
                     continue;
                 };
@@ -252,7 +252,7 @@ impl Scene {
             .associative_centerline_dependents(&changed)
             .into_iter()
             .filter_map(|handle| {
-                let EntityType::Line(line) = self.document.get_entity(handle)? else {
+                let EntityType::Line(line) = self.session.document.get_entity(handle)? else {
                     return None;
                 };
                 let association = CenterLineAssociation::read(&line.common.extended_data)?;
@@ -265,21 +265,21 @@ impl Scene {
         let mut result = Vec::new();
         for (handle, mut association) in candidates {
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(handle);
+                let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
             }
-            let refreshed = resolve_source(&self.document, &association.first)
-                .zip(resolve_source(&self.document, &association.second))
+            let refreshed = resolve_source(&self.session.document, &association.first)
+                .zip(resolve_source(&self.session.document, &association.second))
                 .and_then(|(first, second)| construct_line(first, second, &association));
             let Some(mut new_line) = refreshed else {
                 association.associated = false;
-                if let Some(EntityType::Line(line)) = self.document.get_entity_mut(handle) {
+                if let Some(EntityType::Line(line)) = self.session.document.get_entity_mut(handle) {
                     association.write(&mut line.common.extended_data);
                     result.push((handle, ChangeKind::Modified));
                 }
                 continue;
             };
-            if let Some(EntityType::Line(line)) = self.document.get_entity_mut(handle) {
+            if let Some(EntityType::Line(line)) = self.session.document.get_entity_mut(handle) {
                 new_line.common = line.common.clone();
                 *line = new_line;
                 result.push((handle, ChangeKind::Modified));
@@ -300,11 +300,11 @@ impl Scene {
             picked_source(document.get_entity(handle)?, handle, point)
         };
         let (Some(first), Some(second)) =
-            (pick(&self.document, first), pick(&self.document, second))
+            (pick(&self.session.document, first), pick(&self.session.document, second))
         else {
             return false;
         };
-        let Some(EntityType::Line(line)) = self.document.get_entity(target) else {
+        let Some(EntityType::Line(line)) = self.session.document.get_entity(target) else {
             return false;
         };
         let Some(mut association) = CenterLineAssociation::read(&line.common.extended_data) else {
@@ -321,10 +321,10 @@ impl Scene {
             return false;
         };
         if self.is_recording_undo() {
-            let before = self.document.get_entity_arc(target);
+            let before = self.session.document.get_entity_arc(target);
             self.record_undo_before(target, before);
         }
-        if let Some(EntityType::Line(line)) = self.document.get_entity_mut(target) {
+        if let Some(EntityType::Line(line)) = self.session.document.get_entity_mut(target) {
             rebuilt.common = line.common.clone();
             association.write(&mut rebuilt.common.extended_data);
             *line = rebuilt;
@@ -349,7 +349,7 @@ impl Scene {
         let mut association = CenterLineAssociation::read(&line.common.extended_data)?;
         association.start_extension = from.start_extension;
         association.end_extension = from.end_extension;
-        let mut rebuilt = rebuild_line(&self.document, &association)?;
+        let mut rebuilt = rebuild_line(&self.session.document, &association)?;
         rebuilt.common = line.common.clone();
         association.write(&mut rebuilt.common.extended_data);
         Some(rebuilt)
@@ -357,14 +357,14 @@ impl Scene {
 
     /// [`Self::centerline_with_extensions_of`] written to `dst`.
     pub fn match_centerline_extensions(&mut self, src: Handle, dst: Handle) {
-        let rebuilt = match (self.document.get_entity(src), self.document.get_entity(dst)) {
+        let rebuilt = match (self.session.document.get_entity(src), self.session.document.get_entity(dst)) {
             (Some(source), Some(EntityType::Line(line))) => {
                 self.centerline_with_extensions_of(source, line)
             }
             _ => None,
         };
         if let (Some(rebuilt), Some(EntityType::Line(line))) =
-            (rebuilt, self.document.get_entity_mut(dst))
+            (rebuilt, self.session.document.get_entity_mut(dst))
         {
             *line = rebuilt;
         }
@@ -375,7 +375,7 @@ impl Scene {
         let candidates: Vec<_> = handles
             .iter()
             .filter_map(|handle| {
-                let EntityType::Line(line) = self.document.get_entity(*handle)? else {
+                let EntityType::Line(line) = self.session.document.get_entity(*handle)? else {
                     return None;
                 };
                 let mut association = CenterLineAssociation::read(&line.common.extended_data)?;
@@ -383,15 +383,15 @@ impl Scene {
                 association.end_extension = extension;
                 association.start_length_adjustment = 0.0;
                 association.end_length_adjustment = 0.0;
-                rebuild_line(&self.document, &association).map(|line| (*handle, association, line))
+                rebuild_line(&self.session.document, &association).map(|line| (*handle, association, line))
             })
             .collect();
         for (handle, association, rebuilt) in &candidates {
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(*handle);
+                let before = self.session.document.get_entity_arc(*handle);
                 self.record_undo_before(*handle, before);
             }
-            if let Some(EntityType::Line(line)) = self.document.get_entity_mut(*handle) {
+            if let Some(EntityType::Line(line)) = self.session.document.get_entity_mut(*handle) {
                 let mut rebuilt = rebuilt.clone();
                 rebuilt.common = line.common.clone();
                 association.write(&mut rebuilt.common.extended_data);
@@ -416,23 +416,23 @@ impl Scene {
         let candidates: Vec<_> = handles
             .iter()
             .filter_map(|handle| {
-                let EntityType::Line(line) = self.document.get_entity(*handle)? else {
+                let EntityType::Line(line) = self.session.document.get_entity(*handle)? else {
                     return None;
                 };
                 let mut association = CenterLineAssociation::read(&line.common.extended_data)?;
                 association.associated = associated;
                 let rebuilt = associated
-                    .then(|| rebuild_line(&self.document, &association))
+                    .then(|| rebuild_line(&self.session.document, &association))
                     .flatten();
                 (!associated || rebuilt.is_some()).then_some((*handle, association, rebuilt))
             })
             .collect();
         for (handle, association, rebuilt) in &candidates {
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(*handle);
+                let before = self.session.document.get_entity_arc(*handle);
                 self.record_undo_before(*handle, before);
             }
-            if let Some(EntityType::Line(line)) = self.document.get_entity_mut(*handle) {
+            if let Some(EntityType::Line(line)) = self.session.document.get_entity_mut(*handle) {
                 if let Some(mut rebuilt) = rebuilt.clone() {
                     rebuilt.common = line.common.clone();
                     association.write(&mut rebuilt.common.extended_data);
@@ -469,14 +469,14 @@ pub fn is_center_carrier(entity: &EntityType) -> bool {
 impl Scene {
     /// Whether `handle` is a centre mark or a centre line.
     pub fn is_center_object(&self, handle: Handle) -> bool {
-        self.document
+        self.session.document
             .get_entity(handle)
             .is_some_and(is_center_carrier)
     }
 
     /// (is a centre mark, is associated) of centre object `handle`.
     pub fn center_object_state(&self, handle: Handle) -> Option<(bool, bool)> {
-        let EntityType::Line(line) = self.document.get_entity(handle)? else {
+        let EntityType::Line(line) = self.session.document.get_entity(handle)? else {
             return None;
         };
         if let Some(mark) =
@@ -490,7 +490,7 @@ impl Scene {
 
     /// The drawing's layer names, for the centre commands' `?` listing.
     pub fn layer_names_for_center(&self) -> Vec<String> {
-        self.document
+        self.session.document
             .layers
             .iter()
             .map(|layer| layer.name.clone())
@@ -501,7 +501,7 @@ impl Scene {
     /// open edit found associated is now detached (as MOVE, a grip or a
     /// property edit leave it).
     pub fn note_center_disassociations(&mut self, changes: &[(Handle, ChangeKind)]) {
-        let Some(recording) = self.undo_recording.as_ref() else {
+        let Some(recording) = self.session.undo_recording.as_ref() else {
             return;
         };
         let mut notices = Vec::new();
@@ -598,7 +598,7 @@ mod tests {
     }
 
     fn carrier_y(scene: &Scene, handle: Handle) -> f64 {
-        let Some(EntityType::Line(line)) = scene.document.get_entity(handle) else {
+        let Some(EntityType::Line(line)) = scene.session.document.get_entity(handle) else {
             panic!("carrier is not a line");
         };
         assert!(
@@ -609,7 +609,7 @@ mod tests {
     }
 
     fn move_line(scene: &mut Scene, handle: Handle, y: f64) {
-        let Some(EntityType::Line(line)) = scene.document.get_entity_mut(handle) else {
+        let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(handle) else {
             panic!("source is not a line");
         };
         line.start.y = y;
@@ -658,7 +658,7 @@ mod tests {
         );
 
         let pasted = scene
-            .document
+            .session.document
             .add_entity(carrier(first, second))
             .unwrap_or(Handle::NULL);
         assert!(!pasted.is_null());

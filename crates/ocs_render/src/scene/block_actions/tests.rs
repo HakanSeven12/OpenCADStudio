@@ -15,7 +15,7 @@ fn scoped_reference_preview_keeps_only_relevant_reference_object_trees() {
             "nested", Vector3::ZERO,
         ))],
     );
-    let doc = &mut scene.document;
+    let doc = &mut scene.session.document;
     let definition = doc.block_records.get("PREVIEW").unwrap().handle;
     let [target, other] = [Vector3::ZERO, Vector3::UNIT_X].map(|point| {
         doc.add_entity(EntityType::Insert(document::entities::Insert::new(
@@ -92,9 +92,9 @@ pub(super) fn fixture() -> (Document, Handle, Vec<Handle>) {
             )),
         ],
     );
-    let block = scene.document.block_records.get("ACTIONS").unwrap();
+    let block = scene.session.document.block_records.get("ACTIONS").unwrap();
     let (definition, handles) = (block.handle, block.entity_handles.clone());
-    (scene.document, definition, handles)
+    (scene.session.document, definition, handles)
 }
 
 fn orientation(
@@ -240,12 +240,12 @@ fn block_actions_rotate_flip_saved_values_compose_copy_and_roundtrip() {
         assert_eq!(instance_line(&next, b), Vector3::UNIT_X);
         assert_eq!(start(&next, targets[0]), start(&baseline, targets[0]));
         let mut scene = Scene::new();
-        scene.document = next;
+        scene.session.document = next;
         let c = scene.copy_entities(
             &[a],
             &crate::entities::transform::EntityTransform::Translate(DVec3::new(40., 0., 0.)),
         )[0];
-        let next = instance::evaluate_value(&scene.document, c, f, Value::Flip(false))
+        let next = instance::evaluate_value(&scene.session.document, c, f, Value::Flip(false))
             .unwrap()
             .unwrap();
         assert!(instance_line(&next, c).distance(&-Vector3::UNIT_Y) < 1e-8);
@@ -757,12 +757,12 @@ fn block_actions_saved_references_independent_absolute_and_roundtrip() {
         );
         // A copied reference may share its evaluated block, but must isolate on edit.
         let mut scene = Scene::new();
-        scene.document = next.clone();
+        scene.session.document = next.clone();
         let c = scene.copy_entities(
             &[a],
             &crate::entities::transform::EntityTransform::Translate(DVec3::new(40., 0., 0.)),
         )[0];
-        let copy = instance::evaluate(&scene.document, c, q, DVec3::new(7., 8., 0.))
+        let copy = instance::evaluate(&scene.session.document, c, q, DVec3::new(7., 8., 0.))
             .unwrap()
             .unwrap();
         assert_eq!(instance_line(&copy, c), Vector3::new(8., 8., 0.));
@@ -1047,9 +1047,9 @@ fn stretch_fixture() -> (Document, Handle, Vec<Handle>, Handle, Handle) {
             )),
         ],
     );
-    let br = scene.document.block_records.get("STRETCH").unwrap();
+    let br = scene.session.document.block_records.get("STRETCH").unwrap();
     let (def, handles) = (br.handle, br.entity_handles.clone());
-    let mut doc = scene.document;
+    let mut doc = scene.session.document;
     let p = linear(&mut doc, def);
     let action = create_with_frame(
         &mut doc,
@@ -1074,9 +1074,9 @@ fn polar_stretch_fixture() -> (Document, Handle, Vec<Handle>, Handle, Handle) {
             Vector3::new(2., 0., 0.),
         ))],
     );
-    let record = scene.document.block_records.get("POLAR_STRETCH").unwrap();
+    let record = scene.session.document.block_records.get("POLAR_STRETCH").unwrap();
     let (definition, targets) = (record.handle, record.entity_handles.clone());
-    let mut doc = scene.document;
+    let mut doc = scene.session.document;
     let parameter = distance::create(
         &mut doc,
         definition,
@@ -1172,9 +1172,9 @@ fn polar_stretch_retarget_rebinds_vertices_and_roundtrips() {
             )),
         ],
     );
-    let record = scene.document.block_records.get("POLAR_RETARGET").unwrap();
+    let record = scene.session.document.block_records.get("POLAR_RETARGET").unwrap();
     let (definition, targets) = (record.handle, record.entity_handles.clone());
-    let mut doc = scene.document;
+    let mut doc = scene.session.document;
     let parameter = distance::create(
         &mut doc,
         definition,
@@ -1300,7 +1300,7 @@ fn block_actions_stretch_legacy_polyline_vertices_and_solid_corners() {
             EntityType::Solid(Solid::new(a, b, c, d)),
         ],
     );
-    let mut doc = scene.document;
+    let mut doc = scene.session.document;
     let block = doc.block_records.get("PLANAR_STRETCH").unwrap();
     let (def, targets) = (block.handle, block.entity_handles.clone());
     let parameter = distance::create(&mut doc, def, distance::Kind::Linear, a, b, b).unwrap();
@@ -1431,12 +1431,12 @@ fn block_actions_stretch_saved_reference_independence_copy_and_reopen() {
     assert_eq!(doc.get_entity(handles[0]), original.get_entity(handles[0]));
     assert_eq!(doc.get_entity(b), original.get_entity(b));
     let mut scene = Scene::new();
-    scene.document = doc;
+    scene.session.document = doc;
     let c = scene.copy_entities(
         &[a],
         &crate::entities::transform::EntityTransform::Translate(DVec3::new(60., 0., 0.)),
     )[0];
-    let mut doc = scene.document;
+    let mut doc = scene.session.document;
     let EntityType::Insert(ins) = doc.get_entity(a).unwrap() else {
         panic!()
     };
@@ -1779,12 +1779,12 @@ fn block_actions_retarget_refresh_resets_old_targets_and_keeps_each_reference_va
         .unwrap()
         .unwrap();
     let mut scene = Scene::new();
-    scene.document = doc;
+    scene.session.document = doc;
     let copied = scene.copy_entities(
         &[first],
         &crate::entities::transform::EntityTransform::Translate(DVec3::new(80., 0., 0.)),
     )[0];
-    let mut doc = scene.document;
+    let mut doc = scene.session.document;
     let original_line = doc.get_entity(targets[0]).unwrap().clone();
     retarget(&mut doc, def, a, &targets[1..], None).unwrap();
     let doc = instance::refresh(&doc, def).unwrap();
@@ -2097,7 +2097,7 @@ fn block_actions_topology_nested_insert_attribute_handles_remain_independent() {
         .unwrap()
         .unwrap();
     let mut scene = Scene::new();
-    scene.document = doc;
+    scene.session.document = doc;
     scene.define_block_raw(
         "CHILD",
         Vector3::ZERO,
@@ -2109,14 +2109,14 @@ fn block_actions_topology_nested_insert_attribute_handles_remain_independent() {
     let mut child = document::entities::Insert::new("CHILD", Vector3::new(20., 0., 0.));
     child.common.owner_handle = def;
     let mut attribute = document::entities::AttributeEntity::new("TAG".into(), "value".into());
-    attribute.common.handle = scene.document.allocate_handle();
+    attribute.common.handle = scene.session.document.allocate_handle();
     child.attributes.push(attribute);
-    child.seqend_handle = Some(scene.document.allocate_handle());
+    child.seqend_handle = Some(scene.session.document.allocate_handle());
     let source = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(child))
         .unwrap();
-    let before = scene.document.clone();
+    let before = scene.session.document.clone();
     let doc = instance::refresh_after_edit(&before, &before, def).unwrap();
     let doc = instance::refresh_after_edit(&doc, &doc, def).unwrap();
     let reopened = DwgReader::from_stream(Cursor::new(DwgWriter::write_to_vec(&doc).unwrap()))
@@ -2639,9 +2639,9 @@ fn block_stretch_supports_curves_points_and_text_with_native_vertex_membership()
             EntityType::MText(Box::new(mtext)),
         ],
     );
-    let record = scene.document.block_records.get("CURVE_STRETCH").unwrap();
+    let record = scene.session.document.block_records.get("CURVE_STRETCH").unwrap();
     let (definition, targets) = (record.handle, record.entity_handles.clone());
-    let mut doc = scene.document;
+    let mut doc = scene.session.document;
     let parameter = linear(&mut doc, definition);
     let action = create_with_frame(
         &mut doc,
@@ -2802,9 +2802,9 @@ fn block_polygon_stretch_frames_bind_concave_regions_and_replace_atomically() {
             Vector3::new(3., 3., 0.),
         ))],
     );
-    let record = scene.document.block_records.get("POLYGON_FRAME").unwrap();
+    let record = scene.session.document.block_records.get("POLYGON_FRAME").unwrap();
     let (definition, targets) = (record.handle, record.entity_handles.clone());
-    let mut doc = scene.document;
+    let mut doc = scene.session.document;
     let parameter = linear(&mut doc, definition);
     let frame = vec![
         DVec3::ZERO,
@@ -2933,9 +2933,9 @@ fn polar_stretch_rotates_and_extends_separate_selections_with_native_overrides()
             EntityType::Point(document::entities::Point::from_coords(4., 4., 0.)),
         ],
     );
-    let record = scene.document.block_records.get("POLAR_GROUPS").unwrap();
+    let record = scene.session.document.block_records.get("POLAR_GROUPS").unwrap();
     let (definition, targets) = (record.handle, record.entity_handles.clone());
-    let mut doc = scene.document;
+    let mut doc = scene.session.document;
     let parameter = distance::create(
         &mut doc,
         definition,

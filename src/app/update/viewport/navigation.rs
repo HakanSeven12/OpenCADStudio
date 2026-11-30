@@ -24,7 +24,7 @@ impl OpenCADStudio {
         // own camera, else the active model tile. Bare paper space shows none.
         let (cam, bounds) = if let Some((c, full)) = tab.scene.viewport_edit_frame((vw, vh)) {
             (c, full)
-        } else if tab.scene.current_layout == "Model" {
+        } else if tab.scene.session.current_layout == "Model" {
             (
                 tab.scene.view_state.camera.borrow().clone(),
                 tab.scene.active_model_tile_bounds(vw, vh),
@@ -177,7 +177,7 @@ impl OpenCADStudio {
                 )
             }
         };
-        let all_wires = if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.active_viewport)
+        let all_wires = if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport)
         {
             self.tabs[i]
                 .scene
@@ -317,9 +317,9 @@ impl OpenCADStudio {
             return;
         }
 
-        let persisted = if let Some(handle) = self.tabs[i].scene.active_viewport {
+        let persisted = if let Some(handle) = self.tabs[i].scene.session.active_viewport {
             self.tabs[i].ucs_from_viewport(handle)
-        } else if self.tabs[i].scene.current_layout == "Model" {
+        } else if self.tabs[i].scene.session.current_layout == "Model" {
             self.tabs[i].model_ucs_from_header()
         } else {
             None

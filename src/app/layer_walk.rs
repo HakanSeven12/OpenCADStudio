@@ -162,7 +162,7 @@ impl OpenCADStudio {
     /// uppercased layer name. The rules are PURGE's verbatim, so a row's count
     /// and its purgeability agree with what `PURGE LAyers` does.
     fn walk_layer_stats(&self) -> (FxHashMap<String, usize>, FxHashSet<String>) {
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         let mut counts: FxHashMap<String, usize> = FxHashMap::default();
         let mut used: FxHashSet<String> = FxHashSet::default();
         let mut note = |layer: &str| {
@@ -193,7 +193,7 @@ impl OpenCADStudio {
     fn walk_rows_now(&self) -> Vec<LayerWalkRow> {
         let tab = &self.tabs[self.active_tab];
         let (counts, used) = self.walk_layer_stats();
-        let layers = layer_walk::walk_eligible(&tab.scene.document.layers);
+        let layers = layer_walk::walk_eligible(&tab.scene.session.document.layers);
         let (sort, asc) = tab
             .layer_walk
             .as_ref()
@@ -203,7 +203,7 @@ impl OpenCADStudio {
             &layers,
             &counts,
             &used,
-            &tab.scene.document.header.current_layer_name,
+            &tab.scene.session.document.header.current_layer_name,
             sort,
             asc,
         )
@@ -255,7 +255,7 @@ impl OpenCADStudio {
         // layer joins the set rather than being hidden by omission.
         for l in self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .filter(|l| l.name.starts_with('*'))
@@ -706,7 +706,7 @@ impl OpenCADStudio {
         }
         let undo = self.begin_layer_undo(i, "LAYWALK", &names);
         for name in &names {
-            if let Some(l) = self.tabs[i].scene.document.layers.get_mut(name) {
+            if let Some(l) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                 if visible.contains(name) {
                     l.turn_on();
                     l.thaw();
@@ -743,7 +743,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "LAYWALK PURGE");
         let mut removed = 0usize;
         for name in &names {
-            if self.tabs[i].scene.document.layers.remove(name).is_some() {
+            if self.tabs[i].scene.session.document.layers.remove(name).is_some() {
                 removed += 1;
             }
         }
@@ -822,7 +822,7 @@ impl OpenCADStudio {
             };
             let visible = layer_walk::visible_handles(&tab.layer_walk_rows, session);
             let managed: FxHashSet<Handle> = tab.layer_walk_rows.iter().map(|r| r.handle).collect();
-            let doc = &tab.scene.document;
+            let doc = &tab.scene.session.document;
             let layers = doc
                 .layers
                 .iter()
@@ -880,7 +880,7 @@ impl OpenCADStudio {
         tab.scene
             .interaction_space_handles()
             .iter()
-            .filter_map(|h| tab.scene.document.get_entity(*h))
+            .filter_map(|h| tab.scene.session.document.get_entity(*h))
             .filter(|e| selected.contains(e.common().layer.as_str()))
             .map(|e| e.common().handle)
             .collect()

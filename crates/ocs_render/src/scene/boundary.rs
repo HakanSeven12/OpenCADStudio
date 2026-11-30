@@ -1345,7 +1345,7 @@ impl Scene {
     /// takes the object just before it (its outline) as its source.
     pub fn bind_outline_hatches(&mut self, handles: &[Handle]) {
         for pair in handles.windows(2) {
-            let Some(EntityType::Hatch(hatch)) = self.document.get_entity_mut(pair[1]) else {
+            let Some(EntityType::Hatch(hatch)) = self.session.document.get_entity_mut(pair[1]) else {
                 continue;
             };
             if hatch.is_associative
@@ -1363,7 +1363,7 @@ impl Scene {
         handle: Handle,
         paths: Vec<document::entities::BoundaryPath>,
     ) {
-        let Some(EntityType::Hatch(hatch)) = self.document.get_entity_mut(handle) else {
+        let Some(EntityType::Hatch(hatch)) = self.session.document.get_entity_mut(handle) else {
             return;
         };
         hatch.paths = paths;
@@ -1377,7 +1377,7 @@ impl Scene {
         &mut self,
         handle_map: &rustc_hash::FxHashMap<Handle, Handle>,
     ) {
-        if remap_hatch_associations(&mut self.document, handle_map) {
+        if remap_hatch_associations(&mut self.session.document, handle_map) {
             self.caches.associative_hatch_source_cache.borrow_mut().take();
         }
     }
@@ -1388,7 +1388,7 @@ impl Scene {
         handles: &[Handle],
         add: bool,
     ) -> bool {
-        let Some(EntityType::Hatch(hatch)) = self.document.get_entity_mut(hatch_handle) else {
+        let Some(EntityType::Hatch(hatch)) = self.session.document.get_entity_mut(hatch_handle) else {
             return false;
         };
         let Some(path) = hatch.paths.first_mut() else {
@@ -1440,10 +1440,10 @@ impl Scene {
         }
         for &hatch_handle in &dependents {
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(hatch_handle);
+                let before = self.session.document.get_entity_arc(hatch_handle);
                 self.record_undo_before(hatch_handle, before);
             }
-            let Some(EntityType::Hatch(hatch)) = self.document.get_entity_mut(hatch_handle) else {
+            let Some(EntityType::Hatch(hatch)) = self.session.document.get_entity_mut(hatch_handle) else {
                 continue;
             };
             for path in &mut hatch.paths {
@@ -1472,7 +1472,7 @@ impl Scene {
     fn associative_hatch_dependents(&self, changed: &rustc_hash::FxHashSet<Handle>) -> Vec<Handle> {
         if self.caches.associative_hatch_source_cache.borrow().is_none() {
             let mut index: HashMap<Handle, Vec<Handle>> = HashMap::default();
-            for entity in self.document.entities() {
+            for entity in self.session.document.entities() {
                 let EntityType::Hatch(hatch) = entity else {
                     continue;
                 };
@@ -1517,7 +1517,7 @@ impl Scene {
             .associative_hatch_dependents(&changed)
             .into_iter()
             .filter_map(|handle| {
-                let EntityType::Hatch(hatch) = self.document.get_entity(handle)? else {
+                let EntityType::Hatch(hatch) = self.session.document.get_entity(handle)? else {
                     return None;
                 };
                 Some({
@@ -1573,7 +1573,7 @@ impl Scene {
                             .any(|source| changed.contains(source))
                     })
                     .flat_map(|path| path.boundary_handles.iter())
-                    .filter_map(|source| self.document.get_entity(*source))
+                    .filter_map(|source| self.session.document.get_entity(*source))
                     .any(|entity| needs_scene_boundary_sources(entity, plane, WELD_TOLERANCE))
             });
             let all_sources = needs_scene_sources.then(|| {
@@ -1601,7 +1601,7 @@ impl Scene {
                     if path
                         .boundary_handles
                         .iter()
-                        .any(|source| self.document.get_entity(*source).is_none())
+                        .any(|source| self.session.document.get_entity(*source).is_none())
                     {
                         path.boundary_handles.clear();
                         path.flags.set_external(false);
@@ -1617,7 +1617,7 @@ impl Scene {
                             // During a grip drag their display wire can be preview-hidden,
                             // so prefer the live entity geometry over the resident wire cache.
                             let geometry = self
-                                .document
+                                .session.document
                                 .get_entity(*source)
                                 .and_then(|entity| {
                                     entity_boundary_source_on_plane(
@@ -1689,10 +1689,10 @@ impl Scene {
                     self.caches.associative_hatch_source_cache.borrow_mut().take();
                 }
                 if self.is_recording_undo() {
-                    let before = self.document.get_entity_arc(handle);
+                    let before = self.session.document.get_entity_arc(handle);
                     self.record_undo_before(handle, before);
                 }
-                if let Some(slot) = self.document.get_entity_mut(handle) {
+                if let Some(slot) = self.session.document.get_entity_mut(handle) {
                     *slot = EntityType::Hatch(hatch);
                     self.refresh_fill_model(handle);
                     refreshed.push((handle, ChangeKind::Modified));
@@ -1721,8 +1721,8 @@ impl Scene {
         plane: WorkingPlane,
     ) {
         let shown = |handle: &Handle| {
-            self.document.get_entity(*handle).is_none_or(|entity| {
-                self.document
+            self.session.document.get_entity(*handle).is_none_or(|entity| {
+                self.session.document
                     .layers
                     .get(&entity.common().layer)
                     .is_none_or(|layer| !layer.is_off() && !layer.is_frozen())
@@ -1756,7 +1756,7 @@ impl Scene {
     /// drawn straight in the window (not through a layout viewport). `None`
     /// when the view has no size yet or a corner misses the plane.
     fn view_corners_on_plane(&self, plane: WorkingPlane) -> Option<[glam::DVec3; 4]> {
-        if self.active_viewport.is_some() {
+        if self.session.active_viewport.is_some() {
             return None;
         }
         let (width, height) = self.selection.borrow().view.vp_size;
@@ -1822,9 +1822,9 @@ impl Scene {
         near: Option<[f64; 4]>,
     ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
         use crate::scene::model::instance_model::{expand_stub_near_into, expand_stubs};
-        let all = if let Some(viewport) = self.active_viewport {
+        let all = if let Some(viewport) = self.session.active_viewport {
             self.model_wires_for_viewport_arc(viewport, 0.0)
-        } else if self.current_layout == "Model" {
+        } else if self.session.current_layout == "Model" {
             let camera = self.view_state.camera.borrow().clone();
             self.model_tile_wires_arc(0, &camera, 1.0, 1.0)
         } else {
@@ -1883,20 +1883,20 @@ impl Scene {
         // an associative hatch keeps a boundary whose layer was switched off.
         // They draw no wire, so they come from the document. A pick in HATCH
         // or BOUNDARY drops them again (`retain_sources_on_screen`).
-        let space = if self.active_viewport.is_some() || self.current_layout == "Model" {
+        let space = if self.session.active_viewport.is_some() || self.session.current_layout == "Model" {
             self.content_render_block_handle()
         } else {
             self.current_layout_block_handle()
         };
         // A pick among what is on screen drops them again at once.
         let hidden_layer_sources = near.is_none();
-        for entity in self.document.entities().filter(|_| hidden_layer_sources) {
+        for entity in self.session.document.entities().filter(|_| hidden_layer_sources) {
             let common = entity.common();
             if common.owner_handle != space || sources.contains_key(&common.handle) {
                 continue;
             }
             let hidden = self
-                .document
+                .session.document
                 .layers
                 .get(&common.layer)
                 .is_some_and(|layer| layer.is_off() && !layer.is_frozen());
@@ -1918,7 +1918,7 @@ impl Scene {
         let mut curve_count = 0usize;
         for (&handle, source) in &mut sources {
             let curves = self
-                .document
+                .session.document
                 .get_entity(handle)
                 .map(|entity| entity_curves_on_plane(entity, plane, tolerance))
                 .unwrap_or_default();

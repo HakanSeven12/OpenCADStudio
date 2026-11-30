@@ -144,7 +144,7 @@ fn block_attdefs(document: &Document, block: &str) -> Vec<AttributeDefinition> {
 /// The model-space INSERT referencing `block`.
 fn instance_of(scene: &Scene, block: &str) -> Insert {
     scene
-        .document
+        .session.document
         .entities()
         .find_map(|e| match e {
             EntityType::Insert(ins) if ins.block_name == block => Some(ins.clone()),
@@ -155,9 +155,9 @@ fn instance_of(scene: &Scene, block: &str) -> Insert {
 
 /// World positions of the instance's LINE, as the scene computes them.
 fn instance_line_world(scene: &Scene, block: &str) -> (Vector3, Vector3) {
-    let line = block_line(&scene.document, block);
+    let line = block_line(&scene.session.document, block);
     let insert = instance_of(scene, block);
-    let transform = insert_transform(&scene.document, &insert);
+    let transform = insert_transform(&scene.session.document, &insert);
     (transform.apply(line.start), transform.apply(line.end))
 }
 
@@ -177,9 +177,9 @@ fn insert_via_command(scene: &mut Scene) -> Insert {
         cmd.on_text_input("30"),
         Some(CmdResult::AttreqNeeded { .. })
     ));
-    let attdefs = block_attdefs(&scene.document, BP_TEST);
+    let attdefs = block_attdefs(&scene.session.document, BP_TEST);
     assert_eq!(attdefs.len(), 1, "one ATTDEF is expected in the block");
-    cmd.set_block_base(block_base_point(&scene.document, BP_TEST));
+    cmd.set_block_base(block_base_point(&scene.session.document, BP_TEST));
     assert!(cmd.attreq_set_attdefs(attdefs).is_none());
     match cmd.on_text_input("VALUE1") {
         Some(CmdResult::CommitAndExit(EntityType::Insert(insert)))
@@ -207,11 +207,11 @@ fn the_reference_bounds_cover_the_transformed_definition() {
     let mut scene = scene_with_bp_test();
     placed_instance(&mut scene);
     let entity = scene
-        .document
+        .session.document
         .entities()
         .find(|e| matches!(e, EntityType::Insert(ins) if ins.block_name == BP_TEST))
         .expect("the placed INSERT");
-    let (min, max) = crate::scene::convert::tess::entity_bounds_in(&scene.document, entity);
+    let (min, max) = crate::scene::convert::tess::entity_bounds_in(&scene.session.document, entity);
     let (start, end) = instance_line_world(&scene, BP_TEST);
     assert!(
         min[0] <= start.x + 1e-6 && min[1] <= start.y + 1e-6,
@@ -239,14 +239,14 @@ fn the_reference_bounds_cover_the_transformed_definition() {
 /// transform) pairs — the traversal the renderer itself uses.
 fn render_graph_leaves(scene: &Scene) -> Vec<(EntityType, Transform)> {
     let model_space = scene
-        .document
+        .session.document
         .block_records
         .iter()
         .find(|record| record.is_model_space())
         .map(|record| record.handle)
         .expect("a model space block record");
     let depths = rustc_hash::FxHashMap::default();
-    let graph = RenderSceneGraph::new(&scene.document, None, None, true, &depths);
+    let graph = RenderSceneGraph::new(&scene.session.document, None, None, true, &depths);
     let mut leaves = Vec::new();
     graph.walk_root(
         SceneRoot::Block(BlockRoot {
@@ -304,7 +304,7 @@ fn click_at(
 fn locked_block_base_point_is_stored_on_the_definition() {
     let scene = scene_with_bp_test();
     assert_close(
-        block_base_point(&scene.document, BP_TEST),
+        block_base_point(&scene.session.document, BP_TEST),
         [10.0, 5.0, 0.0],
         1e-9,
         "block base point",
@@ -334,7 +334,7 @@ fn locked_insert_command_builds_the_step1_reference() {
 fn locked_render_path_subtracts_the_block_base_point() {
     let mut scene = scene_with_bp_test();
     let insert = placed_instance(&mut scene);
-    let transform = insert_transform(&scene.document, &insert);
+    let transform = insert_transform(&scene.session.document, &insert);
     assert_close(
         transform.apply(v(10.0, 5.0, 0.0)),
         EXPECTED_LINE_START,
@@ -439,11 +439,11 @@ fn locked_attribute_placement_matches_the_convention() {
         "attribute insertion point",
     );
     // And it is exactly the render path's placement of the ATTDEF.
-    let attdef = block_attdefs(&scene.document, BP_TEST)
+    let attdef = block_attdefs(&scene.session.document, BP_TEST)
         .into_iter()
         .next()
         .expect("TAG1");
-    let render = insert_transform(&scene.document, &insert).apply(attdef.insertion_point);
+    let render = insert_transform(&scene.session.document, &insert).apply(attdef.insertion_point);
     assert_close(
         attribute.insertion_point,
         [render.x, render.y, render.z],
@@ -459,7 +459,7 @@ fn documenting_get_transform_offset_from_insert_transform() {
     let mut scene = scene_with_bp_test();
     let insert = placed_instance(&mut scene);
     let p = v(10.0, 5.0, 0.0);
-    let render = insert_transform(&scene.document, &insert).apply(p);
+    let render = insert_transform(&scene.session.document, &insert).apply(p);
     let codec = insert.get_transform().apply(p);
     let delta = render - codec;
     for (actual, expected) in [delta.x, delta.y, delta.z].iter().zip(GET_TO_INSERT_OFFSET) {
@@ -500,13 +500,13 @@ fn locked_creation_with_a_picked_base_bakes_the_origin_into_the_geometry() {
     assert!(scene.create_block_with_options(options).is_ok());
 
     // The stored LINE is the drawn LINE translated by -(10,5): (0,0)-(20,0).
-    let stored = block_line(&scene.document, NAME);
+    let stored = block_line(&scene.session.document, NAME);
     assert_close(stored.start, [0.0, 0.0, 0.0], 1e-9, "stored line start");
     assert_close(stored.end, [20.0, 0.0, 0.0], 1e-9, "stored line end");
     // The definition's base point stays ZERO, so the picked base — now the
     // block origin — is what an insertion point lands on.
     assert_close(
-        block_base_point(&scene.document, NAME),
+        block_base_point(&scene.session.document, NAME),
         [0.0, 0.0, 0.0],
         1e-9,
         "stored base point after create_block_with_options",
@@ -590,7 +590,7 @@ fn locked_redefine_with_a_changed_base_moves_the_instance() {
         )
         .is_ok());
     assert_close(
-        block_base_point(&scene.document, NAME),
+        block_base_point(&scene.session.document, NAME),
         [0.0, 20.0, 0.0],
         1e-9,
         "stored base point after redefine",
@@ -670,7 +670,7 @@ fn locked_noop_redefine_leaves_the_instance_where_it_is() {
         )
         .is_ok());
     assert_close(
-        block_base_point(&scene.document, NAME),
+        block_base_point(&scene.session.document, NAME),
         [6.0, 4.0, 0.0],
         1e-9,
         "base point after no-op redefine",
@@ -687,7 +687,7 @@ fn locked_block_definition_dialog_prefills_the_existing_definition_base_point() 
     // the base it already has. A new block starts at 0.
     let scene = scene_with_bp_test();
     assert_close(
-        block_base_point(&scene.document, BP_TEST),
+        block_base_point(&scene.session.document, BP_TEST),
         [10.0, 5.0, 0.0],
         1e-9,
         "the drawing's block base point",
@@ -702,7 +702,7 @@ fn locked_block_definition_dialog_prefills_the_existing_definition_base_point() 
 
     // Picking the existing block (what `|v0| Message::BlockDef(BlockDefMsg::NameSelect(v0))` does).
     let mut state = fresh;
-    let base = block_base_point(&scene.document, BP_TEST);
+    let base = block_base_point(&scene.session.document, BP_TEST);
     state.set_base_point(DVec3::new(base.x, base.y, base.z));
     assert_eq!(state.base_point_x, "10.0000");
     assert_eq!(state.base_point_y, "5.0000");
@@ -718,7 +718,7 @@ fn locked_explode_places_geometry_at_convention_positions() {
     let insert = placed_instance(&mut scene);
     let pieces = crate::modules::draw::modify::explode::explode_entity(
         &EntityType::Insert(insert),
-        &scene.document,
+        &scene.session.document,
     );
     let mut line_start = None;
     let mut line_end = None;
@@ -791,7 +791,7 @@ fn locked_minsert_explode_restores_attdefs_in_each_rotated_cell() {
         .push(AttributeEntity::new("TAG1".into(), "Instance value".into()));
     let pieces = crate::modules::draw::modify::explode::explode_entity(
         &EntityType::Insert(insert),
-        &scene.document,
+        &scene.session.document,
     );
     let definitions: Vec<_> = pieces
         .iter()
@@ -828,7 +828,7 @@ fn locked_minsert_explode_restores_attdefs_in_each_rotated_cell() {
         assert_close(line.start, expected, 1e-6, "array LINE");
     }
     assert_close(
-        block_attdefs(&scene.document, BP_TEST)[0].insertion_point,
+        block_attdefs(&scene.session.document, BP_TEST)[0].insertion_point,
         [12.0, 8.0, 0.0],
         1e-6,
         "source ATTDEF stays in definition coordinates",
@@ -861,7 +861,7 @@ fn locked_xclip_boundary_round_trips_through_the_base_point_convention() {
     insert.set_z_scale(2.0);
     insert.rotation = DEG30;
     let handle = scene.add_entity(EntityType::Insert(insert));
-    let insert = match scene.document.get_entity(handle) {
+    let insert = match scene.session.document.get_entity(handle) {
         Some(EntityType::Insert(ins)) => ins.clone(),
         _ => panic!("the INSERT was stored"),
     };
@@ -869,18 +869,18 @@ fn locked_xclip_boundary_round_trips_through_the_base_point_convention() {
     // A rectangle drawn in WCS around the rendered LINE.
     let boundary = [[98.0, 98.0], [136.0, 122.0]];
     assert!(crate::scene::pick::xclip::set_insert_clip(
-        &mut scene.document,
+        &mut scene.session.document,
         handle,
         &boundary,
         false,
         ([100.0, 100.0], [134.641016, 120.0]),
     ));
 
-    let filter = crate::scene::pick::xclip::insert_spatial_filter(&scene.document, &insert)
+    let filter = crate::scene::pick::xclip::insert_spatial_filter(&scene.session.document, &insert)
         .expect("the stored spatial filter");
     let world = crate::scene::pick::xclip::world_clip_polygon_for_transform(
         filter,
-        &insert_transform(&scene.document, &insert),
+        &insert_transform(&scene.session.document, &insert),
     );
     // Two stored points expand to the rectangle in drawn order.
     let expected = [[98.0, 98.0], [136.0, 98.0], [136.0, 122.0], [98.0, 122.0]];
@@ -939,7 +939,7 @@ fn locked_reframe_conjugates_attributes_through_the_convention() {
     insert.rotation = DEG30;
     // The attribute sits where the convention puts the ATTDEF at (12,8).
     let mut attribute = AttributeEntity::simple("TAG1", "VALUE1");
-    attribute.insertion_point = insert_transform(&scene.document, &insert).apply(v(12.0, 8.0, 0.0));
+    attribute.insertion_point = insert_transform(&scene.session.document, &insert).apply(v(12.0, 8.0, 0.0));
     insert.attributes.push(attribute);
     let insert_handle = scene.add_entity(EntityType::Insert(insert));
 
@@ -947,7 +947,7 @@ fn locked_reframe_conjugates_attributes_through_the_convention() {
     // `commit_active_ucs_change` bakes in. local_from_old maps (x,y) to (-y,x).
     let local = Transform::from_matrix(Matrix4::rotation_z(std::f64::consts::FRAC_PI_2));
     let record = scene
-        .document
+        .session.document
         .block_records
         .get(NAME)
         .expect("the block record")
@@ -960,10 +960,10 @@ fn locked_reframe_conjugates_attributes_through_the_convention() {
 
     // The block-local contents turned 90°: (10,5)→(-5,10), (30,5)→(-5,30),
     // ATTDEF (12,8)→(-8,12).
-    let stored = block_line(&scene.document, NAME);
+    let stored = block_line(&scene.session.document, NAME);
     assert_close(stored.start, [-5.0, 10.0, 0.0], 1e-9, "reframed line start");
     assert_close(stored.end, [-5.0, 30.0, 0.0], 1e-9, "reframed line end");
-    let attdefs = block_attdefs(&scene.document, NAME);
+    let attdefs = block_attdefs(&scene.session.document, NAME);
     assert_close(
         attdefs[0].insertion_point,
         [-8.0, 12.0, 0.0],
@@ -980,7 +980,7 @@ fn locked_reframe_conjugates_attributes_through_the_convention() {
     // Conjugating through the base-ignoring transform instead lands on
     // (92.803848, 100.464102): get_transform⁻¹ of the old position is the
     // base-relative (2,3), which the 90° turn maps to (-3,2).
-    let attribute = match scene.document.get_entity(insert_handle) {
+    let attribute = match scene.session.document.get_entity(insert_handle) {
         Some(EntityType::Insert(ins)) => ins.attributes.first().cloned(),
         _ => None,
     }
@@ -1032,7 +1032,7 @@ fn nested_scene() -> (Scene, Insert) {
     insert.rotation = DEG30;
     let handle = scene.add_entity(EntityType::Insert(insert.clone()));
     let placed = scene
-        .document
+        .session.document
         .get_entity(handle)
         .and_then(|e| match e {
             EntityType::Insert(ins) => Some(ins.clone()),
@@ -1078,7 +1078,7 @@ fn locked_nested_reference_explode_matches_the_render_path() {
     // Explode path: one level down gives back the nested reference.
     let pieces = crate::modules::draw::modify::explode::explode_entity(
         &EntityType::Insert(outer.clone()),
-        &scene.document,
+        &scene.session.document,
     );
     let nested_piece = pieces
         .iter()
@@ -1107,19 +1107,19 @@ fn locked_nested_reference_explode_matches_the_render_path() {
     //   = (93.339746, 91.535898) + 2*Rot(90)*(6,0) = ... + (0,12)
     //   = (93.339746, 103.535898)
     let inner_line = scene
-        .document
+        .session.document
         .block_records
         .get("BP_NESTED_INNER")
         .and_then(|br| {
             br.entity_handles
                 .iter()
-                .find_map(|h| match scene.document.get_entity(*h) {
+                .find_map(|h| match scene.session.document.get_entity(*h) {
                     Some(EntityType::Line(line)) => Some(line.clone()),
                     _ => None,
                 })
         })
         .expect("the INNER LINE");
-    let piece_transform = insert_transform(&scene.document, &nested_piece);
+    let piece_transform = insert_transform(&scene.session.document, &nested_piece);
     assert_close(
         piece_transform.apply(inner_line.start),
         [93.339746, 91.535898, 0.0],
@@ -1219,7 +1219,7 @@ fn locked_nested_insert_with_attributes_exploded_one_level() {
     // Explode outer instance one level
     let pieces = crate::modules::draw::modify::explode::explode_entity(
         &EntityType::Insert(outer_instance),
-        &scene.document,
+        &scene.session.document,
     );
 
     // Expected pieces: the nested inner INSERT (with its attribute still intact) and the outer ATTDEF
@@ -1320,9 +1320,9 @@ fn locked_redefine_block_raw_refuses_open_block() {
         ))],
     );
 
-    let open_record = scene.document.block_records.get(open_name).unwrap().handle;
+    let open_record = scene.session.document.block_records.get(open_name).unwrap().handle;
     let members_before = scene
-        .document
+        .session.document
         .block_records
         .get(open_name)
         .unwrap()
@@ -1345,7 +1345,7 @@ fn locked_redefine_block_raw_refuses_open_block() {
     );
     assert_eq!(
         scene
-            .document
+            .session.document
             .block_records
             .get(open_name)
             .unwrap()

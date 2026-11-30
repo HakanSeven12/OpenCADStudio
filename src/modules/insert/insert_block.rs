@@ -479,7 +479,7 @@ impl CadCommand for InsertBlockCommand {
             self.preview = scene.block_preview_wires(&self.name);
         }
         if self.mode != Mode::Paste {
-            let document = &scene.document;
+            let document = &scene.session.document;
             let units = document
                 .block_records
                 .get(&self.name)

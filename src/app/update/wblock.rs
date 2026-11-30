@@ -217,7 +217,7 @@ impl OpenCADStudio {
                         let i = self.active_tab;
                         if self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .block_records
                             .get(name)
                             .is_none()

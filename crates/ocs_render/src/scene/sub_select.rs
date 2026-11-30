@@ -78,7 +78,7 @@ impl Scene {
     /// and keep the polyline selected while any of its segments is. `false`
     /// when `handle` is not a polyline.
     pub fn toggle_sub_segment(&mut self, handle: Handle, point: DVec3) -> bool {
-        let Some((curve, _)) = self.document.get_entity(handle).and_then(plain_polyline) else {
+        let Some((curve, _)) = self.session.document.get_entity(handle).and_then(plain_polyline) else {
             return false;
         };
         let nearest = (0..vertex_count(&curve))
@@ -100,15 +100,15 @@ impl Scene {
         let Some((index, _)) = nearest else {
             return false;
         };
-        if !self.selection_set.selected.contains(&handle) {
-            self.selection_set.sub_segments.remove(&handle);
+        if !self.session.selection_set.selected.contains(&handle) {
+            self.session.selection_set.sub_segments.remove(&handle);
         }
-        let segments = self.selection_set.sub_segments.entry(handle).or_default();
+        let segments = self.session.selection_set.sub_segments.entry(handle).or_default();
         if !segments.remove(&index) {
             segments.insert(index);
         }
         if segments.is_empty() {
-            self.selection_set.sub_segments.remove(&handle);
+            self.session.selection_set.sub_segments.remove(&handle);
             self.deselect_entity(handle);
         } else {
             self.select_entity(handle, false);
@@ -130,7 +130,7 @@ impl Scene {
         max: [f64; 2],
         crossing: bool,
     ) -> bool {
-        let Some((curve, _)) = self.document.get_entity(handle).and_then(plain_polyline) else {
+        let Some((curve, _)) = self.session.document.get_entity(handle).and_then(plain_polyline) else {
             return false;
         };
         let inside =
@@ -159,10 +159,10 @@ impl Scene {
         if caught.is_empty() {
             return false;
         }
-        if !self.selection_set.selected.contains(&handle) {
-            self.selection_set.sub_segments.remove(&handle);
+        if !self.session.selection_set.selected.contains(&handle) {
+            self.session.selection_set.sub_segments.remove(&handle);
         }
-        self.selection_set.sub_segments.entry(handle).or_default().extend(caught);
+        self.session.selection_set.sub_segments.entry(handle).or_default().extend(caught);
         self.select_entity(handle, false);
         self.bump_selection_set();
         true
@@ -170,9 +170,9 @@ impl Scene {
 
     /// The picked segments of a selected polyline, if only part of it is.
     pub fn picked_segments(&self, handle: Handle) -> Option<&BTreeSet<usize>> {
-        self.selection_set.selected
+        self.session.selection_set.selected
             .contains(&handle)
-            .then(|| self.selection_set.sub_segments.get(&handle))
+            .then(|| self.session.selection_set.sub_segments.get(&handle))
             .flatten()
     }
 
@@ -187,7 +187,7 @@ impl Scene {
         handle: Handle,
     ) -> Option<Vec<EntityType>> {
         let picked = self.picked_segments(handle)?;
-        let Some(EntityType::LwPolyline(polyline)) = self.document.get_entity(handle) else {
+        let Some(EntityType::LwPolyline(polyline)) = self.session.document.get_entity(handle) else {
             return None;
         };
         let n = polyline.vertices.len();
@@ -230,7 +230,7 @@ impl Scene {
     /// the selection highlight.
     pub fn picked_segment_points(&self, handle: Handle) -> Option<Vec<[f64; 3]>> {
         let segments = self.picked_segments(handle)?;
-        let (curve, _) = self.document.get_entity(handle).and_then(plain_polyline)?;
+        let (curve, _) = self.session.document.get_entity(handle).and_then(plain_polyline)?;
         let mut points = Vec::new();
         for &index in segments {
             points.extend(segment_points(&curve, index));
@@ -251,7 +251,7 @@ impl Scene {
         for &handle in handles {
             let (Some(segments), Some((curve, entity_index))) = (
                 self.picked_segments(handle),
-                self.document.get_entity(handle).and_then(plain_polyline),
+                self.session.document.get_entity(handle).and_then(plain_polyline),
             ) else {
                 whole.push(handle);
                 continue;
@@ -280,7 +280,7 @@ impl Scene {
                     moved_to.push((entity_index[index], at));
                 }
             }
-            let Some(mut moved) = self.document.get_entity(handle).cloned() else {
+            let Some(mut moved) = self.session.document.get_entity(handle).cloned() else {
                 continue;
             };
             for (index, [x, y]) in moved_to {
@@ -339,6 +339,6 @@ mod tests {
         let mut scene = Scene::new();
         let handle = scene.add_entity(polyline());
         assert!(!scene.add_box_sub_segments(handle, to_screen, [15.0, -1.0], [25.0, 1.0], false));
-        assert!(!scene.selection_set.selected.contains(&handle));
+        assert!(!scene.session.selection_set.selected.contains(&handle));
     }
 }

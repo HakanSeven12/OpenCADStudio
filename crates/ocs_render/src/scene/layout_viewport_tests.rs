@@ -3,11 +3,11 @@ use document::entities::Viewport;
 
 fn viewport_fixture(sheet_id: i16, content_id: i16, listed: bool) -> (Scene, Handle, Handle) {
     let mut scene = Scene::new();
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
 
     let sheet = scene.current_layout_sheet_viewport_handle();
-    let Some(EntityType::Viewport(viewport)) = scene.document.get_entity_mut(sheet) else {
+    let Some(EntityType::Viewport(viewport)) = scene.session.document.get_entity_mut(sheet) else {
         panic!("new layout must have its overall sheet viewport");
     };
     viewport.id = sheet_id;
@@ -17,7 +17,7 @@ fn viewport_fixture(sheet_id: i16, content_id: i16, listed: bool) -> (Scene, Han
 
     if listed {
         let layout_handle = scene.current_layout_object_handle().expect("layout object");
-        let Some(ObjectType::Layout(layout)) = scene.document.objects.get_mut(&layout_handle)
+        let Some(ObjectType::Layout(layout)) = scene.session.document.objects.get_mut(&layout_handle)
         else {
             panic!("missing layout object");
         };
@@ -31,7 +31,7 @@ fn assert_sheet_order(scene: &Scene, sheet: Handle, content: Handle) {
     // invalidate the derived cache just as the document mutation APIs do.
     scene.caches.paper_viewport_cache.borrow_mut().clear();
     let layout = scene
-        .document
+        .session.document
         .objects
         .values()
         .find_map(|object| match object {
@@ -40,15 +40,15 @@ fn assert_sheet_order(scene: &Scene, sheet: Handle, content: Handle) {
         })
         .expect("paper layout");
     assert_eq!(
-        Scene::layout_sheet_viewport_handle(&scene.document, layout),
+        Scene::layout_sheet_viewport_handle(&scene.session.document, layout),
         sheet
     );
     for (handle, sheet_expected) in [(sheet, true), (content, false)] {
-        let Some(EntityType::Viewport(viewport)) = scene.document.get_entity(handle) else {
+        let Some(EntityType::Viewport(viewport)) = scene.session.document.get_entity(handle) else {
             panic!("missing viewport");
         };
         assert_eq!(
-            Scene::is_sheet_viewport(&scene.document, viewport),
+            Scene::is_sheet_viewport(&scene.session.document, viewport),
             sheet_expected,
             "viewport {handle:?}"
         );
@@ -82,7 +82,7 @@ fn layout_viewport_list_precedes_the_block_record_order() {
     let (mut scene, sheet, content) = viewport_fixture(2, 1, true);
     let block = scene.current_layout_block_handle();
     let record = scene
-        .document
+        .session.document
         .block_records
         .iter_mut()
         .find(|record| record.handle == block)
@@ -116,7 +116,7 @@ fn orphaned_viewports_keep_the_legacy_id_classification() {
 }
 
 fn viewport_center(scene: &Scene, handle: Handle) -> (f64, f64) {
-    let Some(EntityType::Viewport(viewport)) = scene.document.get_entity(handle) else {
+    let Some(EntityType::Viewport(viewport)) = scene.session.document.get_entity(handle) else {
         panic!("missing viewport");
     };
     (viewport.center.x, viewport.center.y)
@@ -124,7 +124,7 @@ fn viewport_center(scene: &Scene, handle: Handle) -> (f64, f64) {
 
 fn viewport_count(scene: &Scene) -> usize {
     scene
-        .document
+        .session.document
         .entities()
         .filter(|entity| matches!(entity, EntityType::Viewport(_)))
         .count()
@@ -134,16 +134,16 @@ fn viewport_count(scene: &Scene) -> usize {
 fn select_all_skips_the_sheet_viewport() {
     let (mut scene, sheet, content) = viewport_fixture(1, 2, true);
     scene.select_all_visible();
-    assert!(!scene.selection_set.selected.contains(&sheet));
-    assert!(scene.selection_set.selected.contains(&content));
+    assert!(!scene.session.selection_set.selected.contains(&sheet));
+    assert!(scene.session.selection_set.selected.contains(&content));
 }
 
 #[test]
 fn erase_keeps_the_sheet_viewport() {
     let (mut scene, sheet, content) = viewport_fixture(1, 2, true);
     scene.erase_entities(&[sheet, content]);
-    assert!(scene.document.get_entity(content).is_none());
-    assert!(scene.document.get_entity(sheet).is_some());
+    assert!(scene.session.document.get_entity(content).is_none());
+    assert!(scene.session.document.get_entity(sheet).is_some());
     assert_eq!(scene.current_layout_sheet_viewport_handle(), sheet);
 }
 
@@ -151,9 +151,9 @@ fn erase_keeps_the_sheet_viewport() {
 fn exact_and_plugin_erase_keep_the_sheet_viewport() {
     let (mut scene, sheet, _) = viewport_fixture(1, 2, true);
     scene.erase_entities_exact(&[sheet]);
-    assert!(scene.document.get_entity(sheet).is_some());
+    assert!(scene.session.document.get_entity(sheet).is_some());
     scene.erase_entities_plugin(&[sheet]);
-    assert!(scene.document.get_entity(sheet).is_some());
+    assert!(scene.session.document.get_entity(sheet).is_some());
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn copy_duplicates_only_the_content_viewport() {
 fn select_all_erase_then_new_viewport_keeps_its_view_on_save() {
     let (mut scene, sheet, _) = viewport_fixture(1, 2, true);
     scene.select_all_visible();
-    let selected: Vec<Handle> = scene.selection_set.selected.iter().copied().collect();
+    let selected: Vec<Handle> = scene.session.selection_set.selected.iter().copied().collect();
     scene.erase_entities(&selected);
 
     let mut viewport = Viewport::new();
@@ -199,10 +199,10 @@ fn select_all_erase_then_new_viewport_keeps_its_view_on_save() {
     assert_eq!(scene.current_layout_sheet_viewport_handle(), sheet);
     scene.sync_camera_to_document();
 
-    let Some(EntityType::Viewport(viewport)) = scene.document.get_entity(added) else {
+    let Some(EntityType::Viewport(viewport)) = scene.session.document.get_entity(added) else {
         panic!("missing viewport");
     };
-    assert!(!Scene::is_sheet_viewport(&scene.document, viewport));
+    assert!(!Scene::is_sheet_viewport(&scene.session.document, viewport));
     assert_eq!(viewport.view_center.x, 123.0);
     assert_eq!(viewport.view_center.y, 45.0);
     assert_eq!(viewport.view_height, 77.0);

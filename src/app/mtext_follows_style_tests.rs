@@ -16,7 +16,7 @@ fn editing(raw: &str, height: f64) -> OpenCADStudio {
     app.tabs
         .push(crate::app::tab_document::DocumentTab::new_drawing(1));
     app.active_tab = 1;
-    let doc = &mut app.tabs[1].scene.document;
+    let doc = &mut app.tabs[1].scene.session.document;
     let mut notes = TextStyle::new("Notes");
     notes.height = 2.5;
     notes.width_factor = 0.8;
@@ -151,7 +151,7 @@ fn a_right_click_on_a_custom_field_offers_reset_to_style() {
 fn a_font_picked_for_the_text_leaves_the_style_alone() {
     use crate::ui::font_picker::{FontChoice, FontPickerEvent};
     let mut app = editing("Text", 2.5);
-    let before = app.tabs[1].scene.document.text_styles.get("Notes").cloned();
+    let before = app.tabs[1].scene.session.document.text_styles.get("Notes").cloned();
     for font in [
         FontChoice::Stroke("simplex.shx".to_string()),
         FontChoice::TrueType("Arial".to_string()),
@@ -161,6 +161,6 @@ fn a_font_picked_for_the_text_leaves_the_style_alone() {
     assert!(raw(&app).contains(r"\f"), "{}", raw(&app));
     assert!(app.mtext_commit());
 
-    let doc = &app.tabs[1].scene.document;
+    let doc = &app.tabs[1].scene.session.document;
     assert_eq!(doc.text_styles.get("Notes").cloned(), before);
 }

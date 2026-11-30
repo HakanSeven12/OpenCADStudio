@@ -19,7 +19,7 @@ impl SelectionCache {
         if let Some((stamp, geometry, selection, bounds)) = cache.as_ref() {
             if stamp.same_context(target)
                 && *geometry == scene.epochs.geometry_epoch
-                && *selection == scene.selection_set.selection_generation
+                && *selection == scene.session.selection_set.selection_generation
             {
                 return *bounds;
             }
@@ -28,7 +28,7 @@ impl SelectionCache {
         *cache = Some((
             target.clone(),
             scene.epochs.geometry_epoch,
-            scene.selection_set.selection_generation,
+            scene.session.selection_set.selection_generation,
             bounds,
         ));
         bounds
@@ -51,15 +51,15 @@ impl OpenCADStudio {
         let tab = &self.tabs[self.active_tab];
         Target {
             tab: tab.id,
-            layout: format!("{}:{:?}", tab.scene.current_layout, tab.active_block_edit),
-            viewport: tab.scene.active_viewport.map(|h| h.value()),
+            layout: format!("{}:{:?}", tab.scene.session.current_layout, tab.active_block_edit),
+            viewport: tab.scene.session.active_viewport.map(|h| h.value()),
             tile: tab.scene.view_state.active_model_tile.get(),
             generation: tab.scene.epochs.camera_generation,
         }
     }
     pub(super) fn spacemouse_sheet(&self) -> bool {
         let scene = &self.tabs[self.active_tab].scene;
-        scene.current_layout != "Model" && scene.active_viewport.is_none()
+        scene.session.current_layout != "Model" && scene.session.active_viewport.is_none()
     }
     pub(super) fn spacemouse_label(&self) -> String {
         if !self.spacemouse_preferences.enabled {
@@ -102,8 +102,8 @@ impl OpenCADStudio {
         let (w, h) = scene.selection.borrow().view.vp_size;
         let bounds = scene.active_model_tile_bounds(w, h);
         let aspect = scene
-            .active_viewport
-            .and_then(|handle| match scene.document.get_entity(handle) {
+            .session.active_viewport
+            .and_then(|handle| match scene.session.document.get_entity(handle) {
                 Some(document::EntityType::Viewport(vp)) => Some(vp.width / vp.height.max(1e-6)),
                 _ => None,
             })
@@ -152,7 +152,7 @@ impl OpenCADStudio {
                 zoom: self.spacemouse_preferences.mode.allows_zoom(),
                 motion_enabled: !self.spacemouse_paused && !scene.navigation_locked(),
                 units_to_meters: super::properties::insunits_to_mm(
-                    scene.document.header.insertion_units,
+                    scene.session.document.header.insertion_units,
                 )
                 .unwrap_or(1000.)
                     / 1000.,
@@ -248,7 +248,7 @@ impl OpenCADStudio {
         let scene = &self.tabs[self.active_tab].scene;
         let (w, h) = scene.selection.borrow().view.vp_size;
         let rect = scene
-            .active_viewport
+            .session.active_viewport
             .and_then(|handle| scene.viewport_screen_rect(handle, (w, h)))
             .unwrap_or_else(|| scene.active_model_tile_bounds(w, h));
         let p = scene.navigation_camera().project(*point, rect)?;
@@ -409,7 +409,7 @@ mod tests {
         let _ = app.feed_command(crate::command::StepInput::Enter);
         let polyline = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| {
                 if let document::EntityType::LwPolyline(p) = e {
@@ -435,13 +435,13 @@ mod tests {
         let _ = app.on_viewport_move(iced::Point::new(480., 300.));
         let i = app.active_tab;
         let before = app.tabs[i].last_cursor_world;
-        let count = app.tabs[i].scene.document.entities().count();
+        let count = app.tabs[i].scene.session.document.entities().count();
         app.sync_spacemouse();
         app.spacemouse.test_propose(|v| v.eye.x += 3.);
         let _ = app.on_spacemouse_wake();
         assert!((app.tabs[i].last_cursor_world.x - before.x - 3.).abs() < 1e-4);
         assert!(app.tabs[i].active_cmd.is_some());
-        assert_eq!(app.tabs[i].scene.document.entities().count(), count);
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), count);
     }
 
     #[test]
@@ -503,7 +503,7 @@ mod tests {
         vp.height = 100.;
         vp.view_height = 50.;
         let handle = scene.add_entity(document::EntityType::Viewport(Box::new(vp)));
-        scene.active_viewport = Some(handle);
+        scene.session.active_viewport = Some(handle);
         let mut camera = scene.navigation_camera();
         camera.target = DVec3::new(120., 30., 8.);
         camera.rotation = glam::Quat::from_euler(glam::EulerRot::XYZ, 0.7, 0.3, 0.2);
@@ -515,7 +515,7 @@ mod tests {
         assert!((round_trip.distance - camera.distance).abs() < 1e-4);
         assert_eq!(scene.view_state.camera.borrow().target, paper_camera.target);
         assert_eq!(scene.view_state.camera.borrow().distance, paper_camera.distance);
-        if let Some(document::EntityType::Viewport(vp)) = scene.document.get_entity_mut(handle) {
+        if let Some(document::EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(handle) {
             vp.status.locked = true;
         }
         camera.target.x += 100.;

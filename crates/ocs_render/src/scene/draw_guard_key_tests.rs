@@ -62,7 +62,7 @@ fn an_added_entity_changes_the_key() {
 fn the_next_frame_of_a_layout_with_a_viewport_has_the_same_key() {
     let mut scene = Scene::new();
     scene.add_entity(line(0.0));
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
     let mut viewport = Viewport::new();
     viewport.width = 40.0;

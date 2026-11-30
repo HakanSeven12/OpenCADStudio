@@ -340,7 +340,7 @@ impl OpenCADStudio {
             _ => None,
         };
         scene
-            .document
+            .session.document
             .entities()
             .filter(|e| checked_text(e, &state.options).is_some())
             .map(|e| e.common().handle)
@@ -367,7 +367,7 @@ impl OpenCADStudio {
             let handle = state.targets[state.cursor.0];
             let text = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .and_then(|e| checked_text(e, &state.options))
                 .unwrap_or_default();
@@ -422,7 +422,7 @@ impl OpenCADStudio {
         replacement: &str,
         nth: Option<usize>,
     ) -> Option<(Handle, EntityType)> {
-        let before = self.tabs[i].scene.document.get_entity(handle)?.clone();
+        let before = self.tabs[i].scene.session.document.get_entity(handle)?.clone();
         let matcher = TextMatcher::new(word.to_string(), true, true, false);
         let replace_plain = |value: &str| -> Option<String> {
             let hits = matcher.find_all_in(value);
@@ -479,7 +479,7 @@ impl OpenCADStudio {
         self.apply_property_op(i, "SPELL", &[handle], |app, h| {
             if let Some(e) = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities_mut()
                 .find(|e| e.common().handle == h)
             {
@@ -586,7 +586,7 @@ impl OpenCADStudio {
                     };
                     if let Some(e) = app.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .entities_mut()
                         .find(|e| e.common().handle == h)
                     {

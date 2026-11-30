@@ -60,7 +60,7 @@ fn eligible(scene: &Scene, entity: &EntityType) -> bool {
             scene.interaction_block_handle(),
         )
         && !crate::scene::annotative::annotative_offscale_for(
-            &scene.document,
+            &scene.session.document,
             common,
             scene.displayed_annotation_scale_handle(),
             scene.annotation_all_visible(),
@@ -137,7 +137,7 @@ fn boundary_sources(scene: &Scene, plane: WorkingPlane) -> FxHashMap<Handle, Bou
     // Read native curve geometry, not shaded meshes, face isolines, temporary
     // construction-history overlays or camera-clipped display segments.
     scene
-        .document
+        .session.document
         .entities()
         .filter(|entity| eligible(scene, entity))
         .filter_map(|entity| {
@@ -256,7 +256,7 @@ fn face_at_point(
         if preferred.is_some_and(|preferred| preferred != handle) {
             continue;
         }
-        let Some(entity) = scene.document.get_entity(handle) else {
+        let Some(entity) = scene.session.document.get_entity(handle) else {
             continue;
         };
         if !matches!(entity, EntityType::Solid3D(_)) || !eligible(scene, entity) {
@@ -274,7 +274,7 @@ fn profile_owner(scene: &Scene, plane: WorkingPlane, anchor: DVec3) -> Option<(H
     let mut handles = scene.models.solid_models.keys().copied().collect::<Vec<_>>();
     handles.sort_by_key(|handle| handle.value());
     for handle in handles {
-        let Some(entity) = scene.document.get_entity(handle) else {
+        let Some(entity) = scene.session.document.get_entity(handle) else {
             continue;
         };
         if !matches!(entity, EntityType::Solid3D(_)) || !eligible(scene, entity) {
@@ -380,7 +380,7 @@ pub fn resolve_target(
     }
     if let Some(handle) = handle {
         let entity = scene
-            .document
+            .session.document
             .get_entity(handle)
             .ok_or("PRESSPULL: the selected object no longer exists.")?;
         if !eligible(scene, entity) {

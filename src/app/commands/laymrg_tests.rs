@@ -10,7 +10,7 @@ fn fixture() -> (OpenCADStudio, [Handle; 3]) {
     let i = app.active_tab;
     let mut handles = [Handle::NULL; 3];
     for (index, name) in ["Source A", "B", "Target T"].into_iter().enumerate() {
-        let _ = app.tabs[i].scene.document.layers.add(Layer::new(name));
+        let _ = app.tabs[i].scene.session.document.layers.add(Layer::new(name));
         let mut line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
         line.common.layer = name.into();
         handles[index] = app.tabs[i].scene.add_entity(EntityType::Line(line));
@@ -54,7 +54,7 @@ fn pick(app: &mut OpenCADStudio, handle: Handle) {
 fn layer(app: &OpenCADStudio, handle: Handle) -> &str {
     &app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .unwrap()
         .common()
@@ -62,7 +62,7 @@ fn layer(app: &OpenCADStudio, handle: Handle) -> &str {
 }
 
 fn sources_gone(app: &OpenCADStudio) {
-    let document = &app.tabs[app.active_tab].scene.document;
+    let document = &app.tabs[app.active_tab].scene.session.document;
     assert!(
         !document.layers.contains("Source A"),
         "first source layer must be removed"
@@ -81,11 +81,11 @@ fn laymrg_accumulated_picks_merge_all_spaces_and_undo_once() {
     // Extra objects on source layers: a definition member, paper space and
     // an insert attribute, which is not a top-level document entity.
     let mut record = BlockRecord::new("DEFINITION");
-    record.handle = app.tabs[i].scene.document.allocate_handle();
+    record.handle = app.tabs[i].scene.session.document.allocate_handle();
     let owner = record.handle;
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .add(record)
         .unwrap();
@@ -94,7 +94,7 @@ fn laymrg_accumulated_picks_merge_all_spaces_and_undo_once() {
     member.common.owner_handle = owner;
     let member = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Line(member))
         .unwrap();
     let mut paper = Line::new();
@@ -102,12 +102,12 @@ fn laymrg_accumulated_picks_merge_all_spaces_and_undo_once() {
     paper.common.entity_mode = Some(1);
     let paper = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Line(paper))
         .unwrap();
     let paper_owner = app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity(paper)
         .unwrap()
         .common()
@@ -118,7 +118,7 @@ fn laymrg_accumulated_picks_merge_all_spaces_and_undo_once() {
     );
     assert_eq!(
         paper_owner,
-        app.tabs[i].scene.document.header.paper_space_block_handle
+        app.tabs[i].scene.session.document.header.paper_space_block_handle
     );
     let mut insert = Insert::new("DEFINITION", Vector3::ZERO);
     let mut attribute = AttributeEntity::new("TAG".into(), "value".into());
@@ -161,7 +161,7 @@ fn laymrg_accumulated_picks_merge_all_spaces_and_undo_once() {
         assert_eq!(layer(&app, handle), "Target T");
     }
     let attribute_layer = |app: &OpenCADStudio| {
-        let EntityType::Insert(insert) = app.tabs[i].scene.document.get_entity(insert).unwrap()
+        let EntityType::Insert(insert) = app.tabs[i].scene.session.document.get_entity(insert).unwrap()
         else {
             panic!("insert missing")
         };
@@ -178,8 +178,8 @@ fn laymrg_accumulated_picks_merge_all_spaces_and_undo_once() {
         assert_eq!(layer(&app, handle), "B");
     }
     assert_eq!(attribute_layer(&app), "B");
-    assert!(app.tabs[i].scene.document.layers.contains("Source A"));
-    assert!(app.tabs[i].scene.document.layers.contains("B"));
+    assert!(app.tabs[i].scene.session.document.layers.contains("Source A"));
+    assert!(app.tabs[i].scene.session.document.layers.contains("B"));
     assert_eq!(app.tabs[i].history.undo_stack.len(), before);
 }
 
@@ -217,7 +217,7 @@ fn laymrg_refuses_source_target_and_warning_defaults_to_no() {
     for answer in ["No", "", "ESC"] {
         let (mut app, [a, b, target]) = fixture();
         let i = app.active_tab;
-        let before = serde_json::to_value(&app.tabs[i].scene.document).unwrap();
+        let before = serde_json::to_value(&app.tabs[i].scene.session.document).unwrap();
         let history = app.tabs[i].history.undo_stack.len();
         let dirty = app.tabs[i].dirty;
         start(&mut app);
@@ -239,7 +239,7 @@ fn laymrg_refuses_source_target_and_warning_defaults_to_no() {
         }
         assert!(app.tabs[i].active_cmd.is_none());
         assert_eq!(
-            serde_json::to_value(&app.tabs[i].scene.document).unwrap(),
+            serde_json::to_value(&app.tabs[i].scene.session.document).unwrap(),
             before
         );
         assert_eq!(app.tabs[i].history.undo_stack.len(), history);
@@ -273,12 +273,12 @@ fn laymrg_typed_form_keeps_immediate_script_merge() {
     app.finish_pending_history(i);
     assert_eq!(layer(&app, b), "0", "typed LAYMRG must merge immediately");
     assert_eq!(layer(&app, a), "Source A");
-    assert!(!app.tabs[i].scene.document.layers.contains("B"));
+    assert!(!app.tabs[i].scene.session.document.layers.contains("B"));
     assert!(app.tabs[i].active_cmd.is_none());
     assert_eq!(app.tabs[i].history.undo_stack.len(), before + 1);
     app.undo_active_tab();
     assert_eq!(layer(&app, b), "B");
-    assert!(app.tabs[i].scene.document.layers.contains("B"));
+    assert!(app.tabs[i].scene.session.document.layers.contains("B"));
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn laymrg_protects_zero_and_current_layer_and_empty_enter_exits() {
     text(&mut app, "");
     pick(&mut app, target);
     text(&mut app, "Yes");
-    assert!(app.tabs[i].scene.document.layers.contains("0"));
-    assert!(app.tabs[i].scene.document.layers.contains("B"));
-    assert!(!app.tabs[i].scene.document.layers.contains("Source A"));
+    assert!(app.tabs[i].scene.session.document.layers.contains("0"));
+    assert!(app.tabs[i].scene.session.document.layers.contains("B"));
+    assert!(!app.tabs[i].scene.session.document.layers.contains("Source A"));
 }

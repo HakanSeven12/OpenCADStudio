@@ -90,7 +90,7 @@ impl OpenCADStudio {
         let space = self.tabs[i].scene.current_layout_block_handle_pub();
         self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|e| matches!(e, EntityType::Insert(_)) && e.common().owner_handle == space)
             .map(|e| e.common().handle)
@@ -146,7 +146,7 @@ impl OpenCADStudio {
             })
             .flatten();
         self.tabs[i].scene.deselect_all();
-        let chain = nesting_chain(&self.tabs[i].scene.document, top, point);
+        let chain = nesting_chain(&self.tabs[i].scene.session.document, top, point);
         if chain.is_empty() {
             self.command_line
                 .push_error(crate::t!("Object is not a valid reference").as_ref());
@@ -155,7 +155,7 @@ impl OpenCADStudio {
         if command_line {
             let hits = chain
                 .iter()
-                .map(|level| level_hits(&self.tabs[i].scene.document, level))
+                .map(|level| level_hits(&self.tabs[i].scene.session.document, level))
                 .collect();
             let command = RefEditOptionsCommand::new(
                 top,
@@ -176,7 +176,7 @@ impl OpenCADStudio {
     /// chosen, the remembered settings.
     fn open_refedit_dialog(&mut self, i: usize, top: Handle, chain: Vec<ChainLevel>) {
         let scene = &self.tabs[i].scene;
-        let document = &scene.document;
+        let document = &scene.session.document;
         let levels = chain
             .iter()
             .map(|level| {
@@ -250,7 +250,7 @@ impl OpenCADStudio {
                     let hits = state
                         .chain
                         .iter()
-                        .map(|level| level_hits(&self.tabs[i].scene.document, level))
+                        .map(|level| level_hits(&self.tabs[i].scene.session.document, level))
                         .collect();
                     let command = RefEditOptionsCommand::nested_pick(
                         state.top,
@@ -313,7 +313,7 @@ impl OpenCADStudio {
         if self.tabs[i].refedit_session.is_some() || self.reject_locked_edit(i, top) {
             return;
         }
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let mut chain = nesting_chain(document, top, None);
         if chain.is_empty() {
             self.command_line
@@ -413,7 +413,7 @@ impl OpenCADStudio {
                 .copied()
                 .collect::<rustc_hash::FxHashSet<_>>(),
         ));
-        self.tabs[i].scene.visibility.refedit_lock = lock;
+        self.tabs[i].scene.session.visibility.refedit_lock = lock;
         self.tabs[i].scene.deselect_all();
         self.tabs[i].dirty = true;
         if from_dialog {
@@ -468,7 +468,7 @@ impl OpenCADStudio {
         }
         let keep: rustc_hash::FxHashSet<Handle> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .map(|e| e.common().handle)
             .filter(|h| session.in_working_set(*h))
@@ -499,7 +499,7 @@ impl OpenCADStudio {
         // REFSET — less what REFSET removed.
         let created: Vec<Handle> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|e| {
                 let c = e.common();
@@ -536,7 +536,7 @@ impl OpenCADStudio {
             session.extracted.len() - working.iter().filter(|h| originals.contains(h)).count();
         let edited: Vec<EntityType> = working
             .iter()
-            .filter_map(|h| self.tabs[i].scene.document.get_entity(*h).cloned())
+            .filter_map(|h| self.tabs[i].scene.session.document.get_entity(*h).cloned())
             .map(|mut entity| {
                 // Back to the reference's own dependent names.
                 rename_symbols(&mut entity, &|kind, name| {
@@ -552,11 +552,11 @@ impl OpenCADStudio {
         self.tabs[i].scene.erase_entities(&working);
         // The extracted definition objects are replaced; the rest stay.
         for h in &session.extracted {
-            self.tabs[i].scene.document.remove_entity(*h);
+            self.tabs[i].scene.session.document.remove_entity(*h);
         }
         if let Some(br) = self.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get_mut(&session.block_name)
         {
@@ -564,15 +564,15 @@ impl OpenCADStudio {
             br.entity_handles.retain(|h| !extracted.contains(h));
         }
         for entity in edited {
-            let _ = self.tabs[i].scene.document.add_entity(entity);
+            let _ = self.tabs[i].scene.session.document.add_entity(entity);
         }
         crate::scene::Scene::sync_attribute_flag(
-            &mut self.tabs[i].scene.document,
+            &mut self.tabs[i].scene.session.document,
             &session.block_name,
         );
         let instances = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|e| {
                 matches!(e, EntityType::Insert(ins)
@@ -638,7 +638,7 @@ impl OpenCADStudio {
     fn finish_refedit_close(&mut self, i: usize, session: RefEditSession) {
         self.drop_refedit_names(i, &session.names);
         self.tabs[i].refedit_closed.push(session);
-        self.tabs[i].scene.visibility.refedit_lock = false;
+        self.tabs[i].scene.session.visibility.refedit_lock = false;
         self.tabs[i].scene.set_refedit_keep(None);
         self.tabs[i].scene.deselect_all();
         self.tabs[i].dirty = true;
@@ -653,7 +653,7 @@ impl OpenCADStudio {
     ) -> Result<(), String> {
         let edited: Vec<EntityType> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| entity.common().owner_handle == session.br_handle)
             .cloned()
@@ -683,7 +683,7 @@ impl OpenCADStudio {
         };
         // Dependencies come from the host (where they carry the xref prefix)
         // and go back under their own names.
-        let mut deps = crate::app::ClipboardDeps::capture(&self.tabs[i].scene.document, &edited);
+        let mut deps = crate::app::ClipboardDeps::capture(&self.tabs[i].scene.session.document, &edited);
         {
             use document::TableEntry;
             for layer in &mut deps.layers {
@@ -745,7 +745,7 @@ impl OpenCADStudio {
             .remove(&session.br_handle.value());
         let xref_session = self.tabs[i].ifccad_session.clone();
         let _ = crate::io::xref::resolve_xrefs_for_keys_in_session(
-            &mut self.tabs[i].scene.document,
+            &mut self.tabs[i].scene.session.document,
             &base_dir,
             &keys,
             xref_session.as_ref(),
@@ -766,12 +766,12 @@ impl OpenCADStudio {
                 if let Some(session) = reopened {
                     let keep: rustc_hash::FxHashSet<Handle> = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .entities()
                         .map(|e| e.common().handle)
                         .filter(|h| session.in_working_set(*h))
                         .collect();
-                    self.tabs[i].scene.visibility.refedit_lock = session.lock;
+                    self.tabs[i].scene.session.visibility.refedit_lock = session.lock;
                     self.tabs[i].refedit_session = Some(session);
                     self.tabs[i].scene.set_refedit_keep(Some(keep));
                 }
@@ -783,7 +783,7 @@ impl OpenCADStudio {
                     } else {
                         self.tabs[i].refedit_closed.push(session);
                     }
-                    self.tabs[i].scene.visibility.refedit_lock = false;
+                    self.tabs[i].scene.session.visibility.refedit_lock = false;
                     self.tabs[i].scene.set_refedit_keep(None);
                 }
             }
@@ -802,7 +802,7 @@ impl OpenCADStudio {
         prefix: &str,
         unique: bool,
     ) -> (Vec<EntityType>, RefEditNames) {
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         let deps = crate::app::ClipboardDeps::capture(document, &copies);
         let strip = |name: &str| -> Option<String> {
             (name.len() > prefix.len()
@@ -954,7 +954,7 @@ impl OpenCADStudio {
     fn drop_refedit_names(&mut self, i: usize, names: &RefEditNames) {
         for (kind, name) in names.created.iter().rev() {
             let scene = &mut self.tabs[i].scene;
-            let in_use = scene.document.entities().any(|entity| {
+            let in_use = scene.session.document.entities().any(|entity| {
                 let common = entity.common();
                 match kind {
                     SymbolKind::Layer => common.layer.eq_ignore_ascii_case(name),
@@ -977,7 +977,7 @@ impl OpenCADStudio {
             let in_use = in_use
                 || (*kind == SymbolKind::Linetype
                     && scene
-                        .document
+                        .session.document
                         .layers
                         .iter()
                         .any(|layer| layer.line_type.eq_ignore_ascii_case(name)));
@@ -986,13 +986,13 @@ impl OpenCADStudio {
             }
             match kind {
                 SymbolKind::Layer => {
-                    scene.document.layers.remove(name);
+                    scene.session.document.layers.remove(name);
                 }
                 SymbolKind::Linetype => {
-                    scene.document.line_types.remove(name);
+                    scene.session.document.line_types.remove(name);
                 }
                 SymbolKind::TextStyle => {
-                    scene.document.text_styles.remove(name);
+                    scene.session.document.text_styles.remove(name);
                 }
                 SymbolKind::Block => {
                     let _ = crate::scene::block_service::erase(scene, name);

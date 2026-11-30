@@ -27,6 +27,7 @@ pub mod line_read;
 pub use crate::catalog::linetypes;
 pub mod model_import;
 pub mod obj;
+pub mod office;
 pub mod ole_embed;
 pub use crate::catalog::paper_catalog;
 pub use crate::catalog::patterns;

@@ -52,7 +52,7 @@ fn dim_line_never_runs_out_to_moved_text() {
                     (ov::DIMASZ, XDataValue::Real(3.5)),
                     (ov::DIMGAP, XDataValue::Real(1.0)),
                 ] {
-                    ov::set(&mut scene.document, handle, code, Some(value));
+                    ov::set(&mut scene.session.document, handle, code, Some(value));
                 }
                 scene.bump_entities(&[(handle, OpenCADStudio::scene::ChangeKind::Modified)]);
                 let wires = scene.entity_wires();

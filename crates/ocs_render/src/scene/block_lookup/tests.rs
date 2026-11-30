@@ -18,8 +18,8 @@ fn fixture() -> (Document, Handle) {
             Vector3::UNIT_X,
         ))],
     );
-    let definition = scene.document.block_records.get("LOOKUP").unwrap().handle;
-    (scene.document, definition)
+    let definition = scene.session.document.block_records.get("LOOKUP").unwrap().handle;
+    (scene.session.document, definition)
 }
 fn add_distance(document: &mut Document, definition: Handle) {
     distance::create(
@@ -604,43 +604,43 @@ fn lookup_basepoint_existing_attributes_follow_anchor_and_editor_frame() {
     use document::entities::{AttributeDefinition, AttributeEntity};
     let (document, definition) = fixture();
     let mut scene = Scene::new();
-    scene.document = document;
+    scene.session.document = document;
     let local = Vector3::new(7.0, 9.0, 0.0);
     let mut attdef = AttributeDefinition::new("TAG".into(), "Prompt".into(), "Value".into());
     attdef.insertion_point = local;
     attdef.common.owner_handle = definition;
     scene
-        .document
+        .session.document
         .add_entity(EntityType::AttributeDefinition(attdef))
         .unwrap();
     let mut insert = Insert::new("LOOKUP", Vector3::new(10.0, 20.0, 0.0)).with_scale(2.0, 3.0, 1.0);
     insert.rotation = 0.5;
     let mut attribute = AttributeEntity::simple("TAG", "Value");
     attribute.insertion_point =
-        render_graph::insert_transform(&scene.document, &insert).apply(local);
+        render_graph::insert_transform(&scene.session.document, &insert).apply(local);
     insert.attributes.push(attribute);
     let handle = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(insert))
         .unwrap();
-    block_basepoint::create(&mut scene.document, definition, Vector3::new(3.0, 4.0, 0.0)).unwrap();
-    let Some(EntityType::Insert(i)) = scene.document.get_entity(handle) else {
+    block_basepoint::create(&mut scene.session.document, definition, Vector3::new(3.0, 4.0, 0.0)).unwrap();
+    let Some(EntityType::Insert(i)) = scene.session.document.get_entity(handle) else {
         panic!()
     };
     assert!(
         (i.attributes[0].insertion_point
-            - render_graph::insert_transform(&scene.document, i).apply(local))
+            - render_graph::insert_transform(&scene.session.document, i).apply(local))
         .length()
             < 1e-9
     );
     let transform = Transform::from_translation(Vector3::new(-1.0, -2.0, 0.0));
     scene.reframe_block_definition(definition, &transform);
-    let Some(EntityType::Insert(i)) = scene.document.get_entity(handle) else {
+    let Some(EntityType::Insert(i)) = scene.session.document.get_entity(handle) else {
         panic!()
     };
     assert!(
         (i.attributes[0].insertion_point
-            - render_graph::insert_transform(&scene.document, i).apply(transform.apply(local)))
+            - render_graph::insert_transform(&scene.session.document, i).apply(transform.apply(local)))
         .length()
             < 1e-9
     );

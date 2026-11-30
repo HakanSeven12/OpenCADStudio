@@ -356,36 +356,36 @@ fn dimension_part_orient(
 impl Scene {
     /// Link a leader and its annotation, including the annotation's persistent reactor.
     pub fn link_leader_annotation(&mut self, leader: Handle, annotation: Handle) -> bool {
-        let old_annotation = match self.document.get_entity(leader) {
+        let old_annotation = match self.session.document.get_entity(leader) {
             Some(EntityType::Leader(value)) => value.annotation_handle,
             _ => return false,
         };
-        if annotation == leader || self.document.get_entity(annotation).is_none() {
+        if annotation == leader || self.session.document.get_entity(annotation).is_none() {
             return false;
         }
         let mut touched = vec![leader, annotation];
-        if old_annotation != annotation && self.document.get_entity(old_annotation).is_some() {
+        if old_annotation != annotation && self.session.document.get_entity(old_annotation).is_some() {
             touched.push(old_annotation);
         }
         if self.is_recording_undo() {
             for &handle in &touched {
-                let before = self.document.get_entity_arc(handle);
+                let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
             }
         }
         if old_annotation != annotation {
-            if let Some(entity) = self.document.get_entity_mut(old_annotation) {
+            if let Some(entity) = self.session.document.get_entity_mut(old_annotation) {
                 entity
                     .common_mut()
                     .reactors
                     .retain(|&handle| handle != leader);
             }
         }
-        if let Some(EntityType::Leader(value)) = self.document.get_entity_mut(leader) {
+        if let Some(EntityType::Leader(value)) = self.session.document.get_entity_mut(leader) {
             value.annotation_handle = annotation;
         }
         let reactors = &mut self
-            .document
+            .session.document
             .get_entity_mut(annotation)
             .unwrap()
             .common_mut()
@@ -406,7 +406,7 @@ impl Scene {
     pub fn sync_displayed_annotation_context(&mut self, handle: Handle) -> bool {
         let scale = self.displayed_annotation_scale_handle();
         crate::scene::annotative::sync_annotation_context_from_entity(
-            &mut self.document,
+            &mut self.session.document,
             handle,
             scale,
         )
@@ -418,7 +418,7 @@ impl Scene {
     /// which an undo (recorded here, or a grip edit's own snapshot) points
     /// back to, and the next save drops it once nothing names it.
     pub fn invalidate_dim_block_recorded(&mut self, handle: Handle) {
-        let Some(before) = self.document.get_entity_arc(handle) else {
+        let Some(before) = self.session.document.get_entity_arc(handle) else {
             return;
         };
         if !matches!(&*before, EntityType::Dimension(d) if !d.base().block_name.is_empty()) {
@@ -427,7 +427,7 @@ impl Scene {
         if self.is_recording_undo() {
             self.record_undo_before(handle, Some(before));
         }
-        if let Some(EntityType::Dimension(d)) = self.document.get_entity_mut(handle) {
+        if let Some(EntityType::Dimension(d)) = self.session.document.get_entity_mut(handle) {
             d.base_mut().block_name.clear();
         }
     }
@@ -449,14 +449,14 @@ impl Scene {
         // runs only when a constraint scope exists. Without one, skip the
         // clones entirely.
         let has_constraints = self
-            .parametrics.parametric_constraints
+            .session.parametric_constraints
             .iter()
             .any(|set| !set.constraints.is_empty());
         let retained_originals: Vec<(Handle, EntityType)> = if has_constraints {
             handles
                 .iter()
                 .filter_map(|handle| {
-                    self.document
+                    self.session.document
                         .get_entity(*handle)
                         .cloned()
                         .map(|entity| (*handle, entity))
@@ -477,7 +477,7 @@ impl Scene {
         let mut driven_refs = Vec::new();
         if has_constraints && !matches!(t, EntityTransform::Translate(_)) {
             let mut seen_driven = rustc_hash::FxHashSet::default();
-            for set in &self.parametrics.parametric_constraints {
+            for set in &self.session.parametric_constraints {
                 for constraint in &set.constraints {
                     if !constraint.enabled
                         || !matches!(
@@ -510,7 +510,7 @@ impl Scene {
                             )
                         } else if reference.directional_axis().is_some()
                             && matches!(
-                                self.document.get_entity(reference.entity),
+                                self.session.document.get_entity(reference.entity),
                                 Some(EntityType::Ellipse(_))
                             )
                         {
@@ -536,15 +536,15 @@ impl Scene {
         }
         // Preserve readable text orientation when MIRRTEXT is disabled.
         let preserve_text_orientation =
-            matches!(t, EntityTransform::Mirror { .. }) && !self.document.header.mirror_text;
+            matches!(t, EntityTransform::Mirror { .. }) && !self.session.document.header.mirror_text;
         // Toggle group-71 flags when glyph mirroring is enabled.
         let mirror_true =
-            matches!(t, EntityTransform::Mirror { .. }) && self.document.header.mirror_text;
+            matches!(t, EntityTransform::Mirror { .. }) && self.session.document.header.mirror_text;
         let mut text_orient_backup: Vec<(Handle, TextOrient)> = Vec::new();
         if preserve_text_orientation {
             for &h in handles {
-                if let Some(entity) = self.document.get_entity(h) {
-                    if let Some(o) = capture_text_orient(entity, &self.document) {
+                if let Some(entity) = self.session.document.get_entity(h) {
+                    if let Some(o) = capture_text_orient(entity, &self.session.document) {
                         text_orient_backup.push((h, o));
                     }
                 }
@@ -567,7 +567,7 @@ impl Scene {
         let dim_block_subs: Vec<(Handle, Option<EntityTransform>)> = handles
             .iter()
             .filter(|_| !relayout)
-            .filter_map(|&h| match self.document.get_entity(h) {
+            .filter_map(|&h| match self.session.document.get_entity(h) {
                 Some(entity @ EntityType::Dimension(d)) => {
                     let bn = d.base().block_name.clone();
                     if bn.trim().is_empty() {
@@ -579,7 +579,7 @@ impl Scene {
                 _ => None,
             })
             .filter_map(|(bn, placement)| {
-                self.document
+                self.session.document
                     .block_records
                     .iter()
                     .find(|br| br.name.eq_ignore_ascii_case(&bn))
@@ -597,11 +597,11 @@ impl Scene {
         for &h in handles {
             if self.is_recording_undo() {
                 let context_objects = self
-                    .document
+                    .session.document
                     .get_entity(h)
                     .map(|entity| {
                         crate::scene::annotative::annotation_context_objects_for_entity(
-                            &self.document,
+                            &self.session.document,
                             entity,
                         )
                     })
@@ -610,7 +610,7 @@ impl Scene {
                     self.record_undo_object_before(handle, Some(object));
                 }
             }
-            let insert_attributes_before = self.document.get_entity(h).and_then(|entity| {
+            let insert_attributes_before = self.session.document.get_entity(h).and_then(|entity| {
                 let EntityType::Insert(insert) = entity else {
                     return None;
                 };
@@ -622,12 +622,12 @@ impl Scene {
             });
             // Delta-undo: capture the pre-transform image before mutating.
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(h);
+                let before = self.session.document.get_entity_arc(h);
                 self.record_undo_before(h, before);
             }
-            let scaled_table = match self.document.get_entity(h) {
+            let scaled_table = match self.session.document.get_entity(h) {
                 Some(EntityType::Table(table)) => {
-                    crate::entities::table::scaling::prepare(table, &self.document, t)
+                    crate::entities::table::scaling::prepare(table, &self.session.document, t)
                 }
                 _ => None,
             };
@@ -635,16 +635,16 @@ impl Scene {
                 scaled_table_handles.push(h);
             }
             if scaled_table.is_some() && self.is_recording_undo() {
-                if let Some(EntityType::Table(table)) = self.document.get_entity(h) {
+                if let Some(EntityType::Table(table)) = self.session.document.get_entity(h) {
                     let members =
-                        crate::entities::table::scaling::picture_members(table, &self.document);
+                        crate::entities::table::scaling::picture_members(table, &self.session.document);
                     for member in members {
-                        let before = self.document.get_entity_arc(member);
+                        let before = self.session.document.get_entity_arc(member);
                         self.record_undo_before(member, before);
                     }
                 }
             }
-            if let Some(entity) = self.document.get_entity_mut(h) {
+            if let Some(entity) = self.session.document.get_entity_mut(h) {
                 if let (EntityType::Table(table), Some(prepared)) = (&mut *entity, scaled_table) {
                     **table = prepared;
                 }
@@ -656,7 +656,7 @@ impl Scene {
             }
             if let Some(attributes) = insert_attributes_before {
                 crate::scene::annotative::transform_insert_attribute_contexts(
-                    &mut self.document,
+                    &mut self.session.document,
                     &attributes,
                     t,
                 );
@@ -664,13 +664,13 @@ impl Scene {
             // Only the reference goes: the old picture stays a block of its
             // own, which an undo points back to, and is not saved again.
             if relayout {
-                if let Some(EntityType::Dimension(d)) = self.document.get_entity_mut(h) {
+                if let Some(EntityType::Dimension(d)) = self.session.document.get_entity_mut(h) {
                     d.base_mut().block_name.clear();
                 }
             }
             let rebuilt_history = self.transform_solid_history(h, t);
             if !rebuilt_history
-                && self.document.get_entity(h).is_some_and(|entity| {
+                && self.session.document.get_entity(h).is_some_and(|entity| {
                     matches!(
                         entity,
                         EntityType::Solid3D(_)
@@ -687,7 +687,7 @@ impl Scene {
             }
             if self.models.hatches.contains_key(&h) {
                 let existing_color = self.models.hatches[&h].color;
-                let new_model = match self.document.get_entity(h) {
+                let new_model = match self.session.document.get_entity(h) {
                     Some(EntityType::Hatch(dxf)) => Self::hatch_model_from_dxf(dxf, existing_color),
                     // A DXF SOLID renders as a solid-fill hatch; rebuild it from
                     // the moved corners so the fill follows the transform.
@@ -699,7 +699,7 @@ impl Scene {
                     self.models.hatches.insert(h, model);
                 }
             }
-            let image_bearing = self.document.get_entity(h).is_some_and(|entity| {
+            let image_bearing = self.session.document.get_entity(h).is_some_and(|entity| {
                 matches!(
                     entity,
                     EntityType::RasterImage(_) | EntityType::Ole2Frame(_) | EntityType::Underlay(_)
@@ -707,7 +707,7 @@ impl Scene {
             });
             if image_bearing {
                 let model = self
-                    .document
+                    .session.document
                     .get_entity(h)
                     .and_then(|entity| self.image_seed_for(entity));
                 self.models.images.remove(&h);
@@ -718,33 +718,33 @@ impl Scene {
         }
         if preserve_text_orientation {
             for (h, o) in text_orient_backup {
-                if let Some(entity) = self.document.get_entity_mut(h) {
+                if let Some(entity) = self.session.document.get_entity_mut(h) {
                     restore_text_orient(entity, &o, t);
                 }
             }
             let unique: rustc_hash::FxHashSet<Handle> = handles.iter().copied().collect();
             for h in unique {
-                if let Some(entity) = self.document.get_entity_mut(h) {
+                if let Some(entity) = self.session.document.get_entity_mut(h) {
                     readable_leader_direction(entity);
                 }
             }
         }
         for &h in handles {
-            crate::scene::annotative::transform_annotation_contexts(&mut self.document, h, t);
+            crate::scene::annotative::transform_annotation_contexts(&mut self.session.document, h, t);
         }
         // Move the baked dimension-block sub-entities too (collected above).
         // These are entities not named in the reported change set, so a delta
         // must capture their before-images here or a dimension move won't undo.
         for (h, placement) in &dim_block_subs {
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(*h);
+                let before = self.session.document.get_entity_arc(*h);
                 self.record_undo_before(*h, before);
             }
             let orient = self
-                .document
+                .session.document
                 .get_entity(*h)
-                .and_then(|entity| dimension_part_orient(entity, &self.document, t));
-            if let Some(entity) = self.document.get_entity_mut(*h) {
+                .and_then(|entity| dimension_part_orient(entity, &self.session.document, t));
+            if let Some(entity) = self.session.document.get_entity_mut(*h) {
                 if let Some(placement) = placement {
                     view::dispatch::apply_transform(entity, placement);
                 }
@@ -772,9 +772,9 @@ impl Scene {
         );
         if self.is_recording_undo() {
             for handle in scaled_table_handles {
-                if let Some(EntityType::Table(table)) = self.document.get_entity(handle) {
+                if let Some(EntityType::Table(table)) = self.session.document.get_entity(handle) {
                     let members =
-                        crate::entities::table::scaling::picture_members(table, &self.document);
+                        crate::entities::table::scaling::picture_members(table, &self.session.document);
                     for member in members {
                         // First-touch recording keeps any old member's before
                         // image; newly allocated picture entities undo to None.
@@ -791,7 +791,7 @@ impl Scene {
     /// reframe and be included in BEDIT's discard snapshot.
     pub fn block_definition_dependent_handles(&self, block_record: Handle) -> Vec<Handle> {
         let Some(record) = self
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|record| record.handle == block_record)
@@ -802,7 +802,7 @@ impl Scene {
         let mut result = Vec::new();
         let mut seen = HashSet::default();
         for handle in &record.entity_handles {
-            let Some(EntityType::Dimension(dimension)) = self.document.get_entity(*handle) else {
+            let Some(EntityType::Dimension(dimension)) = self.session.document.get_entity(*handle) else {
                 continue;
             };
             let name = dimension.base().block_name.trim();
@@ -810,7 +810,7 @@ impl Scene {
                 continue;
             }
             let Some(dependent) = self
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .find(|candidate| candidate.name.eq_ignore_ascii_case(name))
@@ -837,7 +837,7 @@ impl Scene {
         local_from_old: &document::types::Transform,
     ) -> usize {
         let Some(record) = self
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|record| record.handle == block_record)
@@ -865,17 +865,17 @@ impl Scene {
         let mut changed = Vec::new();
 
         for handle in handles {
-            let is_structural = self.document.get_entity(handle).is_some_and(|entity| {
+            let is_structural = self.session.document.get_entity(handle).is_some_and(|entity| {
                 matches!(entity, EntityType::Block(_) | EntityType::BlockEnd(_))
             });
             if is_structural {
                 continue;
             }
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(handle);
+                let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
             }
-            if let Some(entity) = self.document.get_entity_mut(handle) {
+            if let Some(entity) = self.session.document.get_entity_mut(handle) {
                 // A nested dimension's anonymous `*D` picture is placed by
                 // adding the dimension insertion point. That point already
                 // receives the affine translation with the root dimension, so
@@ -891,9 +891,9 @@ impl Scene {
             }
         }
 
-        let old_base = crate::scene::render_graph::block_base_point(&self.document, &block_name);
+        let old_base = crate::scene::render_graph::block_base_point(&self.session.document, &block_name);
         let basepoint_changes =
-            super::block_basepoint::reframe(&mut self.document, block_record, local_from_old);
+            super::block_basepoint::reframe(&mut self.session.document, block_record, local_from_old);
         // ATTRIBs live inline on each INSERT in that reference's owner space.
         // Conjugate the block-local reframe through the INSERT transform:
         // owner' = M_new · local_from_old · M_old⁻¹ · owner. A native
@@ -904,7 +904,7 @@ impl Scene {
         // the codec's base-ignoring transform would conjugate them through a
         // displaced frame whenever the definition has a non-zero base point.
         let references: Vec<(Handle, document::types::Transform)> = self
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 EntityType::Insert(reference)
@@ -915,7 +915,7 @@ impl Scene {
                     let old_insertion =
                         crate::scene::render_graph::insert_transform_with_base(reference, old_base);
                     let insertion =
-                        crate::scene::render_graph::insert_transform(&self.document, reference);
+                        crate::scene::render_graph::insert_transform(&self.session.document, reference);
                     let inverse = inverse_affine(&old_insertion)?;
                     Some((
                         reference.common.handle,
@@ -929,11 +929,11 @@ impl Scene {
             .collect();
         for (handle, attribute_transform) in references {
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(handle);
+                let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
             }
             let attributes_before =
-                if let Some(EntityType::Insert(reference)) = self.document.get_entity_mut(handle) {
+                if let Some(EntityType::Insert(reference)) = self.session.document.get_entity_mut(handle) {
                     let before = reference.attributes.clone();
                     for attribute in &mut reference.attributes {
                         document::Entity::apply_transform(attribute, &attribute_transform);
@@ -946,11 +946,11 @@ impl Scene {
             if let Some(before) = attributes_before {
                 if self.is_recording_undo() {
                     let context_objects = self
-                        .document
+                        .session.document
                         .get_entity(handle)
                         .map(|entity| {
                             crate::scene::annotative::annotation_context_objects_for_entity(
-                                &self.document,
+                                &self.session.document,
                                 entity,
                             )
                         })
@@ -960,7 +960,7 @@ impl Scene {
                     }
                 }
                 crate::scene::annotative::transform_insert_attribute_contexts(
-                    &mut self.document,
+                    &mut self.session.document,
                     &before,
                     &EntityTransform::Affine(attribute_transform),
                 );
@@ -971,28 +971,28 @@ impl Scene {
             let _ = self.sync_displayed_annotation_context(handle);
         }
         let parameter_changes =
-            super::block_visibility::reframe(&mut self.document, block_record, local_from_old)
+            super::block_visibility::reframe(&mut self.session.document, block_record, local_from_old)
                 + super::block_point_parameter::reframe(
-                    &mut self.document,
+                    &mut self.session.document,
                     block_record,
                     local_from_old,
                 );
         let parameter_changes = parameter_changes
             + super::block_distance_parameter::reframe(
-                &mut self.document,
+                &mut self.session.document,
                 block_record,
                 local_from_old,
             );
         let parameter_changes = parameter_changes
             + super::block_orientation_parameter::reframe(
-                &mut self.document,
+                &mut self.session.document,
                 block_record,
                 local_from_old,
             );
         let parameter_changes = parameter_changes
             + basepoint_changes
-            + super::block_lookup::reframe(&mut self.document, block_record, local_from_old)
-            + super::block_actions::reframe(&mut self.document, block_record, local_from_old);
+            + super::block_lookup::reframe(&mut self.session.document, block_record, local_from_old)
+            + super::block_actions::reframe(&mut self.session.document, block_record, local_from_old);
         if !changed.is_empty() || parameter_changes > 0 {
             self.rebuild_derived_caches();
         }
@@ -1022,7 +1022,7 @@ impl Scene {
         let mut pairs = Vec::new();
         for (from, to) in originals.into_iter().zip(copies) {
             let (Some(source), Some(target)) =
-                (self.document.get_entity(from), self.document.get_entity(to))
+                (self.session.document.get_entity(from), self.session.document.get_entity(to))
             else {
                 continue;
             };
@@ -1049,7 +1049,7 @@ impl Scene {
                     Vec::new()
                 } else {
                     super::annotative::annotation_scale_handles_for_entity(
-                        &self.document,
+                        &self.session.document,
                         common.handle,
                     )
                 }
@@ -1077,7 +1077,7 @@ impl Scene {
             let root = if scales.is_empty() {
                 common.xdictionary_handle.and_then(|root| {
                     Self::clone_xdict_tree(
-                        &mut self.document,
+                        &mut self.session.document,
                         common.handle,
                         root,
                         *to,
@@ -1090,7 +1090,7 @@ impl Scene {
                 None
             };
             if let Some((parent, k)) = attribute {
-                if let Some(EntityType::Insert(insert)) = self.document.get_entity_mut(*parent) {
+                if let Some(EntityType::Insert(insert)) = self.session.document.get_entity_mut(*parent) {
                     if let Some(attribute) = insert.attributes.get_mut(*k) {
                         attribute.common.xdictionary_handle = root;
                         attribute.common.owner_handle = *parent;
@@ -1101,15 +1101,15 @@ impl Scene {
                             .collect();
                     }
                 }
-            } else if let Some(entity) = self.document.get_entity_mut(*to) {
+            } else if let Some(entity) = self.session.document.get_entity_mut(*to) {
                 entity.common_mut().xdictionary_handle = root;
             }
             for scale in scales {
-                super::annotative::create_annotation_context(&mut self.document, *to, scale);
+                super::annotative::create_annotation_context(&mut self.session.document, *to, scale);
             }
         }
-        remap_copied_reactors(&mut self.document, &mapping);
-        remap_copied_xdict_cross_refs(&mut self.document, &mapping, &created);
+        remap_copied_reactors(&mut self.session.document, &mapping);
+        remap_copied_xdict_cross_refs(&mut self.session.document, &mapping, &created);
     }
 
     /// Preallocate COPY's object-tree mapping before cloning any sibling tree.
@@ -1141,7 +1141,7 @@ impl Scene {
                     continue;
                 }
                 owner_of.entry(h).or_insert(*src_handle);
-                let Some(obj) = self.document.objects.get(&h) else {
+                let Some(obj) = self.session.document.objects.get(&h) else {
                     continue;
                 };
                 match obj {
@@ -1178,7 +1178,7 @@ impl Scene {
             }
         }
         for &h in owner_of.keys() {
-            cross.insert(h, self.document.allocate_handle());
+            cross.insert(h, self.session.document.allocate_handle());
         }
         (cross, owner_of)
     }
@@ -1416,7 +1416,7 @@ impl Scene {
     /// Source owner handles are document-local and must not cross drawings.
     /// (#129, #934)
     pub fn add_entity_clone(&mut self, mut entity: EntityType) -> Handle {
-        Self::reset_clone_subhandles(&mut self.document, &mut entity);
+        Self::reset_clone_subhandles(&mut self.session.document, &mut entity);
         let common = entity.common_mut();
         common.handle = Handle::NULL;
         common.owner_handle = Handle::NULL;
@@ -1425,7 +1425,7 @@ impl Scene {
         // not own that object.
         common.xdictionary_handle = None;
         common.entity_mode = Some(
-            if self.current_layout != "Model" && self.active_viewport.is_none() {
+            if self.session.current_layout != "Model" && self.session.active_viewport.is_none() {
                 1
             } else {
                 2
@@ -1447,14 +1447,14 @@ impl Scene {
         t: &EntityTransform,
     ) -> Option<String> {
         let sub_handles = self
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|br| br.name.eq_ignore_ascii_case(src_name))
             .map(|br| br.entity_handles.clone())?;
         let subs: Vec<EntityType> = sub_handles
             .iter()
-            .filter_map(|&sh| self.document.get_entity(sh).cloned())
+            .filter_map(|&sh| self.session.document.get_entity(sh).cloned())
             .map(|mut sub| {
                 if let Some(placement) = placement {
                     view::dispatch::apply_transform(&mut sub, placement);
@@ -1484,12 +1484,12 @@ impl Scene {
         let mut n = 0u64;
         let new_name = loop {
             let cand = format!("*D{n}");
-            if self.document.block_records.get(&cand).is_none() {
+            if self.session.document.block_records.get(&cand).is_none() {
                 break cand;
             }
             n += 1;
         };
-        let next = self.document.next_handle();
+        let next = self.session.document.next_handle();
         let br_handle = Handle::new(next);
         let block_handle = Handle::new(next + 1);
         let mut br = document::tables::BlockRecord::new(&new_name);
@@ -1498,16 +1498,16 @@ impl Scene {
         // The DWG writer takes the anonymous bit from the flag alone; without
         // it AutoCAD's audit reports `Invalid anonymous block "*D<n>"`.
         br.flags.anonymous = true;
-        self.document.block_records.add(br).ok()?;
+        self.session.document.block_records.add(br).ok()?;
         let mut block = Block::new(&new_name, document::types::Vector3::ZERO);
         block.common.handle = block_handle;
         block.common.owner_handle = br_handle;
-        self.document.add_entity(EntityType::Block(block)).ok()?;
+        self.session.document.add_entity(EntityType::Block(block)).ok()?;
         for sub in subs {
             let mut sub = sub.clone();
-            let orient = dimension_part_orient(&sub, &self.document, t);
+            let orient = dimension_part_orient(&sub, &self.session.document, t);
             transform_dimension_part(&mut sub, orient, t);
-            Self::reset_clone_subhandles(&mut self.document, &mut sub);
+            Self::reset_clone_subhandles(&mut self.session.document, &mut sub);
             sub.common_mut().handle = Handle::NULL;
             sub.common_mut().owner_handle = br_handle;
             // An extension dictionary is exclusively owned; the clone must
@@ -1515,18 +1515,18 @@ impl Scene {
             // "Extension dictionary <H> Cannot access".
             sub.common_mut().xdictionary_handle = None;
             self.ensure_image_definition(&mut sub);
-            let _ = self.document.add_entity(sub);
+            let _ = self.session.document.add_entity(sub);
         }
         // The terminator is allocated after the body so handle order matches
         // record order inside the definition.
-        let end_handle = self.document.allocate_handle();
+        let end_handle = self.session.document.allocate_handle();
         let mut block_end = BlockEnd::new();
         block_end.common.handle = end_handle;
         block_end.common.owner_handle = br_handle;
-        self.document
+        self.session.document
             .add_entity(EntityType::BlockEnd(block_end))
             .ok()?;
-        if let Some(record) = self.document.block_records.get_mut(&new_name) {
+        if let Some(record) = self.session.document.block_records.get_mut(&new_name) {
             record.block_end_handle = end_handle;
         }
         Some(new_name)
@@ -1541,14 +1541,14 @@ impl Scene {
             .iter()
             .filter(|&&h| !self.is_layer_locked(h) && !self.is_fixed_in_place(h))
             .filter_map(|&h| {
-                let entity = self.document.get_entity(h)?.clone();
+                let entity = self.session.document.get_entity(h)?.clone();
 
                 // Any annotative entity (not only a LEADER/MTEXT pair) needs
                 // its own context tree; a shared one ties the copy to the
                 // source. (#700)
                 let annotation_scales =
                     crate::scene::annotative::annotation_scale_handles_for_entity(
-                        &self.document,
+                        &self.session.document,
                         h,
                     );
 
@@ -1567,7 +1567,7 @@ impl Scene {
         // stays in front — or copying several overlapping objects reorders
         // them.
         let overrides: std::collections::HashMap<u64, u64> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|obj| match obj {
@@ -1585,9 +1585,9 @@ impl Scene {
         // and adds a mirrored copy): keep the copied text right-reading when the
         // header flag is off.
         let preserve_text_orientation =
-            matches!(t, EntityTransform::Mirror { .. }) && !self.document.header.mirror_text;
+            matches!(t, EntityTransform::Mirror { .. }) && !self.session.document.header.mirror_text;
         let mirror_true =
-            matches!(t, EntityTransform::Mirror { .. }) && self.document.header.mirror_text;
+            matches!(t, EntityTransform::Mirror { .. }) && self.session.document.header.mirror_text;
         let mut new_handles = Vec::with_capacity(clones.len());
         let mut handle_map = rustc_hash::FxHashMap::default();
         let mut refresh_solid_handles = Vec::new();
@@ -1608,7 +1608,7 @@ impl Scene {
         // A copied field joins the FIELDLIST; undo puts the list back.
         if self.is_recording_undo() && roots.iter().any(|(_, root)| root.is_some()) {
             let lists: Vec<(Handle, document::objects::ObjectType)> = self
-                .document
+                .session.document
                 .objects
                 .iter()
                 .filter(|(_, object)| {
@@ -1627,14 +1627,14 @@ impl Scene {
                 _ => Vec::new(),
             };
             let text_orient = if preserve_text_orientation {
-                capture_text_orient(&entity, &self.document)
+                capture_text_orient(&entity, &self.session.document)
             } else {
                 None
             };
             let picture_placement = render_graph::dim_picture_placement(&entity);
             if let EntityType::Table(table) = &mut entity {
                 if let Some(prepared) =
-                    crate::entities::table::scaling::prepare(table, &self.document, t)
+                    crate::entities::table::scaling::prepare(table, &self.session.document, t)
                 {
                     **table = prepared;
                 }
@@ -1683,7 +1683,7 @@ impl Scene {
                     .collect(),
                 _ => Vec::new(),
             };
-            Self::reset_clone_subhandles(&mut self.document, &mut entity);
+            Self::reset_clone_subhandles(&mut self.session.document, &mut entity);
 
             // The source root was captured above; the clone must never carry
             // the source's handle through add_entity.
@@ -1691,19 +1691,19 @@ impl Scene {
 
             entity.common_mut().handle = Handle::NULL;
             self.ensure_image_definition(&mut entity);
-            let h = self.document.add_entity(entity).unwrap_or(Handle::NULL);
+            let h = self.session.document.add_entity(entity).unwrap_or(Handle::NULL);
             if !h.is_null() {
-                Self::adopt_attributes(&mut self.document, h);
+                Self::adopt_attributes(&mut self.session.document, h);
                 // A copied table evaluates its own fields, not the source's.
-                let fields = match self.document.get_entity(src_handle) {
+                let fields = match self.session.document.get_entity(src_handle) {
                     Some(EntityType::Table(table)) => {
-                        super::table_fields::table_fields(&self.document, table)
+                        super::table_fields::table_fields(&self.session.document, table)
                     }
                     _ => Vec::new(),
                 };
                 if !fields.is_empty() {
                     super::table_fields::adopt_table_fields(
-                        &mut self.document,
+                        &mut self.session.document,
                         h,
                         src_handle,
                         &fields,
@@ -1715,7 +1715,7 @@ impl Scene {
                 let mut cloned_xdict = false;
                 if let Some(src_root) = src_xdict {
                     if let Some(new_root) = Self::clone_xdict_tree(
-                        &mut self.document,
+                        &mut self.session.document,
                         src_handle,
                         src_root,
                         h,
@@ -1723,14 +1723,14 @@ impl Scene {
                         &owner_of,
                         &mut created_objects,
                     ) {
-                        if let Some(clone) = self.document.get_entity_mut(h) {
+                        if let Some(clone) = self.session.document.get_entity_mut(h) {
                             clone.common_mut().xdictionary_handle = Some(new_root);
                         }
                         cloned_xdict = true;
                         // Carry every cloned annotation-scale leaf through `t`
                         // while preserving each scale's own placement/scale.
                         crate::scene::annotative::transform_annotation_contexts(
-                            &mut self.document,
+                            &mut self.session.document,
                             h,
                             t,
                         );
@@ -1741,7 +1741,7 @@ impl Scene {
                 }
                 let mut copied_context_sources = Vec::new();
                 for (k, src_attribute, src_root) in attribute_xdicts {
-                    let Some(new_attribute) = (match self.document.get_entity(h) {
+                    let Some(new_attribute) = (match self.session.document.get_entity(h) {
                         Some(EntityType::Insert(ins)) => {
                             ins.attributes.get(k).map(|a| a.common.handle)
                         }
@@ -1750,7 +1750,7 @@ impl Scene {
                         continue;
                     };
                     let Some(new_root) = Self::clone_xdict_tree(
-                        &mut self.document,
+                        &mut self.session.document,
                         src_attribute,
                         src_root,
                         new_attribute,
@@ -1760,7 +1760,7 @@ impl Scene {
                     ) else {
                         continue;
                     };
-                    if let Some(EntityType::Insert(ins)) = self.document.get_entity_mut(h) {
+                    if let Some(EntityType::Insert(ins)) = self.session.document.get_entity_mut(h) {
                         ins.attributes[k].common.xdictionary_handle = Some(new_root);
                     }
                     if let Some(source) = source_attributes.get(k) {
@@ -1772,7 +1772,7 @@ impl Scene {
                 }
                 if !copied_context_sources.is_empty() {
                     crate::scene::annotative::transform_insert_attribute_contexts(
-                        &mut self.document,
+                        &mut self.session.document,
                         &copied_context_sources,
                         t,
                     );
@@ -1780,7 +1780,7 @@ impl Scene {
                 if !cloned_xdict && !annotation_scales.is_empty() {
                     for scale_handle in annotation_scales {
                         crate::scene::annotative::create_annotation_context(
-                            &mut self.document,
+                            &mut self.session.document,
                             h,
                             scale_handle,
                         );
@@ -1796,7 +1796,7 @@ impl Scene {
                 if self.is_recording_undo() {
                     self.record_undo_before(h, None);
                 }
-                let new_model = match self.document.get_entity(h) {
+                let new_model = match self.session.document.get_entity(h) {
                     Some(EntityType::Hatch(dxf)) => {
                         let color = convert::tess_util::aci_to_rgba(&dxf.common.color);
                         Self::hatch_model_from_dxf(dxf, color)
@@ -1813,7 +1813,7 @@ impl Scene {
                 }
                 // Images draw from a derived model, not the wire frame; without
                 // one the copy shows only its frame. (#829)
-                let image = self.document.get_entity(h).and_then(|entity| {
+                let image = self.session.document.get_entity(h).and_then(|entity| {
                     matches!(
                         entity,
                         EntityType::RasterImage(_)
@@ -1830,7 +1830,7 @@ impl Scene {
                     self.copy_solid_history(src_handle, h) && self.transform_solid_history(h, t);
                 // A moved history only moves a mesh the copy does not have yet.
                 if (!rebuilt_history || !self.models.meshes.contains_key(&h))
-                    && self.document.get_entity(h).is_some_and(|entity| {
+                    && self.session.document.get_entity(h).is_some_and(|entity| {
                         matches!(
                             entity,
                             EntityType::Solid3D(_)
@@ -1853,7 +1853,7 @@ impl Scene {
         let leader_links: Vec<(Handle, Handle)> = handle_map
             .iter()
             .filter_map(|(&source_handle, &copied_handle)| {
-                let EntityType::Leader(source_leader) = self.document.get_entity(source_handle)?
+                let EntityType::Leader(source_leader) = self.session.document.get_entity(source_handle)?
                 else {
                     return None;
                 };
@@ -1868,17 +1868,17 @@ impl Scene {
             .collect();
 
         for (leader_handle, annotation_handle) in leader_links {
-            if let Some(EntityType::Leader(leader)) = self.document.get_entity_mut(leader_handle) {
+            if let Some(EntityType::Leader(leader)) = self.session.document.get_entity_mut(leader_handle) {
                 leader.annotation_handle = annotation_handle;
             }
 
             let _ = self.sync_displayed_annotation_context(leader_handle);
         }
-        remap_copied_reactors(&mut self.document, &handle_map);
-        remap_copied_viewport_clips(&mut self.document, &handle_map, false);
+        remap_copied_reactors(&mut self.session.document, &handle_map);
+        remap_copied_viewport_clips(&mut self.session.document, &handle_map, false);
         // A tree cloned in one pass can hold refs to sibling copied entities;
         // only once every copy exists can those resolve.
-        remap_copied_xdict_cross_refs(&mut self.document, &handle_map, &created_objects);
+        remap_copied_xdict_cross_refs(&mut self.session.document, &handle_map, &created_objects);
         // Complete group copies record their new Group objects and dictionary
         // entry as targeted object deltas inside copy_complete_groups.
         self.copy_complete_groups(&handle_map);
@@ -1889,11 +1889,11 @@ impl Scene {
         let arrays: Vec<(Handle, Handle)> = handle_map
             .iter()
             .filter(|(source, _)| {
-                self.document.get_entity(**source).is_some_and(|entity| {
+                self.session.document.get_entity(**source).is_some_and(|entity| {
                     matches!(entity, EntityType::Insert(_))
                         && entity.common().reactors.iter().any(|reactor| {
                             matches!(
-                                self.document.objects.get(reactor),
+                                self.session.document.objects.get(reactor),
                                 Some(document::objects::ObjectType::Associative(_))
                             )
                         })
@@ -1924,14 +1924,14 @@ impl Scene {
         &self,
         handle: Handle,
     ) -> Vec<(Handle, document::objects::ObjectType)> {
-        let Some(graph) = self.document.solid_history_graph(handle) else {
+        let Some(graph) = self.session.document.solid_history_graph(handle) else {
             return Vec::new();
         };
         std::iter::once(graph.root)
             .chain(graph.nodes)
             .chain(graph.evaluation_graph)
             .filter_map(|object_handle| {
-                self.document
+                self.session.document
                     .objects
                     .get(&object_handle)
                     .cloned()
@@ -1954,7 +1954,7 @@ impl Scene {
         handle: Handle,
         operation: document::objects::SolidHistoryOperation,
     ) -> bool {
-        let Some(graph) = self.document.create_solid_history(handle, operation) else {
+        let Some(graph) = self.session.document.create_solid_history(handle, operation) else {
             return false;
         };
         self.record_undo_object_before(graph.root, None);
@@ -1971,7 +1971,7 @@ impl Scene {
         operation: document::objects::SolidHistoryOperation,
     ) -> bool {
         let previous: Vec<Handle> = self
-            .document
+            .session.document
             .solid_history_graph(handle)
             .map(|graph| {
                 graph
@@ -1982,7 +1982,7 @@ impl Scene {
             })
             .unwrap_or_default();
         self.record_solid_history_before(handle);
-        let Some(graph) = self.document.append_solid_history(handle, operation) else {
+        let Some(graph) = self.session.document.append_solid_history(handle, operation) else {
             return false;
         };
         // A history saved without an evaluation graph gets one on append.
@@ -2015,7 +2015,7 @@ impl Scene {
             .collect::<Vec<_>>();
         let solid = |handle: &Handle| {
             matches!(
-                self.document.get_entity(*handle),
+                self.session.document.get_entity(*handle),
                 Some(EntityType::Solid3D(_))
             )
         };
@@ -2023,7 +2023,7 @@ impl Scene {
             return false;
         }
         for handle in solids.iter().skip(1) {
-            if self.document.solid_history_graph(*handle).is_some() {
+            if self.session.document.solid_history_graph(*handle).is_some() {
                 continue;
             }
             let Some(body) = bodies.get(handle) else {
@@ -2038,7 +2038,7 @@ impl Scene {
         if first != target {
             self.delete_solid_history(target);
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(target);
+                let before = self.session.document.get_entity_arc(target);
                 self.record_undo_before(target, before);
             }
             if !self.copy_solid_history(first, target) {
@@ -2057,18 +2057,18 @@ impl Scene {
     fn merge_solid_history_boolean(&mut self, target: Handle, tool: Handle, operation: u8) -> bool {
         let previous: Vec<Handle> = [target, tool]
             .iter()
-            .filter_map(|handle| self.document.solid_history_graph(*handle))
+            .filter_map(|handle| self.session.document.solid_history_graph(*handle))
             .flat_map(|graph| graph.nodes.into_iter().chain(graph.evaluation_graph))
             .collect();
         self.record_solid_history_before(target);
         self.record_solid_history_before(tool);
         if self.is_recording_undo() {
             // The tool loses its history link; undo must give it back.
-            let before = self.document.get_entity_arc(tool);
+            let before = self.session.document.get_entity_arc(tool);
             self.record_undo_before(tool, before);
         }
         let Some(graph) = self
-            .document
+            .session.document
             .merge_solid_history_boolean(target, tool, operation)
         else {
             return false;
@@ -2083,7 +2083,7 @@ impl Scene {
 
     pub fn sync_solid_reference_point(&mut self, handle: Handle) {
         let reference = self
-            .document
+            .session.document
             .solid_history_operations(handle)
             .and_then(|operations| {
                 operations
@@ -2095,7 +2095,7 @@ impl Scene {
             return;
         };
         let point = document::types::Vector3::new(reference.x, reference.y, reference.z);
-        match self.document.get_entity_mut(handle) {
+        match self.session.document.get_entity_mut(handle) {
             Some(EntityType::Solid3D(entity)) => entity.point_of_reference = point,
             Some(EntityType::Surface(entity)) => entity.point_of_reference = point,
             _ => {}
@@ -2103,7 +2103,7 @@ impl Scene {
     }
 
     fn copy_solid_history(&mut self, source: Handle, target: Handle) -> bool {
-        let Some(graph) = self.document.copy_solid_history(source, target) else {
+        let Some(graph) = self.session.document.copy_solid_history(source, target) else {
             return false;
         };
         self.record_undo_object_before(graph.root, None);
@@ -2117,11 +2117,11 @@ impl Scene {
         if self.is_recording_undo() {
             // The codec also clears the entity's history handle. Capture that
             // link before deletion so undo reconnects the restored graph.
-            let before = self.document.get_entity_arc(handle);
+            let before = self.session.document.get_entity_arc(handle);
             self.record_undo_before(handle, before);
         }
         self.record_solid_history_before(handle);
-        self.document.delete_solid_history(handle);
+        self.session.document.delete_solid_history(handle);
     }
 
     fn rebuild_history_body(
@@ -2131,7 +2131,7 @@ impl Scene {
     ) -> Option<ocs_solid::model::Brep> {
         use document::objects::SolidHistoryOperation;
 
-        match (self.document.get_entity(handle)?, operation) {
+        match (self.session.document.get_entity(handle)?, operation) {
             (EntityType::Surface(_), SolidHistoryOperation::Extrusion(value)) => {
                 ocs_solid::rebuild_extrusion_with_mode(value, true).ok()
             }
@@ -2139,7 +2139,7 @@ impl Scene {
                 ocs_solid::rebuild_body(operation).ok()
             }
             (EntityType::Solid3D(_), _) => {
-                let mut tree = self.document.solid_history_tree(handle)?;
+                let mut tree = self.session.document.solid_history_tree(handle)?;
                 tree.find_mut(operation.base()?.node_id())?.operation = operation.clone();
                 ocs_solid::rebuild_history_tree(&tree).ok()
             }
@@ -2154,7 +2154,7 @@ impl Scene {
     ) -> Option<Option<document::entities::SurfaceData>> {
         use document::objects::SolidHistoryOperation;
 
-        match (self.document.get_entity(handle)?, operation) {
+        match (self.session.document.get_entity(handle)?, operation) {
             (EntityType::Surface(_), SolidHistoryOperation::Extrusion(value)) => {
                 crate::scene::model::solid_history::extrusion_surface_data(value).map(Some)
             }
@@ -2177,7 +2177,7 @@ impl Scene {
     pub fn refresh_expression_sweeps(&mut self) -> Vec<Handle> {
         use crate::scene::model::sweep_model;
         let linked = self
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| {
                 Some((
@@ -2188,7 +2188,7 @@ impl Scene {
             .collect::<Vec<_>>();
         let mut rebuilt = Vec::new();
         for (handle, [scale, twist]) in linked {
-            let Some(entity) = self.document.get_entity(handle) else {
+            let Some(entity) = self.session.document.get_entity(handle) else {
                 continue;
             };
             let Some(mut record) = sweep_model::surface_sweep_record(entity) else {
@@ -2224,12 +2224,12 @@ impl Scene {
                 continue;
             };
             let before = self
-                .document
+                .session.document
                 .get_entity(handle)
                 .cloned()
                 .map(std::sync::Arc::new);
             self.record_undo_before(handle, before);
-            if let Some(EntityType::Surface(surface)) = self.document.get_entity_mut(handle) {
+            if let Some(EntityType::Surface(surface)) = self.session.document.get_entity_mut(handle) {
                 surface.acis_data =
                     document::entities::AcisData::from_sat(&document.to_sat_string());
                 if let document::entities::SurfaceData::Swept { options, .. } =
@@ -2263,14 +2263,14 @@ impl Scene {
         // swept surface (no application registered for them) skips the scan.
         if changed.is_empty()
             || !self
-                .document
+                .session.document
                 .app_ids
                 .contains(sweep_model::SWEEP_SOURCES_APP)
         {
             return Vec::new();
         }
         let linked = self
-            .document
+            .session.document
             .entities()
             .filter(|entity| matches!(entity, EntityType::Surface(_)))
             .filter_map(|entity| {
@@ -2284,9 +2284,9 @@ impl Scene {
         let mut rebuilt = Vec::new();
         for (handle, profile, path) in linked {
             let (Some(surface), Some(profile), Some(path)) = (
-                self.document.get_entity(handle),
-                self.document.get_entity(profile),
-                self.document.get_entity(path),
+                self.session.document.get_entity(handle),
+                self.session.document.get_entity(profile),
+                self.session.document.get_entity(path),
             ) else {
                 continue;
             };
@@ -2304,12 +2304,12 @@ impl Scene {
                 continue;
             };
             let before = self
-                .document
+                .session.document
                 .get_entity(handle)
                 .cloned()
                 .map(std::sync::Arc::new);
             self.record_undo_before(handle, before);
-            if let Some(EntityType::Surface(surface)) = self.document.get_entity_mut(handle) {
+            if let Some(EntityType::Surface(surface)) = self.session.document.get_entity_mut(handle) {
                 surface.acis_data =
                     document::entities::AcisData::from_sat(&document.to_sat_string());
                 surface.surface_data = fresh.surface_data;
@@ -2339,11 +2339,11 @@ impl Scene {
             .filter(|(_, kind)| !matches!(kind, crate::scene::ChangeKind::Removed))
             .map(|(handle, _)| *handle)
             .collect::<rustc_hash::FxHashSet<_>>();
-        if changed.is_empty() || !self.document.app_ids.contains(SURFACE_SOURCES_APP) {
+        if changed.is_empty() || !self.session.document.app_ids.contains(SURFACE_SOURCES_APP) {
             return Vec::new();
         }
         let linked = self
-            .document
+            .session.document
             .entities()
             .filter(|entity| matches!(entity, EntityType::Surface(_)))
             .filter_map(|entity| {
@@ -2359,7 +2359,7 @@ impl Scene {
             .collect::<Vec<_>>();
         let mut rebuilt = Vec::new();
         for (handle, sources) in linked {
-            let source = |handle: Handle| self.document.get_entity(handle).cloned();
+            let source = |handle: Handle| self.session.document.get_entity(handle).cloned();
             // The surface made again: a history step, or a body with its data.
             let made: Option<
                 Result<
@@ -2379,7 +2379,7 @@ impl Scene {
                         Some(direction) => *direction,
                         None => glam::DVec3::from_array(shape.plane.normal()?) * *height,
                     };
-                    if self.document.solid_history_operations(handle).is_some() {
+                    if self.session.document.solid_history_operations(handle).is_some() {
                         return sweep_model::extrusion_history(
                             &entity,
                             None,
@@ -2410,7 +2410,7 @@ impl Scene {
                 } => (|| {
                     let entity = source(*profile)?;
                     let (start, end) = axis
-                        .and_then(|axis| self.document.get_entity(axis).and_then(axis_points))
+                        .and_then(|axis| self.session.document.get_entity(axis).and_then(axis_points))
                         .unwrap_or((*start, *end));
                     let body = sweep_model::revolved_surface(
                         &entity,
@@ -2433,7 +2433,7 @@ impl Scene {
                     Some(Err((body, fresh.surface_data)))
                 })(),
                 SurfaceSources::Loft { sections } => (|| {
-                    let operations = self.document.solid_history_operations(handle)?;
+                    let operations = self.session.document.solid_history_operations(handle)?;
                     let mut record =
                         operations
                             .into_iter()
@@ -2456,7 +2456,7 @@ impl Scene {
                 })(),
             };
             let before = self
-                .document
+                .session.document
                 .get_entity(handle)
                 .cloned()
                 .map(std::sync::Arc::new);
@@ -2476,7 +2476,7 @@ impl Scene {
                         continue;
                     };
                     self.record_undo_before(handle, before);
-                    if let Some(EntityType::Surface(surface)) = self.document.get_entity_mut(handle)
+                    if let Some(EntityType::Surface(surface)) = self.session.document.get_entity_mut(handle)
                     {
                         surface.acis_data =
                             document::entities::AcisData::from_sat(&document.to_sat_string());
@@ -2496,14 +2496,14 @@ impl Scene {
     /// depends on an expression variable) are linked the same way here.
     pub fn import_sweep_expression_links(&mut self) {
         use document::objects::{AssocSurfaceActionKind, AssociativeData, ObjectType};
-        let object = |handle: Handle| match self.document.objects.get(&handle) {
+        let object = |handle: Handle| match self.session.document.objects.get(&handle) {
             Some(ObjectType::Associative(object)) => Some(&object.data),
             _ => None,
         };
         let mut links = Vec::new();
         let mut sources = Vec::new();
         let mut others = Vec::new();
-        for item in self.document.objects.values() {
+        for item in self.session.document.objects.values() {
             let ObjectType::Associative(action) = item else {
                 continue;
             };
@@ -2638,7 +2638,7 @@ impl Scene {
             }
         }
         for (surface, profile, path) in sources {
-            let Some(entity @ EntityType::Surface(value)) = self.document.get_entity(surface)
+            let Some(entity @ EntityType::Surface(value)) = self.session.document.get_entity(surface)
             else {
                 continue;
             };
@@ -2654,7 +2654,7 @@ impl Scene {
                 ..crate::scene::model::sweep_model::SweepOptions::default()
             };
             crate::scene::model::sweep_model::link_sweep_sources(
-                &mut self.document,
+                &mut self.session.document,
                 surface,
                 profile,
                 path,
@@ -2662,14 +2662,14 @@ impl Scene {
             );
         }
         for (handle, expressions) in links {
-            let Some(entity) = self.document.get_entity(handle) else {
+            let Some(entity) = self.session.document.get_entity(handle) else {
                 continue;
             };
             if crate::scene::model::sweep_model::sweep_expressions(entity).is_some() {
                 continue;
             }
             crate::scene::model::sweep_model::link_sweep_expressions(
-                &mut self.document,
+                &mut self.session.document,
                 handle,
                 &expressions,
             );
@@ -2680,7 +2680,7 @@ impl Scene {
             link_surface_sources, surface_sources, SurfaceSources,
         };
         for (surface, (kind, handles, axis, amount, taper)) in others {
-            let Some(entity @ EntityType::Surface(value)) = self.document.get_entity(surface)
+            let Some(entity @ EntityType::Surface(value)) = self.session.document.get_entity(surface)
             else {
                 continue;
             };
@@ -2696,7 +2696,7 @@ impl Scene {
                     let along = glam::DVec3::new(sweep_vector.x, sweep_vector.y, sweep_vector.z);
                     // A direction other than the profile's normal is kept.
                     let normal = self
-                        .document
+                        .session.document
                         .get_entity(profile)
                         .and_then(|entity| {
                             crate::scene::model::sweep_model::extrusion_profile_of(entity)
@@ -2742,7 +2742,7 @@ impl Scene {
                 (AssocSurfaceActionKind::Lofted, _) => SurfaceSources::Loft { sections: handles },
                 _ => continue,
             };
-            link_surface_sources(&mut self.document, surface, &linked);
+            link_surface_sources(&mut self.session.document, surface, &linked);
         }
     }
 
@@ -2773,13 +2773,13 @@ impl Scene {
         }
         self.record_solid_history_before(handle);
         if self
-            .document
+            .session.document
             .update_solid_history_step(handle, operation)
             .is_none()
         {
             return false;
         }
-        match self.document.get_entity_mut(handle) {
+        match self.session.document.get_entity_mut(handle) {
             Some(EntityType::Solid3D(entity)) => entity.set_sat_document(&document),
             Some(EntityType::Surface(entity)) => {
                 entity.acis_data =
@@ -2799,7 +2799,7 @@ impl Scene {
     }
 
     pub fn finalize_solid_history(&mut self, handle: Handle) -> bool {
-        let Some(operation) = self.document.solid_history_operation(handle).cloned() else {
+        let Some(operation) = self.session.document.solid_history_operation(handle).cloned() else {
             return false;
         };
         let Some(body) = self.rebuild_history_body(handle, &operation) else {
@@ -2822,7 +2822,7 @@ impl Scene {
         {
             return false;
         }
-        match self.document.get_entity_mut(handle) {
+        match self.session.document.get_entity_mut(handle) {
             Some(EntityType::Solid3D(entity)) => entity.set_sat_document(&document),
             Some(EntityType::Surface(entity)) => {
                 entity.acis_data =
@@ -2854,23 +2854,23 @@ impl Scene {
         }
         // An operand inside a composite is a step below the active one.
         let active = self
-            .document
+            .session.document
             .solid_history_operation(handle)
             .and_then(|active| active.base())
             .map(|base| base.node_id());
         let updated = if operation.base().map(|base| base.node_id()) == active {
-            self.document
+            self.session.document
                 .update_solid_history(handle, operation)
                 .is_some()
         } else {
-            self.document
+            self.session.document
                 .update_solid_history_step(handle, operation)
                 .is_some()
         };
         if !updated {
             return false;
         }
-        let (isoline_counts, planar_isolines) = match self.document.get_entity(handle) {
+        let (isoline_counts, planar_isolines) = match self.session.document.get_entity(handle) {
             Some(EntityType::Surface(surface)) => (
                 crate::entities::solid3d::surface_isoline_counts(surface),
                 crate::entities::solid3d::surface_property_state(surface).isolines,
@@ -2890,14 +2890,14 @@ impl Scene {
     }
 
     fn transform_solid_history(&mut self, handle: Handle, transform: &EntityTransform) -> bool {
-        let Some(mut operation) = self.document.solid_history_operation(handle).cloned() else {
+        let Some(mut operation) = self.session.document.solid_history_operation(handle).cloned() else {
             return false;
         };
         if !crate::scene::model::solid_history::transform_operation(&mut operation, transform) {
             return false;
         }
         if let EntityTransform::Translate(delta) = transform {
-            let surface_data = match (&operation, self.document.get_entity(handle)) {
+            let surface_data = match (&operation, self.session.document.get_entity(handle)) {
                 (
                     document::objects::SolidHistoryOperation::Extrusion(value),
                     Some(EntityType::Surface(_)),
@@ -2912,14 +2912,14 @@ impl Scene {
                 _ => None,
             };
             if self
-                .document
+                .session.document
                 .update_solid_history(handle, operation)
                 .is_none()
             {
                 return false;
             }
             if let (Some(data), Some(EntityType::Surface(entity))) =
-                (surface_data, self.document.get_entity_mut(handle))
+                (surface_data, self.session.document.get_entity_mut(handle))
             {
                 entity.surface_data = data;
             }
@@ -2932,7 +2932,7 @@ impl Scene {
     pub fn apply_solid_history_choice(&mut self, handle: Handle, field: &str, value: &str) -> bool {
         self.record_solid_history_before(handle);
         let mut created = false;
-        if self.document.solid_history_graph(handle).is_none() {
+        if self.session.document.solid_history_graph(handle).is_none() {
             let create = match field {
                 crate::scene::model::solid_history::PROP_HISTORY => {
                     if value.eq_ignore_ascii_case("Record") {
@@ -2944,7 +2944,7 @@ impl Scene {
                     }
                 }
                 crate::scene::model::solid_history::PROP_SHOW_HISTORY
-                    if self.document.header.show_solid_history.clamp(0, 2) == 1 =>
+                    if self.session.document.header.show_solid_history.clamp(0, 2) == 1 =>
                 {
                     if value.eq_ignore_ascii_case("Yes") {
                         true
@@ -2958,7 +2958,7 @@ impl Scene {
             };
             if create {
                 if !matches!(
-                    self.document.get_entity(handle),
+                    self.session.document.get_entity(handle),
                     Some(EntityType::Solid3D(_))
                 ) {
                     return false;
@@ -2968,7 +2968,7 @@ impl Scene {
                     return false;
                 };
                 if self.is_recording_undo() {
-                    let before = self.document.get_entity_arc(handle);
+                    let before = self.session.document.get_entity_arc(handle);
                     self.record_undo_before(handle, before);
                 }
                 if !self.create_solid_history(
@@ -2981,7 +2981,7 @@ impl Scene {
                 // Preserve that object state before applying the requested
                 // choice, independent of the drawing-wide SOLIDHIST setting.
                 crate::scene::model::solid_history::apply_history_choice(
-                    &mut self.document,
+                    &mut self.session.document,
                     handle,
                     crate::scene::model::solid_history::PROP_HISTORY,
                     "None",
@@ -2990,7 +2990,7 @@ impl Scene {
             }
         }
         let applied = crate::scene::model::solid_history::apply_history_choice(
-            &mut self.document,
+            &mut self.session.document,
             handle,
             field,
             value,
@@ -3008,8 +3008,8 @@ impl Scene {
         apply: GripApply,
     ) -> bool {
         let Some(mut operation) =
-            crate::scene::model::solid_history::edit_operand(&self.document, handle)
-                .or_else(|| self.document.solid_history_operation(handle).cloned())
+            crate::scene::model::solid_history::edit_operand(&self.session.document, handle)
+                .or_else(|| self.session.document.solid_history_operation(handle).cloned())
         else {
             return false;
         };
@@ -3051,7 +3051,7 @@ impl Scene {
                     return false;
                 };
                 crate::scene::model::solid_history::chamfer_distance_grips(
-                    &self.document,
+                    &self.session.document,
                     handle,
                     value,
                 )
@@ -3086,7 +3086,7 @@ impl Scene {
             return false;
         }
         let Some(operation) = crate::scene::model::solid_history::operand_to_history(
-            &self.document,
+            &self.session.document,
             handle,
             operation,
         ) else {
@@ -3102,7 +3102,7 @@ impl Scene {
         value: &str,
     ) -> bool {
         let Some(mut operation) = crate::scene::model::solid_history::primitive_property_operation(
-            &self.document,
+            &self.session.document,
             handle,
         ) else {
             return false;
@@ -3115,7 +3115,7 @@ impl Scene {
             return false;
         }
         let Some(operation) = crate::scene::model::solid_history::operand_to_history(
-            &self.document,
+            &self.session.document,
             handle,
             operation,
         ) else {
@@ -3133,7 +3133,7 @@ impl Scene {
         value: &str,
     ) -> Option<u32> {
         let mut operation = crate::scene::model::solid_history::primitive_property_operation(
-            &self.document,
+            &self.session.document,
             handle,
         )?;
         if !crate::scene::model::solid_history::apply_primitive_property(
@@ -3170,7 +3170,7 @@ impl Scene {
             return Some(false);
         }
         let Some(point) = self
-            .document
+            .session.document
             .get_entity(handle)
             .and_then(crate::entities::solid3d::point_of_reference)
         else {
@@ -3243,10 +3243,10 @@ impl Scene {
         }
         // A table fill needs the drawing: a formula cell is a field.
         if grip_id == crate::entities::table::CELL_GRIP_FILL
-            && matches!(self.document.get_entity(handle), Some(EntityType::Table(_)))
+            && matches!(self.session.document.get_entity(handle), Some(EntityType::Table(_)))
         {
             self.table_edit.table_fill_fields =
-                crate::entities::table::apply_fill_grip(&mut self.document, handle, apply)
+                crate::entities::table::apply_fill_grip(&mut self.session.document, handle, apply)
                     .map(|pairs| (handle, pairs));
             return;
         }
@@ -3261,12 +3261,12 @@ impl Scene {
         }
         let displayed_scale = self.displayed_annotation_scale_handle();
         let whole_insert_before = (grip_id == 0)
-            .then(|| self.document.get_entity(handle))
+            .then(|| self.session.document.get_entity(handle))
             .flatten()
             .and_then(|entity| match entity {
                 EntityType::Insert(insert) => {
                     let contextual = crate::scene::annotative::entity_for_annotation_context(
-                        &self.document,
+                        &self.session.document,
                         entity,
                         displayed_scale,
                     );
@@ -3298,7 +3298,7 @@ impl Scene {
         // An INSERT-owned attribute may be painted from an annotation context
         // rather than from its base fields. Move both representations by the
         // displayed grip's delta so the text follows during the live preview.
-        let context_move = self.document.get_entity(handle).and_then(|entity| {
+        let context_move = self.session.document.get_entity(handle).and_then(|entity| {
             let EntityType::Insert(insert) = entity else {
                 return None;
             };
@@ -3311,7 +3311,7 @@ impl Scene {
             }
             let mut displayed = attribute.clone();
             crate::scene::annotative::place_attribute_for_annotation_scale(
-                &self.document,
+                &self.session.document,
                 &mut displayed,
                 displayed_scale,
             )
@@ -3331,7 +3331,7 @@ impl Scene {
             })
         });
         let apply = match (
-            self.document.get_entity(handle),
+            self.session.document.get_entity(handle),
             &whole_insert_before,
             &context_move,
         ) {
@@ -3354,14 +3354,14 @@ impl Scene {
         // can translate the pre-tessellated MeshModel by the same delta after
         // the grip is applied (the ACIS data itself is not modified).
         let old_por: Option<[f64; 3]> = self
-            .document
+            .session.document
             .get_entity(handle)
             .and_then(crate::entities::solid3d::point_of_reference)
             .map(|p| [p.x, p.y, p.z]);
         // A LEADER's final vertex is the end of its horizontal landing.
         // Remember its old position and linked MTEXT so the annotation can follow
         // when that grip stretches the landing.
-        let leader_landing_before = self.document.get_entity(handle).and_then(|entity| {
+        let leader_landing_before = self.session.document.get_entity(handle).and_then(|entity| {
             let EntityType::Leader(leader) = entity else {
                 return None;
             };
@@ -3379,19 +3379,19 @@ impl Scene {
                 glam::DVec3::new(point.x, point.y, point.z),
             ))
         });
-        if let Some(entity) = self.document.get_entity_mut(handle) {
+        if let Some(entity) = self.session.document.get_entity_mut(handle) {
             view::dispatch::apply_grip(entity, grip_id, apply);
         }
         if let Some((attribute, delta)) = context_move {
             crate::scene::annotative::translate_insert_attribute_contexts(
-                &mut self.document,
+                &mut self.session.document,
                 &attribute,
                 delta,
             );
         }
         if let Some((delta, attributes)) = whole_insert_before {
             if crate::scene::annotative::translate_annotation_contexts(
-                &mut self.document,
+                &mut self.session.document,
                 handle,
                 delta,
             ) {
@@ -3399,7 +3399,7 @@ impl Scene {
             }
             for attribute in &attributes {
                 crate::scene::annotative::translate_insert_attribute_contexts(
-                    &mut self.document,
+                    &mut self.session.document,
                     attribute,
                     delta,
                 );
@@ -3407,7 +3407,7 @@ impl Scene {
         }
         self.sync_diameter_association_angle(handle);
         if let Some((annotation_handle, old_landing)) = leader_landing_before {
-            let new_landing = self.document.get_entity(handle).and_then(|entity| {
+            let new_landing = self.session.document.get_entity(handle).and_then(|entity| {
                 let EntityType::Leader(leader) = entity else {
                     return None;
                 };
@@ -3421,12 +3421,12 @@ impl Scene {
 
                 if delta.length_squared() > 1.0e-20 {
                     if self.is_recording_undo() {
-                        if let Some(before) = self.document.get_entity_arc(annotation_handle) {
+                        if let Some(before) = self.session.document.get_entity_arc(annotation_handle) {
                             self.record_undo_before(annotation_handle, Some(before));
                         }
                     }
 
-                    if let Some(annotation) = self.document.get_entity_mut(annotation_handle) {
+                    if let Some(annotation) = self.session.document.get_entity_mut(annotation_handle) {
                         view::dispatch::apply_transform(
                             annotation,
                             &crate::entities::transform::EntityTransform::Translate(delta),
@@ -3445,7 +3445,7 @@ impl Scene {
         // BlkRef contexts untouched). Syncing from the base insert here would
         // overwrite the displayed scale's placement and scale with the default
         // representation.
-        if !matches!(self.document.get_entity(handle), Some(EntityType::Insert(_)))
+        if !matches!(self.session.document.get_entity(handle), Some(EntityType::Insert(_)))
             && self.sync_displayed_annotation_context(handle)
         {
             self.poison_undo_recording();
@@ -3459,7 +3459,7 @@ impl Scene {
         // Translate MeshModel vertices by the same delta the grip applied.
         if let Some(old) = old_por {
             let new_por: Option<[f64; 3]> = self
-                .document
+                .session.document
                 .get_entity(handle)
                 .and_then(crate::entities::solid3d::point_of_reference)
                 .map(|p| [p.x, p.y, p.z]);
@@ -3476,7 +3476,7 @@ impl Scene {
         }
 
         // Rebuild GPU hatch/solid model when a boundary vertex or corner moves.
-        match self.document.get_entity(handle) {
+        match self.session.document.get_entity(handle) {
             Some(EntityType::Hatch(dxf)) => {
                 let color = convert::tess_util::aci_to_rgba(&dxf.common.color);
                 if let Some(model) = Self::hatch_model_from_dxf(dxf, color) {
@@ -3496,7 +3496,7 @@ impl Scene {
         // Raster images, OLE frames and PDF underlays keep a derived ImageModel
         // with their textured quad geometry. A grip edit mutates the entity directly,
         // so rebuild that cache as well or only the wire frame follows the grip.
-        let image_bearing = self.document.get_entity(handle).is_some_and(|entity| {
+        let image_bearing = self.session.document.get_entity(handle).is_some_and(|entity| {
             matches!(
                 entity,
                 EntityType::RasterImage(_) | EntityType::Ole2Frame(_) | EntityType::Underlay(_)
@@ -3505,7 +3505,7 @@ impl Scene {
 
         if image_bearing {
             let model = self
-                .document
+                .session.document
                 .get_entity(handle)
                 .and_then(|entity| self.image_seed_for(entity));
 
@@ -3534,7 +3534,7 @@ impl Scene {
         handle: Handle,
         before: &document::entities::Insert,
     ) {
-        let Some(EntityType::Insert(after)) = self.document.get_entity(handle) else {
+        let Some(EntityType::Insert(after)) = self.session.document.get_entity(handle) else {
             return;
         };
         let old_world =
@@ -3547,11 +3547,11 @@ impl Scene {
         }
         if self.is_recording_undo() {
             let context_objects = self
-                .document
+                .session.document
                 .get_entity(handle)
                 .map(|entity| {
                     crate::scene::annotative::annotation_context_objects_for_entity(
-                        &self.document,
+                        &self.session.document,
                         entity,
                     )
                 })
@@ -3562,7 +3562,7 @@ impl Scene {
         }
         for attribute in &before.attributes {
             crate::scene::annotative::translate_insert_attribute_contexts(
-                &mut self.document,
+                &mut self.session.document,
                 attribute,
                 delta,
             );
@@ -3592,12 +3592,12 @@ mod leader_annotation_reactor_tests {
         assert!(scene.link_leader_annotation(leader, annotation));
         assert!(scene.link_leader_annotation(leader, annotation));
 
-        let Some(EntityType::Leader(value)) = scene.document.get_entity(leader) else {
+        let Some(EntityType::Leader(value)) = scene.session.document.get_entity(leader) else {
             panic!("leader missing");
         };
         assert_eq!(value.annotation_handle, annotation);
         let reactors = &scene
-            .document
+            .session.document
             .get_entity(annotation)
             .unwrap()
             .common()
@@ -3617,12 +3617,12 @@ mod leader_annotation_reactor_tests {
         assert_eq!(copies.len(), 2);
         assert_ne!(copies[0], leader);
         assert_ne!(copies[1], annotation);
-        let Some(EntityType::Leader(value)) = scene.document.get_entity(copies[0]) else {
+        let Some(EntityType::Leader(value)) = scene.session.document.get_entity(copies[0]) else {
             panic!("copied leader missing");
         };
         assert_eq!(value.annotation_handle, copies[1]);
         let reactors = &scene
-            .document
+            .session.document
             .get_entity(copies[1])
             .unwrap()
             .common()
@@ -3630,7 +3630,7 @@ mod leader_annotation_reactor_tests {
         assert_eq!(reactors.iter().filter(|&&h| h == copies[0]).count(), 1);
         assert!(!reactors.contains(&leader));
         assert!(scene
-            .document
+            .session.document
             .get_entity(annotation)
             .unwrap()
             .common()
@@ -3648,7 +3648,7 @@ mod leader_annotation_reactor_tests {
         assert!(matches!(recording.before.get(&leader), Some(None)));
         assert!(matches!(recording.before.get(&annotation), Some(None)));
         assert!(scene
-            .document
+            .session.document
             .get_entity(annotation)
             .unwrap()
             .common()
@@ -3776,11 +3776,11 @@ mod mirror_text_tests {
         let mut t = document::entities::Text::new();
         t.value = "ABC".to_string();
         t.rotation = rotation_deg.to_radians();
-        scene.document.add_entity(EntityType::Text(t)).unwrap()
+        scene.session.document.add_entity(EntityType::Text(t)).unwrap()
     }
 
     fn orient(scene: &Scene, handle: Handle) -> (f64, i16) {
-        match scene.document.get_entity(handle) {
+        match scene.session.document.get_entity(handle) {
             Some(EntityType::Text(t)) => (t.rotation.to_degrees(), t.generation_flags),
             other => panic!("expected a text, got {other:?}"),
         }
@@ -3800,7 +3800,7 @@ mod mirror_text_tests {
         ];
         for (axis, rotation, expected) in cases {
             let mut scene = Scene::new();
-            scene.document.header.mirror_text = true;
+            scene.session.document.header.mirror_text = true;
             let moved = text(&mut scene, rotation);
             scene.transform_entities(&[moved], &mirror(axis));
             let source = text(&mut scene, rotation);
@@ -3851,17 +3851,17 @@ mod define_transformed_block_xdict_tests {
     fn clone_block_is_flagged_anonymous() {
         let mut scene = Scene::new();
         let line = scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Line(document::entities::Line::new()))
             .unwrap();
-        let subs = vec![scene.document.get_entity(line).unwrap().clone()];
+        let subs = vec![scene.session.document.get_entity(line).unwrap().clone()];
         let name = scene
             .define_transformed_block(
                 &subs,
                 &crate::entities::transform::EntityTransform::Translate(glam::DVec3::ZERO),
             )
             .expect("clone block must be created");
-        let record = scene.document.block_records.get(&name).unwrap();
+        let record = scene.session.document.block_records.get(&name).unwrap();
         assert!(record.flags.anonymous);
     }
 
@@ -3873,32 +3873,32 @@ mod define_transformed_block_xdict_tests {
     fn cloned_subs_do_not_share_source_xdict() {
         let mut scene = Scene::new();
 
-        let dict_handle = scene.document.allocate_handle();
+        let dict_handle = scene.session.document.allocate_handle();
         let mut dict = document::objects::Dictionary::new();
         dict.handle = dict_handle;
         scene
-            .document
+            .session.document
             .objects
             .insert(dict_handle, document::objects::ObjectType::Dictionary(dict));
 
         let mut br = document::tables::BlockRecord::new("SRC");
-        br.handle = scene.document.allocate_handle();
-        scene.document.block_records.add(br).unwrap();
+        br.handle = scene.session.document.allocate_handle();
+        scene.session.document.block_records.add(br).unwrap();
         let mut line = document::entities::Line::new();
         line.common.xdictionary_handle = Some(dict_handle);
         let src_handle = scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Line(line))
             .unwrap();
         scene
-            .document
+            .session.document
             .block_records
             .get_mut("SRC")
             .unwrap()
             .entity_handles
             .push(src_handle);
 
-        let subs = vec![scene.document.get_entity(src_handle).unwrap().clone()];
+        let subs = vec![scene.session.document.get_entity(src_handle).unwrap().clone()];
         let name = scene
             .define_transformed_block(
                 &subs,
@@ -3910,9 +3910,9 @@ mod define_transformed_block_xdict_tests {
             "anonymous block expected, got {name}"
         );
 
-        assert_no_shared_xdicts(&scene.document);
+        assert_no_shared_xdicts(&scene.session.document);
         // Source keeps its dictionary.
-        match scene.document.get_entity(src_handle) {
+        match scene.session.document.get_entity(src_handle) {
             Some(e) => assert_eq!(
                 e.common().xdictionary_handle,
                 Some(dict_handle),
@@ -3922,7 +3922,7 @@ mod define_transformed_block_xdict_tests {
         }
         // Clones carry none.
         let owned = scene
-            .document
+            .session.document
             .block_records
             .get(&name)
             .unwrap()
@@ -3930,7 +3930,7 @@ mod define_transformed_block_xdict_tests {
             .clone();
         assert!(!owned.is_empty(), "clone block should own sub-entities");
         for h in &owned {
-            match scene.document.get_entity(*h) {
+            match scene.session.document.get_entity(*h) {
                 Some(e) => assert!(
                     e.common().xdictionary_handle.is_none(),
                     "cloned child {h:?} must not carry an extension dictionary"
@@ -3954,28 +3954,28 @@ mod add_entity_clone_xdict_tests {
     fn exported_clone_does_not_share_source_xdict() {
         let mut source = Scene::new();
 
-        let dict_handle = source.document.allocate_handle();
+        let dict_handle = source.session.document.allocate_handle();
         let mut dict = document::objects::Dictionary::new();
         dict.handle = dict_handle;
         source
-            .document
+            .session.document
             .objects
             .insert(dict_handle, document::objects::ObjectType::Dictionary(dict));
 
         let mut line = document::entities::Line::new();
         line.common.xdictionary_handle = Some(dict_handle);
         let src_handle = source
-            .document
+            .session.document
             .add_entity(document::EntityType::Line(line))
             .unwrap();
 
-        let cloned = source.document.get_entity(src_handle).unwrap().clone();
+        let cloned = source.session.document.get_entity(src_handle).unwrap().clone();
         let mut target = Scene::new();
         let new_handle = target.add_entity_clone(cloned);
         assert!(!new_handle.is_null(), "clone must be added");
 
         // Source keeps its dictionary.
-        match source.document.get_entity(src_handle) {
+        match source.session.document.get_entity(src_handle) {
             Some(e) => assert_eq!(
                 e.common().xdictionary_handle,
                 Some(dict_handle),
@@ -3984,7 +3984,7 @@ mod add_entity_clone_xdict_tests {
             None => panic!("source entity missing"),
         }
         // The copy carries none.
-        match target.document.get_entity(new_handle) {
+        match target.session.document.get_entity(new_handle) {
             Some(e) => assert!(
                 e.common().xdictionary_handle.is_none(),
                 "exported clone must not carry an extension dictionary"
@@ -4016,10 +4016,10 @@ mod copy_entities_xdict_tests {
         document::Handle,
     ) {
         let mut scene = Scene::new();
-        let root_h = scene.document.allocate_handle();
-        let sub_h = scene.document.allocate_handle();
-        let deep_h = scene.document.allocate_handle();
-        let rec_h = scene.document.allocate_handle();
+        let root_h = scene.session.document.allocate_handle();
+        let sub_h = scene.session.document.allocate_handle();
+        let deep_h = scene.session.document.allocate_handle();
+        let rec_h = scene.session.document.allocate_handle();
 
         let mut deep = XRecord::named("DEEP");
         deep.handle = deep_h;
@@ -4039,29 +4039,29 @@ mod copy_entities_xdict_tests {
         root.add_entry("REC", rec_h);
 
         scene
-            .document
+            .session.document
             .objects
             .insert(root_h, ObjectType::Dictionary(root));
         scene
-            .document
+            .session.document
             .objects
             .insert(sub_h, ObjectType::Dictionary(sub));
         scene
-            .document
+            .session.document
             .objects
             .insert(deep_h, ObjectType::XRecord(deep));
         scene
-            .document
+            .session.document
             .objects
             .insert(rec_h, ObjectType::XRecord(rec));
 
         let mut line = document::entities::Line::new();
         line.common.xdictionary_handle = Some(root_h);
         let src = scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Line(line))
             .expect("add source entity");
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&root_h) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&root_h) {
             d.owner = src;
             d.reactors.push(src);
         }
@@ -4114,7 +4114,7 @@ mod copy_entities_xdict_tests {
     #[test]
     fn copy_deep_clones_extension_dictionary_tree() {
         let (mut scene, src, root, _sub, _deep, rec) = scene_with_xdict_tree();
-        let before = tree_image(&scene.document, root);
+        let before = tree_image(&scene.session.document, root);
 
         let copies = scene.copy_entities(&[src], &EntityTransform::Translate(DVec3::ZERO));
         assert_eq!(copies.len(), 1);
@@ -4122,7 +4122,7 @@ mod copy_entities_xdict_tests {
         assert!(!copy.is_null() && copy != src);
 
         let copy_root = scene
-            .document
+            .session.document
             .get_entity(copy)
             .expect("copy entity")
             .common()
@@ -4131,7 +4131,7 @@ mod copy_entities_xdict_tests {
         assert_ne!(copy_root, root, "copy must not claim the source's root");
 
         // Structure mirrors the source shape on fresh handles.
-        let copy_tree = tree_handles(&scene.document, copy_root);
+        let copy_tree = tree_handles(&scene.session.document, copy_root);
         assert_eq!(
             copy_tree.len(),
             4,
@@ -4139,14 +4139,14 @@ mod copy_entities_xdict_tests {
         );
         for h in &copy_tree {
             assert!(
-                !tree_handles(&scene.document, root).contains(h),
+                !tree_handles(&scene.session.document, root).contains(h),
                 "clone must not reuse source handles"
             );
         }
 
         // Root wiring: owner and reactor rewritten to the copy.
         let ObjectType::Dictionary(copy_root_obj) = scene
-            .document
+            .session.document
             .objects
             .get(&copy_root)
             .expect("copy root object")
@@ -4167,7 +4167,7 @@ mod copy_entities_xdict_tests {
         let sub_h = copy_root_obj.get("SUB").expect("SUB entry on copy");
         let copy_rec = copy_root_obj.get("REC").expect("REC entry on copy");
         let ObjectType::Dictionary(sub_obj) =
-            scene.document.objects.get(&sub_h).expect("copy sub object")
+            scene.session.document.objects.get(&sub_h).expect("copy sub object")
         else {
             panic!("copy SUB must be a dictionary");
         };
@@ -4177,7 +4177,7 @@ mod copy_entities_xdict_tests {
         );
         let deep_h = sub_obj.get("DEEP").expect("DEEP entry on copy");
         let ObjectType::XRecord(deep_obj) = scene
-            .document
+            .session.document
             .objects
             .get(&deep_h)
             .expect("copy deep object")
@@ -4186,7 +4186,7 @@ mod copy_entities_xdict_tests {
         };
         assert_eq!(deep_obj.name, "DEEP");
         let ObjectType::XRecord(copy_rec_obj) = scene
-            .document
+            .session.document
             .objects
             .get(&copy_rec)
             .expect("copy REC object")
@@ -4203,7 +4203,7 @@ mod copy_entities_xdict_tests {
         );
 
         // Mutation independence: edit the copy, source stays untouched.
-        if let Some(ObjectType::XRecord(x)) = scene.document.objects.get_mut(&copy_rec) {
+        if let Some(ObjectType::XRecord(x)) = scene.session.document.objects.get_mut(&copy_rec) {
             if let Some(e) = x
                 .entries
                 .iter_mut()
@@ -4213,7 +4213,7 @@ mod copy_entities_xdict_tests {
             }
         }
         let ObjectType::XRecord(src_rec_obj) =
-            scene.document.objects.get(&rec).expect("source REC object")
+            scene.session.document.objects.get(&rec).expect("source REC object")
         else {
             panic!("source REC must be an XRecord");
         };
@@ -4226,7 +4226,7 @@ mod copy_entities_xdict_tests {
         );
 
         // Source tree byte-for-byte unchanged.
-        let after = tree_image(&scene.document, root);
+        let after = tree_image(&scene.session.document, root);
         assert_eq!(
             before, after,
             "source extension-dictionary tree must be byte-for-byte unchanged"
@@ -4238,14 +4238,14 @@ mod copy_entities_xdict_tests {
         let mut scene = Scene::new();
         let line = document::entities::Line::new();
         let src = scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Line(line))
             .expect("add source entity");
-        let objects_before = scene.document.objects.len();
+        let objects_before = scene.session.document.objects.len();
 
         scene.begin_undo_recording();
         let copies = scene.copy_entities(&[src], &EntityTransform::Translate(DVec3::ZERO));
-        let objects_after = scene.document.objects.len();
+        let objects_after = scene.session.document.objects.len();
 
         assert_eq!(copies.len(), 1);
         assert_ne!(copies[0], src);
@@ -4263,19 +4263,19 @@ mod copy_entities_xdict_tests {
     #[test]
     fn copy_with_dangling_xdict_root_leaves_copy_without_one() {
         let mut scene = Scene::new();
-        let missing = scene.document.allocate_handle();
+        let missing = scene.session.document.allocate_handle();
         let mut line = document::entities::Line::new();
         line.common.xdictionary_handle = Some(missing);
         let src = scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Line(line))
             .expect("add source entity");
-        let objects_before = scene.document.objects.len();
+        let objects_before = scene.session.document.objects.len();
 
         let copies = scene.copy_entities(&[src], &EntityTransform::Translate(DVec3::ZERO));
 
         let copy_root = scene
-            .document
+            .session.document
             .get_entity(copies[0])
             .expect("copy entity")
             .common()
@@ -4286,7 +4286,7 @@ mod copy_entities_xdict_tests {
         );
         assert_eq!(
             objects_before,
-            scene.document.objects.len(),
+            scene.session.document.objects.len(),
             "dangling root must not invent objects"
         );
     }
@@ -4294,19 +4294,19 @@ mod copy_entities_xdict_tests {
     #[test]
     fn copy_cloned_xdict_cycle_terminates_and_remaps() {
         let (mut scene, src, root, ..) = scene_with_xdict_tree();
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&root) {
             d.add_entry("BACK", root);
         }
 
         let copies = scene.copy_entities(&[src], &EntityTransform::Translate(DVec3::ZERO));
         let copy_root = scene
-            .document
+            .session.document
             .get_entity(copies[0])
             .expect("copy entity")
             .common()
             .xdictionary_handle
             .expect("copy dictionary");
-        let ObjectType::Dictionary(d) = scene.document.objects.get(&copy_root).expect("dict")
+        let ObjectType::Dictionary(d) = scene.session.document.objects.get(&copy_root).expect("dict")
         else {
             panic!("dictionary");
         };
@@ -4316,7 +4316,7 @@ mod copy_entities_xdict_tests {
             "cyclic entry must be remapped to the cloned root, consistently"
         );
         assert_eq!(
-            tree_handles(&scene.document, copy_root).len(),
+            tree_handles(&scene.session.document, copy_root).len(),
             4,
             "cycle must not duplicate the tree"
         );
@@ -4326,7 +4326,7 @@ mod copy_entities_xdict_tests {
     fn copy_keeps_references_outside_the_cloned_tree() {
         let (mut scene, src, root, ..) = scene_with_xdict_tree();
         let (_, rec) = {
-            let ObjectType::Dictionary(d) = scene.document.objects.get(&root).expect("root") else {
+            let ObjectType::Dictionary(d) = scene.session.document.objects.get(&root).expect("root") else {
                 panic!("root must be a dictionary");
             };
             ((), d.get("REC").expect("REC entry"))
@@ -4337,19 +4337,19 @@ mod copy_entities_xdict_tests {
         let mut other_line = document::entities::Line::new();
         other_line.common.handle = Handle::NULL;
         let other = scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Line(other_line))
             .expect("other entity");
         // An object outside the reachable closure, referenced only through
         // the XRecord handle stream, likewise stays pointed at the original.
-        let outside_h = scene.document.allocate_handle();
+        let outside_h = scene.session.document.allocate_handle();
         let mut outside = Dictionary::new();
         outside.handle = outside_h;
         scene
-            .document
+            .session.document
             .objects
             .insert(outside_h, ObjectType::Dictionary(outside));
-        if let Some(ObjectType::XRecord(x)) = scene.document.objects.get_mut(&rec) {
+        if let Some(ObjectType::XRecord(x)) = scene.session.document.objects.get_mut(&rec) {
             x.add_handle(340, other);
             x.object_references.push(ProxyObjectReference {
                 handle: outside_h,
@@ -4359,19 +4359,19 @@ mod copy_entities_xdict_tests {
 
         let copies = scene.copy_entities(&[src], &EntityTransform::Translate(DVec3::ZERO));
         let copy_root = scene
-            .document
+            .session.document
             .get_entity(copies[0])
             .expect("copy entity")
             .common()
             .xdictionary_handle
             .expect("copy dictionary");
-        let ObjectType::Dictionary(d) = scene.document.objects.get(&copy_root).expect("dict")
+        let ObjectType::Dictionary(d) = scene.session.document.objects.get(&copy_root).expect("dict")
         else {
             panic!("dictionary");
         };
         let copy_rec = d.get("REC").expect("REC entry on copy");
         let ObjectType::XRecord(copy_rec_obj) =
-            scene.document.objects.get(&copy_rec).expect("copy REC")
+            scene.session.document.objects.get(&copy_rec).expect("copy REC")
         else {
             panic!("copy REC must be an XRecord");
         };
@@ -4394,19 +4394,19 @@ mod copy_entities_xdict_tests {
     #[test]
     fn each_copy_gets_its_own_disjoint_tree() {
         let (mut scene, src, root, ..) = scene_with_xdict_tree();
-        let source_tree = tree_handles(&scene.document, root);
+        let source_tree = tree_handles(&scene.session.document, root);
         let mut all_trees = vec![source_tree];
 
         for _ in 0..3 {
             let copies = scene.copy_entities(&[src], &EntityTransform::Translate(DVec3::ZERO));
             let copy_root = scene
-                .document
+                .session.document
                 .get_entity(copies[0])
                 .expect("copy entity")
                 .common()
                 .xdictionary_handle
                 .expect("each copy must own a dictionary");
-            all_trees.push(tree_handles(&scene.document, copy_root));
+            all_trees.push(tree_handles(&scene.session.document, copy_root));
         }
 
         for (i, a) in all_trees.iter().enumerate() {
@@ -4423,20 +4423,20 @@ mod copy_entities_xdict_tests {
     /// A line whose extension dictionary is a fresh single-root dictionary
     /// owned by (and reactor-linked to) that line.
     fn add_line_with_root(scene: &mut Scene) -> (document::Handle, document::Handle) {
-        let root_h = scene.document.allocate_handle();
+        let root_h = scene.session.document.allocate_handle();
         let mut root = Dictionary::new();
         root.handle = root_h;
         scene
-            .document
+            .session.document
             .objects
             .insert(root_h, ObjectType::Dictionary(root));
         let mut line = document::entities::Line::new();
         line.common.xdictionary_handle = Some(root_h);
         let src = scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Line(line))
             .expect("add line");
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&root_h) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&root_h) {
             d.owner = src;
             d.reactors.push(src);
         }
@@ -4445,7 +4445,7 @@ mod copy_entities_xdict_tests {
 
     fn xdict_root_of(scene: &Scene, entity: document::Handle) -> document::Handle {
         scene
-            .document
+            .session.document
             .get_entity(entity)
             .expect("entity")
             .common()
@@ -4458,7 +4458,7 @@ mod copy_entities_xdict_tests {
         let mut scene = Scene::new();
         let (a, a_root) = add_line_with_root(&mut scene);
         let (b, b_root) = add_line_with_root(&mut scene);
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&a_root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&a_root) {
             d.add_entry("XREF", b_root);
         }
 
@@ -4470,7 +4470,7 @@ mod copy_entities_xdict_tests {
         assert_ne!(a_copy_root, a_root);
         assert_ne!(b_copy_root, b_root);
 
-        let Some(ObjectType::Dictionary(a_copy_d)) = scene.document.objects.get(&a_copy_root)
+        let Some(ObjectType::Dictionary(a_copy_d)) = scene.session.document.objects.get(&a_copy_root)
         else {
             panic!("copied root must be a dictionary");
         };
@@ -4492,21 +4492,21 @@ mod copy_entities_xdict_tests {
         let mut scene = Scene::new();
         let (a, a_root) = add_line_with_root(&mut scene);
         let (b, b_root) = add_line_with_root(&mut scene);
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&a_root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&a_root) {
             d.add_entry("TO_B", b_root);
         }
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&b_root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&b_root) {
             d.add_entry("TO_A", a_root);
         }
 
         let copies = scene.copy_entities(&[a, b], &EntityTransform::Translate(DVec3::ZERO));
         let a_copy_root = xdict_root_of(&scene, copies[0]);
         let b_copy_root = xdict_root_of(&scene, copies[1]);
-        let Some(ObjectType::Dictionary(a_copy_d)) = scene.document.objects.get(&a_copy_root)
+        let Some(ObjectType::Dictionary(a_copy_d)) = scene.session.document.objects.get(&a_copy_root)
         else {
             panic!("A copy root must be a dictionary");
         };
-        let Some(ObjectType::Dictionary(b_copy_d)) = scene.document.objects.get(&b_copy_root)
+        let Some(ObjectType::Dictionary(b_copy_d)) = scene.session.document.objects.get(&b_copy_root)
         else {
             panic!("B copy root must be a dictionary");
         };
@@ -4527,30 +4527,30 @@ mod copy_entities_xdict_tests {
         let mut scene = Scene::new();
         let (a, a_root) = add_line_with_root(&mut scene);
         let (b, b_root) = add_line_with_root(&mut scene);
-        let b_sub = scene.document.allocate_handle();
+        let b_sub = scene.session.document.allocate_handle();
         let mut sub = Dictionary::new();
         sub.handle = b_sub;
         sub.owner = b_root;
         scene
-            .document
+            .session.document
             .objects
             .insert(b_sub, ObjectType::Dictionary(sub));
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&b_root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&b_root) {
             d.add_entry("SUB", b_sub);
         }
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&a_root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&a_root) {
             d.add_entry("XREF_SUB", b_sub);
         }
 
         let copies = scene.copy_entities(&[a, b], &EntityTransform::Translate(DVec3::ZERO));
         let a_copy_root = xdict_root_of(&scene, copies[0]);
         let b_copy_root = xdict_root_of(&scene, copies[1]);
-        let Some(ObjectType::Dictionary(b_copy_d)) = scene.document.objects.get(&b_copy_root)
+        let Some(ObjectType::Dictionary(b_copy_d)) = scene.session.document.objects.get(&b_copy_root)
         else {
             panic!("B copy root must be a dictionary");
         };
         let b_copy_sub = b_copy_d.get("SUB").expect("SUB entry on B's clone");
-        let Some(ObjectType::Dictionary(a_copy_d)) = scene.document.objects.get(&a_copy_root)
+        let Some(ObjectType::Dictionary(a_copy_d)) = scene.session.document.objects.get(&a_copy_root)
         else {
             panic!("A copy root must be a dictionary");
         };
@@ -4572,28 +4572,28 @@ mod copy_entities_xdict_tests {
         let mut scene = Scene::new();
         let (a, a_root) = add_line_with_root(&mut scene);
         let (b, _b_root) = add_line_with_root(&mut scene);
-        let rec_h = scene.document.allocate_handle();
+        let rec_h = scene.session.document.allocate_handle();
         let mut rec = XRecord::named("LINK");
         rec.handle = rec_h;
         rec.owner = a_root;
         rec.add_handle(340, b);
         scene
-            .document
+            .session.document
             .objects
             .insert(rec_h, ObjectType::XRecord(rec));
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&a_root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&a_root) {
             d.add_entry("LINK", rec_h);
         }
 
         let copies = scene.copy_entities(&[a, b], &EntityTransform::Translate(DVec3::ZERO));
         let b_copy = copies[1];
         let a_copy_root = xdict_root_of(&scene, copies[0]);
-        let Some(ObjectType::Dictionary(a_copy_d)) = scene.document.objects.get(&a_copy_root)
+        let Some(ObjectType::Dictionary(a_copy_d)) = scene.session.document.objects.get(&a_copy_root)
         else {
             panic!("A copy root must be a dictionary");
         };
         let copy_rec_h = a_copy_d.get("LINK").expect("LINK entry on the copy");
-        let Some(ObjectType::XRecord(copy_rec)) = scene.document.objects.get(&copy_rec_h) else {
+        let Some(ObjectType::XRecord(copy_rec)) = scene.session.document.objects.get(&copy_rec_h) else {
             panic!("LINK must be an XRecord");
         };
         assert!(
@@ -4613,7 +4613,7 @@ mod copy_entities_xdict_tests {
         let mut scene = Scene::new();
         let (a, a_root) = add_line_with_root(&mut scene);
         let (b, b_root) = add_line_with_root(&mut scene);
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&a_root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&a_root) {
             d.add_entry("XREF", b_root);
         }
 
@@ -4624,7 +4624,7 @@ mod copy_entities_xdict_tests {
         let (a_copy, b_copy) = (copies[0], copies[1]);
         let a_copy_root = xdict_root_of(&scene, a_copy);
         let b_copy_root = xdict_root_of(&scene, b_copy);
-        let Some(ObjectType::Dictionary(a_copy_d)) = scene.document.objects.get(&a_copy_root)
+        let Some(ObjectType::Dictionary(a_copy_d)) = scene.session.document.objects.get(&a_copy_root)
         else {
             panic!("copied root must be a dictionary");
         };
@@ -4644,10 +4644,10 @@ mod copy_entities_xdict_tests {
         let (a, a_root) = add_line_with_root(&mut scene);
         let (b, b_root) = add_line_with_root(&mut scene);
         let (c, c_root) = add_line_with_root(&mut scene);
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&a_root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&a_root) {
             d.add_entry("XREF", b_root);
         }
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&c_root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&c_root) {
             d.add_entry("XREF", b_root);
         }
 
@@ -4656,11 +4656,11 @@ mod copy_entities_xdict_tests {
         let a_copy_root = xdict_root_of(&scene, copies[0]);
         let b_copy_root = xdict_root_of(&scene, copies[1]);
         let c_copy_root = xdict_root_of(&scene, copies[2]);
-        let Some(ObjectType::Dictionary(a_copy_d)) = scene.document.objects.get(&a_copy_root)
+        let Some(ObjectType::Dictionary(a_copy_d)) = scene.session.document.objects.get(&a_copy_root)
         else {
             panic!("A copy root must be a dictionary");
         };
-        let Some(ObjectType::Dictionary(c_copy_d)) = scene.document.objects.get(&c_copy_root)
+        let Some(ObjectType::Dictionary(c_copy_d)) = scene.session.document.objects.get(&c_copy_root)
         else {
             panic!("C copy root must be a dictionary");
         };
@@ -4685,24 +4685,24 @@ mod copy_entities_xdict_tests {
         let mut scene = Scene::new();
         let (a, a_root) = add_line_with_root(&mut scene);
         let (_b, b_root) = add_line_with_root(&mut scene);
-        let b_sub = scene.document.allocate_handle();
+        let b_sub = scene.session.document.allocate_handle();
         let mut sub = Dictionary::new();
         sub.handle = b_sub;
         sub.owner = b_root;
         scene
-            .document
+            .session.document
             .objects
             .insert(b_sub, ObjectType::Dictionary(sub));
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&b_root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&b_root) {
             d.add_entry("SUB", b_sub);
         }
-        if let Some(ObjectType::Dictionary(d)) = scene.document.objects.get_mut(&a_root) {
+        if let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get_mut(&a_root) {
             d.add_entry("XREF", b_root);
         }
 
         let copies = scene.copy_entities(&[a], &EntityTransform::Translate(DVec3::ZERO));
         let a_copy_root = xdict_root_of(&scene, copies[0]);
-        let Some(ObjectType::Dictionary(a_copy_d)) = scene.document.objects.get(&a_copy_root)
+        let Some(ObjectType::Dictionary(a_copy_d)) = scene.session.document.objects.get(&a_copy_root)
         else {
             panic!("A copy root must be a dictionary");
         };
@@ -4718,7 +4718,7 @@ mod copy_entities_xdict_tests {
             "the inline clone is a fresh root, not the source's nested object"
         );
         // The inline clone is isomorphic: it carries its own SUB entry.
-        let Some(ObjectType::Dictionary(cloned)) = scene.document.objects.get(&xref) else {
+        let Some(ObjectType::Dictionary(cloned)) = scene.session.document.objects.get(&xref) else {
             panic!("out-of-set target clone must be a dictionary");
         };
         let cloned_sub = cloned.get("SUB").expect("SUB entry on the inline clone");
@@ -4727,7 +4727,7 @@ mod copy_entities_xdict_tests {
             "the inline clone's subtree must also be cloned, not shared"
         );
         // The source's own tree is untouched by the copy.
-        let Some(ObjectType::Dictionary(b_d)) = scene.document.objects.get(&b_root) else {
+        let Some(ObjectType::Dictionary(b_d)) = scene.session.document.objects.get(&b_root) else {
             panic!("source B root must still exist");
         };
         assert_eq!(b_d.get("SUB"), Some(b_sub));
@@ -4787,7 +4787,7 @@ mod copy_entities_subhandle_tests {
     #[test]
     fn copy_gives_complex_entities_fresh_sub_handles() {
         let mut scene = Scene::new();
-        let doc = &mut scene.document;
+        let doc = &mut scene.session.document;
 
         let mesh = loaded_polyface(doc);
         let mut grid = PolygonMeshEntity::new();
@@ -4821,7 +4821,7 @@ mod copy_entities_subhandle_tests {
 
         let mut seen = std::collections::HashSet::new();
         for h in sources.iter().chain(copies.iter()) {
-            let subs = sub_handles(scene.document.get_entity(*h).unwrap());
+            let subs = sub_handles(scene.session.document.get_entity(*h).unwrap());
             assert!(!subs.is_empty());
             for s in subs {
                 assert!(!s.is_null(), "sub-handle of {h:?} must be set");
@@ -4838,9 +4838,9 @@ mod copy_entities_subhandle_tests {
     #[test]
     fn copied_polyfaces_keep_their_vertices_through_a_dwg_roundtrip() {
         let mut scene = Scene::new();
-        let mesh = loaded_polyface(&mut scene.document);
+        let mesh = loaded_polyface(&mut scene.session.document);
         let src = scene
-            .document
+            .session.document
             .add_entity(EntityType::PolyfaceMesh(mesh))
             .unwrap();
         for dx in [100.0, 200.0] {
@@ -4850,7 +4850,7 @@ mod copy_entities_subhandle_tests {
             );
         }
 
-        let bytes = document::DwgWriter::write_to_vec(&scene.document).unwrap();
+        let bytes = document::DwgWriter::write_to_vec(&scene.session.document).unwrap();
         let reopened = document::DwgReader::from_stream(std::io::Cursor::new(bytes))
             .read()
             .unwrap();
@@ -4892,7 +4892,7 @@ mod copy_viewport_clip_tests {
     }
 
     fn clip_of(scene: &Scene, viewport: Handle) -> Handle {
-        match scene.document.get_entity(viewport) {
+        match scene.session.document.get_entity(viewport) {
             Some(EntityType::Viewport(v)) => v.clip_boundary_handle,
             other => panic!("expected a viewport, got {other:?}"),
         }
@@ -4909,14 +4909,14 @@ mod copy_viewport_clip_tests {
         let copied_viewport = copies
             .iter()
             .copied()
-            .find(|&h| matches!(scene.document.get_entity(h), Some(EntityType::Viewport(_))))
+            .find(|&h| matches!(scene.session.document.get_entity(h), Some(EntityType::Viewport(_))))
             .expect("copied viewport");
         let copied_boundary = copies
             .iter()
             .copied()
             .find(|&h| {
                 matches!(
-                    scene.document.get_entity(h),
+                    scene.session.document.get_entity(h),
                     Some(EntityType::LwPolyline(_))
                 )
             })
@@ -5015,14 +5015,14 @@ mod copy_field_tests {
     fn copied_text_gets_its_own_field_tree() {
         let mut scene = Scene::new();
         let src = scene
-            .document
+            .session.document
             .add_entity(EntityType::MText(
                 Box::new(document::entities::MText::new()),
             ))
             .unwrap();
-        let (root, text, child) = add_field_tree(&mut scene.document, src);
+        let (root, text, child) = add_field_tree(&mut scene.session.document, src);
         scene
-            .document
+            .session.document
             .get_entity_mut(src)
             .unwrap()
             .common_mut()
@@ -5032,15 +5032,15 @@ mod copy_field_tests {
             &EntityTransform::Translate(DVec3::new(100.0, 0.0, 0.0)),
         );
         let copy_root = scene
-            .document
+            .session.document
             .get_entity(copies[0])
             .unwrap()
             .common()
             .xdictionary_handle
             .expect("copy has an extension dictionary");
         assert_ne!(copy_root, root);
-        assert_own_field_tree(&scene.document, copy_root, text, child);
-        assert_eq!(field(&scene.document, text).child_fields, vec![child]);
+        assert_own_field_tree(&scene.session.document, copy_root, text, child);
+        assert_eq!(field(&scene.session.document, text).child_fields, vec![child]);
     }
 
     #[test]
@@ -5055,22 +5055,22 @@ mod copy_field_tests {
                 "ACME".to_string(),
             ));
         let src = scene
-            .document
+            .session.document
             .add_entity(EntityType::Insert(insert))
             .unwrap();
-        let src_attribute = match scene.document.get_entity(src) {
+        let src_attribute = match scene.session.document.get_entity(src) {
             Some(EntityType::Insert(ins)) => ins.attributes[0].common.handle,
             _ => unreachable!(),
         };
-        let (root, text, child) = add_field_tree(&mut scene.document, src_attribute);
-        if let Some(EntityType::Insert(ins)) = scene.document.get_entity_mut(src) {
+        let (root, text, child) = add_field_tree(&mut scene.session.document, src_attribute);
+        if let Some(EntityType::Insert(ins)) = scene.session.document.get_entity_mut(src) {
             ins.attributes[0].common.xdictionary_handle = Some(root);
         }
         let copies = scene.copy_entities(
             &[src],
             &EntityTransform::Translate(DVec3::new(100.0, 0.0, 0.0)),
         );
-        let (copy_attribute, copy_root) = match scene.document.get_entity(copies[0]) {
+        let (copy_attribute, copy_root) = match scene.session.document.get_entity(copies[0]) {
             Some(EntityType::Insert(ins)) => (
                 ins.attributes[0].common.handle,
                 ins.attributes[0].common.xdictionary_handle,
@@ -5082,15 +5082,15 @@ mod copy_field_tests {
             copy_root, root,
             "copied attribute shares the source's dictionary"
         );
-        match scene.document.objects.get(&copy_root) {
+        match scene.session.document.objects.get(&copy_root) {
             Some(ObjectType::Dictionary(d)) => assert_eq!(d.owner, copy_attribute),
             other => panic!("expected a dictionary, got {other:?}"),
         }
-        match scene.document.objects.get(&root) {
+        match scene.session.document.objects.get(&root) {
             Some(ObjectType::Dictionary(d)) => assert_eq!(d.owner, src_attribute),
             other => panic!("expected a dictionary, got {other:?}"),
         }
-        assert_own_field_tree(&scene.document, copy_root, text, child);
+        assert_own_field_tree(&scene.session.document, copy_root, text, child);
     }
 }
 

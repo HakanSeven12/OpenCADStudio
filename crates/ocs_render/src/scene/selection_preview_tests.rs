@@ -18,11 +18,11 @@ fn line(a: (f64, f64), b: (f64, f64)) -> EntityType {
 fn hover_bumps_hover_generation_only() {
     let mut scene = Scene::new();
     let h = scene.add_entity(line((0.0, 0.0), (1.0, 1.0)));
-    let sel_gen = scene.selection_set.selection_generation;
+    let sel_gen = scene.session.selection_set.selection_generation;
     let hover_gen = scene.highlights.hover_generation;
     scene.set_hover_highlight(Some(h));
     assert_eq!(
-        scene.selection_set.selection_generation, sel_gen,
+        scene.session.selection_set.selection_generation, sel_gen,
         "a rollover must not rebuild the committed selection's overlay"
     );
     assert_ne!(scene.highlights.hover_generation, hover_gen);
@@ -66,10 +66,10 @@ fn box_preview_hover_bumps_hover_generation_only() {
     let handles: Vec<Handle> = (0..3)
         .map(|index| scene.add_entity(line((index as f64, 0.0), (index as f64, 1.0))))
         .collect();
-    let sel_gen = scene.selection_set.selection_generation;
+    let sel_gen = scene.session.selection_set.selection_generation;
     scene.set_box_hover_highlights_limited(&handles, usize::MAX);
     assert_eq!(
-        scene.selection_set.selection_generation, sel_gen,
+        scene.session.selection_set.selection_generation, sel_gen,
         "a marquee tick must not rebuild the committed selection's overlay"
     );
     assert_eq!(scene.box_hover_highlights().len(), 3);
@@ -82,7 +82,7 @@ fn group_expansion_snapshot_follows_group_edits() {
         .map(|y| scene.add_entity(line((0.0, y as f64), (1.0, y as f64))))
         .collect();
     let other = scene.add_entity(line((5.0, 5.0), (6.0, 6.0)));
-    scene.document.header.pick_style |= 1; // PICKSTYLE group selection on
+    scene.session.document.header.pick_style |= 1; // PICKSTYLE group selection on
 
     scene.create_group("G".into(), vec![members[0], members[1]]);
     let expanded = scene.handles_expanded_for_selectable_groups(&[members[0]]);
@@ -113,7 +113,7 @@ fn erase_refreshes_hover_generation_without_selection_change() {
     let _h1 = scene.add_entity(line((0.0, 0.0), (1.0, 1.0)));
     let h2 = scene.add_entity(line((2.0, 2.0), (3.0, 3.0)));
     scene.set_hover_highlight(Some(h2));
-    let sel_gen = scene.selection_set.selection_generation;
+    let sel_gen = scene.session.selection_set.selection_generation;
     let hover_gen = scene.highlights.hover_generation;
     scene.erase_entities(&[h2]);
     assert_eq!(scene.highlights.hover_highlight, None);
@@ -122,7 +122,7 @@ fn erase_refreshes_hover_generation_without_selection_change() {
         "erase must drop the stale hover overlay"
     );
     assert_eq!(
-        scene.selection_set.selection_generation, sel_gen,
+        scene.session.selection_set.selection_generation, sel_gen,
         "no committed selection changed"
     );
 }

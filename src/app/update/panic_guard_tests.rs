@@ -16,7 +16,7 @@ fn app_with_a_circle() -> OpenCADStudio {
 }
 
 fn entities(app: &OpenCADStudio) -> usize {
-    app.tabs[app.active_tab].scene.document.entities().count()
+    app.tabs[app.active_tab].scene.session.document.entities().count()
 }
 
 fn undo_depth(app: &OpenCADStudio) -> usize {
@@ -31,7 +31,7 @@ fn redo_depth(app: &OpenCADStudio) -> usize {
 fn handles(app: &OpenCADStudio) -> Vec<u64> {
     let mut handles: Vec<u64> = app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .entities()
         .map(|entity| entity.common().handle.value())
         .collect();
@@ -224,7 +224,7 @@ fn a_change_with_no_undo_record_is_on_the_display_after_a_caught_panic() {
     let i = app.active_tab;
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(document::EntityType::Line(line))
         .expect("the line is added");
     TEST_PANIC.with(|point| point.set(Some(TestPanicAt::BeforeHandler)));

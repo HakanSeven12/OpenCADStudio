@@ -193,7 +193,7 @@ L.delete('Structure', erase_objects=True)
     let before = app.tabs[0].history.undo_stack.len();
     app.undo_steps(2);
     assert_eq!(app.tabs[0].history.undo_stack.len(), before - 2);
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     assert!(
         document.layers.get("Structure").is_some(),
         "undo restored the layer"
@@ -431,7 +431,7 @@ S.delete('Heading')
     drop(host);
     app.finish_pending_history(0);
     app.undo_steps(5);
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     assert!(
         document.text_styles.get("Heading").is_some()
             && document.text_styles.get("Remarks").is_some(),
@@ -694,7 +694,7 @@ B.delete('Widget2')
     drop(host);
     app.finish_pending_history(0);
     app.undo_steps(3);
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     let members = |name: &str| {
         document
             .block_records
@@ -905,7 +905,7 @@ check('unknown_insert_block', lambda: doc.create_entity('Insert', block_name='Gh
     app.undo_steps(2);
     // Membership bookkeeping is intrinsic to an add and stays listed across an entity-delta
     // undo (see `Scene::add_entity_internal`), so count the entities that really exist.
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     let part = document.block_records.get("Part").unwrap();
     let existing = part
         .entity_handles
@@ -1106,7 +1106,7 @@ check('ly_badscale', lambda: LY.set_page('Sheet1', scale=(0, 1)))
     };
     check_state("live", host.document());
     assert_eq!(
-        host.app.tabs[0].scene.current_layout, "Model",
+        host.app.tabs[0].scene.session.current_layout, "Model",
         "the script switched back to Model"
     );
     let dwg = crate::io::load_bytes(
@@ -1203,7 +1203,7 @@ LT.delete('Temp')
         "the sheet's circle went with its layout"
     );
     assert_eq!(
-        host.app.tabs[0].scene.current_layout, "Model",
+        host.app.tabs[0].scene.session.current_layout, "Model",
         "deleting the current layout fell back to Model"
     );
 
@@ -1212,7 +1212,7 @@ LT.delete('Temp')
     drop(host);
     app.finish_pending_history(0);
     app.undo_steps(4);
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     assert!(
         document.line_types.get("Temp").is_some(),
         "undo restored the linetype"

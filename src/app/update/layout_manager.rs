@@ -14,7 +14,7 @@ impl OpenCADStudio {
                     );
                     return Task::none();
                 }
-                let current = self.tabs[i].scene.current_layout.clone();
+                let current = self.tabs[i].scene.session.current_layout.clone();
                 self.layout_manager_selected = current.clone();
                 self.layout_manager_rename_buf = if current == "Model" {
                     String::new()
@@ -56,7 +56,7 @@ impl OpenCADStudio {
                 } else {
                     self.push_undo_snapshot(i, "LAYOUT RENAME");
                     self.tabs[i].scene.rename_layout(&old_name, &new_name);
-                    if self.tabs[i].scene.current_layout == old_name {
+                    if self.tabs[i].scene.session.current_layout == old_name {
                         self.tabs[i].scene.set_current_layout(new_name.clone());
                     }
                     self.layout_manager_selected = new_name.clone();
@@ -102,7 +102,7 @@ impl OpenCADStudio {
                         .push_error(crate::t!("Cannot delete the Model layout.").as_ref());
                     Task::none()
                 } else {
-                    let deleting_current = self.tabs[i].scene.current_layout == name;
+                    let deleting_current = self.tabs[i].scene.session.current_layout == name;
                     let cancel_task = if deleting_current {
                         self.cancel_active_command_for_space_change()
                     } else {
@@ -161,7 +161,7 @@ impl OpenCADStudio {
             LayoutManagerMsg::SetCurrent => {
                 let name = self.layout_manager_selected.clone();
                 let task = self.on_layout_switch(name.clone());
-                if self.tabs[self.active_tab].scene.current_layout == name {
+                if self.tabs[self.active_tab].scene.session.current_layout == name {
                     self.command_line
                         .push_output(crate::tf!("Switched to layout '{name}'.").as_ref());
                 }

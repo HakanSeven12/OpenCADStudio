@@ -467,7 +467,7 @@ impl<'a> HostSession<'a> {
         // `Scene::record_undo_reference_designation_before`).
         let before = self.app.tabs[self.tab]
             .scene
-            .visibility.reference_only
+            .session.visibility.reference_only
             .is_marked(handle);
         self.app
             .record_reference_designation_before_pending(self.tab, handle, before);
@@ -477,7 +477,7 @@ impl<'a> HostSession<'a> {
         debug_assert!(
             self.app.tabs[self.tab]
                 .scene
-                .visibility.reference_only
+                .session.visibility.reference_only
                 .is_marked(handle)
                 == reference_only,
             "designation state was checked before the mutation"

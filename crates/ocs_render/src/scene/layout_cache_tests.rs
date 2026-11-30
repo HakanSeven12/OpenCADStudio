@@ -4,13 +4,13 @@ use super::*;
 fn model_space_block_handle_memo_follows_the_document_structure() {
     let mut s = Scene::new();
     let fallback = s
-        .document
+        .session.document
         .block_records
         .get("*Model_Space")
         .expect("Document::new creates the *Model_Space block record")
         .handle;
     let model_layout = s
-        .document
+        .session.document
         .objects
         .iter()
         .find_map(|(handle, object)| match object {
@@ -21,8 +21,8 @@ fn model_space_block_handle_memo_follows_the_document_structure() {
     assert_eq!(s.model_space_block_handle(), fallback);
 
     // Repoint the Model layout without moving an epoch: the memo holds.
-    let repointed = s.document.header.paper_space_block_handle;
-    if let Some(ObjectType::Layout(layout)) = s.document.objects.get_mut(&model_layout) {
+    let repointed = s.session.document.header.paper_space_block_handle;
+    if let Some(ObjectType::Layout(layout)) = s.session.document.objects.get_mut(&model_layout) {
         layout.block_record = repointed;
     }
     assert_eq!(
@@ -32,15 +32,15 @@ fn model_space_block_handle_memo_follows_the_document_structure() {
     );
 
     // An object insert changes the count, so the memo re-resolves.
-    let extra = s.document.allocate_handle();
-    s.document.objects.insert(
+    let extra = s.session.document.allocate_handle();
+    s.session.document.objects.insert(
         extra,
         ObjectType::XRecord(document::objects::XRecord::new()),
     );
     assert_eq!(s.model_space_block_handle(), repointed);
 
     // Layout edits move the layout epoch, so the new target stays seen.
-    if let Some(ObjectType::Layout(layout)) = s.document.objects.get_mut(&model_layout) {
+    if let Some(ObjectType::Layout(layout)) = s.session.document.objects.get_mut(&model_layout) {
         layout.block_record = fallback;
     }
     assert_eq!(s.model_space_block_handle(), repointed);
@@ -61,7 +61,7 @@ fn a_restricted_build_matches_the_full_build_for_its_handles() {
     let mut s = Scene::new();
     let mut hidden = Layer::new("Walls");
     hidden.flags.off = true;
-    s.document.layers.add_or_replace(hidden);
+    s.session.document.layers.add_or_replace(hidden);
     let mut line_at = |y: f64, layer: &str| {
         let mut line = Line::from_points(Vector3::new(0.0, y, 0.0), Vector3::new(10.0, y, 0.0));
         line.common.layer = layer.to_string();
@@ -105,8 +105,8 @@ fn a_restricted_build_matches_the_full_build_for_its_handles() {
         .iter()
         .all(|(name, _)| *name != unselected.value().to_string()));
 
-    s.selection_set.selected = only;
-    s.selection_set.selection_generation += 1;
+    s.session.selection_set.selected = only;
+    s.session.selection_set.selection_generation += 1;
     let pivot = s.orbit_pivot().expect("the shown line is selected");
     assert!((pivot - glam::DVec3::new(5.0, 0.0, 0.0)).length() < 1e-9);
 }
@@ -138,7 +138,7 @@ fn memoized_plain_line_matches_fresh_background() {
     let original = build(&s);
     assert!(s.tessellation.resident_tess_memo.borrow().contains_key(&handle));
     s.view_state.paper_bg_color = [1.0; 4];
-    s.document.add_layout("Review").unwrap();
+    s.session.document.add_layout("Review").unwrap();
     s.set_current_layout("Review".to_string());
     let cached = build(&s);
     s.tessellation.resident_tess_memo.borrow_mut().clear();
@@ -160,13 +160,13 @@ fn model_extents_reuse_resident_geometry_in_every_layout() {
         document::types::Vector3::new(1_000_000.0, 2_000_000.0, 30.0),
         document::types::Vector3::new(1_000_010.0, 2_000_020.0, 40.0),
     )));
-    s.document.add_layout("Review").unwrap();
+    s.session.document.add_layout("Review").unwrap();
     for layout in ["Model", "Review"] {
         s.set_current_layout(layout.to_string());
         *s.caches.model_extents_cache.borrow_mut() = None;
         let scale = crate::scene::annotative::scale_handle_by_name(
-            &s.document,
-            &s.document.header.current_annotation_scale,
+            &s.session.document,
+            &s.session.document.header.current_annotation_scale,
         );
         let source = s.resident_wires_for(
             s.model_space_block_handle(),
@@ -481,7 +481,7 @@ fn cached_scale_picker_invalidated_by_current_scale_change() {
     let mut scene = Scene::new();
     // Force the metric family so the architectural entry is filtered out
     // unless it is the kept-active current scale.
-    scene.document.header.insertion_units = 4;
+    scene.session.document.header.insertion_units = 4;
     assert!(scene.add_scale("1:50", 1.0, 50.0));
     assert!(scene.add_scale("1/2\" = 1'-0\"", 0.5, 12.0));
     // Current = opposite-family entry with no metric equivalent factor, so
@@ -522,7 +522,7 @@ fn cached_ucs_names_invalidated_by_bump() {
     let mut scene = Scene::new();
     let before = scene.cached_ucs_names();
     scene
-        .document
+        .session.document
         .ucss
         .add_or_replace(document::tables::Ucs::new("TEST_CACHED_UCS"));
     scene.bump_ucs_epoch();
@@ -542,17 +542,17 @@ fn cached_ucs_names_invalidated_by_bump() {
 fn scale_pill_sources_agree_without_targeted_viewport() {
     let mut scene = Scene::new();
     scene.add_layout("P1").unwrap();
-    scene.current_layout = "P1".to_string();
+    scene.session.current_layout = "P1".to_string();
     assert!(scene.add_scale("1:50", 1.0, 50.0));
     let mut vp = document::entities::Viewport::new();
     vp.width = 100.0;
     vp.height = 100.0;
     let handle = scene
-        .document
+        .session.document
         .add_entity_to_layout(document::EntityType::Viewport(Box::new(vp)), "P1")
         .unwrap();
     assert!(scene.set_viewport_scale_named_for(handle, "1:50").is_some());
-    assert!(scene.active_viewport.is_none());
+    assert!(scene.session.active_viewport.is_none());
     let number = scene.first_viewport_scale();
     let name = scene.displayed_annotation_scale_name();
     let synced = scene.viewport_annotation_scale_synced();
@@ -570,22 +570,22 @@ fn scale_pill_sources_agree_without_targeted_viewport() {
 #[test]
 fn a_metre_drawing_scale_sets_the_viewport_to_its_own_ratio() {
     let mut scene = Scene::new();
-    scene.document.header.insertion_units = 6;
+    scene.session.document.header.insertion_units = 6;
     scene.add_layout("P1").unwrap();
-    scene.current_layout = "P1".to_string();
+    scene.session.current_layout = "P1".to_string();
     assert!(scene.add_scale("1:1", 1.0, 1.0));
     assert!(scene.add_scale("1:100 m", 1000.0, 100.0));
     let mut vp = document::entities::Viewport::new();
     vp.width = 100.0;
     vp.height = 100.0;
     let handle = scene
-        .document
+        .session.document
         .add_entity_to_layout(document::EntityType::Viewport(Box::new(vp)), "P1")
         .unwrap();
     assert!(scene
         .set_viewport_scale_named_for(handle, "1:100 m")
         .is_some());
-    let Some(document::EntityType::Viewport(vp)) = scene.document.get_entity(handle) else {
+    let Some(document::EntityType::Viewport(vp)) = scene.session.document.get_entity(handle) else {
         panic!("viewport");
     };
     assert!((vp.custom_scale - 10.0).abs() < 1e-9, "{}", vp.custom_scale);
@@ -595,7 +595,7 @@ fn a_metre_drawing_scale_sets_the_viewport_to_its_own_ratio() {
         .any(|(name, _, factor)| name == "1:100 m" && (factor - 10.0).abs() < 1e-9));
 
     let mut fresh = Scene::new();
-    fresh.document.header.insertion_units = 6;
+    fresh.session.document.header.insertion_units = 6;
     assert!(fresh.ensure_real_scale_list());
     let (paper, drawing) = fresh.scale_paper_drawing("1:100").unwrap();
     assert!((paper / drawing - 10.0).abs() < 1e-9, "{paper} = {drawing}");
@@ -610,9 +610,9 @@ fn standard_viewport_scales_use_physical_paper_units_without_double_conversion()
         for (name, denominator) in [("1:100", 100.0), ("1:200", 200.0), ("1:500", 500.0)] {
             for stored_converted in [false, true] {
                 let mut scene = Scene::new();
-                scene.document.header.insertion_units = units;
+                scene.session.document.header.insertion_units = units;
                 scene.add_layout("P1").unwrap();
-                scene.current_layout = "P1".to_string();
+                scene.session.current_layout = "P1".to_string();
 
                 let drawing_units = if stored_converted {
                     denominator / mm_per_model_unit
@@ -625,7 +625,7 @@ fn standard_viewport_scales_use_physical_paper_units_without_double_conversion()
                 vp.width = 200.0;
                 vp.height = 100.0;
                 let viewport = scene
-                    .document
+                    .session.document
                     .add_entity_to_layout(document::EntityType::Viewport(Box::new(vp)), "P1")
                     .unwrap();
 
@@ -660,7 +660,7 @@ fn standard_viewport_scales_use_physical_paper_units_without_double_conversion()
 #[test]
 fn virtual_standard_scale_in_metre_drawing_is_unit_aware() {
     let mut scene = Scene::new();
-    scene.document.header.insertion_units = 6;
+    scene.session.document.header.insertion_units = 6;
     // scale_ratio intentionally exposes literal stored/name ratios for
     // plot settings; scale_list is the unit-aware viewport picker.
     let (paper, drawing) = scene.scale_ratio("1:200").unwrap();
@@ -683,15 +683,15 @@ fn virtual_standard_scale_in_metre_drawing_is_unit_aware() {
 #[test]
 fn custom_metre_scale_keeps_its_exact_stored_paper_to_drawing_ratio() {
     let mut scene = Scene::new();
-    scene.document.header.insertion_units = 6;
+    scene.session.document.header.insertion_units = 6;
     scene.add_layout("P1").unwrap();
-    scene.current_layout = "P1".to_string();
+    scene.session.current_layout = "P1".to_string();
     assert!(scene.add_scale("1:200 m", 1000.0, 200.0));
     let mut vp = document::entities::Viewport::new();
     vp.width = 200.0;
     vp.height = 100.0;
     let viewport = scene
-        .document
+        .session.document
         .add_entity_to_layout(document::EntityType::Viewport(Box::new(vp)), "P1")
         .unwrap();
     assert!(scene
@@ -705,16 +705,16 @@ fn custom_metre_scale_keeps_its_exact_stored_paper_to_drawing_ratio() {
 #[test]
 fn a_picked_scale_reaches_the_layouts_only_viewport() {
     let mut scene = Scene::new();
-    scene.document.header.insertion_units = 4; // The existing 0.02 assertion is in mm.
+    scene.session.document.header.insertion_units = 4; // The existing 0.02 assertion is in mm.
     scene.add_layout("P1").unwrap();
-    scene.current_layout = "P1".to_string();
+    scene.session.current_layout = "P1".to_string();
     assert!(scene.add_scale("1:50", 1.0, 50.0));
     let viewport = |scene: &mut Scene| {
         let mut vp = document::entities::Viewport::new();
         vp.width = 100.0;
         vp.height = 100.0;
         scene
-            .document
+            .session.document
             .add_entity_to_layout(document::EntityType::Viewport(Box::new(vp)), "P1")
             .unwrap()
     };
@@ -722,7 +722,7 @@ fn a_picked_scale_reaches_the_layouts_only_viewport() {
     scene.bump_geometry();
     assert_eq!(scene.scale_target_viewport(), Some(only));
     assert!(scene.set_viewport_scale_named("1:50").is_some());
-    let Some(document::EntityType::Viewport(vp)) = scene.document.get_entity(only) else {
+    let Some(document::EntityType::Viewport(vp)) = scene.session.document.get_entity(only) else {
         panic!("viewport");
     };
     assert!((vp.custom_scale - 0.02).abs() < 1e-9);
@@ -736,11 +736,11 @@ fn a_picked_scale_reaches_the_layouts_only_viewport() {
 fn scale_pill_model_layout_unchanged() {
     // Model layout has no viewports: number None, header label, no badge.
     let scene = Scene::new();
-    assert!(scene.current_layout == "Model");
+    assert!(scene.session.current_layout == "Model");
     assert!(scene.first_viewport_scale().is_none());
     assert_eq!(
         scene.displayed_annotation_scale_name(),
-        scene.document.header.current_annotation_scale
+        scene.session.document.header.current_annotation_scale
     );
     assert!(scene.viewport_annotation_scale_synced().is_none());
 }

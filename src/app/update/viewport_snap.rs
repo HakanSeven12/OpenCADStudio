@@ -405,7 +405,7 @@ impl OpenCADStudio {
             if !matches!(
                 self.tabs[tab]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(source.source.handle),
                 Some(document::EntityType::Insert(_))
             ) {
@@ -414,7 +414,7 @@ impl OpenCADStudio {
             if source.snap_type == SnapType::Insertion {
                 let Some(document::EntityType::Insert(insert)) = self.tabs[tab]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(source.source.handle)
                 else {
                     return false;
@@ -566,7 +566,7 @@ impl OpenCADStudio {
         }
         {
             let scene = &self.tabs[i].scene;
-            if scene.current_layout == "Model" || scene.active_viewport.is_some() {
+            if scene.session.current_layout == "Model" || scene.session.active_viewport.is_some() {
                 return None;
             }
         }

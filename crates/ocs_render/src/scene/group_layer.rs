@@ -5,7 +5,7 @@ impl Scene {
     // ── Group helpers ──────────────────────────────────────────────────────
 
     pub fn groups(&self) -> impl Iterator<Item = &document::objects::Group> {
-        self.document.objects.values().filter_map(|obj| match obj {
+        self.session.document.objects.values().filter_map(|obj| match obj {
             ObjectType::Group(g) => Some(g),
             _ => None,
         })
@@ -21,21 +21,21 @@ impl Scene {
 
     /// Creates a named group from the given handles and registers it in the group dictionary.
     pub fn create_group(&mut self, name: String, handles: Vec<Handle>) -> Handle {
-        let group_dict_handle = self.document.header.acad_group_dict_handle;
+        let group_dict_handle = self.session.document.header.acad_group_dict_handle;
         let mut group = document::objects::Group::new(&name);
-        group.handle = self.document.allocate_handle();
+        group.handle = self.session.document.allocate_handle();
         group.owner = group_dict_handle;
         group.add_entities(handles);
         let gh = group.handle;
         if self.is_recording_undo() {
-            let before = self.document.objects.get(&group_dict_handle).cloned();
+            let before = self.session.document.objects.get(&group_dict_handle).cloned();
             self.record_undo_object_before(group_dict_handle, before);
             self.record_undo_object_before(gh, None);
         }
         self.set_group_member_reactors(gh, &group.entities, true);
-        self.document.objects.insert(gh, ObjectType::Group(group));
+        self.session.document.objects.insert(gh, ObjectType::Group(group));
         if let Some(ObjectType::Dictionary(dict)) =
-            self.document.objects.get_mut(&group_dict_handle)
+            self.session.document.objects.get_mut(&group_dict_handle)
         {
             dict.add_entry(&name, gh);
         }
@@ -55,11 +55,11 @@ impl Scene {
         let handle = group.handle;
         let mut updated = group.clone();
         updated.name = new_name.to_string();
-        self.document
+        self.session.document
             .objects
             .insert(handle, ObjectType::Group(updated));
-        let dict_handle = self.document.header.acad_group_dict_handle;
-        if let Some(ObjectType::Dictionary(dict)) = self.document.objects.get_mut(&dict_handle) {
+        let dict_handle = self.session.document.header.acad_group_dict_handle;
+        if let Some(ObjectType::Dictionary(dict)) = self.session.document.objects.get_mut(&dict_handle) {
             if dict.remove(old_name).is_some() {
                 dict.insert(new_name, handle);
             }
@@ -79,7 +79,7 @@ impl Scene {
         updated.add_entity(handle);
         let group_handle = updated.handle;
         self.set_group_member_reactors(group_handle, &updated.entities, true);
-        self.document
+        self.session.document
             .objects
             .insert(group_handle, ObjectType::Group(updated));
         self.bump_groups_epoch();
@@ -100,7 +100,7 @@ impl Scene {
         }
         let group_handle = updated.handle;
         self.set_group_member_reactors(group_handle, &updated.entities, false);
-        self.document
+        self.session.document
             .objects
             .insert(group_handle, ObjectType::Group(updated));
         self.bump_groups_epoch();
@@ -110,17 +110,17 @@ impl Scene {
     /// Keep member back-links and their first-touch undo images together.
     fn set_group_member_reactors(&mut self, group: Handle, members: &[Handle], add: bool) {
         for &member in members {
-            let Some(entity) = self.document.get_entity(member) else {
+            let Some(entity) = self.session.document.get_entity(member) else {
                 continue;
             };
             if entity.common().reactors.contains(&group) == add {
                 continue;
             }
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(member);
+                let before = self.session.document.get_entity_arc(member);
                 self.record_undo_before(member, before);
             }
-            if let Some(entity) = self.document.get_entity_mut(member) {
+            if let Some(entity) = self.session.document.get_entity_mut(member) {
                 let reactors = &mut entity.common_mut().reactors;
                 if add {
                     reactors.push(group);
@@ -151,7 +151,7 @@ impl Scene {
             return 0;
         }
         let sources: Vec<_> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|obj| match obj {
@@ -182,7 +182,7 @@ impl Scene {
         sources: Vec<document::objects::Group>,
         handle_map: &rustc_hash::FxHashMap<Handle, Handle>,
     ) -> usize {
-        let group_dict_handle = self.document.header.acad_group_dict_handle;
+        let group_dict_handle = self.session.document.header.acad_group_dict_handle;
         let mut copied = 0;
         let mut dictionary_recorded = false;
         for source in sources {
@@ -196,23 +196,23 @@ impl Scene {
             }
             let name = self.unique_group_copy_name(&source.name);
             let mut group = source;
-            group.handle = self.document.allocate_handle();
+            group.handle = self.session.document.allocate_handle();
             group.owner = group_dict_handle;
             group.name = name.clone();
             group.entities = entities;
             let gh = group.handle;
             if self.is_recording_undo() {
                 if !dictionary_recorded {
-                    let before = self.document.objects.get(&group_dict_handle).cloned();
+                    let before = self.session.document.objects.get(&group_dict_handle).cloned();
                     self.record_undo_object_before(group_dict_handle, before);
                     dictionary_recorded = true;
                 }
                 self.record_undo_object_before(gh, None);
             }
             self.set_group_member_reactors(gh, &group.entities, true);
-            self.document.objects.insert(gh, ObjectType::Group(group));
+            self.session.document.objects.insert(gh, ObjectType::Group(group));
             if let Some(ObjectType::Dictionary(dict)) =
-                self.document.objects.get_mut(&group_dict_handle)
+                self.session.document.objects.get_mut(&group_dict_handle)
             {
                 dict.add_entry(&name, gh);
             }
@@ -225,9 +225,9 @@ impl Scene {
     }
 
     fn unique_group_copy_name(&self, source: &str) -> String {
-        let group_dict_handle = self.document.header.acad_group_dict_handle;
+        let group_dict_handle = self.session.document.header.acad_group_dict_handle;
         let exists = |name: &str| {
-            self.document
+            self.session.document
                 .objects
                 .get(&group_dict_handle)
                 .and_then(|obj| match obj {
@@ -252,9 +252,9 @@ impl Scene {
     /// Dissolves all groups that contain any of the given handles.
     /// Returns the number of groups removed.
     pub fn delete_groups_containing(&mut self, handles: &[Handle]) -> usize {
-        let group_dict_handle = self.document.header.acad_group_dict_handle;
+        let group_dict_handle = self.session.document.header.acad_group_dict_handle;
         let to_delete: Vec<Handle> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|obj| match obj {
@@ -264,24 +264,24 @@ impl Scene {
             .collect();
         let count = to_delete.len();
         if count > 0 && self.is_recording_undo() {
-            let before = self.document.objects.get(&group_dict_handle).cloned();
+            let before = self.session.document.objects.get(&group_dict_handle).cloned();
             self.record_undo_object_before(group_dict_handle, before);
         }
         for gh in &to_delete {
-            if let Some(ObjectType::Group(group)) = self.document.objects.get(gh) {
+            if let Some(ObjectType::Group(group)) = self.session.document.objects.get(gh) {
                 let members = group.entities.clone();
                 if self.is_recording_undo() {
-                    let before = self.document.objects.get(gh).cloned();
+                    let before = self.session.document.objects.get(gh).cloned();
                     self.record_undo_object_before(*gh, before);
                 }
                 self.set_group_member_reactors(*gh, &members, false);
             }
             if let Some(ObjectType::Dictionary(dict)) =
-                self.document.objects.get_mut(&group_dict_handle)
+                self.session.document.objects.get_mut(&group_dict_handle)
             {
                 dict.entries.retain(|(_, h)| h != gh);
             }
-            self.document.objects.remove(gh);
+            self.session.document.objects.remove(gh);
         }
         if count > 0 {
             self.bump_groups_epoch();
@@ -300,7 +300,7 @@ impl Scene {
     /// in rollover / marquee latency on large drawings.
     pub fn handles_expanded_for_selectable_groups(&self, handles: &[Handle]) -> HashSet<Handle> {
         let mut expanded: HashSet<Handle> = handles.iter().copied().collect();
-        if self.document.header.pick_style & 1 == 0 {
+        if self.session.document.header.pick_style & 1 == 0 {
             return expanded;
         }
         let wanted: HashSet<Handle> = handles.iter().copied().collect();
@@ -319,7 +319,7 @@ impl Scene {
         &self,
     ) -> std::sync::Arc<Vec<(Handle, std::sync::Arc<Vec<Handle>>)>> {
         let epoch = self.epochs.groups_epoch;
-        let group_select = self.document.header.pick_style & 1 != 0;
+        let group_select = self.session.document.header.pick_style & 1 != 0;
         let mut snapshot = self.tessellation.groups_snapshot.borrow_mut();
         if let Some((cached_epoch, cached_group_select, groups)) = snapshot.as_ref() {
             if *cached_epoch == epoch && *cached_group_select == group_select {
@@ -327,7 +327,7 @@ impl Scene {
             }
         }
         let groups: Vec<(Handle, std::sync::Arc<Vec<Handle>>)> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|obj| match obj {
@@ -345,7 +345,7 @@ impl Scene {
     /// How many selectable groups have a member among `handles`, under
     /// PICKSTYLE group selection (0 when it is off).
     pub fn selectable_groups_touching(&self, handles: &[Handle]) -> usize {
-        if self.document.header.pick_style & 1 == 0 {
+        if self.session.document.header.pick_style & 1 == 0 {
             return 0;
         }
         let wanted: HashSet<Handle> = handles.iter().copied().collect();
@@ -357,14 +357,14 @@ impl Scene {
     /// Selectable groups picked whole (PICKSTYLE picks groups and every
     /// member is selected), each with the extents of its members.
     pub fn selected_whole_groups(&self) -> Vec<(Vec<Handle>, glam::DVec3, glam::DVec3)> {
-        if self.document.header.pick_style & 1 == 0 {
+        if self.session.document.header.pick_style & 1 == 0 {
             return Vec::new();
         }
         self.groups()
             .filter(|group| {
                 group.selectable
                     && !group.entities.is_empty()
-                    && group.entities.iter().all(|h| self.selection_set.selected.contains(h))
+                    && group.entities.iter().all(|h| self.session.selection_set.selected.contains(h))
             })
             .filter_map(|group| {
                 let mut min = glam::DVec3::splat(f64::INFINITY);
@@ -372,10 +372,10 @@ impl Scene {
                 for entity in group
                     .entities
                     .iter()
-                    .filter_map(|h| self.document.get_entity(*h))
+                    .filter_map(|h| self.session.document.get_entity(*h))
                 {
                     let (a, b) =
-                        crate::scene::convert::tess::entity_bounds_in(&self.document, entity);
+                        crate::scene::convert::tess::entity_bounds_in(&self.session.document, entity);
                     min = min.min(glam::DVec3::from_array(a));
                     max = max.max(glam::DVec3::from_array(b));
                 }
@@ -386,10 +386,10 @@ impl Scene {
 
     /// If any handle belongs to a selectable group, also select every member.
     pub fn expand_selection_for_groups(&mut self, handles: &[Handle]) {
-        let previous_len = self.selection_set.selected.len();
-        self.selection_set.selected
+        let previous_len = self.session.selection_set.selected.len();
+        self.session.selection_set.selected
             .extend(self.handles_expanded_for_selectable_groups(handles));
-        if self.selection_set.selected.len() != previous_len {
+        if self.session.selection_set.selected.len() != previous_len {
             self.bump_selection_set();
         }
     }
@@ -453,7 +453,7 @@ mod group_reactor_tests {
         let (mut scene, members) = two_lines();
         let group = scene.create_group("G1".into(), vec![members[0], members[1], members[0]]);
         for member in members {
-            let reactors = &scene.document.get_entity(member).unwrap().common().reactors;
+            let reactors = &scene.session.document.get_entity(member).unwrap().common().reactors;
             assert_eq!(reactors.iter().filter(|&&h| h == group).count(), 1);
         }
     }
@@ -461,9 +461,9 @@ mod group_reactor_tests {
     #[test]
     fn deleting_group_clears_member_reactors() {
         let (mut scene, members) = two_lines();
-        let unrelated = scene.document.allocate_handle();
+        let unrelated = scene.session.document.allocate_handle();
         scene
-            .document
+            .session.document
             .get_entity_mut(members[0])
             .unwrap()
             .common_mut()
@@ -474,7 +474,7 @@ mod group_reactor_tests {
         // Duplicates must also be removed without touching other reactors.
         for member in members {
             scene
-                .document
+                .session.document
                 .get_entity_mut(member)
                 .unwrap()
                 .common_mut()
@@ -485,7 +485,7 @@ mod group_reactor_tests {
             .iter()
             .map(|&h| {
                 scene
-                    .document
+                    .session.document
                     .get_entity(h)
                     .unwrap()
                     .common()
@@ -495,10 +495,10 @@ mod group_reactor_tests {
             .collect();
         scene.begin_undo_recording();
         assert_eq!(scene.delete_groups_containing(&[members[1]]), 1);
-        assert!(!scene.document.objects.contains_key(&group));
+        assert!(!scene.session.document.objects.contains_key(&group));
         for member in members {
             assert!(!scene
-                .document
+                .session.document
                 .get_entity(member)
                 .unwrap()
                 .common()
@@ -507,7 +507,7 @@ mod group_reactor_tests {
         }
         assert_eq!(
             scene
-                .document
+                .session.document
                 .get_entity(members[0])
                 .unwrap()
                 .common()
@@ -518,12 +518,12 @@ mod group_reactor_tests {
         assert_eq!(recorded.len(), 2);
         let delta: Vec<_> = recorded
             .into_iter()
-            .map(|(h, before)| (h, before, scene.document.get_entity_arc(h)))
+            .map(|(h, before)| (h, before, scene.session.document.get_entity_arc(h)))
             .collect();
         scene.apply_entity_delta(&delta, true);
         for (member, expected) in members.into_iter().zip(before) {
             assert_eq!(
-                scene.document.get_entity(member).unwrap().common().reactors,
+                scene.session.document.get_entity(member).unwrap().common().reactors,
                 expected
             );
         }
@@ -542,12 +542,12 @@ mod group_reactor_tests {
         );
         let delta: Vec<_> = recorded
             .into_iter()
-            .map(|(h, before)| (h, before, scene.document.get_entity_arc(h)))
+            .map(|(h, before)| (h, before, scene.session.document.get_entity_arc(h)))
             .collect();
         scene.apply_entity_delta(&delta, true);
         for member in members {
             assert!(scene
-                .document
+                .session.document
                 .get_entity(member)
                 .unwrap()
                 .common()
@@ -557,7 +557,7 @@ mod group_reactor_tests {
         scene.apply_entity_delta(&delta, false);
         for member in members {
             assert_eq!(
-                scene.document.get_entity(member).unwrap().common().reactors,
+                scene.session.document.get_entity(member).unwrap().common().reactors,
                 vec![group]
             );
         }

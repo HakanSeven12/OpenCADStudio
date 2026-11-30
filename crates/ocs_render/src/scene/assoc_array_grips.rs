@@ -924,7 +924,7 @@ mod tests {
     }
 
     fn array(scene: &Scene, insert: document::Handle) -> AssocArray {
-        array_of_insert(&scene.document, insert).expect("array")
+        array_of_insert(&scene.session.document, insert).expect("array")
     }
 
     fn grip_at(grips: &[Grip], kind: Kind) -> Option<DVec3> {
@@ -940,13 +940,13 @@ mod tests {
 
     fn param(scene: &Scene, insert: document::Handle, name: &str) -> f64 {
         let array = array(scene, insert);
-        array::param_value(array::value_params(&scene.document, &array), name).unwrap()
+        array::param_value(array::value_params(&scene.session.document, &array), name).unwrap()
     }
 
     fn item_count(scene: &Scene, insert: document::Handle) -> usize {
         let array = array(scene, insert);
         scene
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|record| record.handle == array.array_block)
@@ -955,7 +955,7 @@ mod tests {
             .iter()
             .filter(|handle| {
                 matches!(
-                    scene.document.get_entity(**handle),
+                    scene.session.document.get_entity(**handle),
                     Some(EntityType::Insert(_))
                 )
             })
@@ -978,7 +978,7 @@ mod tests {
     #[test]
     fn rectangular_arrows_sit_on_the_last_and_second_items() {
         let (scene, insert) = rectangular(3, 2);
-        let grips = grips(&scene.document, &array(&scene, insert));
+        let grips = grips(&scene.session.document, &array(&scene, insert));
         let origin = grip_at(&grips, Kind::ColumnCount).unwrap() - DVec3::new(40.0, 0.0, 0.0);
         assert!(close(
             grip_at(&grips, Kind::ColumnSpacing).unwrap(),
@@ -1005,9 +1005,9 @@ mod tests {
     fn rectangular_count_arrow_counts_steps_or_stretches_with_ctrl() {
         let (scene, insert) = rectangular(3, 2);
         let array = array(&scene, insert);
-        let origin = grip_at(&grips(&scene.document, &array), Kind::ColumnCount).unwrap()
+        let origin = grip_at(&grips(&scene.session.document, &array), Kind::ColumnCount).unwrap()
             - DVec3::new(40.0, 0.0, 0.0);
-        let count = drag(&scene.document, &array, Kind::ColumnCount).unwrap();
+        let count = drag(&scene.session.document, &array, Kind::ColumnCount).unwrap();
         // 101 along with spacing 20: 5 steps, 6 columns; off-axis movement ignored.
         assert_eq!(
             count.changes(origin + DVec3::new(101.0, 7.0, 0.0), false),
@@ -1023,12 +1023,12 @@ mod tests {
             count.changes(origin + DVec3::new(101.0, 0.0, 0.0), true),
             vec![("ItemSpacing", 50.5)]
         );
-        let corner = drag(&scene.document, &array, Kind::RowAndColumnCount).unwrap();
+        let corner = drag(&scene.session.document, &array, Kind::RowAndColumnCount).unwrap();
         assert_eq!(
             corner.changes(origin + DVec3::new(61.0, 95.0, 0.0), false),
             vec![("Items", 4.0), ("Rows", 4.0)]
         );
-        let spacing = drag(&scene.document, &array, Kind::ColumnSpacing).unwrap();
+        let spacing = drag(&scene.session.document, &array, Kind::ColumnSpacing).unwrap();
         assert_eq!(
             spacing.changes(origin + DVec3::new(25.0, 3.0, 0.0), false),
             vec![("ItemSpacing", 25.0)]
@@ -1041,16 +1041,16 @@ mod tests {
     fn rectangular_count_arrow_rebuilds_the_items() {
         let (mut scene, insert) = rectangular(3, 2);
         let target = array(&scene, insert);
-        let origin = grip_at(&grips(&scene.document, &target), Kind::ColumnCount).unwrap()
+        let origin = grip_at(&grips(&scene.session.document, &target), Kind::ColumnCount).unwrap()
             - DVec3::new(40.0, 0.0, 0.0);
-        let changes = drag(&scene.document, &target, Kind::ColumnCount)
+        let changes = drag(&scene.session.document, &target, Kind::ColumnCount)
             .unwrap()
             .changes(origin + DVec3::new(100.0, 0.0, 0.0), false);
         array::update(&mut scene, &target, &changes).unwrap();
         assert_eq!(param(&scene, insert, "Items"), 6.0);
         assert_eq!(item_count(&scene, insert), 12);
         // The arrow moved with the last column.
-        let moved = grips(&scene.document, &array(&scene, insert));
+        let moved = grips(&scene.session.document, &array(&scene, insert));
         assert!(close(
             grip_at(&moved, Kind::ColumnCount).unwrap(),
             origin + DVec3::new(100.0, 0.0, 0.0)
@@ -1060,7 +1060,7 @@ mod tests {
     #[test]
     fn single_item_array_still_has_count_arrows() {
         let (scene, insert) = rectangular(1, 1);
-        let grips = grips(&scene.document, &array(&scene, insert));
+        let grips = grips(&scene.session.document, &array(&scene, insert));
         assert!(grip_at(&grips, Kind::ColumnCount).is_some());
         assert!(grip_at(&grips, Kind::RowCount).is_some());
         assert!(grip_at(&grips, Kind::RowAndColumnCount).is_none());
@@ -1076,7 +1076,7 @@ mod tests {
         };
         let insert =
             create_from_spec(&mut scene, &[source], DVec3::new(50.0, 0.0, 0.0), &spec).unwrap();
-        let center = drag(&scene.document, &array(&scene, insert), Kind::Radius)
+        let center = drag(&scene.session.document, &array(&scene, insert), Kind::Radius)
             .unwrap()
             .anchor();
         (scene, insert, center)
@@ -1091,7 +1091,7 @@ mod tests {
     fn polar_arrows_change_items_angle_and_radius() {
         let (scene, insert, center) = polar(4, TAU);
         let array = array(&scene, insert);
-        let grips = grips(&scene.document, &array);
+        let grips = grips(&scene.session.document, &array);
         let first = grip_at(&grips, Kind::Radius).unwrap();
         let radius = first.distance(center);
         assert!(
@@ -1107,7 +1107,7 @@ mod tests {
             on_circle(center, radius, 90.0)
         ));
 
-        let count = drag(&scene.document, &array, Kind::ItemCount).unwrap();
+        let count = drag(&scene.session.document, &array, Kind::ItemCount).unwrap();
         // 100 degrees at 90 degrees per item: 2 items over a quarter turn.
         assert_eq!(
             count.changes(on_circle(center, radius, 100.0), false),
@@ -1123,12 +1123,12 @@ mod tests {
         assert_eq!(ctrl[0].0, "FillAngle");
         assert!((ctrl[0].1 - 120f64.to_radians()).abs() < 1e-9);
 
-        let angle = drag(&scene.document, &array, Kind::ItemAngle).unwrap();
+        let angle = drag(&scene.session.document, &array, Kind::ItemAngle).unwrap();
         let fill = angle.changes(on_circle(center, radius, 60.0), false);
         assert_eq!(fill[0].0, "FillAngle");
         assert!((fill[0].1 - PI).abs() < 1e-9, "{fill:?}");
 
-        let radius_drag = drag(&scene.document, &array, Kind::Radius).unwrap();
+        let radius_drag = drag(&scene.session.document, &array, Kind::Radius).unwrap();
         let changed = radius_drag.changes(on_circle(center, radius + 30.0, 0.0), false);
         assert_eq!(changed[0].0, "Radius");
         assert!((changed[0].1 - (radius + 30.0)).abs() < 1e-9, "{changed:?}");
@@ -1141,10 +1141,10 @@ mod tests {
     fn polar_count_arrow_rebuilds_the_items() {
         let (mut scene, insert, center) = polar(4, TAU);
         let target = array(&scene, insert);
-        let radius = grip_at(&grips(&scene.document, &target), Kind::Radius)
+        let radius = grip_at(&grips(&scene.session.document, &target), Kind::Radius)
             .unwrap()
             .distance(center);
-        let changes = drag(&scene.document, &target, Kind::ItemCount)
+        let changes = drag(&scene.session.document, &target, Kind::ItemCount)
             .unwrap()
             .changes(on_circle(center, radius, 100.0), false);
         array::update(&mut scene, &target, &changes).unwrap();
@@ -1158,7 +1158,7 @@ mod tests {
         let target = array(&scene, insert);
         array::update(&mut scene, &target, &[("Rows", 3.0), ("RowSpacing", 10.0)]).unwrap();
         let target = array(&scene, insert);
-        let grips = grips(&scene.document, &target);
+        let grips = grips(&scene.session.document, &target);
         let first = grip_at(&grips, Kind::Radius).unwrap();
         let outwards = (first - center).normalize();
         let rows = grips
@@ -1175,12 +1175,12 @@ mod tests {
             grip_at(&grips, Kind::RowSpacing).unwrap(),
             first + outwards * 10.0
         ));
-        let count = drag(&scene.document, &target, Kind::RowCount).unwrap();
+        let count = drag(&scene.session.document, &target, Kind::RowCount).unwrap();
         assert_eq!(
             count.changes(first + outwards * 41.0, false),
             vec![("Rows", 5.0)]
         );
-        let spacing = drag(&scene.document, &target, Kind::RowSpacing).unwrap();
+        let spacing = drag(&scene.session.document, &target, Kind::RowSpacing).unwrap();
         assert_eq!(
             spacing.changes(first + outwards * 15.0, false),
             vec![("RowSpacing", 15.0)]
@@ -1208,7 +1208,7 @@ mod tests {
     fn path_count_arrow_fits_items_on_the_path() {
         let (scene, insert) = path(false);
         let array = array(&scene, insert);
-        let grips = grips(&scene.document, &array);
+        let grips = grips(&scene.session.document, &array);
         assert!(close(
             grip_at(&grips, Kind::ItemCount).unwrap(),
             DVec3::new(40.0, 0.0, 0.0)
@@ -1217,7 +1217,7 @@ mod tests {
             grip_at(&grips, Kind::ItemSpacing).unwrap(),
             DVec3::new(20.0, 0.0, 0.0)
         ));
-        let count = drag(&scene.document, &array, Kind::ItemCount).unwrap();
+        let count = drag(&scene.session.document, &array, Kind::ItemCount).unwrap();
         assert_eq!(
             count.changes(DVec3::new(75.0, 3.0, 0.0), false),
             vec![("Items", 5.0)]
@@ -1231,7 +1231,7 @@ mod tests {
             count.changes(DVec3::new(60.0, 0.0, 0.0), true),
             vec![("ItemSpacing", 30.0)]
         );
-        let spacing = drag(&scene.document, &array, Kind::ItemSpacing).unwrap();
+        let spacing = drag(&scene.session.document, &array, Kind::ItemSpacing).unwrap();
         assert_eq!(
             spacing.changes(DVec3::new(35.0, -2.0, 0.0), false),
             vec![("ItemSpacing", 35.0)]
@@ -1247,11 +1247,11 @@ mod tests {
     fn divided_path_has_no_spacing_arrow_and_counts_freely() {
         let (mut scene, insert) = path(true);
         let target = array(&scene, insert);
-        let grips = grips(&scene.document, &target);
+        let grips = grips(&scene.session.document, &target);
         assert!(grip_at(&grips, Kind::ItemSpacing).is_none());
         let last = grip_at(&grips, Kind::ItemCount).unwrap();
         assert!(close(last, DVec3::new(100.0, 0.0, 0.0)), "{last:?}");
-        let count = drag(&scene.document, &target, Kind::ItemCount).unwrap();
+        let count = drag(&scene.session.document, &target, Kind::ItemCount).unwrap();
         // Divide: 3 items 50 apart; pulled to 150 along means 4 items.
         let changes = count.changes(DVec3::new(150.0, 0.0, 0.0), false);
         assert_eq!(changes, vec![("Items", 4.0)]);

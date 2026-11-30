@@ -16,7 +16,7 @@ fn drawing() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
-    app.tabs[i].scene.document.header.insertion_units = MILLIMETERS;
+    app.tabs[i].scene.session.document.header.insertion_units = MILLIMETERS;
     app.tabs[i].scene.define_block_raw(
         "METRE_LINE",
         Vector3::ZERO,
@@ -27,7 +27,7 @@ fn drawing() -> OpenCADStudio {
     );
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get_mut("METRE_LINE")
         .expect("the block is defined")
@@ -39,7 +39,7 @@ fn placed(app: &OpenCADStudio) -> document::entities::Insert {
     let i = app.active_tab;
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .find_map(|entity| match entity {
             EntityType::Insert(insert) if insert.block_name == "METRE_LINE" => {

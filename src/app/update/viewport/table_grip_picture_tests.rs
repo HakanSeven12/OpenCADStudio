@@ -32,7 +32,7 @@ fn fixture() -> (OpenCADStudio, Handle) {
     let handle = app.tabs[i]
         .scene
         .add_entity(EntityType::Table(Box::new(source)));
-    assert!(table(&app.tabs[i].scene.document, handle)
+    assert!(table(&app.tabs[i].scene.session.document, handle)
         .block_record_handle
         .is_some());
     (app, handle)
@@ -84,7 +84,7 @@ fn assert_picture(doc: &Document, handle: Handle, width: f64) {
 
 fn drag(app: &mut OpenCADStudio, handle: Handle, id: usize, delta: glam::DVec3) {
     let i = app.active_tab;
-    let t = table(&app.tabs[i].scene.document, handle);
+    let t = table(&app.tabs[i].scene.session.document, handle);
     let range_grips = crate::entities::table::prop_cell_range()
         .map(|range| crate::entities::table::cell_range_grips(t, range))
         .unwrap_or_default();
@@ -129,7 +129,7 @@ fn table_picture_formula_cell_shows_computed_value_not_raw_text() {
     let handle = app.tabs[i]
         .scene
         .add_entity(EntityType::Table(Box::new(source)));
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let t = table(doc, handle);
     assert!(t.block_record_handle.is_some(), "no picture block");
     let record = t
@@ -159,10 +159,10 @@ fn table_picture_formula_cell_shows_computed_value_not_raw_text() {
 fn table_grip_picture_width_preview_commit_and_cancel() {
     let (mut app, h) = fixture();
     let i = app.active_tab;
-    let before = picture(&app.tabs[i].scene.document, h);
+    let before = picture(&app.tabs[i].scene.session.document, h);
     let old_members = app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get(&before.1)
         .unwrap()
@@ -179,16 +179,16 @@ fn table_grip_picture_width_preview_commit_and_cancel() {
         let width = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max)
             - xs.iter().copied().fold(f64::INFINITY, f64::min);
         assert!(
-            (width - table(&app.tabs[i].scene.document, h).total_width()).abs() < 0.01,
+            (width - table(&app.tabs[i].scene.session.document, h).total_width()).abs() < 0.01,
             "preview has stale width: {width}"
         );
         assert!(app.cancel_active_grip_edit());
-        assert_eq!(picture(&app.tabs[i].scene.document, h), before);
-        assert_eq!(table(&app.tabs[i].scene.document, h).total_width(), 80.0);
+        assert_eq!(picture(&app.tabs[i].scene.session.document, h), before);
+        assert_eq!(table(&app.tabs[i].scene.session.document, h).total_width(), 80.0);
     }
     drag(&mut app, h, 1, glam::DVec3::new(40.0, 0.0, 0.0));
     let _ = app.commit_active_grip_edit();
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     assert_picture(doc, h, 120.0);
     assert_eq!(
         picture(doc, h).0,
@@ -202,18 +202,18 @@ fn table_grip_picture_width_preview_commit_and_cancel() {
     // A legacy second table using that name must retain its original picture.
     let (mut app, h) = fixture();
     let i = app.active_tab;
-    let mut shared = app.tabs[i].scene.document.get_entity(h).unwrap().clone();
+    let mut shared = app.tabs[i].scene.session.document.get_entity(h).unwrap().clone();
     shared.common_mut().handle = Handle::NULL;
-    let other = app.tabs[i].scene.document.add_entity(shared).unwrap();
-    let original = picture(&app.tabs[i].scene.document, other);
+    let other = app.tabs[i].scene.session.document.add_entity(shared).unwrap();
+    let original = picture(&app.tabs[i].scene.session.document, other);
     drag(&mut app, h, 1, glam::DVec3::new(40.0, 0.0, 0.0));
     let _ = app.commit_active_grip_edit();
-    assert_picture(&app.tabs[i].scene.document, h, 120.0);
-    assert_eq!(picture(&app.tabs[i].scene.document, other), original);
-    assert_ne!(picture(&app.tabs[i].scene.document, h).0, original.0);
+    assert_picture(&app.tabs[i].scene.session.document, h, 120.0);
+    assert_eq!(picture(&app.tabs[i].scene.session.document, other), original);
+    assert_ne!(picture(&app.tabs[i].scene.session.document, h).0, original.0);
     app.undo_steps(1);
-    assert_eq!(picture(&app.tabs[i].scene.document, h), original);
-    assert_eq!(picture(&app.tabs[i].scene.document, other), original);
+    assert_eq!(picture(&app.tabs[i].scene.session.document, h), original);
+    assert_eq!(picture(&app.tabs[i].scene.session.document, other), original);
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn table_grip_picture_width_survives_dwg_and_dxf() {
     drag(&mut app, h, 1, glam::DVec3::new(40.0, 0.0, 0.0));
     let _ = app.commit_active_grip_edit();
     for ext in ["dwg", "dxf"] {
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let bytes = crate::io::save_to_bytes(doc, ext, doc.version).unwrap();
         let saved = crate::io::load_bytes(&format!("table-grip.{ext}"), bytes).unwrap();
         let h = saved
@@ -239,43 +239,43 @@ fn table_grip_picture_width_survives_dwg_and_dxf() {
 fn table_grip_picture_move_retains_handle_after_resize() {
     let (mut app, h) = fixture();
     let i = app.active_tab;
-    let original = picture(&app.tabs[i].scene.document, h);
+    let original = picture(&app.tabs[i].scene.session.document, h);
     drag(&mut app, h, 0, glam::DVec3::new(5.0, 7.0, 0.0));
     let _ = app.commit_active_grip_edit();
     assert_eq!(
-        table(&app.tabs[i].scene.document, h).block_record_handle,
+        table(&app.tabs[i].scene.session.document, h).block_record_handle,
         Some(original.0)
     );
-    assert_eq!(picture(&app.tabs[i].scene.document, h), original);
+    assert_eq!(picture(&app.tabs[i].scene.session.document, h), original);
     drag(&mut app, h, 1, glam::DVec3::new(40.0, 0.0, 0.0));
     let _ = app.commit_active_grip_edit();
-    assert_picture(&app.tabs[i].scene.document, h, 120.0);
-    let before = picture(&app.tabs[i].scene.document, h);
-    let handle_before = table(&app.tabs[i].scene.document, h).block_record_handle;
+    assert_picture(&app.tabs[i].scene.session.document, h, 120.0);
+    let before = picture(&app.tabs[i].scene.session.document, h);
+    let handle_before = table(&app.tabs[i].scene.session.document, h).block_record_handle;
     drag(&mut app, h, 0, glam::DVec3::new(5.0, 7.0, 0.0));
     let _ = app.commit_active_grip_edit();
     assert_eq!(
-        table(&app.tabs[i].scene.document, h).block_record_handle,
+        table(&app.tabs[i].scene.session.document, h).block_record_handle,
         handle_before
     );
-    assert_eq!(picture(&app.tabs[i].scene.document, h), before);
+    assert_eq!(picture(&app.tabs[i].scene.session.document, h), before);
 }
 
 #[test]
 fn table_grip_picture_width_undo_restores_old_picture() {
     let (mut app, h) = fixture();
     let i = app.active_tab;
-    let before = picture(&app.tabs[i].scene.document, h);
+    let before = picture(&app.tabs[i].scene.session.document, h);
     let depth = app.tabs[i].history.undo_stack.len();
     drag(&mut app, h, 1, glam::DVec3::new(40.0, 0.0, 0.0));
     let _ = app.commit_active_grip_edit();
-    assert_picture(&app.tabs[i].scene.document, h, 120.0);
+    assert_picture(&app.tabs[i].scene.session.document, h, 120.0);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     app.undo_steps(1);
-    assert_eq!(table(&app.tabs[i].scene.document, h).total_width(), 80.0);
-    assert_eq!(picture(&app.tabs[i].scene.document, h), before);
+    assert_eq!(table(&app.tabs[i].scene.session.document, h).total_width(), 80.0);
+    assert_eq!(picture(&app.tabs[i].scene.session.document, h), before);
     app.redo_steps(1);
-    assert_picture(&app.tabs[i].scene.document, h, 120.0);
+    assert_picture(&app.tabs[i].scene.session.document, h, 120.0);
 }
 
 /// Dragging a picked cell's fill diamond reaches the cell under the cursor
@@ -302,7 +302,7 @@ fn table_fill_drag_reaches_the_cell_under_the_cursor_with_drawing_aids_on() {
         // the cursor goes inside cell (1, 1), next to the row line at y = -20
         // and the column line at x = 20, both of which run to the table edge.
         drag(&mut app, h, fill, glam::DVec3::new(3.0, -9.0, 0.0));
-        let cells = app.tabs[i].scene.selection_set.table_cells;
+        let cells = app.tabs[i].scene.session.selection_set.table_cells;
         crate::entities::table::set_prop_cell_range(None);
         let cells = cells.unwrap_or_else(|| panic!("{aid}: no fill span shown"));
         assert_eq!(
@@ -348,7 +348,7 @@ fn table_fill_copies_formulas_with_moved_references_and_fields() {
     let h = app.tabs[i]
         .scene
         .add_entity(EntityType::Table(Box::new(source)));
-    let document = &mut app.tabs[i].scene.document;
+    let document = &mut app.tabs[i].scene.session.document;
     assert!(crate::entities::table::typed_formula_to_field(
         document, h, 0, 3
     ));
@@ -362,12 +362,12 @@ fn table_fill_copies_formulas_with_moved_references_and_fields() {
         )
         .expect("field cell");
     let formula = |app: &OpenCADStudio, row: usize, column: usize| {
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         crate::entities::table::cell_formula_text(document, table(document, h), row, column)
     };
     let field_code = |app: &OpenCADStudio, row: usize, column: usize| {
         use document::objects::ObjectType;
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         let container = table(document, h)
             .cell(row, column)?
             .contents
@@ -385,7 +385,7 @@ fn table_fill_copies_formulas_with_moved_references_and_fields() {
         }
     };
     let shown = |app: &OpenCADStudio, row: usize, column: usize| {
-        table(&app.tabs[app.active_tab].scene.document, h)
+        table(&app.tabs[app.active_tab].scene.session.document, h)
             .cell(row, column)
             .unwrap()
             .text_value()
@@ -397,7 +397,7 @@ fn table_fill_copies_formulas_with_moved_references_and_fields() {
     // the cursor goes into E3.
     crate::entities::table::set_prop_cell_range(Some((0, 3, 0, 4)));
     drag(&mut app, h, fill, glam::DVec3::new(-3.0, -16.0, 0.0));
-    let cells = app.tabs[i].scene.selection_set.table_cells;
+    let cells = app.tabs[i].scene.session.selection_set.table_cells;
     let _ = app.commit_active_grip_edit();
     crate::entities::table::set_prop_cell_range(None);
     let cells = cells.expect("fill span shown");

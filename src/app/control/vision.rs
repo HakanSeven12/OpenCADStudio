@@ -152,7 +152,7 @@ struct GroundingCandidate {
 
 fn build_space_names(scene: &crate::scene::Scene) -> rustc_hash::FxHashMap<document::Handle, String> {
     scene
-        .document
+        .session.document
         .block_records
         .iter()
         .map(|record| (record.handle, record.name.clone()))
@@ -393,10 +393,10 @@ pub(crate) fn compute_grounding(
 
     let mut candidates = Vec::new();
 
-    for entity in tab.scene.document.entities() {
+    for entity in tab.scene.session.document.entities() {
         let handle = entity.common().handle;
         let (b_min, b_max) =
-            crate::scene::convert::tess::entity_bounds_in(&tab.scene.document, entity);
+            crate::scene::convert::tess::entity_bounds_in(&tab.scene.session.document, entity);
         let min_dvec = glam::DVec3::from(b_min);
         let max_dvec = glam::DVec3::from(b_max);
         if !min_dvec.is_finite() || !max_dvec.is_finite() {
@@ -541,7 +541,7 @@ pub(crate) fn compute_offscreen_grounding(
     let project_ortho_px = |wx: f64, wy: f64| -> (f64, f64) { (w00 * wx + wtx, w11 * wy + wty) };
 
     let mut candidates = Vec::new();
-    for entity in scene.document.entities() {
+    for entity in scene.session.document.entities() {
         let handle = entity.common().handle;
         if !scene.entity_belongs_to_block(handle, entity.common().owner_handle, layout_block) {
             continue;
@@ -549,7 +549,7 @@ pub(crate) fn compute_offscreen_grounding(
         if matches!(
             entity,
             document::EntityType::Viewport(vp)
-                if crate::scene::Scene::is_sheet_viewport(&scene.document, vp)
+                if crate::scene::Scene::is_sheet_viewport(&scene.session.document, vp)
         ) {
             continue;
         }
@@ -563,7 +563,7 @@ pub(crate) fn compute_offscreen_grounding(
             continue;
         }
 
-        let (b_min, b_max) = crate::scene::convert::tess::entity_bounds_in(&scene.document, entity);
+        let (b_min, b_max) = crate::scene::convert::tess::entity_bounds_in(&scene.session.document, entity);
         let min_dvec = glam::DVec3::from(b_min);
         let max_dvec = glam::DVec3::from(b_max);
         if !min_dvec.is_finite() || !max_dvec.is_finite() {
@@ -650,7 +650,7 @@ pub(crate) fn compute_offscreen_grounding(
     if !is_model && camera_override.is_none() {
         let (_, _, vp_handles) = scene.paper_viewport_handles();
         for &vp_handle in vp_handles.iter() {
-            let Some(document::EntityType::Viewport(vp)) = scene.document.get_entity(vp_handle)
+            let Some(document::EntityType::Viewport(vp)) = scene.session.document.get_entity(vp_handle)
             else {
                 continue;
             };
@@ -730,7 +730,7 @@ pub(crate) fn compute_offscreen_grounding(
                 ))
             };
 
-            for entity in scene.document.entities() {
+            for entity in scene.session.document.entities() {
                 let handle = entity.common().handle;
                 if !scene.entity_belongs_to_block(handle, entity.common().owner_handle, model_block)
                 {
@@ -746,7 +746,7 @@ pub(crate) fn compute_offscreen_grounding(
                     continue;
                 }
                 let (b_min, b_max) =
-                    crate::scene::convert::tess::entity_bounds_in(&scene.document, entity);
+                    crate::scene::convert::tess::entity_bounds_in(&scene.session.document, entity);
                 let min_dvec = glam::DVec3::from(b_min);
                 let max_dvec = glam::DVec3::from(b_max);
                 if !min_dvec.is_finite() || !max_dvec.is_finite() {
@@ -1119,7 +1119,7 @@ mod tests {
         let i = app.active_tab;
         let definition = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|record| record.name == "CONST_DEF")
@@ -1127,7 +1127,7 @@ mod tests {
             .handle;
         let child = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find(|entity| entity.common().owner_handle == definition)
             .expect("the definition holds the line")
@@ -1302,7 +1302,7 @@ mod tests {
             Vector3::new(50.0, 30.0, 0.0),
         )));
 
-        scene.document.add_layout("Sheet").expect("unique layout");
+        scene.session.document.add_layout("Sheet").expect("unique layout");
         scene.set_current_layout("Sheet".to_string());
         let sheet_block = scene.current_layout_block_handle_pub();
         let sheet_vp = scene.current_layout_sheet_viewport_handle();
@@ -1367,7 +1367,7 @@ mod tests {
 
         let mut frozen_layer = document::tables::Layer::new("FROZEN_L");
         frozen_layer.flags.frozen = true;
-        let _ = scene.document.layers.add(frozen_layer);
+        let _ = scene.session.document.layers.add(frozen_layer);
         let mut frozen_line = Line::from_points(
             Vector3::new(15.0, 15.0, 0.0),
             Vector3::new(40.0, 25.0, 0.0),
@@ -1377,7 +1377,7 @@ mod tests {
 
         let mut defpoints_layer = document::tables::Layer::new("Defpoints");
         defpoints_layer.is_plottable = false;
-        let _ = scene.document.layers.add(defpoints_layer);
+        let _ = scene.session.document.layers.add(defpoints_layer);
         let mut defpoints_line = Line::from_points(
             Vector3::new(15.0, 15.0, 0.0),
             Vector3::new(40.0, 25.0, 0.0),
@@ -1431,10 +1431,10 @@ mod tests {
 
         // Transient layout helper visits Sheet and restores Model state afterwards
         let resolved_block = scene.with_transient_layout("Sheet", |s| {
-            assert_eq!(s.current_layout, "Sheet");
+            assert_eq!(s.session.current_layout, "Sheet");
             s.current_layout_block_handle_pub()
         });
         assert_eq!(resolved_block, sheet_block);
-        assert_eq!(scene.current_layout, "Model");
+        assert_eq!(scene.session.current_layout, "Model");
     }
 }

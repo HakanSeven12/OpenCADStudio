@@ -146,23 +146,23 @@ impl Scene {
     /// the always-present default layer "0" and empty names are no-ops.
     /// Flags `layer_table_dirty` so the app refreshes its layer lists.
     pub fn ensure_layer(&mut self, name: &str) {
-        if name.trim().is_empty() || self.document.layers.contains(name) {
+        if name.trim().is_empty() || self.session.document.layers.contains(name) {
             return;
         }
         let mut layer = document::tables::Layer::new(name);
-        layer.handle = self.document.allocate_handle();
-        let _ = self.document.layers.add(layer);
+        layer.handle = self.session.document.allocate_handle();
+        let _ = self.session.document.layers.add(layer);
         self.invalidate_layer_dependencies(&[name.to_string()]);
-        self.layer_table_dirty = true;
+        self.session.layer_table_dirty = true;
     }
 
     pub fn ensure_app_id(&mut self, name: &str) {
-        if name.trim().is_empty() || self.document.app_ids.contains(name) {
+        if name.trim().is_empty() || self.session.document.app_ids.contains(name) {
             return;
         }
         let mut app_id = document::tables::AppId::new(name);
-        app_id.handle = self.document.allocate_handle();
-        let _ = self.document.app_ids.add(app_id);
+        app_id.handle = self.session.document.allocate_handle();
+        let _ = self.session.document.app_ids.add(app_id);
     }
 
     fn prepare_section_objects(&mut self, entity: &mut EntityType) -> bool {
@@ -179,17 +179,17 @@ impl Scene {
         };
 
         if extended.common.handle.is_null() {
-            extended.common.handle = self.document.allocate_handle();
+            extended.common.handle = self.session.document.allocate_handle();
         }
         let entity_handle = extended.common.handle;
 
         let valid_settings = matches!(
-            self.document.objects.get(&data.settings_handle),
+            self.session.document.objects.get(&data.settings_handle),
             Some(ObjectType::ClassObject(object))
                 if matches!(&object.data, ClassObjectData::SectionSettings(_))
         );
         if !valid_settings {
-            let settings_handle = self.document.allocate_handle();
+            let settings_handle = self.session.document.allocate_handle();
             let mut settings =
                 ClassObject::new(ClassObjectData::SectionSettings(SectionSettings {
                     current_type: 4,
@@ -201,19 +201,19 @@ impl Scene {
                 }));
             settings.handle = settings_handle;
             settings.owner = entity_handle;
-            self.document
+            self.session.document
                 .objects
                 .insert(settings_handle, ObjectType::ClassObject(settings));
             data.settings_handle = settings_handle;
         } else if let Some(ObjectType::ClassObject(settings)) =
-            self.document.objects.get_mut(&data.settings_handle)
+            self.session.document.objects.get_mut(&data.settings_handle)
         {
             settings.owner = entity_handle;
         }
 
-        let root = crate::scene::annotative::root_named_dict_handle(&mut self.document);
+        let root = crate::scene::annotative::root_named_dict_handle(&mut self.session.document);
         let manager_handle = self
-            .document
+            .session.document
             .objects
             .get(&root)
             .and_then(|object| match object {
@@ -226,22 +226,22 @@ impl Scene {
             })
             .filter(|handle| {
                 matches!(
-                    self.document.objects.get(handle),
+                    self.session.document.objects.get(handle),
                     Some(ObjectType::ClassObject(object))
                         if matches!(&object.data, ClassObjectData::SectionManager(_))
                 )
             })
             .unwrap_or_else(|| {
-                let handle = self.document.allocate_handle();
+                let handle = self.session.document.allocate_handle();
                 let mut manager =
                     ClassObject::new(ClassObjectData::SectionManager(SectionManager::default()));
                 manager.handle = handle;
                 manager.owner = root;
-                self.document
+                self.session.document
                     .objects
                     .insert(handle, ObjectType::ClassObject(manager));
                 if let Some(ObjectType::Dictionary(dictionary)) =
-                    self.document.objects.get_mut(&root)
+                    self.session.document.objects.get_mut(&root)
                 {
                     dictionary
                         .entries
@@ -251,7 +251,7 @@ impl Scene {
                 handle
             });
         if let Some(ObjectType::ClassObject(manager)) =
-            self.document.objects.get_mut(&manager_handle)
+            self.session.document.objects.get_mut(&manager_handle)
         {
             manager.owner = root;
             if let ClassObjectData::SectionManager(manager) = &mut manager.data {
@@ -268,7 +268,7 @@ impl Scene {
             return None;
         }
         let layout_blocks = self.layout_block_handles();
-        self.document
+        self.session.document
             .block_records
             .iter()
             .find(|r| r.handle == owner && Self::is_block_definition_record(r, &layout_blocks))
@@ -305,7 +305,7 @@ impl Scene {
                 if !explicit_owner.is_null() {
                     block_owners.push(explicit_owner);
                 } else if let Some(owner) = self
-                    .document
+                    .session.document
                     .get_entity(handle)
                     .map(|e| e.common().owner_handle)
                     .filter(|oh| !oh.is_null())
@@ -482,11 +482,11 @@ impl Scene {
             None
         };
         let image_seed = self.image_seed_for(&entity);
-        let facet_res = self.document.header.facet_resolution;
+        let facet_res = self.session.document.header.facet_resolution;
         let chordal_deflection =
-            crate::entities::solid3d::display_deflection(&self.document.header, facet_res);
+            crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
         let isolines =
-            crate::entities::solid3d::clamp_header_isolines(self.document.header.isolines);
+            crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         let mesh_seed = if matches!(
             &entity,
             EntityType::Solid3D(_)
@@ -521,7 +521,7 @@ impl Scene {
         // definition mutates non-entity state a pure-entity delta can't undo.
         let creates_layer = self.is_recording_undo()
             && !layer.trim().is_empty()
-            && !self.document.layers.contains(&layer);
+            && !self.session.document.layers.contains(&layer);
         self.ensure_layer(&layer);
         let app_ids: Vec<String> = entity
             .common()
@@ -533,7 +533,7 @@ impl Scene {
         let creates_app_id = self.is_recording_undo()
             && app_ids
                 .iter()
-                .any(|name| !name.trim().is_empty() && !self.document.app_ids.contains(name));
+                .any(|name| !name.trim().is_empty() && !self.session.document.app_ids.contains(name));
         for name in &app_ids {
             self.ensure_app_id(name);
         }
@@ -546,13 +546,13 @@ impl Scene {
         let handle = if let Some(br) = self.block_edit.block_edit_block {
             entity.common_mut().owner_handle = br;
             let authored_definition = matches!(&entity, EntityType::AttributeDefinition(_));
-            let handle = self.document.add_entity(entity).unwrap_or(Handle::NULL);
+            let handle = self.session.document.add_entity(entity).unwrap_or(Handle::NULL);
             // The definition is attributed from the moment it holds one, not
             // only once the editor saves: a file writes the marker for the
             // definition from this flag.
             if authored_definition && !handle.is_null() {
                 if let Some(record) = self
-                    .document
+                    .session.document
                     .block_records
                     .iter_mut()
                     .find(|entry| entry.handle == br)
@@ -561,25 +561,25 @@ impl Scene {
                 }
             }
             if !handle.is_null() {
-                let current = match self.visibility.visibility_states.get(&br) {
+                let current = match self.session.visibility.visibility_states.get(&br) {
                     Some(&index) => index,
-                    None => super::block_visibility::parameter(&self.document, br).map_or(
+                    None => super::block_visibility::parameter(&self.session.document, br).map_or(
                         0,
                         |parameter| {
-                            super::block_visibility::shown_state(&self.document, parameter.handle)
+                            super::block_visibility::shown_state(&self.session.document, parameter.handle)
                         },
                     ),
                 };
-                super::block_visibility::admit_member(&mut self.document, br, handle, current);
+                super::block_visibility::admit_member(&mut self.session.document, br, handle, current);
             }
             handle
-        } else if self.current_layout != "Model" && self.active_viewport.is_none() {
-            let layout_name = self.current_layout.clone();
-            self.document
+        } else if self.session.current_layout != "Model" && self.session.active_viewport.is_none() {
+            let layout_name = self.session.current_layout.clone();
+            self.session.document
                 .add_entity_to_layout(entity, &layout_name)
                 .unwrap_or(Handle::NULL)
         } else {
-            self.document.add_entity(entity).unwrap_or(Handle::NULL)
+            self.session.document.add_entity(entity).unwrap_or(Handle::NULL)
         };
         // Delta-undo: the new handle's before-image is "nothing" (it did not
         // exist). Poison the recording if this add also mutated non-entity
@@ -603,8 +603,8 @@ impl Scene {
         }
 
         if !handle.is_null() {
-            Self::adopt_attributes(&mut self.document, handle);
-            if let Some(keep) = self.visibility.refedit_keep.as_mut() {
+            Self::adopt_attributes(&mut self.session.document, handle);
+            if let Some(keep) = self.session.visibility.refedit_keep.as_mut() {
                 keep.insert(handle);
             }
             self.invalidate_dependency_index();
@@ -622,10 +622,10 @@ impl Scene {
                 for mesh in &mut model.lods {
                     mesh.name = handle.value().to_string();
                 }
-                if let Some(entity) = self.document.get_entity(handle) {
+                if let Some(entity) = self.session.document.get_entity(handle) {
                     let color = self.render_style(entity).0;
                     let material = crate::scene::model::material_model::resolve_material_with_base(
-                        &self.document,
+                        &self.session.document,
                         entity,
                         color,
                         None,
@@ -633,12 +633,12 @@ impl Scene {
                     );
                     material.apply_to_with_face_overrides(
                         &mut model,
-                        &self.document,
+                        &self.session.document,
                         self.models.material_base_dir.as_deref(),
                     );
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
                         &mut model,
-                        &self.document,
+                        &self.session.document,
                         entity,
                     );
                 }
@@ -647,7 +647,7 @@ impl Scene {
             if bump {
                 if affects_blocks {
                     let owner = self
-                        .document
+                        .session.document
                         .get_entity(handle)
                         .map(|e| e.common().owner_handle)
                         .filter(|oh| !oh.is_null());
@@ -682,7 +682,7 @@ impl Scene {
     }
 
     pub fn rename_layer(&mut self, old: &str, new: &str) -> bool {
-        if self.document.rename_layer(old, new).is_err() {
+        if self.session.document.rename_layer(old, new).is_err() {
             return false;
         }
         self.invalidate_dependency_index();
@@ -701,13 +701,13 @@ impl Scene {
         if old.eq_ignore_ascii_case(new) {
             return false;
         }
-        if self.document.block_records.get(new).is_some() {
+        if self.session.document.block_records.get(new).is_some() {
             return false;
         }
         // Anonymous (*) names are program-owned and re-numbered on save; an
         // xref('|') symbol name is bound to the referenced file.
         if self
-            .document
+            .session.document
             .block_records
             .get(old)
             .map(|br| br.is_anonymous() || br.flags.is_xref || br.name.contains('|'))
@@ -715,19 +715,19 @@ impl Scene {
         {
             return false;
         }
-        let Some(mut br) = self.document.block_records.remove(old) else {
+        let Some(mut br) = self.session.document.block_records.remove(old) else {
             return false;
         };
         let block_marker = br.block_entity_handle;
         let record = br.handle;
         br.name = new.to_string();
-        if self.document.block_records.add(br).is_err() {
+        if self.session.document.block_records.add(br).is_err() {
             return false;
         }
         // Every reader resolves the definition's authored name through this
         // XData first, so its name slot must not keep spelling the old name.
         if let Some(mut authored) = self
-            .document
+            .session.document
             .object_xdata(record)
             .and_then(|xdata| xdata.get_record(super::block_authoring::TRUE_NAME))
             .cloned()
@@ -737,15 +737,15 @@ impl Scene {
             }) {
                 *name = document::xdata::XDataValue::String(new.to_string());
             }
-            self.document.set_object_xdata_record(record, authored);
+            self.session.document.set_object_xdata_record(record, authored);
         }
         // Keep the Block marker entity's name in sync (used on DXF/DWG save).
-        if let Some(EntityType::Block(b)) = self.document.get_entity_mut(block_marker) {
+        if let Some(EntityType::Block(b)) = self.session.document.get_entity_mut(block_marker) {
             b.name = new.to_string();
         }
         // Repoint every INSERT reference so all instances keep resolving.
         let mut repointed = Vec::new();
-        for e in self.document.entities_mut() {
+        for e in self.session.document.entities_mut() {
             if let EntityType::Insert(ins) = e {
                 if ins.block_name.eq_ignore_ascii_case(old) {
                     ins.block_name = new.to_string();
@@ -851,7 +851,7 @@ impl Scene {
         if self.is_layer_locked(handle) {
             return false;
         }
-        let Some(existing) = self.document.get_entity(handle) else {
+        let Some(existing) = self.session.document.get_entity(handle) else {
             return false;
         };
         // IPC snapshots omit storage-only payloads (notably Unknown/Extended
@@ -875,7 +875,7 @@ impl Scene {
         let new_layer = entity.common().layer.clone();
         let creates_layer = self.is_recording_undo()
             && !new_layer.trim().is_empty()
-            && !self.document.layers.contains(&new_layer);
+            && !self.session.document.layers.contains(&new_layer);
         self.ensure_layer(&new_layer);
 
         // Rebuild the derived-model seeds from the new entity (as add_entity).
@@ -889,11 +889,11 @@ impl Scene {
             None
         };
         let image_seed = self.image_seed_for(&entity);
-        let facet_res = self.document.header.facet_resolution;
+        let facet_res = self.session.document.header.facet_resolution;
         let chordal_deflection =
-            crate::entities::solid3d::display_deflection(&self.document.header, facet_res);
+            crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
         let isolines =
-            crate::entities::solid3d::clamp_header_isolines(self.document.header.isolines);
+            crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         let mesh_seed = if matches!(
             &entity,
             EntityType::Solid3D(_)
@@ -921,7 +921,7 @@ impl Scene {
         // overwritten) so an undo can restore it, and poison if this replace
         // also created a layer or crossed a block boundary.
         if self.is_recording_undo() {
-            let before = self.document.get_entity_arc(handle);
+            let before = self.session.document.get_entity_arc(handle);
             self.record_undo_before(handle, before);
             if creates_layer || affects_blocks {
                 self.poison_undo_recording();
@@ -929,7 +929,7 @@ impl Scene {
         }
 
         // Write the new entity into the live slot.
-        let Some(slot) = self.document.get_entity_mut(handle) else {
+        let Some(slot) = self.session.document.get_entity_mut(handle) else {
             return false;
         };
         *slot = entity;
@@ -949,10 +949,10 @@ impl Scene {
             self.models.images.insert(handle, model);
         }
         if let Some(mut model) = mesh_seed {
-            if let Some(entity) = self.document.get_entity(handle) {
+            if let Some(entity) = self.session.document.get_entity(handle) {
                 let color = self.render_style(entity).0;
                 let material = crate::scene::model::material_model::resolve_material_with_base(
-                    &self.document,
+                    &self.session.document,
                     entity,
                     color,
                     None,
@@ -960,12 +960,12 @@ impl Scene {
                 );
                 material.apply_to_with_face_overrides(
                     &mut model,
-                    &self.document,
+                    &self.session.document,
                     self.models.material_base_dir.as_deref(),
                 );
                 crate::scene::model::visual_style_model::apply_mesh_visual_style(
                     &mut model,
-                    &self.document,
+                    &self.session.document,
                     entity,
                 );
             }
@@ -991,7 +991,7 @@ impl Scene {
     /// or snap by (PDFOSNAP / UOSNAP) changed.
     pub fn reseed_underlays(&mut self) {
         let handles: Vec<Handle> = self
-            .document
+            .session.document
             .entities()
             .filter(|entity| matches!(entity, EntityType::Underlay(_)))
             .map(|entity| entity.common().handle)
@@ -1011,7 +1011,7 @@ impl Scene {
     #[cfg(target_arch = "wasm32")]
     pub fn reseed_ole_frames(&mut self) {
         let handles: Vec<Handle> = self
-            .document
+            .session.document
             .entities()
             .filter(|entity| matches!(entity, EntityType::Ole2Frame(_)))
             .map(|entity| entity.common().handle)
@@ -1027,7 +1027,7 @@ impl Scene {
     }
 
     pub fn reseed_derived_caches(&mut self, handle: Handle) {
-        let (hatch_seed, image_seed) = match self.document.get_entity(handle) {
+        let (hatch_seed, image_seed) = match self.session.document.get_entity(handle) {
             None => (None, None),
             Some(entity) => {
                 let hatch_seed = if let EntityType::Hatch(dxf) = entity {
@@ -1089,12 +1089,12 @@ impl Scene {
             .iter()
             .filter(|handle| !self.models.solid_models.contains_key(handle))
             .filter_map(|&handle| {
-                let tree = self.document.solid_history_tree(handle);
+                let tree = self.session.document.solid_history_tree(handle);
                 let rebuilt = || {
                     tree.as_ref()
                         .and_then(|tree| ocs_solid::rebuild_history_tree(tree).ok())
                 };
-                let stored = || match self.document.get_entity(handle) {
+                let stored = || match self.session.document.get_entity(handle) {
                     Some(EntityType::Solid3D(solid)) => {
                         crate::scene::convert::solid3d_tess::solid_record(solid)
                     }
@@ -1137,7 +1137,7 @@ impl Scene {
         let mesh_entities: Vec<(Handle, std::sync::Arc<EntityType>)> = handles
             .iter()
             .filter_map(|&handle| {
-                let entity = self.document.get_entity_arc(handle)?;
+                let entity = self.session.document.get_entity_arc(handle)?;
                 matches!(
                     entity.as_ref(),
                     EntityType::Solid3D(_)
@@ -1163,7 +1163,7 @@ impl Scene {
             return;
         }
         let layout_blocks: std::collections::HashSet<Handle> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|o| match o {
@@ -1181,11 +1181,11 @@ impl Scene {
                 (handle, entity, color, top_level)
             })
             .collect();
-        let facet_res = self.document.header.facet_resolution;
+        let facet_res = self.session.document.header.facet_resolution;
         let chordal_deflection =
-            crate::entities::solid3d::display_deflection(&self.document.header, facet_res);
+            crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
         let isolines =
-            crate::entities::solid3d::clamp_header_isolines(self.document.header.isolines);
+            crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         use crate::par::prelude::*;
         let built: Vec<(Handle, MeshLodSet, bool)> = entries
             .into_par_iter()
@@ -1199,7 +1199,7 @@ impl Scene {
                 )
                 .map(|mut mesh| {
                     crate::scene::model::material_model::resolve_material_with_base(
-                        &self.document,
+                        &self.session.document,
                         entity.as_ref(),
                         color,
                         None,
@@ -1207,12 +1207,12 @@ impl Scene {
                     )
                     .apply_to_with_face_overrides(
                         &mut mesh,
-                        &self.document,
+                        &self.session.document,
                         self.models.material_base_dir.as_deref(),
                     );
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
                         &mut mesh,
-                        &self.document,
+                        &self.session.document,
                         entity.as_ref(),
                     );
                     let mesh = if top_level {
@@ -1236,7 +1236,7 @@ impl Scene {
 
     /// Returns the RGBA color for the given layer name.
     pub fn layer_color(&self, layer: &str) -> [f32; 4] {
-        let layer_entry = self.document.layers.get(layer);
+        let layer_entry = self.session.document.layers.get(layer);
         let color = layer_entry
             .map(|l| &l.color)
             .unwrap_or(&document::types::Color::WHITE);
@@ -1259,7 +1259,7 @@ impl Scene {
 
     /// The names of [`Self::custom_block_names`], unsorted and not copied.
     pub fn placeable_block_names(&self) -> impl Iterator<Item = &str> {
-        self.document
+        self.session.document
             .block_records
             .iter()
             .filter(|br| !br.is_standard() && !br.is_layout() && !br.is_anonymous())
@@ -1313,7 +1313,7 @@ impl Scene {
         }
 
         let existing = self
-            .document
+            .session.document
             .block_records
             .get(name)
             .map(|br| (br.handle, br.block_entity_handle));
@@ -1326,7 +1326,7 @@ impl Scene {
                 }
                 // Redefining: remove all existing entities owned by this block record (except Block/BlockEnd)
                 let owned: Vec<Handle> = self
-                    .document
+                    .session.document
                     .entities()
                     .filter(|e| {
                         e.common().owner_handle == existing_br_h
@@ -1336,19 +1336,19 @@ impl Scene {
                     .collect();
                 for h in owned {
                     self.remove_image_definition_reactor(h);
-                    self.document.remove_entity(h);
+                    self.session.document.remove_entity(h);
                     self.clear_derived_caches_for(h);
                     member_changes.push((h, ChangeKind::Removed));
                 }
                 // Update existing BlockRecord fields
-                if let Some(br) = self.document.block_records.get_mut(name) {
+                if let Some(br) = self.session.document.block_records.get_mut(name) {
                     br.units = options.unit;
                     br.description = options.description.clone();
                     br.explodable = options.allow_exploding;
                     br.scale_uniformly = options.scale_uniformly || options.annotative;
                 }
                 // Update existing Block entity fields
-                if let Some(EntityType::Block(b)) = self.document.get_entity_mut(existing_blk_h) {
+                if let Some(EntityType::Block(b)) = self.session.document.get_entity_mut(existing_blk_h) {
                     b.description = options.description.clone();
                     // The new contents are baked relative to the picked base (see
                     // the contract above), so the definition's base point has to
@@ -1357,14 +1357,14 @@ impl Scene {
                     b.base_point = document::types::Vector3::ZERO;
                 }
                 let stale_end = self
-                    .document
+                    .session.document
                     .block_records
                     .get(name)
                     .map(|br| br.block_end_handle)
                     .filter(|handle| !handle.is_null());
                 (existing_br_h, existing_blk_h, stale_end)
             } else {
-                let next = self.document.next_handle();
+                let next = self.session.document.next_handle();
                 let br_handle = Handle::new(next);
                 let block_handle = Handle::new(next + 1);
 
@@ -1375,7 +1375,7 @@ impl Scene {
                 block_record.description = options.description.clone();
                 block_record.explodable = options.allow_exploding;
                 block_record.scale_uniformly = options.scale_uniformly || options.annotative;
-                self.document
+                self.session.document
                     .block_records
                     .add(block_record)
                     .map_err(|e| e.to_string())?;
@@ -1384,7 +1384,7 @@ impl Scene {
                 block.common.handle = block_handle;
                 block.common.owner_handle = br_handle;
                 block.description = options.description.clone();
-                self.document
+                self.session.document
                     .add_entity(EntityType::Block(block))
                     .map_err(|e| e.to_string())?;
                 (br_handle, block_handle, None)
@@ -1394,7 +1394,7 @@ impl Scene {
         let source_entities: Vec<_> = options
             .handles
             .iter()
-            .filter_map(|&h| self.document.get_entity(h).cloned().map(|e| (h, e)))
+            .filter_map(|&h| self.session.document.get_entity(h).cloned().map(|e| (h, e)))
             .collect();
         // No objects at all defines an empty block (the reference's
         // "Continue" / an empty selection at -BLOCK); objects that all vanished
@@ -1410,12 +1410,12 @@ impl Scene {
             view::dispatch::apply_transform(&mut entity, &local);
             entity = crate::scene::explode::normalize_entity_for_block(entity);
             if matches!(&entity, EntityType::Table(_)) {
-                Self::reset_clone_subhandles(&mut self.document, &mut entity);
+                Self::reset_clone_subhandles(&mut self.session.document, &mut entity);
             }
             entity.common_mut().handle = Handle::NULL;
             entity.common_mut().owner_handle = br_handle;
             self.ensure_image_definition(&mut entity);
-            let handle = match self.document.add_entity(entity) {
+            let handle = match self.session.document.add_entity(entity) {
                 Ok(handle) => handle,
                 Err(error) => {
                     let _ = self.close_block_definition(name, br_handle, stale_end);
@@ -1437,14 +1437,14 @@ impl Scene {
         // below is built from.
         let definitions: Vec<document::entities::AttributeDefinition> = {
             let cloned: Vec<document::entities::AttributeDefinition> = self
-                .document
+                .session.document
                 .entities_in_block(name)
                 .filter_map(|entity| match entity {
                     EntityType::AttributeDefinition(definition) => Some(definition.clone()),
                     _ => None,
                 })
                 .collect();
-            Self::sync_attribute_flag(&mut self.document, name);
+            Self::sync_attribute_flag(&mut self.session.document, name);
             cloned
         };
 
@@ -1458,7 +1458,7 @@ impl Scene {
             // Each definition contributes a reference of its own, seeded from
             // its default and placed where the definition draws it, so the
             // converted objects read as the attributed block they became.
-            let base = crate::scene::render_graph::block_base_point(&self.document, name);
+            let base = crate::scene::render_graph::block_base_point(&self.session.document, name);
             let place = crate::scene::render_graph::insert_transform_with_base(&insert, base);
             for definition in &definitions {
                 let mut attribute =
@@ -1471,7 +1471,7 @@ impl Scene {
 
         // The definition's thumbnail (BLOCK_RECORD 310), as the format keeps it.
         let thumbnail = self.block_thumbnail(name);
-        if let Some(br) = self.document.block_records.get_mut(name) {
+        if let Some(br) = self.session.document.block_records.get_mut(name) {
             br.preview_data = thumbnail;
         }
 
@@ -1495,11 +1495,11 @@ impl Scene {
         br_handle: Handle,
         stale: Option<Handle>,
     ) -> Result<(), String> {
-        let end_handle = self.document.allocate_handle();
+        let end_handle = self.session.document.allocate_handle();
         let mut block_end = BlockEnd::new();
         block_end.common.handle = end_handle;
         block_end.common.owner_handle = br_handle;
-        self.document
+        self.session.document
             .add_entity(EntityType::BlockEnd(block_end))
             .map_err(|e| e.to_string())?;
         if let Some(stale) = stale {
@@ -1507,16 +1507,16 @@ impl Scene {
             // blindly would delete the drawing, so only a real ENDBLK owned by
             // this record (or unowned) is replaced.
             let removable = matches!(
-                self.document.get_entity(stale),
+                self.session.document.get_entity(stale),
                 Some(EntityType::BlockEnd(block))
                     if block.common.owner_handle.is_null()
                         || block.common.owner_handle == br_handle
             );
             if removable {
-                self.document.remove_entity(stale);
+                self.session.document.remove_entity(stale);
             }
         }
-        if let Some(record) = self.document.block_records.get_mut(name) {
+        if let Some(record) = self.session.document.block_records.get_mut(name) {
             record.block_end_handle = end_handle;
         }
         Ok(())
@@ -1528,7 +1528,7 @@ impl Scene {
     /// body is left untouched.
     pub fn reterminate_block_definition(&mut self, name: &str) -> Result<(), String> {
         let Some((br_handle, end, last_body)) =
-            self.document.block_records.get(name).map(|record| {
+            self.session.document.block_records.get(name).map(|record| {
                 let last_body = record
                     .entity_handles
                     .iter()
@@ -1542,7 +1542,7 @@ impl Scene {
         };
         if !end.is_null()
             && end.value() > last_body
-            && matches!(self.document.get_entity(end), Some(EntityType::BlockEnd(_)))
+            && matches!(self.session.document.get_entity(end), Some(EntityType::BlockEnd(_)))
         {
             return Ok(());
         }
@@ -1586,8 +1586,8 @@ impl Scene {
     ) {
         use document::xdata::{ExtendedDataRecord, XDataValue as V};
         for app in ["AcadAnnotative", "AcadAnnoPO", "PE_URL"] {
-            view::dispatch::set_entity_xdata(&mut self.document, block_handle, app, None);
-            self.document.remove_object_xdata_record(br_handle, app);
+            view::dispatch::set_entity_xdata(&mut self.session.document, block_handle, app, None);
+            self.session.document.remove_object_xdata_record(br_handle, app);
         }
         let mut records = Vec::new();
         if options.annotative {
@@ -1624,12 +1624,12 @@ impl Scene {
             records.push(link);
         }
         for record in records {
-            if !self.document.app_ids.contains(&record.application_name) {
+            if !self.session.document.app_ids.contains(&record.application_name) {
                 let mut app = document::tables::AppId::new(&record.application_name);
-                app.handle = self.document.allocate_handle();
-                let _ = self.document.app_ids.add(app);
+                app.handle = self.session.document.allocate_handle();
+                let _ = self.session.document.app_ids.add(app);
             }
-            self.document.set_object_xdata_record(br_handle, record);
+            self.session.document.set_object_xdata_record(br_handle, record);
         }
     }
 
@@ -1649,12 +1649,12 @@ impl Scene {
             .definition_handle
             .filter(|h| {
                 matches!(
-                    self.document.objects.get(h),
+                    self.session.document.objects.get(h),
                     Some(ObjectType::ImageDefinition(_))
                 )
             })
             .or_else(|| {
-                self.document
+                self.session.document
                     .objects
                     .iter()
                     .find_map(|(h, object)| match object {
@@ -1666,12 +1666,12 @@ impl Scene {
                         _ => None,
                     })
             });
-        let def_handle = existing.unwrap_or_else(|| self.document.allocate_handle());
-        let root = self.document.header.named_objects_dict_handle;
-        let dictionary = match self.document.objects.get(&root) {
+        let def_handle = existing.unwrap_or_else(|| self.session.document.allocate_handle());
+        let root = self.session.document.header.named_objects_dict_handle;
+        let dictionary = match self.session.document.objects.get(&root) {
             Some(ObjectType::Dictionary(entries)) => entries.get("ACAD_IMAGE_DICT").filter(|h| {
                 matches!(
-                    self.document.objects.get(h),
+                    self.session.document.objects.get(h),
                     Some(ObjectType::Dictionary(_))
                 )
             }),
@@ -1683,25 +1683,25 @@ impl Scene {
                 .into_iter()
                 .flatten()
             {
-                let before = self.document.objects.get(&h).cloned();
+                let before = self.session.document.objects.get(&h).cloned();
                 self.record_undo_object_before(h, before);
             }
         }
         let owner = dictionary.unwrap_or_else(|| {
-            let h = self.document.allocate_handle();
+            let h = self.session.document.allocate_handle();
             self.record_undo_object_before(h, None);
             let mut entries = Dictionary::new();
             entries.handle = h;
             entries.owner = root;
-            self.document
+            self.session.document
                 .objects
                 .insert(h, ObjectType::Dictionary(entries));
-            if let Some(ObjectType::Dictionary(entries)) = self.document.objects.get_mut(&root) {
+            if let Some(ObjectType::Dictionary(entries)) = self.session.document.objects.get_mut(&root) {
                 entries.add_entry("ACAD_IMAGE_DICT", h);
             }
             h
         });
-        if let Some(ObjectType::Dictionary(entries)) = self.document.objects.get_mut(&owner) {
+        if let Some(ObjectType::Dictionary(entries)) = self.session.document.objects.get_mut(&owner) {
             if !entries.entries.iter().any(|(_, h)| *h == def_handle) {
                 let stem = std::path::Path::new(&img.file_path)
                     .file_stem()
@@ -1725,7 +1725,7 @@ impl Scene {
             );
             def.handle = def_handle;
             def.is_loaded = true;
-            self.document
+            self.session.document
                 .objects
                 .insert(def_handle, ObjectType::ImageDefinition(def));
         }
@@ -1733,11 +1733,11 @@ impl Scene {
         // block under its own handle) keeps it.
         if let Some(own) = img.definition_reactor_handle.filter(|h| {
             !img.common.handle.is_null()
-                && matches!(self.document.objects.get(h),
+                && matches!(self.session.document.objects.get(h),
                     Some(ObjectType::ImageDefinitionReactor(r)) if r.owner == img.common.handle)
         }) {
             if let Some(ObjectType::ImageDefinition(def)) =
-                self.document.objects.get_mut(&def_handle)
+                self.session.document.objects.get_mut(&def_handle)
             {
                 def.owner = owner;
                 for h in [owner, own] {
@@ -1752,17 +1752,17 @@ impl Scene {
         // Reserve the image's real handle before making its reactor. Copies
         // arrive with a NULL handle and must never reuse the source's reactor.
         if img.common.handle.is_null() {
-            img.common.handle = self.document.allocate_handle();
+            img.common.handle = self.session.document.allocate_handle();
         }
-        let reactor_handle = self.document.allocate_handle();
+        let reactor_handle = self.session.document.allocate_handle();
         self.record_undo_object_before(reactor_handle, None);
         let mut reactor = ImageDefinitionReactor::new(img.common.handle);
         reactor.handle = reactor_handle;
         reactor.owner = img.common.handle;
-        self.document
+        self.session.document
             .objects
             .insert(reactor_handle, ObjectType::ImageDefinitionReactor(reactor));
-        if let Some(ObjectType::ImageDefinition(def)) = self.document.objects.get_mut(&def_handle) {
+        if let Some(ObjectType::ImageDefinition(def)) = self.session.document.objects.get_mut(&def_handle) {
             def.owner = owner;
             if !def.reactors.contains(&owner) {
                 def.reactors.push(owner);
@@ -1775,13 +1775,13 @@ impl Scene {
 
     /// Remove an erased image's owned reactor, retaining its shared definition.
     pub(super) fn remove_image_definition_reactor(&mut self, handle: Handle) {
-        let Some(EntityType::RasterImage(img)) = self.document.get_entity(handle) else {
+        let Some(EntityType::RasterImage(img)) = self.session.document.get_entity(handle) else {
             return;
         };
         let Some(reactor) = img.definition_reactor_handle else {
             return;
         };
-        if !matches!(self.document.objects.get(&reactor),
+        if !matches!(self.session.document.objects.get(&reactor),
             Some(ObjectType::ImageDefinitionReactor(r)) if r.owner == handle)
         {
             return;
@@ -1789,13 +1789,13 @@ impl Scene {
         let definition = img.definition_handle;
         if self.is_recording_undo() {
             for h in [Some(reactor), definition].into_iter().flatten() {
-                let before = self.document.objects.get(&h).cloned();
+                let before = self.session.document.objects.get(&h).cloned();
                 self.record_undo_object_before(h, before);
             }
         }
-        self.document.objects.remove(&reactor);
+        self.session.document.objects.remove(&reactor);
         if let Some(ObjectType::ImageDefinition(def)) =
-            definition.and_then(|h| self.document.objects.get_mut(&h))
+            definition.and_then(|h| self.session.document.objects.get_mut(&h))
         {
             def.reactors.retain(|h| *h != reactor);
         }
@@ -1846,21 +1846,21 @@ impl Scene {
         if name.starts_with('*') {
             return Err("Block name cannot start with '*'.".into());
         }
-        if self.document.block_records.get(name).is_some() {
+        if self.session.document.block_records.get(name).is_some() {
             return Err(format!("Block \"{name}\" already exists."));
         }
         if entities.is_empty() {
             return Err("Nothing to make into a block.".into());
         }
 
-        let next = self.document.next_handle();
+        let next = self.session.document.next_handle();
         let br_handle = Handle::new(next);
         let block_handle = Handle::new(next + 1);
 
         let mut block_record = document::tables::BlockRecord::new(name);
         block_record.handle = br_handle;
         block_record.block_entity_handle = block_handle;
-        self.document
+        self.session.document
             .block_records
             .add(block_record)
             .map_err(|e| e.to_string())?;
@@ -1868,7 +1868,7 @@ impl Scene {
         let mut block = Block::new(name, document::types::Vector3::ZERO);
         block.common.handle = block_handle;
         block.common.owner_handle = br_handle;
-        self.document
+        self.session.document
             .add_entity(EntityType::Block(block))
             .map_err(|e| e.to_string())?;
 
@@ -1877,29 +1877,29 @@ impl Scene {
         for mut entity in entities {
             view::dispatch::apply_transform(&mut entity, &local);
             entity = crate::scene::explode::normalize_entity_for_block(entity);
-            Self::reset_clone_subhandles(&mut self.document, &mut entity);
+            Self::reset_clone_subhandles(&mut self.session.document, &mut entity);
             entity.common_mut().handle = Handle::NULL;
             entity.common_mut().owner_handle = br_handle;
             self.ensure_image_definition(&mut entity);
             let handle = self
-                .document
+                .session.document
                 .add_entity(entity)
                 .map_err(|e| e.to_string())?;
             entity_handles.push(handle);
         }
         // The terminator is allocated after the body so handle order matches
         // record order inside the definition.
-        let end_handle = self.document.allocate_handle();
+        let end_handle = self.session.document.allocate_handle();
         let mut block_end = BlockEnd::new();
         block_end.common.handle = end_handle;
         block_end.common.owner_handle = br_handle;
-        self.document
+        self.session.document
             .add_entity(EntityType::BlockEnd(block_end))
             .map_err(|e| e.to_string())?;
-        if let Some(record) = self.document.block_records.get_mut(name) {
+        if let Some(record) = self.session.document.block_records.get_mut(name) {
             record.block_end_handle = end_handle;
         }
-        Self::sync_attribute_flag(&mut self.document, name);
+        Self::sync_attribute_flag(&mut self.session.document, name);
         // Solids, surfaces and meshes of a definition draw through their
         // instanced block meshes, which only a tessellation pass creates.
         self.refresh_meshes_for_handles(&entity_handles);
@@ -1949,10 +1949,10 @@ impl Scene {
         entities: Vec<EntityType>,
         bump: bool,
     ) {
-        if name.is_empty() || self.document.block_records.get(name).is_some() {
+        if name.is_empty() || self.session.document.block_records.get(name).is_some() {
             return;
         }
-        let next = self.document.next_handle();
+        let next = self.session.document.next_handle();
         let br_handle = Handle::new(next);
         let block_handle = Handle::new(next + 1);
 
@@ -1961,32 +1961,32 @@ impl Scene {
             && !(block_record.is_model_space() || block_record.is_paper_space());
         block_record.handle = br_handle;
         block_record.block_entity_handle = block_handle;
-        if self.document.block_records.add(block_record).is_err() {
+        if self.session.document.block_records.add(block_record).is_err() {
             return;
         }
 
         let mut block = Block::new(name, base_point);
         block.common.handle = block_handle;
         block.common.owner_handle = br_handle;
-        let _ = self.document.add_entity(EntityType::Block(block));
+        let _ = self.session.document.add_entity(EntityType::Block(block));
 
         let mut added = Vec::new();
         for mut entity in entities {
-            Self::reset_clone_subhandles(&mut self.document, &mut entity);
+            Self::reset_clone_subhandles(&mut self.session.document, &mut entity);
             entity.common_mut().handle = Handle::NULL;
             entity.common_mut().owner_handle = br_handle;
             self.ensure_image_definition(&mut entity);
-            added.extend(self.document.add_entity(entity).ok());
+            added.extend(self.session.document.add_entity(entity).ok());
         }
-        let end_handle = self.document.allocate_handle();
+        let end_handle = self.session.document.allocate_handle();
         let mut block_end = BlockEnd::new();
         block_end.common.handle = end_handle;
         block_end.common.owner_handle = br_handle;
-        let _ = self.document.add_entity(EntityType::BlockEnd(block_end));
-        if let Some(record) = self.document.block_records.get_mut(name) {
+        let _ = self.session.document.add_entity(EntityType::BlockEnd(block_end));
+        if let Some(record) = self.session.document.block_records.get_mut(name) {
             record.block_end_handle = end_handle;
         }
-        Self::sync_attribute_flag(&mut self.document, name);
+        Self::sync_attribute_flag(&mut self.session.document, name);
         self.refresh_meshes_for_handles(&added);
         if bump {
             let changes: Vec<(Handle, ChangeKind)> = added
@@ -2014,7 +2014,7 @@ impl Scene {
         for entity in &entities {
             if let EntityType::Insert(ins) = entity {
                 if crate::scene::block_service::would_create_cycle(
-                    &self.document,
+                    &self.session.document,
                     name,
                     &ins.block_name,
                 ) {
@@ -2026,7 +2026,7 @@ impl Scene {
             }
         }
         let Some((br_handle, block_handle)) = self
-            .document
+            .session.document
             .block_records
             .get(name)
             .map(|br| (br.handle, br.block_entity_handle))
@@ -2035,7 +2035,7 @@ impl Scene {
             return Ok(());
         };
         let stale_end = self
-            .document
+            .session.document
             .block_records
             .get(name)
             .map(|br| br.block_end_handle)
@@ -2046,7 +2046,7 @@ impl Scene {
             ));
         }
         let owned: Vec<Handle> = self
-            .document
+            .session.document
             .entities()
             .filter(|e| {
                 e.common().owner_handle == br_handle
@@ -2056,10 +2056,10 @@ impl Scene {
             .collect();
         for h in &owned {
             self.remove_image_definition_reactor(*h);
-            self.document.remove_entity(*h);
+            self.session.document.remove_entity(*h);
             self.clear_derived_caches_for(*h);
         }
-        if let Some(EntityType::Block(block)) = self.document.get_entity_mut(block_handle) {
+        if let Some(EntityType::Block(block)) = self.session.document.get_entity_mut(block_handle) {
             block.base_point = base_point;
         }
         // The old contents' meshes go with them; the new ones are built.
@@ -2070,17 +2070,17 @@ impl Scene {
             .map(|h| (h, ChangeKind::Removed))
             .collect();
         for mut entity in entities {
-            Self::reset_clone_subhandles(&mut self.document, &mut entity);
+            Self::reset_clone_subhandles(&mut self.session.document, &mut entity);
             entity.common_mut().handle = Handle::NULL;
             entity.common_mut().owner_handle = br_handle;
             self.ensure_image_definition(&mut entity);
-            if let Ok(h) = self.document.add_entity(entity) {
+            if let Ok(h) = self.session.document.add_entity(entity) {
                 added.push(h);
                 changes.push((h, ChangeKind::Added));
             }
         }
         self.close_block_definition(name, br_handle, stale_end)?;
-        Self::sync_attribute_flag(&mut self.document, name);
+        Self::sync_attribute_flag(&mut self.session.document, name);
         self.refresh_meshes_for_handles(&added);
         self.bump_entities_restyled_with_block_deps(&changes, &[br_handle], &[name.to_string()]);
         Ok(())
@@ -2095,7 +2095,7 @@ impl Scene {
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
     ) -> bool {
-        let Some(entity) = self.document.get_entity(handle) else {
+        let Some(entity) = self.session.document.get_entity(handle) else {
             return true;
         };
         // SOLID already renders through its WCS-aware fill triangles.
@@ -2110,7 +2110,7 @@ impl Scene {
             || self.entity_temporarily_hidden(handle)
             || self.layer_hidden(&c.layer)
             || crate::scene::annotative::annotative_offscale_for(
-                &self.document,
+                &self.session.document,
                 c,
                 annotation_scale_handle,
                 all_visible,
@@ -2145,7 +2145,7 @@ impl Scene {
         // instead of the raw ACI table (#415).
         let (bg_color, bg_aci) = match bg {
             document::types::Color::ByLayer => {
-                let layer = self.document.layers.get(&dxf.common.layer);
+                let layer = self.session.document.layers.get(&dxf.common.layer);
                 let aci = layer
                     .and_then(|layer| match &layer.color {
                         document::types::Color::Index(index) => Some(*index),
@@ -2154,7 +2154,7 @@ impl Scene {
                     .unwrap_or(0);
                 (
                     crate::scene::view::render::layer_render_style_viewport(
-                        &self.document,
+                        &self.session.document,
                         &dxf.common.layer,
                         viewport,
                     )
@@ -2188,9 +2188,9 @@ impl Scene {
         depth_map: &HashMap<u64, [f32; 2]>,
         tint_selected: bool,
     ) -> (Option<HatchModel>, HatchModel) {
-        let contextual = self.document.get_entity(handle).map(|entity| {
+        let contextual = self.session.document.get_entity(handle).map(|entity| {
             crate::scene::annotative::entity_for_annotation_context(
-                &self.document,
+                &self.session.document,
                 entity,
                 annotation_scale_handle,
             )
@@ -2199,7 +2199,7 @@ impl Scene {
         let mut m = match entity {
             Some(EntityType::Hatch(dxf))
                 if crate::scene::annotative::active_object_context_for_scale(
-                    &self.document,
+                    &self.session.document,
                     handle,
                     annotation_scale_handle,
                 )
@@ -2215,7 +2215,7 @@ impl Scene {
         let mut backdrop: Option<HatchModel> = None;
         if let Some(e) = entity {
             let mut style =
-                crate::scene::view::render::render_style_for_viewport(&self.document, e, viewport);
+                crate::scene::view::render::render_style_for_viewport(&self.session.document, e, viewport);
             style.0 = crate::scene::view::render::adapt_to_bg(style.0, hatch_bg);
             m.aci = style.4;
             m.line_weight_px = style.3;
@@ -2255,7 +2255,7 @@ impl Scene {
         if let Some(b) = &mut backdrop {
             b.color = self.count_color(handle, b.color, self.current_bg());
         }
-        if tint_selected && self.selection_set.selected.contains(&handle) {
+        if tint_selected && self.session.selection_set.selected.contains(&handle) {
             m.color = [0.15, 0.55, 1.00, m.color[3]];
         }
         let d = depth_map.get(&handle.value()).map_or(0.0, |d| d[0]);
@@ -2308,7 +2308,7 @@ impl Scene {
         // Every content viewport supplies the block it renders. Do not depend
         // on camera/frustum culling to separate paper and model coordinates:
         // overlapping coordinates otherwise make foreign fills visible.
-        let hatch_bg = if self.current_layout != "Model" {
+        let hatch_bg = if self.session.current_layout != "Model" {
             self.view_state.paper_bg_color
         } else {
             self.view_state.bg_color
@@ -2368,7 +2368,7 @@ impl Scene {
         // Background for adapting block-child hatch colours at the leaf (#221).
         // Instanced/owned hatch leaves are produced by the shared scene graph.
         for (host, model) in self.instanced_hatch_models_hosted_for_document(
-            &self.document,
+            &self.session.document,
             target_block,
             hatch_bg,
             tint_selected,
@@ -2399,13 +2399,13 @@ impl Scene {
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
     ) -> Vec<(Handle, HatchModel)> {
-        let hatch_bg = if self.current_layout != "Model" {
+        let hatch_bg = if self.session.current_layout != "Model" {
             self.view_state.paper_bg_color
         } else {
             self.view_state.bg_color
         };
         self.instanced_hatch_models_hosted_for_document(
-            &self.document,
+            &self.session.document,
             target_block,
             hatch_bg,
             false,
@@ -2459,7 +2459,7 @@ impl Scene {
         context: &crate::scene::render_graph::InstanceContext,
     ) -> bool {
         let layer = context.effective_layer(&entity.common().layer);
-        self.document
+        self.session.document
             .layers
             .get(&layer)
             .map(|layer| layer.is_plottable)
@@ -2498,7 +2498,7 @@ impl Scene {
             .copied()
             .filter(|&handle| {
                 matches!(
-                    self.document.get_entity(handle),
+                    self.session.document.get_entity(handle),
                     Some(EntityType::Insert(_))
                 )
             })
@@ -2506,7 +2506,7 @@ impl Scene {
         if targets.is_empty() {
             return Vec::new();
         }
-        let hatch_bg = if self.current_layout != "Model" {
+        let hatch_bg = if self.session.current_layout != "Model" {
             self.view_state.paper_bg_color
         } else {
             self.view_state.bg_color
@@ -2524,7 +2524,7 @@ impl Scene {
             (!frozen.is_empty()).then_some(&frozen),
             self.displayed_annotation_scale_handle(),
             self.annotation_all_visible(),
-            self.active_viewport,
+            self.session.active_viewport,
             Some(&targets),
             true,
             false,
@@ -2545,7 +2545,7 @@ impl Scene {
         plot_only: bool,
     ) -> Vec<HatchModel> {
         self.instanced_hatch_models_for_document(
-            &self.document,
+            &self.session.document,
             layout_block,
             hatch_bg,
             tint_selected,
@@ -2663,7 +2663,7 @@ impl Scene {
                 if context.is_instanced() {
                     return true;
                 }
-                if self.visibility.object_isolation.hides(common.handle)
+                if self.session.visibility.object_isolation.hides(common.handle)
                     || (!include_preview_hidden && self.previews.preview_hidden.contains(&common.handle))
                     || self.parametrics.hidden_dynamic_dimensions.contains(&common.handle)
                     // A dynamic dimension never plots.
@@ -2783,7 +2783,7 @@ impl Scene {
                     });
                 }
                 model.color = self.count_color(context.root_handle, model.color, hatch_bg);
-                if tint_selected && self.selection_set.selected.contains(&context.root_handle) {
+                if tint_selected && self.session.selection_set.selected.contains(&context.root_handle) {
                     model.color = [0.15, 0.55, 1.00, model.color[3]];
                 }
                 let matrix = &context.transform.matrix.m;
@@ -2835,7 +2835,7 @@ impl Scene {
         all_visible: bool,
         viewport: Option<Handle>,
     ) -> Vec<HatchModel> {
-        let bg_color = if self.current_layout != "Model" {
+        let bg_color = if self.session.current_layout != "Model" {
             self.view_state.paper_bg_color
         } else {
             self.view_state.bg_color
@@ -2866,7 +2866,7 @@ impl Scene {
         // Without a single mask in the drawing there is nothing to place;
         // skip the walk of every object in the space.
         if !self
-            .document
+            .session.document
             .entities()
             .any(|entity| matches!(entity, EntityType::Wipeout(_)))
         {
@@ -2883,7 +2883,7 @@ impl Scene {
             .then(|| self.render_space_layer_walk(target_block, viewport))
             .flatten();
         let graph = crate::scene::render_graph::RenderSceneGraph::new(
-            &self.document,
+            &self.session.document,
             frozen,
             annotation_scale_handle,
             all_visible,
@@ -2911,14 +2911,14 @@ impl Scene {
                 // Skip the placements of blocks that hold no mask, as the
                 // hatch walk does: they are most of a large drawing.
                 let block_uses: Vec<_> =
-                    crate::scene::render_graph::entity_render_block_uses(&self.document, entity, 1.0)
+                    crate::scene::render_graph::entity_render_block_uses(&self.session.document, entity, 1.0)
                         .into_iter()
                         .filter(|block_use| block_use.active)
                         .collect();
                 block_uses.is_empty()
                     || block_uses.into_iter().any(|block_use| {
                         crate::scene::render_graph::block_contains_wipeout(
-                            &self.document,
+                            &self.session.document,
                             &block_use.insert.block_name,
                             &mut wipeout_block_memo,
                         )
@@ -2962,7 +2962,7 @@ impl Scene {
                 } else {
                     source.common.handle
                 };
-                let color = if self.selection_set.selected.contains(&selection_handle) {
+                let color = if self.session.selection_set.selected.contains(&selection_handle) {
                     [0.15, 0.55, 1.00, 0.35]
                 } else {
                     bg_color
@@ -3591,7 +3591,7 @@ impl Scene {
                 .iter()
                 .any(|name| crate::scene::model::image_model::same_file_name(&img.file_path, name))
         };
-        let unresolved = self.document.entities().any(|entity| match entity {
+        let unresolved = self.session.document.entities().any(|entity| match entity {
             EntityType::RasterImage(img) => {
                 matches_name(img) && !self.models.images.contains_key(&img.common.handle)
             }
@@ -3606,7 +3606,7 @@ impl Scene {
     fn populate_images_from_document_unbumped(&mut self) {
         self.models.images.clear();
         let entries: Vec<(Handle, document::entities::EntityType)> = self
-            .document
+            .session.document
             .entities()
             .filter(|e| {
                 matches!(
@@ -3628,9 +3628,9 @@ impl Scene {
     /// at load, so a pattern-scale / background / boundary edit stays
     /// invisible until the cached model is refreshed (#415).
     pub fn refresh_fill_model(&mut self, handle: Handle) {
-        let contextual = self.document.get_entity(handle).map(|entity| {
+        let contextual = self.session.document.get_entity(handle).map(|entity| {
             crate::scene::annotative::entity_for_annotation_context(
-                &self.document,
+                &self.session.document,
                 entity,
                 self.displayed_annotation_scale_handle(),
             )
@@ -3661,13 +3661,13 @@ impl Scene {
         self.models.hatches.clear();
 
         let entries: Vec<(Handle, EntityType)> = self
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 EntityType::Hatch(h) => Some((
                     h.common.handle,
                     crate::scene::annotative::entity_for_annotation_context(
-                        &self.document,
+                        &self.session.document,
                         e,
                         self.displayed_annotation_scale_handle(),
                     )
@@ -3747,7 +3747,7 @@ impl Scene {
             return None;
         };
         let Some(document::objects::ObjectType::UnderlayDefinition(def)) =
-            self.document.objects.get(&u.definition_handle)
+            self.session.document.objects.get(&u.definition_handle)
         else {
             return None;
         };
@@ -3794,7 +3794,7 @@ impl Scene {
         // owned by one of these is top-level; anything else lives in a block
         // definition and is instanced per INSERT instead. (#123)
         let layout_blocks: std::collections::HashSet<Handle> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|o| match o {
@@ -3809,7 +3809,7 @@ impl Scene {
         // on light bg → black). Without this, ACIS meshes ignore
         // `adapt_to_bg` and stay invisible against matching bg colours.
         let entries: Vec<(Handle, EntityType, [f32; 4], bool)> = self
-            .document
+            .session.document
             .entities()
             .filter_map(|e| match e {
                 EntityType::Solid3D(_)
@@ -3837,11 +3837,11 @@ impl Scene {
             .collect();
 
         use crate::par::prelude::*;
-        let facet_res = self.document.header.facet_resolution;
+        let facet_res = self.session.document.header.facet_resolution;
         let chordal_deflection =
-            crate::entities::solid3d::display_deflection(&self.document.header, facet_res);
+            crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
         let isolines =
-            crate::entities::solid3d::clamp_header_isolines(self.document.header.isolines);
+            crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         // Top-level solids: offset into the render frame, drawn flat.
         // Block-definition solids: keep block-local coords for per-INSERT
         // instancing (no offset applied here).
@@ -3857,7 +3857,7 @@ impl Scene {
                 )
                 .map(|mut mesh| {
                     let material = crate::scene::model::material_model::resolve_material_with_base(
-                        &self.document,
+                        &self.session.document,
                         &entity,
                         color,
                         None,
@@ -3865,12 +3865,12 @@ impl Scene {
                     );
                     material.apply_to_with_face_overrides(
                         &mut mesh,
-                        &self.document,
+                        &self.session.document,
                         self.models.material_base_dir.as_deref(),
                     );
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
                         &mut mesh,
-                        &self.document,
+                        &self.session.document,
                         &entity,
                     );
                     let mesh = if top_level {
@@ -4191,19 +4191,19 @@ impl Scene {
             entity.common_mut().color = color;
             entity.common_mut().transparency = transparency;
         } else {
-            entity.common_mut().transparency = self.document.current_entity_transparency();
+            entity.common_mut().transparency = self.session.document.current_entity_transparency();
         }
 
         self.add_entity(entity)
     }
 
     pub fn clear(&mut self) {
-        self.document.record_all_entities_for_transaction();
-        self.document = Document::new();
+        self.session.document.record_all_entities_for_transaction();
+        self.session.document = Document::new();
         self.replace_selection(HashSet::default());
         self.previews.preview_wires = vec![];
         self.previews.preview_text = vec![];
-        self.current_layout = "Model".to_string();
+        self.session.current_layout = "Model".to_string();
         self.models.hatches = HashMap::default();
         self.caches.associative_hatch_source_cache.borrow_mut().take();
         self.models.images = HashMap::default();
@@ -4216,8 +4216,8 @@ impl Scene {
         // resetting them, a "new"/"open" (e.g. via automation, which reuses
         // this same reset) would leak the previous document's constraints
         // and named parameters into the fresh one.
-        self.parametrics.parametric_constraints.clear();
-        self.parametrics.named_parameters = crate::scene::named_parameters::ParameterTable::new();
+        self.session.parametric_constraints.clear();
+        self.session.named_parameters = crate::scene::named_parameters::ParameterTable::new();
         self.bump_constraints_epoch();
         self.bump_geometry();
         self.bump_layout_epoch();
@@ -4235,37 +4235,37 @@ impl Scene {
     /// What a blank document gets on top of the codec's defaults: the
     /// standard linetypes and a compatible page setup on every paper layout.
     pub fn populate_new_drawing_defaults(&mut self) {
-        crate::catalog::linetypes::populate_document(&mut self.document);
+        crate::catalog::linetypes::populate_document(&mut self.session.document);
         // The visual styles of the reference's new drawing.
-        crate::catalog::visual_styles::populate_document(&mut self.document);
+        crate::catalog::visual_styles::populate_document(&mut self.session.document);
         // A new drawing is metric, as the reference's new drawing: metre
         // insertion units, metric measurement, and the ISO-25 dimension style
         // current. Standard stays available for imperial work.
-        self.document.header.measurement = 1;
-        self.document.header.insertion_units = 6;
+        self.session.document.header.measurement = 1;
+        self.session.document.header.insertion_units = 6;
         // Its solids are drawn with eight isolines.
-        self.document.header.isolines = 8;
-        let iso = crate::scene::creation_style::ensure_iso_dim_style(&mut self.document);
+        self.session.document.header.isolines = 8;
+        let iso = crate::scene::creation_style::ensure_iso_dim_style(&mut self.session.document);
         // The metric template also has an annotative dimension style.
-        crate::scene::creation_style::ensure_annotative_dim_style(&mut self.document);
+        crate::scene::creation_style::ensure_annotative_dim_style(&mut self.session.document);
         // Its Standard text style draws with Arial, and it has an annotative
         // text style.
-        crate::scene::creation_style::ensure_metric_text_styles(&mut self.document);
-        self.document.header.current_dimstyle_name = "ISO-25".to_string();
-        crate::scene::creation_style::sync_header_dim_vars(&mut self.document);
+        crate::scene::creation_style::ensure_metric_text_styles(&mut self.session.document);
+        self.session.document.header.current_dimstyle_name = "ISO-25".to_string();
+        crate::scene::creation_style::sync_header_dim_vars(&mut self.session.document);
         // The name alone leaves the header pointing at the previous style, and
         // a DWG writes the current style by handle only.
-        self.document.header.current_dimstyle_handle = iso;
+        self.session.document.header.current_dimstyle_handle = iso;
         // The annotation multiplier depends on those units; Scene::new()
         // left it at the unitless 1, which drew annotative objects 1000x too
         // large until the first CANNOSCALE change shrank them. (#1674)
         self.sync_annotation_scale_from_header();
         let by_block_linetype = self
-            .document
+            .session.document
             .line_types
             .get("ByBlock")
             .map(|linetype| linetype.handle);
-        for obj in self.document.objects.values_mut() {
+        for obj in self.session.document.objects.values_mut() {
             match obj {
                 document::objects::ObjectType::Layout(l) if l.name != "Model" => {
                     crate::scene::apply_default_page_setup(l, "");
@@ -4349,7 +4349,7 @@ mod image_definition_graph_tests {
     }
 
     fn raster(scene: &Scene, handle: Handle) -> &RasterImage {
-        let Some(EntityType::RasterImage(image)) = scene.document.get_entity(handle) else {
+        let Some(EntityType::RasterImage(image)) = scene.session.document.get_entity(handle) else {
             panic!("expected image {handle:?}");
         };
         image
@@ -4360,14 +4360,14 @@ mod image_definition_graph_tests {
         assert_eq!(image.definition_handle, Some(definition));
         let reactor_handle = image.definition_reactor_handle.expect("image reactor link");
         let Some(ObjectType::ImageDefinitionReactor(reactor)) =
-            scene.document.objects.get(&reactor_handle)
+            scene.session.document.objects.get(&reactor_handle)
         else {
             panic!("missing image reactor");
         };
         assert_eq!(reactor.handle, reactor_handle);
         assert_eq!(reactor.owner, handle);
         assert_eq!(reactor.image_handle, handle);
-        let Some(ObjectType::ImageDefinition(def)) = scene.document.objects.get(&definition) else {
+        let Some(ObjectType::ImageDefinition(def)) = scene.session.document.objects.get(&definition) else {
             panic!("missing image definition");
         };
         assert!(def.reactors.contains(&reactor_handle));
@@ -4380,7 +4380,7 @@ mod image_definition_graph_tests {
         let first = scene.add_entity(image("shared.png"));
         let second = scene.add_entity(image("shared.png"));
         let definitions: Vec<_> = scene
-            .document
+            .session.document
             .objects
             .iter()
             .filter_map(|(h, o)| {
@@ -4393,17 +4393,17 @@ mod image_definition_graph_tests {
             .collect();
         assert_eq!(definitions.len(), 1, "one definition per file");
         let (definition, def) = definitions[0];
-        let root = scene.document.header.named_objects_dict_handle;
-        let Some(ObjectType::Dictionary(root)) = scene.document.objects.get(&root) else {
+        let root = scene.session.document.header.named_objects_dict_handle;
+        let Some(ObjectType::Dictionary(root)) = scene.session.document.objects.get(&root) else {
             panic!("missing named object dictionary");
         };
         let dictionary = root.get("ACAD_IMAGE_DICT").expect("image dictionary entry");
-        let Some(ObjectType::Dictionary(entries)) = scene.document.objects.get(&dictionary) else {
+        let Some(ObjectType::Dictionary(entries)) = scene.session.document.objects.get(&dictionary) else {
             panic!("missing image dictionary");
         };
         assert_eq!(
             entries.owner,
-            scene.document.header.named_objects_dict_handle
+            scene.session.document.header.named_objects_dict_handle
         );
         assert_eq!(entries.get("shared"), Some(definition));
         assert_eq!(def.owner, dictionary);
@@ -4470,10 +4470,10 @@ mod image_definition_graph_tests {
 
         scene.erase_entities(&[copy]);
 
-        assert!(scene.document.get_entity(copy).is_none());
-        assert!(!scene.document.objects.contains_key(&copy_reactor));
+        assert!(scene.session.document.get_entity(copy).is_none());
+        assert!(!scene.session.document.objects.contains_key(&copy_reactor));
         assert_eq!(assert_reactor(&scene, source, definition), source_reactor);
-        let Some(ObjectType::ImageDefinition(def)) = scene.document.objects.get(&definition) else {
+        let Some(ObjectType::ImageDefinition(def)) = scene.session.document.objects.get(&definition) else {
             panic!("missing image definition");
         };
         assert!(!def.reactors.contains(&copy_reactor));
@@ -4481,14 +4481,14 @@ mod image_definition_graph_tests {
 
         // Removing the final image keeps the definition and dictionary entry.
         let dictionary = def.owner;
-        let source_image = scene.document.get_entity_arc(source).unwrap();
+        let source_image = scene.session.document.get_entity_arc(source).unwrap();
         scene.erase_entities(&[source]);
-        assert!(!scene.document.objects.contains_key(&source_reactor));
-        let Some(ObjectType::ImageDefinition(def)) = scene.document.objects.get(&definition) else {
+        assert!(!scene.session.document.objects.contains_key(&source_reactor));
+        let Some(ObjectType::ImageDefinition(def)) = scene.session.document.objects.get(&definition) else {
             panic!("missing retained image definition");
         };
         assert_eq!(def.reactors, vec![dictionary]);
-        let Some(ObjectType::Dictionary(entries)) = scene.document.objects.get(&dictionary) else {
+        let Some(ObjectType::Dictionary(entries)) = scene.session.document.objects.get(&dictionary) else {
             panic!("missing retained image dictionary");
         };
         assert_eq!(entries.get("shared"), Some(definition));
@@ -4535,40 +4535,40 @@ mod image_definition_graph_tests {
         )));
         let entities: Vec<_> = entities
             .into_iter()
-            .map(|(h, before)| (h, before, scene.document.get_entity_arc(h)))
+            .map(|(h, before)| (h, before, scene.session.document.get_entity_arc(h)))
             .collect();
         let objects: Vec<_> = objects
             .into_iter()
-            .map(|(h, before)| (h, before, scene.document.objects.get(&h).cloned()))
+            .map(|(h, before)| (h, before, scene.session.document.objects.get(&h).cloned()))
             .collect();
 
         for undo in [true, false, true] {
             // Match history replay: object images first, then entity images.
             for (h, before, after) in &objects {
                 if let Some(object) = if undo { before } else { after } {
-                    scene.document.objects.insert(*h, object.clone());
+                    scene.session.document.objects.insert(*h, object.clone());
                 } else {
-                    scene.document.objects.remove(h);
+                    scene.session.document.objects.remove(h);
                 }
             }
             scene.apply_entity_delta(&entities, undo);
             assert_eq!(assert_reactor(&scene, source, definition), source_reactor);
             if undo {
                 assert_eq!(assert_reactor(&scene, copy, definition), copy_reactor);
-                let mut restored = scene.document.get_entity(copy).unwrap().clone();
-                let object_count = scene.document.objects.len();
+                let mut restored = scene.session.document.get_entity(copy).unwrap().clone();
+                let object_count = scene.session.document.objects.len();
                 scene.ensure_image_definition(&mut restored);
                 scene.ensure_image_definition(&mut restored);
-                assert_eq!(scene.document.objects.len(), object_count);
+                assert_eq!(scene.session.document.objects.len(), object_count);
                 let EntityType::RasterImage(restored) = restored else {
                     panic!("expected restored image");
                 };
                 assert_eq!(restored.definition_reactor_handle, Some(copy_reactor));
             } else {
-                assert!(scene.document.get_entity(copy).is_none());
-                assert!(!scene.document.objects.contains_key(&copy_reactor));
+                assert!(scene.session.document.get_entity(copy).is_none());
+                assert!(!scene.session.document.objects.contains_key(&copy_reactor));
             }
-            let Some(ObjectType::ImageDefinition(def)) = scene.document.objects.get(&definition)
+            let Some(ObjectType::ImageDefinition(def)) = scene.session.document.objects.get(&definition)
             else {
                 panic!("missing image definition");
             };
@@ -4594,7 +4594,7 @@ mod attribute_instantiation_tests {
     }
 
     fn insert(scene: &Scene, handle: Handle) -> Insert {
-        let Some(EntityType::Insert(insert)) = scene.document.get_entity(handle) else {
+        let Some(EntityType::Insert(insert)) = scene.session.document.get_entity(handle) else {
             panic!("expected the inserted reference {handle:?}");
         };
         insert.clone()
@@ -4642,7 +4642,7 @@ mod attribute_instantiation_tests {
         );
         assert_eq!(
             scene
-                .document
+                .session.document
                 .block_records
                 .get("ATTRIB_PLAIN")
                 .map(|record| record.flags.has_attributes),
@@ -4777,7 +4777,7 @@ mod attribute_instantiation_tests {
         );
         assert_eq!(
             scene
-                .document
+                .session.document
                 .block_records
                 .get("WRITTEN")
                 .map(|record| record.flags.has_attributes),
@@ -4796,7 +4796,7 @@ mod attribute_instantiation_tests {
             .unwrap();
         assert_eq!(
             scene
-                .document
+                .session.document
                 .block_records
                 .get("WRITTEN")
                 .map(|record| record.flags.has_attributes),
@@ -4842,7 +4842,7 @@ mod attribute_identity_tests {
     }
 
     fn attributes(scene: &Scene, handle: Handle) -> Vec<AttributeEntity> {
-        let Some(EntityType::Insert(insert)) = scene.document.get_entity(handle) else {
+        let Some(EntityType::Insert(insert)) = scene.session.document.get_entity(handle) else {
             panic!("expected the reference {handle:?}");
         };
         insert.attributes.clone()
@@ -4874,8 +4874,8 @@ mod attribute_identity_tests {
         let (mut scene, source) = attributed_scene();
         let mut text = MText::new();
         text.value = "100".to_string();
-        text.common.handle = scene.document.allocate_handle();
-        let Some(EntityType::Insert(insert)) = scene.document.get_entity_mut(source) else {
+        text.common.handle = scene.session.document.allocate_handle();
+        let Some(EntityType::Insert(insert)) = scene.session.document.get_entity_mut(source) else {
             panic!("expected the source reference");
         };
         insert.attributes[0].embedded_mtext = Some(Box::new(text));

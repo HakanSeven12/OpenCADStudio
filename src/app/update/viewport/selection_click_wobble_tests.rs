@@ -73,7 +73,7 @@ fn armed_window(app: &OpenCADStudio) -> bool {
 }
 
 fn selected(app: &OpenCADStudio, h: Handle) -> bool {
-    app.tabs[app.active_tab].scene.selection_set.selected.contains(&h)
+    app.tabs[app.active_tab].scene.session.selection_set.selected.contains(&h)
 }
 
 /// The first click wobbles 8 px, the second click closes the window.

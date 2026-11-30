@@ -10,7 +10,7 @@ impl OpenCADStudio {
                 use document::objects::ObjectType;
                 let i = self.active_tab;
                 // The dialog opens on the current style.
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 let current = &document.header.current_table_style_name;
                 let names: Vec<&String> = document
                     .objects
@@ -100,7 +100,7 @@ impl OpenCADStudio {
                 use document::objects::ObjectType;
                 let i = self.active_tab;
                 let name = self.tablestyle_selected.clone();
-                for obj in self.tabs[i].scene.document.objects.values_mut() {
+                for obj in self.tabs[i].scene.session.document.objects.values_mut() {
                     if let ObjectType::TableStyle(s) = obj {
                         if s.name == name {
                             match field {
@@ -117,7 +117,7 @@ impl OpenCADStudio {
                 use document::objects::ObjectType;
                 let i = self.active_tab;
                 let name = self.tablestyle_selected.clone();
-                for obj in self.tabs[i].scene.document.objects.values_mut() {
+                for obj in self.tabs[i].scene.session.document.objects.values_mut() {
                     if let ObjectType::TableStyle(s) = obj {
                         if s.name == name {
                             s.annotative = !s.annotative;
@@ -141,7 +141,7 @@ impl OpenCADStudio {
                     .style_names(crate::app::StyleKind::Table)
                     .contains(&name)
                 {
-                    self.tabs[i].scene.document.header.current_table_style_name = name.clone();
+                    self.tabs[i].scene.session.document.header.current_table_style_name = name.clone();
                     self.ribbon.active_table_style = name.clone();
                     self.command_line
                         .push_output(crate::tf!("Current table style: {name}").as_ref());

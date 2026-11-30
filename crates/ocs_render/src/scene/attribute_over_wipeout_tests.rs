@@ -195,7 +195,7 @@ fn load(wipeout_first: bool) -> Scene {
             .read()
             .expect("the panel drawing parses");
     let mut scene = Scene::new();
-    scene.document = doc;
+    scene.session.document = doc;
     scene
 }
 

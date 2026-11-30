@@ -54,7 +54,7 @@ mod insert_and_dimstyle_commands {
         let _ = app.run_command_line(r#"-DIMSTYLE ["VARIABLES", "ISO-25", "DIMTXT", "4.5"]"#);
         let out = out(&app);
         assert!(out.contains("DIMTXT = 4.5"), "{out}");
-        let doc = &app.tabs[app.active_tab].scene.document;
+        let doc = &app.tabs[app.active_tab].scene.session.document;
         let style = doc.dim_styles.get("ISO-25").expect("ISO-25 exists");
         assert_eq!(style.dimtxt, 4.5);
     }
@@ -74,7 +74,7 @@ mod insert_and_dimstyle_commands {
         let mut app = new_app();
         let before: Vec<_> = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities()
             .map(|entity| entity.common().handle)
             .collect();
@@ -83,7 +83,7 @@ mod insert_and_dimstyle_commands {
         let i = app.active_tab;
         let line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .map(|entity| entity.common().handle)
             .find(|handle| !before.contains(handle))
@@ -101,7 +101,7 @@ mod insert_and_dimstyle_commands {
         let inserts: Vec<document::types::Vector3> = app
             .tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Insert(insert) => Some(insert.insert_point),
@@ -115,7 +115,7 @@ mod insert_and_dimstyle_commands {
 
         let before: Vec<_> = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .map(|entity| entity.common().handle)
             .collect();
@@ -123,7 +123,7 @@ mod insert_and_dimstyle_commands {
         assert_eq!(reply["ok"], true, "{reply}");
         let line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .map(|entity| entity.common().handle)
             .find(|handle| !before.contains(handle))
@@ -141,7 +141,7 @@ mod insert_and_dimstyle_commands {
         let inserts: Vec<document::types::Vector3> = app
             .tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Insert(insert) => Some(insert.insert_point),
@@ -163,7 +163,7 @@ mod insert_and_dimstyle_commands {
         let i = app.active_tab;
         let line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .next()
             .unwrap()
@@ -176,11 +176,11 @@ mod insert_and_dimstyle_commands {
 
         let _ = app.automation_op(r#"{"op":"run","cmd":"SELECTALL"}"#);
         let _ = app.automation_op(r#"{"op":"run","cmd":"CHPROP COLOR 1"}"#);
-        let pre = app.tabs[i].scene.document.get_entity(line).unwrap();
+        let pre = app.tabs[i].scene.session.document.get_entity(line).unwrap();
         assert_eq!(pre.common().color, document::types::Color::Index(1));
 
         let _ = app.automation_op(r#"{"op":"run","cmd":"-SETBYLAYER"}"#);
-        let post = app.tabs[i].scene.document.get_entity(line).unwrap();
+        let post = app.tabs[i].scene.session.document.get_entity(line).unwrap();
         assert_eq!(post.common().color, document::types::Color::ByLayer);
         let text = out(&app);
         assert!(text.contains("reset 1 entity"), "{text}");

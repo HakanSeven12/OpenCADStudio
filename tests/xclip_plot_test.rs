@@ -9,17 +9,17 @@ use OpenCADStudio::scene::Scene;
 #[test]
 fn xclip_in_paper_and_viewport() {
     let mut scene = Scene::new();
-    scene.document = OpenCADStudio::io::load_bytes(
+    scene.session.document = OpenCADStudio::io::load_bytes(
         "embedded-image-print.dxf",
         include_bytes!("fixtures/embedded-image-print.dxf").to_vec(),
     )
     .expect("fixture DXF with a Layout1");
 
     let block_name = "HOUSE";
-    let br_h = scene.document.allocate_handle();
+    let br_h = scene.session.document.allocate_handle();
     let mut br = BlockRecord::new(block_name);
     br.handle = br_h;
-    scene.document.block_records.add(br).unwrap();
+    scene.session.document.block_records.add(br).unwrap();
 
     let mut line = Line::new();
     line.start = Vector3::new(0.0, 0.0, 0.0);
@@ -29,15 +29,15 @@ fn xclip_in_paper_and_viewport() {
     scene.add_entity(line_e);
 
     // Setup XCLIP on paper space insert:
-    let h_xdict1 = scene.document.allocate_handle();
-    let h_filter1 = scene.document.allocate_handle();
-    let h_spatial1 = scene.document.allocate_handle();
+    let h_xdict1 = scene.session.document.allocate_handle();
+    let h_filter1 = scene.session.document.allocate_handle();
+    let h_spatial1 = scene.session.document.allocate_handle();
 
     let mut xdict1 = Dictionary::new();
     xdict1.handle = h_xdict1;
     xdict1.add_entry("ACAD_FILTER", h_filter1);
     scene
-        .document
+        .session.document
         .objects
         .insert(h_xdict1, ObjectType::Dictionary(xdict1));
 
@@ -45,7 +45,7 @@ fn xclip_in_paper_and_viewport() {
     filter_dict1.handle = h_filter1;
     filter_dict1.add_entry("SPATIAL", h_spatial1);
     scene
-        .document
+        .session.document
         .objects
         .insert(h_filter1, ObjectType::Dictionary(filter_dict1));
 
@@ -54,7 +54,7 @@ fn xclip_in_paper_and_viewport() {
     sf1.display_enabled = true;
     sf1.boundary_points = vec![Vector2::new(0.0, 0.0), Vector2::new(50.0, 50.0)];
     scene
-        .document
+        .session.document
         .objects
         .insert(h_spatial1, ObjectType::SpatialFilter(sf1));
 
@@ -92,29 +92,29 @@ fn xclip_in_paper_and_viewport() {
 fn xclip_extension_dictionary_resolution() {
     let mut scene = Scene::new();
     let block_name = "TEST_EXT_DICT";
-    let br_h = scene.document.allocate_handle();
+    let br_h = scene.session.document.allocate_handle();
     let mut br = BlockRecord::new(block_name);
     br.handle = br_h;
-    scene.document.block_records.add(br).unwrap();
+    scene.session.document.block_records.add(br).unwrap();
 
-    let ins_handle = scene.document.allocate_handle();
+    let ins_handle = scene.session.document.allocate_handle();
     let mut ins = Insert::new(block_name, Vector3::new(100.0, 50.0, 0.0));
     ins.common.handle = ins_handle;
 
     // Create DictionaryWithDefault as the extension dictionary, owned by ins_handle:
-    let h_xdict = scene.document.allocate_handle();
+    let h_xdict = scene.session.document.allocate_handle();
     ins.common.xdictionary_handle = Some(h_xdict);
     let mut xdict = DictionaryWithDefault::new();
     xdict.handle = h_xdict;
     xdict.owner = ins_handle;
 
-    let h_filter = scene.document.allocate_handle();
+    let h_filter = scene.session.document.allocate_handle();
     // Mixed case and whitespace in key:
     xdict
         .entries
         .push(("  acad_filter  ".to_string(), h_filter));
     scene
-        .document
+        .session.document
         .objects
         .insert(h_xdict, ObjectType::DictionaryWithDefault(xdict));
 
@@ -122,10 +122,10 @@ fn xclip_extension_dictionary_resolution() {
     let mut filter_dict = DictionaryWithDefault::new();
     filter_dict.handle = h_filter;
     filter_dict.owner = h_xdict;
-    let h_spatial = scene.document.allocate_handle();
+    let h_spatial = scene.session.document.allocate_handle();
     filter_dict.entries.push(("spatial".to_string(), h_spatial));
     scene
-        .document
+        .session.document
         .objects
         .insert(h_filter, ObjectType::DictionaryWithDefault(filter_dict));
 
@@ -134,11 +134,11 @@ fn xclip_extension_dictionary_resolution() {
     sf.display_enabled = true;
     sf.boundary_points = vec![Vector2::new(10.0, 10.0), Vector2::new(40.0, 40.0)];
     scene
-        .document
+        .session.document
         .objects
         .insert(h_spatial, ObjectType::SpatialFilter(sf));
 
-    let resolved = insert_spatial_filter(&scene.document, &ins);
+    let resolved = insert_spatial_filter(&scene.session.document, &ins);
     assert!(resolved.is_some(), "SpatialFilter should be resolved through a DictionaryWithDefault with loosely written keys");
     let sf_ref = resolved.unwrap();
     assert_eq!(sf_ref.handle, h_spatial);
@@ -179,10 +179,10 @@ fn xclip_inverse_block_transform_used_as_stored() {
 fn xclip_multiple_inserts_same_block_different_clips() {
     let mut scene = Scene::new();
     let block_name = "FLOOR_PLAN_MAIN";
-    let br_h = scene.document.allocate_handle();
+    let br_h = scene.session.document.allocate_handle();
     let mut br = BlockRecord::new(block_name);
     br.handle = br_h;
-    scene.document.block_records.add(br).unwrap();
+    scene.session.document.block_records.add(br).unwrap();
 
     // Block contains a diagonal line from (0, 0) to (100, 100)
     let mut line = Line::new();
@@ -193,21 +193,21 @@ fn xclip_multiple_inserts_same_block_different_clips() {
     scene.add_entity(line_e);
 
     // Insert 1: placed at (0, 0), clipped to [10, 10]..[30, 30]
-    let h_xdict1 = scene.document.allocate_handle();
-    let h_filter1 = scene.document.allocate_handle();
-    let h_spatial1 = scene.document.allocate_handle();
+    let h_xdict1 = scene.session.document.allocate_handle();
+    let h_filter1 = scene.session.document.allocate_handle();
+    let h_spatial1 = scene.session.document.allocate_handle();
     let mut xdict1 = Dictionary::new();
     xdict1.handle = h_xdict1;
     xdict1.add_entry("ACAD_FILTER", h_filter1);
     scene
-        .document
+        .session.document
         .objects
         .insert(h_xdict1, ObjectType::Dictionary(xdict1));
     let mut fdict1 = Dictionary::new();
     fdict1.handle = h_filter1;
     fdict1.add_entry("SPATIAL", h_spatial1);
     scene
-        .document
+        .session.document
         .objects
         .insert(h_filter1, ObjectType::Dictionary(fdict1));
     let mut sf1 = SpatialFilter::new();
@@ -215,7 +215,7 @@ fn xclip_multiple_inserts_same_block_different_clips() {
     sf1.display_enabled = true;
     sf1.boundary_points = vec![Vector2::new(10.0, 10.0), Vector2::new(30.0, 30.0)];
     scene
-        .document
+        .session.document
         .objects
         .insert(h_spatial1, ObjectType::SpatialFilter(sf1));
 
@@ -226,21 +226,21 @@ fn xclip_multiple_inserts_same_block_different_clips() {
     // Insert 2: placed at (500, 0), clipped to [560, 60]..[580, 80].
     // Inverse block transform is translation (-500, 0, 0), as decoded by
     // the codec from the on-disk column-major layout:
-    let h_xdict2 = scene.document.allocate_handle();
-    let h_filter2 = scene.document.allocate_handle();
-    let h_spatial2 = scene.document.allocate_handle();
+    let h_xdict2 = scene.session.document.allocate_handle();
+    let h_filter2 = scene.session.document.allocate_handle();
+    let h_spatial2 = scene.session.document.allocate_handle();
     let mut xdict2 = Dictionary::new();
     xdict2.handle = h_xdict2;
     xdict2.add_entry("ACAD_FILTER", h_filter2);
     scene
-        .document
+        .session.document
         .objects
         .insert(h_xdict2, ObjectType::Dictionary(xdict2));
     let mut fdict2 = Dictionary::new();
     fdict2.handle = h_filter2;
     fdict2.add_entry("SPATIAL", h_spatial2);
     scene
-        .document
+        .session.document
         .objects
         .insert(h_filter2, ObjectType::Dictionary(fdict2));
     let mut sf2 = SpatialFilter::new();
@@ -256,7 +256,7 @@ fn xclip_multiple_inserts_same_block_different_clips() {
     };
     sf2.boundary_points = vec![Vector2::new(560.0, 60.0), Vector2::new(580.0, 80.0)];
     scene
-        .document
+        .session.document
         .objects
         .insert(h_spatial2, ObjectType::SpatialFilter(sf2));
 

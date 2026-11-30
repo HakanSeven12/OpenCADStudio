@@ -183,7 +183,7 @@ pub(crate) fn delete_saved_filter(document: &mut Document, name: &str) -> bool {
 
 impl OpenCADStudio {
     pub(in crate::app) fn saved_filter_names(&self, i: usize) -> Vec<String> {
-        saved_filters(&self.tabs[i].scene.document)
+        saved_filters(&self.tabs[i].scene.session.document)
             .into_iter()
             .map(|(name, _)| name)
             .collect()
@@ -197,7 +197,7 @@ impl OpenCADStudio {
         edit: impl FnOnce(&mut Document),
     ) {
         self.push_undo_snapshot(i, label);
-        edit(&mut self.tabs[i].scene.document);
+        edit(&mut self.tabs[i].scene.session.document);
         self.tabs[i].dirty = true;
     }
 
@@ -206,7 +206,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn apply_saved_filter(&mut self, name: &str) -> Task<Message> {
         let i = self.active_tab;
         let name = name.trim().trim_matches('"');
-        let Some((saved, filter)) = find_saved_filter(&self.tabs[i].scene.document, name) else {
+        let Some((saved, filter)) = find_saved_filter(&self.tabs[i].scene.session.document, name) else {
             let names = self.saved_filter_names(i);
             self.command_line
                 .push_error(crate::tf!("FILTER: no saved filter named \"{name}\".").as_ref());
@@ -296,7 +296,7 @@ mod tests {
             store_saved_filter(document, "Circles", &circles)
         });
         let _ = app.apply_saved_filter("circles");
-        assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 1);
+        assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
         app.command_line.last_error = None;
         let _ = app.apply_saved_filter("nothing");
         assert!(app.command_line.last_error.is_some());

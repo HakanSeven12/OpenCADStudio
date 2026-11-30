@@ -39,7 +39,7 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            self.tabs[i].scene.document.header.lineweight_display,
+            self.tabs[i].scene.session.document.header.lineweight_display,
             crate::ui::overlay::pick_box_aperture_px(self.pick_box),
             &self.tabs[i].scene.draw_depth_map(),
         )
@@ -129,7 +129,7 @@ impl OpenCADStudio {
         // Leader resolves to the entity it annotates.
         let is_editable_text = self.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .is_some_and(|e| {
                 crate::app::text_inline::read_text_field(e).is_some()
@@ -144,7 +144,7 @@ impl OpenCADStudio {
         // Properties, but Properties already follows a single
         // click here, so the double-click edits.)
         if matches!(
-            self.tabs[i].scene.document.get_entity(handle),
+            self.tabs[i].scene.session.document.get_entity(handle),
             Some(AcadEntityType::Hatch(_))
         ) {
             self.tabs[i].scene.deselect_all();
@@ -158,7 +158,7 @@ impl OpenCADStudio {
         // attributes, Options > Drawing chooses BEDIT (default)
         // or in-place REFEDIT. (#136, #192, #261)
         let insert_has_attrs = matches!(
-            self.tabs[i].scene.document.get_entity(handle),
+            self.tabs[i].scene.session.document.get_entity(handle),
             Some(AcadEntityType::Insert(ins)) if !ins.attributes.is_empty()
         );
         if insert_has_attrs
@@ -168,7 +168,7 @@ impl OpenCADStudio {
             return Some(Task::done(Message::Attr(AttrMsg::EditorOpen(handle))));
         }
         let is_insert = matches!(
-            self.tabs[i].scene.document.get_entity(handle),
+            self.tabs[i].scene.session.document.get_entity(handle),
             Some(AcadEntityType::Insert(_))
         );
         if is_insert && self.tabs[i].refedit_session.is_none() {

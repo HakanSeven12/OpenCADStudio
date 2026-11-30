@@ -23,10 +23,10 @@ fn clip_depth(camera: &view::camera::Camera, point: glam::DVec3) -> f32 {
 #[test]
 fn a_layout_opened_on_its_saved_view_keeps_paper_objects_off_the_plane() {
     let mut scene = Scene::new();
-    scene.document.header.model_space_extents_min = Vector3::new(0.0, 0.0, 0.0);
-    scene.document.header.model_space_extents_max = Vector3::new(100.0, 100.0, 10.0);
-    scene.document.add_layout("Sheet").expect("unique layout");
-    for object in scene.document.objects.values_mut() {
+    scene.session.document.header.model_space_extents_min = Vector3::new(0.0, 0.0, 0.0);
+    scene.session.document.header.model_space_extents_max = Vector3::new(100.0, 100.0, 10.0);
+    scene.session.document.add_layout("Sheet").expect("unique layout");
+    for object in scene.session.document.objects.values_mut() {
         if let ObjectType::Layout(layout) = object {
             if layout.name == "Sheet" {
                 layout.min_limits = (0.0, 0.0);

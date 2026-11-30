@@ -17,7 +17,7 @@ fn transported_flip_grip_uses_reference_frame_in_drawing_and_test_block() {
             .unwrap()
             .br_handle;
         let member = members(&app)[0];
-        let doc = &mut app.tabs[source].scene.document;
+        let doc = &mut app.tabs[source].scene.session.document;
         let parent = distance::create(
             doc,
             definition,
@@ -77,7 +77,7 @@ fn transported_flip_grip_uses_reference_frame_in_drawing_and_test_block() {
             .block_test
             .as_ref()
             .map_or(reference, |test| test.insert);
-        app.tabs[i].scene.selection_set.selected.insert(insert);
+        app.tabs[i].scene.session.selection_set.selected.insert(insert);
         app.tabs[i].selected_handle = Some(insert);
         app.refresh_properties();
         let grip = |app: &OpenCADStudio| {
@@ -92,7 +92,7 @@ fn transported_flip_grip_uses_reference_frame_in_drawing_and_test_block() {
                 .clone()
         };
         let before = grip(&app);
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let input = actions::Value::Point(DVec3::new(0., 14., 0.));
         let changed = if testing {
             actions::instance::evaluate_test_value(
@@ -108,21 +108,21 @@ fn transported_flip_grip_uses_reference_frame_in_drawing_and_test_block() {
         }
         .unwrap()
         .unwrap();
-        app.tabs[i].scene.document = changed;
+        app.tabs[i].scene.session.document = changed;
         app.tabs[i].scene.bump_geometry();
         app.refresh_properties();
         let moved = grip(&app);
-        let EntityType::Insert(reference) = app.tabs[i].scene.document.get_entity(insert).unwrap()
+        let EntityType::Insert(reference) = app.tabs[i].scene.session.document.get_entity(insert).unwrap()
         else {
             panic!()
         };
         let transform =
-            crate::scene::render_graph::insert_transform(&app.tabs[i].scene.document, reference);
+            crate::scene::render_graph::insert_transform(&app.tabs[i].scene.session.document, reference);
         let delta = actions::v(transform.apply_rotation(actions::native(DVec3::Y * 4.)));
         assert!((moved.world - before.world - delta).length() < 1e-8);
         assert!(app.start_test_action_grip(insert, moved.id));
         assert_eq!(
-            actions::instance::value(&app.tabs[i].scene.document, insert, &p).unwrap(),
+            actions::instance::value(&app.tabs[i].scene.session.document, insert, &p).unwrap(),
             actions::Value::Flip(true)
         );
         let toggled = grip(&app);
@@ -142,7 +142,7 @@ fn flipped_linear_grip_and_properties_follow_the_reflected_axis_with_history() {
             .unwrap()
             .br_handle;
         let member = members(&app)[0];
-        let doc = &mut app.tabs[source].scene.document;
+        let doc = &mut app.tabs[source].scene.session.document;
         let linear = distance::create(
             doc,
             def,
@@ -201,7 +201,7 @@ fn flipped_linear_grip_and_properties_follow_the_reflected_axis_with_history() {
             .as_ref()
             .map_or(reference, |test| test.insert);
         let select = |app: &mut OpenCADStudio| {
-            app.tabs[i].scene.selection_set.selected.insert(insert);
+            app.tabs[i].scene.session.selection_set.selected.insert(insert);
             app.tabs[i].selected_handle = Some(insert);
             app.refresh_properties();
         };
@@ -220,24 +220,24 @@ fn flipped_linear_grip_and_properties_follow_the_reflected_axis_with_history() {
         let flip_grip = grip(&app, flip_parameter.id);
         assert!(app.start_test_action_grip(insert, flip_grip.id));
         assert_eq!(
-            actions::instance::value(&app.tabs[i].scene.document, insert, &flip_parameter).unwrap(),
+            actions::instance::value(&app.tabs[i].scene.session.document, insert, &flip_parameter).unwrap(),
             actions::Value::Flip(true)
         );
         select(&mut app);
         let linear_grip = grip(&app, parameter.id);
         let before =
-            actions::instance::frame(&app.tabs[i].scene.document, insert, &parameter).unwrap();
+            actions::instance::frame(&app.tabs[i].scene.session.document, insert, &parameter).unwrap();
         assert_eq!(before.base, DVec3::new(0., -2., 0.));
         assert_eq!(before.end, DVec3::new(10., -7., 0.));
         let axis = (before.end - before.base).normalize();
         let direction = linear_grip.dir.unwrap().normalize();
         assert!(direction.dot(axis).abs() > 0.999);
-        let EntityType::Insert(reference) = app.tabs[i].scene.document.get_entity(insert).unwrap()
+        let EntityType::Insert(reference) = app.tabs[i].scene.session.document.get_entity(insert).unwrap()
         else {
             panic!()
         };
         let transform =
-            crate::scene::render_graph::insert_transform(&app.tabs[i].scene.document, reference);
+            crate::scene::render_graph::insert_transform(&app.tabs[i].scene.session.document, reference);
         let world_delta = actions::v(transform.apply_rotation(actions::native(axis * 5.)));
         assert!(app.start_test_action_grip(insert, linear_grip.id));
         let _ = app.feed_command(crate::command::StepInput::Point(
@@ -249,16 +249,16 @@ fn flipped_linear_grip_and_properties_follow_the_reflected_axis_with_history() {
             app.command_line.last_error
         );
         let after =
-            actions::instance::frame(&app.tabs[i].scene.document, insert, &parameter).unwrap();
+            actions::instance::frame(&app.tabs[i].scene.session.document, insert, &parameter).unwrap();
         assert!((after.end - before.end - axis * 5.).length() < 1e-7);
         app.undo_steps(1);
         assert_eq!(
-            actions::instance::frame(&app.tabs[i].scene.document, insert, &parameter).unwrap(),
+            actions::instance::frame(&app.tabs[i].scene.session.document, insert, &parameter).unwrap(),
             before
         );
         app.redo_steps(1);
         assert_eq!(
-            actions::instance::frame(&app.tabs[i].scene.document, insert, &parameter).unwrap(),
+            actions::instance::frame(&app.tabs[i].scene.session.document, insert, &parameter).unwrap(),
             after
         );
 
@@ -295,7 +295,7 @@ fn flipped_linear_grip_and_properties_follow_the_reflected_axis_with_history() {
         );
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         let check = |app: &OpenCADStudio, distance: f64| {
-            let doc = &app.tabs[i].scene.document;
+            let doc = &app.tabs[i].scene.session.document;
             let frame = actions::instance::frame(doc, insert, &parameter).unwrap();
             assert_eq!(frame.base, before.base);
             assert!(frame.end.distance(before.base + axis * distance) < 1e-7);
@@ -334,7 +334,7 @@ fn moving_flip_axis_updates_linked_grips_with_undo_and_redo() {
                 .unwrap()
                 .br_handle;
             let member = members(&app)[0];
-            let doc = &mut app.tabs[source].scene.document;
+            let doc = &mut app.tabs[source].scene.session.document;
             let child = distance::create(
                 doc,
                 def,
@@ -402,7 +402,7 @@ fn moving_flip_axis_updates_linked_grips_with_undo_and_redo() {
                 .block_test
                 .as_ref()
                 .map_or(reference, |test| test.insert);
-            let doc = &app.tabs[i].scene.document;
+            let doc = &app.tabs[i].scene.session.document;
             let input = actions::Value::Point(DVec3::new(0., 24., 0.));
             let changed = if testing {
                 actions::instance::evaluate_test_value(
@@ -418,10 +418,10 @@ fn moving_flip_axis_updates_linked_grips_with_undo_and_redo() {
             }
             .unwrap()
             .unwrap();
-            app.tabs[i].scene.document = changed;
+            app.tabs[i].scene.session.document = changed;
             app.tabs[i].scene.bump_geometry();
             let select = |app: &mut OpenCADStudio| {
-                app.tabs[i].scene.selection_set.selected.insert(insert);
+                app.tabs[i].scene.session.selection_set.selected.insert(insert);
                 app.tabs[i].selected_handle = Some(insert);
                 app.refresh_properties();
             };
@@ -440,21 +440,21 @@ fn moving_flip_axis_updates_linked_grips_with_undo_and_redo() {
             let flip_grip = grip(&app, flip_p.id);
             assert!(app.start_test_action_grip(insert, flip_grip.id));
             assert_eq!(
-                actions::instance::value(&app.tabs[i].scene.document, insert, &flip_p).unwrap(),
+                actions::instance::value(&app.tabs[i].scene.session.document, insert, &flip_p).unwrap(),
                 actions::Value::Flip(true)
             );
             select(&mut app);
             let parent_grip = grip(&app, parent_p.id);
             let before =
-                actions::instance::frame(&app.tabs[i].scene.document, insert, &child_p).unwrap();
+                actions::instance::frame(&app.tabs[i].scene.session.document, insert, &child_p).unwrap();
             assert_eq!(before.base.y, if chained { 6. } else { -2. });
             let EntityType::Insert(reference) =
-                app.tabs[i].scene.document.get_entity(insert).unwrap()
+                app.tabs[i].scene.session.document.get_entity(insert).unwrap()
             else {
                 panic!()
             };
             let transform = crate::scene::render_graph::insert_transform(
-                &app.tabs[i].scene.document,
+                &app.tabs[i].scene.session.document,
                 reference,
             );
             let delta = actions::v(transform.apply_rotation(actions::native(DVec3::Y * 2.)));
@@ -466,16 +466,16 @@ fn moving_flip_axis_updates_linked_grips_with_undo_and_redo() {
                 app.command_line.last_error
             );
             let after =
-                actions::instance::frame(&app.tabs[i].scene.document, insert, &child_p).unwrap();
+                actions::instance::frame(&app.tabs[i].scene.session.document, insert, &child_p).unwrap();
             assert_eq!(after.base.y, if chained { 10. } else { -2. });
             app.undo_steps(1);
             assert_eq!(
-                actions::instance::frame(&app.tabs[i].scene.document, insert, &child_p).unwrap(),
+                actions::instance::frame(&app.tabs[i].scene.session.document, insert, &child_p).unwrap(),
                 before
             );
             app.redo_steps(1);
             assert_eq!(
-                actions::instance::frame(&app.tabs[i].scene.document, insert, &child_p).unwrap(),
+                actions::instance::frame(&app.tabs[i].scene.session.document, insert, &child_p).unwrap(),
                 after
             );
         }
@@ -512,7 +512,7 @@ fn coupled_flip_document() -> (document::Document, Handle, Handle) {
     let def = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     circle(&mut app, 8.);
     let targets = members(&app);
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let linear = distance::create(
         doc,
         def,
@@ -575,7 +575,7 @@ fn coupled_flip_document() -> (document::Document, Handle, Handle) {
     .unwrap();
     let _ = app.dispatch_command("BSAVE");
     let _ = app.dispatch_command("BCLOSE");
-    (app.tabs[i].scene.document.clone(), insert, def)
+    (app.tabs[i].scene.session.document.clone(), insert, def)
 }
 
 #[test]
@@ -593,9 +593,9 @@ fn coupled_flip_viewport_click_all_masks_and_orders_recover_refresh_and_reset() 
             }
             let mut app = OpenCADStudio::new_for_test();
             let i = app.active_tab;
-            app.tabs[i].scene.document = doc.clone();
+            app.tabs[i].scene.session.document = doc.clone();
             let select = |app: &mut OpenCADStudio| {
-                app.tabs[i].scene.selection_set.selected.insert(insert);
+                app.tabs[i].scene.session.selection_set.selected.insert(insert);
                 app.tabs[i].selected_handle = Some(insert);
                 app.refresh_properties();
             };
@@ -627,10 +627,10 @@ fn coupled_flip_viewport_click_all_masks_and_orders_recover_refresh_and_reset() 
                     app.command_line.last_error
                 );
                 assert_eq!(
-                    actions::instance::value(&app.tabs[i].scene.document, insert, p).unwrap(),
+                    actions::instance::value(&app.tabs[i].scene.session.document, insert, p).unwrap(),
                     actions::Value::Flip(true)
                 );
-                let current = &app.tabs[i].scene.document;
+                let current = &app.tabs[i].scene.session.document;
                 let EntityType::Insert(reference) = current.get_entity(insert).unwrap() else {
                     panic!()
                 };
@@ -649,9 +649,9 @@ fn coupled_flip_viewport_click_all_masks_and_orders_recover_refresh_and_reset() 
                     .expect("Flip arrow must remain visible after toggling");
                 assert!((reversed.dir.unwrap() + grip.dir.unwrap()).length() < 1e-8);
             }
-            actions::instance::clear_canonical_inputs(&mut app.tabs[i].scene.document, insert);
+            actions::instance::clear_canonical_inputs(&mut app.tabs[i].scene.session.document, insert);
             select(&mut app);
-            let params = actions::all_parameters(&app.tabs[i].scene.document, def);
+            let params = actions::all_parameters(&app.tabs[i].scene.session.document, def);
             let (grip, p) = app.tabs[i]
                 .selected_grips
                 .iter()
@@ -661,14 +661,14 @@ fn coupled_flip_viewport_click_all_masks_and_orders_recover_refresh_and_reset() 
                     Some((g.clone(), p.clone()))
                 })
                 .expect("Linear grip must be displayed");
-            let frame = actions::instance::frame(&app.tabs[i].scene.document, insert, &p).unwrap();
+            let frame = actions::instance::frame(&app.tabs[i].scene.session.document, insert, &p).unwrap();
             let EntityType::Insert(reference) =
-                app.tabs[i].scene.document.get_entity(insert).unwrap()
+                app.tabs[i].scene.session.document.get_entity(insert).unwrap()
             else {
                 panic!()
             };
             let transform = crate::scene::render_graph::insert_transform(
-                &app.tabs[i].scene.document,
+                &app.tabs[i].scene.session.document,
                 reference,
             );
             let delta = actions::v(
@@ -684,13 +684,13 @@ fn coupled_flip_viewport_click_all_masks_and_orders_recover_refresh_and_reset() 
                 app.command_line.last_error
             );
             let changed =
-                actions::instance::frame(&app.tabs[i].scene.document, insert, &p).unwrap();
+                actions::instance::frame(&app.tabs[i].scene.session.document, insert, &p).unwrap();
             assert!(changed.end.distance(frame.end) > 1e-6);
             assert!(
                 (changed.end.distance(changed.base) - frame.end.distance(frame.base) - 3.).abs()
                     < 1e-6
             );
-            let current = &app.tabs[i].scene.document;
+            let current = &app.tabs[i].scene.session.document;
             let refreshed = actions::instance::refresh(current, def).unwrap();
             for parameter in &params {
                 assert_eq!(
@@ -704,16 +704,16 @@ fn coupled_flip_viewport_click_all_masks_and_orders_recover_refresh_and_reset() 
             }
             app.undo_steps(1);
             assert_eq!(
-                actions::instance::frame(&app.tabs[i].scene.document, insert, &p).unwrap(),
+                actions::instance::frame(&app.tabs[i].scene.session.document, insert, &p).unwrap(),
                 frame
             );
             app.redo_steps(1);
             assert_eq!(
-                actions::instance::frame(&app.tabs[i].scene.document, insert, &p).unwrap(),
+                actions::instance::frame(&app.tabs[i].scene.session.document, insert, &p).unwrap(),
                 changed
             );
             for extension in ["dwg", "dxf"] {
-                let current = &app.tabs[i].scene.document;
+                let current = &app.tabs[i].scene.session.document;
                 let bytes = crate::io::save_to_bytes(current, extension, current.version).unwrap();
                 let saved = crate::io::load_bytes(&format!("coupled-reference.{extension}"), bytes)
                     .unwrap();
@@ -723,13 +723,13 @@ fn coupled_flip_viewport_click_all_masks_and_orders_recover_refresh_and_reset() 
                 );
                 let mut reopened = OpenCADStudio::new_for_test();
                 let j = reopened.active_tab;
-                reopened.tabs[j].scene.document = saved.clone();
+                reopened.tabs[j].scene.session.document = saved.clone();
                 for flip in order.iter().rev() {
                     let position = flips.iter().position(|f| f.handle == flip.handle).unwrap();
                     if mask & (1 << position) == 0 {
                         continue;
                     }
-                    reopened.tabs[j].scene.selection_set.selected.insert(insert);
+                    reopened.tabs[j].scene.session.selection_set.selected.insert(insert);
                     reopened.tabs[j].selected_handle = Some(insert);
                     reopened.refresh_properties();
                     let grip = reopened.tabs[j]
@@ -749,13 +749,13 @@ fn coupled_flip_viewport_click_all_masks_and_orders_recover_refresh_and_reset() 
                         reopened.command_line.last_error
                     );
                     assert_eq!(
-                        actions::instance::value(&reopened.tabs[j].scene.document, insert, flip)
+                        actions::instance::value(&reopened.tabs[j].scene.session.document, insert, flip)
                             .unwrap(),
                         actions::Value::Flip(false)
                     );
                 }
                 let unflipped =
-                    actions::instance::frame(&reopened.tabs[j].scene.document, insert, &p).unwrap();
+                    actions::instance::frame(&reopened.tabs[j].scene.session.document, insert, &p).unwrap();
                 assert!(
                     (unflipped.end.distance(unflipped.base) - changed.end.distance(changed.base))
                         .abs()

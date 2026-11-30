@@ -428,8 +428,8 @@ impl OpenCADStudio {
             options.repeat = false;
         }
         let mut cmd = InsertBlockCommand::palette(name.to_string(), wires, &options);
-        if let Some(record) = self.tabs[i].scene.document.block_records.get(name) {
-            let doc = &self.tabs[i].scene.document;
+        if let Some(record) = self.tabs[i].scene.session.document.block_records.get(name) {
+            let doc = &self.tabs[i].scene.session.document;
             cmd.set_insertion_points(
                 crate::scene::render_graph::block_base_point(doc, name),
                 crate::scene::block_grips::insertion_points(doc, record.handle),
@@ -486,7 +486,7 @@ impl OpenCADStudio {
     fn block_exists(&self, name: &str) -> bool {
         self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .block_records
             .get(name)
             .is_some()
@@ -561,7 +561,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "INSERT");
         self.merge_dependencies(i, &deps);
         let apps =
-            crate::app::command_driver::clipboard::eed_app_map(&self.tabs[i].scene.document, &deps);
+            crate::app::command_driver::clipboard::eed_app_map(&self.tabs[i].scene.session.document, &deps);
         let mut created = Vec::new();
         for def in &deps.blocks {
             let scene = &mut self.tabs[i].scene;
@@ -574,14 +574,14 @@ impl OpenCADStudio {
                     self.command_line.push_error(&err);
                     return Err(err);
                 }
-            } else if scene.document.block_records.get(&def.name).is_none() {
+            } else if scene.session.document.block_records.get(&def.name).is_none() {
                 scene.define_block_raw(&def.name, def.base_point, entities);
                 created.push(def);
             }
         }
         // A dynamic definition keeps its parameters and states.
         use crate::app::command_driver::clipboard::{block_record_map, import_block_def_graph};
-        let document = &mut self.tabs[i].scene.document;
+        let document = &mut self.tabs[i].scene.session.document;
         let records = block_record_map(document, &deps.blocks);
         for def in created {
             import_block_def_graph(document, def, &records);
@@ -686,7 +686,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 let reference = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .entities()
                     .find_map(|e| match e {
                         document::EntityType::Insert(ins)
@@ -819,7 +819,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let tab_id = self.tabs[i].id;
         let names = self.tabs[i].scene.custom_block_names();
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let changed = match std::mem::take(&mut self.block_palette.change_hint) {
             ChangeHint::Blocks(tab, changed)
                 if tab == tab_id && self.block_palette.source_tab_id == Some(tab_id) =>
@@ -1020,7 +1020,7 @@ impl OpenCADStudio {
 
     /// What `-INSERT`'s name step knows about the drawing's blocks.
     pub(crate) fn block_catalog(&self) -> BlockCatalog {
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         let host = doc.header.insertion_units;
         let mut user = Vec::new();
         let mut unnamed = 0;
@@ -1172,7 +1172,7 @@ pub(super) fn read_thumbnails(
 fn drawn_thumbnail(path: &Path) -> Option<iced::widget::image::Handle> {
     const SIZE: usize = 128;
     let mut scene = crate::scene::Scene::new();
-    scene.document = crate::io::load_file(path).ok()?;
+    scene.session.document = crate::io::load_file(path).ok()?;
     let bgra = crate::scene::wire_thumbnail_bgra(
         &scene.block_preview_wires("*Model_Space"),
         SIZE,

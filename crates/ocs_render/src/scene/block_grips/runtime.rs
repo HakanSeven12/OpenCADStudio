@@ -373,7 +373,7 @@ mod tests {
     fn block_runtime_base_markers_hold_the_opposite_endpoint_and_native_offsets() {
         let mut scene = crate::scene::Scene::new();
         scene.define_block_raw("RUNTIME", Vector3::ZERO, vec![]);
-        let doc = &mut scene.document;
+        let doc = &mut scene.session.document;
         let definition = doc.block_records.get("RUNTIME").unwrap().handle;
         let parameter = crate::scene::block_distance_parameter::create(
             doc,

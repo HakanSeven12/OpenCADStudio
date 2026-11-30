@@ -64,6 +64,7 @@ dependencies = [
  "ocs_plugin_api",
  "ocs_render",
  "ocs_save",
+ "ocs_session",
  "ocs_solid",
  "open",
  "opencaddocument",
@@ -4998,6 +4999,7 @@ dependencies = [
  "ocs_geom",
  "ocs_io",
  "ocs_model",
+ "ocs_session",
  "ocs_solid",
  "opencaddocument",
  "opencadgraph",
@@ -5026,6 +5028,18 @@ dependencies = [
  "opencaddocument",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ocs_session"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.3",
+ "ocs_constraints",
+ "ocs_geom",
+ "ocs_model",
+ "opencaddocument",
+ "rustc-hash 2.1.3",
 ]
 
 [[package]]

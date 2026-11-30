@@ -19,7 +19,7 @@ fn app_with_polyline() -> (OpenCADStudio, usize, Handle) {
     let handle = app.tabs[i]
         .scene
         .add_entity(EntityType::LwPolyline(polyline));
-    app.tabs[i].scene.selection_set.selected.insert(handle);
+    app.tabs[i].scene.session.selection_set.selected.insert(handle);
     app.refresh_selected_grips();
     (app, i, handle)
 }
@@ -43,7 +43,7 @@ fn press_ctrl(app: &mut OpenCADStudio) {
 }
 
 fn polyline(app: &OpenCADStudio, i: usize, handle: Handle) -> LwPolyline {
-    match app.tabs[i].scene.document.get_entity(handle) {
+    match app.tabs[i].scene.session.document.get_entity(handle) {
         Some(EntityType::LwPolyline(polyline)) => polyline.clone(),
         other => panic!("expected a polyline, found {other:?}"),
     }
@@ -160,7 +160,7 @@ fn ctrl_leaves_other_grips_alone() {
     let i = app.active_tab;
     let line = Line::from_points(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0));
     let handle = app.tabs[i].scene.add_entity(EntityType::Line(line));
-    app.tabs[i].scene.selection_set.selected.insert(handle);
+    app.tabs[i].scene.session.selection_set.selected.insert(handle);
     app.refresh_selected_grips();
     pick_up(&mut app, i, handle, 0, DVec3::ZERO);
     press_ctrl(&mut app);

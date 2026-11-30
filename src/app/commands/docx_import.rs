@@ -1,12 +1,11 @@
 //! Convert a Word document in a temporary LibreOffice profile, then open it
 //! in the same page and placement dialog as PDFIMPORT.
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::{Message, OpenCADStudio};
+use crate::io::office::{convert_docx_to_pdf, soffice};
 use iced::Task;
 
 inventory::submit!(crate::command::CommandRegistration {
@@ -14,103 +13,6 @@ inventory::submit!(crate::command::CommandRegistration {
 });
 
 const MISSING_LIBREOFFICE: &str = "DOCX import requires LibreOffice Writer (soffice).";
-
-fn soffice() -> Option<&'static Path> {
-    static EXECUTABLE: OnceLock<Option<PathBuf>> = OnceLock::new();
-    EXECUTABLE
-        .get_or_init(|| {
-            let names: &[&str] = if cfg!(windows) {
-                &["soffice.com", "soffice.exe"]
-            } else {
-                &["soffice"]
-            };
-            let from_path = std::env::var_os("PATH")
-                .into_iter()
-                .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-                .flat_map(|dir| names.iter().map(move |name| dir.join(name)));
-            let mut installed = Vec::new();
-            #[cfg(target_os = "macos")]
-            {
-                installed.push(PathBuf::from(
-                    "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-                ));
-                if let Some(home) = std::env::var_os("HOME") {
-                    installed.push(
-                        PathBuf::from(home)
-                            .join("Applications/LibreOffice.app/Contents/MacOS/soffice"),
-                    );
-                }
-            }
-            #[cfg(target_os = "windows")]
-            for root in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
-                if let Some(dir) = std::env::var_os(root) {
-                    installed.extend(names.iter().map(|name| {
-                        PathBuf::from(&dir)
-                            .join("LibreOffice")
-                            .join("program")
-                            .join(name)
-                    }));
-                }
-            }
-            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-            installed.push(PathBuf::from("/usr/bin/soffice"));
-            from_path.chain(installed).find(|path| path.is_file())
-        })
-        .as_deref()
-}
-
-pub(crate) fn menu_label() -> &'static str {
-    if soffice().is_some() {
-        "Word Import (DOCX)"
-    } else {
-        "Word Import (LibreOffice required)"
-    }
-}
-
-fn convert(executable: &Path, path: &Path) -> Result<Vec<u8>, String> {
-    let source = path.canonicalize().map_err(|err| err.to_string())?;
-    if !source.is_file() {
-        return Err("Select a DOCX file.".into());
-    }
-    let temp = tempfile::tempdir().map_err(|err| err.to_string())?;
-    let profile = url::Url::from_directory_path(temp.path().join("profile"))
-        .map_err(|_| "Cannot create the temporary LibreOffice profile.")?;
-    let mut child = Command::new(executable)
-        .arg(format!("-env:UserInstallation={profile}"))
-        .args(["--headless", "--convert-to", "pdf", "--outdir"])
-        .arg(temp.path())
-        .arg(&source)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|err| err.to_string())?;
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => break,
-            Ok(Some(status)) => return Err(format!("LibreOffice exited with {status}.")),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
-            result => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(match result {
-                    Err(err) => err.to_string(),
-                    _ => "LibreOffice conversion timed out.".into(),
-                });
-            }
-        }
-    }
-    let stem = source.file_stem().ok_or("The DOCX has no file name.")?;
-    let mut output = temp.path().join(stem);
-    output.set_extension("pdf");
-    let bytes = std::fs::read(output)
-        .map_err(|err| format!("LibreOffice did not produce a readable PDF ({err})."))?;
-    if !bytes.starts_with(b"%PDF-") {
-        return Err("LibreOffice did not produce a valid PDF.".into());
-    }
-    Ok(bytes)
-}
 
 impl OpenCADStudio {
     pub(in crate::app) fn pick_docx_import(&mut self) -> Task<Message> {
@@ -149,7 +51,7 @@ impl OpenCADStudio {
             .push_info(&format!("Converting {}…", path.display()));
         crate::app::update::background_task(
             "DOCXIMPORT",
-            move || convert(executable, &path).map(|bytes| (path, Arc::new(bytes))),
+            move || convert_docx_to_pdf(executable, &path).map(|bytes| (path, Arc::new(bytes))),
             move |result| Message::DocxImportReady(id, generation, ticket, result),
         )
     }
@@ -164,7 +66,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let docx = temp.path().join("drawing.docx");
         std::fs::write(&docx, []).unwrap();
-        assert!(convert(&temp.path().join("missing-soffice"), &docx).is_err());
+        assert!(convert_docx_to_pdf(&temp.path().join("missing-soffice"), &docx).is_err());
     }
 
     #[test]
@@ -172,7 +74,7 @@ mod tests {
     fn docx_import_converts_a_word_file_into_a_pdf() {
         use std::io::Write;
         let temp = tempfile::tempdir().unwrap();
-        let docx = temp.path().join("drawing.docx");
+        let docx = temp.path().join("drawing title.v2.docx");
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&docx).unwrap());
         for (name, xml) in [
             (

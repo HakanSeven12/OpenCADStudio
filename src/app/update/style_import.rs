@@ -268,7 +268,7 @@ impl OpenCADStudio {
         let Some(draft) = self.style_import.as_mut() else {
             return;
         };
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         if draft.next_conflict(doc) {
             return;
         }
@@ -298,7 +298,7 @@ impl OpenCADStudio {
             StyleKind::Dim => {}
             _ => return,
         }
-        let doc = &mut self.tabs[self.active_tab].scene.document;
+        let doc = &mut self.tabs[self.active_tab].scene.session.document;
         let mut imported = Vec::new();
         let mut missing_refs = false;
         for (name, overwrite) in draft.approved {

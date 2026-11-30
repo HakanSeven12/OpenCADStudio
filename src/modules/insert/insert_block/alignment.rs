@@ -12,7 +12,7 @@ impl InsertionAlignment {
         name: &str,
         plane: WorkingPlane,
     ) -> Option<Self> {
-        let grips = block_alignment::insertion_grips(&scene.document, name);
+        let grips = block_alignment::insertion_grips(&scene.session.document, name);
         if grips.is_empty() {
             return None;
         }

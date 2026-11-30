@@ -145,7 +145,7 @@ impl OpenCADStudio {
             .iter()
             .find(|(owner, _)| *owner == handle)
             .map(|(_, entity)| entity.clone())
-            .or_else(|| self.tabs[i].scene.document.get_entity(handle).cloned());
+            .or_else(|| self.tabs[i].scene.session.document.get_entity(handle).cloned());
         let Some(original) = original else {
             return Task::none();
         };
@@ -198,7 +198,7 @@ impl OpenCADStudio {
             }
             Some(Action::ConvertToArc) => {
                 let dirty_before = self.tabs[i].dirty;
-                if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(handle) {
+                if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
                     entity.apply_grip_menu(cycle.grip_id, Action::ConvertToArc);
                 }
                 self.tabs[i]
@@ -261,7 +261,7 @@ impl OpenCADStudio {
         self.cancel_active_grip_edit();
         let items = self.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(cycle.handle)
             .map(|entity| entity.grip_menu(cycle.grip_id))
             .unwrap_or_default();
@@ -303,7 +303,7 @@ impl OpenCADStudio {
                 | GripMenuAction::MoveIndependent
         ) {
             let is_dimension = matches!(
-                self.tabs[i].scene.document.get_entity(popup.handle),
+                self.tabs[i].scene.session.document.get_entity(popup.handle),
                 Some(document::EntityType::Dimension(_))
             );
             if is_dimension {
@@ -315,7 +315,7 @@ impl OpenCADStudio {
                 };
                 if let Some(movement) = movement {
                     crate::entities::dim_override::set_property(
-                        &mut self.tabs[i].scene.document,
+                        &mut self.tabs[i].scene.session.document,
                         popup.handle,
                         "dim_text_movement",
                         movement,
@@ -338,7 +338,7 @@ impl OpenCADStudio {
             {
                 // Only multileaders use the whole-object grip.
                 let is_multileader = matches!(
-                    self.tabs[i].scene.document.get_entity(popup.handle),
+                    self.tabs[i].scene.session.document.get_entity(popup.handle),
                     Some(document::EntityType::MultiLeader(_))
                 );
                 let (grip_id, is_translate) =
@@ -354,7 +354,7 @@ impl OpenCADStudio {
                 if matches!(item.action, GripMenuAction::RectangleResize) {
                     let rectangle = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .get_entity(popup.handle)
                         .and_then(|entity| {
                             let AcadEntityType::LwPolyline(polyline) = entity else {
@@ -375,7 +375,7 @@ impl OpenCADStudio {
                         if self.grip_originals.is_empty() {
                             self.grip_originals = self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .get_entity(popup.handle)
                                 .cloned()
                                 .map(|entity| vec![(popup.handle, entity)])
@@ -407,7 +407,7 @@ impl OpenCADStudio {
         // `apply_grip_menu_value`.
         let prompt = self.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(popup.handle)
             .and_then(|e| e.grip_menu_value_prompt(popup.grip_id, item.action));
         if let Some(label) = prompt {
@@ -435,7 +435,7 @@ impl OpenCADStudio {
                     if self.grip_originals.is_empty() {
                         self.grip_originals = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .get_entity(popup.handle)
                             .cloned()
                             .map(|entity| vec![(popup.handle, entity)])
@@ -492,7 +492,7 @@ impl OpenCADStudio {
         // Break at vertex replaces the entity with the split pieces —
         // structural, so it can't ride the in-place apply below.
         if matches!(item.action, GripMenuAction::BreakVertex) {
-            let pieces = match self.tabs[i].scene.document.get_entity(popup.handle) {
+            let pieces = match self.tabs[i].scene.session.document.get_entity(popup.handle) {
                 Some(document::EntityType::LwPolyline(p)) => {
                     crate::entities::lwpolyline::break_at_vertex(p, popup.grip_id)
                 }
@@ -529,7 +529,7 @@ impl OpenCADStudio {
         ) {
             let placement = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(popup.handle)
                 .cloned()
                 .and_then(|original| {
@@ -542,17 +542,17 @@ impl OpenCADStudio {
                 });
             if let Some((original, new_gid, old_len)) = placement {
                 let dirty_before = self.tabs[i].dirty;
-                if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(popup.handle) {
+                if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
                     entity.apply_grip_menu(popup.grip_id, item.action);
                 }
                 let inserted = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(popup.handle)
                     .and_then(polyline_vertex_count)
                     .is_some_and(|len| len == old_len + 1);
                 if !inserted {
-                    if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(popup.handle) {
+                    if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
                         *entity = original;
                     }
                     self.tabs[i]
@@ -585,7 +585,7 @@ impl OpenCADStudio {
                     self.command_line
                         .push_info(crate::t!("Specify new vertex location:").as_ref());
                 } else {
-                    if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(popup.handle) {
+                    if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
                         *entity = original;
                     }
                     self.tabs[i]
@@ -604,7 +604,7 @@ impl OpenCADStudio {
         let unchanged = item.label.starts_with('✓')
             || self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(popup.handle)
                 .is_some_and(|entity| match (item.action, entity) {
                     (GripMenuAction::ShowFit, document::EntityType::Spline(spline)) => {
@@ -624,7 +624,7 @@ impl OpenCADStudio {
         let add_leader_gid = if matches!(item.action, GripMenuAction::AddLeader) {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(popup.handle)
                 .and_then(|e| match e {
                     document::EntityType::MultiLeader(ml) => Some(
@@ -642,13 +642,13 @@ impl OpenCADStudio {
         };
         if matches!(item.action, GripMenuAction::AboveDimLine) {
             crate::entities::dim_override::set_property(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 popup.handle,
                 "dim_text_pos_vert",
                 "Above",
             );
         }
-        if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(popup.handle) {
+        if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
             entity.apply_grip_menu(popup.grip_id, item.action);
         }
         // Menu actions reshape dimensions too — drop a stale baked *D

@@ -16,11 +16,11 @@ fn annotative_attribute_grip_moves_the_painted_text_during_drag() {
     assert!((grips[1].world.x - 12.4).abs() < 1e-9);
 
     let mut scene = crate::scene::Scene::new();
-    scene.document = document;
-    scene.current_layout = "Model".into();
-    scene.document.header.current_annotation_scale = "1:100".into();
+    scene.session.document = document;
+    scene.session.current_layout = "Model".into();
+    scene.session.document.header.current_annotation_scale = "1:100".into();
     let handle = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(insert))
         .unwrap();
     let preview_text_min_x = |scene: &crate::scene::Scene| {
@@ -39,13 +39,13 @@ fn annotative_attribute_grip_moves_the_painted_text_during_drag() {
         GripApply::Absolute(glam::DVec3::new(20.4, 10.0, 0.0)),
     );
 
-    let EntityType::Insert(insert) = scene.document.get_entity(handle).unwrap() else {
+    let EntityType::Insert(insert) = scene.session.document.get_entity(handle).unwrap() else {
         panic!("expected INSERT")
     };
     assert!((insert.attributes[0].insertion_point.x - 18.2).abs() < 1e-9);
-    assert!((painted_attribute(&scene.document, insert, at_100).0 - 20.4).abs() < 1e-9);
-    assert!((painted_attribute(&scene.document, insert, at_50).0 - 18.2).abs() < 1e-9);
-    let grips = visible_attribute_grips(&scene.document, insert, 1.0, Some(at_100));
+    assert!((painted_attribute(&scene.session.document, insert, at_100).0 - 20.4).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_50).0 - 18.2).abs() < 1e-9);
+    let grips = visible_attribute_grips(&scene.session.document, insert, 1.0, Some(at_100));
     assert!((grips[1].world.x - 20.4).abs() < 1e-9);
     assert!((preview_text_min_x(&scene) - original_text_x - 8.0).abs() < 1e-4);
 }
@@ -54,11 +54,11 @@ fn annotative_attribute_grip_moves_the_painted_text_during_drag() {
 fn insert_grip_moves_annotative_attribute_text_with_the_block() {
     let (document, insert, _, at_100, _) = annotative_attribute();
     let mut scene = crate::scene::Scene::new();
-    scene.document = document;
-    scene.current_layout = "Model".into();
-    scene.document.header.current_annotation_scale = "1:100".into();
+    scene.session.document = document;
+    scene.session.current_layout = "Model".into();
+    scene.session.document.header.current_annotation_scale = "1:100".into();
     let handle = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(insert))
         .unwrap();
     scene.apply_grip(
@@ -67,20 +67,20 @@ fn insert_grip_moves_annotative_attribute_text_with_the_block() {
         GripApply::Translate(glam::DVec3::new(8.0, 0.0, 0.0)),
     );
 
-    let EntityType::Insert(insert) = scene.document.get_entity(handle).unwrap() else {
+    let EntityType::Insert(insert) = scene.session.document.get_entity(handle).unwrap() else {
         panic!("expected INSERT")
     };
-    assert!((painted_attribute(&scene.document, insert, at_100).0 - 20.4).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_100).0 - 20.4).abs() < 1e-9);
 }
 
 #[test]
 fn block_move_records_attribute_contexts_for_delta_undo() {
     let (document, insert, at_50, at_100, _) = annotative_attribute();
     let mut scene = crate::scene::Scene::new();
-    scene.document = document;
-    scene.current_layout = "Model".into();
+    scene.session.document = document;
+    scene.session.current_layout = "Model".into();
     let handle = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(insert))
         .unwrap();
 
@@ -97,24 +97,24 @@ fn block_move_records_attribute_contexts_for_delta_undo() {
         "each scale context needs a before-image"
     );
     assert!(objects.iter().all(|(object_handle, before)| {
-        before.as_ref() != scene.document.objects.get(object_handle)
+        before.as_ref() != scene.session.document.objects.get(object_handle)
     }));
 
-    let EntityType::Insert(insert) = scene.document.get_entity(handle).unwrap() else {
+    let EntityType::Insert(insert) = scene.session.document.get_entity(handle).unwrap() else {
         panic!("expected INSERT")
     };
-    assert!((painted_attribute(&scene.document, insert, at_100).0 - 20.4).abs() < 1e-9);
-    assert!((painted_attribute(&scene.document, insert, at_50).0 - 18.2).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_100).0 - 20.4).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_50).0 - 18.2).abs() < 1e-9);
 }
 
 #[test]
 fn block_move_and_rotate_carry_each_attribute_scale_context() {
     let (document, insert, at_50, at_100, _) = annotative_attribute();
     let mut scene = crate::scene::Scene::new();
-    scene.document = document;
-    scene.current_layout = "Model".into();
+    scene.session.document = document;
+    scene.session.current_layout = "Model".into();
     let handle = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(insert))
         .unwrap();
 
@@ -122,11 +122,11 @@ fn block_move_and_rotate_carry_each_attribute_scale_context() {
         &[handle],
         &EntityTransform::Translate(glam::DVec3::new(8.0, 3.0, 0.0)),
     );
-    let EntityType::Insert(insert) = scene.document.get_entity(handle).unwrap() else {
+    let EntityType::Insert(insert) = scene.session.document.get_entity(handle).unwrap() else {
         panic!("expected INSERT")
     };
-    assert!((painted_attribute(&scene.document, insert, at_100).0 - 20.4).abs() < 1e-9);
-    assert!((painted_attribute(&scene.document, insert, at_50).0 - 18.2).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_100).0 - 20.4).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_50).0 - 18.2).abs() < 1e-9);
 
     scene.transform_entities(
         &[handle],
@@ -136,12 +136,12 @@ fn block_move_and_rotate_carry_each_attribute_scale_context() {
             angle_rad: std::f64::consts::FRAC_PI_2,
         },
     );
-    let EntityType::Insert(insert) = scene.document.get_entity(handle).unwrap() else {
+    let EntityType::Insert(insert) = scene.session.document.get_entity(handle).unwrap() else {
         panic!("expected INSERT")
     };
     let painted = |scale| {
         let entities = insert_attribute_entities(
-            &scene.document,
+            &scene.session.document,
             insert,
             1.0,
             Some(scale),
@@ -164,10 +164,10 @@ fn block_move_and_rotate_carry_each_attribute_scale_context() {
 fn block_copy_carries_attribute_contexts_to_the_new_position() {
     let (document, insert, at_50, at_100, _) = annotative_attribute();
     let mut scene = crate::scene::Scene::new();
-    scene.document = document;
-    scene.current_layout = "Model".into();
+    scene.session.document = document;
+    scene.session.current_layout = "Model".into();
     let source = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(insert))
         .unwrap();
     let copies = scene.copy_entities(
@@ -177,15 +177,15 @@ fn block_copy_carries_attribute_contexts_to_the_new_position() {
     let [copy] = copies.as_slice() else {
         panic!("expected one copy")
     };
-    let EntityType::Insert(original) = scene.document.get_entity(source).unwrap() else {
+    let EntityType::Insert(original) = scene.session.document.get_entity(source).unwrap() else {
         panic!("expected source INSERT")
     };
-    let EntityType::Insert(copied) = scene.document.get_entity(*copy).unwrap() else {
+    let EntityType::Insert(copied) = scene.session.document.get_entity(*copy).unwrap() else {
         panic!("expected copied INSERT")
     };
-    assert!((painted_attribute(&scene.document, original, at_100).0 - 12.4).abs() < 1e-9);
-    assert!((painted_attribute(&scene.document, copied, at_100).0 - 20.4).abs() < 1e-9);
-    assert!((painted_attribute(&scene.document, copied, at_50).0 - 18.2).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, original, at_100).0 - 12.4).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, copied, at_100).0 - 20.4).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, copied, at_50).0 - 18.2).abs() < 1e-9);
     assert_ne!(
         original.attributes[0].common.xdictionary_handle,
         copied.attributes[0].common.xdictionary_handle,
@@ -196,24 +196,24 @@ fn block_copy_carries_attribute_contexts_to_the_new_position() {
 fn block_position_property_carries_attribute_contexts() {
     let (document, insert, at_50, at_100, _) = annotative_attribute();
     let mut scene = crate::scene::Scene::new();
-    scene.document = document;
-    scene.current_layout = "Model".into();
+    scene.session.document = document;
+    scene.session.current_layout = "Model".into();
     let handle = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(insert.clone()))
         .unwrap();
     crate::entities::dispatch::apply_geom_prop(
-        scene.document.get_entity_mut(handle).unwrap(),
+        scene.session.document.get_entity_mut(handle).unwrap(),
         "ins_x",
         "8",
     );
     scene.carry_insert_attribute_contexts_after_position_edit(handle, &insert);
 
-    let EntityType::Insert(insert) = scene.document.get_entity(handle).unwrap() else {
+    let EntityType::Insert(insert) = scene.session.document.get_entity(handle).unwrap() else {
         panic!("expected INSERT")
     };
-    assert!((painted_attribute(&scene.document, insert, at_100).0 - 20.4).abs() < 1e-9);
-    assert!((painted_attribute(&scene.document, insert, at_50).0 - 18.2).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_100).0 - 20.4).abs() < 1e-9);
+    assert!((painted_attribute(&scene.session.document, insert, at_50).0 - 18.2).abs() < 1e-9);
 }
 
 #[test]

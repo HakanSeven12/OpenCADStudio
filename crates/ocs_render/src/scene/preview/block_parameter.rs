@@ -54,8 +54,8 @@ impl Scene {
     ) -> Option<(Vec<WireModel>, Vec<HatchModel>)> {
         let geometry_epoch = self.epochs.geometry_epoch;
         let block_epoch = self.epochs.block_epoch;
-        let next_handle = self.document.next_handle();
-        let objects_len = self.document.objects.len();
+        let next_handle = self.session.document.next_handle();
+        let objects_len = self.session.document.objects.len();
         let cache_valid = self.caches.dynamic_preview_cache.as_ref().is_some_and(|c| {
             c.insert == handle
                 && c.definition == definition
@@ -66,7 +66,7 @@ impl Scene {
         });
         if !cache_valid {
             let scoped = crate::scene::block_actions::instance::scoped_document_for_insert(
-                &self.document,
+                &self.session.document,
                 handle,
                 definition,
             );
@@ -131,13 +131,13 @@ impl Scene {
             annotation,
             self.annotation_all_visible(),
             bg,
-            self.active_viewport,
+            self.session.active_viewport,
             depths.as_ref(),
         );
         let wires = tessellate_entity(
             document,
-            &self.selection_set.selected,
-            self.active_viewport,
+            &self.session.selection_set.selected,
+            self.session.active_viewport,
             bg,
             anno,
             annotation,
@@ -146,7 +146,7 @@ impl Scene {
             None,
             None,
             paper.then_some(1.0),
-            self.visibility.reference_only.handles(),
+            self.session.visibility.reference_only.handles(),
         );
         let hatches = if block_has_hatch(
             document,
@@ -168,7 +168,7 @@ impl Scene {
                 (!frozen.is_empty()).then_some(&frozen),
                 annotation,
                 self.annotation_all_visible(),
-                self.active_viewport,
+                self.session.active_viewport,
                 Some(&targets),
                 true,
                 false,
@@ -244,7 +244,7 @@ impl Scene {
         block_entities.push(EntityType::Hatch(Box::new(hatch)));
         scene.define_block_raw("DynBenchBlock", Vector3::ZERO, block_entities);
         let block = scene
-            .document
+            .session.document
             .block_records
             .get("DynBenchBlock")
             .expect("block record");
@@ -252,7 +252,7 @@ impl Scene {
         let targets = block.entity_handles.clone();
 
         let stretch_param = distance::create_with(
-            &mut scene.document,
+            &mut scene.session.document,
             def,
             distance::Kind::Linear,
             Vector3::ZERO,
@@ -264,7 +264,7 @@ impl Scene {
         .expect("linear parameter");
         let frame = [DVec3::new(5.0, -2.0, 0.0), DVec3::new(12.0, 12.0, 0.0)];
         actions::create_with_frame_points(
-            &mut scene.document,
+            &mut scene.session.document,
             def,
             actions::Kind::Stretch,
             stretch_param,
@@ -277,7 +277,7 @@ impl Scene {
         .expect("stretch action");
 
         let flip_param = orientation::create_with_label(
-            &mut scene.document,
+            &mut scene.session.document,
             def,
             orientation::Kind::Flip,
             Vector3::new(5.0, 0.0, 0.0),
@@ -288,7 +288,7 @@ impl Scene {
         )
         .expect("flip parameter");
         actions::create_with_frame_points(
-            &mut scene.document,
+            &mut scene.session.document,
             def,
             actions::Kind::Flip,
             flip_param,
@@ -301,7 +301,7 @@ impl Scene {
         .expect("flip action");
 
         orientation::create_with_label(
-            &mut scene.document,
+            &mut scene.session.document,
             def,
             orientation::Kind::Alignment,
             Vector3::ZERO,
@@ -326,7 +326,7 @@ impl Scene {
         parameter: Handle,
         local_point: glam::DVec3,
     ) -> Option<(Vec<WireModel>, Vec<HatchModel>)> {
-        let def = crate::scene::block_actions::instance::definition(&self.document, handle)?;
+        let def = crate::scene::block_actions::instance::definition(&self.session.document, handle)?;
         self.dynamic_block_parameter_preview(
             handle,
             def,
@@ -342,7 +342,7 @@ impl Scene {
         parameter: Handle,
         flipped: bool,
     ) -> Option<(Vec<WireModel>, Vec<HatchModel>)> {
-        let def = crate::scene::block_actions::instance::definition(&self.document, handle)?;
+        let def = crate::scene::block_actions::instance::definition(&self.session.document, handle)?;
         self.dynamic_block_parameter_preview(
             handle,
             def,
@@ -393,26 +393,26 @@ impl Scene {
         }
         scene.define_block_raw("VisBenchBlock", Vector3::ZERO, vis_ents);
         let def = scene
-            .document
+            .session.document
             .block_records
             .get("VisBenchBlock")
             .expect("vis block")
             .handle;
         let members = scene
-            .document
+            .session.document
             .block_records
             .get("VisBenchBlock")
             .unwrap()
             .entity_handles
             .clone();
-        let param = block_visibility::create(&mut scene.document, def, Vector3::ZERO)
+        let param = block_visibility::create(&mut scene.session.document, def, Vector3::ZERO)
             .expect("visibility parameter");
-        block_visibility::add_state(&mut scene.document, param, "Alt", 0)
+        block_visibility::add_state(&mut scene.session.document, param, "Alt", 0)
             .expect("add visibility state");
         let half = members.len() / 2;
-        block_visibility::set_visible(&mut scene.document, param, 0, &members[half..], false);
-        block_visibility::set_visible(&mut scene.document, param, 1, &members[..half], false);
-        block_visibility::finish_editing(&mut scene.document, def);
+        block_visibility::set_visible(&mut scene.session.document, param, 0, &members[half..], false);
+        block_visibility::set_visible(&mut scene.session.document, param, 1, &members[..half], false);
+        block_visibility::finish_editing(&mut scene.session.document, def);
 
         let insert = Insert::new("VisBenchBlock", Vector3::ZERO);
         let insert_handle = scene.add_entity(EntityType::Insert(insert));
@@ -431,27 +431,27 @@ impl Scene {
         state_idx: usize,
     ) -> usize {
         self.visibility_representation(insert_handle);
-        let anon_name = match self.document.get_entity(insert_handle) {
+        let anon_name = match self.session.document.get_entity(insert_handle) {
             Some(EntityType::Insert(ins)) => ins.block_name.clone(),
             _ => return 0,
         };
-        let def_handles = crate::scene::block_authoring::members(&self.document, def_block);
+        let def_handles = crate::scene::block_authoring::members(&self.session.document, def_block);
         let anon_block = self
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|b| b.name == anon_name)
             .map(|b| b.handle)
             .expect("anon block");
-        let anon_handles = crate::scene::block_authoring::members(&self.document, anon_block);
+        let anon_handles = crate::scene::block_authoring::members(&self.session.document, anon_block);
         let shown = crate::scene::block_visibility::state_visibility(
-            &self.document,
+            &self.session.document,
             param_handle,
             state_idx,
         );
         for (idx, h) in anon_handles.iter().enumerate() {
             if let Some(Some(visible)) = shown.get(idx).copied() {
-                if let Some(e) = self.document.get_entity_mut(*h) {
+                if let Some(e) = self.session.document.get_entity_mut(*h) {
                     e.common_mut().invisible =
                         !visible || crate::scene::block_construction::is_construction(e.common());
                 }

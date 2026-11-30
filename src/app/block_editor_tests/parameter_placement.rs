@@ -25,7 +25,7 @@ fn a_rotation_takes_its_value_set() {
     assert!(app.tabs[i].active_cmd.is_none());
 
     let first = {
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let rotation = crate::scene::block_orientation_parameter::parameters(doc, definition)
             .into_iter()
             .find(|parameter| {
@@ -66,7 +66,7 @@ fn a_rotation_takes_its_value_set() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let listed = crate::scene::block_orientation_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| {
@@ -102,7 +102,7 @@ fn a_rotation_takes_its_value_set() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let answered_none = crate::scene::block_orientation_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| {
@@ -170,7 +170,7 @@ fn a_flip_takes_its_name_and_property_label() {
     assert!(app.tabs[i].active_cmd.is_none());
 
     let first = {
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         crate::scene::block_orientation_parameter::parameters(doc, definition)
             .into_iter()
             .find(|parameter| {
@@ -180,7 +180,7 @@ fn a_flip_takes_its_name_and_property_label() {
             .handle
     };
     {
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let document::objects::ObjectType::DynamicBlock(object) =
             doc.objects.get(&first).expect("flip record")
         else {
@@ -216,7 +216,7 @@ fn a_flip_takes_its_name_and_property_label() {
     feed(&mut app, "10,0");
     feed(&mut app, "-2,2");
     assert!(app.tabs[i].active_cmd.is_none());
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let second = crate::scene::block_orientation_parameter::parameters(doc, definition)
         .into_iter()
         .filter(|parameter| parameter.kind == crate::scene::block_orientation_parameter::Kind::Flip)
@@ -264,7 +264,7 @@ fn a_rotation_takes_a_name_and_one_property_label() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let rotation = crate::scene::block_orientation_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| {
@@ -310,7 +310,7 @@ fn a_rotation_takes_a_name_and_one_property_label() {
     feed(&mut app, "15,5");
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let labels: Vec<String> =
         crate::scene::block_orientation_parameter::parameters(doc, definition)
             .into_iter()
@@ -357,7 +357,7 @@ fn a_linear_takes_a_name_and_one_label_and_asks_for_no_angle() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let linear = crate::scene::block_distance_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| parameter.kind == crate::scene::block_distance_parameter::Kind::Linear)
@@ -426,7 +426,7 @@ fn a_polar_takes_a_distance_and_then_an_angle_value_set() {
     feed(&mut app, "5,5");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let polar = crate::scene::block_distance_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| parameter.kind == crate::scene::block_distance_parameter::Kind::Polar)
@@ -493,7 +493,7 @@ fn an_xy_takes_a_horizontal_and_then_a_vertical_value_set() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let xy = crate::scene::block_distance_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| parameter.kind == crate::scene::block_distance_parameter::Kind::XY)
@@ -538,7 +538,7 @@ fn a_polar_angle_increment_is_asked_and_stored_in_radians() {
     feed(&mut app, "5,5");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let polar = crate::scene::block_distance_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| parameter.kind == crate::scene::block_distance_parameter::Kind::Polar)
@@ -595,7 +595,7 @@ fn an_xy_placement_writes_its_name_and_two_labels() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let xy = crate::scene::block_distance_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| parameter.kind == crate::scene::block_distance_parameter::Kind::XY)
@@ -647,7 +647,7 @@ fn an_xy_placement_keeps_the_offered_default_name_and_labels() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let xy = crate::scene::block_distance_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| parameter.kind == crate::scene::block_distance_parameter::Kind::XY)
@@ -689,7 +689,7 @@ fn xy_parameter_names_count_the_ones_already_placed() {
     }
 
     let names =
-        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.document, definition)
+        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .map(|parameter| parameter.native.parameter.element.name.clone())
             .collect::<Vec<_>>();
@@ -730,7 +730,7 @@ fn a_linear_takes_its_base_location_and_value_set() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let linear = crate::scene::block_distance_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| parameter.kind == crate::scene::block_distance_parameter::Kind::Linear)
@@ -767,7 +767,7 @@ fn a_linear_takes_its_base_location_and_value_set() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let second = crate::scene::block_distance_parameter::parameters(doc, definition)
         .into_iter()
         .filter(|parameter| parameter.kind == crate::scene::block_distance_parameter::Kind::Linear)
@@ -795,7 +795,7 @@ fn a_linear_asks_for_its_grip_count_after_the_label() {
     let i = app.active_tab;
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let placed = |app: &OpenCADStudio| {
-        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.document, definition)
+        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .map(|parameter| parameter.handle)
             .collect::<Vec<_>>()
@@ -822,11 +822,11 @@ fn a_linear_asks_for_its_grip_count_after_the_label() {
         placed(&app).is_empty(),
         "the parameter waits for the grip count"
     );
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     for unlisted in ["3", "-1", "9"] {
         app.command_line.last_error = None;
         feed(&mut app, unlisted);
-        assert_eq!(app.tabs[i].scene.document, before, "{unlisted}");
+        assert_eq!(app.tabs[i].scene.session.document, before, "{unlisted}");
         assert_eq!(
             app.command_line.last_error, None,
             "{unlisted} is a count the list does not offer, so the question repeats without a message"
@@ -835,7 +835,7 @@ fn a_linear_asks_for_its_grip_count_after_the_label() {
     }
     app.command_line.last_error = None;
     feed(&mut app, "four");
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(
         app.command_line.last_error.as_deref(),
         Some("Requires an integer value."),
@@ -846,7 +846,7 @@ fn a_linear_asks_for_its_grip_count_after_the_label() {
     assert!(app.tabs[i].active_cmd.is_none());
     let first = placed(&app)[0];
     assert_eq!(
-        config::count(&app.tabs[i].scene.document, definition, first),
+        config::count(&app.tabs[i].scene.session.document, definition, first),
         Some(2),
         "Enter takes the two grips the prompt offers by default"
     );
@@ -859,7 +859,7 @@ fn a_linear_asks_for_its_grip_count_after_the_label() {
     assert!(app.tabs[i].active_cmd.is_none());
     let second = placed(&app)[1];
     assert_eq!(
-        config::count(&app.tabs[i].scene.document, definition, second),
+        config::count(&app.tabs[i].scene.session.document, definition, second),
         Some(1),
         "one grip is the middle of the list"
     );
@@ -872,7 +872,7 @@ fn a_linear_asks_for_its_grip_count_after_the_label() {
     assert!(app.tabs[i].active_cmd.is_none());
     let third = placed(&app)[2];
     assert_eq!(
-        config::count(&app.tabs[i].scene.document, definition, third),
+        config::count(&app.tabs[i].scene.session.document, definition, third),
         Some(0),
         "zero removes the linear's grip"
     );
@@ -902,7 +902,7 @@ fn a_distance_keeps_the_defaults_shown_at_each_question() {
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let linear = crate::scene::block_distance_parameter::parameters(doc, definition)
         .into_iter()
         .find(|parameter| parameter.kind == crate::scene::block_distance_parameter::Kind::Linear)
@@ -934,7 +934,7 @@ fn a_polar_takes_its_distance_and_angle_labels_at_the_base_prompt() {
     let _ = app.run_command_line("BPARAMETER POLAR 0,0 5,0 2,2");
 
     let label_sets = |app: &crate::app::OpenCADStudio| {
-        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.document, definition)
+        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .map(|parameter| parameter.labels)
             .collect::<Vec<_>>()
@@ -985,7 +985,7 @@ fn a_polar_takes_its_distance_and_angle_labels_at_the_base_prompt() {
     );
 
     let names = |app: &crate::app::OpenCADStudio| {
-        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.document, definition)
+        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .map(|parameter| parameter.native.parameter.element.name.clone())
             .collect::<Vec<_>>()
@@ -1053,7 +1053,7 @@ fn a_second_lookup_offers_the_next_free_name_and_a_taken_name_keeps_its_default(
     feed(&mut app, "");
     assert!(app.tabs[i].active_cmd.is_none());
 
-    let names = crate::scene::block_lookup::parameters(&app.tabs[i].scene.document, definition)
+    let names = crate::scene::block_lookup::parameters(&app.tabs[i].scene.session.document, definition)
         .into_iter()
         .map(|(_, parameter)| parameter.lookup_name.clone())
         .collect::<Vec<_>>();

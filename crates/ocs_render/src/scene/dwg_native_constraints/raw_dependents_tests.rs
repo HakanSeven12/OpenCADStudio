@@ -105,7 +105,7 @@ fn block_scene() -> (Scene, Handle) {
             Vector3::UNIT_X,
         ))],
     );
-    let block = scene.document.block_records.get("states").unwrap().handle;
+    let block = scene.session.document.block_records.get("states").unwrap().handle;
     (scene, block)
 }
 
@@ -130,26 +130,26 @@ fn variable_value(document: &Document, network: Handle, name: &str) -> Option<f6
 #[test]
 fn a_block_network_raw_objects_depend_on_keeps_its_handles() {
     let (mut scene, block) = block_scene();
-    let bound = bind_raw_network(&mut scene.document, block);
+    let bound = bind_raw_network(&mut scene.session.document, block);
     read_as_opened(&mut scene);
-    let network = scene.document.objects.get(&bound.network).cloned();
-    let variable = scene.document.objects.get(&bound.variable).cloned();
+    let network = scene.session.document.objects.get(&bound.network).cloned();
+    let variable = scene.session.document.objects.get(&bound.variable).cloned();
 
     scene.sync_native_parametric_graph();
 
     assert_eq!(
-        native_scope_network_handle(&scene.document, block),
+        native_scope_network_handle(&scene.session.document, block),
         Some(bound.network),
         "the block keeps its network"
     );
-    assert_eq!(scene.document.objects.get(&bound.network).cloned(), network);
+    assert_eq!(scene.session.document.objects.get(&bound.network).cloned(), network);
     assert_eq!(
-        scene.document.objects.get(&bound.variable).cloned(),
+        scene.session.document.objects.get(&bound.variable).cloned(),
         variable,
         "the variable the raw object reads is written back as it was read"
     );
     assert!(matches!(
-        scene.document.objects.get(&bound.raw),
+        scene.session.document.objects.get(&bound.raw),
         Some(ObjectType::Unknown { .. })
     ));
 }
@@ -160,23 +160,23 @@ fn a_model_space_network_raw_objects_depend_on_keeps_its_handles() {
     // parameters in the model-space network, which is also where the
     // drawing's own parameter table is read from.
     let mut scene = Scene::new();
-    let model = scene.document.header.model_space_block_handle;
-    let bound = bind_raw_network(&mut scene.document, model);
+    let model = scene.session.document.header.model_space_block_handle;
+    let bound = bind_raw_network(&mut scene.session.document, model);
     read_as_opened(&mut scene);
     assert!(
-        scene.parametrics.named_parameters.get("look_1").is_some(),
+        scene.session.named_parameters.get("look_1").is_some(),
         "opening reads the variable into the drawing's parameters"
     );
-    let variable = scene.document.objects.get(&bound.variable).cloned();
+    let variable = scene.session.document.objects.get(&bound.variable).cloned();
 
     scene.sync_native_parametric_graph();
 
     assert_eq!(
-        native_scope_network_handle(&scene.document, model),
+        native_scope_network_handle(&scene.session.document, model),
         Some(bound.network)
     );
     assert_eq!(
-        scene.document.objects.get(&bound.variable).cloned(),
+        scene.session.document.objects.get(&bound.variable).cloned(),
         variable
     );
 }
@@ -184,7 +184,7 @@ fn a_model_space_network_raw_objects_depend_on_keeps_its_handles() {
 #[test]
 fn a_parameter_changed_in_such_a_scope_is_still_written() {
     let (mut scene, block) = block_scene();
-    let bound = bind_raw_network(&mut scene.document, block);
+    let bound = bind_raw_network(&mut scene.session.document, block);
     read_as_opened(&mut scene);
     scene
         .parametric_constraint_set_mut(ParametricScope::Block(block))
@@ -195,10 +195,10 @@ fn a_parameter_changed_in_such_a_scope_is_still_written() {
     scene.sync_native_parametric_graph();
 
     let network =
-        native_scope_network_handle(&scene.document, block).expect("the block still has a network");
+        native_scope_network_handle(&scene.session.document, block).expect("the block still has a network");
     assert_ne!(network, bound.network, "a changed scope is rebuilt");
     assert_eq!(
-        variable_value(&scene.document, network, "look_1"),
+        variable_value(&scene.session.document, network, "look_1"),
         Some(0.0)
     );
 }
@@ -206,18 +206,18 @@ fn a_parameter_changed_in_such_a_scope_is_still_written() {
 #[test]
 fn a_changed_drawing_parameter_rebuilds_the_model_space_network() {
     let mut scene = Scene::new();
-    let model = scene.document.header.model_space_block_handle;
-    let bound = bind_raw_network(&mut scene.document, model);
+    let model = scene.session.document.header.model_space_block_handle;
+    let bound = bind_raw_network(&mut scene.session.document, model);
     read_as_opened(&mut scene);
-    scene.parametrics.named_parameters.set("look_1", "0").unwrap();
+    scene.session.named_parameters.set("look_1", "0").unwrap();
 
     scene.sync_native_parametric_graph();
 
-    let network = native_scope_network_handle(&scene.document, model)
+    let network = native_scope_network_handle(&scene.session.document, model)
         .expect("model space still has a network");
     assert_ne!(network, bound.network, "a changed scope is rebuilt");
     assert_eq!(
-        variable_value(&scene.document, network, "look_1"),
+        variable_value(&scene.session.document, network, "look_1"),
         Some(0.0)
     );
 }
@@ -231,7 +231,7 @@ fn a_bricscad_parametric_block_keeps_the_variables_its_objects_read_through_a_dw
     );
     let bytes = std::fs::read(path).expect("read the fixture");
     let mut scene = Scene::new();
-    scene.document =
+    scene.session.document =
         crate::io::load_bytes_finalized(std::path::Path::new("visibility-states.dwg"), bytes)
             .expect("open the fixture");
     read_as_opened(&mut scene);
@@ -276,16 +276,16 @@ fn a_bricscad_parametric_block_keeps_the_variables_its_objects_read_through_a_dw
             })
             .count()
     };
-    let before = variables(&scene.document);
+    let before = variables(&scene.session.document);
     assert_eq!(
         before.len(),
         18,
         "six variables in each of the three blocks"
     );
-    assert_eq!(value_dependencies(&scene.document), 6);
+    assert_eq!(value_dependencies(&scene.session.document), 6);
 
     scene.sync_native_parametric_graph();
-    let saved = crate::io::save_to_bytes(&scene.document, "dwg", scene.document.version)
+    let saved = crate::io::save_to_bytes(&scene.session.document, "dwg", scene.session.document.version)
         .expect("save as DWG");
     let reopened = crate::io::load_bytes_finalized(std::path::Path::new("saved.dwg"), saved)
         .expect("open the saved DWG");

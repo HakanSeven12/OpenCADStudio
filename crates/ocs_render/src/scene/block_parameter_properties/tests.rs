@@ -16,14 +16,14 @@ fn fixture(kind: usize, action: bool) -> (Document, Handle, Handle, Parameter) {
             Vector3::new(4., 5., 7.),
         ))],
     );
-    let def = scene.document.block_records.get("VALUES").unwrap().handle;
+    let def = scene.session.document.block_records.get("VALUES").unwrap().handle;
     let member = scene
-        .document
+        .session.document
         .block_records
         .get("VALUES")
         .unwrap()
         .entity_handles[0];
-    let doc = &mut scene.document;
+    let doc = &mut scene.session.document;
     let base = Vector3::new(2., 3., 7.);
     let end = Vector3::new(12., 13., 7.);
     let handle = match kind {
@@ -78,7 +78,7 @@ fn fixture(kind: usize, action: bool) -> (Document, Handle, Handle, Parameter) {
         .into_iter()
         .find(|p| p.handle == handle)
         .unwrap();
-    (scene.document, def, insert, p)
+    (scene.session.document, def, insert, p)
 }
 fn key(doc: &Document, insert: Handle, component: Component) -> Key {
     properties(doc, None, 42, insert)

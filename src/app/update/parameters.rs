@@ -20,7 +20,7 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 let rows = crate::scene::block_parameters_manager::rows(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     definition,
                 );
                 use crate::ui::window::parameters_manager::Cell;
@@ -39,7 +39,7 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 let target = crate::scene::block_parameters_manager::target_of(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     definition,
                     &row.name,
                 );

@@ -47,7 +47,7 @@ fn sampled(entity: &EntityType, steps: usize) -> Option<(Vec<DVec3>, bool)> {
 
 impl OpenCADStudio {
     fn surftab(&self, i: usize, second: bool) -> usize {
-        let header = &self.tabs[i].scene.document.header;
+        let header = &self.tabs[i].scene.session.document.header;
         let value = if second { header.surface_tab2 } else { header.surface_tab1 };
         value.clamp(2, 32766) as usize
     }
@@ -65,7 +65,7 @@ impl OpenCADStudio {
             let second = name == "SURFTAB2";
             match value.map(|v| v.parse::<i16>().ok().filter(|v| (2..=32766).contains(v))) {
                 Some(Some(v)) => {
-                    let header = &mut self.tabs[i].scene.document.header;
+                    let header = &mut self.tabs[i].scene.session.document.header;
                     if second {
                         header.surface_tab2 = v;
                     } else {
@@ -206,7 +206,7 @@ impl OpenCADStudio {
 
     /// The subdivision mesh `handle`, cloned.
     fn mesh_at(&self, i: usize, handle: Handle) -> Option<Mesh> {
-        match self.tabs[i].scene.document.get_entity(handle)? {
+        match self.tabs[i].scene.session.document.get_entity(handle)? {
             EntityType::Mesh(mesh) => Some(mesh.clone()),
             _ => None,
         }
@@ -223,14 +223,14 @@ impl OpenCADStudio {
     /// A curve picked in `slot`: the entity and the pick point.
     fn picked_curve(&self, i: usize, req: &SurfaceRequest, slot: usize, index: usize) -> Result<(EntityType, DVec3), String> {
         let (h, p) = *req.picks[slot].get(index).ok_or_else(|| crate::t!("Nothing picked.").into_owned())?;
-        let entity = self.tabs[i].scene.document.get_entity(h).cloned().ok_or("no object")?;
+        let entity = self.tabs[i].scene.session.document.get_entity(h).cloned().ok_or("no object")?;
         Ok((entity, p))
     }
 
     /// The faces of `handle` drawn as a mesh, for MESHSMOOTH: its own faces for a mesh or face,
     /// a tessellation of a solid, surface or region.
     fn mesh_of(&mut self, i: usize, handle: Handle) -> Option<Mesh> {
-        let entity = self.tabs[i].scene.document.get_entity(handle)?.clone();
+        let entity = self.tabs[i].scene.session.document.get_entity(handle)?.clone();
         let mut mesh = match &entity {
             EntityType::Face3D(face) => {
                 let corners = [face.first_corner, face.second_corner, face.third_corner, face.fourth_corner];
@@ -511,7 +511,7 @@ impl OpenCADStudio {
                 let mut made: Vec<(Handle, EntityType, Brep)> = Vec::new();
                 let mut open = 0;
                 for &h in &req.objects[0] {
-                    let Some(entity) = self.tabs[i].scene.document.get_entity(h).cloned() else { continue };
+                    let Some(entity) = self.tabs[i].scene.session.document.get_entity(h).cloned() else { continue };
                     let body = match &entity {
                         EntityType::Solid3D(_) | EntityType::Region(_) => self
                             .surfacing_body(i, h)

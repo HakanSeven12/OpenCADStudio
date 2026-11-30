@@ -183,7 +183,7 @@ pub fn compare(current: &Scene, other: Document, settings: CompareSettings) -> C
     let tolerance = settings.tolerance.max(1e-9);
     let [added_color, removed_color, modified_color] = settings.colors;
     let mut other_scene = Scene::new();
-    other_scene.document = other;
+    other_scene.session.document = other;
     other_scene.bump_geometry();
     let here = wires_by_entity(current);
     let there = wires_by_entity(&other_scene);
@@ -191,13 +191,13 @@ pub fn compare(current: &Scene, other: Document, settings: CompareSettings) -> C
     let mut unmatched: FxHashMap<String, Vec<Handle>> = FxHashMap::default();
     for (handle, wires) in &there {
         unmatched
-            .entry(signature(&other_scene.document, *handle, wires, tolerance))
+            .entry(signature(&other_scene.session.document, *handle, wires, tolerance))
             .or_default()
             .push(*handle);
     }
     let mut only_here = Vec::new();
     for (handle, wires) in &here {
-        let key = signature(&current.document, *handle, wires, tolerance);
+        let key = signature(&current.session.document, *handle, wires, tolerance);
         if unmatched.get_mut(&key).and_then(Vec::pop).is_none() {
             only_here.push(*handle);
         }
@@ -216,13 +216,13 @@ pub fn compare(current: &Scene, other: Document, settings: CompareSettings) -> C
     };
     for handle in only_here {
         let wires = &here[&handle];
-        let (object, layer) = describe(&current.document, handle);
+        let (object, layer) = describe(&current.session.document, handle);
         // The same object in both, drawn differently: show both states.
         let old = only_there
             .contains(&handle)
             .then(|| there.get(&handle))
             .flatten()
-            .filter(|_| describe(&other_scene.document, handle).0 == object);
+            .filter(|_| describe(&other_scene.session.document, handle).0 == object);
         let (change, bounds) = match old {
             Some(old) => {
                 only_there.remove(&handle);
@@ -252,7 +252,7 @@ pub fn compare(current: &Scene, other: Document, settings: CompareSettings) -> C
     for handle in only_there {
         if let Some(wires) = there.get(&handle) {
             paint(wires, rgba(removed_color, 1.0));
-            let (object, layer) = describe(&other_scene.document, handle);
+            let (object, layer) = describe(&other_scene.session.document, handle);
             if let Some(bounds) = extent(wires) {
                 differences.push(Difference {
                     change: Change::Removed,

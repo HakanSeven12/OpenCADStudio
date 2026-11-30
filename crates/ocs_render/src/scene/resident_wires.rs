@@ -25,9 +25,9 @@ impl Scene {
             // changed since (PSLTSCALE toggles route through a full delta, which
             // fails this check and forces the recompute below).
             if self.category_cache_valid(epoch, CACHE_CATEGORY_ANNOTATIVE, |h| {
-                self.document
+                self.session.document
                     .get_entity(h)
-                    .map(|e| crate::scene::annotative::is_annotative(&self.document, e))
+                    .map(|e| crate::scene::annotative::is_annotative(&self.session.document, e))
                     .unwrap_or(false)
             }) {
                 self.annotation_affects_wires
@@ -37,14 +37,14 @@ impl Scene {
         }
         let t_scan = crate::perf::enabled().then(iced::time::Instant::now);
         let v = self
-            .document
+            .session.document
             .entities()
-            .any(|e| crate::scene::annotative::is_annotative(&self.document, e));
+            .any(|e| crate::scene::annotative::is_annotative(&self.session.document, e));
         if let Some(t) = t_scan {
             crate::perf_record!(
                 "[perf] anno-scan {:.1}ms entities={} result={}",
                 t.elapsed().as_secs_f64() * 1000.0,
-                self.document.entity_count(),
+                self.session.document.entity_count(),
                 v
             );
         }
@@ -83,7 +83,7 @@ impl Scene {
         };
         // Ambient bg is part of the key: the same block tessellated against
         // the model vs paper background adapts wire colors differently.
-        let bg = if self.current_layout == "Model" {
+        let bg = if self.session.current_layout == "Model" {
             self.view_state.bg_color
         } else {
             self.view_state.paper_bg_color
@@ -261,7 +261,7 @@ impl Scene {
         // Every content viewport of the shown layout holds a set of its own;
         // a cap below their count cleared them all each frame and rebuilt
         // every viewport's wires on every redraw (#1769).
-        let shown = if self.current_layout == "Model" {
+        let shown = if self.session.current_layout == "Model" {
             0
         } else {
             self.paper_viewport_handles().2.len()
@@ -455,8 +455,8 @@ impl Scene {
     /// recolours or replaces them after tessellation.
     pub fn resident_runs_match_memo(&self, block: Handle) -> bool {
         self.highlights.count_display.is_none()
-            && self.visibility.refedit_keep.is_none()
-            && !self.visibility.block_visibility_reveal
+            && self.session.visibility.refedit_keep.is_none()
+            && !self.session.visibility.block_visibility_reveal
             && self.active_live_section(block).is_none()
     }
 
@@ -677,7 +677,7 @@ impl Scene {
         // wires_for_block_culled (memo stores pre-fade wires).
         let anno = if let Some(a) = anno_scale_override {
             a
-        } else if self.current_layout == "Model" {
+        } else if self.session.current_layout == "Model" {
             self.display_settings.annotation_scale
         } else {
             1.0
@@ -691,17 +691,17 @@ impl Scene {
         // Every geometry edit drops its handle's memo entry, so an entry that
         // survived its delta marks a visibility-only change: its wires come
         // back from the memo, provided it was built under this display context.
-        let avp = style_viewport.or(self.active_viewport);
+        let avp = style_viewport.or(self.session.active_viewport);
         let memo_ok = self.tessellation.resident_tess_guard.get()
             == tess_memo_guard(None, anno, annotation_scale_handle, all_visible, bg, avp)
             && self.tessellation.resident_tess_atlas.get() == crate::scene::text::sdf_atlas::generation()
             && self.tessellation.resident_tess_complex_lt.get() == self.viewport_complex_lt_guard();
         let tessellate = {
-            let document = &self.document;
+            let document = &self.session.document;
             let selection = &empty_sel;
             let block_cache: &cache::block_cache::BlockCache = &blk;
             let viewport_lt = self.viewport_lt_for(anno_scale_override);
-            let reference_only = self.visibility.reference_only.handles();
+            let reference_only = self.session.visibility.reference_only.handles();
             move |e: &EntityType| {
                 tessellate_entity(
                     document,
@@ -772,7 +772,7 @@ impl Scene {
                         if layout.order.contains(&handle) {
                             continue;
                         }
-                        let Some(entity) = self.document.get_entity(handle) else {
+                        let Some(entity) = self.session.document.get_entity(handle) else {
                             continue;
                         };
                         if !self.resident_entity_visible(
@@ -819,7 +819,7 @@ impl Scene {
             if matches!(kind, ChangeKind::Removed) {
                 continue;
             }
-            let Some(e) = self.document.get_entity(*h) else {
+            let Some(e) = self.session.document.get_entity(*h) else {
                 continue;
             };
             if !self.resident_entity_visible(
@@ -1263,7 +1263,7 @@ impl Scene {
         let face_pass_changed = old_face_pass_changed
             || deltas.iter().any(|&(handle, _)| {
                 matches!(
-                    self.document.get_entity(handle),
+                    self.session.document.get_entity(handle),
                     Some(EntityType::Face3D(_))
                 ) || gpu_runs
                     .get(&handle)
@@ -1347,7 +1347,7 @@ impl Scene {
         // Same bound as the full build: this path used to rely on the epoch
         // prune alone, so weakening that without a cap here would let
         // abandoned keys accumulate full sets.
-        let shown = if self.current_layout == "Model" {
+        let shown = if self.session.current_layout == "Model" {
             0
         } else {
             self.paper_viewport_handles().2.len()

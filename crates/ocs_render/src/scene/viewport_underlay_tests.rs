@@ -21,8 +21,8 @@ fn sheet_over_a_page(name: &str, viewports: &[([f64; 2], f64, [f64; 2], f64)]) -
     let path = format!("memory://viewport-underlay-{name}.pdf");
     crate::scene::model::pdf_raster::register_source(&path, std::sync::Arc::new(bytes));
     let mut scene = Scene::new();
-    let definition = scene.document.allocate_handle();
-    scene.document.objects.insert(
+    let definition = scene.session.document.allocate_handle();
+    scene.session.document.objects.insert(
         definition,
         document::objects::ObjectType::UnderlayDefinition(
             document::objects::UnderlayDefinition::pdf(&path, "1"),
@@ -34,7 +34,7 @@ fn sheet_over_a_page(name: &str, viewports: &[([f64; 2], f64, [f64; 2], f64)]) -
     underlay.y_scale = 100.0;
     underlay.z_scale = 100.0;
     let handle = scene.add_entity(EntityType::Underlay(underlay));
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
     for &(centre, side, target, view_height) in viewports {
         let mut viewport = Viewport::new();
@@ -85,7 +85,7 @@ fn look_at(scene: &mut Scene, x0: f32, y0: f32, x1: f32, y1: f32) {
 /// What the raster of the underlay `handle` is drawn for now: its background,
 /// and the scale and the model rectangle it follows.
 fn drawn_for(scene: &Scene, handle: Handle) -> ([f32; 4], Option<f64>, Option<[f64; 4]>) {
-    let entity = scene.document.get_entity(handle).expect("the underlay");
+    let entity = scene.session.document.get_entity(handle).expect("the underlay");
     match scene.raster_input_for(entity) {
         Some(crate::scene::raster_reseed::RasterInput::Underlay {
             background,

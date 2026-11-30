@@ -133,12 +133,12 @@ pub fn code_for_keyword(name: &str) -> Option<i16> {
 /// in sheet units, and means the same thing however the model is labelled —
 /// scaling it would resize the drawing frame along with the building.
 pub fn model_space_handles(scene: &crate::scene::Scene) -> Vec<document::Handle> {
-    let Some(model) = scene.document.block_records.get("*Model_Space") else {
+    let Some(model) = scene.session.document.block_records.get("*Model_Space") else {
         return Vec::new();
     };
     let owner = model.handle;
     scene
-        .document
+        .session.document
         .entities()
         .filter(|entity| entity.common().owner_handle == owner)
         .map(|entity| entity.common().handle)

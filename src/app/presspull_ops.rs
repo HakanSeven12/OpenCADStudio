@@ -51,7 +51,7 @@ impl super::OpenCADStudio {
     fn restore_presspull_bodies(&mut self) {
         let scene = &mut self.tabs[self.active_tab].scene;
         let handles = scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| {
                 matches!(entity, EntityType::Solid3D(_)).then_some(entity.common().handle)
@@ -68,7 +68,7 @@ impl super::OpenCADStudio {
             .selected_handles_in_order()
             .into_iter()
             .filter_map(|handle| {
-                let entity = tab.scene.document.get_entity(handle)?;
+                let entity = tab.scene.session.document.get_entity(handle)?;
                 let (profile_plane, loops, _) = presspull_model::profile_geometry(entity)?;
                 let first = loops.first()?.first()?.point_at(0.0);
                 let anchor = DVec3::from_array(profile_plane.point_at(first));
@@ -127,7 +127,7 @@ impl super::OpenCADStudio {
                 } => {
                     if let Some(source) = source {
                         if scene.is_layer_locked(*source)
-                            || scene.document.get_entity(*source) != Some(entity)
+                            || scene.session.document.get_entity(*source) != Some(entity)
                         {
                             return Err(
                                 "PRESSPULL: a selected source changed. Select it again.".into()
@@ -169,7 +169,7 @@ impl super::OpenCADStudio {
                             body,
                             history,
                             scene
-                                .document
+                                .session.document
                                 .get_entity(owner.unwrap())
                                 .cloned()
                                 .ok_or("PRESSPULL: the original solid no longer exists.")?,
@@ -219,7 +219,7 @@ impl super::OpenCADStudio {
                         body,
                         history,
                         scene
-                            .document
+                            .session.document
                             .get_entity(owner.unwrap())
                             .cloned()
                             .ok_or("PRESSPULL: the original solid no longer exists.")?,
@@ -292,7 +292,7 @@ impl super::OpenCADStudio {
             // PRESSPULL keeps editable construction parameters without enabling
             // recording of subsequent solid operations by default.
             if result.owner.is_none() {
-                let document = &mut self.tabs[i].scene.document;
+                let document = &mut self.tabs[i].scene.session.document;
                 if let Some(graph) = document.solid_history_graph(handle) {
                     if let Some(ObjectType::DynamicBlock(object)) =
                         document.objects.get_mut(&graph.root)

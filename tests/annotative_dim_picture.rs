@@ -12,10 +12,10 @@ use OpenCADStudio::scene::{annotative, Scene};
 /// finding the line means the picture was drawn.
 fn scene_with_pictured_dimension() -> (Scene, Handle) {
     let mut scene = Scene::new();
-    let block = scene.document.allocate_handle();
+    let block = scene.session.document.allocate_handle();
     let mut record = BlockRecord::new("*D1");
     record.handle = block;
-    scene.document.block_records.add(record).unwrap();
+    scene.session.document.block_records.add(record).unwrap();
     let mut line = EntityType::Line(Line::from_points(
         Vector3::new(500.0, 500.0, 0.0),
         Vector3::new(600.0, 700.0, 0.0),
@@ -31,12 +31,12 @@ fn scene_with_pictured_dimension() -> (Scene, Handle) {
 }
 
 fn add_scale(scene: &mut Scene, handle: Handle, name: &str, denominator: f64) {
-    let scale = scene.document.allocate_handle();
+    let scale = scene.session.document.allocate_handle();
     let mut s = Scale::new(name, 1.0, denominator);
     s.handle = scale;
-    scene.document.objects.insert(scale, ObjectType::Scale(s));
+    scene.session.document.objects.insert(scale, ObjectType::Scale(s));
     assert!(annotative::create_annotation_context(
-        &mut scene.document,
+        &mut scene.session.document,
         handle,
         scale
     ));
@@ -59,10 +59,10 @@ fn draws_picture(scene: &Scene) -> bool {
 fn single_scale_annotative_dimension_draws_its_picture() {
     let (mut scene, handle) = scene_with_pictured_dimension();
     add_scale(&mut scene, handle, "1:50", 50.0);
-    scene.document.header.current_annotation_scale = "1:50".into();
+    scene.session.document.header.current_annotation_scale = "1:50".into();
     assert!(annotative::is_annotative(
-        &scene.document,
-        scene.document.get_entity(handle).unwrap()
+        &scene.session.document,
+        scene.session.document.get_entity(handle).unwrap()
     ));
     assert!(draws_picture(&scene));
 }
@@ -72,6 +72,6 @@ fn multi_scale_annotative_dimension_is_rebuilt() {
     let (mut scene, handle) = scene_with_pictured_dimension();
     add_scale(&mut scene, handle, "1:50", 50.0);
     add_scale(&mut scene, handle, "1:100", 100.0);
-    scene.document.header.current_annotation_scale = "1:50".into();
+    scene.session.document.header.current_annotation_scale = "1:50".into();
     assert!(!draws_picture(&scene));
 }

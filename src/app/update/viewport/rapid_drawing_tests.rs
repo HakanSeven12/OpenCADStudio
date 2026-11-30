@@ -281,7 +281,7 @@ fn rapid_drawing_zigzag_uses_button_positions_without_hover_or_duplicate_release
                 assert_eq!(app.last_point, after_press);
             }
             let _ = app.feed_command(crate::command::StepInput::Enter);
-            let entities: Vec<_> = app.tabs[app.active_tab].scene.document.entities().collect();
+            let entities: Vec<_> = app.tabs[app.active_tab].scene.session.document.entities().collect();
             assert_eq!(entities.len(), if command == "LINE" { 3 } else { 1 });
         }
     }

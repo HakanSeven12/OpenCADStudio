@@ -79,40 +79,40 @@ impl OpenCADStudio {
             };
         }
         MenuContext::Idle {
-            has_selection: !tab.scene.selection_set.selected.is_empty(),
-            single_hatch: tab.scene.selection_set.selected.len() == 1
-                && tab.scene.selection_set.selected.iter().all(|handle| {
+            has_selection: !tab.scene.session.selection_set.selected.is_empty(),
+            single_hatch: tab.scene.session.selection_set.selected.len() == 1
+                && tab.scene.session.selection_set.selected.iter().all(|handle| {
                     matches!(
-                        tab.scene.document.get_entity(*handle),
+                        tab.scene.session.document.get_entity(*handle),
                         Some(document::EntityType::Hatch(_))
                     )
                 }),
-            single_mleader: tab.scene.selection_set.selected.len() == 1
-                && tab.scene.selection_set.selected.iter().all(|handle| {
+            single_mleader: tab.scene.session.selection_set.selected.len() == 1
+                && tab.scene.session.selection_set.selected.iter().all(|handle| {
                     matches!(
-                        tab.scene.document.get_entity(*handle),
+                        tab.scene.session.document.get_entity(*handle),
                         Some(document::EntityType::MultiLeader(_))
                     )
                 }),
             single_block: tab
                 .scene
-                .selection_set.selected
+                .session.selection_set.selected
                 .iter()
                 .next()
                 .filter(|handle| {
-                    tab.scene.selection_set.selected.len() == 1
+                    tab.scene.session.selection_set.selected.len() == 1
                         && matches!(
-                            tab.scene.document.get_entity(**handle),
+                            tab.scene.session.document.get_entity(**handle),
                             Some(document::EntityType::Insert(_))
                         )
                 })
                 .map(|handle| {
                     tab.scene
-                        .document
+                        .session.document
                         .dynamic_definition_for_insert(*handle)
                         .is_some()
                 }),
-            selected_constraint: tab.scene.selection_set.selected_constraint,
+            selected_constraint: tab.scene.session.selection_set.selected_constraint,
             isolation_active: tab.scene.has_hidden_objects(),
             recent_cmds: self
                 .command_line
@@ -675,7 +675,7 @@ impl OpenCADStudio {
                 self.tabs[i].grip_base_pending = false;
                 // The command edits the current selection; make sure the
                 // gripped objects are in it.
-                if self.tabs[i].scene.selection_set.selected.is_empty() {
+                if self.tabs[i].scene.session.selection_set.selected.is_empty() {
                     self.tabs[i].scene.select_entities(&handles);
                 }
                 let name = match cmd {
@@ -762,7 +762,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn quad_target(&self) -> QuadTarget {
         let tab = &self.tabs[self.active_tab];
         if let Some(handle) = tab.scene.highlights.hover_highlight {
-            if let Some(entity) = tab.scene.document.get_entity(handle) {
+            if let Some(entity) = tab.scene.session.document.get_entity(handle) {
                 return QuadTarget::Hovered {
                     handle,
                     type_key: crate::entities::traits::entity_type_name(entity).to_string(),
@@ -777,7 +777,7 @@ impl OpenCADStudio {
     /// while its cursor still hovers one of the selected objects.
     fn quad_selection_target(&self) -> QuadTarget {
         let tab = &self.tabs[self.active_tab];
-        if tab.scene.selection_set.selected.is_empty() {
+        if tab.scene.session.selection_set.selected.is_empty() {
             return QuadTarget::None;
         }
         let handles = tab.scene.selected_handles_in_order();
@@ -785,7 +785,7 @@ impl OpenCADStudio {
             .iter()
             .filter_map(|handle| {
                 tab.scene
-                    .document
+                    .session.document
                     .get_entity(*handle)
                     .map(|entity| crate::entities::traits::entity_type_name(entity).to_string())
             })
@@ -999,7 +999,7 @@ impl OpenCADStudio {
         // Hover quad pick on an unselected target: the command acts on the
         // hovered entity, so align the selection first (docs/quad-menu.md §3.4).
         if let QuadTarget::Hovered { handle, .. } = &open_target {
-            if !self.tabs[i].scene.selection_set.selected.contains(handle) {
+            if !self.tabs[i].scene.session.selection_set.selected.contains(handle) {
                 self.tabs[i].scene.select_entity(*handle, true);
                 self.refresh_properties();
             }
@@ -1057,7 +1057,7 @@ impl OpenCADStudio {
         default_cmd: &str,
     ) -> Task<Message> {
         let i = self.active_tab;
-        if !self.tabs[i].scene.selection_set.selected.contains(&handle) {
+        if !self.tabs[i].scene.session.selection_set.selected.contains(&handle) {
             self.tabs[i].scene.select_entity(handle, true);
             self.refresh_properties();
         }
@@ -1125,7 +1125,7 @@ impl OpenCADStudio {
                 // choices below answer.
             }
         }
-        let has_selection = !self.tabs[i].scene.selection_set.selected.is_empty();
+        let has_selection = !self.tabs[i].scene.session.selection_set.selected.is_empty();
         if has_selection && self.quad_on_select && self.open_quad(QuadMode::Selection, at) {
             return Some(self.unfocus_widgets());
         }
@@ -1183,7 +1183,7 @@ impl OpenCADStudio {
         let qualifies = self.quad
             && self.quad_on_hover
             && tab.scene.highlights.hover_highlight.is_some()
-            && (tab.scene.selection_set.selected.is_empty() || !self.quad_suppress_hover_when_selection);
+            && (tab.scene.session.selection_set.selected.is_empty() || !self.quad_suppress_hover_when_selection);
         if !qualifies {
             self.quad_hover_since = None;
             return;
@@ -1424,7 +1424,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let scene = &mut app.tabs[0].scene;
-        scene.document.add_layout("Zoom").unwrap();
+        scene.session.document.add_layout("Zoom").unwrap();
         scene.set_current_layout("Zoom".into());
         scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
         let mut viewport = document::entities::Viewport::new();
@@ -1437,7 +1437,7 @@ mod tests {
         viewport.view_direction = document::types::Vector3::UNIT_Z;
         viewport.turn_on();
         let handle = scene.add_entity(document::EntityType::Viewport(Box::new(viewport)));
-        scene.active_viewport = Some(handle);
+        scene.session.active_viewport = Some(handle);
         scene.normalize_active_viewport_view();
         (app, handle)
     }
@@ -1473,7 +1473,7 @@ mod tests {
                 assert_eq!(camera.depth_half_range, paper.depth_half_range);
                 assert_eq!(camera.model_bounds, paper.model_bounds);
                 let Some(document::EntityType::Viewport(viewport)) =
-                    scene.document.get_entity(handle)
+                    scene.session.document.get_entity(handle)
                 else {
                     panic!("missing viewport");
                 };
@@ -1489,7 +1489,7 @@ mod tests {
                 assert_eq!(camera.target, paper.target);
                 assert_eq!(camera.distance, paper.distance);
                 let Some(document::EntityType::Viewport(viewport)) =
-                    app.tabs[0].scene.document.get_entity(handle)
+                    app.tabs[0].scene.session.document.get_entity(handle)
                 else {
                     panic!("missing viewport");
                 };
@@ -1517,7 +1517,7 @@ mod tests {
                 assert_eq!(camera.target, paper.target, "{command}: paper panned");
                 assert_eq!(camera.distance, paper.distance, "{command}: paper zoomed");
                 let Some(document::EntityType::Viewport(viewport)) =
-                    scene.document.get_entity(handle)
+                    scene.session.document.get_entity(handle)
                 else {
                     panic!("missing viewport");
                 };
@@ -1632,7 +1632,7 @@ mod tests {
                 assert_eq!(active(&app), None, "{mode:?}: Close should end LINE");
                 let lines = app.tabs[0]
                     .scene
-                    .document
+                    .session.document
                     .entities()
                     .filter(|e| matches!(e, document::EntityType::Line(_)))
                     .count();
@@ -1651,7 +1651,7 @@ mod tests {
             let _ = app.update(Message::ContextMenuPick(MenuAction::Option("C".into())));
             assert!(!menu_open(&app));
             assert_eq!(active(&app), None);
-            let closed = app.tabs[0].scene.document.entities().any(|e| {
+            let closed = app.tabs[0].scene.session.document.entities().any(|e| {
                 matches!(e, document::EntityType::LwPolyline(p) if p.is_closed && p.vertices.len() == 3)
             });
             assert!(closed, "PLINE should have been closed by the menu pick");
@@ -1722,7 +1722,7 @@ mod tests {
             assert_eq!(active(&app), None);
             let closed = app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .any(|e| matches!(e, document::EntityType::LwPolyline(p) if p.is_closed));
             assert!(closed);
@@ -1766,7 +1766,7 @@ mod tests {
             assert!(!menu_open(&app));
             let lines = app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter(|e| matches!(e, document::EntityType::Line(_)))
                 .count();
@@ -1782,7 +1782,7 @@ mod tests {
             let _ = app.update(Message::CommandEscape);
             let handle = app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .find_map(|e| match e {
                     document::EntityType::Line(l) => Some(l.common.handle),
@@ -1798,7 +1798,7 @@ mod tests {
             assert!(!menu_open(&app));
             let lines = app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter(|e| matches!(e, document::EntityType::Line(_)))
                 .count();
@@ -1823,7 +1823,7 @@ mod tests {
                 Vector3::new(0.0, 0.0, 0.0),
                 Vector3::new(10.0, 0.0, 0.0),
             )));
-        app.tabs[0].scene.selection_set.selected.insert(handle);
+        app.tabs[0].scene.session.selection_set.selected.insert(handle);
         app.refresh_selected_grips();
         app.tabs[0].active_grip = Some(crate::scene::pick::grip::GripEdit::single(
             handle,
@@ -1848,7 +1848,7 @@ mod tests {
     }
 
     fn line_start(app: &OpenCADStudio, handle: Handle) -> (f64, f64) {
-        match app.tabs[0].scene.document.get_entity(handle) {
+        match app.tabs[0].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Line(l)) => (l.start.x, l.start.y),
             other => panic!("{other:?}"),
         }
@@ -1945,7 +1945,7 @@ mod tests {
             let _ = app.update(Message::CommandFinalize);
             let lines: Vec<(f64, f64)> = app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter_map(|e| match e {
                     document::EntityType::Line(l) => Some((l.start.x, l.start.y)),
@@ -1966,7 +1966,7 @@ mod tests {
             app.undo_steps(1);
             let count = app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter(|e| matches!(e, document::EntityType::Line(_)))
                 .count();
@@ -2053,7 +2053,7 @@ mod transparent_tests {
             let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 0.0, 0.0)));
             let lines = app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter(|e| matches!(e, document::EntityType::Line(_)))
                 .count();
@@ -2118,7 +2118,7 @@ mod transparent_tests {
             // Line segment should be created from (0,0) to (50,0)
             let lines: Vec<_> = app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter_map(|e| match e {
                     document::EntityType::Line(l) => Some(l.clone()),
@@ -2141,7 +2141,7 @@ mod transparent_tests {
 
             let lines: Vec<_> = app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter_map(|e| match e {
                     document::EntityType::Line(l) => Some(l.clone()),
@@ -2159,7 +2159,7 @@ mod transparent_tests {
             let _ = app.feed_active_cmd("50");
             let lines: Vec<_> = app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .filter_map(|e| match e {
                     document::EntityType::Line(l) => Some(l.clone()),
@@ -2216,7 +2216,7 @@ mod quad_tests {
         let _ = app.update(Message::CommandEscape);
         let handle = app.tabs[0]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| match e {
                 document::EntityType::Line(l) => Some(l.common.handle),
@@ -2329,8 +2329,8 @@ mod quad_tests {
             // just the hovered entity and the default command is running.
             assert!(quad_state(&app).is_none());
             assert!(!menu_open(&app));
-            assert!(app.tabs[0].scene.selection_set.selected.contains(&handle));
-            assert_eq!(app.tabs[0].scene.selection_set.selected.len(), 1);
+            assert!(app.tabs[0].scene.session.selection_set.selected.contains(&handle));
+            assert_eq!(app.tabs[0].scene.session.selection_set.selected.len(), 1);
             assert_eq!(active(&app), Some("MOVE"));
             assert_eq!(app.quad_mru.recent_for("Line", 1), vec!["MOVE".to_string()]);
         });
@@ -2460,7 +2460,7 @@ mod quad_tests {
             let _ = app.run_command_line("LINE 20,0 30,0");
             let other = app.tabs[0]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .find_map(|e| match e {
                     document::EntityType::Line(l) if l.common.handle != handle => {
@@ -2487,8 +2487,8 @@ mod quad_tests {
             }));
             assert_eq!(active(&app), Some(expected.as_str()));
             assert!(
-                app.tabs[0].scene.selection_set.selected.contains(&handle)
-                    && app.tabs[0].scene.selection_set.selected.len() == 1,
+                app.tabs[0].scene.session.selection_set.selected.contains(&handle)
+                    && app.tabs[0].scene.session.selection_set.selected.len() == 1,
                 "the pick aligned the selection to the hovered entity"
             );
             assert_eq!(app.quad_mru.recent_for("Line", 1), vec![expected]);

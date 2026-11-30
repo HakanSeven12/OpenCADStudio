@@ -50,16 +50,16 @@ pub(super) fn reconcile(
     name: &str,
     evaluated: &Document,
 ) -> Result<(), &'static str> {
-    authoring::tag_members(&mut scene.document, def);
+    authoring::tag_members(&mut scene.session.document, def);
     let rep = scene
-        .document
+        .session.document
         .block_records
         .get(name)
         .ok_or("Missing representation.")?
         .handle;
     let sources = authoring::members(evaluated, def);
     let old = scene
-        .document
+        .session.document
         .entities()
         .filter(|e| {
             e.common().owner_handle == rep
@@ -70,7 +70,7 @@ pub(super) fn reconcile(
     let mut by_id = std::collections::BTreeMap::new();
     for h in &old {
         let e = scene
-            .document
+            .session.document
             .get_entity(*h)
             .ok_or("Missing representation member.")?;
         let id =
@@ -89,11 +89,11 @@ pub(super) fn reconcile(
             authoring::element_id(source).ok_or("A definition member has no native element ID.")?;
         let existing = by_id.get(&id).copied().filter(|h| {
             scene
-                .document
+                .session.document
                 .get_entity(*h)
                 .is_some_and(|e| std::mem::discriminant(e) == std::mem::discriminant(source))
         });
-        let to = existing.unwrap_or_else(|| scene.document.allocate_handle());
+        let to = existing.unwrap_or_else(|| scene.session.document.allocate_handle());
         mapping.insert(from, to);
         pairs.push((from, to, id, existing.is_some()));
     }
@@ -118,7 +118,7 @@ pub(super) fn reconcile(
         let mut changed_insert = None;
         if existing {
             let previous = scene
-                .document
+                .session.document
                 .get_entity(to)
                 .cloned()
                 .ok_or("Missing representation member.")?;
@@ -136,7 +136,7 @@ pub(super) fn reconcile(
                         });
                         attribute.common.handle = retained
                             .map(|a| a.common.handle)
-                            .unwrap_or_else(|| scene.document.allocate_handle());
+                            .unwrap_or_else(|| scene.session.document.allocate_handle());
                         attribute.common.owner_handle = to;
                         attribute.common.xdictionary_handle =
                             retained.and_then(|a| a.common.xdictionary_handle);
@@ -147,11 +147,11 @@ pub(super) fn reconcile(
                         None
                     } else {
                         old.seqend_handle
-                            .or_else(|| Some(scene.document.allocate_handle()))
+                            .or_else(|| Some(scene.session.document.allocate_handle()))
                     };
                     for attribute in &old.attributes {
                         if !used.contains(&attribute.common.handle) {
-                            scene.document.remove_entity_arc(attribute.common.handle);
+                            scene.session.document.remove_entity_arc(attribute.common.handle);
                         }
                     }
                 }
@@ -161,26 +161,26 @@ pub(super) fn reconcile(
                             .vertices
                             .get(i)
                             .map(|v| v.handle)
-                            .unwrap_or_else(|| scene.document.allocate_handle());
+                            .unwrap_or_else(|| scene.session.document.allocate_handle());
                     }
                 }
                 _ => {}
             }
             entity.common_mut().xdictionary_handle = current.xdictionary_handle;
             entity.common_mut().reactors = current.reactors.clone();
-            if crate::scene::block_visibility::parameter(&scene.document, def)
+            if crate::scene::block_visibility::parameter(&scene.session.document, def)
                 .is_some_and(|p| p.all_blocks.contains(&from))
             {
                 entity.common_mut().invisible = current.invisible;
             }
         } else {
-            Scene::reset_clone_subhandles(&mut scene.document, &mut entity);
+            Scene::reset_clone_subhandles(&mut scene.session.document, &mut entity);
             if let EntityType::Insert(insert) = &mut entity {
                 for attribute in &mut insert.attributes {
                     attribute.common.owner_handle = to;
                 }
                 if insert.seqend_handle.is_some() || !insert.attributes.is_empty() {
-                    insert.seqend_handle = Some(scene.document.allocate_handle());
+                    insert.seqend_handle = Some(scene.session.document.allocate_handle());
                 }
             }
             entity.common_mut().xdictionary_handle = None;
@@ -193,32 +193,32 @@ pub(super) fn reconcile(
         }
         entity.common_mut().raw_record = None;
         if existing {
-            *scene.document.get_entity_mut(to).unwrap() = entity;
+            *scene.session.document.get_entity_mut(to).unwrap() = entity;
             if let Some((old, name)) = changed_insert {
                 let old = scene
-                    .document
+                    .session.document
                     .block_records
                     .get(&old)
                     .map_or(Handle::NULL, |b| b.handle);
-                if let Some(new) = scene.document.block_records.get(&name).map(|b| b.handle) {
+                if let Some(new) = scene.session.document.block_records.get(&name).map(|b| b.handle) {
                     scene.repoint_representation(to, old, new, &name);
                     if scene
-                        .document
+                        .session.document
                         .dynamic_definition_for_insert(from)
                         .is_some_and(|def| def != new)
                     {
-                        sync_nested_cache(&mut scene.document, from, to, &mapping)?;
+                        sync_nested_cache(&mut scene.session.document, from, to, &mapping)?;
                     }
                 }
             }
         } else {
             scene
-                .document
+                .session.document
                 .add_entity(entity)
                 .map_err(|_| "Could not add a representation member.")?;
             if let Some(root) = source_xdict {
                 let cloned = Scene::clone_xdict_tree(
-                    &mut scene.document,
+                    &mut scene.session.document,
                     from,
                     root,
                     to,
@@ -228,28 +228,28 @@ pub(super) fn reconcile(
                 )
                 .ok_or("Could not copy the new member's extension dictionary.")?;
                 scene
-                    .document
+                    .session.document
                     .get_entity_mut(to)
                     .unwrap()
                     .common_mut()
                     .xdictionary_handle = Some(cloned);
             }
         }
-        let attributes = match scene.document.get_entity(to) {
+        let attributes = match scene.session.document.get_entity(to) {
             Some(EntityType::Insert(i)) => i.attributes.clone(),
             _ => vec![],
         };
         for attribute in attributes {
-            if let Some(stored) = scene.document.get_entity_mut(attribute.common.handle) {
+            if let Some(stored) = scene.session.document.get_entity_mut(attribute.common.handle) {
                 *stored = EntityType::AttributeEntity(attribute);
             }
         }
-        authoring::set_entity_tag(&mut scene.document, to, authoring::element_tag(id, to));
+        authoring::set_entity_tag(&mut scene.session.document, to, authoring::element_tag(id, to));
         ordered.push(to);
     }
     for h in old {
         if !ordered.contains(&h) {
-            let attrs = match scene.document.get_entity(h) {
+            let attrs = match scene.session.document.get_entity(h) {
                 Some(EntityType::Insert(i)) => i
                     .attributes
                     .iter()
@@ -258,13 +258,13 @@ pub(super) fn reconcile(
                 _ => vec![],
             };
             for attr in attrs {
-                scene.document.remove_entity_arc(attr);
+                scene.session.document.remove_entity_arc(attr);
             }
-            scene.document.remove_entity_arc(h);
+            scene.session.document.remove_entity_arc(h);
         }
     }
     scene
-        .document
+        .session.document
         .block_records
         .get_mut(name)
         .unwrap()
@@ -285,16 +285,16 @@ pub(super) fn reconcile(
         .as_str();
     let base = crate::scene::render_graph::block_base_point(evaluated, source_name);
     let marker = scene
-        .document
+        .session.document
         .block_records
         .get(name)
         .unwrap()
         .block_entity_handle;
-    if let Some(EntityType::Block(block)) = scene.document.get_entity_mut(marker) {
+    if let Some(EntityType::Block(block)) = scene.session.document.get_entity_mut(marker) {
         block.base_point = base;
     }
     scene
-        .document
+        .session.document
         .block_records
         .get_mut(name)
         .unwrap()

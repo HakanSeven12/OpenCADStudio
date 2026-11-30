@@ -8,7 +8,7 @@ use iced::Task;
 
 impl OpenCADStudio {
     pub(in crate::app) fn open_geographic_location(&mut self) {
-        let document = &self.tabs[self.active_tab].scene.document;
+        let document = &self.tabs[self.active_tab].scene.session.document;
         let definition = crs::model_space_geo_data(document)
             .map(|geo| {
                 CrsDefinition::from_geodata(geo)
@@ -71,7 +71,7 @@ impl OpenCADStudio {
         };
 
         let i = self.active_tab;
-        let before = crs::model_space_geo_data(&self.tabs[i].scene.document).cloned();
+        let before = crs::model_space_geo_data(&self.tabs[i].scene.session.document).cloned();
         let mut edited: GeoData = before.clone().unwrap_or_default();
         if let Err(error) = crs.apply_to_geodata(&mut edited) {
             self.geographic_location_error(error);
@@ -83,7 +83,7 @@ impl OpenCADStudio {
         }
 
         self.push_undo_snapshot(i, "GEOGRAPHICLOCATION");
-        if let Err(error) = crs::set_document_crs(&mut self.tabs[i].scene.document, &crs) {
+        if let Err(error) = crs::set_document_crs(&mut self.tabs[i].scene.session.document, &crs) {
             self.drop_unchanged_pending_history(i);
             self.geographic_location_error(error);
             return Task::none();
@@ -134,7 +134,7 @@ mod tests {
     }
 
     fn geo(app: &OpenCADStudio) -> &GeoData {
-        crs::model_space_geo_data(&app.tabs[app.active_tab].scene.document)
+        crs::model_space_geo_data(&app.tabs[app.active_tab].scene.session.document)
             .expect("model-space GEODATA")
     }
 
@@ -154,7 +154,7 @@ mod tests {
         assert!(app.tabs[i].dirty);
         assert_eq!(undo_len(&mut app), undo + 1);
 
-        let handle = crs::model_space_geo_data_handle(&app.tabs[i].scene.document).unwrap();
+        let handle = crs::model_space_geo_data_handle(&app.tabs[i].scene.session.document).unwrap();
         assert!(handle.is_valid());
         assert_eq!(geo(&app).handle, handle);
         assert!(cache_has(&app, handle));
@@ -177,7 +177,7 @@ mod tests {
             Some(handle)
         );
 
-        let document = &app.tabs[i].scene.document;
+        let document = &app.tabs[i].scene.session.document;
         let model_space = document.block_records.get("*Model_Space").unwrap().handle;
         assert_eq!(geo(&app).host_block, model_space);
         assert_eq!(geo(&app).reactors, vec![geo(&app).owner]);
@@ -194,10 +194,10 @@ mod tests {
         let mut app = app();
         let i = app.active_tab;
         open_and_apply(&mut app, "EPSG:5514");
-        let handle = crs::model_space_geo_data_handle(&app.tabs[i].scene.document).unwrap();
+        let handle = crs::model_space_geo_data_handle(&app.tabs[i].scene.session.document).unwrap();
         let wkt = geo(&app).coordinate_system_wkt.clone();
         app.undo_steps(1);
-        assert!(crs::model_space_geo_data(&app.tabs[i].scene.document).is_none());
+        assert!(crs::model_space_geo_data(&app.tabs[i].scene.session.document).is_none());
         assert!(app.tabs[i].scene.geo_data().is_none());
         assert!(!cache_has(&app, handle));
         assert!(!app.tabs[i].dirty);
@@ -209,7 +209,7 @@ mod tests {
         assert!(app.tabs[i].dirty);
 
         let original = {
-            let document = &mut app.tabs[i].scene.document;
+            let document = &mut app.tabs[i].scene.session.document;
             let handle = crs::model_space_geo_data_handle(document).unwrap();
             let Some(ObjectType::GeoData(geo)) = document.objects.get_mut(&handle) else {
                 unreachable!()
@@ -224,7 +224,7 @@ mod tests {
         };
         open_and_apply(&mut app, "EPSG:4326");
         assert_eq!(
-            crs::model_space_geo_data_handle(&app.tabs[i].scene.document),
+            crs::model_space_geo_data_handle(&app.tabs[i].scene.session.document),
             Some(handle)
         );
         assert_eq!(geo(&app).coordinate_type, 3);
@@ -251,7 +251,7 @@ mod tests {
         assert_eq!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .objects
                 .values()
                 .filter(|object| matches!(object, ObjectType::GeoData(_)))
@@ -265,8 +265,8 @@ mod tests {
         for definition in ["not-a-crs", "+proj=longlat +datum=WGS84"] {
             let mut app = app();
             let i = app.active_tab;
-            let objects = app.tabs[i].scene.document.objects.len();
-            let next_handle = app.tabs[i].scene.document.next_handle();
+            let objects = app.tabs[i].scene.session.document.objects.len();
+            let next_handle = app.tabs[i].scene.session.document.next_handle();
             let undo = undo_len(&mut app);
             open_and_apply(&mut app, definition);
             assert!(matches!(
@@ -278,13 +278,13 @@ mod tests {
                 .as_ref()
                 .and_then(|state| state.error.as_ref())
                 .is_some());
-            assert_eq!(app.tabs[i].scene.document.objects.len(), objects);
-            assert_eq!(app.tabs[i].scene.document.next_handle(), next_handle);
+            assert_eq!(app.tabs[i].scene.session.document.objects.len(), objects);
+            assert_eq!(app.tabs[i].scene.session.document.next_handle(), next_handle);
             assert_eq!(undo_len(&mut app), undo);
             assert!(!app.tabs[i].dirty);
             let _ = app.update(Message::CloseModal);
             assert!(app.geographic_location.is_none());
-            assert_eq!(app.tabs[i].scene.document.objects.len(), objects);
+            assert_eq!(app.tabs[i].scene.session.document.objects.len(), objects);
             assert_eq!(undo_len(&mut app), undo);
         }
     }

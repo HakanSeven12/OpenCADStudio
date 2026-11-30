@@ -21,20 +21,20 @@ impl OpenCADStudio {
         let Some(session) = tab.active_block_edit_session() else {
             return Some("BASSOCIATE is only available in the Block Editor.");
         };
-        let orphaned = actions::association::orphaned(&tab.scene.document, session.br_handle);
+        let orphaned = actions::association::orphaned(&tab.scene.session.document, session.br_handle);
         if orphaned.is_empty() {
             return Some("This definition has no unassociated actions.");
         }
         let selected = tab
             .selected_authoring
             .filter(|selected| orphaned.contains(selected));
-        let compatible = actions::actions(&tab.scene.document, session.br_handle)
+        let compatible = actions::actions(&tab.scene.session.document, session.br_handle)
             .into_iter()
             .filter(|(handle, _, _, _)| {
                 orphaned.contains(handle) && selected.is_none_or(|selected| selected == *handle)
             })
             .any(|(_, _, kind, _)| {
-                !actions::parameters(&tab.scene.document, session.br_handle, kind).is_empty()
+                !actions::parameters(&tab.scene.session.document, session.br_handle, kind).is_empty()
             });
         if !compatible {
             return Some("Add a compatible parameter before associating an action.");
@@ -51,7 +51,7 @@ impl OpenCADStudio {
         let command = crate::modules::block_editor::associate::AssociateCommand::new(
             tab.id,
             tab.active_block_edit_session().unwrap().br_handle,
-            &tab.scene.document,
+            &tab.scene.session.document,
             tab.selected_authoring,
         );
         self.command_line.push_info(&command.prompt());
@@ -73,7 +73,7 @@ impl OpenCADStudio {
             self.tabs[i].active_cmd = Some(Box::new(command));
             return Task::none();
         }
-        let mut staged = self.tabs[i].scene.document.clone();
+        let mut staged = self.tabs[i].scene.session.document.clone();
         let mut changed = 0;
         for handle in handles {
             let Some(definition) = staged.dynamic_definition_for_insert(handle) else {
@@ -128,17 +128,17 @@ impl OpenCADStudio {
             return Some("Open a block in the Block Editor before adding actions.");
         };
         if let Some(e) =
-            crate::scene::block_point_parameter::placement_error(&tab.scene.document, s.br_handle)
+            crate::scene::block_point_parameter::placement_error(&tab.scene.session.document, s.br_handle)
         {
             return Some(e);
         }
         let has_candidate = match kind {
-            Some(kind) => !actions::parameters(&tab.scene.document, s.br_handle, kind).is_empty(),
+            Some(kind) => !actions::parameters(&tab.scene.session.document, s.br_handle, kind).is_empty(),
             // The type prompt also offers Lookup, whose parameter is not a
             // geometry action target.
             None => {
-                !actions::all_parameters(&tab.scene.document, s.br_handle).is_empty()
-                    || !crate::scene::block_lookup::parameters(&tab.scene.document, s.br_handle)
+                !actions::all_parameters(&tab.scene.session.document, s.br_handle).is_empty()
+                    || !crate::scene::block_lookup::parameters(&tab.scene.session.document, s.br_handle)
                         .is_empty()
             }
         };
@@ -153,12 +153,12 @@ impl OpenCADStudio {
             return Some("BACTIONSET is only available in the Block Editor.");
         };
         if let Some(e) = crate::scene::block_point_parameter::placement_error(
-            &tab.scene.document,
+            &tab.scene.session.document,
             session.br_handle,
         ) {
             return Some(e);
         }
-        actions::actions(&tab.scene.document, session.br_handle)
+        actions::actions(&tab.scene.session.document, session.br_handle)
             .is_empty()
             .then_some("This block has no supported actions to edit.")
     }
@@ -171,7 +171,7 @@ impl OpenCADStudio {
         let command = crate::modules::block_editor::action_set::ActionSetCommand::new(
             tab.id,
             tab.active_block_edit_session().unwrap().br_handle,
-            &tab.scene.document,
+            &tab.scene.session.document,
             tab.selected_authoring,
         );
         self.command_line.push_info(&command.prompt());
@@ -188,7 +188,7 @@ impl OpenCADStudio {
         Vec<String>,
     ) {
         use crate::scene::ChangeKind;
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         // Drawable entity iteration omits BLOCK and ENDBLK. Their records
         // still carry evaluated origins and delimit the published body.
         let markers = doc
@@ -311,7 +311,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         let candidates =
-            crate::scene::block_lookup::parameters(&self.tabs[i].scene.document, definition)
+            crate::scene::block_lookup::parameters(&self.tabs[i].scene.session.document, definition)
                 .into_iter()
                 .map(
                     |(_, parameter)| crate::modules::block_editor::lookup_action::Candidate {
@@ -364,7 +364,7 @@ impl OpenCADStudio {
             tab.id,
             definition,
             kind,
-            &tab.scene.document,
+            &tab.scene.session.document,
         );
         self.command_line.push_info(&command.prompt());
         self.command_line.set_step_options(command.options());
@@ -400,7 +400,7 @@ impl OpenCADStudio {
             tab.id,
             definition,
             kind,
-            &tab.scene.document,
+            &tab.scene.session.document,
             parameter,
             xy_key_point,
         ) else {
@@ -462,7 +462,7 @@ impl OpenCADStudio {
                         .active_block_edit_session()
                         .map(|session| session.br_handle)
                         != Some(definition)
-                    || tab.scene.document.objects.get(&action) != Some(expected.as_ref())
+                    || tab.scene.session.document.objects.get(&action) != Some(expected.as_ref())
                 {
                     self.command_line.push_error(
                         crate::t!(
@@ -472,7 +472,7 @@ impl OpenCADStudio {
                     );
                     return Task::none();
                 }
-                let mut staged = tab.scene.document.clone();
+                let mut staged = tab.scene.session.document.clone();
                 let result = actions::association::associate(
                     &mut staged,
                     definition,
@@ -484,7 +484,7 @@ impl OpenCADStudio {
                     if changed && actions::association::orphaned(&staged, definition).is_empty() {
                         staged = actions::instance::refresh_after_edit(
                             &staged,
-                            &tab.scene.document,
+                            &tab.scene.session.document,
                             definition,
                         )?;
                     }
@@ -526,11 +526,11 @@ impl OpenCADStudio {
                 let tab = &self.tabs[i];
                 if tab.id != document
                     || tab.active_block_edit_session().map(|s| s.br_handle) != Some(definition)
-                    || tab.scene.document.objects.get(&action) != Some(expected.as_ref())
+                    || tab.scene.session.document.objects.get(&action) != Some(expected.as_ref())
                     || point_choices
                         .as_ref()
                         .is_some_and(|(target_kind, source, expected)| {
-                            let current = actions::all_parameters(&tab.scene.document, definition)
+                            let current = actions::all_parameters(&tab.scene.session.document, definition)
                                 .into_iter()
                                 .filter(|p| p.is_action_target(*target_kind, *source))
                                 .map(|p| (p.handle, p.id, p.name))
@@ -546,7 +546,7 @@ impl OpenCADStudio {
                     );
                     return Task::none();
                 }
-                let mut staged = tab.scene.document.clone();
+                let mut staged = tab.scene.session.document.clone();
                 let result = actions::retarget_frame_points(
                     &mut staged,
                     definition,
@@ -568,7 +568,7 @@ impl OpenCADStudio {
                     if changed {
                         staged = actions::instance::refresh_after_edit(
                             &staged,
-                            &tab.scene.document,
+                            &tab.scene.session.document,
                             definition,
                         )?;
                     }
@@ -624,13 +624,13 @@ impl OpenCADStudio {
                     .as_ref()
                     .is_some_and(|(target_kind, source, expected)| {
                         let current =
-                            actions::all_parameters(&self.tabs[i].scene.document, definition)
+                            actions::all_parameters(&self.tabs[i].scene.session.document, definition)
                                 .into_iter()
                                 .filter(|p| p.is_action_target(*target_kind, *source))
                                 .map(|p| (p.handle, p.id, p.name))
                                 .collect::<Vec<_>>();
                         current != *expected
-                            || !actions::all_parameters(&self.tabs[i].scene.document, definition)
+                            || !actions::all_parameters(&self.tabs[i].scene.session.document, definition)
                                 .iter()
                                 .any(|p| p.handle == parameter && p.id == *source)
                     })
@@ -639,7 +639,7 @@ impl OpenCADStudio {
                         .push_error(crate::tr!("block-action-targets", "create-stale").as_str());
                     return Task::none();
                 }
-                let mut staged = self.tabs[i].scene.document.clone();
+                let mut staged = self.tabs[i].scene.session.document.clone();
                 match actions::create_with_frame_points(
                     &mut staged,
                     definition,
@@ -670,7 +670,7 @@ impl OpenCADStudio {
                     {
                         staged = actions::instance::refresh_after_edit(
                             &staged,
-                            &self.tabs[i].scene.document,
+                            &self.tabs[i].scene.session.document,
                             definition,
                         )?;
                     }
@@ -753,7 +753,7 @@ impl OpenCADStudio {
                     .as_ref()
                     .filter(|test| insert.is_none() && test.definition == definition)
                     .map(|test| test.baseline.as_ref())
-                    .unwrap_or(&self.tabs[i].scene.document);
+                    .unwrap_or(&self.tabs[i].scene.session.document);
                 if grip.is_some_and(|id| {
                     !crate::scene::block_grips::runtime::action_grip_available(
                         source, definition, parameter, id,
@@ -773,7 +773,7 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 let Some(EntityType::Insert(insert)) =
-                    self.tabs[i].scene.document.get_entity(test.insert)
+                    self.tabs[i].scene.session.document.get_entity(test.insert)
                 else {
                     return Task::none();
                 };
@@ -782,13 +782,13 @@ impl OpenCADStudio {
                         .push_error(crate::t!("The test reference is on a locked layer.").as_ref());
                     return Task::none();
                 }
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 if doc.entities().any(|e|matches!(e,EntityType::Insert(other) if other.common.handle!=test.insert && (other.block_name==insert.block_name||doc.dynamic_definition_for_insert(other.common.handle)==Some(definition)))) {
                     self.command_line.push_error(crate::t!("Test actions with one reference in Test Block. Remove the extra references or reopen Test Block.").as_ref());return Task::none();
                 }
                 let Some(inverse) =
                     crate::scene::inverse_affine(&crate::scene::render_graph::insert_transform(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         insert,
                     ))
                 else {
@@ -800,7 +800,7 @@ impl OpenCADStudio {
                 let local =
                     value.map_points(|point| actions::v(inverse.apply(actions::native(point))));
                 match actions::instance::evaluate_test_value(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     &test.baseline,
                     definition,
                     test.insert,
@@ -857,7 +857,7 @@ impl OpenCADStudio {
                 camera.eye(),
                 bounds,
             )
-        } else if tab.scene.current_layout != "Model" {
+        } else if tab.scene.session.current_layout != "Model" {
             let camera = tab.scene.view_state.camera.borrow();
             let half_h = camera.ortho_size();
             let half_w = half_h * rect.width / rect.height.max(1.);
@@ -882,7 +882,7 @@ impl OpenCADStudio {
             is_custom_block_marker(&tab.selected_grips[index])
                 && tab.selected_grip_handles.get(index).is_some_and(|handle| {
                     matches!(
-                        tab.scene.document.get_entity(*handle),
+                        tab.scene.session.document.get_entity(*handle),
                         Some(EntityType::Insert(_))
                     )
                 })
@@ -899,27 +899,27 @@ impl OpenCADStudio {
         if tab.selected_handle != Some(test.insert) {
             return;
         }
-        let Some(EntityType::Insert(insert)) = tab.scene.document.get_entity(test.insert) else {
+        let Some(EntityType::Insert(insert)) = tab.scene.session.document.get_entity(test.insert) else {
             return;
         };
-        let transform = crate::scene::render_graph::insert_transform(&tab.scene.document, insert);
+        let transform = crate::scene::render_graph::insert_transform(&tab.scene.session.document, insert);
         let mut grips = vec![];
         let all = actions::actions(&test.baseline, test.definition);
         for p in actions::all_parameters(&test.baseline, test.definition) {
             if !all.iter().any(|(_, _, _, id)| *id == p.id) {
                 continue;
             }
-            let Ok(value) = actions::instance::test_value(&tab.scene.document, test.insert, &p)
+            let Ok(value) = actions::instance::test_value(&tab.scene.session.document, test.insert, &p)
             else {
                 continue;
             };
             let Ok(p) =
-                actions::instance::grip_parameter(&tab.scene.document, test.insert, &p, true)
+                actions::instance::grip_parameter(&tab.scene.session.document, test.insert, &p, true)
             else {
                 continue;
             };
             for grip in actions::instance::action_grips(
-                &tab.scene.document,
+                &tab.scene.session.document,
                 &test.baseline,
                 test.definition,
                 test.insert,
@@ -979,15 +979,15 @@ impl OpenCADStudio {
         if !actions::has_action(&test.baseline, test.definition, p.handle) {
             return false;
         }
-        let Ok(value) = actions::instance::test_value(&tab.scene.document, test.insert, &p) else {
+        let Ok(value) = actions::instance::test_value(&tab.scene.session.document, test.insert, &p) else {
             return false;
         };
-        let Ok(p) = actions::instance::grip_parameter(&tab.scene.document, test.insert, &p, true)
+        let Ok(p) = actions::instance::grip_parameter(&tab.scene.session.document, test.insert, &p, true)
         else {
             return false;
         };
         let Some(grip) = actions::instance::action_grips(
-            &tab.scene.document,
+            &tab.scene.session.document,
             &test.baseline,
             test.definition,
             test.insert,
@@ -1000,19 +1000,19 @@ impl OpenCADStudio {
             return false;
         };
         if p.flip {
-            let state = actions::instance::test_value(&tab.scene.document, test.insert, &p);
+            let state = actions::instance::test_value(&tab.scene.session.document, test.insert, &p);
             let document = tab.id;
             let definition = test.definition;
             return self.toggle_action_grip(document, definition, p.handle, None, state);
         }
-        let Some(EntityType::Insert(reference)) = tab.scene.document.get_entity(test.insert) else {
+        let Some(EntityType::Insert(reference)) = tab.scene.session.document.get_entity(test.insert) else {
             return false;
         };
-        let to_world = crate::scene::render_graph::insert_transform(&tab.scene.document, reference);
+        let to_world = crate::scene::render_graph::insert_transform(&tab.scene.session.document, reference);
         let Some(to_local) = crate::scene::inverse_affine(&to_world) else {
             return false;
         };
-        let Ok(frame) = actions::instance::test_frame(&tab.scene.document, test.insert, &p) else {
+        let Ok(frame) = actions::instance::test_frame(&tab.scene.session.document, test.insert, &p) else {
             return false;
         };
         let command = crate::modules::block_editor::action::TestParameterCommand {
@@ -1066,30 +1066,30 @@ impl OpenCADStudio {
     fn push_reference_action_grips(&mut self, handle: Handle, alignment: bool, wo: [f64; 3]) {
         let i = self.active_tab;
         let tab = &self.tabs[i];
-        let Some(def) = actions::instance::definition(&tab.scene.document, handle) else {
+        let Some(def) = actions::instance::definition(&tab.scene.session.document, handle) else {
             return;
         };
-        let Some(EntityType::Insert(reference)) = tab.scene.document.get_entity(handle) else {
+        let Some(EntityType::Insert(reference)) = tab.scene.session.document.get_entity(handle) else {
             return;
         };
         let transform =
-            crate::scene::render_graph::insert_transform(&tab.scene.document, reference);
-        let all = actions::actions(&tab.scene.document, def);
+            crate::scene::render_graph::insert_transform(&tab.scene.session.document, reference);
+        let all = actions::actions(&tab.scene.session.document, def);
         let mut grips = vec![];
-        for p in actions::all_parameters(&tab.scene.document, def) {
+        for p in actions::all_parameters(&tab.scene.session.document, def) {
             if !all.iter().any(|(_, _, _, id)| *id == p.id) {
                 continue;
             }
-            let Ok(value) = actions::instance::value(&tab.scene.document, handle, &p) else {
+            let Ok(value) = actions::instance::value(&tab.scene.session.document, handle, &p) else {
                 continue;
             };
-            let Ok(p) = actions::instance::grip_parameter(&tab.scene.document, handle, &p, false)
+            let Ok(p) = actions::instance::grip_parameter(&tab.scene.session.document, handle, &p, false)
             else {
                 continue;
             };
             for grip in actions::instance::action_grips(
-                &tab.scene.document,
-                &tab.scene.document,
+                &tab.scene.session.document,
+                &tab.scene.session.document,
                 def,
                 handle,
                 &p,
@@ -1121,10 +1121,10 @@ impl OpenCADStudio {
     fn start_reference_action_grip(&mut self, handle: Handle, id: usize) -> bool {
         let i = self.active_tab;
         let tab = &self.tabs[i];
-        if tab.active_block_edit_session().is_some() || !tab.scene.selection_set.selected.contains(&handle) {
+        if tab.active_block_edit_session().is_some() || !tab.scene.session.selection_set.selected.contains(&handle) {
             return false;
         }
-        let Some(def) = actions::instance::definition(&tab.scene.document, handle) else {
+        let Some(def) = actions::instance::definition(&tab.scene.session.document, handle) else {
             return false;
         };
         if tab.scene.is_layer_locked(handle) {
@@ -1133,25 +1133,25 @@ impl OpenCADStudio {
         let Some((node, role)) = crate::scene::block_grips::runtime::decode(id) else {
             return false;
         };
-        let Some(p) = actions::all_parameters(&tab.scene.document, def)
+        let Some(p) = actions::all_parameters(&tab.scene.session.document, def)
             .into_iter()
             .find(|p| p.id == node)
         else {
             return false;
         };
-        if !actions::has_action(&tab.scene.document, def, p.handle) {
+        if !actions::has_action(&tab.scene.session.document, def, p.handle) {
             return false;
         }
-        let Ok(value) = actions::instance::value(&tab.scene.document, handle, &p) else {
+        let Ok(value) = actions::instance::value(&tab.scene.session.document, handle, &p) else {
             return false;
         };
-        let Ok(p) = actions::instance::grip_parameter(&tab.scene.document, handle, &p, false)
+        let Ok(p) = actions::instance::grip_parameter(&tab.scene.session.document, handle, &p, false)
         else {
             return false;
         };
         let Some(grip) = actions::instance::action_grips(
-            &tab.scene.document,
-            &tab.scene.document,
+            &tab.scene.session.document,
+            &tab.scene.session.document,
             def,
             handle,
             &p,
@@ -1163,18 +1163,18 @@ impl OpenCADStudio {
             return false;
         };
         if p.flip {
-            let state = actions::instance::value(&tab.scene.document, handle, &p);
+            let state = actions::instance::value(&tab.scene.session.document, handle, &p);
             let document = tab.id;
             return self.toggle_action_grip(document, def, p.handle, Some(handle), state);
         }
-        let Some(EntityType::Insert(reference)) = tab.scene.document.get_entity(handle) else {
+        let Some(EntityType::Insert(reference)) = tab.scene.session.document.get_entity(handle) else {
             return false;
         };
-        let to_world = crate::scene::render_graph::insert_transform(&tab.scene.document, reference);
+        let to_world = crate::scene::render_graph::insert_transform(&tab.scene.session.document, reference);
         let Some(to_local) = crate::scene::inverse_affine(&to_world) else {
             return false;
         };
-        let Ok(frame) = actions::instance::frame(&tab.scene.document, handle, &p) else {
+        let Ok(frame) = actions::instance::frame(&tab.scene.session.document, handle, &p) else {
             return false;
         };
         let command = crate::modules::block_editor::action::TestParameterCommand {
@@ -1186,7 +1186,7 @@ impl OpenCADStudio {
                 point: p.point,
                 linear_axis: p.linear.then(|| (frame.end - frame.base).normalize()),
                 limits: crate::scene::block_grips::runtime::Limits::read(
-                    &tab.scene.document,
+                    &tab.scene.session.document,
                     def,
                     &p,
                 ),
@@ -1216,19 +1216,19 @@ impl OpenCADStudio {
         let tab = &self.tabs[i];
         if tab.active_block_edit_session().is_some()
             || tab.block_test.is_some()
-            || actions::instance::definition(&tab.scene.document, handle) != Some(definition)
-            || !actions::has_action(&tab.scene.document, definition, parameter)
+            || actions::instance::definition(&tab.scene.session.document, handle) != Some(definition)
+            || !actions::has_action(&tab.scene.session.document, definition, parameter)
         {
             return Task::none();
         }
         if tab.scene.is_layer_locked(handle) {
             return Task::none();
         }
-        let Some(EntityType::Insert(reference)) = tab.scene.document.get_entity(handle) else {
+        let Some(EntityType::Insert(reference)) = tab.scene.session.document.get_entity(handle) else {
             return Task::none();
         };
         let Some(inverse) = crate::scene::inverse_affine(
-            &crate::scene::render_graph::insert_transform(&tab.scene.document, reference),
+            &crate::scene::render_graph::insert_transform(&tab.scene.session.document, reference),
         ) else {
             return Task::none();
         };
@@ -1236,7 +1236,7 @@ impl OpenCADStudio {
         let profile = crate::perf::enabled();
         let started = iced::time::Instant::now();
         let staged =
-            actions::instance::evaluate_value(&tab.scene.document, handle, parameter, local);
+            actions::instance::evaluate_value(&tab.scene.session.document, handle, parameter, local);
         let evaluated_at = iced::time::Instant::now();
         match staged {
             Ok(staged) => {
@@ -1378,7 +1378,7 @@ impl BlockBenchHarness {
             .define_block_raw("EditBenchBlock", Vector3::ZERO, edit_ents);
         let edit_line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("EditBenchBlock")
             .unwrap()
@@ -1403,7 +1403,7 @@ impl BlockBenchHarness {
             i,
             super::tab_document::HistoryLabel::Message("Edit block geometry"),
         );
-        if let Some(EntityType::Line(line)) = app.tabs[i].scene.document.get_entity_mut(edit_line)
+        if let Some(EntityType::Line(line)) = app.tabs[i].scene.session.document.get_entity_mut(edit_line)
         {
             line.end.x = 16.0;
         }
@@ -1482,7 +1482,7 @@ impl BlockBenchHarness {
             ins.common.handle = Handle::NULL;
             scene.add_entity(EntityType::Insert(ins));
         }
-        let def = actions::instance::definition(&scene.document, insert).expect("dynamic def");
+        let def = actions::instance::definition(&scene.session.document, insert).expect("dynamic def");
         let _ = scene.entity_wires();
         let mut app = Self::new_app();
         let i = app.active_tab;
@@ -1520,7 +1520,7 @@ impl BlockBenchHarness {
 
     pub fn prop_edit_in_block(&mut self, member: Handle, step: usize) -> usize {
         let i = self.0.active_tab;
-        if let Some(EntityType::Line(line)) = self.0.tabs[i].scene.document.get_entity_mut(member) {
+        if let Some(EntityType::Line(line)) = self.0.tabs[i].scene.session.document.get_entity_mut(member) {
             line.end.x = 12.0 + (step % 5) as f64;
         }
         self.0.invalidate_property_targets_or_blocks(i, &[member]);
@@ -1542,7 +1542,7 @@ impl BlockBenchHarness {
             "SaveOtherBlock",
         );
         let edit_line = scene
-            .document
+            .session.document
             .block_records
             .get("DynBenchBlock")
             .unwrap()
@@ -1562,7 +1562,7 @@ impl BlockBenchHarness {
             i,
             super::tab_document::HistoryLabel::Message("Edit block geometry"),
         );
-        if let Some(EntityType::Line(line)) = self.0.tabs[i].scene.document.get_entity_mut(member) {
+        if let Some(EntityType::Line(line)) = self.0.tabs[i].scene.session.document.get_entity_mut(member) {
             line.end.x = 12.0 + (step % 5) as f64;
         }
         self.0.tabs[i]
@@ -1899,9 +1899,9 @@ impl BlockBenchHarness {
         for k in 0..count {
             let layer_name = format!("DelLayer_{k}");
             let mut layer = Layer::new(&layer_name);
-            let lh = app.tabs[i].scene.document.allocate_handle();
+            let lh = app.tabs[i].scene.session.document.allocate_handle();
             layer.handle = lh;
-            let _ = app.tabs[i].scene.document.layers.add(layer);
+            let _ = app.tabs[i].scene.session.document.layers.add(layer);
 
             let mut line = Line::from_points(
                 Vector3::new(0.0, (k as f64) * 0.5, 0.0),
@@ -1931,7 +1931,7 @@ impl BlockBenchHarness {
         let i = self.0.active_tab;
         let mut updated = self.0.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(member)
             .expect("block member exists")
             .clone();
@@ -1983,7 +1983,7 @@ impl BlockBenchHarness {
             ins.common.handle = Handle::NULL;
             let ins_h = app.tabs[source].scene.add_entity(EntityType::Insert(ins));
             let (entities, deps) = crate::app::command_driver::clipboard::copy_to_clipboard_kernel(
-                &app.tabs[source].scene.document,
+                &app.tabs[source].scene.session.document,
                 &[ins_h],
             );
             snapshots.push(BlockBenchClipboard { entities, deps });
@@ -2042,7 +2042,7 @@ impl BlockBenchHarness {
         let i = app.active_tab;
         let record = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("EditBenchBlock")
             .expect("EditBenchBlock exists");
@@ -2050,7 +2050,7 @@ impl BlockBenchHarness {
         let members = record.entity_handles.clone();
         let half = members.len() / 2;
         crate::scene::block_construction::set(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             def,
             &members[half..],
             true,
@@ -2094,7 +2094,7 @@ mod item1_incremental_tests {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| matches!(e, EntityType::Line(_)).then(|| e.common().handle))
             .expect("top-level line")
@@ -2150,7 +2150,7 @@ mod item1_incremental_tests {
             .unwrap();
         let insert_block = harness.0.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| match e {
                 EntityType::Insert(ins) if !ins.block_name.starts_with("SaveOtherBlock") => {
@@ -2179,7 +2179,7 @@ mod item1_incremental_tests {
         );
         let insert_block_after = harness.0.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| match e {
                 EntityType::Insert(ins) if !ins.block_name.starts_with("SaveOtherBlock") => {
@@ -2307,7 +2307,7 @@ mod tier1_group1_incremental_tests {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| match e {
                 EntityType::Line(l) if l.start.x == 100.0 => Some(l.common.handle),
@@ -2443,7 +2443,7 @@ mod tier1_group2_incremental_tests {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| match e {
                 EntityType::Line(l) if l.start.x == 100.0 => Some(l.common.handle),
@@ -2594,7 +2594,7 @@ mod tier2_bedit_authoring_toggle_tests {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| match e {
                 EntityType::Line(l) if l.start.x == 100.0 => Some(l.common.handle),

@@ -60,7 +60,7 @@ fn define_block(app: &mut OpenCADStudio, name: &str) -> Handle {
 /// named exactly (the codec's table does not police the `*` prefix).
 fn define_raw_block(app: &mut OpenCADStudio, name: &str, mut record: BlockRecord) -> Handle {
     let i = tab(app);
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let next = doc.next_handle();
     let br = Handle::new(next);
     let block = Handle::new(next + 1);
@@ -86,7 +86,7 @@ fn define_raw_block(app: &mut OpenCADStudio, name: &str, mut record: BlockRecord
 fn record_handle(app: &OpenCADStudio, name: &str) -> Handle {
     app.tabs[tab(app)]
         .scene
-        .document
+        .session.document
         .block_records
         .get(name)
         .map(|r| r.handle)
@@ -96,7 +96,7 @@ fn record_handle(app: &OpenCADStudio, name: &str) -> Handle {
 fn record_exists(app: &OpenCADStudio, name: &str) -> bool {
     app.tabs[tab(app)]
         .scene
-        .document
+        .session.document
         .block_records
         .get(name)
         .is_some()
@@ -113,7 +113,7 @@ fn add_insert(app: &mut OpenCADStudio, block: &str) -> Handle {
 fn insert_count(app: &OpenCADStudio, name: &str) -> usize {
     app.tabs[tab(app)]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(
             |e| matches!(e, EntityType::Insert(ins) if ins.block_name.eq_ignore_ascii_case(name)),
@@ -122,7 +122,7 @@ fn insert_count(app: &OpenCADStudio, name: &str) -> usize {
 }
 
 fn entity_count(app: &OpenCADStudio) -> usize {
-    app.tabs[tab(app)].scene.document.entities().count()
+    app.tabs[tab(app)].scene.session.document.entities().count()
 }
 
 fn errors(app: &OpenCADStudio) -> Vec<String> {
@@ -218,7 +218,7 @@ fn fixture_dimension_reference(app: &mut OpenCADStudio) -> String {
     let i = tab(app);
     let mut style = DimStyle::new("BO_ARROWSTYLE");
     style.dimblk = br;
-    app.tabs[i].scene.document.dim_styles.add(style).unwrap();
+    app.tabs[i].scene.session.document.dim_styles.add(style).unwrap();
     let mut dimension =
         DimensionAligned::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0));
     dimension.base.style_name = "BO_ARROWSTYLE".to_string();
@@ -240,7 +240,7 @@ fn fixture_dimension_name_reference(app: &mut OpenCADStudio) -> String {
     let mut style = DimStyle::new("BO_ARROWNAMESTYLE");
     style.dimblk = br;
     style.dimblk_name = name.to_string();
-    app.tabs[i].scene.document.dim_styles.add(style).unwrap();
+    app.tabs[i].scene.session.document.dim_styles.add(style).unwrap();
     let mut dimension =
         DimensionAligned::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0));
     dimension.base.style_name = "BO_ARROWNAMESTYLE".to_string();
@@ -279,7 +279,7 @@ fn fixture_anonymous(app: &mut OpenCADStudio) -> String {
 fn fixture_layout(app: &mut OpenCADStudio) -> String {
     app.tabs[tab(app)]
         .scene
-        .document
+        .session.document
         .block_records
         .get("*Model_Space")
         .map(|record| record.name.clone())
@@ -293,7 +293,7 @@ fn fixture_xref(app: &mut OpenCADStudio) -> String {
     let i = tab(app);
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get_mut(name)
         .unwrap()
@@ -314,7 +314,7 @@ fn attach_dynamic_block(app: &mut OpenCADStudio, record: &str) -> (Handle, Handl
         BlockRecord::new("*U_BO_VARIANT".to_string()),
     );
     let i = tab(app);
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let xdict = doc.allocate_handle();
     let variants = doc.allocate_handle();
     let mut dictionary = Dictionary::new();
@@ -447,7 +447,7 @@ fn locked_rename_block_repoints_inserts_and_undo_restores_the_name() {
     assert!(!record_exists(&app, &name));
     let repointed = app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .get_entity(insert)
         .and_then(|e| match e {
             EntityType::Insert(ins) => Some(ins.block_name.clone()),
@@ -470,7 +470,7 @@ fn locked_rename_block_repoints_inserts_and_undo_restores_the_name() {
     assert!(!record_exists(&app, "BO_ONE_RENAMED"));
     let restored = app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .get_entity(insert)
         .and_then(|e| match e {
             EntityType::Insert(ins) => Some(ins.block_name.clone()),
@@ -531,7 +531,7 @@ fn locked_rename_follows_an_insert_nested_inside_another_definition() {
     let name = fixture_nested_reference(&mut app);
     let nested = app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .entities()
         .find(|e| matches!(e, EntityType::Insert(ins) if ins.block_name == name))
         .map(|e| e.common().handle)
@@ -541,7 +541,7 @@ fn locked_rename_follows_an_insert_nested_inside_another_definition() {
     assert!(!record_exists(&app, &name));
     let repointed = app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .get_entity(nested)
         .and_then(|e| match e {
             EntityType::Insert(ins) => Some(ins.block_name.clone()),
@@ -556,7 +556,7 @@ fn locked_rename_follows_an_insert_nested_inside_another_definition() {
     assert!(record_exists(&app, &name));
     let restored = app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .get_entity(nested)
         .and_then(|e| match e {
             EntityType::Insert(ins) => Some(ins.block_name.clone()),
@@ -577,7 +577,7 @@ fn locked_rename_repoints_a_dimension_arrow_block_name() {
     let i = tab(&app);
     let style = app.tabs[i]
         .scene
-        .document
+        .session.document
         .dim_styles
         .get("BO_ARROWNAMESTYLE")
         .unwrap();
@@ -595,7 +595,7 @@ fn locked_rename_repoints_a_dimension_arrow_block_name() {
     assert_eq!(
         app.tabs[tab(&app)]
             .scene
-            .document
+            .session.document
             .dim_styles
             .get("BO_ARROWNAMESTYLE")
             .unwrap()
@@ -669,7 +669,7 @@ fn locked_rename_succeeds_when_only_a_handle_based_reference_exists() {
     );
     let content = app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .entities()
         .find_map(|e| match e {
             EntityType::MultiLeader(ml) => ml.block_content_handle,
@@ -678,7 +678,7 @@ fn locked_rename_succeeds_when_only_a_handle_based_reference_exists() {
         .expect("the multi-leader's block content");
     let renamed = app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .block_records
         .get("BO_ML_RENAMED")
         .unwrap();
@@ -911,7 +911,7 @@ fn locked_palette_remove_refuses_the_open_block_after_switching() {
     let outer_reference = add_insert(&mut app, outer);
     let inner_reference = app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .find(|e| matches!(e, EntityType::Insert(ins) if ins.block_name == inner))
         .map(|e| e.common().handle)
@@ -1061,7 +1061,7 @@ fn locked_plugin_block_rename_follows_inserts_and_refuses_taken_or_invalid_names
     assert!(!record_exists(&app, &name));
     let repointed = app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .get_entity(insert)
         .and_then(|e| match e {
             EntityType::Insert(ins) => Some(ins.block_name.clone()),
@@ -1126,7 +1126,7 @@ fn locked_mcp_block_delete_with_force_erases_referencing_inserts_and_undo_restor
     assert_eq!(insert_count(&app, &name), 0, "the INSERTs survived");
     assert!(app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .get_entity(insert)
         .is_none());
     assert_eq!(
@@ -1138,7 +1138,7 @@ fn locked_mcp_block_delete_with_force_erases_referencing_inserts_and_undo_restor
     assert_eq!(insert_count(&app, &name), 2);
     assert!(app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .get_entity(insert)
         .is_some());
 }
@@ -1186,7 +1186,7 @@ fn locked_mcp_block_delete_refuses_a_dimension_arrow_block() {
     assert!(
         app.tabs[tab(&app)]
             .scene
-            .document
+            .session.document
             .dim_styles
             .iter()
             .any(|style| style.dimblk.is_valid()),
@@ -1265,7 +1265,7 @@ fn control_entities_create_lands_in_the_definition_open_in_the_editor() {
     assert_eq!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(created)
             .map(|entity| entity.common().owner_handle),
         Some(definition),
@@ -1274,7 +1274,7 @@ fn control_entities_create_lands_in_the_definition_open_in_the_editor() {
     assert!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get(&name)
             .unwrap()
@@ -1293,7 +1293,7 @@ fn control_entities_create_lands_in_the_definition_open_in_the_editor() {
     );
     let _ = app.dispatch_command("BEDIT_DISCARD");
     assert!(
-        app.tabs[i].scene.document.get_entity(created).is_none(),
+        app.tabs[i].scene.session.document.get_entity(created).is_none(),
         "discarding the session drops the added entity"
     );
 }
@@ -1333,7 +1333,7 @@ fn definition_children_are_selectable_while_their_editor_is_open() {
     let closed = record_handle(&app, "BO_CLOSED");
     let closed_child = app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .entities()
         .find(|entity| entity.common().owner_handle == closed)
         .map(|entity| entity.common().handle)
@@ -1356,7 +1356,7 @@ fn definition_children_are_selectable_while_their_editor_is_open() {
     let definition = record_handle(&app, name);
     let child = app.tabs[tab(&app)]
         .scene
-        .document
+        .session.document
         .entities()
         .find(|entity| {
             entity.common().owner_handle == definition && matches!(entity, EntityType::Line(_))
@@ -1437,7 +1437,7 @@ fn locked_purge_keeps_unresolved_xref_dependent_symbols() {
     use document::tables::{Layer, LineType, TextStyle};
     let mut app = app();
     let i = tab(&app);
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     for name in ["Grid Plan|GRID", "Unused"] {
         doc.layers.add(Layer::new(name)).unwrap();
     }
@@ -1448,7 +1448,7 @@ fn locked_purge_keeps_unresolved_xref_dependent_symbols() {
         .add(TextStyle::new("Grid Plan|NOTES"))
         .unwrap();
     let _ = app.dispatch_command("PURGE ALL");
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     assert!(doc.layers.get("Grid Plan|GRID").is_some());
     assert!(doc.line_types.get("Grid Plan|DASHED").is_some());
     assert!(doc.text_styles.get("Grid Plan|NOTES").is_some());
@@ -1465,7 +1465,7 @@ fn purge_keeps_symbols_used_only_by_an_inserted_attribute() {
     let mut app = app();
     let i = tab(&app);
     {
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         doc.layers.add(Layer::new("TITLE")).unwrap();
         doc.line_types.add(LineType::new("TITLE_DASH")).unwrap();
         doc.text_styles.add(TextStyle::new("TITLE_TEXT")).unwrap();
@@ -1479,7 +1479,7 @@ fn purge_keeps_symbols_used_only_by_an_inserted_attribute() {
     insert.attributes.push(attribute);
     app.tabs[i].scene.add_entity(EntityType::Insert(insert));
     let _ = app.dispatch_command("PURGE ALL");
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     assert!(
         doc.layers.get("TITLE").is_some(),
         "purged the attribute's layer"
@@ -1500,7 +1500,7 @@ fn purge_keeps_the_current_layer_and_dimstyle_linetypes() {
     let mut app = app();
     let i = tab(&app);
     {
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         doc.layers.add(Layer::new("WORK")).unwrap();
         doc.header.current_layer_name = "WORK".to_string();
         let mut dash_type = LineType::new("DIM_DASH");
@@ -1515,7 +1515,7 @@ fn purge_keeps_the_current_layer_and_dimstyle_linetypes() {
     // ALL would purge the unused dimstyle first and its linetype with it.
     let _ = app.dispatch_command("PURGE LAYERS");
     let _ = app.dispatch_command("PURGE LINETYPES");
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     assert!(doc.layers.get("WORK").is_some(), "purged the current layer");
     assert!(
         doc.line_types.get("DIM_DASH").is_some(),
@@ -1534,7 +1534,7 @@ fn purge_keeps_text_styles_used_only_by_leader_and_table_styles() {
     let mut app = app();
     let i = tab(&app);
     {
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         let mut leader_text = TextStyle::new("LEADER_TEXT");
         leader_text.handle = doc.allocate_handle();
         let leader_text_handle = leader_text.handle;
@@ -1556,7 +1556,7 @@ fn purge_keeps_text_styles_used_only_by_leader_and_table_styles() {
     }
     // ALL would purge the unused styles first and their text styles with them.
     let _ = app.dispatch_command("PURGE STYLES");
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     assert!(
         doc.text_styles.get("LEADER_TEXT").is_some(),
         "purged a multileader style's text style"

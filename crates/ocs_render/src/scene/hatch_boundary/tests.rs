@@ -546,7 +546,7 @@ fn associative_refresh_keeps_the_format_flag_with_the_rederived_contents() {
         .map(|p| document::entities::LwVertex::from_coords(p[0], p[1]))
         .collect();
     let source = scene
-        .document
+        .session.document
         .add_entity(document::EntityType::LwPolyline(outline))
         .expect("the boundary polyline must be added");
 
@@ -569,7 +569,7 @@ fn associative_refresh_keeps_the_format_flag_with_the_rederived_contents() {
     path.boundary_handles.push(source);
     fill.paths.push(path);
     let hatch_handle = scene
-        .document
+        .session.document
         .add_entity(document::EntityType::Hatch(Box::new(fill)))
         .expect("the associative hatch must be added");
 
@@ -579,7 +579,7 @@ fn associative_refresh_keeps_the_format_flag_with_the_rederived_contents() {
     let changes = vec![(source, crate::scene::ChangeKind::Modified)];
     assert!(!scene.refresh_associative_hatches(&changes).is_empty());
 
-    let Some(document::EntityType::Hatch(stored)) = scene.document.get_entity(hatch_handle)
+    let Some(document::EntityType::Hatch(stored)) = scene.session.document.get_entity(hatch_handle)
     else {
         panic!("the refreshed hatch must stay at its handle");
     };

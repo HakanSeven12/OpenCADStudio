@@ -43,7 +43,7 @@ impl OpenCADStudio {
         let scene = &self.tabs[i].scene;
         if !handles
             .iter()
-            .any(|handle| scene.document.get_entity(*handle).is_some())
+            .any(|handle| scene.session.document.get_entity(*handle).is_some())
         {
             return Err(NamedSelectionSaveError::NothingToSave);
         }

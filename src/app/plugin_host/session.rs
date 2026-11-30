@@ -80,7 +80,7 @@ impl<'a> HostSession<'a> {
             )),
             "SNAPANG" => Some(HostSettingValue::Number(self.app.snap_angle_deg as f64)),
             "CTAB" => Some(HostSettingValue::Text(
-                self.app.tabs[self.tab].scene.current_layout.clone(),
+                self.app.tabs[self.tab].scene.session.current_layout.clone(),
             )),
             "CTEXTSTYLE" => Some(HostSettingValue::Text(
                 self.document().header.current_text_style_name.clone(),
@@ -95,17 +95,17 @@ impl<'a> HostSession<'a> {
                 self.document().header.annotation_scale_value,
             )),
             "TILEMODE" => Some(HostSettingValue::Number(f64::from(u8::from(
-                self.app.tabs[self.tab].scene.current_layout == "Model",
+                self.app.tabs[self.tab].scene.session.current_layout == "Model",
             )))),
             // 1 is the paper of a layout; a viewport answers with its own
             // number (the VIEWPORT's id), the Model tab with its tiled one.
             "CVPORT" => {
                 let scene = &self.app.tabs[self.tab].scene;
-                let id = if scene.current_layout == "Model" {
+                let id = if scene.session.current_layout == "Model" {
                     2
                 } else {
                     scene
-                        .active_viewport
+                        .session.active_viewport
                         .and_then(|handle| match self.document().get_entity(handle) {
                             Some(document::EntityType::Viewport(viewport)) => Some(viewport.id),
                             _ => None,

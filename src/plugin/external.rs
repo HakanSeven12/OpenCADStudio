@@ -1218,6 +1218,36 @@ mod loader {
         let Some(mut manager) = MANAGER.with(|m| m.borrow_mut().take()) else {
             return Vec::new();
         };
+        // The libraries are read from disk again: one replaced since startup
+        // (an update awaiting restart) must pass plugin.lock.json first, as at
+        // startup, or it stays unloaded until it is approved.
+        let discovered = super::discover();
+        let lockfile = super::lockfile_path()
+            .ok_or_else(|| "cannot locate plugins folder for plugin.lock.json".to_string())
+            .and_then(|path| super::load_lockfile_from(&path));
+        let mut refused = Vec::new();
+        for id in manager.ids() {
+            let trust = discovered
+                .iter()
+                .find(|d| d.id.eq_ignore_ascii_case(&id))
+                .map(|d| super::evaluate_plugin_trust(d, &lockfile));
+            let error = match trust {
+                Some(super::PluginTrustState::Bundled)
+                | Some(super::PluginTrustState::Approved { .. }) => continue,
+                Some(super::PluginTrustState::Unapproved { sha256, .. }) => format!(
+                    "plugin_untrusted: awaiting first-load approval (sha256: {sha256})"
+                ),
+                Some(super::PluginTrustState::HashMismatch {
+                    expected, actual, ..
+                }) => format!(
+                    "plugin_hash_mismatch: native library changed on disk (expected {expected}, actual {actual})"
+                ),
+                Some(super::PluginTrustState::Unverifiable(error)) => error,
+                None => "plugin package is no longer installed".to_string(),
+            };
+            manager.remove(&id);
+            refused.push((id, Err(error)));
+        }
         let results = {
             let mut host = crate::app::plugin_host::HostSession::new(app, 0);
             manager.restart_all(&mut host)
@@ -1225,11 +1255,13 @@ mod loader {
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         results
             .into_iter()
+            .map(|(id, result)| (id, result.map_err(|e| e.to_string())))
+            .chain(refused)
             .map(|(id, result)| {
                 if let Err(e) = &result {
                     eprintln!("[plugin] {id} FAILED to start again: {e}");
                 }
-                (id, result.map_err(|e| e.to_string()))
+                (id, result)
             })
             .collect()
     }

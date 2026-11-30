@@ -56,7 +56,7 @@ id = \"{id}\"
 name = \"{id}\"
 version = \"0.1.0\"
 
-                 [opencad]
+[opencad]
 api_version = {api_version}
 library = \"{}\"
 ",

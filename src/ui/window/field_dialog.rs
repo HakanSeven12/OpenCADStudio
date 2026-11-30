@@ -593,6 +593,12 @@ pub struct FieldDialogState {
     /// Index into codec BLOCK_PLACEHOLDER_PROPERTIES.
     pub placeholder_property: usize,
     pub preview: String,
+    /// Where Insert Field puts its operand in the formula (a byte offset);
+    /// the end when the caret was never placed.
+    pub formula_caret: Option<usize>,
+    /// While a formula operand is picked: the formula it goes into, as it
+    /// reads, with a marker where the operand goes.
+    pub parent_formula: Option<String>,
     /// The drawing's custom property names in stored order (listed under
     /// Document) and the one chosen.
     pub custom_properties: Vec<String>,
@@ -713,6 +719,8 @@ impl FieldDialogState {
             placeholder_block: None,
             placeholder_property: 7,
             preview: String::new(),
+            formula_caret: None,
+            parent_formula: None,
             custom_properties: Vec::new(),
             custom_property: String::new(),
             ss_sheet_custom: Vec::new(),
@@ -1156,6 +1164,8 @@ pub enum FieldDialogMsg {
     ThousandsSeparator(usize),
     Coordinates(usize),
     Evaluate,
+    /// The caret of the formula box moved to this byte offset.
+    FormulaCaret(usize),
     /// Sum / Average / Count of a cell range, or one Cell, picked in a table.
     TableFunction(&'static str),
     /// Insert Field: another field, as an operand of the formula.
@@ -1914,7 +1924,8 @@ pub fn view<'a>(
                         &state.operand_labels,
                         "(12+3)*2",
                         |v| msg(FieldDialogMsg::Formula(v)),
-                    ),
+                    )
+                    .on_caret(|at| msg(FieldDialogMsg::FormulaCaret(at))),
                     row![
                         table_button(t!("Average").into_owned(), "Average"),
                         table_button(t!("Sum").into_owned(), "Sum"),
@@ -2016,15 +2027,23 @@ pub fn view<'a>(
     ]
     .spacing(6)
     .align_y(iced::Center);
-    column![
-        row![container(left).width(Length::Fixed(240.0)), right].spacing(10),
-        expression,
-        footer,
-    ]
-    .spacing(10)
-    .padding([10, 12])
-    .width(sizing.width)
-    .into()
+    // Picking an operand keeps the formula it goes into in sight.
+    let parent = state.parent_formula.as_ref().map(|formula| {
+        card(
+            t!("Inserting into formula").into_owned(),
+            container(text(formula.clone()).size(13).font(iced::Font::MONOSPACE))
+                .padding([4, 8])
+                .width(Fill),
+        )
+    });
+    column(parent)
+        .push(row![container(left).width(Length::Fixed(240.0)), right].spacing(10))
+        .push(expression)
+        .push(footer)
+        .spacing(10)
+        .padding([10, 12])
+        .width(sizing.width)
+        .into()
 }
 
 #[cfg(test)]

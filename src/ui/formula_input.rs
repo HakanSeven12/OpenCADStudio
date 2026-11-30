@@ -64,6 +64,7 @@ pub fn formula_input<'a, Message>(
         placeholder,
         size: 12.0,
         on_change: Box::new(on_change),
+        on_caret: None,
     }
 }
 
@@ -73,6 +74,7 @@ pub struct FormulaInput<'a, Message> {
     placeholder: &'a str,
     size: f32,
     on_change: Box<dyn Fn(String) -> Message + 'a>,
+    on_caret: Option<Box<dyn Fn(usize) -> Message + 'a>>,
 }
 
 #[derive(Default)]
@@ -100,6 +102,13 @@ enum Piece {
 }
 
 impl<'a, Message> FormulaInput<'a, Message> {
+    /// Report where the caret moves to (a byte offset into the formula), so
+    /// an operand added from outside can go in there.
+    pub fn on_caret(mut self, on_caret: impl Fn(usize) -> Message + 'a) -> Self {
+        self.on_caret = Some(Box::new(on_caret));
+        self
+    }
+
     fn pieces(&self) -> Vec<Piece> {
         let mut pieces = Vec::new();
         let mut at = 0;
@@ -215,36 +224,13 @@ fn snap(stops: &[(usize, f32)], at: usize) -> usize {
         .map_or(0, |(byte, _)| *byte)
 }
 
-impl<Message> Widget<Message, Theme, Renderer> for FormulaInput<'_, Message> {
-    fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<State>()
-    }
-
-    fn state(&self) -> tree::State {
-        tree::State::new(State::default())
-    }
-
-    fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Shrink)
-    }
-
-    fn layout(
-        &mut self,
-        _tree: &mut widget::Tree,
-        _renderer: &Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        let height = self.line_height() + 2.0 * PAD_Y;
-        layout::atomic(limits, Length::Fill, Length::Fixed(height))
-    }
-
-    fn update(
-        &mut self,
+impl<Message> FormulaInput<'_, Message> {
+    fn handle(
+        &self,
         tree: &mut widget::Tree,
         event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        _renderer: &Renderer,
         shell: &mut Shell<'_, Message>,
         _viewport: &Rectangle,
     ) {
@@ -383,6 +369,48 @@ impl<Message> Widget<Message, Theme, Renderer> for FormulaInput<'_, Message> {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for FormulaInput<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Shrink)
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut widget::Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let height = self.line_height() + 2.0 * PAD_Y;
+        layout::atomic(limits, Length::Fill, Length::Fixed(height))
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut widget::Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let before = tree.state.downcast_ref::<State>().caret;
+        self.handle(tree, event, layout, cursor, shell, viewport);
+        let caret = tree.state.downcast_ref::<State>().caret;
+        if let Some(on_caret) = self.on_caret.as_ref().filter(|_| caret != before) {
+            shell.publish(on_caret(caret));
         }
     }
 

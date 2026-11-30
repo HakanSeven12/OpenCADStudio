@@ -876,7 +876,7 @@ pub enum DraftingMsg {
     SettingsToggleGridAxes,
     SettingsToggleEqualSnap,
     SettingsToggleIsometric,
-    SettingsSetIsoPlane(crate::app::settings::IsoPlane),
+    SettingsSetIsoPlane(crate::ui::prefs::IsoPlane),
     SettingsResetRotation,
     SettingsTogglePolar,
     SettingsToggleOrtho,

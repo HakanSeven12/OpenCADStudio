@@ -7,60 +7,11 @@
 //! is open.
 
 use super::*;
-use crate::modules::draw::layers::laytrans::{self, Mapping, TargetLayer};
+use crate::modules::draw::layers::laytrans::{self, TargetLayer};
 use std::path::PathBuf;
 use crate::ui::window::layer_translator::LayerTranslatorMsg;
 use crate::ui::window::layers::LayerMsg;
-
-/// What goes on when the files are read.
-#[derive(Clone, Debug)]
-pub enum LayerFileJob {
-    /// LAYERSTATE IMPORT: store the state.
-    LayerStateImport,
-    /// LAYTRANS <standards>: translate the layers named alike.
-    TranslateSame,
-    /// -LAYTRANS <standards> [FROM=TO …]: translate these pairs, or the
-    /// layers named alike when there are none.
-    TranslatePairs(Vec<Mapping>),
-    /// -LAYTRANS LOAD <file> [<standards>]: translate the list.
-    TranslateList,
-    /// -LAYTRANS LIST <standards>: show the target layers.
-    ListTargets,
-    /// The Layer Translator window's standards file.
-    WindowStandards,
-    /// The Layer Translator window's mapping list.
-    WindowMappings,
-}
-
-/// The files to read.
-#[derive(Clone, Debug, Default)]
-pub struct LayerFiles {
-    /// A `.las` layer state.
-    pub layer_state: Option<PathBuf>,
-    /// A mapping list.
-    pub mappings: Option<PathBuf>,
-    /// A standards drawing.
-    pub standards: Option<PathBuf>,
-}
-
-/// What the reads gave; each is `None` when that file was not asked for.
-#[derive(Clone, Debug, Default)]
-pub struct LayerFilesRead {
-    pub layer_state: Option<Result<document::layer_state::LayerState, String>>,
-    pub mappings: Option<Result<Vec<Mapping>, String>>,
-    pub targets: Option<Result<Vec<TargetLayer>, String>>,
-}
-
-/// The end of a read: the drawing it was started for, the job, the files
-/// and what they gave.
-#[derive(Clone, Debug)]
-pub struct LayerFileRead {
-    pub tab_id: u64,
-    pub generation: u64,
-    pub job: LayerFileJob,
-    pub files: LayerFiles,
-    pub read: LayerFilesRead,
-}
+pub use crate::ui::window::layers::{LayerFileJob, LayerFileRead, LayerFiles, LayerFilesRead};
 
 /// The readers that the commands used on the UI thread before.
 pub(in crate::app) fn read_layer_files(files: &LayerFiles) -> LayerFilesRead {

@@ -1,5 +1,8 @@
 //! Layer Manager — floating window.
 
+use crate::modules::draw::layers::laytrans::{Mapping, TargetLayer};
+use std::path::PathBuf;
+
 use crate::app::Message;
 use crate::t;
 use crate::ui::kit;
@@ -2620,6 +2623,56 @@ const COL_STATUS: f32 = 36.0;
 const COL_EYE: f32 = 30.0;
 /// Width of the tree's node list on a medium pallet's toolbar.
 const NODE_PICKER_W: f32 = 130.0;
+/// What goes on when the files are read.
+#[derive(Clone, Debug)]
+pub enum LayerFileJob {
+    /// LAYERSTATE IMPORT: store the state.
+    LayerStateImport,
+    /// LAYTRANS <standards>: translate the layers named alike.
+    TranslateSame,
+    /// -LAYTRANS <standards> [FROM=TO …]: translate these pairs, or the
+    /// layers named alike when there are none.
+    TranslatePairs(Vec<Mapping>),
+    /// -LAYTRANS LOAD <file> [<standards>]: translate the list.
+    TranslateList,
+    /// -LAYTRANS LIST <standards>: show the target layers.
+    ListTargets,
+    /// The Layer Translator window's standards file.
+    WindowStandards,
+    /// The Layer Translator window's mapping list.
+    WindowMappings,
+}
+
+/// The files to read.
+#[derive(Clone, Debug, Default)]
+pub struct LayerFiles {
+    /// A `.las` layer state.
+    pub layer_state: Option<PathBuf>,
+    /// A mapping list.
+    pub mappings: Option<PathBuf>,
+    /// A standards drawing.
+    pub standards: Option<PathBuf>,
+}
+
+/// What the reads gave; each is `None` when that file was not asked for.
+#[derive(Clone, Debug, Default)]
+pub struct LayerFilesRead {
+    pub layer_state: Option<Result<document::layer_state::LayerState, String>>,
+    pub mappings: Option<Result<Vec<Mapping>, String>>,
+    pub targets: Option<Result<Vec<TargetLayer>, String>>,
+}
+
+/// The end of a read: the drawing it was started for, the job, the files
+/// and what they gave.
+#[derive(Clone, Debug)]
+pub struct LayerFileRead {
+    pub tab_id: u64,
+    pub generation: u64,
+    pub job: LayerFileJob,
+    pub files: LayerFiles,
+    pub read: LayerFilesRead,
+}
+
 #[cfg(test)]
 mod column_layout_tests {
     use super::*;
@@ -2779,7 +2832,7 @@ mod table_scroll_tests {
 #[derive(Debug, Clone)]
 pub enum LayerMsg {
     /// The end of a read of LAYERSTATE IMPORT's or LAYTRANS's files.
-    FileRead(Box<crate::app::commands::layer_file_reads::LayerFileRead>),
+    FileRead(Box<LayerFileRead>),
     /// Start dragging the Layer Manager's Name-column divider.
     NameColGrab,
     /// Start dragging the divider after a Layer Manager column.

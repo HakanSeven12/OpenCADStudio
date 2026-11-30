@@ -824,6 +824,11 @@ impl CadCommand for AngularDimensionCommand {
     }
 }
 
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMANGULAR"],
+    start: || Box::new(AngularDimensionCommand::new()),
+});
+
 impl crate::command::TextEditing for AngularDimensionCommand {
     fn on_editor_text(&mut self, value: String) {
         let value = value.trim();

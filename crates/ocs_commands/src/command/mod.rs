@@ -414,6 +414,11 @@ impl CadCommand for RenameCommand {
     }
 }
 
+inventory::submit!(crate::command::CommandStart {
+    names: &["-RENAME"],
+    start: || Box::new(RenameCommand::new()),
+});
+
 /// Interactive front-end for USERI / USERR — the five integer / real user
 /// registers in the drawing header. They take two inputs (which register, then
 /// the value), so they prompt for the register as clickable `1`–`5` buttons and

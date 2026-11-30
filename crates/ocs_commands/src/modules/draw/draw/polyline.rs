@@ -1421,6 +1421,11 @@ impl CadCommand for PlineCommand {
     }
 }
 
+inventory::submit!(crate::command::CommandStart {
+    names: &["PLINE"],
+    start: || Box::new(PlineCommand::new()),
+});
+
 impl crate::command::DynamicInput for PlineCommand {
     fn dyn_field(&self) -> crate::command::DynField {
         use crate::command::DynField;

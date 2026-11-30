@@ -415,6 +415,11 @@ impl CadCommand for LinearDimensionCommand {
     }
 }
 
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMLINEAR"],
+    start: || Box::new(LinearDimensionCommand::new()),
+});
+
 impl crate::command::DimensionInput for LinearDimensionCommand {
     /// Points and object picks may come through a paper-space viewport;
     /// the committed dimension then reports the model measurement.

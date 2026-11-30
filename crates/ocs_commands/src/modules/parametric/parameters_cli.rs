@@ -144,3 +144,9 @@ impl CadCommand for ParametersCliCommand {
         CmdResult::Cancel
     }
 }
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["-PARAMETERS"],
+    start: || Box::new(ParametersCliCommand::new()),
+});
+

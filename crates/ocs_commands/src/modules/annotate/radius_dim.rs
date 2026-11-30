@@ -300,6 +300,11 @@ impl CadCommand for RadiusDimensionCommand {
     }
 }
 
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMRADIUS"],
+    start: || Box::new(RadiusDimensionCommand::new()),
+});
+
 impl crate::command::TextEditing for RadiusDimensionCommand {
     fn on_editor_text(&mut self, value: String) {
         let value = value.trim();

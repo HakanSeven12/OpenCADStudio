@@ -375,6 +375,11 @@ impl CadCommand for LineCommand {
     }
 }
 
+inventory::submit!(crate::command::CommandStart {
+    names: &["LINE"],
+    start: || Box::new(LineCommand::new()),
+});
+
 // ── Tangent geometry (f64) ────────────────────────────────────────────────
 
 #[derive(Clone, Copy, Debug)]

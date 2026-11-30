@@ -533,6 +533,11 @@ impl CadCommand for ArcLengthDimensionCommand {
     }
 }
 
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMARC"],
+    start: || Box::new(ArcLengthDimensionCommand::new()),
+});
+
 impl crate::command::TextEditing for ArcLengthDimensionCommand {
     fn on_editor_text(&mut self, value: String) {
         let value = value.trim();

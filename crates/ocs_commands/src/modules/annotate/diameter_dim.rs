@@ -287,6 +287,11 @@ impl CadCommand for DiameterDimensionCommand {
     }
 }
 
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMDIAMETER"],
+    start: || Box::new(DiameterDimensionCommand::new()),
+});
+
 impl crate::command::TextEditing for DiameterDimensionCommand {
     fn on_editor_text(&mut self, value: String) {
         let value = value.trim();

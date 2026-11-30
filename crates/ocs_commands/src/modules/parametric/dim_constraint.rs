@@ -1512,8 +1512,8 @@ mod tests {
         let mut command = DimConstraintCommand::new(DimConstraintAxis::Linear, "d1".into());
         let first = ParametricRef::point(Handle::new(7), 0);
         let second = ParametricRef::point(Handle::new(7), 1);
-        command.constraint_pick_mut().map_or(crate::command::CmdResult::NeedPoint, |c| c.accept_constraint_point(first, DVec3::ZERO));
-        command.constraint_pick_mut().map_or(crate::command::CmdResult::NeedPoint, |c| c.accept_constraint_point(second, DVec3::new(100.0, 50.0, 0.0)));
+        crate::command::ConstraintPick::accept_constraint_point(&mut command, first, DVec3::ZERO);
+        crate::command::ConstraintPick::accept_constraint_point(&mut command, second, DVec3::new(100.0, 50.0, 0.0));
         let CmdResult::ReportMeasurement(text) = command.on_point(DVec3::new(140.0, 25.0, 0.0))
         else {
             panic!("the location must report the dimension text");

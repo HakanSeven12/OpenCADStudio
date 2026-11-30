@@ -137,34 +137,6 @@ fn solid_edge_sources(
 impl OpenCADStudio {
     pub(super) fn dispatch_dim(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
-            "DIMALIGNED" => {
-                use crate::modules::annotate::aligned_dim::AlignedDimensionCommand;
-                let cmd = AlignedDimensionCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "DIMDIAMETER" => {
-                use crate::modules::annotate::diameter_dim::DiameterDimensionCommand;
-                let cmd = DiameterDimensionCommand::new();
-                self.command_line.push_info(&cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(cmd));
-            }
-
-            "DIMLINEAR" => {
-                use crate::modules::annotate::linear_dim::LinearDimensionCommand;
-                let new_cmd = LinearDimensionCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "DIMRADIUS" => {
-                use crate::modules::annotate::radius_dim::RadiusDimensionCommand;
-                let new_cmd = RadiusDimensionCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
             "DIMJOGGED" | "DIMJOG" => {
                 use crate::modules::annotate::jogged_radius_dim::JoggedRadiusDimensionCommand;
                 let defaults = crate::scene::creation_style::current_dimension_defaults(
@@ -172,27 +144,6 @@ impl OpenCADStudio {
                 );
                 let multiplier = self.tabs[i].scene.creation_annotation_multiplier();
                 let new_cmd = JoggedRadiusDimensionCommand::new(defaults, multiplier);
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "DIMANGULAR" => {
-                use crate::modules::annotate::angular_dim::AngularDimensionCommand;
-                let new_cmd = AngularDimensionCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "DIMARC" => {
-                use crate::modules::annotate::arc_length_dim::ArcLengthDimensionCommand;
-                let new_cmd = ArcLengthDimensionCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
-            "DIMORDINATE" => {
-                use crate::modules::annotate::ordinate_dim::OrdinateDimCommand;
-                let new_cmd = OrdinateDimCommand::new();
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }

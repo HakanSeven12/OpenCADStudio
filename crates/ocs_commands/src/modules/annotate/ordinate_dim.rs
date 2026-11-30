@@ -272,6 +272,11 @@ impl CadCommand for OrdinateDimCommand {
     }
 }
 
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMORDINATE"],
+    start: || Box::new(OrdinateDimCommand::new()),
+});
+
 impl crate::command::TextEditing for OrdinateDimCommand {
     fn on_editor_text(&mut self, value: String) {
         let value = value.trim();

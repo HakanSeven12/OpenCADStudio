@@ -10,13 +10,6 @@ impl OpenCADStudio {
     pub(super) fn dispatch_draw(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
             // ── Draw commands ──────────────────────────────────────────────
-            "LINE" => {
-                use crate::modules::draw::draw::line::LineCommand;
-                let new_cmd = LineCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
             "MLINE" => {
                 use crate::modules::draw::draw::mline::MlineCommand;
                 let header = &self.tabs[i].scene.session.document.header;
@@ -637,13 +630,6 @@ impl OpenCADStudio {
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
 
-            "PLINE" => {
-                use crate::modules::draw::draw::polyline::PlineCommand;
-                let new_cmd = PlineCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
             "EDGE" => {
                 use crate::modules::draw::draw::face3d::FaceEdgeCommand;
                 let faces = self.tabs[i]
@@ -664,13 +650,6 @@ impl OpenCADStudio {
 
             // 2D filled solid. Reached via SO / SOLID2D — the bare SOLID verb is
             // currently the shaded-display toggle (token collision tracked).
-            "SOLID" | "SOLID2D" => {
-                use crate::modules::draw::draw::solid2d::Solid2dCommand;
-                let new_cmd = Solid2dCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
-            }
-
             "CENTERLINE" => {
                 use crate::modules::draw::draw::centerline::CenterLineCommand;
                 let settings = self.tabs[i].scene.centerline_settings();
@@ -2069,13 +2048,6 @@ impl OpenCADStudio {
                 if let Some((name, input)) = rest.split_once(' ') {
                     self.apply_parameter_input(i, name.trim(), input);
                 }
-            }
-
-            "-PARAMETERS" => {
-                use crate::modules::parametric::ParametersCliCommand;
-                let new_cmd = ParametersCliCommand::new();
-                self.command_line.push_info(&new_cmd.prompt());
-                self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
 
             cmd if cmd.starts_with("-PARAMETERS ") => {

@@ -306,6 +306,11 @@ impl CadCommand for AlignedDimensionCommand {
     }
 }
 
+inventory::submit!(crate::command::CommandStart {
+    names: &["DIMALIGNED"],
+    start: || Box::new(AlignedDimensionCommand::new()),
+});
+
 impl crate::command::DimensionInput for AlignedDimensionCommand {
     /// Points and object picks may come through a paper-space viewport;
     /// the committed dimension then reports the model measurement.

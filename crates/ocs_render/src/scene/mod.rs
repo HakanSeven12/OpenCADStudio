@@ -110,7 +110,7 @@ pub use entity::CreateBlockOptions;
 mod group_layer;
 mod named_selections;
 mod reveal;
-pub use named_selections::NamedSelectionRecall;
+pub use named_selections::{NamedSelectionRecall, NamedSelectionVisibility};
 /// The one grip a whole picked group shows (GROUPDISPLAYMODE 1 and 2), at
 /// the centre of its extents: each member carries it, so dragging it moves
 /// the whole group.
@@ -5269,6 +5269,28 @@ impl Scene {
         // memoised glyph placements read — invalidate them too.
         self.bump_constraints_epoch();
         self.bump_entities(&changes);
+    }
+
+    /// Show `handles` again that HIDEOBJECTS hid, leaving every other hidden
+    /// object hidden; only the shown objects are drawn again. Does nothing
+    /// while an isolation is active. Returns how many it showed.
+    pub fn unhide_objects(&mut self, handles: &[Handle]) -> usize {
+        if self.session.visibility.object_isolation.keep.is_some() {
+            return 0;
+        }
+        let hidden = &mut self.session.visibility.object_isolation.hidden;
+        let changes: Vec<_> = handles
+            .iter()
+            .copied()
+            .filter(|handle| hidden.remove(handle))
+            .map(|handle| (handle, ChangeKind::Modified))
+            .collect();
+        if !changes.is_empty() {
+            // As `end_isolation`: the glyph placements read the hidden list.
+            self.bump_constraints_epoch();
+            self.bump_entities(&changes);
+        }
+        changes.len()
     }
 
     /// Clear every session-only object visibility filter.

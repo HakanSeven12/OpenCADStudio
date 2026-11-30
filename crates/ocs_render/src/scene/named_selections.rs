@@ -19,6 +19,16 @@ enum Reach {
     Selectable,
 }
 
+/// What the session's object isolation does to a saved set: its members are
+/// all hidden (HIDEOBJECTS), or the isolation keeps only its members.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NamedSelectionVisibility {
+    #[default]
+    Shown,
+    Hidden,
+    Isolated,
+}
+
 /// What a recall of a set can select now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedSelectionRecall {
@@ -329,6 +339,51 @@ impl Scene {
                 )
             })
             .collect()
+    }
+
+    /// Whether set `name` is hidden or isolated now, from the session's
+    /// object isolation; `Shown` for an unknown set.
+    pub fn named_selection_visibility(&self, name: &str) -> NamedSelectionVisibility {
+        let isolation = &self.session.visibility.object_isolation;
+        if let Some(keep) = isolation.keep.as_ref() {
+            let Some((_, members)) = self.named_selection(name) else {
+                return NamedSelectionVisibility::Shown;
+            };
+            let members: HashSet<Handle> = members.into_iter().collect();
+            return if !keep.is_empty() && keep.iter().all(|handle| members.contains(handle)) {
+                NamedSelectionVisibility::Isolated
+            } else {
+                NamedSelectionVisibility::Shown
+            };
+        }
+        // Hidden: Hide has nothing left to hide and Unhide something to show.
+        // A member Hide cannot reach (its layer is off, frozen or locked with
+        // PICKLOCKED off, or it is invisible) does not keep the set shown.
+        // The reveal of "Show hidden and locked" is left out.
+        let pick_locked = self.display_settings.pick_locked;
+        let out_of_reach = |handle: Handle| {
+            self.state_hides(handle)
+                || (!pick_locked
+                    && self
+                        .session
+                        .document
+                        .get_entity(handle)
+                        .is_some_and(|entity| {
+                            self.session
+                                .document
+                                .layers
+                                .get(&entity.common().layer)
+                                .is_some_and(|layer| layer.is_locked())
+                        }))
+        };
+        let here = self.named_selection_members_here(name);
+        if here.iter().any(|handle| isolation.hides(*handle))
+            && here.iter().all(|&handle| out_of_reach(handle))
+        {
+            NamedSelectionVisibility::Hidden
+        } else {
+            NamedSelectionVisibility::Shown
+        }
     }
 
     /// The members of a set that a recall selects in the current space, and

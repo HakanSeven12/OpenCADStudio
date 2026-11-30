@@ -288,7 +288,7 @@ fn one_undo_puts_the_set_back_and_the_selection_is_unchanged() {
     let before = selected(&app);
     quick_select_lines_to(&mut app, "S", QSelectResult::New);
     assert_ne!(members(&app, "S"), Some(vec![circle]));
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
     assert_eq!(
         members(&app, "S"),
         Some(vec![circle]),
@@ -296,7 +296,7 @@ fn one_undo_puts_the_set_back_and_the_selection_is_unchanged() {
     );
     quick_select_lines_to(&mut app, "T", QSelectResult::New);
     assert!(members(&app, "T").is_some());
-    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::History(crate::ui::messages::HistoryMsg::Undo));
     assert!(members(&app, "T").is_none(), "the new set is gone");
     assert_eq!(selected(&app), before);
 }

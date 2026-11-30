@@ -3,6 +3,10 @@ use crate::ui::window::wblock::WblockMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::messages::PdfMsg;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["ERSTATE"]));
+
 /// The symbol-kind words `XBIND` accepts.
 /// The source of the reference named `name`, resolved against `base_dir`;
 /// `Err` keeps the message honest for the command line.

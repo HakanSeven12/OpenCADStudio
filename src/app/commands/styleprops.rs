@@ -1,5 +1,9 @@
 use super::*;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["CDIMSTY", "CECOLOR", "FILEASSOC", "FRAMES0", "FRAMES1", "FRAMES2", "FRAMES3", "ISAVEBAK", "LWDISPLAY", "SAVETIME", "SETBYLAYERMODE", "UOSNAP0", "UOSNAP1"]));
+
 impl OpenCADStudio {
     /// Read or set the dimension variable `name` for new dimensions. The
     /// value goes in as an override of the current dimension style; the

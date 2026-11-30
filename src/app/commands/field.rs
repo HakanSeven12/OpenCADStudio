@@ -12,6 +12,10 @@ use crate::ui::window::field_dialog::{
 };
 use iced::Task;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["FIELDEVAL"]));
+
 impl OpenCADStudio {
     pub(super) fn dispatch_field(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {

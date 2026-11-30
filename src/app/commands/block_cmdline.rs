@@ -10,6 +10,10 @@ use crate::modules::insert::block_cmdline::{
 use iced::Task;
 use crate::ui::window::wblock::WblockMsg;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["INSBASE"]));
+
 impl OpenCADStudio {
     pub(super) fn dispatch_block_cmdline(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         use crate::command::CadCommand;

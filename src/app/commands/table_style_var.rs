@@ -6,6 +6,10 @@ use crate::app::{Message, OpenCADStudio};
 use crate::modules::StyleKey;
 use iced::Task;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["CTABLESTYLE"]));
+
 const NAME: &str = "CTABLESTYLE";
 
 impl OpenCADStudio {

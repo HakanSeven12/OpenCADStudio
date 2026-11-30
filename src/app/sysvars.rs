@@ -2922,10 +2922,13 @@ pub(crate) fn names() -> Vec<&'static str> {
 
 inventory::submit!(crate::modules::registry::VariableNames(names));
 
-/// SETVAR's listing of the variables it reads and writes: every table's
-/// names in alphabetical order, then the read-only ones.
+/// SETVAR's listing of the variables: every name the registry knows, in
+/// alphabetical order, then the read-only ones.
 pub(crate) fn listing() -> String {
-    format!("SETVAR: {} | CLAYER CELTYPE TEXTSTYLE (read-only)", names().join(" "))
+    let mut names: Vec<&str> = crate::modules::registry::system_variables().collect();
+    names.sort_unstable();
+    names.dedup();
+    format!("SETVAR: {} | CLAYER CELTYPE TEXTSTYLE (read-only)", names.join(" "))
 }
 
 /// COMPARE's overlay colours: an index, a

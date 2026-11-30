@@ -7,6 +7,10 @@ use crate::ui::window::named_parameters::NamedParametersMsg;
 use crate::ui::messages::PluginMsg;
 use crate::ui::messages::UpdateMsg;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["USERI", "USERR"]));
+
 const WIKI_URL: &str = "https://github.com/HakanSeven12/OpenCADStudio/wiki";
 
 /// The wiki page for a help topic: a system variable has a page of its own

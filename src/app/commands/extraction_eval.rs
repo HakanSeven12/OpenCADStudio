@@ -11,6 +11,10 @@ use crate::app::{ExtractionPrompt, Message, ModalKind, OpenCADStudio};
 use crate::ui::window::extraction_outdated::OutdatedChoice;
 use iced::Task;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["DXEVAL"]));
+
 pub(super) struct LinkedCellRange {
     pub row: usize,
     pub column: usize,

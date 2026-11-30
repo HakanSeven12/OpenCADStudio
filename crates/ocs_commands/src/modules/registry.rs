@@ -745,87 +745,26 @@ pub fn ribbon_commands() -> &'static HashMap<String, (&'static str, IconKind)> {
 /// Dedicated `VAR` badge SVG for system variables and `SETVAR`.
 static SYSVAR_ICON: &[u8] = include_bytes!("../../../../assets/icons/sysvar.svg");
 
-/// The names of the variables SETVAR's tables answer, which the application
-/// registers here so HELP and the `VAR` badge know them without a second list.
+/// Names of system variables, which the application registers here (its
+/// SETVAR tables, and each module that answers a variable of its own) so
+/// HELP and the `VAR` badge know them without a second list.
 pub struct VariableNames(pub fn() -> Vec<&'static str>);
 inventory::collect!(VariableNames);
 
-/// Every system variable the registry knows: the header variables, the
-/// ones the application registers (`VariableNames`), and the ones no table
-/// answers yet (`SYSTEM_VARIABLES`).
+/// Every system variable the registry knows: the header variables and the
+/// ones the application registers (`VariableNames`): its SETVAR tables and
+/// the modules that answer a variable of their own.
 pub fn system_variables() -> impl Iterator<Item = &'static str> {
     crate::entities::header_vars::HEADER_VARS
         .iter()
         .map(|var| var.name)
         .chain(inventory::iter::<VariableNames>.into_iter().flat_map(|source| (source.0)()))
-        .chain(SYSTEM_VARIABLES.iter().copied())
 }
 
 /// Whether `name` is a registered system variable (HELP opens its own page).
 pub fn is_system_variable(name: &str) -> bool {
     system_variables().any(|sysvar| sysvar.eq_ignore_ascii_case(name))
 }
-
-/// The system variables no table answers yet; the others come from the
-/// tables (`system_variables`).
-const SYSTEM_VARIABLES: &[&str] = &[
-    "AFLAGS",
-    "ANNOMONITOR",
-    "ATTDISP",
-    "ATTMODE0",
-    "ATTMODE1",
-    "ATTMODE2",
-    "BVMODE",
-    "CANNOSCALEVALUE",
-    "CDIMSTY",
-    "CECOLOR",
-    "CTABLESTYLE",
-    "HPNAME",
-    "MODEMACRO",
-    "DIMLAYER",
-    "DXEVAL",
-    "ERSTATE",
-    "FIELDEVAL",
-    "FILEASSOC",
-    "FILETAB",
-    "FRAMES0",
-    "FRAMES1",
-    "FRAMES2",
-    "FRAMES3",
-    "HATCHLAYER",
-    "HYPERLINKBASE",
-    "INSBASE",
-    "ISAVEBAK",
-    "LAYOUTTAB",
-    "LWDISPLAY",
-    "MLEADERLAYER",
-    "MSOLESCALE",
-    "OLEFRAME",
-    "OLEHIDE",
-    "OLEQUALITY",
-    "OLESTARTUP",
-    "SAVETIME",
-    "SELECTIONANNODISPLAY",
-    "SETBYLAYERMODE",
-    "SHADEMODE",
-    "SSFOUND",
-    "SSLOCATE",
-    "SSMAUTOOPEN",
-    "SSMPOLLTIME",
-    "SSMSHEETSTATUS",
-    "SSMSTATE",
-    "SURFACEMODELINGMODE",
-    "TABLELAYER",
-    "TEXTLAYER",
-    "REVCLOUDLAYER",
-    "UOSNAP0",
-    "UOSNAP1",
-    "USERI",
-    "USERR",
-    "VIEWPORTLAYER",
-    "VSCURRENT",
-    "XREFLAYER",
-];
 
 /// The ribbon icon of a command line, for surfaces that show the command
 /// outside the ribbon. A leading `'` (transparent use) or `-` (command-line
@@ -1042,8 +981,7 @@ mod tests {
 
         // System variables and SETVAR must resolve to the VAR badge icon.
         for sysvar in [
-            "SETVAR", "AUPREC", "LUPREC", "PDMODE", "PDSIZE", "AFLAGS", "SAVETIME", "ANGDIR",
-            "INSUNITS",
+            "SETVAR", "AUPREC", "LUPREC", "PDMODE", "PDSIZE", "ANGDIR", "INSUNITS",
         ] {
             let icon = command_icon(sysvar);
             assert_eq!(

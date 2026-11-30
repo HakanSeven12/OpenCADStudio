@@ -6,6 +6,10 @@ use crate::scene::block_visibility as visibility;
 use document::{Document, EntityType, Handle};
 use iced::Task;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["BVMODE"]));
+
 impl OpenCADStudio {
     pub(in crate::app) fn handle_place_block_orientation_parameter(
         &mut self,

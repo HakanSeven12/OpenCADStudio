@@ -16,6 +16,10 @@ use crate::app::{Message, OpenCADStudio};
 use crate::modules::surface::command::SurfaceRequest;
 pub(crate) use crate::modules::surface::{modeling_mode, set_modeling_mode};
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["SURFACEMODELINGMODE"]));
+
 /// How closely surfaces are fitted to the curves they are made through, mm.
 const TOLERANCE: f64 = 1e-3;
 

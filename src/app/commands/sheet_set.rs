@@ -20,6 +20,10 @@ use std::path::{Path, PathBuf};
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::TabMsg;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["SSFOUND", "SSLOCATE", "SSMAUTOOPEN", "SSMPOLLTIME", "SSMSHEETSTATUS", "SSMSTATE"]));
+
 /// The variables this family answers for.
 pub(super) const SHEET_SET_SYSVARS: &[&str] = &[
     "SSMAUTOOPEN",

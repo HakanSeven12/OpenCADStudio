@@ -4,6 +4,10 @@
 use crate::app::{Message, OpenCADStudio};
 use iced::Task;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["DIMLAYER"]));
+
 const NAME: &str = "DIMLAYER";
 
 impl OpenCADStudio {

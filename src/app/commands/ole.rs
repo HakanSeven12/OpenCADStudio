@@ -8,6 +8,10 @@ use crate::entities::ole2frame::{self, FrameState};
 use document::{EntityType, Handle};
 use iced::Task;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["MSOLESCALE", "OLEFRAME", "OLEHIDE", "OLEQUALITY", "OLESTARTUP"]));
+
 #[cfg(not(target_arch = "wasm32"))]
 impl OpenCADStudio {
     /// A double-clicked OLE package: its file is unpacked and opened in the

@@ -27,6 +27,10 @@ pub(crate) use crate::scene::annotative::{
 use crate::ui::style::scale_manager::ScaleManagerMsg;
 use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["ANNOMONITOR", "CANNOSCALEVALUE", "SELECTIONANNODISPLAY"]));
+
 /// The integer variables of the panel and their ranges.
 const RANGED: &[(&str, i16, i16)] = &[
     ("ANNOAUTOSCALE", -4, 4),

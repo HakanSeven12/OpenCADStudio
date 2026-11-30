@@ -12,6 +12,10 @@ use crate::ui::window::hyperlink_dialog::{HyperlinkMsg, HyperlinkOptions};
 use document::Handle;
 use iced::Task;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["HYPERLINKBASE"]));
+
 /// The layer -HYPERLINK Area draws its rectangle on (red).
 const AREA_LAYER: &str = "URLLAYER";
 

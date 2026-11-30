@@ -4,6 +4,10 @@ use crate::ui::messages::SaveMsg;
 use crate::ui::messages::WebMsg;
 use crate::ui::messages::TabMsg;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["SHADEMODE", "VSCURRENT"]));
+
 impl OpenCADStudio {
     /// The drawing templates (.dwt) in the default template's folder.
     pub(in crate::app) fn template_folder_files(&self) -> Vec<std::path::PathBuf> {

@@ -7,6 +7,10 @@ use crate::app::{Message, OpenCADStudio};
 use crate::modules::draw::draw::hatch::{hpname, hpname_value, set_hpname};
 use iced::Task;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["HPNAME"]));
+
 const NAME: &str = "HPNAME";
 
 impl OpenCADStudio {

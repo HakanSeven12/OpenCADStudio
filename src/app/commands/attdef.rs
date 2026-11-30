@@ -11,6 +11,10 @@ use crate::ui::window::attdef_dialog::{
 };
 use iced::Task;
 
+// The system variables answered here, for HELP, the `VAR` badge and
+// `SETVAR ?` (`modules::registry::VariableNames`).
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["AFLAGS", "ATTMODE0", "ATTMODE1", "ATTMODE2"]));
+
 impl OpenCADStudio {
     pub(super) fn dispatch_attdef(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         if matches!(cmd, "ATTDEF" | "-ATTDEF") {

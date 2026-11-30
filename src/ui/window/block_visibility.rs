@@ -5,7 +5,7 @@ use iced::widget::{
 };
 use iced::{Element, Fill};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Target {

@@ -1,7 +1,7 @@
 //! Visual Styles Manager (VISUALSTYLES): the styles a viewport draws in and
 //! the edge settings they share (crease angle, occluded and silhouette edges).
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::view::visual_style::VISUAL_STYLES;
 use document::entities::ViewportRenderMode;
 use iced::{

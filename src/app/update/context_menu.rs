@@ -4,32 +4,6 @@
 //! The rows themselves are built by `ui::popup::context_menu` (a pure model);
 //! this module is the glue between that model and the app's messages.
 
-/// Quad display-option messages, shared by the Options window, the status
-/// bar's QUAD popup and the `SETVAR` reflection of the quad sysvars. Kept
-/// here (next to the other quad glue) and re-exported via
-/// `crate::QuadOptionMsg`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QuadOptionMsg {
-    /// The quad cursor menu exists at all (QUAD).
-    Quad(bool),
-    /// QUADDISPLAY: hovering an entity offers the quad.
-    OnHover(bool),
-    /// QUADDISPLAY: a selection set offers the quad.
-    OnSelect(bool),
-    /// QUADDISPLAY: a targetless right-click opens the No Selection quad.
-    OnRightClick(bool),
-    /// QUADDISPLAY: hovering is suppressed while something is selected.
-    SuppressHoverWhenSelection(bool),
-    /// QUADWIDTH: columns of the expanded quad (clamped in settings).
-    Width(u8),
-    /// QUADCOMMANDLAUNCH: right-click over an entity launches its default
-    /// command directly.
-    CommandLaunch(bool),
-    /// Milliseconds of rest before the hover quad opens (clamped in
-    /// settings).
-    HoverDelay(u64),
-}
-
 use crate::app::{ArrowKey, ContextMenuNav, Message, OpenCADStudio};
 use crate::command::StepInput;
 use crate::scene::pick::grip::GripEditMode;
@@ -45,6 +19,7 @@ use crate::ui::window::options::OptionsMsg;
 use crate::ui::properties::PropMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::app::update::qselect::QSelectMsg;
+pub use crate::ui::messages::QuadOptionMsg;
 
 impl OpenCADStudio {
     /// True while the viewport context menu is open on the active tab.

@@ -1,7 +1,7 @@
 //! Drawing Properties dialog (DWGPROPS): read-only General tab, editable
 //! Summary tab and a name/value table of custom properties.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::form::{dialog_button, field_style, hdivider, labeled_field};
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Background, Border, Element, Fill, Theme};

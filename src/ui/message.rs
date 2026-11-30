@@ -1,4 +1,29 @@
-use super::*;
+//! The application's message: what every view, subscription and task asks
+//! the application to do. Its payloads are ui-level types or below.
+
+use document::types::Color as AcadColor;
+use iced::time::Instant;
+use crate::ui::messages::ContextMenuEditMsg;
+use crate::ui::messages::ContextMenuNav;
+use crate::ui::messages::ModalKind;
+use crate::ui::messages::PasteFocus;
+use crate::ui::messages::RecentView;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ui::messages::SaveOutcome;
+#[cfg(target_arch = "wasm32")]
+use crate::ui::messages::WebSaveallEntry;
+use crate::ui::messages::StartSection;
+use crate::ui::messages::SystemClipboardText;
+use crate::ui::messages::ArrowKey;
+use crate::ui::messages::ColorPickTarget;
+use crate::ui::messages::StyleKind;
+use iced::Point;
+use iced::Theme;
+use iced::mouse;
+use iced::window;
+use crate::scene::CubeRegion;
+use std::path::PathBuf;
+
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -20,7 +45,7 @@ pub enum Message {
     Touch(iced::touch::Event),
     /// One magnification delta from a trackpad pinch, positive zooming in.
     TrackpadPinch(f32),
-    ControlRequest(control::Envelope),
+    ControlRequest(crate::ui::messages::Envelope),
     PollWebControl,
     ControlStep(String, Box<Message>),
     ControlTaskDone(String),
@@ -39,7 +64,7 @@ pub enum Message {
     /// Node graph overlay interaction.
     Graph(crate::ui::node_graph::GraphMsg),
     /// The end of a read of a file that a node graph node reads.
-    GraphFileRead(Box<crate::app::node_graph::files::FileRead>),
+    GraphFileRead(Box<crate::ui::messages::FileRead>),
     /// The end of the automation `node_graph` `load` read: the drawing it
     /// was read for, that document's generation, and the file's bytes or
     /// the failure.
@@ -246,7 +271,7 @@ pub enum Message {
     /// Choose whether double-clicking a block with attributes starts ATTEDIT.
     DoubleClickBlockAtteditChanged(bool),
     /// Set CURSORTYPE from Options.
-    CursorTypeChanged(settings::CursorType),
+    CursorTypeChanged(crate::ui::prefs::CursorType),
     /// Set the model-space lineweight preview scale from Options.
     LineweightDisplayScaleChanged(i32),
     /// Edit the optional crosshair RGB value; blank restores automatic contrast.
@@ -265,7 +290,7 @@ pub enum Message {
     /// Set the default type/version used when first saving a new drawing.
     DefaultSaveFormatChanged(String),
     /// Change Model Space canvas mode (MatchTheme, ClassicDark, Custom).
-    ModelSpaceModeChanged(config::ModelSpaceMode),
+    ModelSpaceModeChanged(crate::ui::prefs::ModelSpaceMode),
     /// Change Model Space custom background color as hex or empty for default.
     ModelSpaceBgChanged(String),
     /// Change Paper Space custom sheet background color as hex or empty for default.
@@ -329,7 +354,7 @@ pub enum Message {
     CommandLine(crate::ui::command_line::CommandLineMsg),
     /// Toggle reversing the mouse-wheel zoom direction (ZOOMWHEEL).
     ZoomWheelReversedChanged(bool),
-    NavigationStyleChanged(crate::app::settings::NavigationStyle),
+    NavigationStyleChanged(crate::ui::prefs::NavigationStyle),
     /// F6 / UCSDETECT: toggle the dynamic UCS.
     ToggleDynamicUcs,
     TouchpadPanChanged(bool),
@@ -340,7 +365,7 @@ pub enum Message {
     /// The Interface Settings popover (INTERFACESETTINGS).
     Interface(crate::ui::interface_settings::InterfaceMsg),
     /// Options: where the pull-down menus show.
-    MenuBarPositionChanged(crate::app::settings::MenuBarPosition),
+    MenuBarPositionChanged(crate::ui::menu_bar::MenuBarPosition),
     /// Options: where the Quick Access Toolbar shows.
     QatPositionChanged(crate::ui::ribbon::QatPosition),
     /// Options: show the status bar (STATUSBAR).
@@ -359,7 +384,7 @@ pub enum Message {
     /// (ZOOMFACTOR).
     ZoomFactorInputChanged(String),
     /// Options → User Preferences: right-click behaviour (SHORTCUTMENU).
-    RightClickModeChanged(settings::RightClickMode),
+    RightClickModeChanged(crate::ui::prefs::RightClickMode),
     /// Options → User Preferences: time-sensitive hold threshold, ms.
     RightClickHoldMsChanged(i32),
     /// Toggle TEXTEDIT ending after one object (TEXTEDITMODE).
@@ -475,7 +500,7 @@ pub enum Message {
     PanelSurfacePointer {
         owner: String,
         panel: String,
-        pointer: crate::app::panel_events::Pointer,
+        pointer: crate::ui::panel_events::Pointer,
         element: Option<ocs_plugin_api::scene::StableId>,
         pos: ocs_plugin_api::scene::Vec2,
     },
@@ -802,7 +827,7 @@ pub enum Message {
     /// The External References palette and the attach dialog.
     Xref(crate::ui::window::xref_manager::XrefMsg),
     /// Import layers from another drawing.
-    LayerImport(layer_import::LayerImportMsg),
+    LayerImport(crate::ui::messages::LayerImportMsg),
     /// The widget focused after a click while a style rename is open.
     StyleRenameFocus(Option<iced::advanced::widget::Id>),
     /// The Layer States Manager.
@@ -938,7 +963,7 @@ pub enum Message {
     /// Enable or disable isometric drafting.
     ToggleIsometricDrafting,
     /// Select one isometric drafting axis pair.
-    SetIsoPlane(settings::IsoPlane),
+    SetIsoPlane(crate::ui::prefs::IsoPlane),
     /// Advance Left → Top → Right, enabling isometric drafting if necessary.
     CycleIsoPlane,
     /// Reset SNAPANG and return the active drafting coordinate system to World.
@@ -1232,7 +1257,7 @@ pub enum Message {
     /// Unlink a repository.
     PluginRepoRemove(String),
     /// The curated registry was fetched.
-    PluginRegistryFetched(Result<Vec<crate::plugin::external::RegistryEntry>, String>),
+    PluginRegistryFetched(Result<Vec<crate::plugin_catalog::RegistryEntry>, String>),
     /// Retry the curated registry request after a connection failure.
     PluginRegistryRetry,
     /// Expand or collapse raw registry error details.
@@ -1242,15 +1267,15 @@ pub enum Message {
     /// Patreon supporters fetched at boot for the Start page (name, USD cents).
     PatronsFetched(Result<Vec<(String, i64)>, String>),
     /// Tutorial-playlist videos fetched at boot for the Start page.
-    VideosFetched(Result<Vec<crate::videos::VideoEntry>, String>),
+    VideosFetched(Result<Vec<crate::ui::messages::VideoEntry>, String>),
     /// GitHub Discussions fetched at boot for the Start page.
-    DiscussionsFetched(Result<Vec<crate::discussions::DiscussionEntry>, String>),
+    DiscussionsFetched(Result<Vec<crate::ui::messages::DiscussionEntry>, String>),
     /// Recent-file DWG preview thumbnails decoded on a background thread.
     RecentThumbsLoaded(Vec<(std::path::PathBuf, Option<iced::widget::image::Handle>)>),
     /// Installable releases and manifest API versions fetched for `owner/repo`.
     PluginReleasesFetched(
         String,
-        Result<Vec<crate::plugin::external::ReleaseInfo>, String>,
+        Result<Vec<crate::plugin_catalog::ReleaseInfo>, String>,
     ),
     /// Choose a release tag for a repo (`repo`, `tag`).
     PluginReleaseSelect(String, String),
@@ -1307,7 +1332,7 @@ pub enum Message {
     /// Text-area edit action from the multi-line editor widget.
     MTextEdit(iced::widget::text_editor::Action),
     /// Toolbar character-format toggle applied to the selection.
-    MTextFmt(mtext_editor::MTextFmt),
+    MTextFmt(crate::ui::messages::MTextFmt),
     /// Toolbar height field changed.
     MTextHeight(String),
     /// Toolbar text-style dropdown changed.
@@ -1350,13 +1375,13 @@ pub enum Message {
     /// The rotation field, in degrees, as typed.
     MTextRotation(String),
     /// Open a toolbar menu, or close it (`None`, or its own trigger again).
-    MTextMenu(Option<mtext_editor::EditorMenu>),
+    MTextMenu(Option<crate::ui::messages::EditorMenu>),
     /// A menu action: the menu closes, then the message runs.
     MTextMenuPick(Box<Message>),
     /// Right-click on the in-place editor's text at a visible offset.
     MTextContextOpen(iced::Point, usize),
     /// Open (or close) a submenu of the editor's right-click menu.
-    MTextContextGroup(Option<mtext_editor::context_menu::ContextGroup>),
+    MTextContextGroup(Option<crate::ui::messages::ContextGroup>),
     /// Close the editor's right-click menu and the tag menu.
     MTextContextClose,
     /// A row of the right-click menu or of a tag: a `_MTED` tool.
@@ -1367,7 +1392,7 @@ pub enum Message {
     /// `NOPARA`.
     MTextPasteAs(String, Option<String>),
     /// Bullets, numbering, or (`None`) plain paragraphs again.
-    MTextList(Option<mtext_editor::ListKind>),
+    MTextList(Option<crate::ui::messages::ListKind>),
     /// Insert a tab at the caret.
     MTextTab,
     /// The line spacing factor typed in the Paragraph menu.
@@ -1385,7 +1410,7 @@ pub enum Message {
     /// Open (or, from its own row, close) the Fraction panel.
     MTextFractionOpen,
     /// A Fraction panel field, as typed.
-    MTextFractionPart(mtext_editor::FractionPart, String),
+    MTextFractionPart(crate::ui::messages::FractionPart, String),
     /// The Fraction panel's stacking form.
     MTextFractionKind(document::entities::mtext_format::StackingType),
     /// Insert the Fraction panel's fraction.
@@ -1403,7 +1428,7 @@ pub enum Message {
     MTextColumnHeight(String),
     MTextColumnFlowReversed(bool),
     /// Paragraph indent/spacing controls.
-    MTextParagraphNumber(mtext_editor::ParaNumber, String),
+    MTextParagraphNumber(crate::ui::messages::ParaNumber, String),
     MTextFindText(String),
     MTextReplaceText(String),
     MTextFindNext,
@@ -1417,7 +1442,7 @@ pub enum Message {
     /// Toolbar justification / attachment-point change.
     MTextJustify(document::entities::mtext::AttachmentPoint),
     /// Toolbar paragraph-alignment change.
-    MTextAlign(mtext_editor::ParaAlign),
+    MTextAlign(crate::ui::messages::ParaAlign),
     /// Toolbar line-spacing change.
     MTextLineSpacing(f64),
     /// Switch the editor body between raw code input (`false`) and the
@@ -1471,14 +1496,14 @@ pub enum Message {
     Quad(crate::ui::popup::quad_menu::QuadMsg),
     /// A Quad display-option change (Options window, the status-bar popup,
     /// or `SETVAR`'s mapping). Carries the new value.
-    QuadOption(crate::QuadOptionMsg),
+    QuadOption(crate::ui::messages::QuadOptionMsg),
     /// Begin an interactive reference-object pick to move the current
     /// selection above (`true`) or below (`false`) the picked object.
     DrawOrderPickRef(bool),
     /// The Quick Select dialog.
-    QSelect(crate::app::update::qselect::QSelectMsg),
+    QSelect(crate::ui::messages::QSelectMsg),
     /// The FILTER dialog.
-    FilterDialog(filter_dialog::FilterMsg),
+    FilterDialog(crate::ui::messages::FilterMsg),
     /// The user clicked the title-bar ✕ (fires before the window closes).
     WindowCloseRequested(window::Id),
     /// The app's own title bar over the ribbon (see `ui::title_bar`).
@@ -1558,7 +1583,7 @@ pub enum Message {
     /// the drawing it was started for, that document's generation, and the
     /// read.
     #[cfg(not(target_arch = "wasm32"))]
-    EmbedImageRead(u64, u64, Box<control::EmbedImageRead>),
+    EmbedImageRead(u64, u64, Box<crate::ui::messages::EmbedImageRead>),
     BackgroundTaskFailed {
         /// Which operation the worker was running (e.g. "STL export").
         context: String,
@@ -1648,6 +1673,15 @@ pub enum Message {
     PdfAttachPick,
     /// PDFIMPORT File: pick the PDF to import.
     PdfImportPick,
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxImportPicked(u64, u64, Option<std::path::PathBuf>),
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxImportReady(
+        u64,
+        u64,
+        crate::ui::window::import_dialogs::ReadTicket,
+        Result<(std::path::PathBuf, std::sync::Arc<Vec<u8>>), String>,
+    ),
     /// An edit in one of the PDF dialogs.
     PdfDialog(crate::ui::window::pdf_dialogs::PdfDialogMsg),
     HatchDialog(crate::ui::window::hatch_dialogs::HatchDialogMsg),

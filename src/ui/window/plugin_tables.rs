@@ -14,7 +14,7 @@
 //! (Number edits parse, Bool edits parse true/false, Text is free); a
 //! failed parse keeps the draft uncommitted.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use iced::widget::{column, container, row, scrollable, text, text_input};
 use iced::{Element, Length};
 use ocs_plugin_api::scene::StableId;

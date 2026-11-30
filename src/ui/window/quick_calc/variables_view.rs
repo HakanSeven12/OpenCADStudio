@@ -10,7 +10,7 @@ use super::view::{
     STRONG, field_style, icon, m, mix, muted, segment, segmented, strong, text_button, tokens,
 };
 use super::{FormMsg, QuickCalcMsg, QuickCalcPalette, VarForm, VarKind, VarMsg, Variable};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::calc::{CalcContext, CalcError, Value};
 use crate::ui::icons::{TRI_DOWN, TRI_RIGHT};
 

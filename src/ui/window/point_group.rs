@@ -6,7 +6,7 @@
 use iced::widget::{Space, button, checkbox, column, container, pick_list, row, scrollable, text, text_input};
 use iced::{Element, Fill, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::civil::point_group_query::{Attr, Joint, Op, Point, Query, Row, Rules, Term};
 use crate::t;
 use crate::ui::style::common::muted_style;

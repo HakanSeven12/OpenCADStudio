@@ -1,4 +1,4 @@
-use crate::app::Message;
+use crate::ui::message::Message;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{self, tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Shell};

@@ -14,7 +14,7 @@ use iced::advanced::widget::{self, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Shell};
 use iced::{window, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 
 /// Wrap `content`, enabling the input method over it and publishing each
 /// committed text through `on_commit`.

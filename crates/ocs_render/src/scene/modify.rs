@@ -449,7 +449,7 @@ impl Scene {
         // runs only when a constraint scope exists. Without one, skip the
         // clones entirely.
         let has_constraints = self
-            .parametrics.parametric_constraints
+            .session.parametric_constraints
             .iter()
             .any(|set| !set.constraints.is_empty());
         let retained_originals: Vec<(Handle, EntityType)> = if has_constraints {
@@ -477,7 +477,7 @@ impl Scene {
         let mut driven_refs = Vec::new();
         if has_constraints && !matches!(t, EntityTransform::Translate(_)) {
             let mut seen_driven = rustc_hash::FxHashSet::default();
-            for set in &self.parametrics.parametric_constraints {
+            for set in &self.session.parametric_constraints {
                 for constraint in &set.constraints {
                     if !constraint.enabled
                         || !matches!(

@@ -1,4 +1,4 @@
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::prefs::IsoPlane;
 use crate::snap::{ALL_3D_SNAP_MODES, ALL_SNAP_MODES, SnapType};
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};

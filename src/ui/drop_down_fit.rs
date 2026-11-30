@@ -15,7 +15,7 @@ use iced::advanced::widget::{self, tree, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Shell};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 
 /// Wrap a drop-down so its list is placed against the visible area's real
 /// edges.

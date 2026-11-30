@@ -17,7 +17,7 @@
 //! This module is layout over a working copy ([`AttrRow`]); the session lives
 //! in `app::attr_editor`.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use document::entities::{HorizontalAlignment, VerticalAlignment};
 use document::types::{Color as AcadColor, LineWeight};

@@ -644,11 +644,21 @@ impl OpenCADStudio {
                     .extension()
                     .map(|e| e.to_string_lossy().to_lowercase())
                     .unwrap_or_default();
+                #[cfg(not(target_arch = "wasm32"))]
+                if ext == "pdf"
+                    && self.tabs.get(self.active_tab).is_some_and(|tab| !tab.is_start)
+                {
+                    return self.open_pdf_import_file(&path.to_string_lossy());
+                }
                 if ext == "scr" {
                     return self.dispatch_command(&format!("SCRIPT \"{}\"", path.display()));
                 }
                 if matches!(ext.as_str(), "svg" | "svgz") {
                     return self.dispatch_command(&format!("_SVGINFILE {}", path.display()));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                if ext == "docx" && self.tabs.get(self.active_tab).is_some_and(|tab| !tab.is_start) {
+                    return self.start_docx_import(path);
                 }
                 // A picture is attached as IMAGEATTACH attaches it.
                 if matches!(
@@ -1209,6 +1219,30 @@ impl OpenCADStudio {
                 self.open_pdf_import_file(&path_str)
             }
             Message::PdfImportPickResult(Err(_)) => Task::none(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::DocxImportPicked(id, generation, path) => {
+                if self.import_target(id, generation) == Some(self.active_tab) {
+                    if let Some(path) = path {
+                        return self.start_docx_import(path);
+                    }
+                }
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::DocxImportReady(id, generation, ticket, result) => {
+                if self.import_target(id, generation) != Some(self.active_tab)
+                    || !self.window_read_current(ticket, crate::app::ModalKind::PdfImportFile)
+                {
+                    return Task::none();
+                }
+                match result {
+                    Ok((path, bytes)) => self.update(Message::PdfImportPickResult(Ok((path, bytes)))),
+                    Err(error) => {
+                        self.command_line.push_error(&format!("DOCXIMPORT: {error}"));
+                        Task::none()
+                    }
+                }
+            }
             Message::PdfAttachPickResult(Err(e)) => {
                 if e != "Cancelled" {
                     self.command_line

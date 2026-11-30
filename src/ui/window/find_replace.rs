@@ -4,7 +4,7 @@
 //! about locked layers, blocks and external references, show as a card
 //! above the footer and hold the other buttons until they are answered.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button, dialog_button_styled_opt, field_style};
 use crate::ui::window::pdf_dialogs::{card, chip, well_style};

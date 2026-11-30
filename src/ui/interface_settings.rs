@@ -12,7 +12,7 @@
 use iced::widget::Column;
 use iced::Element;
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::dropdown_list::DropdownList;
 use crate::ui::kit;
 use crate::ui::kit::form;

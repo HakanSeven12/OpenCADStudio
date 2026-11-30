@@ -116,8 +116,8 @@ impl OpenCADStudio {
         BlockEditCheckpoint {
             document: tab.scene.session.document.clone(),
             structure,
-            constraints: tab.scene.parametrics.parametric_constraints.clone(),
-            parameters: tab.scene.parametrics.named_parameters.clone(),
+            constraints: tab.scene.session.parametric_constraints.clone(),
+            parameters: tab.scene.session.named_parameters.clone(),
             dirty: tab.dirty,
             active_layer: tab.active_layer.clone(),
             hatches: tab.scene.models.hatches.clone(),
@@ -134,7 +134,7 @@ impl OpenCADStudio {
         self.finish_pending_history(i);
         let checkpoint = self.block_edit_checkpoint(i);
         let main = std::mem::take(&mut self.tabs[i].history);
-        let return_isolation = self.tabs[i].scene.visibility.object_isolation.clone();
+        let return_isolation = self.tabs[i].scene.session.visibility.object_isolation.clone();
         self.tabs[i].block_edit_history = Some(BlockEditHistory {
             main,
             id: NEXT_SESSION.fetch_add(1, Ordering::Relaxed),
@@ -268,7 +268,7 @@ impl OpenCADStudio {
         let structure = (before_structure != after_structure)
             .then_some(StructureSnapshot::Full(before_structure));
         let mut scopes: Vec<_> = checkpoint.constraints.iter().map(|c| c.scope).collect();
-        for set in &tab.scene.parametrics.parametric_constraints {
+        for set in &tab.scene.session.parametric_constraints {
             if !scopes.contains(&set.scope) {
                 scopes.push(set.scope);
             }
@@ -286,7 +286,7 @@ impl OpenCADStudio {
                     .unwrap_or_else(empty);
                 let b = tab
                     .scene
-                    .parametrics.parametric_constraints
+                    .session.parametric_constraints
                     .iter()
                     .find(|c| c.scope == scope)
                     .cloned()
@@ -298,10 +298,10 @@ impl OpenCADStudio {
                 })
             })
             .collect();
-        let named_parameters = (checkpoint.parameters != tab.scene.parametrics.named_parameters).then(|| {
+        let named_parameters = (checkpoint.parameters != tab.scene.session.named_parameters).then(|| {
             (
                 checkpoint.parameters.clone(),
-                tab.scene.parametrics.named_parameters.clone(),
+                tab.scene.session.named_parameters.clone(),
             )
         });
         let active_layer = (checkpoint.active_layer != tab.active_layer)
@@ -353,7 +353,7 @@ impl OpenCADStudio {
             && session.unpersisted_pre_document.is_none()
             && history.checkpoint.active_layer == tab.active_layer
             && history.checkpoint.dirty == tab.dirty
-            && history.checkpoint.parameters == tab.scene.parametrics.named_parameters
+            && history.checkpoint.parameters == tab.scene.session.named_parameters
         {
             return false;
         }
@@ -564,7 +564,7 @@ impl OpenCADStudio {
             }
         };
         let mut constraints = history.checkpoint.constraints.clone();
-        for mut set in self.tabs[i].scene.parametrics.parametric_constraints.iter().filter(|set| {
+        for mut set in self.tabs[i].scene.session.parametric_constraints.iter().filter(|set| {
             matches!(set.scope, crate::scene::parametric_constraints::ParametricScope::Block(handle) if copied.handles.contains_key(&handle))
         }).cloned() {
             for group in &mut set.retained_standard_groups {
@@ -620,7 +620,7 @@ impl OpenCADStudio {
                 }
             }
         }
-        let parameters = self.tabs[i].scene.parametrics.named_parameters.clone();
+        let parameters = self.tabs[i].scene.session.named_parameters.clone();
         let active_layer = self.tabs[i].active_layer.clone();
         let before = std::mem::replace(&mut self.tabs[i].scene.session.document, copied.document);
         let touched = crate::app::update::blocks_palette::changed_block_names(
@@ -628,8 +628,8 @@ impl OpenCADStudio {
             &self.tabs[i].scene.session.document,
         );
         drop(before);
-        self.tabs[i].scene.parametrics.parametric_constraints = constraints;
-        self.tabs[i].scene.parametrics.named_parameters = parameters;
+        self.tabs[i].scene.session.parametric_constraints = constraints;
+        self.tabs[i].scene.session.named_parameters = parameters;
         self.tabs[i].active_layer = active_layer;
         let mut delta = self
             .block_edit_delta(i, true)
@@ -826,7 +826,7 @@ impl OpenCADStudio {
                     return false;
                 }
             }
-            self.tabs[i].scene.visibility.visibility_states.remove(&definition);
+            self.tabs[i].scene.session.visibility.visibility_states.remove(&definition);
         }
         // The saved definition advertises attributes because its body holds
         // them, so an attribute authored here marks the record and erasing the
@@ -877,8 +877,8 @@ impl OpenCADStudio {
                 } else {
                     self.tabs[i].scene.session.document = history.checkpoint.document;
                 }
-                self.tabs[i].scene.parametrics.parametric_constraints = history.checkpoint.constraints;
-                self.tabs[i].scene.parametrics.named_parameters = history.checkpoint.parameters;
+                self.tabs[i].scene.session.parametric_constraints = history.checkpoint.constraints;
+                self.tabs[i].scene.session.named_parameters = history.checkpoint.parameters;
                 self.tabs[i].active_layer = history.checkpoint.active_layer;
                 self.tabs[i].dirty = history.checkpoint.dirty;
                 self.tabs[i].scene.models.hatches = history.checkpoint.hatches;
@@ -888,7 +888,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.models.solid_models = history.checkpoint.solid_models;
             }
             self.tabs[i].history = history.main;
-            self.tabs[i].scene.visibility.object_isolation = history.return_isolation;
+            self.tabs[i].scene.session.visibility.object_isolation = history.return_isolation;
         }
         self.tabs[i].active_block_edit = None;
         // An open Parameters Manager cell belongs to the session that ended.

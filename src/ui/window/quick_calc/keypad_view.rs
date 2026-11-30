@@ -9,7 +9,7 @@ use iced::{Background, Border, Color, Element, Fill, Font, Padding, Shadow, Them
 
 use super::view::{POINT, STRONG, icon, m, mix, muted, strong, tip, tokens};
 use super::{Flyout, Key, KeypadMode, MemoryOp, QuickCalcMsg, QuickCalcPalette};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::calc::Value;
 use crate::ui::icons::TRI_DOWN;
 

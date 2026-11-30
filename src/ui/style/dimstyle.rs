@@ -8,7 +8,7 @@
 //! Cancel; Compare… lists every variable of one style, or the differences of
 //! two. Everything done in the window is one undo step when it closes.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::convert::tessellate::{arrow_from_block_name, ArrowKind};
 use crate::tr;
 use crate::ui::style::common::muted_style;

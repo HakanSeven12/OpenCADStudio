@@ -17,7 +17,7 @@ use document::types::{Color as AcadColor, LineWeight};
 use iced::widget::{button, column, container, mouse_area, row, text, Space};
 use iced::{Background, Border, Color, Element, Fill, Length, Padding, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::{CadModule, IconKind, RibbonGroup, RibbonItem, ToolDef};
 use crate::ui::properties::{linetype_display_name, lw_options, LinetypeItem};
 
@@ -3311,7 +3311,7 @@ mod tests {
 
     #[test]
     fn ribbon_layer_color_list_swatch_targets_its_row_without_selecting_it() {
-        use crate::app::Message;
+        use crate::ui::message::Message;
         use crate::ui::messages::ColorPickTarget;
         use document::types::Color as AcadColor;
         use iced_test::simulator::Simulator;
@@ -3442,7 +3442,7 @@ mod tests {
             ),
         )
         .expect("headless renderer");
-        let width = |mut element: iced::Element<'static, crate::app::Message>| {
+        let width = |mut element: iced::Element<'static, crate::ui::message::Message>| {
             let mut tree = Tree::new(element.as_widget());
             element.as_widget_mut().diff(&mut tree);
             element

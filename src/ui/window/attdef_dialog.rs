@@ -5,7 +5,7 @@
 use iced::widget::{Space, button, checkbox, column, container, pick_list, row, text, text_input};
 use iced::{Element, Fill, Length};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::draw::draw::attdef::{
     AFLAG_CONSTANT, AFLAG_INVISIBLE, AFLAG_LOCK, AFLAG_MULTILINE, AFLAG_PRESET, AFLAG_VERIFY,
     Justify,

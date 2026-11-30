@@ -8,7 +8,7 @@ use super::widgets::{
     tool_btn_style, LARGE_H, LARGE_ICON, LARGE_W, PANEL_TITLE_H, PANEL_TITLE_SIZE, ROW_H,
     SMALL_ICON, SMALL_W, TOOL_BAR_H,
 };
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::IconKind;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};
 use crate::ui::window::block_visibility::{Action, RibbonContext};

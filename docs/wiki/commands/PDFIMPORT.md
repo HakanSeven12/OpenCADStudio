@@ -1,6 +1,6 @@
 ---
 summary: Turns the vector content of a PDF underlay or PDF file into drawing objects.
-related: PDFATTACH, PDFSHXTEXT, TXT2MTXT, PDFCLIP
+related: DOCXIMPORT, PDFATTACH, PDFSHXTEXT, TXT2MTXT, PDFCLIP
 ribbon: Insert tab › Import panel
 ---
 
@@ -18,6 +18,8 @@ To import from a file (the **File** option, or the Import panel button):
 2. In the import dialog, choose the page, the placement (insertion point, scale, rotation) and, with **Options...**, the import settings.
 3. Click **Import**. If the insertion point is set to **On screen**, specify it.
 
+On desktop, you can also drop a PDF onto an open drawing. The file opens in the same PDF Import dialog with its pages ready to select.
+
 ## Options
 | Option | What it does |
 |---|---|
@@ -33,6 +35,8 @@ The import settings choose:
 - What to import: vector geometry, solid fills, TrueType text, and raster images.
 - Which layers to use: the PDF's own layers, one layer per kind of object, or the current layer.
 - Whether to import as a block, join line and arc segments, turn solid fills into hatches, apply lineweights, and infer linetypes.
+
+When importing from a PDF file with **Import as block**, select the placed block and drag its upper-right corner grip to scale it proportionally about the lower-left corner. Undo restores the previous size in one step.
 
 ## Command-line form
 `-PDFIMPORT` works the same way, but the **File** option asks on the command line instead of opening dialogs:

@@ -20,7 +20,7 @@ use iced::widget::{
 };
 use iced::{Background, Border, Element, Fill, Font, Length, Padding, Task, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::dock::{Chrome, PanelId};
 use crate::ui::kit;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};

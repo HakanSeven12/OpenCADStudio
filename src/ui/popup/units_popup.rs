@@ -9,7 +9,7 @@
 use iced::widget::{button, container, row, text, Space};
 use iced::{Background, Element, Fill, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::statusbar::status_menu::Entry;
 

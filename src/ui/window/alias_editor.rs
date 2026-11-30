@@ -6,7 +6,7 @@
 //! reset-to-defaults with confirmation, apply-and-exit, alias count, and an
 //! unsaved-changes guard on close.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::editor_table::{EDITOR_TABLE_GUTTER, danger_input_style, danger_text_style};

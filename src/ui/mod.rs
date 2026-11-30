@@ -13,6 +13,7 @@ pub mod kit;
 pub mod live_result;
 pub(crate) mod log_file;
 pub mod menu_bar;
+pub mod message;
 pub mod messages;
 pub mod modal;
 pub mod node_graph;

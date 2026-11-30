@@ -7,7 +7,7 @@
 //! differs, so each manager builds just that and hands it to [`view`]; the
 //! toolbar, list, inline-rename wiring and chrome live here once.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 
 use crate::ui::messages::StyleKind;
 use document::Document;

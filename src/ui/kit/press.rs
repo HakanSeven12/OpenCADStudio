@@ -4,7 +4,7 @@
 //! a grid row's value cell (select the row) or a list row under a context
 //! menu (select it before the menu opens) uses this instead.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{layout, mouse, overlay, renderer, Layout, Shell, Widget};
 use iced::{Element, Event, Length, Rectangle, Size, Theme, Vector};
@@ -151,7 +151,7 @@ impl Widget<Message, Theme, iced::Renderer> for PressFirst<'_> {
 #[cfg(test)]
 mod tests {
     use crate::ui::properties::PropMsg;
-    use crate::app::Message;
+    use crate::ui::message::Message;
     use crate::ui::style::kit_metrics as km;
 
     /// A press in a grid row's value field selects the row, although the

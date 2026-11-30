@@ -1,4 +1,4 @@
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::auto_constrain::AutoConstrainSettings;
 use crate::ui::style::form::dialog_button;
 use iced::widget::{Space, button, checkbox, column, container, row, scrollable, text, text_input};

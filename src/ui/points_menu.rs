@@ -7,7 +7,7 @@
 use iced::widget::{button, column, container, row, scrollable, text, tooltip, Space};
 use iced::{Background, Border, Element, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::ModuleEvent;
 pub use crate::modules::civil::OPEN_COMMAND;
 use crate::ui::ribbon::RibbonMsg;

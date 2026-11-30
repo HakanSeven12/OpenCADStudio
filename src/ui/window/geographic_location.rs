@@ -1,6 +1,6 @@
 //! Geographic Location dialog: set the root drawing CRS stored in GEODATA.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::form::{dialog_button, field_style};
 use iced::widget::{Space, column, container, row, text, text_input};
 use iced::{Element, Fill};

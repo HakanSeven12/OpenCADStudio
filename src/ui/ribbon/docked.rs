@@ -7,7 +7,7 @@ use iced::{Background, Border, Element, Length, Point, Theme};
 use super::extras;
 use super::layout::{DockedToolbar, ToolbarEdge};
 use super::Ribbon;
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::{ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
 
 /// How near the window's side a floating panel is dropped to dock there.

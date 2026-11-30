@@ -4,7 +4,7 @@
 //! chosen first), so changes are saved at once and apply on restart rather
 //! than going through OK / Apply.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::gpu_backend::{ActiveGpu, BackendChoice, GraphicsPrefs};
 use iced::widget::{Space, checkbox, column, pick_list, row, text};
 use iced::{Element, Fill};

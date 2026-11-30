@@ -4,6 +4,7 @@ use crate::command::{InputKind, StepInput};
 use iced::Task;
 use serde_json::{json, Value};
 use std::{collections::VecDeque, sync::OnceLock};
+pub use crate::ui::messages::{Envelope, Reply};
 #[cfg(not(target_arch = "wasm32"))]
 mod transport;
 #[cfg(not(target_arch = "wasm32"))]
@@ -31,16 +32,6 @@ pub(super) fn session_id() -> &'static str {
     })
 }
 
-#[derive(Debug, Clone)]
-pub struct Envelope {
-    pub request: Value,
-    pub reply: Reply,
-}
-#[derive(Debug, Clone)]
-pub enum Reply {
-    Native(std::sync::mpsc::Sender<Value>),
-    Web(String),
-}
 impl Reply {
     pub(super) fn send(self, value: Value) {
         match self {

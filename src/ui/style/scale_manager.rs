@@ -5,7 +5,7 @@
 //! plain `Scale` objects rather than symbol-table styles, so it drives its own
 //! messages instead of the StyleKind machinery.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::form::field_style_with_radius;
 use crate::ui::style::style_manager::{

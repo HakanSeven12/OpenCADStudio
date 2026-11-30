@@ -3848,7 +3848,7 @@ impl Scene {
         }
         let validation_target = match driving_param {
             Some(super::named_parameters::DrivingValue::Named(name))
-                if !self.parametrics.named_parameters.contains(name) =>
+                if !self.session.named_parameters.contains(name) =>
             {
                 Some(super::named_parameters::DrivingValue::Literal(1.0))
             }
@@ -3873,7 +3873,7 @@ impl Scene {
             &self.session.document,
             &mut system,
             &mut cache,
-            &self.parametrics.named_parameters,
+            &self.session.named_parameters,
             &candidate,
             None,
             None,
@@ -3979,7 +3979,7 @@ impl Scene {
         if !removed_handles.is_empty() {
             let mut touching_removed: rustc_hash::FxHashMap<Handle, Vec<usize>> =
                 rustc_hash::FxHashMap::default();
-            for (index, set) in self.parametrics.parametric_constraints.iter().enumerate() {
+            for (index, set) in self.session.parametric_constraints.iter().enumerate() {
                 for constraint in set.constraints.iter() {
                     for reference in constraint.refs.iter() {
                         if removed_handles.contains(&reference.entity) {
@@ -4001,19 +4001,19 @@ impl Scene {
                     continue;
                 };
                 for &index in scopes {
-                    let scope = self.parametrics.parametric_constraints[index].scope;
+                    let scope = self.session.parametric_constraints[index].scope;
                     let missing_before = self.session.undo_recording.as_ref().is_some_and(|recording| {
                         !recording.parametric_constraints_before.contains_key(&scope)
                     });
                     if missing_before {
-                        let before = self.parametrics.parametric_constraints[index].clone();
+                        let before = self.session.parametric_constraints[index].clone();
                         self.record_undo_parametric_constraints_before(scope, before);
                     }
                     // What this erase orphans: the dimension each constraint
                     // drew (not a participant, so nothing else deletes it) and
                     // the parameter it drives.
                     {
-                        let set = &self.parametrics.parametric_constraints[index];
+                        let set = &self.session.parametric_constraints[index];
                         for constraint in &set.constraints {
                             if !constraint
                                 .refs
@@ -4036,7 +4036,7 @@ impl Scene {
                             }
                         }
                     }
-                    let removed = self.parametrics.parametric_constraints[index].remove_all_touching(*handle);
+                    let removed = self.session.parametric_constraints[index].remove_all_touching(*handle);
                     // Erasing an entity deletes its constraints with it — the
                     // glyph set changed. Bumped exactly when the removal took
                     // something, which is precisely when the old raw-ref
@@ -4061,7 +4061,7 @@ impl Scene {
         // that is gone; a later block save rejects a dimension it cannot find.
         if !removed_handles.is_empty() {
             let stale: Vec<usize> = self
-                .parametrics.parametric_constraints
+                .session.parametric_constraints
                 .iter()
                 .enumerate()
                 .filter(|(_, set)| {
@@ -4072,17 +4072,17 @@ impl Scene {
                 .map(|(index, _)| index)
                 .collect();
             for index in stale {
-                let scope = self.parametrics.parametric_constraints[index].scope;
+                let scope = self.session.parametric_constraints[index].scope;
                 // First-touch wins: an image recorded earlier in this
                 // transaction still holds the entry this drop removes.
                 let missing_before = self.session.undo_recording.as_ref().is_some_and(|recording| {
                     !recording.parametric_constraints_before.contains_key(&scope)
                 });
                 if missing_before {
-                    let before = self.parametrics.parametric_constraints[index].clone();
+                    let before = self.session.parametric_constraints[index].clone();
                     self.record_undo_parametric_constraints_before(scope, before);
                 }
-                self.parametrics.parametric_constraints[index]
+                self.session.parametric_constraints[index]
                     .dimensions
                     .retain(|_, dimension| !removed_handles.contains(dimension));
                 // The glyph set counts constraints without a dimension, so a
@@ -4122,8 +4122,8 @@ impl Scene {
         // equivalent: `constraints_touching(h).next().is_some()` exists
         // iff some enabled constraint in the scope references `h`.
         let mut changed: Option<rustc_hash::FxHashSet<Handle>> = None;
-        for i in 0..self.parametrics.parametric_constraints.len() {
-            let set = &self.parametrics.parametric_constraints[i];
+        for i in 0..self.session.parametric_constraints.len() {
+            let set = &self.session.parametric_constraints[i];
             let touched = if changes.len() <= set.constraints.len() {
                 changes
                     .iter()
@@ -4143,12 +4143,12 @@ impl Scene {
                 continue;
             }
             let view: Vec<&ParametricConstraint> =
-                self.parametrics.parametric_constraints[i].constraints.iter().collect();
+                self.session.parametric_constraints[i].constraints.iter().collect();
             let solve = |retain_lengths: bool| {
                 solve_scope(
                     &self.session.document,
-                    &self.parametrics.named_parameters,
-                    &self.parametrics.parametric_constraints[i].local_parameters,
+                    &self.session.named_parameters,
+                    &self.session.parametric_constraints[i].local_parameters,
                     &view,
                     driven_refs,
                     retain_size,
@@ -4170,24 +4170,24 @@ impl Scene {
                 continue;
             };
             if initial_fixed_refs.is_empty() {
-                self.parametrics.parametric_constraints[i].dof = Some(dof);
-                if self.parametrics.parametric_constraints[i].conflicts != conflicts {
-                    self.parametrics.parametric_constraints[i].conflicts = conflicts;
+                self.session.parametric_constraints[i].dof = Some(dof);
+                if self.session.parametric_constraints[i].conflicts != conflicts {
+                    self.session.parametric_constraints[i].conflicts = conflicts;
                     // Conflict badges render on the glyphs themselves.
                     self.bump_constraints_epoch();
                 }
             } else {
-                self.parametrics.parametric_constraints[i].dof = None;
-                if !self.parametrics.parametric_constraints[i].conflicts.is_empty() {
-                    self.parametrics.parametric_constraints[i].conflicts.clear();
+                self.session.parametric_constraints[i].dof = None;
+                if !self.session.parametric_constraints[i].conflicts.is_empty() {
+                    self.session.parametric_constraints[i].conflicts.clear();
                     self.bump_constraints_epoch();
                 }
             }
             // A dimensional constraint set to zero means the collapse.
             let zero_collapse: HashSet<Handle> = {
-                let set = &self.parametrics.parametric_constraints[i];
+                let set = &self.session.parametric_constraints[i];
                 let params = if set.local_parameters.is_empty() {
-                    &self.parametrics.named_parameters
+                    &self.session.named_parameters
                 } else {
                     &set.local_parameters
                 };
@@ -4251,7 +4251,7 @@ impl Scene {
         retain_size: bool,
         retained_originals: &[(Handle, EntityType)],
     ) -> Vec<(Handle, EntityType)> {
-        if self.parametrics.parametric_constraints.is_empty() || touched.is_empty() {
+        if self.session.parametric_constraints.is_empty() || touched.is_empty() {
             return Vec::new();
         }
         let retained_before: HashMap<Handle, std::sync::Arc<EntityType>> = retained_originals
@@ -4259,7 +4259,7 @@ impl Scene {
             .map(|(handle, entity)| (*handle, std::sync::Arc::new(entity.clone())))
             .collect();
         let mut result = Vec::new();
-        for set in &self.parametrics.parametric_constraints {
+        for set in &self.session.parametric_constraints {
             let is_touched = touched
                 .iter()
                 .any(|handle| set.constraints_touching(*handle).next().is_some());
@@ -4286,7 +4286,7 @@ impl Scene {
             // per-move `diagnose`/`classify_redundant` work is skipped.
             let Some((solved, _dof, _conflicts, _)) = solve_scope(
                 &self.session.document,
-                &self.parametrics.named_parameters,
+                &self.session.named_parameters,
                 &set.local_parameters,
                 &component,
                 driven_refs,
@@ -4844,7 +4844,7 @@ mod tests {
             vec![ParametricRef::whole(a), ParametricRef::whole(b)],
             None,
         );
-        scene.parametrics.parametric_constraints.push(set);
+        scene.session.parametric_constraints.push(set);
 
         scene.begin_undo_recording();
         // A real command (Move, grip-drag commit, ...) records its own
@@ -4982,7 +4982,7 @@ mod tests {
             vec![ParametricRef::whole(b), ParametricRef::whole(circle)],
             None,
         );
-        scene.parametrics.parametric_constraints.push(set);
+        scene.session.parametric_constraints.push(set);
 
         let a_before = scene.session.document.get_entity(a).unwrap().clone();
         if let Some(EntityType::Line(l)) = scene.session.document.get_entity_mut(a) {
@@ -5056,7 +5056,7 @@ mod tests {
             (ParametricRef::point(b, 0), Vector3::new(0.0, 5.0, 0.0)),
             (ParametricRef::point(b, 1), Vector3::new(10.0, 5.0, 0.0)),
         ];
-        scene.parametrics.parametric_constraints.push(set);
+        scene.session.parametric_constraints.push(set);
 
         if let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(b) {
             line.start.y += 10.0;

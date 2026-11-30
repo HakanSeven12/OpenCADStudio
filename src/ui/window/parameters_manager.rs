@@ -1,5 +1,5 @@
 //! The Parameters Manager panel: the definition's parameters, one row per component.
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::block_parameters_manager::{self as manager, Group, Row};
 use crate::ui::dock::{self, Chrome, PanelId};
 use crate::ui::kit;

@@ -208,10 +208,10 @@ impl super::Scene {
         )> = Vec::new();
         // A reference (driven) constraint's parameter follows the geometry.
         let mut followed: Vec<(String, f64)> = Vec::new();
-        for set in &self.parametrics.parametric_constraints {
+        for set in &self.session.parametric_constraints {
             let model_table = set.local_parameters.is_empty();
             let table = if model_table {
-                &self.parametrics.named_parameters
+                &self.session.named_parameters
             } else {
                 &set.local_parameters
             };
@@ -319,9 +319,9 @@ impl super::Scene {
         }
         for (name, measured) in followed {
             let source = measured_expression(measured);
-            if self.parametrics.named_parameters.get(&name).map(|p| p.source.as_str()) != Some(source.as_str())
+            if self.session.named_parameters.get(&name).map(|p| p.source.as_str()) != Some(source.as_str())
             {
-                let _ = self.parametrics.named_parameters.set(&name, &source);
+                let _ = self.session.named_parameters.set(&name, &source);
             }
         }
         for (handle, text, points, angle_points, radial) in updates {
@@ -457,7 +457,7 @@ impl super::Scene {
 
     /// True when an angular constraint drives with the parameter `name`.
     pub fn parameter_is_angular(&self, name: &str) -> bool {
-        self.parametrics.parametric_constraints
+        self.session.parametric_constraints
             .iter()
             .flat_map(|set| set.constraints.iter())
             .any(|constraint| {
@@ -469,7 +469,7 @@ impl super::Scene {
     /// A parameter's value as -PARAMETERS prints it: an angle at angular
     /// precision within one turn, anything else with four decimals.
     pub fn parameter_value_text(&self, name: &str) -> String {
-        let Ok(value) = self.parametrics.named_parameters.resolve(name) else {
+        let Ok(value) = self.session.named_parameters.resolve(name) else {
             return "**".to_string();
         };
         if self.parameter_is_angular(name) {
@@ -483,7 +483,7 @@ impl super::Scene {
     /// True for a dynamic dimension of a dimensional constraint (not an
     /// annotational one, which is an ordinary plotted dimension).
     pub fn is_dynamic_dimension(&self, handle: Handle) -> bool {
-        self.parametrics.parametric_constraints.iter().any(|set| {
+        self.session.parametric_constraints.iter().any(|set| {
             set.dimensions
                 .values()
                 .any(|dimension| *dimension == handle)
@@ -515,7 +515,7 @@ impl super::Scene {
     pub fn selected_dimensional_constraint_dimensions(&self) -> Vec<Handle> {
         let selected = self.selected_handles_in_order();
         let mut handles: Vec<Handle> = Vec::new();
-        for set in &self.parametrics.parametric_constraints {
+        for set in &self.session.parametric_constraints {
             for dimension in set.dimensions.values() {
                 if selected.contains(dimension) && !handles.contains(dimension) {
                     handles.push(*dimension);
@@ -537,7 +537,7 @@ impl super::Scene {
         annotational_layer: &str,
     ) -> bool {
         use crate::entities::dim_override as ov;
-        let is_dimensional = self.parametrics.parametric_constraints.iter().any(|set| {
+        let is_dimensional = self.session.parametric_constraints.iter().any(|set| {
             set.dimensions
                 .values()
                 .any(|dimension| *dimension == handle)
@@ -597,7 +597,7 @@ impl super::Scene {
     ) -> document::Document {
         use crate::entities::dim_override as ov;
         let mut document = self.session.document.clone();
-        for set in &self.parametrics.parametric_constraints {
+        for set in &self.session.parametric_constraints {
             for handle in set.dimensions.values().copied() {
                 if self.dimension_is_annotational(handle) {
                     continue;
@@ -669,7 +669,7 @@ impl super::Scene {
         }
         self.parametrics.dynamic_dimension_camera_gen = Some(self.epochs.camera_generation);
         let handles: Vec<Handle> = self
-            .parametrics.parametric_constraints
+            .session.parametric_constraints
             .iter()
             .flat_map(|set| set.dimensions.values().copied())
             .collect();
@@ -798,7 +798,7 @@ impl super::Scene {
     /// changed.
     pub fn refresh_hidden_dynamic_dimensions(&mut self) {
         let linked: rustc_hash::FxHashSet<Handle> = self
-            .parametrics.parametric_constraints
+            .session.parametric_constraints
             .iter()
             .flat_map(|set| set.dimensions.values().copied())
             .collect();
@@ -815,7 +815,7 @@ impl super::Scene {
             .map(|entity| entity.common().handle)
             .collect();
         let mut desired: rustc_hash::FxHashSet<Handle> = self
-            .parametrics.parametric_constraints
+            .session.parametric_constraints
             .iter()
             .flat_map(|set| {
                 set.dimensions.iter().filter_map(|(id, dimension)| {
@@ -861,7 +861,7 @@ impl super::Scene {
         let mut found = false;
         let mut changed = false;
         if let Some(set) = self
-            .parametrics.parametric_constraints
+            .session.parametric_constraints
             .iter_mut()
             .find(|set| set.scope == scope)
         {
@@ -1164,7 +1164,7 @@ impl super::Scene {
         &self,
         scope: ParametricScope,
     ) -> Option<&ParametricConstraintSet> {
-        self.parametrics.parametric_constraints
+        self.session.parametric_constraints
             .iter()
             .find(|s| s.scope == scope)
     }
@@ -1179,15 +1179,15 @@ impl super::Scene {
         scope: ParametricScope,
     ) -> &mut ParametricConstraintSet {
         if let Some(index) = self
-            .parametrics.parametric_constraints
+            .session.parametric_constraints
             .iter()
             .position(|s| s.scope == scope)
         {
-            &mut self.parametrics.parametric_constraints[index]
+            &mut self.session.parametric_constraints[index]
         } else {
-            self.parametrics.parametric_constraints
+            self.session.parametric_constraints
                 .push(ParametricConstraintSet::new(scope));
-            self.parametrics.parametric_constraints.last_mut().expect("just pushed")
+            self.session.parametric_constraints.last_mut().expect("just pushed")
         }
     }
 
@@ -1596,7 +1596,7 @@ impl super::Scene {
             Option<DrivingValue>,
             Option<Vector3>,
         )> = Vec::new();
-        for (scope_index, set) in self.parametrics.parametric_constraints.iter().enumerate() {
+        for (scope_index, set) in self.session.parametric_constraints.iter().enumerate() {
             for c in &set.constraints {
                 if !c.enabled || !c.refs.iter().all(|r| handle_map.contains_key(&r.entity)) {
                     continue;
@@ -1624,8 +1624,8 @@ impl super::Scene {
         let mut touched: Vec<Handle> = Vec::new();
         for (scope_index, kind, refs, driving_param, axis_direction) in to_add {
             touched.extend(refs.iter().map(|r| r.entity));
-            self.parametrics.parametric_constraints[scope_index].add(kind, refs, driving_param);
-            self.parametrics.parametric_constraints[scope_index]
+            self.session.parametric_constraints[scope_index].add(kind, refs, driving_param);
+            self.session.parametric_constraints[scope_index]
                 .constraints
                 .last_mut()
                 .expect("the copied constraint was just added")
@@ -1650,7 +1650,7 @@ impl super::Scene {
     /// still needs `Scene::document.get_entity`.
     pub fn parameter_usage(&self, name: &str) -> Vec<ParameterUsage> {
         let mut out = Vec::new();
-        for set in &self.parametrics.parametric_constraints {
+        for set in &self.session.parametric_constraints {
             for c in &set.constraints {
                 let Some(DrivingValue::Named(n)) = &c.driving_param else {
                     continue;

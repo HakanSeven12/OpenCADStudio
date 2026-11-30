@@ -1,4 +1,4 @@
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::draw::modify::overkill::Settings;
 use crate::t;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};

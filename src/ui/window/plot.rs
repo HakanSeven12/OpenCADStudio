@@ -6,7 +6,7 @@
 //! The web build has no system printers, so PDF is the only output it
 //! offers — and its default.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::io::paper_catalog::{self, CustomPaper, Margins, PaperSize, PaperUnits};
 use crate::output::plot_device::PrinterCapabilities;
 use crate::t;

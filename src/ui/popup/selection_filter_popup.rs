@@ -8,7 +8,7 @@ use crate::t;
 use iced::widget::{button, container, row, text};
 use iced::{Background, Element, Fill, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::statusbar::status_menu::Entry;
 
 /// - `types`: entity-type names present in the current layout.

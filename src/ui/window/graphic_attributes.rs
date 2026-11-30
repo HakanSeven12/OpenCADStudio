@@ -2,7 +2,7 @@
 //! the selected objects.
 
 use crate::ui::prefs::DockSide;
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::messages::ColorPickTarget;
 use crate::scene::Scene;
 use crate::ui::dock::PanelId;

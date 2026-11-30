@@ -2,7 +2,7 @@
 //! command, so the menus stay a view of the command set rather than a second
 //! implementation of it.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{self, Widget};

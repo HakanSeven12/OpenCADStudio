@@ -4,7 +4,7 @@
 //! added (by name or alias), ordered and removed on the right. Every change
 //! shows on the ribbon at once.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::kit;
 use crate::ui::ribbon::CustomPanel;
 use crate::ui::style::common::muted_style;

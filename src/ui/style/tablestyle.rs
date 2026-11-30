@@ -4,7 +4,7 @@
 //! table. The other pages edit one named cell style at a time (title,
 //! header, data or a user cell style): its properties, text and edges.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::textstyle::NameNotice;
 use crate::{t, tr};

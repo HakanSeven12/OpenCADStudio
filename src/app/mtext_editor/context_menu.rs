@@ -4,6 +4,7 @@
 use super::*;
 use crate::app::{Message, OpenCADStudio};
 use iced::Task;
+pub use crate::ui::messages::ContextGroup;
 
 /// A tag under text the editor just changed by itself: the stack AutoStack
 /// made, or the marker of the list item a typed marker made. The index is
@@ -12,21 +13,6 @@ use iced::Task;
 pub enum SmartTag {
     Stack(usize),
     List(usize),
-}
-
-/// The submenus of the right-click menu; one is open at a time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ContextGroup {
-    Suggestions,
-    PasteSpecial,
-    Symbol,
-    Alignment,
-    Lists,
-    Columns,
-    Case,
-    Charset,
-    RemoveFormatting,
-    Settings,
 }
 
 /// The right-click menu while it is open: where, the open submenu, and the

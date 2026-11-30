@@ -1,7 +1,7 @@
 //! A palette's frame and its bands: the body every palette sits in, and
 //! the inset strip a toolbar, search field or selector stands in.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km};
 use iced::widget::{column, container};
 use iced::{Background, Element, Length, Padding, Theme};

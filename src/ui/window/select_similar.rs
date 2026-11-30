@@ -1,6 +1,6 @@
 //! Select Similar settings: which properties besides the type must match.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use iced::widget::{Space, button, checkbox, column, container, row, text};
 use iced::{Element, Fill};
 

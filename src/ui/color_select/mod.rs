@@ -14,7 +14,7 @@ pub mod widgets;
 pub use math::nearest_aci;
 pub use picker::{ColorPicker, ColorPickerMsg, Outcome};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::properties::acad_color_display;
 use crate::ui::style::form::ROW_H;

@@ -392,59 +392,13 @@ fn presentation_dib(image: &EmbeddedImage) -> Vec<u8> {
     out
 }
 
-/// LibreOffice's program, on the search path or where its installer puts it.
-fn office_program() -> Option<std::path::PathBuf> {
-    let installed = [
-        r"C:\Program Files\LibreOffice\program\soffice.exe",
-        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
-        "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-    ];
-    std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
-        .flat_map(|dir| [dir.join("soffice"), dir.join("soffice.exe")])
-        .chain(installed.into_iter().map(std::path::PathBuf::from))
-        .find(|path| path.is_file())
-}
-
-struct TempRenderDir(std::path::PathBuf);
-
-impl Drop for TempRenderDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn create_render_dir() -> Result<TempRenderDir, String> {
-    let base = std::env::temp_dir();
-    for _ in 0..32 {
-        let mut rand_bytes = [0u8; 8];
-        getrandom::fill(&mut rand_bytes).map_err(|e| e.to_string())?;
-        let hex: String = rand_bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let dir = base.join(format!("ocs-ole-render-{}-{hex}", std::process::id()));
-        #[cfg_attr(not(unix), allow(unused_mut))]
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        match builder.create(&dir) {
-            Ok(()) => return Ok(TempRenderDir(dir)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-    Err("could not allocate temporary render directory".to_string())
-}
-
 /// A PNG of the document's first page, drawn by LibreOffice. It runs with a
 /// profile of its own, so a LibreOffice the user has open does not take the
 /// job.
 fn render_first_page(path: &Path) -> Result<Vec<u8>, String> {
-    let program = office_program().ok_or_else(|| crate::tr!("ole-props", "needs-office"))?;
-    let work = create_render_dir()?;
-    let profile = work.0.join("profile");
+    let program = super::office::soffice().ok_or_else(|| crate::tr!("ole-props", "needs-office"))?;
+    let work = super::office::create_render_dir("ocs-ole-render")?;
+    let profile = work.path().join("profile");
     let profile_url = format!(
         "file:///{}",
         profile.to_string_lossy().replace('\\', "/").trim_start_matches('/')
@@ -452,14 +406,14 @@ fn render_first_page(path: &Path) -> Result<Vec<u8>, String> {
     let status = std::process::Command::new(program)
         .arg(format!("-env:UserInstallation={profile_url}"))
         .args(["--headless", "--convert-to", "png", "--outdir"])
-        .arg(&work.0)
+        .arg(work.path())
         .arg(path)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
         .map_err(|e| e.to_string())?;
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let png = std::fs::read(work.0.join(format!("{stem}.png")));
+    let png = std::fs::read(work.path().join(format!("{stem}.png")));
     match png {
         Ok(png) if status.success() => Ok(png),
         _ => Err(crate::tr!("ole-props", "render-failed")),

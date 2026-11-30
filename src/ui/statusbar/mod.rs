@@ -20,7 +20,7 @@ pub const LAYOUT_TABS_SCROLL_ID: &str = "statusbar-layout-tabs";
 /// keyboard focus the moment it opens (issue #86).
 pub const LAYOUT_RENAME_INPUT_ID: &str = "layout_rename_input";
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::snap::Snapper;
 use crate::t;
 use crate::ui::statusbar::status_menu::Entry as StatusMenuEntry;

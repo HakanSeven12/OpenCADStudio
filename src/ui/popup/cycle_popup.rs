@@ -7,7 +7,7 @@ use iced::alignment::Horizontal;
 use iced::widget::{button, column, container, mouse_area, opaque, row, rule, space, text};
 use iced::{border::Radius, color, Element, Fill, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 
 /// Row content for one overlapping candidate.
 pub struct CycleCandidate {

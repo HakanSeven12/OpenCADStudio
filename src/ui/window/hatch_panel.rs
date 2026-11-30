@@ -3,7 +3,7 @@
 //! and the properties the hatch takes — floating over the drawing so
 //! boundaries can still be picked.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::draw::draw::hatch::{HatchFill, HatchSettings};
 use crate::scene::model::hatch_model::GradientKind;
 use crate::ui::style::form::{self, LABEL_WIDTH, dialog_button, form_radio};

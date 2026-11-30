@@ -3,7 +3,7 @@
 // (see `fonts/README.md` in the repo root) instead of rendering with a
 // mismatched substitute.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::form::dialog_button_styled_opt;
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Element, Fill, Length, Shrink, Theme};

@@ -14,6 +14,7 @@ use document::types::Vector3;
 use document::{EntityType, Handle, MText};
 use glam::DVec3;
 use iced::widget::text_editor;
+pub use crate::ui::messages::{EditorMenu, MTextFmt, ParaAlign, ParaNumber};
 
 mod entity_options;
 // Lossless index of the raw MTEXT source and the source patches every
@@ -45,63 +46,6 @@ pub(in crate::app) use raw_list::ListKind;
 pub(in crate::app) use raw_stack::{FractionPart, Script};
 pub(in crate::app) use raw_style::{sets_whole_text, ValueOrigin};
 pub(in crate::app) use style_from::NEW_STYLE_NAME_ID;
-
-/// Character-level format toggles applied to the current selection by the
-/// toolbar. Each maps to a DXF MTEXT inline code understood by the renderer
-/// in `entities/text_support.rs`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MTextFmt {
-    Bold,
-    Italic,
-    Underline,
-    Overline,
-    Strike,
-    Uppercase,
-    Lowercase,
-}
-
-/// Paragraph alignment written as `\pxq<l|c|r|j>;`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParaAlign {
-    /// Back to the attachment's alignment (`\pq*;`).
-    Default,
-    Left,
-    Center,
-    Right,
-    Justify,
-    /// Letters spread over the whole line, the last one too (`\pqd;`).
-    Distribute,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParaNumber {
-    FirstIndent,
-    LeftIndent,
-    RightIndent,
-    SpaceBefore,
-    SpaceAfter,
-}
-
-/// The second-row toolbar menus. At most one is open at a time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EditorMenu {
-    More,
-    Paragraph,
-    Columns,
-    Justify,
-    Symbols,
-    Find,
-    /// The Fraction panel, opened from More formatting.
-    Fraction,
-    /// The background mask.
-    Background,
-    /// The drawing direction.
-    Position,
-    /// The style menu beside the Style list.
-    Style,
-    /// The name of a new style from the selection, opened from the style menu.
-    NewStyle,
-}
 
 /// `pick_list`-friendly wrapper for the 9 attachment points.
 #[derive(Clone, Copy, PartialEq, Eq)]

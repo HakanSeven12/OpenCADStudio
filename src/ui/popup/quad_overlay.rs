@@ -7,7 +7,7 @@
 //! the pick router in `app::update` translates them into command launches
 //! and quad state changes, so the view holds no quad logic of its own.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::popup::quad_menu::{QuadIcon, QuadItem, QuadMsg, QuadPanel, QuadUi};
 use iced::widget::{button, column, container, mouse_area, row, text};
 use iced::{Background, Border, Color, Element, Length, Theme};

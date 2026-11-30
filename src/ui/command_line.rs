@@ -2,7 +2,7 @@
 
 use iced::time::Instant;
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::command::CmdOption;
 use crate::t;
 use iced::widget::{

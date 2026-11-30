@@ -18,7 +18,7 @@ use iced::{
 };
 
 use super::{draw_panel, extras, Ribbon};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::panel_extras::{
     DIMENSION_LAUNCHER, LEADER_LAUNCHER, MTED_PARAGRAPH_LAUNCHER, TABLE_LAUNCHER, TEXT_LAUNCHER,
     XREF_LAUNCHER,
@@ -1778,7 +1778,7 @@ mod tests {
             assert_eq!(tip.target, id);
             assert!(matches!(
                 &tip.action,
-                super::Action::Open(crate::app::Message::ToggleRibbonDropdown(open)) if open == id
+                super::Action::Open(crate::ui::message::Message::ToggleRibbonDropdown(open)) if open == id
             ));
         }
     }

@@ -162,7 +162,7 @@ fn block_constraint_status_properties_are_scope_local_read_only_and_refresh_afte
     assert_eq!(value(&app), "Fully constrained");
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
-    for set in &mut app.tabs[i].scene.parametrics.parametric_constraints {
+    for set in &mut app.tabs[i].scene.session.parametric_constraints {
         for constraint in &mut set.constraints {
             constraint.enabled = false;
         }

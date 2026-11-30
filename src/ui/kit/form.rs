@@ -5,7 +5,7 @@
 //! every size come from mockup B of Interface Settings; the sizes are the
 //! `kit_metrics::FORM_*` constants.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::dropdown_list::DropdownList;
 use crate::ui::style::{chrome, kit_metrics as km, text};
 use iced::widget::button as btn;

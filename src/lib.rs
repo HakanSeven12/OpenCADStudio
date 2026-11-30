@@ -21,7 +21,7 @@ pub const BUILD_INFO: ocs_base::BuildInfo = ocs_base::BuildInfo {
 
 /// The Quad display-option message, re-exported at the crate root so every
 /// surface reaches it as `crate::QuadOptionMsg` (see `app/mod.rs`).
-pub(crate) use app::QuadOptionMsg;
+pub(crate) use ui::messages::QuadOptionMsg;
 
 /// Tests that build a headless iced renderer take this first: two made in
 /// parallel crash the process, wherever in the crate they run.

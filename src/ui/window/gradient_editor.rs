@@ -1,6 +1,6 @@
 //! Gradient flyout of the Graphic Attributes palette.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::model::hatch_model::GradientKind;
 use crate::ui::kit;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};

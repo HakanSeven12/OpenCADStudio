@@ -2,7 +2,7 @@
 //! buttons a category bar carries.
 
 use super::tooltip::{tooltip, TipPosition};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km};
 use iced::widget::{button, container, row};
 use iced::{Background, Border, Color, Element, Length, Theme};

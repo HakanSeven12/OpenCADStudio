@@ -1,7 +1,7 @@
 //! The quiet text lines of a palette: what shows when there is nothing to
 //! list, and a status line at the bottom.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km, text};
 use iced::widget::{container, text as label};
 use iced::{Background, Element, Length, Padding, Theme};

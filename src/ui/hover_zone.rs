@@ -14,7 +14,7 @@ use iced::advanced::widget::{self, tree, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Shell};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 
 /// Wrap `content`, publishing `on_enter` / `on_exit` as the pointer enters
 /// and leaves its bounds, overlays drawn over them included.

@@ -359,14 +359,8 @@ fn parse_calibrate(
 #[cfg(not(target_arch = "wasm32"))]
 type EmbedImageReader = fn(&str) -> Result<crate::io::ole_embed::EmbeddedImage, String>;
 
-/// What an `embed_image` read gives back: the request, the picture's path
-/// and the picture (or why it cannot be read).
 #[cfg(not(target_arch = "wasm32"))]
-pub(in crate::app) type EmbedImageRead = (
-    Value,
-    String,
-    Result<crate::io::ole_embed::EmbeddedImage, String>,
-);
+pub(in crate::app) use crate::ui::messages::EmbedImageRead;
 
 /// Read and decode an `embed_image` picture (run on a worker thread).
 #[cfg(not(target_arch = "wasm32"))]

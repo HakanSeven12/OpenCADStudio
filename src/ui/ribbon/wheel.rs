@@ -14,7 +14,7 @@ use iced::{keyboard, Element, Event, Length, Rectangle, Renderer, Size, Theme, V
 use std::time::Duration;
 
 use super::{Opener, Ribbon, RibbonMinimize};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::ribbon::RibbonMsg;
 
 /// Pixels of touchpad scrolling that make one step.

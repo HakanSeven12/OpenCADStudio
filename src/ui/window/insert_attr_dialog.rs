@@ -2,7 +2,7 @@
 //! command-line prompt chain: the block being placed and one answered row per
 //! askable attribute, fifteen to a page.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt, field_style};
 use crate::ui::window::pdf_dialogs::card_style;
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};

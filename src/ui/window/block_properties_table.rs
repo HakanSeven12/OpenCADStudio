@@ -1,4 +1,4 @@
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::block_properties_table::{Column, TableView};
 use document::Handle;
 use iced::{

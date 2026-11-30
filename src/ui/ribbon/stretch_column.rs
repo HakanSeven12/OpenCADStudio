@@ -7,7 +7,7 @@ use iced::advanced::widget::{self, Widget};
 use iced::advanced::{mouse, overlay, renderer, Shell};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 
 pub(super) struct StretchColumn<'a> {
     children: Vec<Element<'a, Message>>,

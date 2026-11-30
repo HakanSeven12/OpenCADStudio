@@ -22,7 +22,7 @@ The rule of thumb: code that many things depend on sits low and changes rarely; 
 
 ## Exceptions and choices
 
-- **`ui` may use `app::Message`.** iced views return the application's message type, so every view names it. Anything else `ui` takes from `app` still counts.
+- **The message type is `ui`'s.** iced views return the application's message, so `Message` and the data its variants carry live in `ui::message` and `ui::messages`; `app` handles them. `ALLOWED` in `scripts/arch_check.py` is empty.
 - **`scene` must not use `io`**, although both are layer 2. Rendering should not depend on file formats; the two would otherwise grow into a cycle. The libraries both of them read (linetypes, patterns, plot styles, paper sizes, visual styles, coordinate systems) are in `catalog` (layer 1), which both of them use.
 - **`network`, `schema_validation`, `xml_depth` and `gpu_backend` sit low** because they depend on almost nothing: `network` is a shared HTTP agent, `schema_validation` a small validator, `xml_depth` the nesting check the XML readers in `io`, `scene` and `ui` run before parsing, and `gpu_backend` depends only on `sys` and `config`.
 - **`plugin` is part of the app shell.** The plugin host drives the application (`app::plugin_host`) and merges plugin tabs with the core ones, so it sits with `app`; what a plugin may call is `ocs_plugin_api`.
@@ -36,7 +36,7 @@ The rule of thumb: code that many things depend on sits low and changes rarely; 
 - Test code is skipped: files named `tests.rs`, `test_support.rs` or `*_tests.rs`, files under a `tests/` or `*_tests/` folder, `#[cfg(test)] mod` blocks, and files declared with `#[cfg(test)] mod name;`.
 - Comments and the contents of strings are ignored.
 - Only `crate::` paths are read. A `super::` path that climbs out of a top-level module is not seen.
-- `readiness` (below) reads more: items in the crate root (`src/lib.rs`), `super::` paths that climb out of a top-level module, and the macros `src/` exports. It counts each use that keeps a planned crate from building alone, test code apart, and makes no exceptions such as `app::Message`. It never fails a change.
+- `readiness` (below) reads more: items in the crate root (`src/lib.rs`), `super::` paths that climb out of a top-level module, and the macros `src/` exports. It counts each use that keeps a planned crate from building alone, test code apart, and makes no exceptions from `ALLOWED`. It never fails a change.
 
 ## Running it
 

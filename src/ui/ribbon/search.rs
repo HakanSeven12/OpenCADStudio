@@ -22,7 +22,7 @@ use super::layout::{QatBuiltin, QatItem};
 use super::qat::FaceIcon;
 use super::widgets::make_icon;
 use super::{app_menu, draw_panel, extras, Ribbon};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::{IconKind, ModuleEvent, RibbonItem, ToolDef};
 use crate::ui::icons;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};

@@ -2,7 +2,7 @@
 //! Authoring Palettes, Sheet Set): equal parts on a `surface_raised` track,
 //! the active one on the surface.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km, text};
 use iced::widget::{button, container, row, text as label};
 use iced::{Background, Element, Length, Padding, Theme};

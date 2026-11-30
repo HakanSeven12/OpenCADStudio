@@ -4,7 +4,7 @@ use iced::widget::{button, checkbox, column, container, row, text};
 use iced::{Background, Element, Fill, Length, Theme};
 
 use crate::ui::prefs::IsoPlane;
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::snap::{SnapType, Snapper, ALL_SNAP_MODES};
 use crate::t;
 use crate::ui::statusbar::status_menu::Entry;

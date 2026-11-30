@@ -1,4 +1,4 @@
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::scene::WireModel;
 use iced::widget::{Space, button, column, container, pick_list, row, text, text_input};
 use iced::{Element, Fill};

@@ -1,6 +1,6 @@
 //! Editable keyboard shortcut table opened by CUI / SHORTCUTS.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::editor_table::{danger_input_style, danger_text_style};

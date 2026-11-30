@@ -1,4 +1,4 @@
-use crate::app::Message;
+use crate::ui::message::Message;
 use document::{Document, Handle};
 use iced::{
     Element, Fill,

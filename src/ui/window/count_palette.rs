@@ -3,7 +3,7 @@
 //! is chosen — its counted references coloured in the drawing with a
 //! floating toolbar above it. Counting itself is `document::count`.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::dock::PanelId;
 use crate::ui::kit;
 use crate::ui::style::common::muted_style;

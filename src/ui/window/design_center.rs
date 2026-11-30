@@ -1,7 +1,7 @@
 //! DESIGN CENTER: browse the named content of an open or saved drawing
 //! and add the picked items to the current drawing.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::form::hdivider;
 use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Element, Fill, Length, Theme};

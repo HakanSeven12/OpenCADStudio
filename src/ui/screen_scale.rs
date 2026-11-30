@@ -9,7 +9,7 @@
 //! content), events, operations, drawing (where styles read the line width)
 //! and the overlays (menus, tooltips) the content opens.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::icons::with_window_scale;
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{layout, mouse, overlay, renderer, Layout, Shell, Widget};

@@ -4194,11 +4194,11 @@ impl Scene {
     }
 
     pub fn load_named_parameters_from_document(&mut self) {
-        self.parametrics.named_parameters = model_network_parameters(&self.session.document);
+        self.session.named_parameters = model_network_parameters(&self.session.document);
     }
 
     pub fn load_parametric_constraints_from_document(&mut self) {
-        self.parametrics.parametric_constraints.clear();
+        self.session.parametric_constraints.clear();
         // Dynamic dimensions read from the file get their screen size on the
         // first tick after the view is known.
         self.parametrics.dynamic_dimension_camera_gen = None;
@@ -4211,9 +4211,9 @@ impl Scene {
         let dictionary_owners = super::block_authoring::DictionaryOwners::publish(&self.session.document);
         for owner in owners {
             if let Some(set) =
-                native_constraint_set(&self.session.document, owner, &mut self.parametrics.named_parameters)
+                native_constraint_set(&self.session.document, owner, &mut self.session.named_parameters)
             {
-                self.parametrics.parametric_constraints.push(set);
+                self.session.parametric_constraints.push(set);
             }
         }
         drop(dictionary_owners);
@@ -4254,7 +4254,7 @@ impl Scene {
             .iter()
             .map(|record| record.handle)
             .collect();
-        for set in &self.parametrics.parametric_constraints {
+        for set in &self.session.parametric_constraints {
             let owner = set.scope.owner_handle(&self.session.document);
             if !owner.is_null() && !owners.contains(&owner) {
                 owners.push(owner);
@@ -4280,7 +4280,7 @@ impl Scene {
         let mut scopes = Vec::new();
         for (owner, existing) in owners.into_iter().zip(existing_networks) {
             let runtime = self
-                .parametrics.parametric_constraints
+                .session.parametric_constraints
                 .iter()
                 .find(|set| set.scope.owner_handle(&self.session.document) == owner)
                 .cloned();
@@ -4289,7 +4289,7 @@ impl Scene {
                     &self.session.document,
                     owner,
                     runtime.as_ref(),
-                    &self.parametrics.named_parameters,
+                    &self.session.named_parameters,
                     &raw_dependents,
                 ) {
                     kept_networks.push(network);
@@ -4299,14 +4299,14 @@ impl Scene {
             let set = match runtime {
                 Some(set) => Some(set),
                 None if existing => {
-                    native_constraint_set(&self.session.document, owner, &mut self.parametrics.named_parameters)
+                    native_constraint_set(&self.session.document, owner, &mut self.session.named_parameters)
                 }
                 None => None,
             };
             if set.is_none()
                 && !existing
                 && (owner != model_owner
-                    || (self.parametrics.named_parameters.is_empty() && !has_pending_surfaces(&self.session.document)))
+                    || (self.session.named_parameters.is_empty() && !has_pending_surfaces(&self.session.document)))
             {
                 continue;
             }
@@ -4347,7 +4347,7 @@ impl Scene {
         let rebuilt_scopes = scopes.len();
         for (index, (owner, set, variables, groups, foreign)) in scopes.into_iter().enumerate() {
             let parameters = if set.local_parameters.is_empty() {
-                &self.parametrics.named_parameters
+                &self.session.named_parameters
             } else {
                 &set.local_parameters
             };
@@ -4432,8 +4432,8 @@ impl Scene {
     /// the solver refreshes them every solve and they never feed the graph.
     pub(super) fn constraint_model_fingerprint(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
-        hash_parameter_table(&self.parametrics.named_parameters, &mut hasher);
-        for set in &self.parametrics.parametric_constraints {
+        hash_parameter_table(&self.session.named_parameters, &mut hasher);
+        for set in &self.session.parametric_constraints {
             hash_constraint_set(set, &mut hasher);
         }
         hasher.finish()
@@ -5032,7 +5032,7 @@ mod tests {
         let mut scene = Scene::new();
         let a = line_entity(&mut scene, (0.0, 0.0), (10.0, 0.0));
         let b = line_entity(&mut scene, (0.0, 5.0), (10.0, 5.0));
-        scene.parametrics.named_parameters.set("gap", "5").unwrap();
+        scene.session.named_parameters.set("gap", "5").unwrap();
         let set = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);
         set.add(
             ConstraintKind::Horizontal,
@@ -5074,7 +5074,7 @@ mod tests {
                 ConstraintKind::DistanceY,
             ]
         );
-        assert_eq!(restored.parametrics.named_parameters.resolve("gap"), Ok(5.0));
+        assert_eq!(restored.session.named_parameters.resolve("gap"), Ok(5.0));
         assert_eq!(
             set.constraints[2].driving_param,
             Some(DrivingValue::Named("gap".to_string()))
@@ -5119,7 +5119,7 @@ mod tests {
         restored.load_named_parameters_from_document();
         restored.load_parametric_constraints_from_document();
 
-        assert!(restored.parametrics.named_parameters.is_empty());
+        assert!(restored.session.named_parameters.is_empty());
         for (index, block_handle) in block_handles.into_iter().enumerate() {
             let set = restored
                 .parametric_constraint_set(ParametricScope::Block(block_handle))
@@ -5148,8 +5148,8 @@ mod tests {
                 .values()
                 .filter(|object| matches!(object, ObjectType::XRecord(_)))
                 .count();
-            scene.parametrics.named_parameters.set("width", "12").unwrap();
-            scene.parametrics.named_parameters.set("height", "width / 2").unwrap();
+            scene.session.named_parameters.set("width", "12").unwrap();
+            scene.session.named_parameters.set("height", "width / 2").unwrap();
             scene.sync_native_parametric_graph();
 
             assert_eq!(
@@ -5172,8 +5172,8 @@ mod tests {
                 .unwrap_or_else(|e| panic!("reload {ext}: {e}"));
             restored.load_named_parameters_from_document();
 
-            assert_eq!(restored.parametrics.named_parameters.resolve("width"), Ok(12.0));
-            assert_eq!(restored.parametrics.named_parameters.resolve("height"), Ok(6.0));
+            assert_eq!(restored.session.named_parameters.resolve("width"), Ok(12.0));
+            assert_eq!(restored.session.named_parameters.resolve("height"), Ok(6.0));
         }
     }
 
@@ -5372,7 +5372,7 @@ mod tests {
         let a = line_entity(&mut scene, (0.0, 0.0), (10.0, 0.0));
         let b = line_entity(&mut scene, (20.0, 0.0), (30.0, 0.0));
         scene
-            .parametrics.named_parameters
+            .session.named_parameters
             .set("gap", "5")
             .expect("defining the parameter should succeed");
         scene

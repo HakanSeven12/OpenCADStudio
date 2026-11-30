@@ -6,7 +6,7 @@
 //! takes the selected scale off the objects. Nothing changes the drawing until
 //! OK, which applies the edits as one undo step; Cancel drops them.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::style_manager::{hdivider, muted_text_style, tb_button, tb_button_maybe};
 use document::types::Handle;

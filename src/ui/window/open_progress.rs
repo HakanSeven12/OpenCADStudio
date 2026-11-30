@@ -10,7 +10,7 @@ use iced::{Background, Border, Element, Fill, Length, Theme};
 use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::io::{
     OPEN_PHASE_CACHING, OPEN_PHASE_FINALIZING, OPEN_PHASE_PARSING, OPEN_PHASE_READING,
     OPEN_PHASE_XREF,

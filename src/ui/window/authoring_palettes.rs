@@ -1,6 +1,6 @@
 //! The Block Editor's authoring catalogs, using the shared dock chrome.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::{IconKind, ToolDef, parametric};
 use crate::ui::dock::{self, Chrome, PanelId};
 use crate::ui::icons;

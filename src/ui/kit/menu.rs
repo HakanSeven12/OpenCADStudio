@@ -2,7 +2,7 @@
 //! menus, the drawing-tab bar's ☰ menu and a tab's hover list of layouts.
 //! Same item height, check marks, separators and colours everywhere.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use iced::widget::{column, container, mouse_area, row, text, Space};
 use iced::{Background, Border, Element, Length, Theme};

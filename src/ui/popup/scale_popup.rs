@@ -3,7 +3,7 @@
 use crate::t;
 use iced::Element;
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::statusbar::status_menu::Entry;
 use crate::ui::style::scale_manager::ScaleManagerMsg;
 

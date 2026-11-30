@@ -4,7 +4,7 @@
 //!
 //! The head is the search field: typing filters the list below it.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::{muted_style, readable_accent};
 use document::Document;

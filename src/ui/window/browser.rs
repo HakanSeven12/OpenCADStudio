@@ -15,7 +15,7 @@
 //! list as if it were editable history would promise exactly that. It is a
 //! table of contents, and it is labelled as one.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::dock::PanelId;
 use crate::ui::kit;
 use document::objects::SolidHistoryOperation;

@@ -6,7 +6,7 @@ use document::Handle;
 use iced::widget::{Space, button, column, combo_box, container, pick_list, row, text, text_input};
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::entities::common::{coordinate_text, parse_length};
 use crate::modules::draw::units;
 use crate::t;

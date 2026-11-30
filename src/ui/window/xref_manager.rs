@@ -5,7 +5,7 @@
 //! report lines. Session state (unloaded set, stat cache) lives per-tab on
 //! `DocumentTab`; this panel only caches display rows plus text inputs.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::io::xref::collect_entries_with_prev;
 use crate::io::xref_model::{
     normalize_lexical, Pathtype, RefKind, RefStatus, RefType, ReferenceEntry,
@@ -56,7 +56,7 @@ fn tree_guide_handle() -> iced::widget::svg::Handle {
 
 /// Indent cells for `depth` ancestor levels: dashed guides explaining the
 /// hierarchy, same total width as the old blank indent.
-fn tree_indent(depth: u32) -> iced::widget::Row<'static, crate::app::Message> {
+fn tree_indent(depth: u32) -> iced::widget::Row<'static, crate::ui::message::Message> {
     let mut row = iced::widget::Row::new().spacing(0);
     for _ in 0..depth {
         row = row.push(

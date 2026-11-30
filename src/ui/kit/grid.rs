@@ -15,7 +15,7 @@
 //!
 //! with the grid lines in `surface_raised` and nothing drawn in the indent.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km, text};
 use iced::widget::{button, column, container, mouse_area, row, scrollable, text as label, Space};
 use iced::{Background, Border, Color, Element, Length, Padding, Theme};

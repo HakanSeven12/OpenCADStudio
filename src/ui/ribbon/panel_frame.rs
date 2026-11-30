@@ -15,7 +15,7 @@ use iced::{
     Vector,
 };
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::chrome;
 
 pub(super) struct PanelFrame<'a> {

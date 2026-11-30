@@ -5,6 +5,7 @@
 
 pub mod named_parameters;
 pub mod parametric_constraints;
+pub mod reference_only;
 
 use ocs_model::entities;
 
@@ -36,6 +37,14 @@ pub struct Session {
     /// to build a cheap history delta instead of a full document clone. See
     /// [`UndoRecording`].
     pub undo_recording: Option<UndoRecording>,
+    /// Runtime parametric constraint sets decoded from standard graph scopes.
+    pub parametric_constraints: Vec<parametric_constraints::ParametricConstraintSet>,
+    /// Document-wide named-parameter and expression table decoded from
+    /// standard associative variables.
+    pub named_parameters: named_parameters::ParameterTable,
+    /// What this session hides or shows apart from the drawing's own
+    /// visibility (`Visibility`).
+    pub visibility: Visibility,
 }
 
 impl Session {
@@ -47,6 +56,9 @@ impl Session {
             active_viewport: None,
             selection_set: SelectionSet::new(),
             undo_recording: None,
+            parametric_constraints: Vec::new(),
+            named_parameters: named_parameters::ParameterTable::new(),
+            visibility: Visibility::new(),
         }
     }
 }
@@ -233,4 +245,86 @@ impl UndoRecording {
     pub fn into_before_images(self) -> Vec<(Handle, Option<Arc<EntityType>>)> {
         self.into_recorded_images().0
     }
+}
+
+/// What the session hides or shows beyond the drawing's own layers: block
+/// visibility states and construction geometry, object isolation, LAYWALK,
+/// reference-only designations, the MText editor's hidden entity and the
+/// entities REFEDIT keeps.
+pub struct Visibility {
+    /// The visibility state each dynamic block shows in the Block Editor,
+    /// by block record.
+    pub visibility_states: HashMap<Handle, usize>,
+    pub block_visibility_reveal: bool,
+    pub block_construction_hidden: rustc_hash::FxHashSet<Handle>,
+    /// Session-only ISOLATEOBJECTS / HIDEOBJECTS state. Never written to DWG/DXF.
+    pub object_isolation: ObjectIsolationState,
+    /// Session-only LAYWALK per-space visible-layer sets. In-memory only;
+    /// never serialized and never touches the layer table, so undo is
+    /// unaffected and a document replace drops it with the rest of the
+    /// transient visibility.
+    pub layer_walk: LayerWalkState,
+    /// Scene-scoped reference-only designations (API v9): plugin-owned
+    /// display geometry the built-in edit paths refuse. In-memory only,
+    /// keyed by handle, lives and dies with this scene — never written to
+    /// DWG/DXF (see `scene::reference_only`).
+    pub reference_only: reference_only::ReferenceOnlyDesignation,
+    /// Existing MTEXT replaced by an in-place editor draft.
+    pub mtext_editor_hidden: Option<Handle>,
+    /// During in-place block edit (REFEDIT), the handles of the entities being
+    /// edited. Everything else is rendered faded toward the background so the
+    /// edited geometry stands out while the surrounding drawing stays visible
+    /// for context. `None` = not editing. (#136)
+    pub refedit_keep: Option<HashSet<Handle>>,
+    /// REFEDIT locks the objects outside the working set (`refedit_keep`).
+    pub refedit_lock: bool,
+}
+
+impl Visibility {
+    pub fn new() -> Self {
+        Self {
+            visibility_states: HashMap::default(),
+            object_isolation: ObjectIsolationState::default(),
+            layer_walk: LayerWalkState::default(),
+            reference_only: Default::default(),
+            mtext_editor_hidden: None,
+            refedit_keep: None,
+            refedit_lock: false,
+            block_visibility_reveal: false,
+            block_construction_hidden: Default::default(),
+        }
+    }
+}
+
+/// Session-only object visibility used by ISOLATEOBJECTS / HIDEOBJECTS.
+///
+/// This is deliberately separate from `EntityCommon::invisible`: that DXF
+/// property belongs to the drawing (and dynamic-block visibility states),
+/// whereas object isolation must never be serialized.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ObjectIsolationState {
+    /// Objects explicitly hidden with HIDEOBJECTS.
+    pub hidden: HashSet<Handle>,
+    /// Objects retained by ISOLATEOBJECTS. `None` means no isolate filter.
+    pub keep: Option<HashSet<Handle>>,
+}
+
+impl ObjectIsolationState {
+    pub fn hides(&self, handle: Handle) -> bool {
+        self.hidden.contains(&handle)
+    }
+
+    pub fn is_active(&self) -> bool {
+        !self.hidden.is_empty() || self.keep.is_some()
+    }
+}
+
+/// Session-only LAYWALK visibility override, keyed by drawing space
+/// (see `Scene::interaction_space_key_pub`): while a space has a walk set,
+/// entities whose layer is not in the set are hidden there — like
+/// per-viewport freeze, but in memory only. The layer table is never
+/// touched, so the drawing stays clean and undo is unaffected.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LayerWalkState {
+    pub visible: HashMap<u64, HashSet<Handle>>,
 }

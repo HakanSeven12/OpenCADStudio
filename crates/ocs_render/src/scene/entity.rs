@@ -561,7 +561,7 @@ impl Scene {
                 }
             }
             if !handle.is_null() {
-                let current = match self.visibility.visibility_states.get(&br) {
+                let current = match self.session.visibility.visibility_states.get(&br) {
                     Some(&index) => index,
                     None => super::block_visibility::parameter(&self.session.document, br).map_or(
                         0,
@@ -604,7 +604,7 @@ impl Scene {
 
         if !handle.is_null() {
             Self::adopt_attributes(&mut self.session.document, handle);
-            if let Some(keep) = self.visibility.refedit_keep.as_mut() {
+            if let Some(keep) = self.session.visibility.refedit_keep.as_mut() {
                 keep.insert(handle);
             }
             self.invalidate_dependency_index();
@@ -1881,10 +1881,14 @@ impl Scene {
             entity.common_mut().handle = Handle::NULL;
             entity.common_mut().owner_handle = br_handle;
             self.ensure_image_definition(&mut entity);
+            let image = self.image_seed_for(&entity);
             let handle = self
                 .session.document
                 .add_entity(entity)
                 .map_err(|e| e.to_string())?;
+            if let Some(image) = image {
+                self.models.images.insert(handle, image);
+            }
             entity_handles.push(handle);
         }
         // The terminator is allocated after the body so handle order matches
@@ -2663,7 +2667,7 @@ impl Scene {
                 if context.is_instanced() {
                     return true;
                 }
-                if self.visibility.object_isolation.hides(common.handle)
+                if self.session.visibility.object_isolation.hides(common.handle)
                     || (!include_preview_hidden && self.previews.preview_hidden.contains(&common.handle))
                     || self.parametrics.hidden_dynamic_dimensions.contains(&common.handle)
                     // A dynamic dimension never plots.
@@ -4216,8 +4220,8 @@ impl Scene {
         // resetting them, a "new"/"open" (e.g. via automation, which reuses
         // this same reset) would leak the previous document's constraints
         // and named parameters into the fresh one.
-        self.parametrics.parametric_constraints.clear();
-        self.parametrics.named_parameters = crate::scene::named_parameters::ParameterTable::new();
+        self.session.parametric_constraints.clear();
+        self.session.named_parameters = crate::scene::named_parameters::ParameterTable::new();
         self.bump_constraints_epoch();
         self.bump_geometry();
         self.bump_layout_epoch();

@@ -19,7 +19,7 @@ use iced::{
 use super::draw_panel::{self, SlideLook};
 use super::layout::{FloatingPanel, ToolbarEdge};
 use super::{extras, floating_id, panel_frame, render_group, Ribbon, Strip};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::modules::RibbonGroup;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};
 use crate::ui::wrap_bar::PosReport;

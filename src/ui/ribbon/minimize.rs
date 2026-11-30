@@ -15,7 +15,7 @@ use super::{
     draw_panel, extras, first_tool_icon, keytips, position_ribbon_dropdown, render_group,
     ribbon_menu, visibility_panel, CollapseMode, MinimizePref, Ribbon, RibbonMinimize, Strip,
 };
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::icons;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};
 use crate::ui::wrap_bar::{dropdown_bounds, recent_bounds, PosReport};

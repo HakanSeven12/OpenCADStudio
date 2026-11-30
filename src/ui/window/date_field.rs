@@ -11,7 +11,7 @@
 use iced::widget::{button, column, container, row, text, Space};
 use iced::{Background, Border, Element, Length, Theme};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::style::chrome;
 
 /// The format of a date field that names none.

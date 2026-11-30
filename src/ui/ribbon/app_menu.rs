@@ -7,7 +7,7 @@ use iced::widget::button;
 use iced::{Background, Border, Color, Element, Padding, Theme};
 
 use super::{minimize::MINIMIZE_MENU_ID, Ribbon};
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ui::icons;
 use crate::ui::style::chrome;
 use crate::ui::wrap_bar::PosReport;

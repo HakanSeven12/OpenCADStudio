@@ -3,7 +3,7 @@ use std::sync::Arc;
 use iced::widget::{button, column, row, text, text_input, Space};
 use iced::{Element, Fill};
 
-use crate::app::Message;
+use crate::ui::message::Message;
 use crate::ifc_plan::PlanModel;
 use crate::ui::dropdown_list::pick_list;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt, field_style};

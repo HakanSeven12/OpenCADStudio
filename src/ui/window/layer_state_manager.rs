@@ -1,6 +1,6 @@
 //! Layer State Manager — native DWG/DXF named layer-state UI.
 
-use crate::app::Message;
+use crate::ui::message::Message;
 
 use crate::ui::messages::LayerStateLayerFlag;
 

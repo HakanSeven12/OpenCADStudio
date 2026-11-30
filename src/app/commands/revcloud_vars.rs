@@ -9,7 +9,7 @@ impl OpenCADStudio {
     /// `REVCLOUD… [value]`: report, check and store one of the revision
     /// cloud variables; a rejected value is reported and asked for again.
     /// `false` when `name` is not one of them.
-    pub(super) fn revcloud_setvar(&mut self, name: &str, value: Option<&str>, i: usize) -> bool {
+    pub(crate) fn revcloud_setvar(&mut self, name: &str, value: Option<&str>, i: usize) -> bool {
         // `REVCLOUDAPPROXARCLEN@x,y,z`: the length is being given as two
         // points and this is the second one.
         let (name, first_point) = match name.split_once('@') {

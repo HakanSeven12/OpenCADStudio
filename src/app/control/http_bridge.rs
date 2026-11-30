@@ -13,7 +13,7 @@
 //! ([`rest::api_token`]): loopback is shared by every process and user on
 //! the machine, so reaching the port proves nothing.
 
-use super::{Envelope, Reply, ReplySend};
+use super::{Envelope, Reply};
 use crate::rest::{self, HttpRequest, Plan, RETRYABLE};
 use iced::futures::{channel::mpsc, Stream};
 use serde_json::{json, Value};
@@ -397,6 +397,7 @@ fn compact(response: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use crate::app::control::ReplySend;
     use crate::ui::messages::ViewportMsg;
     use super::*;
     use crate::app::OpenCADStudio;

@@ -1119,7 +1119,7 @@ impl OpenCADStudio {
                 return self.dispatch_styleprops(&format!("SETVAR {cmd}"), i);
             }
 
-            cmd if user_register(cmd).is_some() => {
+            cmd if crate::app::sysvars::user_register(cmd).is_some() => {
                 return self.dispatch_styleprops(&format!("SETVAR {cmd}"), i);
             }
 
@@ -1146,192 +1146,6 @@ impl OpenCADStudio {
                         if let Some(task) = (var.run)(self, i, &name, &value, cmd) {
                             return Some(task);
                         }
-                    }
-                    if let Some((kind, slot)) = user_register(&name) {
-                        self.user_register_setvar(i, kind, slot, value.as_deref());
-                        return Some(self.finish_dispatch(cmd));
-                    }
-                    if name.starts_with("REVCLOUD")
-                        && self.revcloud_setvar(&name, value.as_deref(), i)
-                    {
-                        return Some(self.finish_dispatch(cmd));
-                    }
-                    // Point cloud settings, kept with the drawing.
-                    if let Some(setting) = crate::scene::model::point_cloud::setting(&name) {
-                        let document = &self.tabs[i].scene.session.document;
-                        let current =
-                            crate::scene::model::point_cloud::setting_value(document, setting);
-                        match value.as_deref().map(|value| setting.check(value)) {
-                            Some(Ok(new)) => {
-                                if new != current {
-                                    crate::io::set_drawing_variable(
-                                        &mut self.tabs[i].scene.session.document,
-                                        setting.name,
-                                        &new.to_string(),
-                                    );
-                                    self.tabs[i].scene.bump_geometry();
-                                    self.tabs[i].dirty = true;
-                                }
-                            }
-                            // Refused: say why, and ask again unless the value ends it.
-                            Some(Err(refusal)) => {
-                                for line in &refusal.lines {
-                                    self.command_line.push_rejection(line);
-                                }
-                                if refusal.ask_again {
-                                    self.command_line.push_output(
-                                        &crate::ui::command_line::value_prompt(&name, &current),
-                                    );
-                                    self.pending_setvar = Some(name.clone());
-                                }
-                            }
-                            None => {
-                                self.command_line.push_output(
-                                    &crate::ui::command_line::value_prompt(&name, &current),
-                                );
-                                self.pending_setvar = Some(name.clone());
-                            }
-                        }
-                        return Some(self.finish_dispatch(cmd));
-                    }
-                    if matches!(name.as_str(), "LAYOUTCREATEVIEWPORT" | "PICKLOCKED") {
-                        // A profile switch shown and taken as ON / OFF or 1 / 0.
-                        let pick_locked = name == "PICKLOCKED";
-                        let is_on = if pick_locked {
-                            crate::scene::pick_locked()
-                        } else {
-                            crate::scene::layout_create_viewport()
-                        };
-                        let current = if is_on { "ON" } else { "OFF" };
-                        let parsed = value.as_deref().map(|v| {
-                            match v
-                                .trim()
-                                .trim_start_matches('_')
-                                .to_ascii_uppercase()
-                                .as_str()
-                            {
-                                "1" | "ON" => Some(true),
-                                "0" | "OFF" => Some(false),
-                                _ => None,
-                            }
-                        });
-                        match parsed {
-                            Some(Some(on)) => {
-                                if is_on != on {
-                                    if pick_locked {
-                                        crate::scene::set_pick_locked(on);
-                                        // What is already selected on a locked
-                                        // layer leaves the selection with it.
-                                        if !on {
-                                            for tab in &mut self.tabs {
-                                                let locked: Vec<_> = tab
-                                                    .scene
-                                                    .selected_entities()
-                                                    .into_iter()
-                                                    .map(|(handle, _)| handle)
-                                                    .filter(|&h| tab.scene.is_layer_locked(h))
-                                                    .collect();
-                                                tab.scene.deselect_entities(&locked);
-                                            }
-                                        }
-                                    } else {
-                                        crate::scene::set_layout_create_viewport(on);
-                                    }
-                                    self.save_config();
-                                }
-                            }
-                            Some(None) => {
-                                self.command_line.push_rejection(
-                                    crate::t!("Requires 0 or 1 only, or option keyword.").as_ref(),
-                                );
-                                self.command_line.push_output(
-                                    &crate::ui::command_line::value_prompt(&name, &current),
-                                );
-                                self.pending_setvar = Some(name.clone());
-                            }
-                            None => {
-                                self.command_line.push_output(
-                                    &crate::ui::command_line::value_prompt(&name, &current),
-                                );
-                                self.pending_setvar = Some(name.clone());
-                            }
-                        }
-                        return Some(self.finish_dispatch(cmd));
-                    }
-                    if let Some(field) = match name.as_str() {
-                        "TXT2MTXTCOMBINEMTEXT" => Some(0),
-                        "TXT2MTXTTEXTORDER" => Some(1),
-                        "TXT2MTXTWORDWRAP" => Some(2),
-                        "TXT2MTXTLINESPACING" => Some(3),
-                        _ => None,
-                    } {
-                        // TXT2MTXT's profile settings: 0 / 1 (TEXTORDER 1 =
-                        // selection order).
-                        let s = &mut self.txt2mtxt_settings;
-                        let slot = match field {
-                            0 => &mut s.combine,
-                            1 => &mut s.select_order,
-                            2 => &mut s.word_wrap,
-                            _ => &mut s.uniform_spacing,
-                        };
-                        let current = i16::from(*slot);
-                        match value
-                            .as_deref()
-                            .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
-                        {
-                            Some(Some(mode)) => {
-                                if current != mode {
-                                    *slot = mode == 1;
-                                    self.save_config();
-                                }
-                            }
-                            Some(None) => {
-                                self.command_line
-                                    .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
-                                self.command_line.push_output(
-                                    &crate::ui::command_line::value_prompt(&name, &current),
-                                );
-                                self.pending_setvar = Some(name.clone());
-                            }
-                            None => {
-                                self.command_line.push_output(
-                                    &crate::ui::command_line::value_prompt(&name, &current),
-                                );
-                                self.pending_setvar = Some(name.clone());
-                            }
-                        }
-                        return Some(self.finish_dispatch(cmd));
-                    }
-                    if name == "PELLIPSE" {
-                        use crate::modules::draw::defaults;
-                        // Saved in the drawing (DWG header); ELLIPSE reads it.
-                        let header = &self.tabs[i].scene.session.document.header;
-                        let current = i16::from(header.create_ellipse_as_polyline);
-                        let prompt = crate::ui::command_line::value_prompt("PELLIPSE", &current);
-                        match value
-                            .as_deref()
-                            .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
-                        {
-                            Some(Some(mode)) => {
-                                let header = &mut self.tabs[i].scene.session.document.header;
-                                if header.create_ellipse_as_polyline != (mode == 1) {
-                                    header.create_ellipse_as_polyline = mode == 1;
-                                    self.tabs[i].dirty = true;
-                                }
-                                defaults::set_pellipse(mode == 1);
-                            }
-                            Some(None) => {
-                                self.command_line
-                                    .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
-                                self.command_line.push_output(&prompt);
-                                self.pending_setvar = Some(name.clone());
-                            }
-                            None => {
-                                self.command_line.push_output(&prompt);
-                                self.pending_setvar = Some(name.clone());
-                            }
-                        }
-                        return Some(self.finish_dispatch(cmd));
                     }
                     let units_before = self.tabs[i].scene.session.document.header.insertion_units;
                     // The plain header variables are one table (entities::header_vars).
@@ -3111,27 +2925,10 @@ impl OpenCADStudio {
     }
 }
 
-/// `USERI1`..`USERI5`, `USERR1`..`USERR5`, `USERS1`..`USERS5`: the register
-/// kind (`I`, `R` or `S`) and its index 0..=4.
-fn user_register(name: &str) -> Option<(char, usize)> {
-    let rest = name.strip_prefix("USER")?;
-    let mut chars = rest.chars();
-    let kind = chars.next().filter(|c| matches!(c, 'I' | 'R' | 'S'))?;
-    let slot = match chars.as_str() {
-        "1" => 0,
-        "2" => 1,
-        "3" => 2,
-        "4" => 3,
-        "5" => 4,
-        _ => return None,
-    };
-    Some((kind, slot))
-}
-
 impl OpenCADStudio {
     /// Reads or sets one user register. Integers and reals are saved with
     /// the drawing (header USERI/USERR); strings stay with the open tab.
-    fn user_register_setvar(&mut self, i: usize, kind: char, slot: usize, value: Option<&str>) {
+    pub(crate) fn user_register_setvar(&mut self, i: usize, kind: char, slot: usize, value: Option<&str>) {
         fn int(h: &mut document::document::HeaderVariables, slot: usize) -> &mut i16 {
             match slot {
                 0 => &mut h.user_int1,

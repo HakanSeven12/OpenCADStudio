@@ -1651,10 +1651,84 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
         names: &crate::app::commands::center_vars::NAMES,
         run: setvar_center,
     },
+    CommandVar {
+        names: &[
+            "USERI1",
+            "USERI2",
+            "USERI3",
+            "USERI4",
+            "USERI5",
+            "USERR1",
+            "USERR2",
+            "USERR3",
+            "USERR4",
+            "USERR5",
+            "USERS1",
+            "USERS2",
+            "USERS3",
+            "USERS4",
+            "USERS5",
+        ],
+        run: setvar_user_register,
+    },
+    CommandVar {
+        names: &[
+            "REVCLOUDAPPROXARCLEN",
+            "REVCLOUDARCVARIANCE",
+            "REVCLOUDCREATEMODE",
+            "REVCLOUDGRIPS",
+        ],
+        run: setvar_revcloud,
+    },
+    CommandVar {
+        names: &[
+            "POINTCLOUD2DVSDISPLAY",
+            "POINTCLOUDAUTOUPDATE",
+            "POINTCLOUDBOUNDARY",
+            "POINTCLOUDCACHESIZE",
+            "POINTCLOUDDENSITY",
+            "POINTCLOUDLIGHTING",
+            "POINTCLOUDLIGHTSOURCE",
+            "POINTCLOUDLOCK",
+            "POINTCLOUDLOD",
+            "POINTCLOUDPOINTMAX",
+            "POINTCLOUDPOINTMAXLEGACY",
+            "POINTCLOUDPOINTSIZE",
+            "POINTCLOUDRTDENSITY",
+            "POINTCLOUDSHADING",
+            "POINTCLOUDVISRETAIN",
+        ],
+        run: setvar_point_cloud,
+    },
+    CommandVar {
+        names: &[
+            "LAYOUTCREATEVIEWPORT",
+            "PICKLOCKED",
+        ],
+        run: setvar_layout_switches,
+    },
+    CommandVar {
+        names: &[
+            "TXT2MTXTCOMBINEMTEXT",
+            "TXT2MTXTTEXTORDER",
+            "TXT2MTXTWORDWRAP",
+            "TXT2MTXTLINESPACING",
+        ],
+        run: setvar_txt2mtxt,
+    },
+    CommandVar {
+        names: &[
+            "PELLIPSE",
+        ],
+        run: setvar_pellipse,
+    },
 ];
 
 /// The variable with a handler of its own called `name`, if it is one.
 pub(crate) fn command_var(name: &str) -> Option<&'static CommandVar> {
+    // `REVCLOUDAPPROXARCLEN@x,y,z`: a variable given as two points carries
+    // the first one after `@` while it waits for the second.
+    let name = name.split('@').next().unwrap_or(name);
     COMMAND_VARS.iter().find(|var| var.names.contains(&name))
 }
 
@@ -3243,4 +3317,282 @@ fn setvar_center(
     let task = app.center_setvar(name, value.as_deref(), i);
     let done = app.finish_dispatch(cmd);
     Some(Task::batch([task, done]))
+}
+
+/// The user registers USERI1-5, USERR1-5 and USERS1-5, kept with the drawing.
+fn setvar_user_register(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let name = name.clone();
+    let value = value.clone();
+    let Some((kind, slot)) = user_register(&name) else {
+        return None;
+    };
+    app.user_register_setvar(i, kind, slot, value.as_deref());
+    Some(app.finish_dispatch(cmd))
+}
+
+/// REVCLOUD's settings (arc length, variance, creation mode, grips).
+fn setvar_revcloud(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let name = name.clone();
+    let value = value.clone();
+    if !app.revcloud_setvar(&name, value.as_deref(), i) {
+        return None;
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// Point cloud settings, kept with the drawing.
+fn setvar_point_cloud(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let name = name.clone();
+    let value = value.clone();
+    let Some(setting) = crate::scene::model::point_cloud::setting(&name) else {
+        return None;
+    };
+    let document = &app.tabs[i].scene.session.document;
+    let current =
+        crate::scene::model::point_cloud::setting_value(document, setting);
+    match value.as_deref().map(|value| setting.check(value)) {
+        Some(Ok(new)) => {
+            if new != current {
+                crate::io::set_drawing_variable(
+                    &mut app.tabs[i].scene.session.document,
+                    setting.name,
+                    &new.to_string(),
+                );
+                app.tabs[i].scene.bump_geometry();
+                app.tabs[i].dirty = true;
+            }
+        }
+        // Refused: say why, and ask again unless the value ends it.
+        Some(Err(refusal)) => {
+            for line in &refusal.lines {
+                app.command_line.push_rejection(line);
+            }
+            if refusal.ask_again {
+                app.command_line.push_output(
+                    &crate::ui::command_line::value_prompt(&name, &current),
+                );
+                app.pending_setvar = Some(name.clone());
+            }
+        }
+        None => {
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(&name, &current),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// LAYOUTCREATEVIEWPORT and PICKLOCKED, switches of the application.
+fn setvar_layout_switches(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let name = name.clone();
+    let value = value.clone();
+    if !(matches!(name.as_str(), "LAYOUTCREATEVIEWPORT" | "PICKLOCKED")) {
+        return None;
+    }
+    // A profile switch shown and taken as ON / OFF or 1 / 0.
+    let pick_locked = name == "PICKLOCKED";
+    let is_on = if pick_locked {
+        crate::scene::pick_locked()
+    } else {
+        crate::scene::layout_create_viewport()
+    };
+    let current = if is_on { "ON" } else { "OFF" };
+    let parsed = value.as_deref().map(|v| {
+        match v
+            .trim()
+            .trim_start_matches('_')
+            .to_ascii_uppercase()
+            .as_str()
+        {
+            "1" | "ON" => Some(true),
+            "0" | "OFF" => Some(false),
+            _ => None,
+        }
+    });
+    match parsed {
+        Some(Some(on)) => {
+            if is_on != on {
+                if pick_locked {
+                    crate::scene::set_pick_locked(on);
+                    // What is already selected on a locked
+                    // layer leaves the selection with it.
+                    if !on {
+                        for tab in &mut app.tabs {
+                            let locked: Vec<_> = tab
+                                .scene
+                                .selected_entities()
+                                .into_iter()
+                                .map(|(handle, _)| handle)
+                                .filter(|&h| tab.scene.is_layer_locked(h))
+                                .collect();
+                            tab.scene.deselect_entities(&locked);
+                        }
+                    }
+                } else {
+                    crate::scene::set_layout_create_viewport(on);
+                }
+                app.save_config();
+            }
+        }
+        Some(None) => {
+            app.command_line.push_rejection(
+                crate::t!("Requires 0 or 1 only, or option keyword.").as_ref(),
+            );
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(&name, &current),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(&name, &current),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// TXT2MTXT's settings, kept in the user profile.
+fn setvar_txt2mtxt(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let name = name.clone();
+    let value = value.clone();
+    let Some(field) = (match name.as_str() {
+        "TXT2MTXTCOMBINEMTEXT" => Some(0),
+        "TXT2MTXTTEXTORDER" => Some(1),
+        "TXT2MTXTWORDWRAP" => Some(2),
+        "TXT2MTXTLINESPACING" => Some(3),
+        _ => None,
+    }) else {
+        return None;
+    };
+    // TXT2MTXT's profile settings: 0 / 1 (TEXTORDER 1 =
+    // selection order).
+    let s = &mut app.txt2mtxt_settings;
+    let slot = match field {
+        0 => &mut s.combine,
+        1 => &mut s.select_order,
+        2 => &mut s.word_wrap,
+        _ => &mut s.uniform_spacing,
+    };
+    let current = i16::from(*slot);
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+    {
+        Some(Some(mode)) => {
+            if current != mode {
+                *slot = mode == 1;
+                app.save_config();
+            }
+        }
+        Some(None) => {
+            app.command_line
+                .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(&name, &current),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(
+                &crate::ui::command_line::value_prompt(&name, &current),
+            );
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// PELLIPSE: whether ELLIPSE draws a polyline, kept in the drawing.
+fn setvar_pellipse(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    let name = name.clone();
+    let value = value.clone();
+    if !(name == "PELLIPSE") {
+        return None;
+    }
+    use crate::modules::draw::defaults;
+    // Saved in the drawing (DWG header); ELLIPSE reads it.
+    let header = &app.tabs[i].scene.session.document.header;
+    let current = i16::from(header.create_ellipse_as_polyline);
+    let prompt = crate::ui::command_line::value_prompt("PELLIPSE", &current);
+    match value
+        .as_deref()
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+    {
+        Some(Some(mode)) => {
+            let header = &mut app.tabs[i].scene.session.document.header;
+            if header.create_ellipse_as_polyline != (mode == 1) {
+                header.create_ellipse_as_polyline = mode == 1;
+                app.tabs[i].dirty = true;
+            }
+            defaults::set_pellipse(mode == 1);
+        }
+        Some(None) => {
+            app.command_line
+                .push_rejection(crate::t!("Requires 0 or 1 only.").as_ref());
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+        None => {
+            app.command_line.push_output(&prompt);
+            app.pending_setvar = Some(name.clone());
+        }
+    }
+    Some(app.finish_dispatch(cmd))
+}
+
+/// `USERI1`..`USERI5`, `USERR1`..`USERR5`, `USERS1`..`USERS5`: the register
+/// kind (`I`, `R` or `S`) and its index 0..=4.
+pub(crate) fn user_register(name: &str) -> Option<(char, usize)> {
+    let rest = name.strip_prefix("USER")?;
+    let mut chars = rest.chars();
+    let kind = chars.next().filter(|c| matches!(c, 'I' | 'R' | 'S'))?;
+    let slot = match chars.as_str() {
+        "1" => 0,
+        "2" => 1,
+        "3" => 2,
+        "4" => 3,
+        "5" => 4,
+        _ => return None,
+    };
+    Some((kind, slot))
 }

@@ -120,11 +120,11 @@ impl OpenCADStudio {
             parameters: tab.scene.parametrics.named_parameters.clone(),
             dirty: tab.dirty,
             active_layer: tab.active_layer.clone(),
-            hatches: tab.scene.hatches.clone(),
-            images: tab.scene.images.clone(),
-            meshes: tab.scene.meshes.clone(),
-            block_meshes: tab.scene.block_meshes.clone(),
-            solid_models: tab.scene.solid_models.clone(),
+            hatches: tab.scene.models.hatches.clone(),
+            images: tab.scene.models.images.clone(),
+            meshes: tab.scene.models.meshes.clone(),
+            block_meshes: tab.scene.models.block_meshes.clone(),
+            solid_models: tab.scene.models.solid_models.clone(),
         }
     }
 
@@ -881,11 +881,11 @@ impl OpenCADStudio {
                 self.tabs[i].scene.parametrics.named_parameters = history.checkpoint.parameters;
                 self.tabs[i].active_layer = history.checkpoint.active_layer;
                 self.tabs[i].dirty = history.checkpoint.dirty;
-                self.tabs[i].scene.hatches = history.checkpoint.hatches;
-                self.tabs[i].scene.images = history.checkpoint.images;
-                self.tabs[i].scene.meshes = history.checkpoint.meshes;
-                self.tabs[i].scene.block_meshes = history.checkpoint.block_meshes;
-                self.tabs[i].scene.solid_models = history.checkpoint.solid_models;
+                self.tabs[i].scene.models.hatches = history.checkpoint.hatches;
+                self.tabs[i].scene.models.images = history.checkpoint.images;
+                self.tabs[i].scene.models.meshes = history.checkpoint.meshes;
+                self.tabs[i].scene.models.block_meshes = history.checkpoint.block_meshes;
+                self.tabs[i].scene.models.solid_models = history.checkpoint.solid_models;
             }
             self.tabs[i].history = history.main;
             self.tabs[i].scene.visibility.object_isolation = history.return_isolation;

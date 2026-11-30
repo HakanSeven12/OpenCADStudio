@@ -685,8 +685,8 @@ impl Scene {
             {
                 refresh_solid_handles.push(h);
             }
-            if self.hatches.contains_key(&h) {
-                let existing_color = self.hatches[&h].color;
+            if self.models.hatches.contains_key(&h) {
+                let existing_color = self.models.hatches[&h].color;
                 let new_model = match self.document.get_entity(h) {
                     Some(EntityType::Hatch(dxf)) => Self::hatch_model_from_dxf(dxf, existing_color),
                     // A DXF SOLID renders as a solid-fill hatch; rebuild it from
@@ -696,7 +696,7 @@ impl Scene {
                 };
                 if let Some(mut model) = new_model {
                     model.entity = Some(h);
-                    self.hatches.insert(h, model);
+                    self.models.hatches.insert(h, model);
                 }
             }
             let image_bearing = self.document.get_entity(h).is_some_and(|entity| {
@@ -710,9 +710,9 @@ impl Scene {
                     .document
                     .get_entity(h)
                     .and_then(|entity| self.image_seed_for(entity));
-                self.images.remove(&h);
+                self.models.images.remove(&h);
                 if let Some(model) = model {
-                    self.images.insert(h, model);
+                    self.models.images.insert(h, model);
                 }
             }
         }
@@ -1809,7 +1809,7 @@ impl Scene {
                 };
                 if let Some(mut model) = new_model {
                     model.entity = Some(h);
-                    self.hatches.insert(h, model);
+                    self.models.hatches.insert(h, model);
                 }
                 // Images draw from a derived model, not the wire frame; without
                 // one the copy shows only its frame. (#829)
@@ -1824,12 +1824,12 @@ impl Scene {
                     .flatten()
                 });
                 if let Some(model) = image {
-                    self.images.insert(h, model);
+                    self.models.images.insert(h, model);
                 }
                 let rebuilt_history =
                     self.copy_solid_history(src_handle, h) && self.transform_solid_history(h, t);
                 // A moved history only moves a mesh the copy does not have yet.
-                if (!rebuilt_history || !self.meshes.contains_key(&h))
+                if (!rebuilt_history || !self.models.meshes.contains_key(&h))
                     && self.document.get_entity(h).is_some_and(|entity| {
                         matches!(
                             entity,
@@ -2964,7 +2964,7 @@ impl Scene {
                     return false;
                 }
                 self.restore_solid_models(&[handle]);
-                let Some(body) = self.solid_models.get(&handle).cloned() else {
+                let Some(body) = self.models.solid_models.get(&handle).cloned() else {
                     return false;
                 };
                 if self.is_recording_undo() {
@@ -3021,7 +3021,7 @@ impl Scene {
                 return false;
             };
             self.restore_solid_models(&[handle]);
-            let Some(definition) = self.solid_models.get(&handle).and_then(|body| {
+            let Some(definition) = self.models.solid_models.get(&handle).and_then(|body| {
                 crate::scene::model::solid_history::fillet_radius_grip(body, radius)
             }) else {
                 return false;
@@ -3192,12 +3192,12 @@ impl Scene {
             return;
         }
         let placement = ocs_solid::model::Placement { origin: delta, ..ocs_solid::model::Placement::IDENTITY };
-        if let Some(body) = self.solid_models.get(&handle).cloned() {
+        if let Some(body) = self.models.solid_models.get(&handle).cloned() {
             if let Ok(moved) = ocs_solid::model::placed(&body, &placement) {
-                self.solid_models.insert(handle, moved);
+                self.models.solid_models.insert(handle, moved);
             }
         }
-        let Some(set) = self.meshes.get_mut(&handle) else {
+        let Some(set) = self.models.meshes.get_mut(&handle) else {
             return;
         };
         let translate_split = |high: &mut [f32; 3], low: &mut [f32; 3]| {
@@ -3480,14 +3480,14 @@ impl Scene {
             Some(EntityType::Hatch(dxf)) => {
                 let color = convert::tess_util::aci_to_rgba(&dxf.common.color);
                 if let Some(model) = Self::hatch_model_from_dxf(dxf, color) {
-                    self.hatches.insert(handle, model);
+                    self.models.hatches.insert(handle, model);
                 } else {
-                    self.hatches.remove(&handle);
+                    self.models.hatches.remove(&handle);
                 }
             }
             Some(EntityType::Solid(solid)) => {
                 let color = convert::tess_util::aci_to_rgba(&solid.common.color);
-                self.hatches
+                self.models.hatches
                     .insert(handle, Self::solid_hatch_model(solid, color));
             }
             _ => {}
@@ -3509,10 +3509,10 @@ impl Scene {
                 .get_entity(handle)
                 .and_then(|entity| self.image_seed_for(entity));
 
-            self.images.remove(&handle);
+            self.models.images.remove(&handle);
 
             if let Some(model) = model {
-                self.images.insert(handle, model);
+                self.models.images.insert(handle, model);
             }
         }
         // A grip edit can move geometry used as the boundary of an associative hatch.

@@ -133,7 +133,7 @@ impl OpenCADStudio {
     /// The B-rep of a surface, solid or region.
     pub(super) fn surfacing_body(&mut self, i: usize, handle: Handle) -> Option<Brep> {
         self.tabs[i].scene.restore_solid_models(&[handle]);
-        if let Some(body) = self.tabs[i].scene.solid_models.get(&handle) {
+        if let Some(body) = self.tabs[i].scene.models.solid_models.get(&handle) {
             return Some(body.clone());
         }
         match self.tabs[i].scene.document.get_entity(handle)? {

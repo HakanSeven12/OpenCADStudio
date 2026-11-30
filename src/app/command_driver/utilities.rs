@@ -204,7 +204,7 @@ impl OpenCADStudio {
             }
             if !self.grip_preview_handles.contains(&handle) {
                 self.grip_preview_handles.push(handle);
-                if !self.tabs[i].scene.meshes.contains_key(&handle) {
+                if !self.tabs[i].scene.models.meshes.contains_key(&handle) {
                     self.tabs[i].scene.previews.preview_hidden.insert(handle);
                 }
             }
@@ -1091,9 +1091,9 @@ impl OpenCADStudio {
                     .filter_map(|handle| {
                         scene.document.get_entity(*handle).cloned().map(|entity| {
                             let surface_area = scene
-                                .meshes
+                                .models.meshes
                                 .get(handle)
-                                .or_else(|| scene.block_meshes.get(handle))
+                                .or_else(|| scene.models.block_meshes.get(handle))
                                 .map(|mesh| mesh.metrics.surface_area);
                             SelectionEntity {
                                 handle: *handle,
@@ -1971,7 +1971,7 @@ impl OpenCADStudio {
                 .filter_map(|w| crate::scene::Scene::handle_from_wire_name(&w.name))
                 .collect();
             let fills: Vec<Handle> = scene
-                .hatches
+                .models.hatches
                 .keys()
                 .copied()
                 .filter(|h| {

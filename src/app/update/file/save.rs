@@ -442,7 +442,7 @@ impl OpenCADStudio {
         // mesh LOD ladder used for rendering.
         let meshes: Vec<crate::scene::model::mesh_model::MeshModel> = self.tabs[i]
             .scene
-            .meshes
+            .models.meshes
             .values()
             .filter_map(|s| s.lods.first().cloned())
             .collect();
@@ -466,12 +466,12 @@ impl OpenCADStudio {
         // Every object with a 3D mesh, in handle order: its ACIS data (lifted
         // on the worker) for an exact B-rep, and the full-resolution mesh
         // (LOD 0; see StlExportPath above) to fall back on.
-        let mut handles: Vec<_> = scene.meshes.keys().copied().collect();
+        let mut handles: Vec<_> = scene.models.meshes.keys().copied().collect();
         handles.sort_unstable_by_key(|h| h.value());
         let objects: Vec<_> = handles
             .into_iter()
             .filter_map(|handle| {
-                let mesh = scene.meshes.get(&handle)?.lods.first()?.clone();
+                let mesh = scene.models.meshes.get(&handle)?.lods.first()?.clone();
                 let entity = scene.document.get_entity(handle);
                 let (kind, acis, solid) = match entity {
                     Some(EntityType::Solid3D(e)) => ("Solid", Some(e.acis_data.clone()), true),
@@ -528,7 +528,7 @@ impl OpenCADStudio {
         // Export uses LOD 0 (full resolution); see StlExportPath above.
         let meshes: Vec<crate::scene::model::mesh_model::MeshModel> = self.tabs[i]
             .scene
-            .meshes
+            .models.meshes
             .values()
             .filter_map(|s| s.lods.first().cloned())
             .collect();

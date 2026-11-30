@@ -295,9 +295,9 @@ impl OpenCADStudio {
         ) {
             if let Some(mesh) = self.tabs[i]
                 .scene
-                .meshes
+                .models.meshes
                 .get(&handle)
-                .or_else(|| self.tabs[i].scene.block_meshes.get(&handle))
+                .or_else(|| self.tabs[i].scene.models.block_meshes.get(&handle))
             {
                 use crate::entities::common::ro_prop;
                 let metrics = mesh.metrics;

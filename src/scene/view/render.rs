@@ -3403,7 +3403,7 @@ impl Scene {
         if source.is_absolute() {
             candidates.push(source.clone());
         }
-        if let Some(base) = self.material_base_dir.as_deref() {
+        if let Some(base) = self.models.material_base_dir.as_deref() {
             candidates.push(base.join(&source));
             if let Some(name) = source.file_name() {
                 candidates.push(base.join(name));
@@ -3446,7 +3446,7 @@ impl Scene {
             if source.is_absolute() {
                 candidates.push(source.clone());
             }
-            if let Some(base) = self.material_base_dir.as_deref() {
+            if let Some(base) = self.models.material_base_dir.as_deref() {
                 candidates.push(base.join(&source));
                 if let Some(name) = source.file_name() {
                     candidates.push(base.join(name));

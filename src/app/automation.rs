@@ -1151,7 +1151,7 @@ impl OpenCADStudio {
                 }
                 let i = self.active_tab;
                 self.tabs[i].scene.reset_to_new_drawing();
-                self.tabs[i].scene.material_base_dir = None;
+                self.tabs[i].scene.models.material_base_dir = None;
                 self.tabs[i].current_path = None;
                 // The headless session starts on the welcome (Start) tab, which
                 // blocks drawing commands; turn it into a real drawing.
@@ -1194,7 +1194,7 @@ impl OpenCADStudio {
                         self.tabs[i]
                             .scene
                             .load_parametric_constraints_from_document();
-                        self.tabs[i].scene.material_base_dir = path_buf.parent().map(PathBuf::from);
+                        self.tabs[i].scene.models.material_base_dir = path_buf.parent().map(PathBuf::from);
                         crate::app::style_ops::ensure_standard_styles(
                             &mut self.tabs[i].scene.document,
                         );
@@ -7161,7 +7161,7 @@ DEAD
     fn open_finalizes_like_the_ui_open_path() {
         let mut app = OpenCADStudio::new_for_test();
         let stale = document::Handle::from(9999);
-        app.tabs[app.active_tab].scene.solid_models.insert(
+        app.tabs[app.active_tab].scene.models.solid_models.insert(
             stale,
             ocs_solid::model::make_box([0.0; 3], [1.0; 3]).unwrap(),
         );
@@ -7185,9 +7185,9 @@ DEAD
         assert_eq!(result["total"], 1);
 
         let i = app.active_tab;
-        assert!(!app.tabs[i].scene.solid_models.contains_key(&stale));
+        assert!(!app.tabs[i].scene.models.solid_models.contains_key(&stale));
         assert_eq!(
-            app.tabs[i].scene.material_base_dir.as_deref(),
+            app.tabs[i].scene.models.material_base_dir.as_deref(),
             path.parent()
         );
         assert!(
@@ -7195,13 +7195,13 @@ DEAD
             "automation open must run the same finalization as a path-based open, which sets source_path (load_bytes alone never does)"
         );
 
-        app.tabs[i].scene.solid_models.insert(
+        app.tabs[i].scene.models.solid_models.insert(
             stale,
             ocs_solid::model::make_box([0.0; 3], [1.0; 3]).unwrap(),
         );
         assert_eq!(app.automation_op(r#"{"op":"new"}"#)["ok"], true);
-        assert!(app.tabs[i].scene.solid_models.is_empty());
-        assert!(app.tabs[i].scene.material_base_dir.is_none());
+        assert!(app.tabs[i].scene.models.solid_models.is_empty());
+        assert!(app.tabs[i].scene.models.material_base_dir.is_none());
 
         drop(app);
         let _ = std::fs::remove_file(&path);

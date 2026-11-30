@@ -217,9 +217,9 @@ impl Scene {
             .map(|e| e.common().handle)
             .collect();
         for h in &to_remove {
-            self.hatches.remove(h);
-            self.meshes.remove(h);
-            self.solid_models.remove(h);
+            self.models.hatches.remove(h);
+            self.models.meshes.remove(h);
+            self.models.solid_models.remove(h);
             self.document.remove_entity(*h);
         }
 

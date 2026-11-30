@@ -58,7 +58,7 @@ mod thicken_tests {
             serde_json::to_value(app.tabs[i].scene.document.get_entity(source).unwrap()).unwrap(),
             original
         );
-        let expected = ocs_solid::model::mass_properties(&app.tabs[i].scene.solid_models[&result])
+        let expected = ocs_solid::model::mass_properties(&app.tabs[i].scene.models.solid_models[&result])
             .unwrap()
             .volume;
         let bytes = crate::io::save_to_bytes(
@@ -71,7 +71,7 @@ mod thicken_tests {
         let mut restored = crate::scene::Scene::new();
         restored.document = document;
         restored.restore_solid_models(&[result]);
-        let actual = ocs_solid::model::mass_properties(&restored.solid_models[&result])
+        let actual = ocs_solid::model::mass_properties(&restored.models.solid_models[&result])
             .unwrap()
             .volume;
         assert!((expected - actual).abs() < 1e-8 * expected.max(1.0));
@@ -130,7 +130,7 @@ mod thicken_tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(solids.len(), 1);
-        let solid = &app.tabs[i].scene.solid_models[&solids[0]];
+        let solid = &app.tabs[i].scene.models.solid_models[&solids[0]];
         assert!(ocs_solid::model::check(solid).is_empty());
         assert!(solid.edges.iter().all(|edge| edge.uses.len() == 2));
         assert!(app.tabs[i]

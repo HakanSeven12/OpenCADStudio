@@ -802,7 +802,7 @@ impl OpenCADStudio {
             scene.document = document;
             scene.load_named_parameters_from_document();
             scene.load_parametric_constraints_from_document();
-            scene.material_base_dir = None;
+            scene.models.material_base_dir = None;
             scene.rebuild_derived_caches();
         }
         crate::app::style_ops::ensure_standard_styles(&mut self.tabs[i].scene.document);

@@ -128,7 +128,7 @@ impl OpenCADStudio {
             })
             .cloned()
             .collect();
-        tab.scene.material_base_dir = self.tabs[i].scene.material_base_dir.clone();
+        tab.scene.models.material_base_dir = self.tabs[i].scene.models.material_base_dir.clone();
         tab.scene.sync_annotation_scale_from_header();
         tab.scene.rebuild_derived_caches();
         tab.scene.set_current_layout("Model".into());

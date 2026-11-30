@@ -250,7 +250,7 @@ fn face_at_point(
     point: DVec3,
     preferred: Option<Handle>,
 ) -> Option<(Handle, u32, &Brep)> {
-    let mut handles = scene.solid_models.keys().copied().collect::<Vec<_>>();
+    let mut handles = scene.models.solid_models.keys().copied().collect::<Vec<_>>();
     handles.sort_by_key(|handle| handle.value());
     for handle in handles {
         if preferred.is_some_and(|preferred| preferred != handle) {
@@ -262,7 +262,7 @@ fn face_at_point(
         if !matches!(entity, EntityType::Solid3D(_)) || !eligible(scene, entity) {
             continue;
         }
-        let body = &scene.solid_models[&handle];
+        let body = &scene.models.solid_models[&handle];
         if let Some(face) = model::planar_face_at_point(body, point.to_array(), BOUNDARY_TOLERANCE) {
             return Some((handle, face, body));
         }
@@ -271,7 +271,7 @@ fn face_at_point(
 }
 
 fn profile_owner(scene: &Scene, plane: WorkingPlane, anchor: DVec3) -> Option<(Handle, DVec3)> {
-    let mut handles = scene.solid_models.keys().copied().collect::<Vec<_>>();
+    let mut handles = scene.models.solid_models.keys().copied().collect::<Vec<_>>();
     handles.sort_by_key(|handle| handle.value());
     for handle in handles {
         let Some(entity) = scene.document.get_entity(handle) else {
@@ -280,7 +280,7 @@ fn profile_owner(scene: &Scene, plane: WorkingPlane, anchor: DVec3) -> Option<(H
         if !matches!(entity, EntityType::Solid3D(_)) || !eligible(scene, entity) {
             continue;
         }
-        let body = &scene.solid_models[&handle];
+        let body = &scene.models.solid_models[&handle];
         for face in 0..body.faces.len() as u32 {
             let Some(profile) = model::planar_face_profile(body, face) else {
                 continue;
@@ -311,7 +311,7 @@ pub fn edge_on_face_point(
     view: DVec3,
     reach: f64,
 ) -> Option<DVec3> {
-    let body = scene.solid_models.get(&handle)?;
+    let body = scene.models.solid_models.get(&handle)?;
     let view = view.try_normalize()?;
     let mut best: Option<(f64, DVec3)> = None;
     for face in 0..body.faces.len() as u32 {

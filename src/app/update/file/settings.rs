@@ -17,13 +17,13 @@ impl OpenCADStudio {
             })
             .collect();
         for (h, needs_wires) in targets {
-            let body = scene.solid_models.get(&h);
+            let body = scene.models.solid_models.get(&h);
             let sat = body.and_then(crate::scene::convert::acis_export::solid_to_sat);
             let wires = needs_wires.then(|| {
                 if let Some(body) = body {
                     return crate::scene::model::solid_model::edge_wires(body);
                 }
-                let Some(mesh) = scene.meshes.get(&h).or_else(|| scene.block_meshes.get(&h)) else {
+                let Some(mesh) = scene.models.meshes.get(&h).or_else(|| scene.models.block_meshes.get(&h)) else {
                     return Vec::new();
                 };
                 mesh.edge_verts

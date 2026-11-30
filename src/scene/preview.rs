@@ -39,7 +39,7 @@ impl Scene {
         let mut models = Vec::new();
         for &handle in handles {
             // Keep the existing direct Hatch/Solid preview path. INSERT has no
-            // entry in `self.hatches`, so this is a no-op for it and the full
+            // entry in `self.models.hatches`, so this is a no-op for it and the full
             // block expansion below supplies its fills.
             self.append_preview_hatch(handle, &mut models);
         }
@@ -113,7 +113,7 @@ impl Scene {
         let mut models: Vec<HatchModel> = self
             .selection_set.selected
             .iter()
-            .filter_map(|&handle| Some((handle, self.hatches.get(&handle)?)))
+            .filter_map(|&handle| Some((handle, self.models.hatches.get(&handle)?)))
             .filter(|&(handle, _)| {
                 self.hatch_fill_shown(handle, target_block, None, annotation_scale, all_visible)
             })
@@ -218,7 +218,7 @@ impl Scene {
         subtract: bool,
         models: &mut Vec<HatchModel>,
     ) {
-        if let Some(mut model) = self.hatches.get(&handle).cloned() {
+        if let Some(mut model) = self.models.hatches.get(&handle).cloned() {
             Self::style_area_preview_hatch(&mut model, subtract);
             models.push(model);
             return;
@@ -356,7 +356,7 @@ impl Scene {
     }
 
     fn append_preview_hatch(&self, handle: Handle, models: &mut Vec<HatchModel>) {
-        let Some(mut model) = self.hatches.get(&handle).cloned() else {
+        let Some(mut model) = self.models.hatches.get(&handle).cloned() else {
             return;
         };
         let Some(entity) = self.document.get_entity(handle) else {
@@ -520,7 +520,7 @@ impl Scene {
 
     /// Boundary wire for edit previews and selected hatches.
     pub(super) fn hatch_outline_wire(&self, handle: Handle) -> Option<WireModel> {
-        let m = self.hatches.get(&handle)?;
+        let m = self.models.hatches.get(&handle)?;
         Self::hatch_model_outline_wire(handle, m)
     }
 

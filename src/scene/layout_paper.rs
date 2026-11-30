@@ -338,7 +338,7 @@ impl Scene {
         let mode_disengaged = original_viewport.is_some() || original_block_edit.is_some();
         let restore_wire_cache = layout_changed || mode_disengaged;
         let crossing_space = (original_layout == "Model") != (layout == "Model")
-            && (!self.meshes.is_empty() || !self.block_meshes.is_empty());
+            && (!self.models.meshes.is_empty() || !self.models.block_meshes.is_empty());
 
         let original_camera = self.view_state.camera.borrow().clone();
         let original_camera_generation = self.camera_generation;

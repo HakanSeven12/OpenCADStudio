@@ -333,7 +333,7 @@ impl Scene {
                     && self.category_cache_valid(
                         cache.epoch,
                         super::CACHE_CATEGORY_HATCH,
-                        |handle| self.hatches.contains_key(&handle),
+                        |handle| self.models.hatches.contains_key(&handle),
                     )
                     && self.category_cache_valid(
                         cache.epoch,
@@ -513,7 +513,7 @@ impl Scene {
         let mut models: Vec<HatchModel> = Vec::new();
         let annotation_scale_handle = self.paper_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
-        for (&handle, model) in self.hatches.iter() {
+        for (&handle, model) in self.models.hatches.iter() {
             let Some(source) = self.document.get_entity(handle) else {
                 continue;
             };
@@ -649,7 +649,7 @@ impl Scene {
         // or below lines by chance instead of where DRAWORDER put it. (#1345)
         let depth_map = self.draw_depth_map();
         let mut models = Vec::new();
-        for (&handle, model) in self.hatches.iter() {
+        for (&handle, model) in self.models.hatches.iter() {
             let Some(source) = self.document.get_entity(handle) else {
                 continue;
             };

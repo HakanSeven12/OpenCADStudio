@@ -1176,7 +1176,7 @@ fn line_snaps_to_box_corner() {
     // A real corner straight from the solid's edge data: the topmost
     // one, since coincident corners resolve to the nearer eye.
     let target = {
-        let set = app.tabs[i].scene.meshes.get(&h).expect("box mesh");
+        let set = app.tabs[i].scene.models.meshes.get(&h).expect("box mesh");
         let (edges, lows) = set.geometry_edges();
         assert!(edges.len() >= 2, "box mesh has no B-rep edges");
         let at = |index: usize| {
@@ -1267,7 +1267,7 @@ fn box_corner_answers_2d_endpoint_with_3d_master_off() {
     let h = app.tabs[i].scene.add_entity(EntityType::Solid3D(entity));
 
     let target = {
-        let set = app.tabs[i].scene.meshes.get(&h).expect("box mesh");
+        let set = app.tabs[i].scene.models.meshes.get(&h).expect("box mesh");
         let (edges, lows) = set.geometry_edges();
         let hi = edges[0];
         let lo = lows.first().copied().unwrap_or([0.0; 3]);
@@ -1546,7 +1546,7 @@ fn line_snaps_to_box_edge_midpoint() {
     // Midpoint of a top edge (both ends at max z): bottom edges project
     // onto the same pixels, and coincident points resolve to the eye.
     let target = {
-        let set = app.tabs[i].scene.meshes.get(&h).expect("box mesh");
+        let set = app.tabs[i].scene.models.meshes.get(&h).expect("box mesh");
         let (edges, lows) = set.geometry_edges();
         assert!(edges.len() >= 2, "box mesh has no B-rep edges");
         let at = |index: usize| {

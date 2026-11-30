@@ -1141,7 +1141,7 @@ fn staged_python_hatch_lifecycle_over_real_ipc() {
     assert!(
         host.app.tabs[0]
             .scene
-            .hatches
+            .models.hatches
             .get(&hatch_handle)
             .is_some_and(|model| model.boundary.len() >= 4 && model.name == "SOLID")
     );
@@ -1202,7 +1202,7 @@ fn staged_python_hatch_lifecycle_over_real_ipc() {
     assert!(
         host.app.tabs[0]
             .scene
-            .hatches
+            .models.hatches
             .get(&hatch_handle)
             .is_some_and(|model| model.boundary.len() >= 4
                 && model.name == "TEST"

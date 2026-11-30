@@ -1358,7 +1358,7 @@ impl OpenCADStudio {
 
             Message::StlExport => {
                 let i = self.active_tab;
-                if self.tabs[i].scene.meshes.is_empty() {
+                if self.tabs[i].scene.models.meshes.is_empty() {
                     self.command_line
                         .push_error(crate::t!("STLOUT: no 3D mesh data in this drawing.").as_ref());
                     return Task::none();
@@ -1415,7 +1415,7 @@ impl OpenCADStudio {
             // ── STEP AP214 export ─────────────────────────────────────────
             Message::StepExport => {
                 let i = self.active_tab;
-                if self.tabs[i].scene.meshes.is_empty() {
+                if self.tabs[i].scene.models.meshes.is_empty() {
                     self.command_line.push_error(
                         crate::t!("STEPOUT: no 3D mesh data in this drawing.").as_ref(),
                     );
@@ -1457,7 +1457,7 @@ impl OpenCADStudio {
             // ── FBX export ────────────────────────────────────────────────
             Message::FbxExport => {
                 let i = self.active_tab;
-                if self.tabs[i].scene.meshes.is_empty() {
+                if self.tabs[i].scene.models.meshes.is_empty() {
                     self.command_line.push_error(
                         crate::t!("FBXEXPORT: no 3D mesh data in this drawing.").as_ref(),
                     );

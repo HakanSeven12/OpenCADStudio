@@ -2045,9 +2045,9 @@ impl OpenCADStudio {
             };
             let metrics = tab
                 .scene
-                .meshes
+                .models.meshes
                 .get(&handle)
-                .or_else(|| tab.scene.block_meshes.get(&handle))
+                .or_else(|| tab.scene.models.block_meshes.get(&handle))
                 .cloned()
                 .or_else(|| {
                     let h = &tab.scene.document.header;
@@ -4538,7 +4538,7 @@ mod tests {
                     u64::from_str_radix(handle.as_str().unwrap(), 16).unwrap(),
                 );
                 let scene = &mut app.tabs[app.active_tab].scene;
-                assert!(scene.meshes.contains_key(&key));
+                assert!(scene.models.meshes.contains_key(&key));
                 // Keep the real mesh but force bounds to use its double-single vertices.
                 let Some(document::EntityType::Solid3D(solid)) = scene.document.get_entity_mut(key)
                 else {
@@ -4593,8 +4593,8 @@ mod tests {
                     "completed"
                 );
             } else if stage == 1 {
-                app.tabs[app.active_tab].scene.meshes.clear();
-                app.tabs[app.active_tab].scene.block_meshes.clear();
+                app.tabs[app.active_tab].scene.models.meshes.clear();
+                app.tabs[app.active_tab].scene.models.block_meshes.clear();
             }
         }
         let _ = std::fs::remove_file(path);

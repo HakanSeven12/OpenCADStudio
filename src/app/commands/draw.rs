@@ -1007,7 +1007,7 @@ impl OpenCADStudio {
                     .map(|(handle, _)| handle)
                     .collect::<Vec<_>>();
                 let inherited = selected.iter().find_map(|handle| {
-                    let model = self.tabs[i].scene.hatches.get(handle)?.clone();
+                    let model = self.tabs[i].scene.models.hatches.get(handle)?.clone();
                     let common = self.tabs[i].scene.document.get_entity(*handle)?.common();
                     Some((model, common.color, common.transparency))
                 });
@@ -1038,7 +1038,7 @@ impl OpenCADStudio {
                 let sel = self.tabs[i].scene.selected_entities();
                 if sel.len() == 1 {
                     let (h, _) = sel[0];
-                    if let Some(model) = self.tabs[i].scene.hatches.get(&h).cloned() {
+                    if let Some(model) = self.tabs[i].scene.models.hatches.get(&h).cloned() {
                         let entity = self.tabs[i].scene.document.get_entity(h);
                         let annotative = entity.is_some_and(|entity| {
                             crate::scene::annotative::is_annotative(
@@ -2898,7 +2898,7 @@ impl OpenCADStudio {
                     scene.restore_solid_models(&solid_handles);
                     let bounds = solid_handles
                         .iter()
-                        .filter_map(|handle| scene.solid_models.get(handle))
+                        .filter_map(|handle| scene.models.solid_models.get(handle))
                         .filter_map(crate::scene::model::solid_model::extent)
                         .fold(None::<(glam::DVec3, glam::DVec3)>, |bounds, (low, high)| {
                             let low = glam::DVec3::from_array(low);
@@ -3071,11 +3071,11 @@ impl OpenCADStudio {
                         })
                     };
                     targets.retain(|handle| {
-                        scene.solid_models.contains_key(handle) || mesh_extent(handle).is_some()
+                        scene.models.solid_models.contains_key(handle) || mesh_extent(handle).is_some()
                     });
                     let bounds = targets
                         .iter()
-                        .filter_map(|handle| match scene.solid_models.get(handle) {
+                        .filter_map(|handle| match scene.models.solid_models.get(handle) {
                             Some(body) => crate::scene::model::solid_model::extent(body),
                             None => mesh_extent(handle),
                         })

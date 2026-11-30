@@ -576,7 +576,7 @@ pub(crate) fn plot_links(scene: &crate::scene::Scene) -> Vec<crate::output::plot
     let doc = &scene.document;
     let owner = scene.current_layout_block_handle();
     let base = match doc.header.hyperlink_base.trim() {
-        "" => scene.material_base_dir.clone(),
+        "" => scene.models.material_base_dir.clone(),
         base => Some(std::path::PathBuf::from(base)),
     };
     let linked = |entity: &document::EntityType| {

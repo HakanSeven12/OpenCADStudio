@@ -3501,13 +3501,13 @@ mod tests {
         let i = app.active_tab;
 
         let stale = document::Handle::new(0xDEAD);
-        app.tabs[i].scene.meshes.insert(stale, stale_mesh());
+        app.tabs[i].scene.models.meshes.insert(stale, stale_mesh());
         let epoch_before = app.tabs[i].scene.geometry_epoch;
 
         let _ = app.run_command_line("REGEN");
 
         assert!(
-            !app.tabs[i].scene.meshes.contains_key(&stale),
+            !app.tabs[i].scene.models.meshes.contains_key(&stale),
             "REGEN left a stale mesh",
         );
         assert_ne!(
@@ -3526,7 +3526,7 @@ mod tests {
 
         let seed = |app: &mut OpenCADStudio, i: usize| {
             let stale = document::Handle::new(0xBEEF);
-            app.tabs[i].scene.meshes.insert(stale, stale_mesh());
+            app.tabs[i].scene.models.meshes.insert(stale, stale_mesh());
             stale
         };
         let stale = seed(&mut app, i);
@@ -3535,14 +3535,14 @@ mod tests {
             let _ = app.update(Message::IsolinesChanged(value));
         }
         assert!(
-            app.tabs[i].scene.meshes.contains_key(&stale),
+            app.tabs[i].scene.models.meshes.contains_key(&stale),
             "the drag itself must not rebuild the meshes",
         );
         assert_eq!(app.tabs[i].scene.document.header.isolines, 0);
 
         let _ = app.update(Message::IsolinesReleased);
         assert!(
-            !app.tabs[i].scene.meshes.contains_key(&stale),
+            !app.tabs[i].scene.models.meshes.contains_key(&stale),
             "releasing after a change rebuilds them",
         );
 
@@ -3550,7 +3550,7 @@ mod tests {
         let _ = app.update(Message::IsolinesChanged(0));
         let _ = app.update(Message::IsolinesReleased);
         assert!(
-            app.tabs[i].scene.meshes.contains_key(&stale),
+            app.tabs[i].scene.models.meshes.contains_key(&stale),
             "releasing without a change must rebuild nothing",
         );
     }

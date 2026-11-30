@@ -240,12 +240,12 @@ impl Scene {
             if current.as_ref() != Some(&input) {
                 continue;
             }
-            self.images.remove(&handle);
+            self.models.images.remove(&handle);
             if let Some((model, sharp)) = raster {
                 if sharp {
                     self.mark_region_used(&input);
                 }
-                self.images.insert(handle, model);
+                self.models.images.insert(handle, model);
             }
             self.fresh_images.insert(handle);
             changes.push((handle, ChangeKind::Modified));
@@ -317,7 +317,7 @@ mod tests {
     fn pixels(scene: &Scene, handles: &[Handle]) -> Vec<std::sync::Arc<Vec<u8>>> {
         handles
             .iter()
-            .map(|handle| std::sync::Arc::clone(&scene.images[handle].pixels))
+            .map(|handle| std::sync::Arc::clone(&scene.models.images[handle].pixels))
             .collect()
     }
 
@@ -381,7 +381,7 @@ mod tests {
         );
         for model in patched.iter() {
             let entity = model.entity.expect("each gathered model names its entity");
-            let fresh = &scene.images[&entity];
+            let fresh = &scene.models.images[&entity];
             assert!(
                 std::sync::Arc::ptr_eq(&model.pixels, &fresh.pixels),
                 "the list carries the reseeded raster's pixels"
@@ -405,7 +405,7 @@ mod tests {
         let done = scene.take_reseed_job().expect("a job").render();
         scene.apply_reseed(done);
 
-        let fresh = scene.images[&handles[0]].clone();
+        let fresh = scene.models.images[&handles[0]].clone();
         assert!(
             fresh.verts.len() > 6,
             "the region is cut out of the page: {} corners",
@@ -504,10 +504,10 @@ mod tests {
             u.fade = 50;
         }
         scene.bump_entities(&[(handles[0], ChangeKind::Modified)]);
-        let edited = std::sync::Arc::clone(&scene.images[&handles[0]].pixels);
+        let edited = std::sync::Arc::clone(&scene.models.images[&handles[0]].pixels);
         assert_eq!(scene.apply_reseed(done), handles.len() - 1);
         assert!(
-            std::sync::Arc::ptr_eq(&edited, &scene.images[&handles[0]].pixels),
+            std::sync::Arc::ptr_eq(&edited, &scene.models.images[&handles[0]].pixels),
             "the edited underlay keeps the raster of its edit"
         );
     }
@@ -565,14 +565,14 @@ mod tests {
     #[test]
     fn a_zoom_step_draws_the_view_of_a_sheets_picture_again() {
         let (mut scene, handle) = model_with_sheet_picture("zoom");
-        let whole = scene.images[&handle].clone();
+        let whole = scene.models.images[&handle].clone();
         assert_eq!(whole.width, 3072, "the picture is shown reduced");
 
         rest_at(&mut scene, 10.0, 99.0, 14.0, 103.0);
         let done = scene.take_reseed_job().expect("a job").render();
         assert_eq!(scene.apply_reseed(done), 1);
 
-        let model = &scene.images[&handle];
+        let model = &scene.models.images[&handle];
         assert!(
             model.height > whole.height && model.verts.len() > whole.verts.len(),
             "the view's part is in the raster: {} rows, {} corners",

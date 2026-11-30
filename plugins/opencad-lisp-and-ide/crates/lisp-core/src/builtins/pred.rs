@@ -32,7 +32,7 @@ pub fn register(env: &mut Env) {
     });
 
     env.def_subr("<", |args, _| {
-        if args.len() < 2 { return Err(LispError::WrongArgCount { expected: "at least 2", actual: args.len() }); }
+        if args.is_empty() { return Err(LispError::WrongArgCount { expected: "at least 1", actual: 0 }); }
         if let Value::Str(first_str) = &args[0] {
             let mut prev = first_str.as_str();
             for arg in &args[1..] {
@@ -56,7 +56,7 @@ pub fn register(env: &mut Env) {
     });
 
     env.def_subr("<=", |args, _| {
-        if args.len() < 2 { return Err(LispError::WrongArgCount { expected: "at least 2", actual: args.len() }); }
+        if args.is_empty() { return Err(LispError::WrongArgCount { expected: "at least 1", actual: 0 }); }
         if let Value::Str(first_str) = &args[0] {
             let mut prev = first_str.as_str();
             for arg in &args[1..] {
@@ -80,7 +80,7 @@ pub fn register(env: &mut Env) {
     });
 
     env.def_subr(">", |args, _| {
-        if args.len() < 2 { return Err(LispError::WrongArgCount { expected: "at least 2", actual: args.len() }); }
+        if args.is_empty() { return Err(LispError::WrongArgCount { expected: "at least 1", actual: 0 }); }
         if let Value::Str(first_str) = &args[0] {
             let mut prev = first_str.as_str();
             for arg in &args[1..] {
@@ -104,7 +104,7 @@ pub fn register(env: &mut Env) {
     });
 
     env.def_subr(">=", |args, _| {
-        if args.len() < 2 { return Err(LispError::WrongArgCount { expected: "at least 2", actual: args.len() }); }
+        if args.is_empty() { return Err(LispError::WrongArgCount { expected: "at least 1", actual: 0 }); }
         if let Value::Str(first_str) = &args[0] {
             let mut prev = first_str.as_str();
             for arg in &args[1..] {

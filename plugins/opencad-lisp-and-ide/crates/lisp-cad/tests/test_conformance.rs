@@ -1109,4 +1109,73 @@ fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
         eval_str("(osnap '(7.0 5.0 0.0) \"PER\")", &mut env).unwrap(),
         Value::from_slice(&[Value::Real(7.0), Value::Real(0.0), Value::Real(0.0)])
     );
+
+    // ── Veteran CAD LISP Edge Cases ────────────────────────────────────────────
+    // 1. vlax-curve out-of-range returns nil (canonical stationing while-loop terminates!)
+    eval_str("(setq _cln (entmakex '((0 . \"LINE\") (10 0.0 0.0 0.0) (11 10.0 0.0 0.0))))", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-curve-getPointAtDist _cln -1.0)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-curve-getPointAtDist _cln 11.0)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-curve-getParamAtDist _cln 11.0)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-curve-getPointAtParam _cln 11.0)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-curve-getDistAtParam _cln -0.5)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-curve-getFirstDeriv _cln 15.0)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vlax-curve-getSecondDeriv _cln 15.0)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(
+        eval_str("(progn (setq _d 0.0 _cnt 0) (while (vlax-curve-getPointAtDist _cln _d) (setq _cnt (1+ _cnt) _d (+ _d 5.0))) _cnt)", &mut env).unwrap(),
+        Value::Int(3) // d = 0.0, 5.0, 10.0
+    );
+
+    // 2. vlax-curve-getClosestPointTo with extend=T projects onto infinite line
+    assert_eq!(
+        eval_str("(vlax-curve-getClosestPointTo _cln '(15.0 4.0 0.0))", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(10.0), Value::Real(0.0), Value::Real(0.0)])
+    );
+    assert_eq!(
+        eval_str("(vlax-curve-getClosestPointTo _cln '(15.0 4.0 0.0) T)", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(15.0), Value::Real(0.0), Value::Real(0.0)])
+    );
+
+    // 3. ssnamex returns standard 3-element descriptor (method ename gsmarker)
+    eval_str("(setq _ssx (ssadd _cln))", &mut env).unwrap();
+    assert_eq!(eval_str("(length (ssnamex _ssx 0))", &mut env).unwrap(), Value::Int(3));
+    assert_eq!(eval_str("(caddr (ssnamex _ssx 0))", &mut env).unwrap(), Value::Int(0));
+
+    // 4. vl-list-length returns nil on dotted/improper lists (not an error)
+    assert_eq!(eval_str("(vl-list-length '(1 . 2))", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vl-list-length '(1 2 . 3))", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(vl-list-length nil)", &mut env).unwrap(), Value::Int(0));
+
+    // 5. vl-string-search & vl-string-subst UTF-8 char safety (CAD symbols Ø, °, ±) + nil start-pos
+    assert_eq!(eval_str("(vl-string-search \"10\" \"Ø10°\" 1)", &mut env).unwrap(), Value::Int(1));
+    assert_eq!(eval_str("(vl-string-search \"°\" \"Ø10°\" nil)", &mut env).unwrap(), Value::Int(3));
+    assert_eq!(eval_str("(vl-string-subst \"20\" \"10\" \"Ø10°\" 1)", &mut env).unwrap(), Value::Str("Ø20°".into()));
+
+    // 6. Single-argument comparison operators return T
+    assert_eq!(eval_str("(< 5)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(<= \"a\")", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(> 3.14)", &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str("(>= 0)", &mut env).unwrap(), Value::T);
+
+    // 7. vl-file-copy refuses overwrite without append, appends when append=T
+    let tmp_base = std::env::temp_dir();
+    let f_src = tmp_base.join(format!("ocs_copy_src_{}.txt", std::process::id()));
+    let f_dst = tmp_base.join(format!("ocs_copy_dst_{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&f_src);
+    let _ = std::fs::remove_file(&f_dst);
+    std::fs::write(&f_src, "ABC").unwrap();
+    let s_src = f_src.to_string_lossy().replace('\\', "/");
+    let s_dst = f_dst.to_string_lossy().replace('\\', "/");
+    assert_eq!(eval_str(&format!("(vl-file-copy \"{s_src}\" \"{s_dst}\")"), &mut env).unwrap(), Value::Int(3));
+    assert_eq!(eval_str(&format!("(vl-file-copy \"{s_src}\" \"{s_dst}\")"), &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str(&format!("(vl-file-copy \"{s_src}\" \"{s_dst}\" T)"), &mut env).unwrap(), Value::Int(3));
+    assert_eq!(std::fs::read_to_string(&f_dst).unwrap(), "ABCABC");
+    let _ = std::fs::remove_file(&f_src);
+    let _ = std::fs::remove_file(&f_dst);
+
+    // 8. osnap INT finds line-line intersection
+    eval_str("(entmake '((0 . \"LINE\") (10 5.0 -5.0 0.0) (11 5.0 5.0 0.0)))", &mut env).unwrap();
+    assert_eq!(
+        eval_str("(osnap '(5.2 0.2 0.0) \"INT\")", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(5.0), Value::Real(0.0), Value::Real(0.0)])
+    );
 }

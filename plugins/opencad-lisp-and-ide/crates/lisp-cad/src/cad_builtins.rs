@@ -692,7 +692,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 }
             };
             if let Some(h) = br.ss_name(ss, idx) {
-                Ok(Value::from_slice(&[Value::Int(0), Value::Ename(h)]))
+                Ok(Value::from_slice(&[Value::Int(0), Value::Ename(h), Value::Int(0)]))
             } else {
                 Ok(Value::Nil)
             }
@@ -701,7 +701,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             let mut entries = Vec::with_capacity(len);
             for i in 0..len {
                 if let Some(h) = br.ss_name(ss, i) {
-                    entries.push(Value::from_slice(&[Value::Int(0), Value::Ename(h)]));
+                    entries.push(Value::from_slice(&[Value::Int(0), Value::Ename(h), Value::Int(0)]));
                 }
             }
             Ok(Value::from_slice(&entries))
@@ -1601,6 +1601,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_param_in_range(&info, param, true) {
+            return Ok(Value::Nil);
+        }
         let pt = crate::curve::curve_point_at_param(&info, param);
         Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]))
     });
@@ -1622,6 +1625,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_param_in_range(&info, param, true) {
+            return Ok(Value::Nil);
+        }
         let deriv = crate::curve::curve_first_deriv(&info, param);
         Ok(Value::from_slice(&[Value::Real(deriv[0]), Value::Real(deriv[1]), Value::Real(deriv[2])]))
     });
@@ -1643,6 +1649,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_dist_in_range(&info, dist) {
+            return Ok(Value::Nil);
+        }
         let pt = crate::curve::curve_point_at_dist(&info, dist);
         Ok(Value::from_slice(&[Value::Real(pt[0]), Value::Real(pt[1]), Value::Real(pt[2])]))
     });
@@ -1664,6 +1673,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_param_in_range(&info, param, false) {
+            return Ok(Value::Nil);
+        }
         Ok(Value::Real(crate::curve::curve_dist_at_param(&info, param)))
     });
 
@@ -1684,6 +1696,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_dist_in_range(&info, dist) {
+            return Ok(Value::Nil);
+        }
         Ok(Value::Real(crate::curve::curve_param_at_dist(&info, dist)))
     });
 
@@ -1697,10 +1712,11 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "curve ename/vla-object", actual: other.to_string() }),
         };
         let pt = parse_point(&args[1]).ok_or_else(|| LispError::TypeError { expected: "point list", actual: args[1].to_string() })?;
+        let extend = args.get(2).is_some_and(|v| v.is_truthy());
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
-        let closest = crate::curve::curve_closest_point_to(&info, pt);
+        let closest = crate::curve::curve_closest_point_to_ext(&info, pt, extend);
         Ok(Value::from_slice(&[Value::Real(closest[0]), Value::Real(closest[1]), Value::Real(closest[2])]))
     });
 
@@ -1795,6 +1811,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let br = b.lock().unwrap();
         let records = br.ent_get(handle, None).map_err(LispError::Cad)?;
         let info = crate::curve::extract_curve_info(&records);
+        if !crate::curve::curve_param_in_range(&info, param, true) {
+            return Ok(Value::Nil);
+        }
         let deriv = crate::curve::curve_second_deriv(&info, param);
         Ok(Value::from_slice(&[Value::Real(deriv[0]), Value::Real(deriv[1]), Value::Real(deriv[2])]))
     });
@@ -2648,6 +2667,8 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
         let br = b.lock().unwrap();
         let mut best: Option<([f64; 3], f64)> = None;
+        let want_int = modes.contains(&OsnapMode::Intersection);
+        let mut segs: Vec<([f64; 3], [f64; 3])> = Vec::new();
         let mut cur = br.ent_next(None);
         let mut visited = 0usize;
         while let Some(h) = cur {
@@ -2665,8 +2686,28 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                         best = Some((cand, d2));
                     }
                 }
+                if want_int {
+                    collect_osnap_segments(&recs, &mut segs);
+                }
             }
             cur = br.ent_next(Some(h));
+        }
+
+        if want_int && segs.len() >= 2 {
+            let cap = segs.len().min(2000);
+            for i in 0..cap {
+                for j in (i + 1)..cap {
+                    if let Some(cand) = segment_intersect_2d(segs[i].0, segs[i].1, segs[j].0, segs[j].1) {
+                        let dx = cand[0] - query_pt[0];
+                        let dy = cand[1] - query_pt[1];
+                        let dz = cand[2] - query_pt[2];
+                        let d2 = dx * dx + dy * dy + dz * dz;
+                        if best.is_none_or(|(_, best_d2)| d2 < best_d2) {
+                            best = Some((cand, d2));
+                        }
+                    }
+                }
+            }
         }
 
         match best {
@@ -2692,6 +2733,7 @@ enum OsnapMode {
     Insert,
     Nearest,
     Perpendicular,
+    Intersection,
 }
 
 fn parse_osnap_modes(mode_str: &str) -> Vec<OsnapMode> {
@@ -2713,6 +2755,8 @@ fn parse_osnap_modes(mode_str: &str) -> Vec<OsnapMode> {
             Some(OsnapMode::Node)
         } else if tok.starts_with("INS") {
             Some(OsnapMode::Insert)
+        } else if tok.starts_with("INT") {
+            Some(OsnapMode::Intersection)
         } else if tok.starts_with("NEA") {
             Some(OsnapMode::Nearest)
         } else if tok.starts_with("PER") {
@@ -2727,6 +2771,48 @@ fn parse_osnap_modes(mode_str: &str) -> Vec<OsnapMode> {
         }
     }
     out
+}
+
+fn collect_osnap_segments(recs: &[(i16, DxfValue)], out: &mut Vec<([f64; 3], [f64; 3])>) {
+    let info = crate::curve::extract_curve_info(recs);
+    match &info.geometry {
+        crate::curve::CurveGeometry::Line { start, end, .. } => out.push((*start, *end)),
+        crate::curve::CurveGeometry::Polyline { segments, .. } => {
+            for seg in segments {
+                if let crate::curve::PolySegment::Line { p1, p2, .. } = seg {
+                    out.push((*p1, *p2));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn segment_intersect_2d(
+    a1: [f64; 3],
+    a2: [f64; 3],
+    b1: [f64; 3],
+    b2: [f64; 3],
+) -> Option<[f64; 3]> {
+    let r = [a2[0] - a1[0], a2[1] - a1[1]];
+    let s = [b2[0] - b1[0], b2[1] - b1[1]];
+    let denom = r[0] * s[1] - r[1] * s[0];
+    if denom.abs() <= 1e-12 {
+        return None;
+    }
+    let qp = [b1[0] - a1[0], b1[1] - a1[1]];
+    let t = (qp[0] * s[1] - qp[1] * s[0]) / denom;
+    let u = (qp[0] * r[1] - qp[1] * r[0]) / denom;
+    if (-1e-9..=1.0 + 1e-9).contains(&t) && (-1e-9..=1.0 + 1e-9).contains(&u) {
+        let tc = t.clamp(0.0, 1.0);
+        Some([
+            a1[0] + tc * r[0],
+            a1[1] + tc * r[1],
+            a1[2] + tc * (a2[2] - a1[2]),
+        ])
+    } else {
+        None
+    }
 }
 
 fn collect_osnap_candidates(

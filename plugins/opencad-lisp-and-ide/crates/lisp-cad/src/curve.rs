@@ -825,6 +825,108 @@ pub fn curve_closest_point_to(info: &CurveInfo, pt: [f64; 3]) -> [f64; 3] {
     curve_closest_point_and_param(info, pt).0
 }
 
+pub fn curve_dist_in_range(info: &CurveInfo, dist_val: f64) -> bool {
+    if matches!(info.geometry, CurveGeometry::Empty) || !dist_val.is_finite() {
+        return false;
+    }
+    let total = curve_total_length(info);
+    dist_val >= -1e-9 && dist_val <= total + 1e-9
+}
+
+pub fn curve_param_in_range(info: &CurveInfo, param: f64, allow_periodic_wrap: bool) -> bool {
+    if matches!(info.geometry, CurveGeometry::Empty) || !param.is_finite() {
+        return false;
+    }
+    if allow_periodic_wrap && curve_is_periodic(info) {
+        return true;
+    }
+    let start = curve_start_param(info);
+    let end = curve_end_param(info);
+    param >= start - 1e-9 && param <= end + 1e-9
+}
+
+pub fn curve_closest_point_to_ext(info: &CurveInfo, pt: [f64; 3], extend: bool) -> [f64; 3] {
+    if !extend {
+        return curve_closest_point_to(info, pt);
+    }
+    match &info.geometry {
+        CurveGeometry::Line { start, end, length } => {
+            if *length <= GEOM_EPS {
+                return *start;
+            }
+            let vx = end[0] - start[0];
+            let vy = end[1] - start[1];
+            let vz = end[2] - start[2];
+            let len_sq = vx * vx + vy * vy + vz * vz;
+            let u = ((pt[0] - start[0]) * vx
+                + (pt[1] - start[1]) * vy
+                + (pt[2] - start[2]) * vz)
+                / len_sq;
+            [
+                start[0] + u * vx,
+                start[1] + u * vy,
+                start[2] + u * vz,
+            ]
+        }
+        CurveGeometry::Arc { center, radius, .. } => {
+            let dx = pt[0] - center[0];
+            let dy = pt[1] - center[1];
+            let ang = if dx * dx + dy * dy > 1e-18 {
+                dy.atan2(dx)
+            } else {
+                0.0
+            };
+            [
+                center[0] + radius * ang.cos(),
+                center[1] + radius * ang.sin(),
+                center[2],
+            ]
+        }
+        CurveGeometry::Polyline {
+            segments,
+            is_closed: false,
+            ..
+        } if !segments.is_empty() => {
+            let mut best = curve_closest_point_to(info, pt);
+            let mut best_d2 = dist_sq(pt, best);
+            // Extend first straight segment backward (u <= 1.0)
+            if let PolySegment::Line { p1, p2, length } = &segments[0] {
+                if *length > GEOM_EPS {
+                    let vx = p2[0] - p1[0];
+                    let vy = p2[1] - p1[1];
+                    let vz = p2[2] - p1[2];
+                    let u = (((pt[0] - p1[0]) * vx + (pt[1] - p1[1]) * vy + (pt[2] - p1[2]) * vz)
+                        / (vx * vx + vy * vy + vz * vz))
+                        .min(1.0);
+                    let cand = [p1[0] + u * vx, p1[1] + u * vy, p1[2] + u * vz];
+                    let d2 = dist_sq(pt, cand);
+                    if d2 < best_d2 {
+                        best_d2 = d2;
+                        best = cand;
+                    }
+                }
+            }
+            // Extend last straight segment forward (u >= 0.0)
+            if let PolySegment::Line { p1, p2, length } = &segments[segments.len() - 1] {
+                if *length > GEOM_EPS {
+                    let vx = p2[0] - p1[0];
+                    let vy = p2[1] - p1[1];
+                    let vz = p2[2] - p1[2];
+                    let u = (((pt[0] - p1[0]) * vx + (pt[1] - p1[1]) * vy + (pt[2] - p1[2]) * vz)
+                        / (vx * vx + vy * vy + vz * vz))
+                        .max(0.0);
+                    let cand = [p1[0] + u * vx, p1[1] + u * vy, p1[2] + u * vz];
+                    if dist_sq(pt, cand) < best_d2 {
+                        best = cand;
+                    }
+                }
+            }
+            best
+        }
+        _ => curve_closest_point_to(info, pt),
+    }
+}
+
 /// Returns `Some(param)` if `pt` lies on the curve within tolerance, else `None`.
 pub fn curve_param_at_point(info: &CurveInfo, pt: [f64; 3]) -> Option<f64> {
     if matches!(info.geometry, CurveGeometry::Empty) {

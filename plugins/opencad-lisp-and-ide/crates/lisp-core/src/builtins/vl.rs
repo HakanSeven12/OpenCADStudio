@@ -19,21 +19,26 @@ pub fn register(env: &mut Env) {
             Value::Str(s) => s,
             other => return Err(LispError::TypeError { expected: "target string", actual: other.to_string() }),
         };
-        let start_pos = if args.len() == 3 {
-            match &args[2] {
-                Value::Int(n) => *n.max(&0) as usize,
-                other => return Err(LispError::TypeError { expected: "integer start position", actual: other.to_string() }),
-            }
-        } else {
-            0
+        let start_pos = match args.get(2) {
+            None | Some(Value::Nil) => 0usize,
+            Some(Value::Int(n)) => *n.max(&0) as usize,
+            Some(other) => return Err(LispError::TypeError { expected: "integer start position", actual: other.to_string() }),
         };
 
-        if start_pos >= string.len() {
-            return Ok(Value::Nil);
-        }
+        let start_byte = match string.char_indices().nth(start_pos) {
+            Some((b, _)) => b,
+            None => {
+                return if pattern.is_empty() && start_pos == string.chars().count() {
+                    Ok(Value::Int(start_pos as i64))
+                } else {
+                    Ok(Value::Nil)
+                };
+            }
+        };
 
-        if let Some(pos) = string[start_pos..].find(pattern) {
-            Ok(Value::Int((start_pos + pos) as i64))
+        if let Some(rel_byte) = string[start_byte..].find(pattern.as_str()) {
+            let char_idx = string[..start_byte + rel_byte].chars().count();
+            Ok(Value::Int(char_idx as i64))
         } else {
             Ok(Value::Nil)
         }
@@ -290,21 +295,18 @@ pub fn register(env: &mut Env) {
             Value::Str(s) => s,
             other => return Err(LispError::TypeError { expected: "target string", actual: other.to_string() }),
         };
-        let start_pos = if args.len() == 4 {
-            match &args[3] {
-                Value::Int(n) => *n.max(&0) as usize,
-                other => return Err(LispError::TypeError { expected: "integer start position", actual: other.to_string() }),
-            }
-        } else {
-            0
+        let start_pos = match args.get(3) {
+            None | Some(Value::Nil) => 0usize,
+            Some(Value::Int(n)) => *n.max(&0) as usize,
+            Some(other) => return Err(LispError::TypeError { expected: "integer start position", actual: other.to_string() }),
         };
 
-        if start_pos >= string.len() {
+        let Some((start_byte, _)) = string.char_indices().nth(start_pos) else {
             return Ok(Value::Str(string.clone()));
-        }
+        };
 
-        let prefix = &string[..start_pos];
-        let remainder = &string[start_pos..];
+        let prefix = &string[..start_byte];
+        let remainder = &string[start_byte..];
 
         if let Some(pos) = remainder.find(pattern) {
             let mut result = String::with_capacity(string.len() + new_str.len());
@@ -611,10 +613,13 @@ pub fn register(env: &mut Env) {
 
     env.def_subr("VL-LIST-LENGTH", |args, _| {
         if args.len() != 1 { return Err(LispError::WrongArgCount { expected: "1", actual: args.len() }); }
-        if let Some(items) = args[0].to_vec() {
-            Ok(Value::Int(items.len() as i64))
-        } else if args[0].is_nil() {
+        if args[0].is_nil() {
             Ok(Value::Int(0))
+        } else if let Some(items) = args[0].to_vec() {
+            Ok(Value::Int(items.len() as i64))
+        } else if matches!(args[0], Value::Cons(_)) {
+            // Standard Visual LISP: dotted / improper list returns nil (not an error)
+            Ok(Value::Nil)
         } else {
             Err(LispError::TypeError { expected: "list", actual: args[0].to_string() })
         }
@@ -743,9 +748,28 @@ pub fn register(env: &mut Env) {
             other => return Err(LispError::TypeError { expected: "dest file string", actual: other.to_string() }),
         };
 
-        match std::fs::copy(src, dst) {
-            Ok(bytes) => Ok(Value::Int(bytes as i64)),
-            Err(_) => Ok(Value::Nil),
+        let append = args.get(2).is_some_and(|v| v.is_truthy());
+        if append {
+            use std::io::Write;
+            let Ok(bytes) = std::fs::read(src) else {
+                return Ok(Value::Nil);
+            };
+            let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(dst) else {
+                return Ok(Value::Nil);
+            };
+            match out.write_all(&bytes) {
+                Ok(_) => Ok(Value::Int(bytes.len() as i64)),
+                Err(_) => Ok(Value::Nil),
+            }
+        } else {
+            // Standard CAD LISP: without append=T, refuse to overwrite an existing destination file
+            if Path::new(dst).exists() {
+                return Ok(Value::Nil);
+            }
+            match std::fs::copy(src, dst) {
+                Ok(bytes) => Ok(Value::Int(bytes as i64)),
+                Err(_) => Ok(Value::Nil),
+            }
         }
     });
 

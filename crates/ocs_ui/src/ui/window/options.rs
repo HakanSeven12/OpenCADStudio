@@ -17,6 +17,7 @@ use crate::ui::messages::SelectionMsg;
 use crate::ui::messages::SaveMsg;
 use crate::ui::messages::GripMsg;
 use crate::ui::messages::PluginMsg;
+use crate::ui::messages::SnapMsg;
 
 /// Width of the vertical tab rail. Wide enough for the longest translated
 /// page name; German and Russian are the ones that set it.
@@ -960,7 +961,7 @@ pub fn view_window<'a>(
                 text(crate::t!("Snap marker color")).size(12).width(140),
                 snap_swatch,
                 text_input(crate::t!("#RRGGBB or blank").as_ref(), snap_marker_color_input)
-                    .on_input(Message::SnapMarkerColorChanged)
+                    .on_input(|v0| Message::Snap(SnapMsg::MarkerColorChanged(v0)))
                     .width(150),
             ]
             .spacing(10)
@@ -2004,7 +2005,7 @@ pub fn view_window<'a>(
         row![
             text(crate::t!("Drafting rotation")).size(12).width(150),
             text_input("0", snap_angle_input)
-                .on_input(Message::SnapAngleInputChanged)
+                .on_input(|v0| Message::Snap(SnapMsg::AngleInputChanged(v0)))
                 .width(110),
             text(crate::t!("degrees")).size(11),
         ]
@@ -2035,7 +2036,7 @@ pub fn view_window<'a>(
             slider(
                 1..=20,
                 model_space.snap_marker_size.clamp(1, 20),
-                Message::SnapMarkerSizeChanged,
+                |v0| Message::Snap(SnapMsg::MarkerSizeChanged(v0)),
             )
             .step(1)
             .width(Fill),

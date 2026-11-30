@@ -2629,6 +2629,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::SnapMsg;
     use crate::ui::messages::ViewportMsg;
     use crate::ui::messages::RecoveryMsg;
     use crate::ui::messages::LayoutMsg;
@@ -7274,7 +7275,7 @@ DEAD
 
         let _ = app.update(Message::CommandInput("LINE".to_string()));
         let _ = app.update(Message::CommandSubmit);
-        let _ = app.update(Message::SnapOverrideMtp);
+        let _ = app.update(Message::Snap(SnapMsg::OverrideMtp));
 
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().map(|c| c.name()),

@@ -186,6 +186,7 @@ pub(crate) use self::open::*;
 pub(crate) use self::save::*;
 pub(crate) use self::autosave::*;
 pub(crate) use self::plot::*;
+use crate::ui::messages::WebMsg;
 
 #[cfg(test)]
 mod plot_owner_aci_tests;
@@ -231,7 +232,7 @@ impl OpenCADStudio {
                 host_bridge::clear_pending_saves();
                 self.read_only = read_only;
                 self.active_modal = None;
-                self.update(Message::WebFileDropped(name, bytes, None, !read_only))
+                self.update(Message::Web(WebMsg::FileDropped(name, bytes, None, !read_only)))
             }
             HostCommand::RequestSave { format } => {
                 if self.read_only {

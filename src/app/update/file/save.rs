@@ -2,6 +2,7 @@ use super::*;
 use super::super::util::*;
 use crate::ui::window::wblock::WblockMsg;
 use crate::ui::messages::SaveMsg;
+use crate::ui::messages::WebMsg;
 
 impl OpenCADStudio {
     /// Write `source` to `path` (WBLOCK and -WBLOCK): an existing block, the
@@ -155,12 +156,12 @@ impl OpenCADStudio {
                     )
                     .await
                 },
-                move |result| Message::WebWblockSerialized {
+                move |result| Message::Web(WebMsg::WblockSerialized {
                     block_name: display,
                     path,
                     filename,
                     result,
-                },
+                }),
             )
         }
     }
@@ -252,12 +253,12 @@ impl OpenCADStudio {
                 async move {
                     crate::io::serialize_prepared_document(&prepared, &ext, false, None).await
                 },
-                move |result| Message::WebWblockSerialized {
+                move |result| Message::Web(WebMsg::WblockSerialized {
                     block_name,
                     path,
                     filename,
                     result,
-                },
+                }),
             )
         }
     }
@@ -373,7 +374,7 @@ impl OpenCADStudio {
                 }
                 results
             },
-            move |results| Message::WebSaveallSerialized { skipped, results },
+            move |results| Message::Web(WebMsg::SaveallSerialized { skipped, results }),
         )
     }
 
@@ -667,14 +668,14 @@ impl OpenCADStudio {
         let Some(pending) = self.pending_web_thumbnail_save.take() else {
             return Task::none();
         };
-        Task::done(Message::WebSaveScreenshot {
+        Task::done(Message::Web(WebMsg::SaveScreenshot {
             tab_id: pending.tab_id,
             filename: pending.filename,
             ext: pending.ext,
             version: pending.version,
             bounds: Some(pending.bounds),
             screenshot: crate::sys::capture_canvas(),
-        })
+        }))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -757,7 +758,7 @@ impl OpenCADStudio {
                 )
                 .await
             },
-            move |result| Message::WebSaveSerialized {
+            move |result| Message::Web(WebMsg::SaveSerialized {
                 tab_id,
                 filename,
                 autosave_key,
@@ -766,7 +767,7 @@ impl OpenCADStudio {
                 edit_revision,
                 camera_generation,
                 result,
-            },
+            }),
         )
     }
 
@@ -846,7 +847,7 @@ impl OpenCADStudio {
                     };
                     (result, bytes)
                 },
-                move |(result, bytes)| Message::WebSaveWritten {
+                move |(result, bytes)| Message::Web(WebMsg::SaveWritten {
                     tab_id,
                     filename: picked_name,
                     autosave_key,
@@ -856,7 +857,7 @@ impl OpenCADStudio {
                     camera_generation,
                     result,
                     bytes,
-                },
+                }),
             );
         }
         // The download is the only artifact of the save — fire it even if the
@@ -961,7 +962,7 @@ impl OpenCADStudio {
                         .await
                         .map(|_| path)
                 },
-                Message::WebRecentStored,
+                |v0| Message::Web(WebMsg::RecentStored(v0)),
             )
         };
         let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
@@ -2225,13 +2226,13 @@ impl OpenCADStudio {
                                 crate::io::fs_access::pick_save_handle(tab_id, &pick_suggested, ext)
                                     .await
                             },
-                            move |picked| Message::WebSaveHandlePicked {
+                            move |picked| Message::Web(WebMsg::SaveHandlePicked {
                                 tab_id,
                                 filename: suggested,
                                 ext: ext.to_string(),
                                 version,
                                 picked,
-                            },
+                            }),
                         ),
                     ])
                 }
@@ -2292,14 +2293,14 @@ impl OpenCADStudio {
         let bounds =
             crate::ui::wrap_bar::dropdown_bounds(crate::app::view::VIEWPORT_CAPTURE_BOUNDS_ID);
         let Some(bounds) = bounds else {
-            return Task::done(Message::WebSaveScreenshot {
+            return Task::done(Message::Web(WebMsg::SaveScreenshot {
                 tab_id,
                 filename,
                 ext,
                 version,
                 bounds: None,
                 screenshot: None,
-            });
+            }));
         };
         self.pending_web_thumbnail_save = Some(crate::app::PendingWebThumbnailSave {
             tab_id,

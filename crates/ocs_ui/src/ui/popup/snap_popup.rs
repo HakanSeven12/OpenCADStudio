@@ -8,6 +8,7 @@ use crate::ui::message::Message;
 use crate::snap::{SnapType, Snapper, ALL_SNAP_MODES};
 use crate::t;
 use crate::ui::statusbar::status_menu::Entry;
+use crate::ui::messages::SnapMsg;
 
 pub fn menu_entries<'a>(
     snapper: &'a Snapper,
@@ -18,8 +19,8 @@ pub fn menu_entries<'a>(
     let none_on = snapper.none_on();
 
     let header = row![
-        header_btn("Select All", Message::SnapSelectAll, !all_on),
-        header_btn("Clear All", Message::SnapClearAll, !none_on),
+        header_btn("Select All", Message::Snap(SnapMsg::SelectAll), !all_on),
+        header_btn("Clear All", Message::Snap(SnapMsg::ClearAll), !none_on),
     ]
     .spacing(1)
     .padding([4u16, 8]);

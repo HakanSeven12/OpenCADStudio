@@ -3949,7 +3949,7 @@ impl OpenCADStudio {
         } else {
             Task::perform(
                 crate::io::web_autosave::scan(),
-                Message::WebAutosavesScanned,
+                |v0| Message::Web(WebMsg::AutosavesScanned(v0)),
             )
         };
         // URL deep link (`?file=…`): a shareable/embeddable link that opens a
@@ -3984,7 +3984,7 @@ impl OpenCADStudio {
                         }
                     }
                     Task::perform(crate::io::web_link::open_link(target), |outcome| {
-                        Message::WebLinkSettled(outcome)
+                        Message::Web(WebMsg::LinkSettled(outcome))
                     })
                 }
                 crate::io::web_link::ParsedLink::Ignored(refusal, value) => {
@@ -4017,3 +4017,5 @@ use std::path::PathBuf;
 mod bootstrap;
 pub use self::bootstrap::*;
 use crate::app::update::qselect::QSelectMsg;
+#[cfg(target_arch = "wasm32")]
+use crate::ui::messages::WebMsg;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::messages::BlockEditMsg;
 
 #[test]
 fn locked_bedit_no_selection_opens_edit_block_definition_dialog() {
@@ -50,11 +51,11 @@ fn locked_bedit_dialog_select_existing_block() {
     app.tabs[tab].scene.deselect_all();
     let _ = app.dispatch_command("BEDIT");
 
-    let _ = app.update(Message::BlockEditPickerSelect("WINDOW".to_string()));
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerSelect("WINDOW".to_string())));
     let picker = app.block_edit_picker.as_ref().unwrap();
     assert_eq!(picker.name, "WINDOW");
 
-    let _ = app.update(Message::BlockEditPickerApply);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerApply));
     assert_eq!(app.active_modal, None);
     assert!(app.tabs[tab].active_block_edit.is_some());
     assert_eq!(
@@ -74,15 +75,15 @@ fn locked_bedit_dialog_name_validation() {
     app.tabs[tab].scene.deselect_all();
     let _ = app.dispatch_command("BEDIT");
 
-    let _ = app.update(Message::BlockEditPickerName("INVALID/NAME".to_string()));
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("INVALID/NAME".to_string())));
     assert!(app.block_edit_picker.as_ref().unwrap().error.is_some());
 
-    let _ = app.update(Message::BlockEditPickerApply);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerApply));
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditPicker));
     assert!(app.tabs[tab].active_block_edit.is_none());
 
-    let _ = app.update(Message::BlockEditPickerName("".to_string()));
-    let _ = app.update(Message::BlockEditPickerApply);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("".to_string())));
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerApply));
     assert_eq!(
         app.block_edit_picker.as_ref().unwrap().error.as_deref(),
         Some("The name must be at least one character long."),
@@ -91,7 +92,7 @@ fn locked_bedit_dialog_name_validation() {
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditPicker));
     assert!(app.tabs[tab].active_block_edit.is_none());
 
-    let _ = app.update(Message::BlockEditPickerName("USABLE".to_string()));
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("USABLE".to_string())));
     assert!(
         app.block_edit_picker.as_ref().unwrap().error.is_none(),
         "typing a name retires the refusal"
@@ -109,10 +110,10 @@ fn locked_bedit_dialog_create_new_block_closes_without_saving() {
     app.tabs[tab].scene.deselect_all();
     let _ = app.dispatch_command("BEDIT");
 
-    let _ = app.update(Message::BlockEditPickerName("BRAND_NEW".to_string()));
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("BRAND_NEW".to_string())));
     assert!(app.block_edit_picker.as_ref().unwrap().error.is_none());
 
-    let _ = app.update(Message::BlockEditPickerApply);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerApply));
     assert_eq!(app.active_modal, None);
     assert!(app.tabs[tab].active_block_edit.is_some());
     assert_eq!(
@@ -146,8 +147,8 @@ fn locked_bedit_dialog_create_new_block_discard_dirty_leaves_no_block() {
     app.tabs[tab].scene.deselect_all();
     let _ = app.dispatch_command("BEDIT");
 
-    let _ = app.update(Message::BlockEditPickerName("BRAND_NEW2".to_string()));
-    let _ = app.update(Message::BlockEditPickerApply);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("BRAND_NEW2".to_string())));
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerApply));
     assert!(app.tabs[tab].active_block_edit.is_some());
 
     circle(&mut app, 1.0);
@@ -156,7 +157,7 @@ fn locked_bedit_dialog_create_new_block_discard_dirty_leaves_no_block() {
     let _ = app.dispatch_command("BCLOSE");
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditChanges));
 
-    let _ = app.update(Message::BlockEditChangesDiscard);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesDiscard));
     assert_eq!(app.active_modal, None);
     assert!(app.tabs[tab].active_block_edit.is_none());
     assert!(
@@ -178,8 +179,8 @@ fn locked_bedit_dialog_create_new_block_save_persists_and_undoes() {
     app.tabs[tab].scene.deselect_all();
     let _ = app.dispatch_command("BEDIT");
 
-    let _ = app.update(Message::BlockEditPickerName("SAVED_BLOCK".to_string()));
-    let _ = app.update(Message::BlockEditPickerApply);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName("SAVED_BLOCK".to_string())));
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerApply));
     assert!(app.tabs[tab].active_block_edit.is_some());
 
     circle(&mut app, 1.0);
@@ -260,6 +261,6 @@ fn locked_bedit_discard_preserves_block_epoch_and_render_caches() {
     begin(&mut app, reference);
     circle(&mut app, 1.0);
     let _ = app.dispatch_command("BCLOSE");
-    let _ = app.update(Message::BlockEditChangesDiscard);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesDiscard));
     assert_eq!(app.tabs[tab].scene.epochs.block_epoch, epoch_before);
 }

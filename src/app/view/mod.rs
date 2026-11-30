@@ -327,6 +327,11 @@ use crate::ui::messages::SaveMsg;
 use crate::ui::messages::ControlMsg;
 use crate::ui::messages::GripMsg;
 use crate::ui::messages::PluginMsg;
+use crate::ui::messages::SnapMsg;
+use crate::ui::messages::TableMsg;
+use crate::ui::messages::OsWindowMsg;
+#[cfg(target_arch = "wasm32")]
+use crate::ui::messages::WebMsg;
 
 // Re-export the text-input element ids so sibling modules can address them at
 // the `view::` path as before the split.
@@ -544,14 +549,14 @@ pub(crate) fn window_event_with_context(
         iced::Event::Window(window::Event::CloseRequested) => {
             Some(Message::WindowCloseRequested(win_id))
         }
-        iced::Event::Window(window::Event::Closed) => Some(Message::OsWindowClosed(win_id)),
+        iced::Event::Window(window::Event::Closed) => Some(Message::OsWindow(OsWindowMsg::Closed(win_id))),
         #[cfg(not(target_arch = "wasm32"))]
         iced::Event::Window(window::Event::Resized(sz)) if !is_main => {
-            Some(Message::OsWindowResized(win_id, sz.width, sz.height))
+            Some(Message::OsWindow(OsWindowMsg::Resized(win_id, sz.width, sz.height)))
         }
         // The main window's moves too: dialogs open over it (`os_window_moved`).
         #[cfg(not(target_arch = "wasm32"))]
-        iced::Event::Window(window::Event::Moved(at)) => Some(Message::OsWindowMoved(win_id, at)),
+        iced::Event::Window(window::Event::Moved(at)) => Some(Message::OsWindow(OsWindowMsg::Moved(win_id, at))),
         // Keys typed in a window of its own stay with its widgets; only Esc,
         // an unclaimed Enter and the list's Up and Down reach its dialog.
         #[cfg(not(target_arch = "wasm32"))]
@@ -576,7 +581,7 @@ pub(crate) fn window_event_with_context(
                             .iter()
                             .any(|s| value.eq_ignore_ascii_case(s)) =>
                 {
-                    return Some(Message::OsWindowKey(win_id, value.to_ascii_uppercase()));
+                    return Some(Message::OsWindow(OsWindowMsg::Key(win_id, value.to_ascii_uppercase())));
                 }
                 keyboard::Key::Named(keyboard::key::Named::Escape) => "ESCAPE",
                 keyboard::Key::Named(keyboard::key::Named::Enter) if status == Status::Ignored => {
@@ -599,7 +604,7 @@ pub(crate) fn window_event_with_context(
                 }
                 _ => return None,
             };
-            Some(Message::OsWindowKey(win_id, name.to_string()))
+            Some(Message::OsWindow(OsWindowMsg::Key(win_id, name.to_string())))
         }
         #[cfg(not(target_arch = "wasm32"))]
         iced::Event::Keyboard(keyboard::Event::KeyReleased { .. }) if !is_main => None,
@@ -608,11 +613,11 @@ pub(crate) fn window_event_with_context(
         }
         #[cfg(not(target_arch = "wasm32"))]
         iced::Event::Window(window::Event::Opened { scale_factor, .. }) if !is_main => {
-            Some(Message::OsWindowScale(win_id, scale_factor))
+            Some(Message::OsWindow(OsWindowMsg::Scale(win_id, scale_factor)))
         }
         #[cfg(not(target_arch = "wasm32"))]
         iced::Event::Window(window::Event::Rescaled(scale_factor)) if !is_main => {
-            Some(Message::OsWindowScale(win_id, scale_factor))
+            Some(Message::OsWindow(OsWindowMsg::Scale(win_id, scale_factor)))
         }
         // The ribbon's arrows sit on whole physical pixels.
         iced::Event::Window(window::Event::Opened {
@@ -744,10 +749,10 @@ pub(crate) fn window_event_with_context(
             if accel && status == Status::Captured {
                 if let keyboard::Key::Character(value) = &key {
                     if value.eq_ignore_ascii_case("v") {
-                        return Some(Message::WebFieldPaste);
+                        return Some(Message::Web(WebMsg::FieldPaste));
                     }
                     if value.eq_ignore_ascii_case("c") {
-                        return Some(Message::WebFieldCopy);
+                        return Some(Message::Web(WebMsg::FieldCopy));
                     }
                 }
             }
@@ -4516,7 +4521,7 @@ impl OpenCADStudio {
             .as_ref()
             .is_some_and(|dwell| !dwell.snap_resolved || dwell.preview_dirty)
         {
-            crate::app::tool_windows::main_window_frames().map(|_| Message::SnapDwellTick)
+            crate::app::tool_windows::main_window_frames().map(|_| Message::Snap(SnapMsg::DwellTick))
         } else {
             Subscription::none()
         };
@@ -6548,7 +6553,7 @@ fn value_list_panel(popup: &crate::app::visibility::TablePopup) -> Element<'_, M
                 .spacing(2)
                 .align_y(iced::Center),
             )
-            .on_press(Message::TableRowPick(idx))
+            .on_press(Message::Table(TableMsg::RowPick(idx)))
             .padding([3, 10])
             .width(Fill),
         );

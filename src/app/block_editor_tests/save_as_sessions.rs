@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::messages::DocTabMsg;
+use crate::ui::messages::BlockEditMsg;
 
 #[test]
 fn save_as_forks_unsaved_edits_and_undoes_as_one_drawing_step() {
@@ -890,18 +891,18 @@ fn dirty_close_cancel_discard_and_save_follow_the_checkpoint() {
     circle(&mut app, 1.0);
     let _ = app.dispatch_command("BCLOSE");
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditChanges));
-    let _ = app.update(Message::BlockEditChangesCancel);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesCancel));
     assert!(app.tabs[app.active_tab].active_block_edit.is_some());
     assert_eq!(members(&app).len(), 2);
     let _ = app.dispatch_command("BCLOSE");
-    let _ = app.update(Message::BlockEditChangesDiscard);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesDiscard));
     assert!(app.tabs[app.active_tab].active_block_edit.is_none());
     assert_eq!(members(&app).len(), 1);
     assert_eq!(main_depth(&app), 0);
     begin(&mut app, reference);
     circle(&mut app, 2.0);
     let _ = app.dispatch_command("BCLOSE");
-    let _ = app.update(Message::BlockEditChangesSave);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesSave));
     assert!(app.tabs[app.active_tab].active_block_edit.is_none());
     assert_eq!(members(&app).len(), 2);
     assert_eq!(main_depth(&app), 1);
@@ -935,13 +936,13 @@ fn dirty_switch_can_cancel_and_never_nests_sessions() {
     circle(&mut app, 1.0);
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", other.value()));
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditChanges));
-    let _ = app.update(Message::BlockEditChangesCancel);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesCancel));
     assert_eq!(
         app.tabs[i].active_block_edit_session().unwrap().block_name,
         "EDIT_ME"
     );
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", other.value()));
-    let _ = app.update(Message::BlockEditChangesSave);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesSave));
     assert_eq!(app.tabs[i].block_edits.len(), 1);
     assert_eq!(
         app.tabs[i].active_block_edit_session().unwrap().block_name,
@@ -958,10 +959,10 @@ fn tab_close_prompts_for_block_edits_before_drawing_changes() {
     circle(&mut app, 1.0);
     let _ = app.update(Message::TabClose(id));
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditChanges));
-    let _ = app.update(Message::BlockEditChangesCancel);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesCancel));
     assert!(app.tabs.iter().any(|t| t.id == id));
     let _ = app.update(Message::TabClose(id));
-    let _ = app.update(Message::BlockEditChangesDiscard);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesDiscard));
     assert!(!app.tabs.iter().any(|t| t.id == id));
 }
 
@@ -1100,11 +1101,11 @@ fn quit_prompts_for_block_edits_before_unsaved_drawing_changes() {
     circle(&mut app, 1.0);
     let _ = app.request_quit_with_block_edits();
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditChanges));
-    let _ = app.update(Message::BlockEditChangesCancel);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesCancel));
     assert!(app.pending_close.is_none());
     assert!(app.tabs[app.active_tab].active_block_edit.is_some());
     let _ = app.request_quit_with_block_edits();
-    let _ = app.update(Message::BlockEditChangesSave);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesSave));
     assert!(app.tabs[app.active_tab].active_block_edit.is_none());
     assert_eq!(app.active_modal, Some(ModalKind::Unsaved));
     assert!(matches!(app.pending_close, Some(super::super::PendingClose::Quit)));
@@ -1149,7 +1150,7 @@ fn close_all_resumes_after_discarding_a_dirty_block() {
     circle(&mut app, 1.0);
     let _ = app.update(Message::DocTab(DocTabMsg::CloseAll));
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditChanges));
-    let _ = app.update(Message::BlockEditChangesDiscard);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesDiscard));
     assert!(!app
         .tabs
         .iter()

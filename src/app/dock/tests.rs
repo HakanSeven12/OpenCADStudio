@@ -2253,7 +2253,7 @@ fn block_edit_entry_dialog_answers_an_empty_name_when_ok_is_clicked() {
     app.tabs[tab].scene.deselect_all();
     let _ = app.dispatch_command("BEDIT");
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditPicker));
-    let _ = app.update(Message::BlockEditPickerName(String::new()));
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::PickerName(String::new())));
     assert!(app.block_edit_picker.as_ref().unwrap().error.is_none());
     assert!(
         try_find_in_view(&app, "The name must be at least one character long.").is_none(),
@@ -3279,6 +3279,8 @@ use crate::ui::window::layers::LayerMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::OsWindowMsg;
+use crate::ui::messages::BlockEditMsg;
 
 /// A dock app whose main window stands at the screen's origin, with Quick
 /// Calc in a window of its own on a second screen to the right (physical
@@ -3570,7 +3572,7 @@ fn esc_puts_a_dragged_pallet_window_back() {
         PALLET_WINDOW_AT.x,
         "it moved"
     );
-    let _ = app.update_root(Message::OsWindowKey(window, "ESCAPE".into()));
+    let _ = app.update_root(Message::OsWindow(OsWindowMsg::Key(window, "ESCAPE".into())));
     assert!(app.dock_drag.is_none());
     let back = os_window(&app, window).placement;
     assert_eq!((back.x, back.y), (PALLET_WINDOW_AT.x, PALLET_WINDOW_AT.y));
@@ -3701,7 +3703,7 @@ fn an_auto_hiding_pallet_window_folds_to_its_title_bar() {
         .collect();
     assert_eq!(widths, vec![crate::ui::dock::DOCK_FLOAT_BAR_W + outline]);
     // The system reports the folded size: the window keeps its own.
-    let _ = app.update_root(Message::OsWindowResized(window, widths[0], full.h));
+    let _ = app.update_root(Message::OsWindow(OsWindowMsg::Resized(window, widths[0], full.h)));
     let kept = app.dock.detached[&PanelId::QuickCalc];
     assert_eq!((kept.w, kept.h), (full.w, full.h));
     // The pointer back: open.
@@ -3765,7 +3767,7 @@ fn a_pallet_window_draws_its_title_bar_and_menu() {
     let sent: Vec<Message> = ui.into_messages().collect();
     assert!(sent
         .iter()
-        .any(|m| matches!(m, Message::OsWindowReturn(w) if *w == window)));
+        .any(|m| matches!(m, Message::OsWindow(OsWindowMsg::Return(w)) if *w == window)));
 }
 
 // ── Tearing a pallet out of the main window (desktop) ───────────────────────
@@ -3919,7 +3921,7 @@ fn esc_puts_a_torn_out_pallet_back() {
         let before = app_for_tear_out().0.dock.location(PanelId::Properties);
         let (mut app, _, window, _) = torn_out();
         let esc = if in_torn_window {
-            Message::OsWindowKey(window, "ESCAPE".into())
+            Message::OsWindow(OsWindowMsg::Key(window, "ESCAPE".into()))
         } else {
             Message::Dock(DockMsg::DragCancel)
         };
@@ -4055,12 +4057,12 @@ fn a_pallet_window_moved_by_the_system_docks_unless_cancelled() {
         let (mut app, window) = app_with_pallet_window();
         system_moving(&mut app, window);
         let over_strip = window_at_for(iced::Point::new(10.0, 400.0));
-        let _ = app.update_root(Message::OsWindowMoved(window, over_strip));
+        let _ = app.update_root(Message::OsWindow(OsWindowMsg::Moved(window, over_strip)));
         assert!(docks_left(drag_target(&app)), "{:?}", drag_target(&app));
         if cancelled {
             let s = PALLET_WINDOW_SCALE;
             let start = iced::Point::new(PALLET_WINDOW_AT.x / s, PALLET_WINDOW_AT.y / s);
-            let _ = app.update_root(Message::OsWindowMoved(window, start));
+            let _ = app.update_root(Message::OsWindow(OsWindowMsg::Moved(window, start)));
         }
         let _ = release_window(&mut app, window);
         if cancelled {
@@ -4101,7 +4103,7 @@ fn a_torn_out_pallet_handed_to_the_system_still_docks() {
     app.dock_workspace_origin = Some(iced::Point::ORIGIN);
     // The system moved the window so that the pointer is over the left strip.
     let at = iced::Point::new(100.0 + 10.0 - grab.x, 50.0 + 400.0 - grab.y);
-    let _ = app.update_root(Message::OsWindowMoved(window, at));
+    let _ = app.update_root(Message::OsWindow(OsWindowMsg::Moved(window, at)));
     assert!(docks_left(drag_target(&app)), "{:?}", drag_target(&app));
     let _ = release_window(&mut app, window);
     assert_eq!(
@@ -4129,10 +4131,10 @@ fn esc_after_a_moved_hand_over_still_puts_the_pallet_back() {
     let _ = app.update_root(Message::Dock(DockMsg::SystemMoveStarted(window)));
     app.dock_workspace_origin = Some(iced::Point::ORIGIN);
     let away = iced::Point::new(100.0 + 10.0 - grab.x, 50.0 + 400.0 - grab.y);
-    let _ = app.update_root(Message::OsWindowMoved(window, away));
+    let _ = app.update_root(Message::OsWindow(OsWindowMsg::Moved(window, away)));
     // Esc: back where it was handed over, then the release.
     let handed_at = iced::Point::new(100.0 + 1760.0 - grab.x, 50.0 + 330.0 - grab.y);
-    let _ = app.update_root(Message::OsWindowMoved(window, handed_at));
+    let _ = app.update_root(Message::OsWindow(OsWindowMsg::Moved(window, handed_at)));
     let _ = release_window(&mut app, window);
     assert_eq!(app.dock.location(PanelId::Properties), before);
     assert!(!app.dock.is_separate(PanelId::Properties) && !has_window(&app, window));

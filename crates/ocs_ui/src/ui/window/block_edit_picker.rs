@@ -4,6 +4,7 @@ use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{hdivider, vsep};
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Element, Fill, Length, Theme};
+use crate::ui::messages::BlockEditMsg;
 
 pub struct State {
     pub document_id: u64,
@@ -32,8 +33,8 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
 
     // ── Left: Block name field and list of existing blocks ─────────────────────
     let name_input = text_input(crate::t!("Block name").as_ref(), &state.name)
-        .on_input(Message::BlockEditPickerName)
-        .on_submit_maybe(can_apply.then_some(Message::BlockEditPickerApply))
+        .on_input(|v0| Message::BlockEdit(BlockEditMsg::PickerName(v0)))
+        .on_submit_maybe(can_apply.then_some(Message::BlockEdit(BlockEditMsg::PickerApply)))
         .style(crate::ui::style::form::field_style);
 
     let list_items: Vec<Element<'_, Message>> = state
@@ -42,7 +43,7 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
         .map(|name| {
             let is_sel = name.eq_ignore_ascii_case(state.name.trim());
             button(text(name.clone()).size(12))
-                .on_press(Message::BlockEditPickerSelect(name.clone()))
+                .on_press(Message::BlockEdit(BlockEditMsg::PickerSelect(name.clone())))
                 .style(list_item_style(is_sel))
                 .padding([4, 8])
                 .width(Fill)
@@ -110,7 +111,7 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
         error_text,
         Space::new().width(Fill),
         button(text(crate::t!("OK").into_owned()))
-            .on_press_maybe(can_apply.then_some(Message::BlockEditPickerApply))
+            .on_press_maybe(can_apply.then_some(Message::BlockEdit(BlockEditMsg::PickerApply)))
             .style(button::primary),
         button(text(crate::t!("Cancel").into_owned())).on_press(Message::CloseModal),
     ]

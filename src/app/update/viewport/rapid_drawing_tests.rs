@@ -3,6 +3,7 @@ use super::*;
 use super::*;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
+use crate::ui::messages::SnapMsg;
 
 #[test]
 fn discrete_snap_preview_is_rate_limited_to_60_hz() {
@@ -149,7 +150,7 @@ fn otrack_rapid_moves_defer_and_stationary_ticks_acquire_once() {
         if app.snapper.dwell_since.is_some() {
             app.snapper.dwell_since = Some(Instant::now() - std::time::Duration::from_millis(300));
         }
-        let _ = app.update(Message::SnapDwellTick);
+        let _ = app.update(Message::Snap(SnapMsg::DwellTick));
         assert!(
             app.tabs[i].snap_result.is_some(),
             "settled endpoint must snap"
@@ -161,7 +162,7 @@ fn otrack_rapid_moves_defer_and_stationary_ticks_acquire_once() {
         app.snap_dwell.as_ref().unwrap().snap_resolved,
         "acquired dwell must stop scheduling full snap passes"
     );
-    let _ = app.update(Message::SnapDwellTick);
+    let _ = app.update(Message::Snap(SnapMsg::DwellTick));
     assert_eq!(
         app.snapper.tracking_points.len(),
         1,
@@ -730,7 +731,7 @@ fn otrack_departure_resets_acquired_latch_after_removing_final_reference() {
         if app.snapper.dwell_since.is_some() {
             app.snapper.dwell_since = Some(Instant::now() - std::time::Duration::from_millis(300));
         }
-        let _ = app.update(Message::SnapDwellTick);
+        let _ = app.update(Message::Snap(SnapMsg::DwellTick));
     }
     assert_eq!(
         app.snapper.tracking_points.len(),
@@ -740,7 +741,7 @@ fn otrack_departure_resets_acquired_latch_after_removing_final_reference() {
 
     // Small jitter within aperture must not toggle or reset.
     move_to(&mut app, at_jitter);
-    let _ = app.update(Message::SnapDwellTick);
+    let _ = app.update(Message::Snap(SnapMsg::DwellTick));
     assert_eq!(
         app.snapper.tracking_points.len(),
         1,
@@ -758,7 +759,7 @@ fn otrack_departure_resets_acquired_latch_after_removing_final_reference() {
         if app.snapper.dwell_since.is_some() {
             app.snapper.dwell_since = Some(Instant::now() - std::time::Duration::from_millis(300));
         }
-        let _ = app.update(Message::SnapDwellTick);
+        let _ = app.update(Message::Snap(SnapMsg::DwellTick));
     }
     assert_eq!(
         app.snapper.tracking_points.len(),
@@ -778,7 +779,7 @@ fn otrack_departure_resets_acquired_latch_after_removing_final_reference() {
         if app.snapper.dwell_since.is_some() {
             app.snapper.dwell_since = Some(Instant::now() - std::time::Duration::from_millis(300));
         }
-        let _ = app.update(Message::SnapDwellTick);
+        let _ = app.update(Message::Snap(SnapMsg::DwellTick));
     }
     assert_eq!(
         app.snapper.tracking_points.len(),

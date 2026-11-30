@@ -7,6 +7,8 @@ use glam::DVec3;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::messages::MTextMsg;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::SnapMsg;
+use crate::ui::messages::TableMsg;
 
 pub(super) fn fixture(raw: &str) -> (OpenCADStudio, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -131,9 +133,9 @@ fn formula_character_edit_outside_commit_and_drawing_undo() {
         "=SUM(A1:D2)"
     );
     assert_eq!(source(&app, handle), "=SUM(A1:D1)");
-    let _ = app.update(Message::TableEditorClick(iced::Point::new(
+    let _ = app.update(Message::Table(TableMsg::EditorClick(iced::Point::new(
         -1000.0, -1000.0,
-    )));
+    ))));
     assert_eq!(
         formula_code(&app, handle).as_deref(),
         Some(r"\AcExpr (SUM(A1:D2))")
@@ -297,7 +299,7 @@ fn cursor_motion_with_nearest_snap_never_runs_snapping_during_editing() {
         iced::Point::new(410.0, 320.0),
     ] {
         let _ = app.update(Message::Viewport(ViewportMsg::Move(p)));
-        let _ = app.update(Message::SnapDwellTick);
+        let _ = app.update(Message::Snap(SnapMsg::DwellTick));
         assert!(app.tabs[app.active_tab].snap_result.is_none());
         assert!(app.snap_dwell.is_none());
     }
@@ -1046,9 +1048,9 @@ fn a_formula_typed_in_a_cell_is_saved_in_the_picture_as_its_value() {
     start(&mut app, handle);
     let _ = app.update(Message::CommandBackspace);
     let _ = app.update(Message::CommandAppendChar("1".into()));
-    let _ = app.update(Message::TableEditorClick(iced::Point::new(
+    let _ = app.update(Message::Table(TableMsg::EditorClick(iced::Point::new(
         -1000.0, -1000.0,
-    )));
+    ))));
     let document = &app.tabs[app.active_tab].scene.session.document;
     let texts = picture_texts(document, table_in(document, handle)).expect("picture");
     assert!(
@@ -1079,9 +1081,9 @@ fn a_formula_typed_in_a_cell_is_stored_as_a_formula_field() {
     start(&mut app, handle);
     let _ = app.update(Message::CommandBackspace);
     let _ = app.update(Message::CommandAppendChar("1".into()));
-    let _ = app.update(Message::TableEditorClick(iced::Point::new(
+    let _ = app.update(Message::Table(TableMsg::EditorClick(iced::Point::new(
         -1000.0, -1000.0,
-    )));
+    ))));
     assert_eq!(
         formula_code(&app, handle).as_deref(),
         Some(r"\AcExpr (C1+D1)")
@@ -1150,9 +1152,9 @@ fn reopening_a_formula_cell_shows_the_formula() {
         "the editor should show the formula, not its value"
     );
     // Unchanged: closing keeps the formula field.
-    let _ = app.update(Message::TableEditorClick(iced::Point::new(
+    let _ = app.update(Message::Table(TableMsg::EditorClick(iced::Point::new(
         -1000.0, -1000.0,
-    )));
+    ))));
     assert_eq!(
         formula_code(&app, handle).as_deref(),
         Some(r"\AcExpr (C1+D1)")
@@ -1165,9 +1167,9 @@ fn reopening_a_formula_cell_shows_the_formula() {
     }
     let _ = app.update(Message::CommandAppendChar("*".into()));
     let _ = app.update(Message::CommandAppendChar("D1".into()));
-    let _ = app.update(Message::TableEditorClick(iced::Point::new(
+    let _ = app.update(Message::Table(TableMsg::EditorClick(iced::Point::new(
         -1000.0, -1000.0,
-    )));
+    ))));
     assert_eq!(
         formula_code(&app, handle).as_deref(),
         Some(r"\AcExpr (C1*D1)")
@@ -1217,9 +1219,9 @@ fn a_formatted_formula_cell_opens_with_its_formula_and_keeps_its_format() {
         let _ = app.update(Message::CommandBackspace);
     }
     let _ = app.update(Message::CommandAppendChar("C1*D1".into()));
-    let _ = app.update(Message::TableEditorClick(iced::Point::new(
+    let _ = app.update(Message::Table(TableMsg::EditorClick(iced::Point::new(
         -1000.0, -1000.0,
-    )));
+    ))));
     assert_eq!(
         formula_code(&app, handle).as_deref(),
         Some(r#"\AcExpr (C1*D1) \f "%lu2%pr3""#)

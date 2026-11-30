@@ -1577,6 +1577,7 @@ fn open_window(
 pub(in crate::app) mod tests {
     use super::*;
     use crate::ui::messages::SpaceMouseMsg;
+    use crate::ui::messages::OsWindowMsg;
 
     /// A prompt opens over the main window on whichever monitor it is, not
     /// centred on the primary one; with the main window's place unknown the
@@ -1927,7 +1928,7 @@ pub(in crate::app) mod tests {
             .is_err());
         drop(ui);
         // Esc in its window closes it, as it closed the modal.
-        let _ = app.update_root(Message::OsWindowKey(window.id, "ESCAPE".into()));
+        let _ = app.update_root(Message::OsWindow(OsWindowMsg::Key(window.id, "ESCAPE".into())));
         assert!(!app.tool_open(ModalKind::About));
         assert!(app.os_windows.is_empty());
         // Closed from the window manager, the dialog closes with its window.
@@ -1948,8 +1949,8 @@ pub(in crate::app) mod tests {
         let _ = app.update_root(Message::Noop);
         let _ = app.update_root(measured.clone());
         let window = app.os_windows[0];
-        let _ = app.update_root(Message::OsWindowMoved(window.id, Point::new(2400.0, 120.0)));
-        let _ = app.update_root(Message::OsWindowResized(window.id, 700.0, 500.0));
+        let _ = app.update_root(Message::OsWindow(OsWindowMsg::Moved(window.id, Point::new(2400.0, 120.0))));
+        let _ = app.update_root(Message::OsWindow(OsWindowMsg::Resized(window.id, 700.0, 500.0)));
         let _ = app.update_root(Message::WindowCloseRequested(window.id));
         app.active_modal = Some(ModalKind::About);
         let _ = app.update_root(Message::Noop);
@@ -1963,9 +1964,9 @@ pub(in crate::app) mod tests {
         // it is kept in physical pixels, so a screen of another scale reads
         // it the same way.
         let window = app.os_windows[0];
-        let _ = app.update_root(Message::OsWindowScale(window.id, 1.5));
+        let _ = app.update_root(Message::OsWindow(OsWindowMsg::Scale(window.id, 1.5)));
         assert!(!app.os_windows[0].placing, "moved to its place once");
-        let _ = app.update_root(Message::OsWindowMoved(window.id, Point::new(1600.0, 80.0)));
+        let _ = app.update_root(Message::OsWindow(OsWindowMsg::Moved(window.id, Point::new(1600.0, 80.0))));
         let placement = app.os_windows[0].placement;
         assert_eq!((placement.x, placement.y), (2400.0, 120.0));
     }
@@ -2087,7 +2088,7 @@ pub(in crate::app) mod tests {
                     Box::new(Message::CloseModal),
                 ))
             },
-            |app, id| app.update_root(Message::OsWindowKey(id, "ESCAPE".into())),
+            |app, id| app.update_root(Message::OsWindow(OsWindowMsg::Key(id, "ESCAPE".into()))),
             |app, id| app.update_root(Message::WindowCloseRequested(id)),
         ];
         for close in closes {
@@ -2360,7 +2361,7 @@ pub(in crate::app) mod tests {
             .copied()
             .expect("reopened in its own window");
         // Back into the main window, floating.
-        let _ = app.update_root(Message::OsWindowReturn(window.id));
+        let _ = app.update_root(Message::OsWindow(OsWindowMsg::Return(window.id)));
         assert!(app.os_windows.is_empty());
         assert!(!app.dock.is_separate(PanelId::QuickCalc));
         assert!(app.dock.float_rect(PanelId::QuickCalc).is_some());

@@ -1,5 +1,6 @@
 use super::*;
 use super::super::util::*;
+use crate::ui::messages::WebMsg;
 
 impl OpenCADStudio {
     /// SAVEFILEPATH: the folder recovery copies go to, `autosave` in the
@@ -218,7 +219,7 @@ impl OpenCADStudio {
                 }
                 failure.map_or(Ok(()), Err)
             },
-            Message::WebAutosaveSnapshotFinished,
+            |v0| Message::Web(WebMsg::AutosaveSnapshotFinished(v0)),
         )
     }
 
@@ -298,7 +299,7 @@ impl OpenCADStudio {
         let read_key = key.clone();
         Task::perform(
             async move { crate::io::web_autosave::read(&read_key).await },
-            move |result| Message::WebAutosaveBytes(open_name, key, result),
+            move |result| Message::Web(WebMsg::AutosaveBytes(open_name, key, result)),
         )
     }
 
@@ -332,7 +333,7 @@ impl OpenCADStudio {
                 let read_key = key.clone();
                 Task::perform(
                     async move { crate::io::web_autosave::read(&read_key).await },
-                    move |result| Message::WebAutosaveBytes(open_name, key, result),
+                    move |result| Message::Web(WebMsg::AutosaveBytes(open_name, key, result)),
                 )
             })
             .collect::<Vec<_>>();

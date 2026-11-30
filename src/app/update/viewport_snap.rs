@@ -11,6 +11,7 @@ use crate::app::OpenCADStudio;
 use crate::scene::viewport_ref::{AcceptedSnap, ViewportFrame};
 use crate::snap::{SnapResult, SnapType};
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::messages::SnapMsg;
 
 /// Bound on the retained accepted-snap history. A command's point steps are a
 /// handful at most; the cap only stops a long polyline from growing forever.
@@ -320,7 +321,7 @@ impl OpenCADStudio {
             _ => None,
         };
         if typed.is_some_and(|ch| ch.eq_ignore_ascii_case(&'F')) {
-            return Some(self.update(Message::SnapOverrideFrom));
+            return Some(self.update(Message::Snap(SnapMsg::OverrideFrom)));
         }
         if let Some(t) = typed.and_then(crate::snap::override_menu_snap) {
             self.apply_snap_override(crate::snap::SnapOverrideKind::Mode(t));

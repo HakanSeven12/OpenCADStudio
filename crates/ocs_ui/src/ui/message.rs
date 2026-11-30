@@ -8,8 +8,6 @@ use crate::ui::messages::ContextMenuNav;
 use crate::ui::messages::ModalKind;
 use crate::ui::messages::PasteFocus;
 use crate::ui::messages::RecentView;
-#[cfg(target_arch = "wasm32")]
-use crate::ui::messages::WebSaveallEntry;
 use crate::ui::messages::StartSection;
 use crate::ui::messages::SystemClipboardText;
 use crate::ui::messages::ArrowKey;
@@ -59,15 +57,10 @@ pub enum Message {
     /// Web: periodic check for per-script fonts a drawing needs but hasn't
     /// fetched yet (#141). Native: never emitted.
     PollWebFonts,
-    /// Web: a per-script font finished fetching — `Ok(bytes)` or `Err(reason)`.
-    WebFontLoaded(
-        crate::scene::text::web_font::Script,
-        Result<Vec<u8>, String>,
-    ),
+    /// The web build's browser events: fonts, files, clipboard, recent files, links and autosaves.
+    Web(crate::ui::messages::WebMsg),
     /// Register a font already held by the shared web store with the UI renderer.
     ApplyWebFont(crate::scene::text::web_font::Script),
-    /// Completion of the UI renderer's runtime font registration.
-    WebUiFontLoaded(crate::scene::text::web_font::Script, Result<(), String>),
     /// The desktop reported (or a poll may have found) a UI-font change.
     UiFontSettingsChanged,
     /// A re-read of the desktop UI font finished.
@@ -111,34 +104,8 @@ pub enum Message {
     OpenPathPicked(Option<(PathBuf, u64)>),
     /// A file was dragged from the desktop and dropped on the window (#344).
     FileDropped(PathBuf),
-    /// Web only: a drawing dragged onto the page — the DOM drop listener has
-    /// already read the bytes; this opens through the web-picker flow (#344).
-    /// The third field tags an autosave-restore file with its snapshot key so
-    /// the snapshot is deleted only when this exact open succeeds.
-    #[cfg(target_arch = "wasm32")]
-    WebFileDropped(String, Vec<u8>, Option<String>, bool),
-    /// Web only: Ctrl+V captured by a focused text field, whose iced-internal
-    /// paste is inert there — read the async clipboard instead (#346).
-    WebFieldPaste,
-    /// Web only: clipboard text arrived for a focused field — replay it as
-    /// synthetic keystrokes on the canvas.
-    WebFieldPasteText(Option<String>),
-    /// Web only: Ctrl+C captured by a focused text field — collect the
-    /// focused input's text via a widget operation.
-    WebFieldCopy,
-    /// Web only: the focused field's text — write it to the clipboard.
-    WebFieldCopyText(Option<String>),
-    /// Pick from the one-shot snap override menu (Shift+RMB): only this
-    /// snap applies to the next point pick, then the configuration restores (#337).
-    SnapOverridePick(crate::snap::SnapType),
-    /// Mid Between 2 Points from the snap menu: modal 2-pick modifier over
-    /// the active point prompt.
-    SnapOverrideMtp,
-    SnapOverrideFrom,
-    /// Snap Overrides ▸ None: the next pick ignores object snaps.
-    SnapOverrideNone,
-    /// Close the one-shot snap override menu without picking.
-    SnapOverrideClose,
+    /// Object snaps: the override menu, the marker and angle options and the snap list.
+    Snap(crate::ui::messages::SnapMsg),
     /// Open a path from the Start tab's recent-documents list (skips the
     /// file picker; the path is already known).
     OpenRecent(PathBuf),
@@ -164,52 +131,12 @@ pub enum Message {
     /// User clicked Cancel on the loading overlay. The parser thread keeps
     /// running but its result is discarded.
     OpenCancel,
-    #[cfg(target_arch = "wasm32")]
-    WebFileOpened(u64, crate::loader::WebOpenOutcome),
-    #[cfg(target_arch = "wasm32")]
-    WebFileCached(u64, crate::loader::WebOpenOutcome, Result<(), String>),
     FileOpened(
         u64,
         Result<crate::loader::OpenedDrawing, crate::io::OpenLoadError>,
     ),
     /// The recovery prompt for a damaged drawing.
     Recovery(crate::ui::messages::RecoveryMsg),
-    /// Web: an asynchronous OPFS copy written after Save is ready for recents.
-    #[cfg(target_arch = "wasm32")]
-    WebRecentStored(Result<PathBuf, String>),
-    /// Web: the `?file=` boot deep link settled — its bytes entered the
-    /// guarded open queue, or a notice/error text for the command line
-    /// (recent copy missing, refused or failed fetch).
-    #[cfg(target_arch = "wasm32")]
-    WebLinkSettled(crate::io::web_link::LinkOutcome),
-    /// Web: the boot scan finished — these autosave snapshots are newer than
-    /// the drawings' last saved copies (newest first).
-    #[cfg(target_arch = "wasm32")]
-    WebAutosavesScanned(Result<Vec<crate::io::web_autosave::WebAutosaveEntry>, String>),
-    /// Web: restore the offered autosave snapshot into a recovered tab.
-    #[cfg(target_arch = "wasm32")]
-    WebAutosaveRestore,
-    /// Web: restore EVERY pending autosave snapshot — each is read and
-    /// enqueued through the guarded open queue with its own key (the poll
-    /// opens them sequentially); a snapshot is still consumed only after its
-    /// own open succeeds.
-    #[cfg(target_arch = "wasm32")]
-    WebAutosaveRestoreAll,
-    /// Web: delete the offered autosave snapshot (and offer the next, if any).
-    #[cfg(target_arch = "wasm32")]
-    WebAutosaveDiscard,
-    /// Web: close the restore prompt WITHOUT deleting the offered snapshot
-    /// (Escape/✕): it is simply re-offered on the next boot. Only the
-    /// Discard button deletes.
-    #[cfg(target_arch = "wasm32")]
-    WebAutosaveDefer,
-    /// Web: the offered snapshot's bytes are in; queue them for the guarded
-    /// open poll. The OPFS copy is consumed only once that open succeeds.
-    #[cfg(target_arch = "wasm32")]
-    WebAutosaveBytes(String, String, Result<Vec<u8>, String>),
-    /// Web: one autosave round finished for all dirty tabs (serially).
-    #[cfg(target_arch = "wasm32")]
-    WebAutosaveSnapshotFinished(Result<(), String>),
     /// Saving: the save dialog, the outcome and a file in use.
     Save(crate::ui::messages::SaveMsg),
     /// The Options dialog.
@@ -239,7 +166,6 @@ pub enum Message {
     LineweightDisplayScaleChanged(i32),
     /// Edit the optional crosshair RGB value; blank restores automatic contrast.
     CrosshairColorChanged(String),
-    SnapMarkerColorChanged(String),
     CommandTextColorChanged(String),
     /// Options → Files: the default template for new drawings.
     QnewTemplateChanged(String),
@@ -266,8 +192,6 @@ pub enum Message {
     Selection(crate::ui::messages::SelectionMsg),
     /// The grip options and the grip menu.
     Grip(crate::ui::messages::GripMsg),
-    /// Change the object-snap marker size in pixels (1–20, SNAPMARKERSIZE).
-    SnapMarkerSizeChanged(u8),
     /// Turn the AutoSnap Magnet on or off (the crosshairs lock onto a snap point).
     AutoSnapMagnetChanged(bool),
     /// Toggle "use Shift to add to selection"; this is the inverse of PICKADD.
@@ -331,8 +255,6 @@ pub enum Message {
     QdimSnapPriorityChanged(u8),
     /// Change which annotative objects pick up a new scale (ANNOAUTOSCALE).
     AnnoAutoScaleChanged(i8),
-    /// Edit the drafting rotation field; parsed when it holds a valid angle (SNAPANG).
-    SnapAngleInputChanged(String),
     /// Change the polar tracking increment in degrees.
     PolarIncrementChanged(f32),
     /// Toggle the navigation cube (NAVVCUBE).
@@ -500,9 +422,8 @@ pub enum Message {
     UnsavedDialogDiscard,
     /// User clicked "Cancel" in the unsaved-changes dialog.
     UnsavedDialogCancel,
-    BlockEditChangesSave,
-    BlockEditChangesDiscard,
-    BlockEditChangesCancel,
+    /// The block editor: switching blocks, its picker, its settings and leaving it.
+    BlockEdit(crate::ui::messages::BlockEditMsg),
     BlockSaveAsName(String),
     BlockSaveAsApply,
     BlockVisibility(crate::ui::window::block_visibility::Action),
@@ -510,9 +431,6 @@ pub enum Message {
     BlockPropertiesTable(crate::ui::window::block_properties_table::Action),
     /// The Parameters Manager.
     Parameters(crate::ui::window::parameters_manager::ParametersMsg),
-    BlockEditPickerName(String),
-    BlockEditPickerSelect(String),
-    BlockEditPickerApply,
     Rename(crate::ui::window::rename::RenameMsg),
     DesignCenter(crate::ui::window::design_center::DesignCenterMsg),
     Purge(crate::ui::window::purge::PurgeMsg),
@@ -539,100 +457,6 @@ pub enum Message {
     ThumbnailCaptureFrame,
     /// Restore drawing UI after the compositor screenshot is captured.
     ThumbnailCaptureFinished,
-    /// Web viewport capture completed; serialize and download the drawing.
-    #[cfg(target_arch = "wasm32")]
-    WebSaveScreenshot {
-        tab_id: u64,
-        filename: String,
-        ext: String,
-        version: document::DxfVersion,
-        bounds: Option<iced::Rectangle>,
-        screenshot: Option<iced::window::Screenshot>,
-    },
-    /// Web SAVE: the serializer worker (or the inline fallback) produced the
-    /// drawing bytes; download them and finish the save bookkeeping. The
-    /// epoch/revision/camera markers snapshot the tab when serialization
-    /// started — the web counterpart of native's `snapshot_is_current`, so a
-    /// save that raced user edits does not wipe the newer dirty flag.
-    #[cfg(target_arch = "wasm32")]
-    WebSaveSerialized {
-        tab_id: u64,
-        filename: String,
-        autosave_key: String,
-        version: document::DxfVersion,
-        geometry_epoch: u64,
-        edit_revision: u64,
-        camera_generation: u64,
-        result: Result<Vec<u8>, String>,
-    },
-    /// Web SAVE with the File System Access API: the showSaveFilePicker
-    /// promise settled. The picker ran in the save-confirm handler — the
-    /// user-gesture moment — because the serialization that follows may
-    /// outlast the transient-activation window; the retained handle (kept
-    /// in io::fs_access's tab-keyed registry, since a JsValue handle cannot
-    /// ride in a Send Message) is written to later without needing a
-    /// gesture. `Ok(Some(name))` = destination chosen (`name` is its real,
-    /// possibly renamed name); `Ok(None)` = the user dismissed the picker
-    /// (cancel the save, like desktop); `Err` = the picker itself failed
-    /// (fall back to the legacy download).
-    #[cfg(target_arch = "wasm32")]
-    WebSaveHandlePicked {
-        tab_id: u64,
-        filename: String,
-        ext: String,
-        version: document::DxfVersion,
-        picked: Result<Option<String>, String>,
-    },
-    /// Web SAVE in-place completion: the retained FS Access handle's
-    /// createWritable write settled (on failure the task already fell back
-    /// to a download); run the shared save bookkeeping, including the OPFS
-    /// recent-copy store the download path performs. Same race-guard
-    /// markers as `WebSaveSerialized`.
-    #[cfg(target_arch = "wasm32")]
-    WebSaveWritten {
-        tab_id: u64,
-        filename: String,
-        autosave_key: String,
-        version: document::DxfVersion,
-        geometry_epoch: u64,
-        edit_revision: u64,
-        camera_generation: u64,
-        result: Result<(), String>,
-        bytes: Vec<u8>,
-    },
-    /// Web WBLOCK: the serializer worker (or the inline fallback) produced
-    /// the block document bytes; download them under `filename`, then run
-    /// the same command-line bookkeeping as `WblockWriteFinished`.
-    #[cfg(target_arch = "wasm32")]
-    WebWblockSerialized {
-        block_name: String,
-        path: std::path::PathBuf,
-        filename: String,
-        result: Result<Vec<u8>, String>,
-    },
-    /// Web SAVEALL round completion: one entry per tab serialized on the
-    /// worker (or the inline fallback). Downloads fire per entry; dirty
-    /// flags clear only for tabs whose serialized snapshot is still current
-    /// (the same race guard a single web Save uses).
-    #[cfg(target_arch = "wasm32")]
-    WebSaveallSerialized {
-        skipped: usize,
-        results: Vec<WebSaveallEntry>,
-    },
-    /// Web ARCHIVE/ETRANSMIT completion: the serializer worker (or the
-    /// inline fallback) produced the drawing bytes; assemble the transmittal
-    /// ZIP from the dependencies collected at command time, download it and
-    /// report — including the skipped-dependency lines.
-    #[cfg(target_arch = "wasm32")]
-    WebArchiveSerialized {
-        cmd: String,
-        zip_name: String,
-        filename: String,
-        deps: Vec<(String, Vec<u8>)>,
-        skipped: Vec<String>,
-        warnings: Vec<String>,
-        result: Result<Vec<u8>, String>,
-    },
     /// Reload the externally changed drawing and discard local edits.
     #[cfg(not(target_arch = "wasm32"))]
     ExternalChangeReload,
@@ -740,7 +564,8 @@ pub enum Message {
     /// User picked a dynamic-block visibility state — index into the
     /// visibility dropdown's items.
     VisibilityPick(usize),
-    TableRowPick(usize),
+    /// Tables: row picks, the cell editor, table styles and the insert dialog.
+    Table(crate::ui::messages::TableMsg),
     /// The Test Block window's visibility widget picked a state.
     TestVisibilityPick(usize),
     /// The Test Block window's lookup widget picked a table entry.
@@ -750,10 +575,6 @@ pub enum Message {
     /// Timer pulse while a rollover hit-test is queued; fires when the
     /// cursor has been still long enough to safely run the pick.
     HoverDwellTick,
-    /// Timer pulse while a deferred object-snap pass is queued; fires when
-    /// the cursor has been still long enough for the full snap on large
-    /// drawings.
-    SnapDwellTick,
     /// Frame pulse while a coalesced pointer move is owed an answer; runs the
     /// full pass at the position the gate withheld.
     MoveCoalesceTick,
@@ -928,10 +749,6 @@ pub enum Message {
     ToggleSnapPopup,
     /// Close the OSNAP popup (click-catcher outside the panel).
     CloseSnapPopup,
-    /// Enable all snap modes.
-    SnapSelectAll,
-    /// Disable all snap modes.
-    SnapClearAll,
     /// The Drafting Settings dialog.
     Drafting(crate::ui::window::drafting_settings::DraftingMsg),
     /// Open Drafting Settings (or bring it up) on `tab`: a status pill's
@@ -968,8 +785,6 @@ pub enum Message {
     MspaceCommand,
     /// PS command: exit MSPACE (PSPACE).
     PspaceCommand,
-    /// Switch to an already-open BEDIT block tab.
-    BlockEditSwitch(String),
     /// The Layout Manager.
     LayoutManager(crate::ui::window::layout_manager::LayoutManagerMsg),
     /// Switch the UI color scheme.
@@ -1057,7 +872,6 @@ pub enum Message {
         ctrl: bool,
         alt: bool,
     },
-    TableEditorClick(iced::Point),
     /// Grab the resizable modal's corner grip (a drag resizes it).
     ModalResizeGrab,
     /// The shared modal body finished layout at this size.
@@ -1094,8 +908,8 @@ pub enum Message {
     WindowCloseRequested(window::Id),
     /// The app's own title bar over the ribbon (see `ui::title_bar`).
     TitleBar(crate::ui::title_bar::TitleBarMsg),
-    /// A window was fully closed (fires after `window::close()` is called).
-    OsWindowClosed(window::Id),
+    /// The operating-system windows tool dialogs open in.
+    OsWindow(crate::ui::messages::OsWindowMsg),
     /// No-op — used as a fallback when a TabEvent has no host mapping.
     Noop,
     /// A message from an open tool dialog's frame or window: it runs with
@@ -1112,20 +926,6 @@ pub enum Message {
     ToolWindowDragRelease,
     /// A press on a tool dialog's frame: bring it to the front.
     ToolWindowRaise(ModalKind),
-    /// Desktop: a window of its own's "back to the main window" button.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    OsWindowReturn(window::Id),
-    /// Desktop: Esc or Enter in a window of its own, by shortcut name.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    OsWindowKey(window::Id, String),
-    /// Desktop: a window other than the main one was resized or moved.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    OsWindowResized(window::Id, f32, f32),
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    OsWindowMoved(window::Id, iced::Point),
-    /// A window of its own opened on, or moved to, a screen of this scale.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    OsWindowScale(window::Id, f32),
     /// Suppress menu-root tooltips between clicking the root and leaving it.
     StatusMenuTooltipHidden(bool),
     /// GitHub releases API returned a result. `Some(version)` means a
@@ -1207,8 +1007,6 @@ pub enum Message {
     /// The cell style cards (New / Manage), the Borders page's line
     /// properties and buttons, and the Format / Text style "…" windows.
     TableStyleCells(crate::ui::style::tablestyle::TsCellMsg),
-    /// Toggle the expanded colour palette of a cell colour field.
-    TableColorMore(&'static str),
     // ── MLineStyle Dialog ─────────────────────────────────────────────────
     Linetype(crate::ui::style::linetype::LinetypeMsg),
     /// The Multiline Style dialog.
@@ -1330,20 +1128,12 @@ pub enum Message {
     PointCloudAttachPick,
     /// Result of the ATTACH file picker.
     AttachPickResult(Result<std::path::PathBuf, String>),
-    // ── DATAEXTRACTION ────────────────────────────────────────────────────
-    TableInsertStyle(String),
-    /// Insert Table's button to the Table Style dialog.
-    TableInsertManageStyles,
-    TableInsertField(crate::ui::window::annotation_data::TableInsertField),
-    TableInsertApply,
     /// The Data Extraction wizard.
     DataExtraction(crate::ui::window::annotation_data::DataExtractionMsg),
     /// ATTOUT text and the picked output file.
     AttOutSave(String, Option<std::path::PathBuf>),
     /// ATTIN file contents, `None` when the picker was cancelled.
     AttInPicked(Option<String>),
-    /// Ctrl+V over selected table cells: the clipboard text.
-    TableCellsPaste(Option<String>),
     /// Import from File (alignment points): the picked file's text.
     AlignmentPointFilePicked(Option<String>),
     // ── STL export ────────────────────────────────────────────────────────

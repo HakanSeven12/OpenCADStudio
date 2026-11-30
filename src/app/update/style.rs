@@ -25,6 +25,7 @@ use crate::ui::properties::PropMsg;
 use crate::ui::style::tablestyle::TableStyleMsg;
 use crate::ui::style::mleaderstyle::MLeaderMsg;
 use crate::ui::messages::MTextMsg;
+use crate::ui::messages::SnapMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn mlstyle_mut(
@@ -966,7 +967,7 @@ impl OpenCADStudio {
                     Message::Options(OptionsMsg::ThemeColorChanged(index, hex))
                 }
                 UiColor::Crosshair => Message::CrosshairColorChanged(hex),
-                UiColor::SnapMarker => Message::SnapMarkerColorChanged(hex),
+                UiColor::SnapMarker => Message::Snap(SnapMsg::MarkerColorChanged(hex)),
                 UiColor::CommandText => Message::CommandTextColorChanged(hex),
             });
         }

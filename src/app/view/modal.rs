@@ -5,6 +5,9 @@ use iced::{Background, Element, Fill, Fit, Theme};
 use std::borrow::Cow;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::messages::SaveMsg;
+use crate::ui::messages::BlockEditMsg;
+#[cfg(target_arch = "wasm32")]
+use crate::ui::messages::WebMsg;
 
 #[cfg(test)]
 #[path = "conversion_loss_tests.rs"]
@@ -2361,7 +2364,7 @@ fn unsaved_changes_dialog_window(
                         format!("{} (S)", t!("Save")).into()
                     },
                     if block_edit {
-                        Message::BlockEditChangesSave
+                        Message::BlockEdit(BlockEditMsg::ChangesSave)
                     } else {
                         Message::UnsavedDialogSave
                     },
@@ -2375,7 +2378,7 @@ fn unsaved_changes_dialog_window(
                         format!("{} (N)", t!("Don't Save")).into()
                     },
                     if block_edit {
-                        Message::BlockEditChangesDiscard
+                        Message::BlockEdit(BlockEditMsg::ChangesDiscard)
                     } else {
                         Message::UnsavedDialogDiscard
                     },
@@ -2389,7 +2392,7 @@ fn unsaved_changes_dialog_window(
                         format!("{} (C)", t!("Cancel")).into()
                     },
                     if block_edit {
-                        Message::BlockEditChangesCancel
+                        Message::BlockEdit(BlockEditMsg::ChangesCancel)
                     } else {
                         Message::UnsavedDialogCancel
                     },
@@ -2444,7 +2447,7 @@ fn autosave_restore_dialog_window(
         .push(iced::widget::Space::new().height(20));
     let mut buttons = row![dialog_button(
         t!("Restore"),
-        Message::WebAutosaveRestore,
+        Message::Web(WebMsg::AutosaveRestore),
         button::primary
     )];
     // Only worth its width once there is a batch to take in one click.
@@ -2453,7 +2456,7 @@ fn autosave_restore_dialog_window(
             .push(iced::widget::Space::new().width(8))
             .push(dialog_button(
                 t!("Restore all"),
-                Message::WebAutosaveRestoreAll,
+                Message::Web(WebMsg::AutosaveRestoreAll),
                 button::secondary,
             ));
     }
@@ -2461,7 +2464,7 @@ fn autosave_restore_dialog_window(
         .push(iced::widget::Space::new().width(8))
         .push(dialog_button(
             t!("Discard"),
-            Message::WebAutosaveDiscard,
+            Message::Web(WebMsg::AutosaveDiscard),
             button::danger,
         ));
     body = body.push(buttons);

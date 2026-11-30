@@ -20,6 +20,7 @@ use crate::ui::properties::PropMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::app::update::qselect::QSelectMsg;
 pub use crate::ui::messages::QuadOptionMsg;
+use crate::ui::messages::SnapMsg;
 
 impl OpenCADStudio {
     /// True while the viewport context menu is open on the active tab.
@@ -331,10 +332,10 @@ impl OpenCADStudio {
                 self.menu_bar_popup = None;
                 self.update(Message::MenuCommand(line))
             }
-            MenuAction::Mtp => self.update(Message::SnapOverrideMtp),
-            MenuAction::From => self.update(Message::SnapOverrideFrom),
-            MenuAction::SnapOverride(t) => self.update(Message::SnapOverridePick(t)),
-            MenuAction::SnapOverrideNone => self.update(Message::SnapOverrideNone),
+            MenuAction::Mtp => self.update(Message::Snap(SnapMsg::OverrideMtp)),
+            MenuAction::From => self.update(Message::Snap(SnapMsg::OverrideFrom)),
+            MenuAction::SnapOverride(t) => self.update(Message::Snap(SnapMsg::OverridePick(t))),
+            MenuAction::SnapOverrideNone => self.update(Message::Snap(SnapMsg::OverrideNone)),
             MenuAction::DeleteSelected => self.update(Message::DeleteSelected),
             MenuAction::SelectSimilar => self.update(Message::SelectSimilar),
             MenuAction::InvertSelection => self.update(Message::InvertSelection),

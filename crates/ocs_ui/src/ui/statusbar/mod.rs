@@ -29,6 +29,7 @@ use crate::ui::statusbar::statusbar_config::{StatusBarConfig, StatusPill};
 use crate::ui::wrap_bar::WrapBar;
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::PluginMsg;
+use crate::ui::messages::BlockEditMsg;
 
 /// Height of one status-bar row. Matches the drawing-tab strip above it so the
 /// three horizontal strips — tabs, status bar, command line — line up, and it
@@ -754,7 +755,7 @@ impl StatusBar {
             }
             for name in block_tabs.iter() {
                 let is_active = active_block.as_deref() == Some(name.as_str());
-                let switch_msg = Message::BlockEditSwitch(name.to_owned());
+                let switch_msg = Message::BlockEdit(BlockEditMsg::Switch(name.to_owned()));
                 left.push(space_tab(
                     name.to_owned(),
                     is_active,

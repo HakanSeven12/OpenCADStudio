@@ -16,6 +16,9 @@ use crate::ui::messages::MTextMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
 use crate::ui::messages::SaveMsg;
+use crate::ui::messages::SnapMsg;
+use crate::ui::messages::OsWindowMsg;
+use crate::ui::messages::BlockEditMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -75,7 +78,7 @@ fn perf_message_label(msg: &Message) -> &'static str {
         Message::Redo | Message::RedoMany(_) => "redo",
         Message::DeleteSelected => "delete",
         Message::HoverDwellTick => "hover-dwell",
-        Message::SnapDwellTick => "snap-dwell",
+        Message::Snap(SnapMsg::DwellTick) => "snap-dwell",
         Message::MoveCoalesceTick => "move-coalesce",
         Message::InteractionIndexReady { .. } => "interaction-index-ready",
         _ => "other",
@@ -718,7 +721,7 @@ impl OpenCADStudio {
             (
                 matches!(
                     &msg,
-                    Message::WindowResized(..) | Message::OsWindowResized(..)
+                    Message::WindowResized(..) | Message::OsWindow(OsWindowMsg::Resized(..))
                 ),
                 self.outline_switch_key(),
             )
@@ -1060,7 +1063,7 @@ impl OpenCADStudio {
                 && (matches!(msg, Message::CommandFinalize)
                     || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
-                return self.update(Message::BlockEditChangesSave);
+                return self.update(Message::BlockEdit(BlockEditMsg::ChangesSave));
             }
             if self.active_modal == Some(super::ModalKind::BlockEditPicker)
                 && (matches!(msg, Message::CommandFinalize)

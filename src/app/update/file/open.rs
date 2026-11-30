@@ -1,5 +1,6 @@
 use super::super::util::*;
 use super::*;
+use crate::ui::messages::WebMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_open_file(&mut self) -> Task<Message> {
@@ -30,7 +31,7 @@ impl OpenCADStudio {
             // meanwhile.
             let (open_id, state) = self.begin_web_open("Opening…".into(), 0);
             Task::perform(crate::loader::pick_and_load_web(state), move |outcome| {
-                Message::WebFileOpened(open_id, outcome)
+                Message::Web(WebMsg::FileOpened(open_id, outcome))
             })
         }
     }
@@ -42,7 +43,7 @@ impl OpenCADStudio {
         let (open_id, state) = self.begin_web_open(name.clone(), bytes.len() as u64);
         Task::perform(
             crate::loader::open_bytes_web(name, std::sync::Arc::from(bytes), state),
-            move |outcome| Message::WebFileOpened(open_id, outcome),
+            move |outcome| Message::Web(WebMsg::FileOpened(open_id, outcome)),
         )
     }
 

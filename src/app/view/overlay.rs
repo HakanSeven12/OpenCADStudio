@@ -25,6 +25,8 @@ use iced::{
 };
 use crate::app::update::qselect::QSelectMsg;
 use crate::ui::messages::MTextMsg;
+use crate::ui::messages::SnapMsg;
+use crate::ui::messages::TableMsg;
 
 pub(super) fn position_canvas_overlay<'a>(
     anchor: iced::Point,
@@ -340,7 +342,7 @@ impl iced::widget::canvas::Program<Message> for MTextPreview {
                             Action::publish(if self.inplace {
                                 Message::MText(MTextMsg::Ok)
                             } else {
-                                Message::TableEditorClick(p)
+                                Message::Table(TableMsg::EditorClick(p))
                             })
                             .and_capture(),
                         );
@@ -2408,18 +2410,18 @@ pub(super) fn snap_override_overlay(pos: iced::Point) -> Element<'static, Messag
         cells.push(cell_icon(
             crate::ui::icons::osnap(snap_type),
             label,
-            Message::SnapOverridePick(snap_type),
+            Message::Snap(SnapMsg::OverridePick(snap_type)),
         ));
     }
     cells.push(cell_icon(
         crate::ui::icons::mtp_icon(),
         t!("Mid Between 2 Points (M2P)").into_owned(),
-        Message::SnapOverrideMtp,
+        Message::Snap(SnapMsg::OverrideMtp),
     ));
     cells.push(cell_icon(
         crate::ui::icons::from_icon(),
         format!("{} (F)", t!("From")),
-        Message::SnapOverrideFrom,
+        Message::Snap(SnapMsg::OverrideFrom),
     ));
     let mut grid = column![].spacing(2);
     while !cells.is_empty() {
@@ -2452,8 +2454,8 @@ pub(super) fn snap_override_overlay(pos: iced::Point) -> Element<'static, Messag
             .width(Fill)
             .height(Fill),
     )
-    .on_press(Message::SnapOverrideClose)
-    .on_right_press(Message::SnapOverrideClose);
+    .on_press(Message::Snap(SnapMsg::OverrideClose))
+    .on_right_press(Message::Snap(SnapMsg::OverrideClose));
 
     stack![catcher, position_canvas_overlay(pos, panel.into())].into()
 }

@@ -3,6 +3,7 @@ use super::*;
 use super::*;
 use crate::app::OpenCADStudio;
 use glam::DVec3;
+use crate::ui::messages::SnapMsg;
 
 /// A selected line (0,0)-(100,0) with its end grip hot (engaging click).
 pub(super) fn hot_line_end() -> (OpenCADStudio, Handle) {
@@ -82,7 +83,7 @@ fn clicked_mtp_points_place_a_hot_grip_at_their_midpoint() {
     let i = app.active_tab;
     app.tabs[i].snap_result = None;
     app.snapper.snap_enabled = false;
-    let _ = app.update(crate::app::Message::SnapOverrideMtp);
+    let _ = app.update(crate::app::Message::Snap(SnapMsg::OverrideMtp));
     assert!(
         app.tabs[i].active_cmd.is_some(),
         "the snap menu's MTP starts"

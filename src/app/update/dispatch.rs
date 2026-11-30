@@ -36,6 +36,11 @@ use crate::ui::messages::ViewCubeMsg;
 use crate::ui::messages::ControlMsg;
 use crate::ui::messages::GripMsg;
 use crate::ui::messages::PluginMsg;
+use crate::ui::messages::SnapMsg;
+use crate::ui::messages::TableMsg;
+use crate::ui::messages::OsWindowMsg;
+use crate::ui::messages::BlockEditMsg;
+use crate::ui::messages::WebMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -158,12 +163,12 @@ impl OpenCADStudio {
                     if self.opening.is_none() && !self.dialog_open(super::super::ModalKind::Recovery) {
                         crate::io::web_drop::take_dropped()
                             .map(|file| {
-                                self.update(Message::WebFileDropped(
+                                self.update(Message::Web(WebMsg::FileDropped(
                                     file.name,
                                     file.bytes,
                                     file.restore_key,
                                     file.cache_recent,
-                                ))
+                                )))
                             })
                             .unwrap_or_else(Task::none)
                     } else {
@@ -338,7 +343,7 @@ impl OpenCADStudio {
                 Task::batch(
                     std::iter::once(autosave).chain(pending.into_iter().map(|script| {
                         Task::perform(crate::scene::text::web_font::fetch(script), move |res| {
-                            Message::WebFontLoaded(script, res)
+                            Message::Web(WebMsg::FontLoaded(script, res))
                         })
                     })),
                 )
@@ -346,7 +351,7 @@ impl OpenCADStudio {
 
             // Web: a per-script font arrived. The same bytes feed drawing text,
             // the UI renderer, and the navigation-cube label atlas.
-            Message::WebFontLoaded(script, res) => {
+            Message::Web(WebMsg::FontLoaded(script, res)) => {
                 match res {
                     Ok(bytes) => {
                         crate::scene::text::web_font::insert(script, Some(bytes));
@@ -370,11 +375,11 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 iced::font::load((*bytes).clone()).map(move |result| {
-                    Message::WebUiFontLoaded(script, result.map_err(|error| format!("{error:?}")))
+                    Message::Web(WebMsg::UiFontLoaded(script, result.map_err(|error| format!("{error:?}"))))
                 })
             }
 
-            Message::WebUiFontLoaded(script, result) => {
+            Message::Web(WebMsg::UiFontLoaded(script, result)) => {
                 if let Err(error) = result {
                     self.command_line
                         .push_error(crate::tf!("Font load failed ({script:?}): {error}").as_ref());
@@ -481,7 +486,7 @@ impl OpenCADStudio {
                         recovery_bytes: None,
                     });
                     Task::perform(crate::loader::open_recent_web(path, state), move |outcome| {
-                        Message::WebFileOpened(open_id, outcome)
+                        Message::Web(WebMsg::FileOpened(open_id, outcome))
                     })
                 }
             }
@@ -521,7 +526,7 @@ impl OpenCADStudio {
                 }
             }
 
-            Message::WebFieldPaste => {
+            Message::Web(WebMsg::FieldPaste) => {
                 // The MText / inline-TEXT editors have their own web paste
                 // paths — don't double-feed them.
                 if self.mtext_editor.is_some() || self.text_inline.is_some() {
@@ -530,13 +535,13 @@ impl OpenCADStudio {
                 #[cfg(target_arch = "wasm32")]
                 return Task::perform(
                     crate::sys::read_clipboard_text(),
-                    Message::WebFieldPasteText,
+                    |v0| Message::Web(WebMsg::FieldPasteText(v0)),
                 );
                 #[cfg(not(target_arch = "wasm32"))]
                 Task::none()
             }
 
-            Message::WebFieldPasteText(text) => {
+            Message::Web(WebMsg::FieldPasteText(text)) => {
                 #[cfg(target_arch = "wasm32")]
                 if let Some(t) = &text {
                     crate::sys::synthesize_typing(t);
@@ -545,7 +550,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::WebFieldCopy => {
+            Message::Web(WebMsg::FieldCopy) => {
                 // Walk the widget tree for the focused text input's visible
                 // text. iced calls `text_input` then `focusable` back-to-back
                 // on the same widget, so remembering the last text seen pairs
@@ -589,10 +594,10 @@ impl OpenCADStudio {
                     }
                 }
                 iced::advanced::widget::operate(FocusedText::default())
-                    .map(Message::WebFieldCopyText)
+                    .map(|v0| Message::Web(WebMsg::FieldCopyText(v0)))
             }
 
-            Message::WebFieldCopyText(text) => {
+            Message::Web(WebMsg::FieldCopyText(text)) => {
                 #[cfg(target_arch = "wasm32")]
                 if let Some(t) = &text {
                     if !t.is_empty() {
@@ -603,18 +608,18 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SnapOverridePick(t) => {
+            Message::Snap(SnapMsg::OverridePick(t)) => {
                 self.apply_snap_override(crate::snap::SnapOverrideKind::Mode(t));
                 Task::none()
             }
 
-            Message::SnapOverrideNone => {
+            Message::Snap(SnapMsg::OverrideNone) => {
                 self.apply_snap_override(crate::snap::SnapOverrideKind::None);
                 Task::none()
             }
 
-            Message::SnapOverrideMtp | Message::SnapOverrideFrom => {
-                let from = matches!(msg, Message::SnapOverrideFrom);
+            Message::Snap(SnapMsg::OverrideMtp) | Message::Snap(SnapMsg::OverrideFrom) => {
+                let from = matches!(msg, Message::Snap(SnapMsg::OverrideFrom));
                 self.snap_override_popup = None;
                 self.tabs[self.active_tab]
                     .scene
@@ -647,7 +652,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SnapOverrideClose => {
+            Message::Snap(SnapMsg::OverrideClose) => {
                 self.snap_override_popup = None;
                 Task::none()
             }
@@ -814,7 +819,7 @@ impl OpenCADStudio {
             }
 
             #[cfg(target_arch = "wasm32")]
-            Message::WebFileDropped(name, bytes, restore_key, cache_recent) => {
+            Message::Web(WebMsg::FileDropped(name, bytes, restore_key, cache_recent)) => {
                 // Bytes are already in hand (no picker round-trip), so this is
                 // `on_open_file`'s web branch with the real name and size on
                 // the overlay from the start. An open already in flight must
@@ -853,12 +858,12 @@ impl OpenCADStudio {
                 });
                 Task::perform(
                     crate::loader::open_dropped(name, bytes, state, cache_recent),
-                    move |outcome| Message::WebFileOpened(open_id, outcome),
+                    move |outcome| Message::Web(WebMsg::FileOpened(open_id, outcome)),
                 )
             }
 
             #[cfg(target_arch = "wasm32")]
-            Message::WebFileOpened(open_id, mut outcome) => {
+            Message::Web(WebMsg::FileOpened(open_id, mut outcome)) => {
                 if self.opening.as_ref().map(|opening| opening.id) != Some(open_id) {
                     return Task::none();
                 }
@@ -910,7 +915,7 @@ impl OpenCADStudio {
                                 crate::io::web_recent::store_open(&name, bytes, open_id).await;
                             (outcome, result)
                         },
-                        move |(outcome, result)| Message::WebFileCached(open_id, outcome, result),
+                        move |(outcome, result)| Message::Web(WebMsg::FileCached(open_id, outcome, result)),
                     );
                 }
                 let recent_task = if outcome.record_recent && outcome.result.is_ok() {
@@ -923,7 +928,7 @@ impl OpenCADStudio {
             }
 
             #[cfg(target_arch = "wasm32")]
-            Message::WebFileCached(open_id, outcome, cache_result) => {
+            Message::Web(WebMsg::FileCached(open_id, outcome, cache_result)) => {
                 if self.opening.as_ref().map(|opening| opening.id) != Some(open_id) {
                     return Task::none();
                 }
@@ -1050,7 +1055,7 @@ impl OpenCADStudio {
             }
 
             #[cfg(target_arch = "wasm32")]
-            Message::WebRecentStored(result) => match result {
+            Message::Web(WebMsg::RecentStored(result)) => match result {
                 Ok(path) => self.push_recent(path),
                 Err(error) => {
                     self.command_line.push_error(
@@ -1065,7 +1070,7 @@ impl OpenCADStudio {
             // the control poll's drop queue like any drop — nothing to say
             // until that open starts (or its parse error surfaces there).
             #[cfg(target_arch = "wasm32")]
-            Message::WebLinkSettled(outcome) => {
+            Message::Web(WebMsg::LinkSettled(outcome)) => {
                 use crate::io::web_link::LinkOutcome;
                 match outcome {
                     LinkOutcome::Queued => {}
@@ -1076,21 +1081,21 @@ impl OpenCADStudio {
             }
 
             #[cfg(target_arch = "wasm32")]
-            Message::WebAutosavesScanned(result) => self.on_web_autosaves_scanned(result),
+            Message::Web(WebMsg::AutosavesScanned(result)) => self.on_web_autosaves_scanned(result),
             #[cfg(target_arch = "wasm32")]
-            Message::WebAutosaveRestore => self.on_web_autosave_restore(),
+            Message::Web(WebMsg::AutosaveRestore) => self.on_web_autosave_restore(),
             #[cfg(target_arch = "wasm32")]
-            Message::WebAutosaveRestoreAll => self.on_web_autosave_restore_all(),
+            Message::Web(WebMsg::AutosaveRestoreAll) => self.on_web_autosave_restore_all(),
             #[cfg(target_arch = "wasm32")]
-            Message::WebAutosaveDiscard => self.on_web_autosave_discard(),
+            Message::Web(WebMsg::AutosaveDiscard) => self.on_web_autosave_discard(),
             #[cfg(target_arch = "wasm32")]
-            Message::WebAutosaveDefer => self.on_web_autosave_defer(),
+            Message::Web(WebMsg::AutosaveDefer) => self.on_web_autosave_defer(),
             #[cfg(target_arch = "wasm32")]
-            Message::WebAutosaveBytes(name, key, result) => {
+            Message::Web(WebMsg::AutosaveBytes(name, key, result)) => {
                 self.on_web_autosave_bytes(name, key, result)
             }
             #[cfg(target_arch = "wasm32")]
-            Message::WebAutosaveSnapshotFinished(result) => self.on_web_autosave_finished(result),
+            Message::Web(WebMsg::AutosaveSnapshotFinished(result)) => self.on_web_autosave_finished(result),
 
             Message::ImagePick => {
                 Task::perform(crate::io::pick_image_file(), Message::ImagePickResult)
@@ -1331,12 +1336,12 @@ impl OpenCADStudio {
             // serialization ran — then reuse the WblockWriteFinished
             // bookkeeping for the command-line report.
             #[cfg(target_arch = "wasm32")]
-            Message::WebWblockSerialized {
+            Message::Web(WebMsg::WblockSerialized {
                 block_name,
                 path,
                 filename,
                 result,
-            } => {
+            }) => {
                 if let Ok(bytes) = &result {
                     crate::sys::download_bytes(&filename, bytes);
                 }
@@ -1347,14 +1352,14 @@ impl OpenCADStudio {
                 )))
             }
 
-            Message::TableInsertStyle(value) => self.on_table_insert_style(value),
-            Message::TableInsertManageStyles => {
+            Message::Table(TableMsg::InsertStyle(value)) => self.on_table_insert_style(value),
+            Message::Table(TableMsg::InsertManageStyles) => {
                 let task = self.update(Message::TableStyle(TableStyleMsg::DialogOpen));
                 self.tablestyle_parent_table = true;
                 task
             }
-            Message::TableInsertField(field) => self.on_table_insert_field(field),
-            Message::TableInsertApply => self.on_table_insert_apply(),
+            Message::Table(TableMsg::InsertField(field)) => self.on_table_insert_field(field),
+            Message::Table(TableMsg::InsertApply) => self.on_table_insert_apply(),
             Message::DataLink(DataLinkMsg::ManagerOpen) => {
                 let from_table = self.active_modal == Some(super::super::ModalKind::InsertTable);
                 self.open_data_link_manager(from_table);
@@ -1395,7 +1400,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::AttOutSave(_, None) | Message::AttInPicked(None) => Task::none(),
-            Message::TableCellsPaste(text) => {
+            Message::Table(TableMsg::CellsPaste(text)) => {
                 if let Some(text) = text {
                     self.paste_into_table_cells(&text);
                 }
@@ -3495,7 +3500,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::OsWindowClosed(id) => {
+            Message::OsWindow(OsWindowMsg::Closed(id)) => {
                 // Closing the main window exits; a window of its own (a tool
                 // dialog or pallet) only goes away.
                 if self.main_window == Some(id) {
@@ -4097,7 +4102,7 @@ impl OpenCADStudio {
             Message::BoxPreviewTick => self.on_box_preview_tick(),
             Message::PropertiesRefreshTick => self.on_properties_refresh_tick(),
 
-            Message::SnapDwellTick => self.on_snap_dwell_tick(),
+            Message::Snap(SnapMsg::DwellTick) => self.on_snap_dwell_tick(),
 
             Message::InteractionIndexReady {
                 tab_id,
@@ -4168,7 +4173,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::TableRowPick(idx) => {
+            Message::Table(TableMsg::RowPick(idx)) => {
                 if let Some(popup) = self.table_popup.take() {
                     self.apply_table_row(popup.insert_handle, idx);
                 }
@@ -5240,11 +5245,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::SnapSelectAll => {
+            Message::Snap(SnapMsg::SelectAll) => {
                 self.snapper.enable_all();
                 Task::none()
             }
-            Message::SnapClearAll => {
+            Message::Snap(SnapMsg::ClearAll) => {
                 self.snapper.disable_all();
                 Task::none()
             }
@@ -5565,7 +5570,7 @@ impl OpenCADStudio {
             }
 
             // ── In-place MText editor ───────────────────────────────────
-            Message::TableEditorClick(point) => self.table_editor_click(point),
+            Message::Table(TableMsg::EditorClick(point)) => self.table_editor_click(point),
             Message::MText(MTextMsg::Edit(action)) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.content.perform(action);
@@ -6075,11 +6080,11 @@ impl OpenCADStudio {
                     #[cfg(target_arch = "wasm32")]
                     return Task::perform(
                         crate::sys::read_clipboard_text(),
-                        Message::TableCellsPaste,
+                        |v0| Message::Table(TableMsg::CellsPaste(v0)),
                     );
                     #[cfg(not(target_arch = "wasm32"))]
                     iced::clipboard::read_text().map(|result| {
-                        Message::TableCellsPaste(result.ok().map(|text| (*text).clone()))
+                        Message::Table(TableMsg::CellsPaste(result.ok().map(|text| (*text).clone())))
                     })
                 } else if !self.clipboard.is_empty() {
                     self.update(Message::Command("PASTECLIP".to_string()))
@@ -6308,7 +6313,7 @@ impl OpenCADStudio {
                 self.on_layout_switch(name)
             }
 
-            Message::BlockEditSwitch(name) => {
+            Message::BlockEdit(BlockEditMsg::Switch(name)) => {
                 self.layout_list_open = false;
                 self.on_block_edit_switch(name)
             }
@@ -6815,7 +6820,7 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            Message::SnapMarkerColorChanged(value) => {
+            Message::Snap(SnapMsg::MarkerColorChanged(value)) => {
                 self.snap_marker_color_input = value.clone();
                 if value.trim().is_empty() {
                     self.snap_marker_color = None;
@@ -6947,7 +6952,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::SnapMarkerSizeChanged(size) => {
+            Message::Snap(SnapMsg::MarkerSizeChanged(size)) => {
                 self.model_space.snap_marker_size = size.clamp(1, 20);
                 self.persist_settings_if_changed();
                 Task::none()
@@ -7209,7 +7214,7 @@ impl OpenCADStudio {
 
             // Typed into freely; only committed when it parses, so clearing
             // the field to retype does not snap the crosshair back to zero.
-            Message::SnapAngleInputChanged(value) => {
+            Message::Snap(SnapMsg::AngleInputChanged(value)) => {
                 self.snap_angle_input = value;
                 if let Ok(angle) = self.snap_angle_input.trim().parse::<f32>() {
                     if angle.is_finite() {
@@ -7648,7 +7653,7 @@ impl OpenCADStudio {
                 // next boot. Only the Discard button deletes.
                 #[cfg(target_arch = "wasm32")]
                 if self.active_modal == Some(super::super::ModalKind::AutosaveRestore) {
-                    return self.update(Message::WebAutosaveDefer);
+                    return self.update(Message::Web(WebMsg::AutosaveDefer));
                 }
                 // Closing the shortcut editor with un-applied rows needs an
                 // explicit discard; a second close attempt (or the overlay's
@@ -7779,7 +7784,7 @@ impl OpenCADStudio {
                             initial_error,
                             initial_stats,
                         ),
-                        move |outcome| Message::WebFileOpened(open_id, outcome),
+                        move |outcome| Message::Web(WebMsg::FileOpened(open_id, outcome)),
                     )
                 }
             }
@@ -8003,27 +8008,27 @@ impl OpenCADStudio {
                 self.raise_tool(kind)
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Message::OsWindowReturn(id) => self.return_os_window(id),
+            Message::OsWindow(OsWindowMsg::Return(id)) => self.return_os_window(id),
             #[cfg(not(target_arch = "wasm32"))]
-            Message::OsWindowKey(id, key) => self.os_window_key(id, key),
+            Message::OsWindow(OsWindowMsg::Key(id, key)) => self.os_window_key(id, key),
             #[cfg(not(target_arch = "wasm32"))]
-            Message::OsWindowResized(id, w, h) => {
+            Message::OsWindow(OsWindowMsg::Resized(id, w, h)) => {
                 self.os_window_resized(id, w, h);
                 Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Message::OsWindowMoved(id, at) => {
+            Message::OsWindow(OsWindowMsg::Moved(id, at)) => {
                 self.os_window_moved(id, at);
                 Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Message::OsWindowScale(id, scale) => self.os_window_scale(id, scale),
+            Message::OsWindow(OsWindowMsg::Scale(id, scale)) => self.os_window_scale(id, scale),
             #[cfg(target_arch = "wasm32")]
-            Message::OsWindowReturn(_)
-            | Message::OsWindowKey(..)
-            | Message::OsWindowResized(..)
-            | Message::OsWindowMoved(..)
-            | Message::OsWindowScale(..) => Task::none(),
+            Message::OsWindow(OsWindowMsg::Return(_))
+            | Message::OsWindow(OsWindowMsg::Key(..))
+            | Message::OsWindow(OsWindowMsg::Resized(..))
+            | Message::OsWindow(OsWindowMsg::Moved(..))
+            | Message::OsWindow(OsWindowMsg::Scale(..)) => Task::none(),
             Message::MText(MTextMsg::ToolbarGrab) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.toolbar_dragging = true;
@@ -8814,7 +8819,7 @@ impl OpenCADStudio {
             Message::UnsavedDialogDiscard => self.on_unsaved_dialog_discard(),
 
             Message::UnsavedDialogSave => self.on_unsaved_dialog_save(),
-            Message::BlockEditChangesSave => self.resolve_block_edit_close(true),
+            Message::BlockEdit(BlockEditMsg::ChangesSave) => self.resolve_block_edit_close(true),
             Message::BlockSaveAsName(name) => {
                 let i = self.active_tab;
                 let error = self.validate_block_save_as_name(i, &name).err();
@@ -8835,7 +8840,7 @@ impl OpenCADStudio {
             // Enter would. An untouched numeric field stays open, an untouched
             // description keeps the text it opened on, and an emptied
             // description is a text to write.
-            Message::BlockEditPickerName(name) => {
+            Message::BlockEdit(BlockEditMsg::PickerName(name)) => {
                 if let Some(state) = self.block_edit_picker.as_mut() {
                     state.name = name.clone();
                     let trimmed = name.trim();
@@ -8869,7 +8874,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::BlockEditPickerSelect(name) => {
+            Message::BlockEdit(BlockEditMsg::PickerSelect(name)) => {
                 if let Some(state) = self.block_edit_picker.as_mut() {
                     state.name = name.clone();
                     state.error = None;
@@ -8887,7 +8892,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::BlockEditPickerApply => self.apply_bedit_dialog(),
+            Message::BlockEdit(BlockEditMsg::PickerApply) => self.apply_bedit_dialog(),
             Message::Rename(msg) => self.on_rename_dialog(msg),
             Message::DesignCenter(msg) => self.on_design_center(msg),
             Message::Purge(msg) => self.on_purge_dialog(msg),
@@ -8907,8 +8912,8 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 Task::none()
             }
-            Message::BlockEditChangesDiscard => self.resolve_block_edit_close(false),
-            Message::BlockEditChangesCancel => {
+            Message::BlockEdit(BlockEditMsg::ChangesDiscard) => self.resolve_block_edit_close(false),
+            Message::BlockEdit(BlockEditMsg::ChangesCancel) => {
                 self.cancel_block_edit_close();
                 Task::none()
             }
@@ -8959,17 +8964,17 @@ impl OpenCADStudio {
             }
 
             #[cfg(target_arch = "wasm32")]
-            Message::WebSaveScreenshot {
+            Message::Web(WebMsg::SaveScreenshot {
                 tab_id,
                 filename,
                 ext,
                 version,
                 bounds,
                 screenshot,
-            } => self.on_web_save_screenshot(tab_id, filename, ext, version, bounds, screenshot),
+            }) => self.on_web_save_screenshot(tab_id, filename, ext, version, bounds, screenshot),
 
             #[cfg(target_arch = "wasm32")]
-            Message::WebSaveSerialized {
+            Message::Web(WebMsg::SaveSerialized {
                 tab_id,
                 filename,
                 autosave_key,
@@ -8978,7 +8983,7 @@ impl OpenCADStudio {
                 edit_revision,
                 camera_generation,
                 result,
-            } => self.on_web_save_serialized(
+            }) => self.on_web_save_serialized(
                 tab_id,
                 filename,
                 autosave_key,
@@ -8990,16 +8995,16 @@ impl OpenCADStudio {
             ),
 
             #[cfg(target_arch = "wasm32")]
-            Message::WebSaveHandlePicked {
+            Message::Web(WebMsg::SaveHandlePicked {
                 tab_id,
                 filename,
                 ext,
                 version,
                 picked,
-            } => self.on_web_save_handle_picked(tab_id, filename, ext, version, picked),
+            }) => self.on_web_save_handle_picked(tab_id, filename, ext, version, picked),
 
             #[cfg(target_arch = "wasm32")]
-            Message::WebSaveWritten {
+            Message::Web(WebMsg::SaveWritten {
                 tab_id,
                 filename,
                 autosave_key,
@@ -9009,7 +9014,7 @@ impl OpenCADStudio {
                 camera_generation,
                 result,
                 bytes,
-            } => self.on_web_save_written(
+            }) => self.on_web_save_written(
                 tab_id,
                 filename,
                 autosave_key,
@@ -9022,12 +9027,12 @@ impl OpenCADStudio {
             ),
 
             #[cfg(target_arch = "wasm32")]
-            Message::WebSaveallSerialized { skipped, results } => {
+            Message::Web(WebMsg::SaveallSerialized { skipped, results }) => {
                 self.on_web_saveall_serialized(skipped, results)
             }
 
             #[cfg(target_arch = "wasm32")]
-            Message::WebArchiveSerialized {
+            Message::Web(WebMsg::ArchiveSerialized {
                 cmd,
                 zip_name,
                 filename,
@@ -9035,7 +9040,7 @@ impl OpenCADStudio {
                 skipped,
                 warnings,
                 result,
-            } => self.on_web_archive_serialized(
+            }) => self.on_web_archive_serialized(
                 cmd, zip_name, filename, deps, skipped, warnings, result,
             ),
 
@@ -9813,7 +9818,7 @@ impl OpenCADStudio {
             // ── TableStyle Dialog ─────────────────────────────────────────────
             Message::TableStyle(msg) => self.update_table_style(msg),
 
-            Message::TableColorMore(field) => {
+            Message::Table(TableMsg::ColorMore(field)) => {
                 self.ts_color_open = if self.ts_color_open == Some(field) {
                     None
                 } else {

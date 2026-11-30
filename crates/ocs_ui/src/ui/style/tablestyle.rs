@@ -15,6 +15,7 @@ use iced::widget::{
 use iced::{mouse, Background, Border, Color, Element, Length, Point, Rectangle, Size, Theme};
 use std::borrow::Cow;
 use std::fmt;
+use crate::ui::messages::TableMsg;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct EnumChoice {
@@ -534,7 +535,7 @@ fn cell_color<'a>(
             field,
             value: crate::ui::color_select::color_to_aci_string(color),
         }),
-        Message::TableColorMore(field),
+        Message::Table(TableMsg::ColorMore(field)),
         Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Table(field), current),
     );
     iced::widget::container(selector).width(Length::Fill).into()
@@ -945,7 +946,7 @@ fn line_card<'a>(v: &TableStyleView<'a>) -> Element<'a, Message> {
                 )
             })
             .collect(),
-        Message::TableColorMore("edgeweight"),
+        Message::Table(TableMsg::ColorMore("edgeweight")),
         v.color_open == Some("edgeweight"),
         true,
     );
@@ -986,7 +987,7 @@ fn line_card<'a>(v: &TableStyleView<'a>) -> Element<'a, Message> {
     let linetype = sample_list(
         (pattern_sample(pattern_of(&current_name)), current_name),
         entries,
-        Message::TableColorMore("edgelinetype"),
+        Message::Table(TableMsg::ColorMore("edgelinetype")),
         v.color_open == Some("edgelinetype"),
         true,
     );
@@ -1001,7 +1002,7 @@ fn line_card<'a>(v: &TableStyleView<'a>) -> Element<'a, Message> {
             ..Default::default()
         },
         |color| cells(TsCellMsg::BorderColor(color)),
-        Message::TableColorMore("edgecolor"),
+        Message::Table(TableMsg::ColorMore("edgecolor")),
         Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Table("edgecolor"), color),
     );
     let mut spacing = text_input("", &border.spacing)

@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::ModalKind;
 use iced_test::Simulator;
+use crate::ui::messages::BlockEditMsg;
 
 fn with_ui_test(test: impl FnOnce() + Send + 'static) {
     let _guard = crate::headless_ui_lock();
@@ -46,7 +47,7 @@ fn dialog(app: &OpenCADStudio) -> Element<'_, Message> {
         Space::new().width(Fill).height(Fill),
         "Block - Save Parameter Changes?",
         app.modal_content().expect("block close dialog"),
-        Message::BlockEditChangesCancel,
+        Message::BlockEdit(BlockEditMsg::ChangesCancel),
         iced::Vector::ZERO,
         crate::ui::modal::ModalOptions::STANDARD,
     )
@@ -81,7 +82,7 @@ fn block_close_dialog_explains_the_risk_and_counts_references() {
         ui.click("Save the changes").expect("save button");
         assert!(ui
             .into_messages()
-            .any(|message| matches!(message, Message::BlockEditChangesSave)));
+            .any(|message| matches!(message, Message::BlockEdit(BlockEditMsg::ChangesSave))));
     });
 }
 

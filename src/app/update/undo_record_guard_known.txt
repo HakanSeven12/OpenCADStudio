@@ -77,7 +77,7 @@ TextStyleCard(NewOk)
 TextStyle(DialogCopy)
 
 # The block editor opens.
-BlockEditPickerApply
+BlockEdit(PickerApply)
 automation:run -BEDIT
 
 # Drawing variables, view state and plot settings.

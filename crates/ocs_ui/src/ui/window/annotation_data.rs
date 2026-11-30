@@ -17,6 +17,7 @@ use iced::{Border, Element, Fill, Length, Theme};
 use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::form::{dialog_button, dialog_button_styled_opt, form_radio};
+use crate::ui::messages::TableMsg;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TableSource {
@@ -736,7 +737,7 @@ pub fn table_insert_view<'a>(
     let style = pick_list(Some(state.style.clone()), state.styles.clone(), |value| {
         value.clone()
     })
-    .on_select(Message::TableInsertStyle)
+    .on_select(|v0| Message::Table(TableMsg::InsertStyle(v0)))
     .padding([3, 6])
     .text_size(12)
     .width(Fill);
@@ -748,17 +749,17 @@ pub fn table_insert_view<'a>(
             } else {
                 t!("Start from empty table")
             },
-            Message::TableInsertField(TableInsertField::Source(TableSource::Empty))
+            Message::Table(TableMsg::InsertField(TableInsertField::Source(TableSource::Empty)))
         ),
         radio_button(
             state.source == TableSource::DataLink,
             t!("Start from data link"),
-            Message::TableInsertField(TableInsertField::Source(TableSource::DataLink))
+            Message::Table(TableMsg::InsertField(TableInsertField::Source(TableSource::DataLink)))
         ),
         radio_button(
             state.source == TableSource::DataExtraction,
             t!("Start from data extraction"),
-            Message::TableInsertField(TableInsertField::Source(TableSource::DataExtraction))
+            Message::Table(TableMsg::InsertField(TableInsertField::Source(TableSource::DataExtraction)))
         ),
     ]
     .spacing(1);
@@ -767,7 +768,7 @@ pub fn table_insert_view<'a>(
             text(t!("Data link")).size(11).style(muted).width(118),
             pick_list(state.link.clone(), state.links.clone(), |value| value
                 .to_string())
-            .on_select(|value| Message::TableInsertField(TableInsertField::Link(value)))
+            .on_select(|value| Message::Table(TableMsg::InsertField(TableInsertField::Link(value))))
             .padding([3, 6])
             .text_size(12)
             .width(Fill),
@@ -785,7 +786,7 @@ pub fn table_insert_view<'a>(
         radio_button(
             state.insertion == TableInsertion::Point,
             t!("Specify insertion point"),
-            Message::TableInsertField(TableInsertField::Insertion(TableInsertion::Point))
+            Message::Table(TableMsg::InsertField(TableInsertField::Insertion(TableInsertion::Point)))
         ),
         if state.template.is_some() && state.source == TableSource::Empty {
             // A starting table keeps its own sizes: no window (a radio that
@@ -802,7 +803,7 @@ pub fn table_insert_view<'a>(
             radio_button(
                 state.insertion == TableInsertion::Window,
                 t!("Specify window"),
-                Message::TableInsertField(TableInsertField::Insertion(TableInsertion::Window)),
+                Message::Table(TableMsg::InsertField(TableInsertField::Insertion(TableInsertion::Window))),
             )
         },
     ];
@@ -849,33 +850,33 @@ pub fn table_insert_view<'a>(
             t!("Columns"),
             &state.columns,
             state.columns_fixed,
-            Message::TableInsertField(TableInsertField::ColumnsFixed(true)),
+            Message::Table(TableMsg::InsertField(TableInsertField::ColumnsFixed(true))),
             None,
-            |v| Message::TableInsertField(TableInsertField::Columns(v))
+            |v| Message::Table(TableMsg::InsertField(TableInsertField::Columns(v)))
         ),
         setting(
             t!("Column width"),
             &state.column_width,
             !state.columns_fixed,
-            Message::TableInsertField(TableInsertField::ColumnsFixed(false)),
+            Message::Table(TableMsg::InsertField(TableInsertField::ColumnsFixed(false))),
             None,
-            |v| Message::TableInsertField(TableInsertField::ColumnWidth(v))
+            |v| Message::Table(TableMsg::InsertField(TableInsertField::ColumnWidth(v)))
         ),
         setting(
             t!("Data rows"),
             &state.data_rows,
             state.rows_fixed,
-            Message::TableInsertField(TableInsertField::RowsFixed(true)),
+            Message::Table(TableMsg::InsertField(TableInsertField::RowsFixed(true))),
             None,
-            |v| Message::TableInsertField(TableInsertField::DataRows(v))
+            |v| Message::Table(TableMsg::InsertField(TableInsertField::DataRows(v)))
         ),
         setting(
             t!("Row height"),
             &state.row_height,
             !state.rows_fixed,
-            Message::TableInsertField(TableInsertField::RowsFixed(false)),
+            Message::Table(TableMsg::InsertField(TableInsertField::RowsFixed(false))),
             Some(t!("Line(s)")),
-            |v| Message::TableInsertField(TableInsertField::RowHeight(v))
+            |v| Message::Table(TableMsg::InsertField(TableInsertField::RowHeight(v)))
         ),
     ]
     .spacing(5);
@@ -884,19 +885,19 @@ pub fn table_insert_view<'a>(
             t!("First row"),
             &state.first_row_style,
             state.cell_styles.clone(),
-            |v| { Message::TableInsertField(TableInsertField::FirstRowStyle(v)) }
+            |v| { Message::Table(TableMsg::InsertField(TableInsertField::FirstRowStyle(v))) }
         ),
         cell_style_picker_from(
             t!("Second row"),
             &state.second_row_style,
             state.cell_styles.clone(),
-            |v| { Message::TableInsertField(TableInsertField::SecondRowStyle(v)) }
+            |v| { Message::Table(TableMsg::InsertField(TableInsertField::SecondRowStyle(v))) }
         ),
         cell_style_picker_from(
             t!("All other rows"),
             &state.other_row_style,
             state.cell_styles.clone(),
-            |v| { Message::TableInsertField(TableInsertField::OtherRowStyle(v)) }
+            |v| { Message::Table(TableMsg::InsertField(TableInsertField::OtherRowStyle(v))) }
         ),
     ]
     .spacing(5);
@@ -918,7 +919,7 @@ pub fn table_insert_view<'a>(
             row![
                 style,
                 button(text(t!("Table Style…")).size(11))
-                    .on_press(Message::TableInsertManageStyles)
+                    .on_press(Message::Table(TableMsg::InsertManageStyles))
                     .padding([4, 8]),
             ]
             .spacing(8)
@@ -931,7 +932,7 @@ pub fn table_insert_view<'a>(
         ),
         checkbox(state.preview)
             .label(t!("Preview"))
-            .on_toggle(|v| Message::TableInsertField(TableInsertField::Preview(v)))
+            .on_toggle(|v| Message::Table(TableMsg::InsertField(TableInsertField::Preview(v))))
             .size(14),
         preview,
     ]
@@ -954,11 +955,11 @@ pub fn table_insert_view<'a>(
                 };
             let sizes = column![
                 labeled_input(t!("Additional columns"), &state.extra_columns, |v| {
-                    Message::TableInsertField(TableInsertField::ExtraColumns(v))
+                    Message::Table(TableMsg::InsertField(TableInsertField::ExtraColumns(v)))
                 }),
                 fixed(t!("Column width"), width, None),
                 labeled_input(t!("Additional rows"), &state.extra_rows, |v| {
-                    Message::TableInsertField(TableInsertField::ExtraRows(v))
+                    Message::Table(TableMsg::InsertField(TableInsertField::ExtraRows(v)))
                 }),
                 fixed(t!("Row height"), lines, Some(t!("Line(s)"))),
             ]
@@ -969,7 +970,7 @@ pub fn table_insert_view<'a>(
                     checkbox(on)
                         .label(label)
                         .on_toggle(move |v| {
-                            Message::TableInsertField(TableInsertField::TemplateOption(index, v))
+                            Message::Table(TableMsg::InsertField(TableInsertField::TemplateOption(index, v)))
                         })
                         .size(14)
                         .text_size(12),
@@ -1019,7 +1020,7 @@ pub fn table_insert_view<'a>(
         row![
             Space::new().width(Fill),
             dialog_button(t!("Cancel"), Message::CloseModal, false),
-            dialog_button(t!("OK"), Message::TableInsertApply, true),
+            dialog_button(t!("OK"), Message::Table(TableMsg::InsertApply), true),
         ]
         .spacing(8),
     ]

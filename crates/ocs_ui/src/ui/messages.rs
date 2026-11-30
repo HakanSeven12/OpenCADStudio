@@ -16,6 +16,7 @@ use crate::filter::Filter;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
+use iced::window;
 
 /// Which Options colour the interface colour picker is editing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1362,4 +1363,247 @@ pub enum PluginMsg {
     LockfileReset,
     /// Keep unapproved third-party plugins blocked and dismiss the consent prompt.
     ConsentDismiss,
+}
+
+/// Object snaps: the override menu, the marker and angle options and the snap list: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum SnapMsg {
+    /// Pick from the one-shot snap override menu (Shift+RMB): only this
+    /// snap applies to the next point pick, then the configuration restores (#337).
+    OverridePick(crate::snap::SnapType),
+    /// Mid Between 2 Points from the snap menu: modal 2-pick modifier over
+    /// the active point prompt.
+    OverrideMtp,
+    OverrideFrom,
+    /// Snap Overrides ▸ None: the next pick ignores object snaps.
+    OverrideNone,
+    /// Close the one-shot snap override menu without picking.
+    OverrideClose,
+    MarkerColorChanged(String),
+    /// Change the object-snap marker size in pixels (1–20, SNAPMARKERSIZE).
+    MarkerSizeChanged(u8),
+    /// Edit the drafting rotation field; parsed when it holds a valid angle (SNAPANG).
+    AngleInputChanged(String),
+    /// Timer pulse while a deferred object-snap pass is queued; fires when
+    /// the cursor has been still long enough for the full snap on large
+    /// drawings.
+    DwellTick,
+    /// Enable all snap modes.
+    SelectAll,
+    /// Disable all snap modes.
+    ClearAll,
+}
+
+/// Tables: row picks, the cell editor, table styles and the insert dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum TableMsg {
+    RowPick(usize),
+    EditorClick(iced::Point),
+    /// Toggle the expanded colour palette of a cell colour field.
+    ColorMore(&'static str),
+    // ── DATAEXTRACTION ────────────────────────────────────────────────────
+    InsertStyle(String),
+    /// Insert Table's button to the Table Style dialog.
+    InsertManageStyles,
+    InsertField(crate::ui::window::annotation_data::TableInsertField),
+    InsertApply,
+    /// Ctrl+V over selected table cells: the clipboard text.
+    CellsPaste(Option<String>),
+}
+
+/// The operating-system windows tool dialogs open in: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum OsWindowMsg {
+    /// A window was fully closed (fires after `window::close()` is called).
+    Closed(window::Id),
+    /// Desktop: a window of its own's "back to the main window" button.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Return(window::Id),
+    /// Desktop: Esc or Enter in a window of its own, by shortcut name.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Key(window::Id, String),
+    /// Desktop: a window other than the main one was resized or moved.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Resized(window::Id, f32, f32),
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Moved(window::Id, iced::Point),
+    /// A window of its own opened on, or moved to, a screen of this scale.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Scale(window::Id, f32),
+}
+
+/// The block editor: switching blocks, its picker, its settings and leaving it: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum BlockEditMsg {
+    ChangesSave,
+    ChangesDiscard,
+    ChangesCancel,
+    PickerName(String),
+    PickerSelect(String),
+    PickerApply,
+    /// Switch to an already-open BEDIT block tab.
+    Switch(String),
+}
+
+/// The web build's browser events: fonts, files, clipboard, recent files, links and autosaves: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum WebMsg {
+    /// Web: a per-script font finished fetching — `Ok(bytes)` or `Err(reason)`.
+    FontLoaded(
+        crate::scene::text::web_font::Script,
+        Result<Vec<u8>, String>,
+    ),
+    /// Completion of the UI renderer's runtime font registration.
+    UiFontLoaded(crate::scene::text::web_font::Script, Result<(), String>),
+    /// Web only: a drawing dragged onto the page — the DOM drop listener has
+    /// already read the bytes; this opens through the web-picker flow (#344).
+    /// The third field tags an autosave-restore file with its snapshot key so
+    /// the snapshot is deleted only when this exact open succeeds.
+    #[cfg(target_arch = "wasm32")]
+    FileDropped(String, Vec<u8>, Option<String>, bool),
+    /// Web only: Ctrl+V captured by a focused text field, whose iced-internal
+    /// paste is inert there — read the async clipboard instead (#346).
+    FieldPaste,
+    /// Web only: clipboard text arrived for a focused field — replay it as
+    /// synthetic keystrokes on the canvas.
+    FieldPasteText(Option<String>),
+    /// Web only: Ctrl+C captured by a focused text field — collect the
+    /// focused input's text via a widget operation.
+    FieldCopy,
+    /// Web only: the focused field's text — write it to the clipboard.
+    FieldCopyText(Option<String>),
+    #[cfg(target_arch = "wasm32")]
+    FileOpened(u64, crate::loader::WebOpenOutcome),
+    #[cfg(target_arch = "wasm32")]
+    FileCached(u64, crate::loader::WebOpenOutcome, Result<(), String>),
+    /// Web: an asynchronous OPFS copy written after Save is ready for recents.
+    #[cfg(target_arch = "wasm32")]
+    RecentStored(Result<std::path::PathBuf, String>),
+    /// Web: the `?file=` boot deep link settled — its bytes entered the
+    /// guarded open queue, or a notice/error text for the command line
+    /// (recent copy missing, refused or failed fetch).
+    #[cfg(target_arch = "wasm32")]
+    LinkSettled(crate::io::web_link::LinkOutcome),
+    /// Web: the boot scan finished — these autosave snapshots are newer than
+    /// the drawings' last saved copies (newest first).
+    #[cfg(target_arch = "wasm32")]
+    AutosavesScanned(Result<Vec<crate::io::web_autosave::WebAutosaveEntry>, String>),
+    /// Web: restore the offered autosave snapshot into a recovered tab.
+    #[cfg(target_arch = "wasm32")]
+    AutosaveRestore,
+    /// Web: restore EVERY pending autosave snapshot — each is read and
+    /// enqueued through the guarded open queue with its own key (the poll
+    /// opens them sequentially); a snapshot is still consumed only after its
+    /// own open succeeds.
+    #[cfg(target_arch = "wasm32")]
+    AutosaveRestoreAll,
+    /// Web: delete the offered autosave snapshot (and offer the next, if any).
+    #[cfg(target_arch = "wasm32")]
+    AutosaveDiscard,
+    /// Web: close the restore prompt WITHOUT deleting the offered snapshot
+    /// (Escape/✕): it is simply re-offered on the next boot. Only the
+    /// Discard button deletes.
+    #[cfg(target_arch = "wasm32")]
+    AutosaveDefer,
+    /// Web: the offered snapshot's bytes are in; queue them for the guarded
+    /// open poll. The OPFS copy is consumed only once that open succeeds.
+    #[cfg(target_arch = "wasm32")]
+    AutosaveBytes(String, String, Result<Vec<u8>, String>),
+    /// Web: one autosave round finished for all dirty tabs (serially).
+    #[cfg(target_arch = "wasm32")]
+    AutosaveSnapshotFinished(Result<(), String>),
+    /// Web viewport capture completed; serialize and download the drawing.
+    #[cfg(target_arch = "wasm32")]
+    SaveScreenshot {
+        tab_id: u64,
+        filename: String,
+        ext: String,
+        version: document::DxfVersion,
+        bounds: Option<iced::Rectangle>,
+        screenshot: Option<iced::window::Screenshot>,
+    },
+    /// Web SAVE: the serializer worker (or the inline fallback) produced the
+    /// drawing bytes; download them and finish the save bookkeeping. The
+    /// epoch/revision/camera markers snapshot the tab when serialization
+    /// started — the web counterpart of native's `snapshot_is_current`, so a
+    /// save that raced user edits does not wipe the newer dirty flag.
+    #[cfg(target_arch = "wasm32")]
+    SaveSerialized {
+        tab_id: u64,
+        filename: String,
+        autosave_key: String,
+        version: document::DxfVersion,
+        geometry_epoch: u64,
+        edit_revision: u64,
+        camera_generation: u64,
+        result: Result<Vec<u8>, String>,
+    },
+    /// Web SAVE with the File System Access API: the showSaveFilePicker
+    /// promise settled. The picker ran in the save-confirm handler — the
+    /// user-gesture moment — because the serialization that follows may
+    /// outlast the transient-activation window; the retained handle (kept
+    /// in io::fs_access's tab-keyed registry, since a JsValue handle cannot
+    /// ride in a Send Message) is written to later without needing a
+    /// gesture. `Ok(Some(name))` = destination chosen (`name` is its real,
+    /// possibly renamed name); `Ok(None)` = the user dismissed the picker
+    /// (cancel the save, like desktop); `Err` = the picker itself failed
+    /// (fall back to the legacy download).
+    #[cfg(target_arch = "wasm32")]
+    SaveHandlePicked {
+        tab_id: u64,
+        filename: String,
+        ext: String,
+        version: document::DxfVersion,
+        picked: Result<Option<String>, String>,
+    },
+    /// Web SAVE in-place completion: the retained FS Access handle's
+    /// createWritable write settled (on failure the task already fell back
+    /// to a download); run the shared save bookkeeping, including the OPFS
+    /// recent-copy store the download path performs. Same race-guard
+    /// markers as `WebSaveSerialized`.
+    #[cfg(target_arch = "wasm32")]
+    SaveWritten {
+        tab_id: u64,
+        filename: String,
+        autosave_key: String,
+        version: document::DxfVersion,
+        geometry_epoch: u64,
+        edit_revision: u64,
+        camera_generation: u64,
+        result: Result<(), String>,
+        bytes: Vec<u8>,
+    },
+    /// Web WBLOCK: the serializer worker (or the inline fallback) produced
+    /// the block document bytes; download them under `filename`, then run
+    /// the same command-line bookkeeping as `WblockWriteFinished`.
+    #[cfg(target_arch = "wasm32")]
+    WblockSerialized {
+        block_name: String,
+        path: std::path::PathBuf,
+        filename: String,
+        result: Result<Vec<u8>, String>,
+    },
+    /// Web SAVEALL round completion: one entry per tab serialized on the
+    /// worker (or the inline fallback). Downloads fire per entry; dirty
+    /// flags clear only for tabs whose serialized snapshot is still current
+    /// (the same race guard a single web Save uses).
+    #[cfg(target_arch = "wasm32")]
+    SaveallSerialized {
+        skipped: usize,
+        results: Vec<WebSaveallEntry>,
+    },
+    /// Web ARCHIVE/ETRANSMIT completion: the serializer worker (or the
+    /// inline fallback) produced the drawing bytes; assemble the transmittal
+    /// ZIP from the dependencies collected at command time, download it and
+    /// report — including the skipped-dependency lines.
+    #[cfg(target_arch = "wasm32")]
+    ArchiveSerialized {
+        cmd: String,
+        zip_name: String,
+        filename: String,
+        deps: Vec<(String, Vec<u8>)>,
+        skipped: Vec<String>,
+        warnings: Vec<String>,
+        result: Result<Vec<u8>, String>,
+    },
 }

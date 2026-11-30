@@ -369,6 +369,8 @@ use crate::ui::window::hyperlink_dialog::HyperlinkMsg;
 use crate::ui::messages::ViewCubeMsg;
 use crate::ui::messages::GripMsg;
 use crate::ui::messages::PluginMsg;
+use crate::ui::messages::TableMsg;
+use crate::ui::messages::BlockEditMsg;
 
 /// Read and decode an `embed_image` picture (run on a worker thread).
 #[cfg(not(target_arch = "wasm32"))]
@@ -2444,34 +2446,34 @@ impl OpenCADStudio {
                 let (key, v) = value.split_once('=').unwrap_or((value, ""));
                 let on = v == "1";
                 match key {
-                    "style" => Message::TableInsertStyle(v.to_string()),
-                    "columns" => Message::TableInsertField(F::Columns(v.to_string())),
-                    "rows" => Message::TableInsertField(F::DataRows(v.to_string())),
-                    "width" => Message::TableInsertField(F::ColumnWidth(v.to_string())),
-                    "lines" => Message::TableInsertField(F::RowHeight(v.to_string())),
-                    "window" => Message::TableInsertField(F::Insertion(if on {
+                    "style" => Message::Table(TableMsg::InsertStyle(v.to_string())),
+                    "columns" => Message::Table(TableMsg::InsertField(F::Columns(v.to_string()))),
+                    "rows" => Message::Table(TableMsg::InsertField(F::DataRows(v.to_string()))),
+                    "width" => Message::Table(TableMsg::InsertField(F::ColumnWidth(v.to_string()))),
+                    "lines" => Message::Table(TableMsg::InsertField(F::RowHeight(v.to_string()))),
+                    "window" => Message::Table(TableMsg::InsertField(F::Insertion(if on {
                         TableInsertion::Window
                     } else {
                         TableInsertion::Point
-                    })),
-                    "columns_fixed" => Message::TableInsertField(F::ColumnsFixed(on)),
-                    "rows_fixed" => Message::TableInsertField(F::RowsFixed(on)),
-                    "preview" => Message::TableInsertField(F::Preview(on)),
-                    "first_row" => Message::TableInsertField(F::FirstRowStyle(v.to_string())),
-                    "second_row" => Message::TableInsertField(F::SecondRowStyle(v.to_string())),
-                    "other_rows" => Message::TableInsertField(F::OtherRowStyle(v.to_string())),
-                    "extra_rows" => Message::TableInsertField(F::ExtraRows(v.to_string())),
-                    "extra_columns" => Message::TableInsertField(F::ExtraColumns(v.to_string())),
+                    }))),
+                    "columns_fixed" => Message::Table(TableMsg::InsertField(F::ColumnsFixed(on))),
+                    "rows_fixed" => Message::Table(TableMsg::InsertField(F::RowsFixed(on))),
+                    "preview" => Message::Table(TableMsg::InsertField(F::Preview(on))),
+                    "first_row" => Message::Table(TableMsg::InsertField(F::FirstRowStyle(v.to_string()))),
+                    "second_row" => Message::Table(TableMsg::InsertField(F::SecondRowStyle(v.to_string()))),
+                    "other_rows" => Message::Table(TableMsg::InsertField(F::OtherRowStyle(v.to_string()))),
+                    "extra_rows" => Message::Table(TableMsg::InsertField(F::ExtraRows(v.to_string()))),
+                    "extra_columns" => Message::Table(TableMsg::InsertField(F::ExtraColumns(v.to_string()))),
                     // "keep=<option index>:<0|1>", the -TABLE Options order.
                     "keep" => {
                         let (index, state) = v.split_once(':').unwrap_or((v, "1"));
-                        Message::TableInsertField(F::TemplateOption(
+                        Message::Table(TableMsg::InsertField(F::TemplateOption(
                             index.parse().unwrap_or(0),
                             state == "1",
-                        ))
+                        )))
                     }
-                    "styles" => Message::TableInsertManageStyles,
-                    "ok" => Message::TableInsertApply,
+                    "styles" => Message::Table(TableMsg::InsertManageStyles),
+                    "ok" => Message::Table(TableMsg::InsertApply),
                     _ => return Err(failure("invalid_value", "Unknown Insert Table field")),
                 }
             }
@@ -5400,7 +5402,7 @@ impl OpenCADStudio {
             // The open dialog's OK button.
             "dialog_ok" => match self.active_modal {
                 Some(crate::app::ModalKind::Unsaved) => Message::UnsavedDialogSave,
-                Some(crate::app::ModalKind::BlockEditChanges) => Message::BlockEditChangesSave,
+                Some(crate::app::ModalKind::BlockEditChanges) => Message::BlockEdit(BlockEditMsg::ChangesSave),
                 Some(crate::app::ModalKind::WriteBlock) => Message::Wblock(WblockMsg::Apply),
                 Some(crate::app::ModalKind::XrefAttach) => {
                     Message::Xref(XrefMsg::Attach(crate::ui::window::xref_attach::XrefAttachMsg::Apply))
@@ -5483,9 +5485,9 @@ impl OpenCADStudio {
                 }
                 Some(crate::app::ModalKind::BlockEditChanges) => {
                     if name == "dialog_discard" {
-                        Message::BlockEditChangesDiscard
+                        Message::BlockEdit(BlockEditMsg::ChangesDiscard)
                     } else {
-                        Message::BlockEditChangesCancel
+                        Message::BlockEdit(BlockEditMsg::ChangesCancel)
                     }
                 }
                 _ => return Err(failure("no_dialog", "No dialog with that button is open")),

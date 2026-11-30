@@ -1,5 +1,7 @@
 use super::*;
 use crate::ui::messages::SaveMsg;
+#[cfg(target_arch = "wasm32")]
+use crate::ui::messages::WebMsg;
 
 impl OpenCADStudio {
     /// The drawing templates (.dwt) in the default template's folder.
@@ -1235,7 +1237,7 @@ impl OpenCADStudio {
                 )
                 .await
             },
-            move |result| Message::WebArchiveSerialized {
+            move |result| Message::Web(WebMsg::ArchiveSerialized {
                 cmd,
                 zip_name,
                 filename,
@@ -1243,7 +1245,7 @@ impl OpenCADStudio {
                 skipped,
                 warnings,
                 result,
-            },
+            }),
         )
     }
 

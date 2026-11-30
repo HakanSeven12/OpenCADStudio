@@ -7,6 +7,7 @@ use crate::scene::{
     block_properties_table as tables,
 };
 use crate::ui::properties::PropMsg;
+use crate::ui::messages::TableMsg;
 
 fn table_fixture(testing: bool) -> (OpenCADStudio, usize, Handle, Handle, Handle, Handle) {
     table_fixture_with_limits(testing, false)
@@ -955,7 +956,7 @@ fn block_table_properties_and_grip_popup_refresh_the_same_indexed_row() {
         assert_eq!(app.tabs[i].table_grip.as_ref().unwrap().current, Some(2));
         app.open_table_popup();
         assert_eq!(app.table_popup.as_ref().unwrap().current, Some(2));
-        let _ = app.update(Message::TableRowPick(1));
+        let _ = app.update(Message::Table(TableMsg::RowPick(1)));
         assert_eq!(row(&app).1, 1);
         assert_eq!(app.tabs[i].table_grip.as_ref().unwrap().current, Some(1));
     }

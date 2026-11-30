@@ -7,6 +7,7 @@ use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
 use crate::ui::messages::DocTabMsg;
 use crate::ui::messages::SaveMsg;
+use crate::ui::messages::BlockEditMsg;
 
 fn fixture() -> (OpenCADStudio, usize, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -291,10 +292,10 @@ fn block_test_parent_close_cancel_keeps_test_and_discard_removes_it() {
     let test_id = app.tabs[app.active_tab].id;
     let _ = app.on_tab_close(source);
     assert_eq!(app.active_modal, Some(ModalKind::BlockEditChanges));
-    let _ = app.update(Message::BlockEditChangesCancel);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesCancel));
     assert!(app.tabs.iter().any(|tab| tab.id == test_id));
     let _ = app.on_tab_close(source);
-    let _ = app.update(Message::BlockEditChangesDiscard);
+    let _ = app.update(Message::BlockEdit(BlockEditMsg::ChangesDiscard));
     assert!(!app.tabs.iter().any(|tab| tab.id == test_id));
     assert!(!app.tabs.iter().any(|tab| tab.block_test.is_some()));
 }

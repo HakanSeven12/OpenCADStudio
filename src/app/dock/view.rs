@@ -7,6 +7,8 @@ use crate::t;
 use crate::ui::dock::{DOCK_DIVIDER_W, DOCK_FLOAT_BAR_W, RAIL_ICON};
 use iced::widget::{Space, button, canvas, column, container, mouse_area, row, stack, text};
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ui::messages::OsWindowMsg;
 
 /// One row of the edge (+) pallet menu: a built-in panel, or a panel a
 /// plugin registered, identified by its numeric dock id and carrying the
@@ -1079,7 +1081,7 @@ impl OpenCADStudio {
                 t!("Dock right"),
                 Message::Dock(DockMsg::DockTo(panel, DockSide::Right)),
             ),
-            Item::new(t!("Float in main window"), Message::OsWindowReturn(window)),
+            Item::new(t!("Float in main window"), Message::OsWindow(OsWindowMsg::Return(window))),
         ];
         // At the pointer (the bar is the window's left edge), kept inside
         // the window.

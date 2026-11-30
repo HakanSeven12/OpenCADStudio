@@ -988,7 +988,6 @@ pub use crate::media::image_source::*;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    use std::sync::Mutex;
     use super::*;
     use std::sync::Mutex;
 

@@ -16,8 +16,6 @@ use crate::scene::model::wire_model::WireModel;
 use crate::snap::deferred::{
     point_in_direction, resolve_deferred_line, DeferredCurve, DeferredMode, LineEnd,
 };
-#[cfg(any(test, feature = "test-hooks"))]
-use glam::DVec2;
 use glam::DVec3;
 #[cfg(any(test, feature = "test-hooks"))]
 use glam::DVec2;

@@ -121,7 +121,6 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use std::io::Read;
-    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     fn read_archive(bytes: &[u8]) -> Vec<(String, Vec<u8>, zip::CompressionMethod)> {

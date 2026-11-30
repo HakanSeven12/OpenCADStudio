@@ -10779,6 +10779,7 @@ civil-cmd =
     .points-group-point-style = Pontstílus:
     .points-group-label-style = Pontcímkestílus:
     .points-group-point-groups = Pontcsoportok
+    .points-menu-no-groups = No point groups in the drawing
     .points-group-raw-matching = Egyező nyers leírás
     .points-group-code = Kód
     .points-group-include = Belefoglalás

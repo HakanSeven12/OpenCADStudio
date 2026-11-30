@@ -171,6 +171,7 @@ const COMMAND_ICON_ALIASES: &[(&str, &str)] = &[
     ("MTEDIT", "DDEDIT"),
     ("TXT2MTXT", "MTEXT"),
     ("TCASE", "TEXT"),
+    ("TCIRCLE", "CIRCLE"),
     ("TEXTFIT", "TEXT"),
     ("SCALETEXT", "TEXT"),
     ("JUSTIFYTEXT", "TEXT"),

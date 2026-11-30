@@ -1492,6 +1492,8 @@ impl OpenCADStudio {
             // TEXTMASK takes OFFSET <n> / OFF on the same line.
             || tokens[0].eq_ignore_ascii_case("TEXTMASK")
             || tokens[0].eq_ignore_ascii_case("-TEXTMASK")
+            // TCIRCLE takes its shape, factor and sizing on the same line.
+            || tokens[0].eq_ignore_ascii_case("TCIRCLE")
             // PUBLISH <path> [sheets…] must not open the batch dialog first.
             || tokens[0].eq_ignore_ascii_case("PUBLISH")
             || tokens[0].eq_ignore_ascii_case("-PUBLISH")

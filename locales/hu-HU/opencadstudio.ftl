@@ -4252,6 +4252,10 @@ annotate =
     .tcase-upper-lower-sentence-title = TCASE [Upper / Lower / Sentence / Title]:
     .tcase-select-text-objects-first = TCASE: először válassza ki a szöveges objektumokat.
     .tcase-updated-n-text-object-s = TCASE: __ocs_fmt_0__ szövegobjektum frissítve.
+    .tcircle-prompt = TCIRCLE  [Circles / Slots / Rectangles] [offset factor] [Constant / Variable] <Circles 0.35 Variable>:
+    .tcircle-select-text-objects-first = TCIRCLE: select text objects first.
+    .tcircle-enclosed-n-text-object-s = TCIRCLE: enclosed __ocs_fmt_0__ text object(s).
+    .usage-tcircle = Usage: TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]
     .tcount-starting-number-enter-for-1 = TCOUNT  Kezdőszám (Enter = 1):
     .tcount-numbered-text-object-s-from-start = TCOUNT: __ocs_fmt_0__ szövegobjektum számozva, kezdőérték: __ocs_fmt_1__.
     .tcount-select-single-line-text-first = TCOUNT: először válassza ki az egysoros szöveget.

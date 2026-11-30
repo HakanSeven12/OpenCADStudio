@@ -7,6 +7,14 @@ const TEXTMASK_APP: &str = "TEXTMASK";
 /// means the offset follows the text height (15% of it).
 const TEXTMASK_OFFSET_VAR: &str = "TEXTMASKOFFSET";
 
+/// The enclosure TCIRCLE draws around each text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TCircleShape {
+    Circle,
+    Slot,
+    Rectangle,
+}
+
 /// XPLODE's property overrides: the properties stamped on every object the
 /// exploded references become.
 #[derive(Default, Clone, Debug)]
@@ -388,6 +396,67 @@ impl OpenCADStudio {
                 self.command_line
                     .push_output(crate::tf!("TEXTMASK: masked {n} text object(s).").as_ref());
                 return self.dispatch_view("DRAWORDER FRONT", i);
+            }
+
+            // TCIRCLE — enclose the selected text with circles, slots or
+            // rectangles. Options in any order on one line:
+            //   TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]
+            // Enter alone takes Circles, 0.35 × the text height, Variable.
+            "TCIRCLE" => {
+                use crate::command::SelectThenValueCommand;
+                let has_sel = !self.tabs[i].scene.selected_entities().is_empty();
+                let c = SelectThenValueCommand::new(
+                    "TCIRCLE",
+                    "TCIRCLE  [Circles / Slots / Rectangles] [offset factor] [Constant / Variable] <Circles 0.35 Variable>:",
+                    has_sel,
+                );
+                self.command_line.push_info(&c.prompt());
+                self.tabs[i].active_cmd = Some(Box::new(c));
+            }
+            cmd if cmd.starts_with("TCIRCLE ") => {
+                let mut shape = TCircleShape::Circle;
+                let mut factor = 0.35;
+                let mut constant = false;
+                for token in cmd["TCIRCLE ".len()..].split_whitespace() {
+                    match token.to_ascii_uppercase().as_str() {
+                        "C" | "CIRCLE" | "CIRCLES" => shape = TCircleShape::Circle,
+                        "S" | "SLOT" | "SLOTS" => shape = TCircleShape::Slot,
+                        "R" | "RECTANGLE" | "RECTANGLES" => shape = TCircleShape::Rectangle,
+                        "CO" | "CONSTANT" => constant = true,
+                        "V" | "VARIABLE" => constant = false,
+                        other => match other.parse::<f64>() {
+                            Ok(value) if value.is_finite() && value >= 0.0 => factor = value,
+                            _ => {
+                                self.command_line.push_info(
+                                    crate::t!("Usage: TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]").as_ref(),
+                                );
+                                return Some(Task::none());
+                            }
+                        },
+                    }
+                }
+                let handles: Vec<document::Handle> = self.tabs[i]
+                    .scene
+                    .selected_entities()
+                    .iter()
+                    .filter(|(_, e)| {
+                        matches!(
+                            e,
+                            document::EntityType::Text(_) | document::EntityType::MText(_)
+                        )
+                    })
+                    .map(|(h, _)| *h)
+                    .collect();
+                if handles.is_empty() {
+                    self.command_line
+                        .push_error(crate::t!("TCIRCLE: select text objects first.").as_ref());
+                    return Some(Task::none());
+                }
+                self.push_undo_snapshot(i, "TCIRCLE");
+                let n = self.tcircle_enclose(&handles, shape, factor, constant);
+                self.tabs[i].dirty = true;
+                self.command_line
+                    .push_output(crate::tf!("TCIRCLE: enclosed {n} text object(s).").as_ref());
             }
 
             // (text width fit)
@@ -2228,6 +2297,51 @@ impl OpenCADStudio {
         handle: document::Handle,
     ) -> Option<(document::entities::Wipeout, f64)> {
         use document::types::{Vector2, Vector3};
+        let (origin, rotation, [min_x, min_y, max_x, max_y], z) =
+            self.text_local_box(i, handle)?;
+        let (sin, cos) = rotation.sin_cos();
+        let height = (max_y - min_y).max(0.0);
+        let pad = self
+            .textmask_offset(i)
+            .unwrap_or((height * 0.15).max(0.0));
+        let corners: Vec<Vector2> = [
+            (min_x - pad, min_y - pad),
+            (max_x + pad, min_y - pad),
+            (max_x + pad, max_y + pad),
+            (min_x - pad, max_y + pad),
+        ]
+        .into_iter()
+        .map(|(x, y)| {
+            Vector2::new(
+                origin.x + x * cos - y * sin,
+                origin.y + x * sin + y * cos,
+            )
+        })
+        .collect();
+        if cos > 0.0 && sin.abs() < 1e-9 {
+            // Unrotated text keeps the plain rectangular wipeout it always had.
+            Some((
+                document::entities::Wipeout::from_corners(
+                    Vector3::new(corners[0].x, corners[0].y, z),
+                    Vector3::new(corners[2].x, corners[2].y, z),
+                ),
+                pad,
+            ))
+        } else {
+            Some((document::entities::Wipeout::polygonal(&corners, z), pad))
+        }
+    }
+
+    /// The box of the text at `handle` in its own frame: its insertion point,
+    /// its rotation, `[min_x, min_y, max_x, max_y]` measured from the insertion
+    /// point along the rotated axes, and the lowest z. The glyph wires give the
+    /// box; when the font atlas has not been built the text's placement stands
+    /// in. Shared by TEXTMASK and TCIRCLE.
+    fn text_local_box(
+        &self,
+        i: usize,
+        handle: document::Handle,
+    ) -> Option<(document::types::Vector3, f64, [f64; 4], f64)> {
         let entity = self.tabs[i].scene.session.document.get_entity(handle)?;
         let (origin, rotation) = match entity {
             document::EntityType::Text(text) => (text.insertion_point, text.rotation),
@@ -2288,36 +2402,104 @@ impl OpenCADStudio {
             max_x = width;
             max_y = height;
         }
-        let height = (max_y - min_y).max(0.0);
-        let pad = self
-            .textmask_offset(i)
-            .unwrap_or((height * 0.15).max(0.0));
-        let corners: Vec<Vector2> = [
-            (min_x - pad, min_y - pad),
-            (max_x + pad, min_y - pad),
-            (max_x + pad, max_y + pad),
-            (min_x - pad, max_y + pad),
-        ]
-        .into_iter()
-        .map(|(x, y)| {
-            Vector2::new(
-                origin.x + x * cos - y * sin,
-                origin.y + x * sin + y * cos,
-            )
-        })
-        .collect();
-        if cos > 0.0 && sin.abs() < 1e-9 {
-            // Unrotated text keeps the plain rectangular wipeout it always had.
-            Some((
-                document::entities::Wipeout::from_corners(
-                    Vector3::new(corners[0].x, corners[0].y, z),
-                    Vector3::new(corners[2].x, corners[2].y, z),
-                ),
-                pad,
-            ))
-        } else {
-            Some((document::entities::Wipeout::polygonal(&corners, z), pad))
+        Some((origin, rotation, [min_x, min_y, max_x, max_y], z))
+    }
+
+    /// TCIRCLE: enclose each text object with a circle, a slot or a rectangle
+    /// around its box, `factor` × its text height away from it. `constant`
+    /// gives every enclosure the size of the largest one. Returns how many
+    /// texts were enclosed.
+    fn tcircle_enclose(
+        &mut self,
+        handles: &[document::Handle],
+        shape: TCircleShape,
+        factor: f64,
+        constant: bool,
+    ) -> usize {
+        use document::entities::{Circle, LwPolyline, LwVertex};
+        use document::types::{Vector2, Vector3};
+        let i = self.active_tab;
+        // Per text: insertion point, rotation, box centre in the text frame,
+        // and the enclosure's size (circle radius, or half width / half height
+        // for a rectangle, or straight half length / end radius for a slot).
+        let mut items = Vec::new();
+        for handle in handles {
+            let text_height = match self.tabs[i].scene.session.document.get_entity(*handle) {
+                Some(document::EntityType::Text(text)) => text.height,
+                Some(document::EntityType::MText(text)) => text.height,
+                _ => continue,
+            };
+            let Some((origin, rotation, [min_x, min_y, max_x, max_y], z)) =
+                self.text_local_box(i, *handle)
+            else {
+                continue;
+            };
+            let offset = factor * text_height;
+            let (half_w, half_h) = ((max_x - min_x) / 2.0, (max_y - min_y) / 2.0);
+            let size = match shape {
+                TCircleShape::Circle => [half_w.hypot(half_h) + offset, 0.0],
+                TCircleShape::Rectangle => [half_w + offset, half_h + offset],
+                TCircleShape::Slot => {
+                    // End radius half the height plus the offset; the straight
+                    // part long enough that the box corners stay inside.
+                    let radius = half_h + offset;
+                    let reach = (radius * radius - half_h * half_h).max(0.0).sqrt();
+                    [(half_w - reach).max(0.0), radius]
+                }
+            };
+            let centre = ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0);
+            items.push((origin, rotation, centre, z, size));
         }
+        if constant {
+            let largest = items.iter().fold([0.0f64; 2], |acc, item| {
+                [acc[0].max(item.4[0]), acc[1].max(item.4[1])]
+            });
+            for item in &mut items {
+                item.4 = largest;
+            }
+        }
+        let mut enclosed = 0usize;
+        for (origin, rotation, (cx, cy), z, [a, b]) in items {
+            let (sin, cos) = rotation.sin_cos();
+            let world = |x: f64, y: f64| {
+                let (x, y) = (cx + x, cy + y);
+                Vector2::new(origin.x + x * cos - y * sin, origin.y + x * sin + y * cos)
+            };
+            let entity = match shape {
+                TCircleShape::Circle => {
+                    let centre = world(0.0, 0.0);
+                    document::EntityType::Circle(Circle::from_center_radius(
+                        Vector3::new(centre.x, centre.y, z),
+                        a,
+                    ))
+                }
+                TCircleShape::Rectangle | TCircleShape::Slot => {
+                    let corners: [(f64, f64, f64); 4] = match shape {
+                        TCircleShape::Rectangle => {
+                            [(-a, -b, 0.0), (a, -b, 0.0), (a, b, 0.0), (-a, b, 0.0)]
+                        }
+                        // Bulge 1 turns each end into a half circle.
+                        _ => [(-a, -b, 0.0), (a, -b, 1.0), (a, b, 0.0), (-a, b, 1.0)],
+                    };
+                    let mut polyline = LwPolyline::new();
+                    polyline.is_closed = true;
+                    polyline.elevation = z;
+                    polyline.vertices = corners
+                        .iter()
+                        .map(|(x, y, bulge)| {
+                            let mut vertex = LwVertex::new(world(*x, *y));
+                            vertex.bulge = *bulge;
+                            vertex
+                        })
+                        .collect();
+                    document::EntityType::LwPolyline(polyline)
+                }
+            };
+            if self.commit_entity_handle(entity).is_some() {
+                enclosed += 1;
+            }
+        }
+        enclosed
     }
 
     /// The masks that belong to `text`, tracked through the TEXTMASK xdata

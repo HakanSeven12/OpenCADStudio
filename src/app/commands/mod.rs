@@ -1301,6 +1301,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "CAL",
         // Text tools: case, mask, width fit, sequential numbering, arc layout.
         "TCASE",
+        "TCIRCLE",
         "TEXTMASK",
         "TEXTFIT",
         "TEXTFILL",

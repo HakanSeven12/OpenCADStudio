@@ -4262,6 +4262,10 @@ annotate =
     .tcase-upper-lower-sentence-title = TCASE  [Velká / Malá / Jako věta / Velká počáteční]:
     .tcase-select-text-objects-first = TCASE: nejprve vyberte textové objekty.
     .tcase-updated-n-text-object-s = TCASE: aktualizováno textových objektů: __ocs_fmt_0__.
+    .tcircle-prompt = TCIRCLE  [Circles / Slots / Rectangles] [offset factor] [Constant / Variable] <Circles 0.35 Variable>:
+    .tcircle-select-text-objects-first = TCIRCLE: select text objects first.
+    .tcircle-enclosed-n-text-object-s = TCIRCLE: enclosed __ocs_fmt_0__ text object(s).
+    .usage-tcircle = Usage: TCIRCLE [Circles|Slots|Rectangles] [offset factor] [Constant|Variable]
     .tcount-starting-number-enter-for-1 = TCOUNT  Počáteční číslo (Enter = 1):
     .tcount-numbered-text-object-s-from-start = TCOUNT: očíslováno textových objektů: __ocs_fmt_0__, od čísla __ocs_fmt_1__.
     .tcount-select-single-line-text-first =TCOUNT: nejprve vyberte jednořádkový text.

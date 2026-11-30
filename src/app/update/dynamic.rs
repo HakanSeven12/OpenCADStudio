@@ -16,6 +16,7 @@ use document::types::Color as AcadColor;
 use document::{EntityType as AcadEntityType, Handle};
 use iced::time::Instant;
 use iced::{mouse, Point, Task};
+use crate::ui::command_line::CommandLineMsg;
 
 fn eval_dynamic_angle(text: &str) -> Option<f64> {
     let value = crate::app::expr_eval::eval_number(&text.trim().replace(',', "."))?;
@@ -1100,9 +1101,9 @@ mod tests {
             app.tabs[i].last_cursor_world = DVec3::new(30.0, 10.0, 0.0);
             app.sync_dyn_fields();
             for c in typed.chars() {
-                let _ = app.update(Message::CommandAppendChar(c.to_string()));
+                let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::AppendChar(c.to_string())));
             }
-            let _ = app.update(Message::CommandSubmit);
+            let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
             let line = app.tabs[i]
                 .scene
                 .session.document

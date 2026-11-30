@@ -10,6 +10,9 @@ use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::WebMsg;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::ExternalChangeMsg;
+use crate::ui::messages::SaveWarningMsg;
+use crate::ui::messages::UnsavedDialogMsg;
+use crate::ui::messages::FileAssociationMsg;
 
 #[cfg(test)]
 #[path = "conversion_loss_tests.rs"]
@@ -2369,7 +2372,7 @@ fn unsaved_changes_dialog_window(
                     if block_edit {
                         Message::BlockEdit(BlockEditMsg::ChangesSave)
                     } else {
-                        Message::UnsavedDialogSave
+                        Message::UnsavedDialog(UnsavedDialogMsg::Save)
                     },
                     crate::ui::style::form::accent_button
                 ),
@@ -2383,7 +2386,7 @@ fn unsaved_changes_dialog_window(
                     if block_edit {
                         Message::BlockEdit(BlockEditMsg::ChangesDiscard)
                     } else {
-                        Message::UnsavedDialogDiscard
+                        Message::UnsavedDialog(UnsavedDialogMsg::Discard)
                     },
                     crate::ui::style::form::neutral_button
                 ),
@@ -2397,7 +2400,7 @@ fn unsaved_changes_dialog_window(
                     if block_edit {
                         Message::BlockEdit(BlockEditMsg::ChangesCancel)
                     } else {
-                        Message::UnsavedDialogCancel
+                        Message::UnsavedDialog(UnsavedDialogMsg::Cancel)
                     },
                     crate::ui::style::form::neutral_button
                 ),
@@ -2637,7 +2640,7 @@ fn ifccad_alpha_dialog<'a>(
             row![
                 dialog_button(
                     t!("Save anyway"),
-                    Message::IfccadAlphaProceed,
+                    Message::SaveWarning(SaveWarningMsg::IfccadAlphaProceed),
                     button::warning
                 ),
                 Space::new().width(8),
@@ -2686,11 +2689,11 @@ fn conversion_loss_dialog_window<'a>(
             row![
                 dialog_button(
                     t!("Save anyway"),
-                    Message::ConversionLossProceed,
+                    Message::SaveWarning(SaveWarningMsg::ConversionLossProceed),
                     button::warning
                 ),
                 iced::widget::Space::new().width(8),
-                dialog_button(t!("Back"), Message::ConversionLossBack, button::secondary),
+                dialog_button(t!("Back"), Message::SaveWarning(SaveWarningMsg::ConversionLossBack), button::secondary),
             ],
         ]
         .spacing(0)
@@ -2724,13 +2727,13 @@ fn aec_drop_dialog_window(
             row![
                 dialog_button(
                     t!("Save in source version"),
-                    Message::AecDropSameVersion,
+                    Message::SaveWarning(SaveWarningMsg::AecDropSameVersion),
                     button::primary
                 ),
                 iced::widget::Space::new().width(8),
-                dialog_button(t!("Save anyway"), Message::AecDropProceed, button::warning),
+                dialog_button(t!("Save anyway"), Message::SaveWarning(SaveWarningMsg::AecDropProceed), button::warning),
                 iced::widget::Space::new().width(8),
-                dialog_button(t!("Back"), Message::AecDropBack, button::secondary),
+                dialog_button(t!("Back"), Message::SaveWarning(SaveWarningMsg::AecDropBack), button::secondary),
             ],
         ]
         .spacing(0),
@@ -2901,11 +2904,11 @@ fn default_assoc_dialog_window(sizing: crate::ui::modal::ModalSizing) -> Element
             iced::widget::Space::new().height(22),
             row![
                 iced::widget::Space::new().width(Fit),
-                dialog_button(t!("Not now"), Message::AssocPromptNo, button::secondary),
+                dialog_button(t!("Not now"), Message::FileAssociation(FileAssociationMsg::No), button::secondary),
                 iced::widget::Space::new().width(8),
                 dialog_button(
                     t!("Yes, set as default"),
-                    Message::AssocPromptYes,
+                    Message::FileAssociation(FileAssociationMsg::Yes),
                     button::primary
                 ),
             ]

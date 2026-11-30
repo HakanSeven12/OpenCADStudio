@@ -6,6 +6,7 @@ use iced_test::futures::subscription;
 use iced_test::runtime::user_interface::{Cache, UserInterface};
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 fn apply_focus_task(
     app: &OpenCADStudio,
@@ -135,7 +136,7 @@ fn check_copy_after(start: Option<Message>, typed: &str, expected: usize) {
     .expect("headless renderer");
     let mut cache = Cache::default();
     if let Some(start) = start {
-        if matches!(start, Message::CommandSubmit) {
+        if matches!(start, Message::CommandLine(CommandLineMsg::Submit)) {
             app.command_line.input = typed.into();
         }
         let _ = apply_focus_task(&app, &mut renderer, &mut cache, app.focus_cmd_input());
@@ -196,13 +197,13 @@ fn context_menu_invert_selection_copies_via_iced_keyboard() {
 
 #[test]
 fn typed_select_all_copies_via_iced_keyboard() {
-    check_copy_after(Some(Message::CommandSubmit), "SELECTALL", 2);
+    check_copy_after(Some(Message::CommandLine(CommandLineMsg::Submit)), "SELECTALL", 2);
 }
 
 #[test]
 fn typed_select_similar_copies_via_iced_keyboard() {
     // CommandSubmit is the real message published by the command text_input.
-    check_copy_after(Some(Message::CommandSubmit), "SELECTSIMILAR", 2);
+    check_copy_after(Some(Message::CommandLine(CommandLineMsg::Submit)), "SELECTSIMILAR", 2);
 }
 
 #[test]
@@ -373,7 +374,7 @@ fn a_polygon_picked_from_a_clicked_box_copies_via_iced_keyboard() {
         ];
         if let Some(text) = typed {
             messages.push(Message::CommandInput(text.to_string()));
-            messages.push(Message::CommandSubmit);
+            messages.push(Message::CommandLine(CommandLineMsg::Submit));
         }
         let mut pending = std::collections::VecDeque::from(messages);
         while let Some(message) = pending.pop_front() {
@@ -437,7 +438,7 @@ fn objects_gathered_by_select_copy_via_iced_keyboard() {
     for typed in ["SELECT", "ALL", ""] {
         let mut pending = std::collections::VecDeque::from([
             Message::CommandInput(typed.to_string()),
-            Message::CommandSubmit,
+            Message::CommandLine(CommandLineMsg::Submit),
         ]);
         while let Some(message) = pending.pop_front() {
             let task = app.update(message);

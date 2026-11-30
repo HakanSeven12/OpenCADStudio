@@ -1801,7 +1801,7 @@ mod find_replace_command_tests {
             base_angle: "0".into(),
             insertion_units: 4,
         });
-        let _ = app.update(Message::DrawingUnitsApply);
+        let _ = app.update(Message::DrawingUnits(crate::ui::window::drawing_units::DrawingUnitsMsg::Apply));
 
         // Run DIST command
         let _ = app.dispatch_families("DIST", i);

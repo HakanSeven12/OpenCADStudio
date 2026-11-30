@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 // The free-form text prompts (table cell content, TEXT / MTEXT bodies)
 // change what Space / Enter / typing mean at the command line. These
@@ -59,7 +60,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
         // A column copied from a spreadsheet, then X/Y in two columns.
         let _ = app.update(Message::CommandInput("1,4\r\n2,6\r\n3,1\r\n".into()));
         let _ = app.update(Message::CommandInput("4\t4\r\n".into()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         let points: Vec<(f64, f64)> = app.tabs[0]
             .scene
             .session.document
@@ -85,10 +86,10 @@ use crate::ui::window::shortcuts::ShortcutMsg;
         assert_eq!(app.command_line.input, "Foo Bar");
         assert!(app.tabs[0].active_cmd.is_some(), "Space must not submit");
         // The Space key binding inserts a literal space too.
-        let _ = app.update(Message::CommandSpace);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Space));
         assert_eq!(app.command_line.input, "Foo Bar ");
         // Enter finishes the edit and commits the content, case intact.
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert_eq!(cell_text(&app, handle), "Foo Bar");
     }
 
@@ -96,7 +97,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
     fn cell_edit_slash_n_inserts_line_break() {
         let (mut app, handle) = app_with_cell_command("");
         let _ = app.update(Message::CommandInput("Foo/nBar".into()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert_eq!(cell_text(&app, handle), "Foo\\PBar");
     }
 
@@ -106,9 +107,9 @@ use crate::ui::window::shortcuts::ShortcutMsg;
         // focused) must not uppercase free-form text either.
         let (mut app, handle) = app_with_cell_command("");
         for ch in ["F", "o", "o"] {
-            let _ = app.update(Message::CommandAppendChar(ch.into()));
+            let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar(ch.into())));
         }
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert_eq!(cell_text(&app, handle), "Foo");
     }
 
@@ -116,7 +117,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
     fn cell_edit_skips_expression_evaluation() {
         let (mut app, handle) = app_with_cell_command("");
         let _ = app.update(Message::CommandInput("5*2".into()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert_eq!(cell_text(&app, handle), "5*2");
     }
 
@@ -126,7 +127,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
         // text it is content and must not be stripped on submit.
         let (mut app, handle) = app_with_cell_command("");
         let _ = app.update(Message::CommandInput(">Note".into()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert_eq!(cell_text(&app, handle), ">Note");
     }
 
@@ -134,10 +135,10 @@ use crate::ui::window::shortcuts::ShortcutMsg;
     fn cell_edit_empty_enter_ends_edit_without_wiping() {
         let (mut app, handle) = app_with_cell_command("Keep me");
         // Enter moves the editor to the cell below; on the last row it ends.
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert_eq!(cell_text(&app, handle), "Keep me");
         assert!(app.tabs[0].active_cmd.is_some(), "Enter moves down a row");
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert!(
             app.tabs[0].active_cmd.is_none(),
             "Enter on the last row ends the edit"
@@ -164,7 +165,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
     fn typed_command_characters_preserve_case() {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        let _ = app.update(Message::CommandAppendChar("MyPath".into()));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("MyPath".into())));
         assert_eq!(app.command_line.input, "MyPath");
     }
 

@@ -6,6 +6,7 @@ use document::{entities::Line, types::Vector3, EntityType};
 use glam::DVec3;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 /// Start points of the two lines: 0.875 units apart, both in the aperture.
 const P: DVec3 = DVec3::new(40.0, 30.0, 0.0);
@@ -104,7 +105,7 @@ fn tab_steps_through_the_snaps_under_the_cursor_and_starts_again() {
         [Q_FAR, P_FAR]
     };
     for (step, expected) in [Q, near_far[0], near_far[1], P, Q].into_iter().enumerate() {
-        let _ = app.update(Message::DynTabNext);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
         assert_at(&app, expected, &format!("Tab {}", step + 1));
     }
     assert_eq!(app.tabs[app.active_tab].dyn_active, 0, "the field stays");
@@ -121,7 +122,7 @@ fn a_small_move_keeps_the_cycle_and_leaving_the_aperture_ends_it() {
     let mut app = two_lines_app(&[SnapType::Endpoint]);
     let at = near_p(&app);
     move_to(&mut app, at);
-    let _ = app.update(Message::DynTabNext);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     assert_at(&app, Q, "Tab");
 
     // A move onto P on the throttled path keeps the skipped P away.
@@ -152,13 +153,13 @@ fn tab_moves_to_the_next_field_when_a_value_is_typed() {
         app.tabs[i].dyn_fields.len() >= 2,
         "dynamic input shows fields"
     );
-    let _ = app.update(Message::CommandAppendChar("5".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("5".into())));
     assert!(
         app.tabs[i].dyn_fields[0].locked(),
         "the value is in the field"
     );
 
-    let _ = app.update(Message::DynTabNext);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     assert_eq!(app.tabs[i].dyn_active, 1);
     assert_at(&app, P, "the snap stays");
 }
@@ -168,10 +169,10 @@ fn tab_keeps_the_snap_when_an_option_is_typed() {
     let mut app = two_lines_app(&[SnapType::Endpoint]);
     let at = near_p(&app);
     move_to(&mut app, at);
-    let _ = app.update(Message::CommandAppendChar("U".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("U".into())));
     assert_eq!(app.command_line.input, "U");
 
-    let _ = app.update(Message::DynTabNext);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     assert_at(&app, P, "the snap stays");
     assert_eq!(app.snapper.cycle_len(), 0);
 }
@@ -184,7 +185,7 @@ fn the_cycle_leaves_out_the_grid_point() {
     move_to(&mut app, at);
     assert_at(&app, P, "an object snap wins over the grid");
     for _ in 0..4 {
-        let _ = app.update(Message::DynTabNext);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     }
     assert_at(&app, P, "after the four endpoints, P again");
 }
@@ -206,7 +207,7 @@ fn tab_leaves_a_snap_it_cannot_step_past() {
     let (kind, world) = snapped(&app);
     assert_eq!(kind, SnapType::Parallel);
 
-    let _ = app.update(Message::DynTabNext);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     assert_eq!(snapped(&app), (kind, world), "the snap stays");
     assert_eq!(app.snapper.cycle_len(), 0);
 }
@@ -226,7 +227,7 @@ fn tab_moves_to_the_next_field_when_only_one_snap_is_found() {
         "dynamic input shows fields"
     );
 
-    let _ = app.update(Message::DynTabNext);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     assert_eq!(app.tabs[i].dyn_active, 1);
     assert_eq!(snapped(&app), (kind, world), "the snap stays");
     assert_eq!(app.snapper.cycle_len(), 0);
@@ -237,10 +238,10 @@ fn a_new_command_starts_a_new_cycle() {
     let mut app = two_lines_app(&[SnapType::Endpoint]);
     let at = near_p(&app);
     move_to(&mut app, at);
-    let _ = app.update(Message::DynTabNext);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     assert_at(&app, Q, "Tab");
 
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.run_command_line("LINE");
     app.snap_dwell = None;
     move_to(&mut app, at);
@@ -266,14 +267,14 @@ fn shift_tab_steps_back_through_the_snaps_and_wraps_to_the_last() {
     // Tab order: P, Q, far1, far2. Shift+Tab goes the other way, and at
     // the first snap it goes to the last one.
     let steps = [
-        (Message::DynTabNext, Q, "Tab"),
-        (Message::DynTabNext, far1, "Tab"),
-        (Message::DynTabPrev, Q, "Shift+Tab"),
-        (Message::DynTabPrev, P, "Shift+Tab to the first"),
-        (Message::DynTabPrev, far2, "Shift+Tab to the last"),
-        (Message::DynTabPrev, far1, "Shift+Tab"),
-        (Message::DynTabNext, far2, "Tab"),
-        (Message::DynTabNext, P, "Tab to the first"),
+        (Message::CommandLine(CommandLineMsg::DynTabNext), Q, "Tab"),
+        (Message::CommandLine(CommandLineMsg::DynTabNext), far1, "Tab"),
+        (Message::CommandLine(CommandLineMsg::DynTabPrev), Q, "Shift+Tab"),
+        (Message::CommandLine(CommandLineMsg::DynTabPrev), P, "Shift+Tab to the first"),
+        (Message::CommandLine(CommandLineMsg::DynTabPrev), far2, "Shift+Tab to the last"),
+        (Message::CommandLine(CommandLineMsg::DynTabPrev), far1, "Shift+Tab"),
+        (Message::CommandLine(CommandLineMsg::DynTabNext), far2, "Tab"),
+        (Message::CommandLine(CommandLineMsg::DynTabNext), P, "Tab to the first"),
     ];
     for (step, (message, expected, name)) in steps.into_iter().enumerate() {
         let _ = app.update(message);
@@ -303,9 +304,9 @@ fn shift_tab_keeps_the_snap_when_a_value_is_typed() {
     let mut app = two_lines_app(&[SnapType::Endpoint]);
     let at = near_p(&app);
     move_to(&mut app, at);
-    let _ = app.update(Message::CommandAppendChar("5".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("5".into())));
 
-    let _ = app.update(Message::DynTabPrev);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabPrev));
     assert_at(&app, P, "the snap stays");
     assert_eq!(app.snapper.cycle_len(), 0);
 }
@@ -319,7 +320,7 @@ fn shift_tab_leaves_a_snap_it_cannot_step_past() {
     let (kind, world) = snapped(&app);
     assert_eq!(kind, SnapType::Midpoint);
 
-    let _ = app.update(Message::DynTabPrev);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabPrev));
     assert_eq!(snapped(&app), (kind, world), "the snap stays");
     assert_eq!(app.snapper.cycle_len(), 0);
 }
@@ -342,7 +343,7 @@ fn shift_tab_steps_past_a_bounded_number_of_snaps() {
     move_to(&mut app, at);
     assert_at(&app, P, "the nearest endpoint first");
 
-    let _ = app.update(Message::DynTabPrev);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabPrev));
     assert_eq!(app.snapper.cycle_len(), MAX_CYCLE_STEPS - 1);
     assert_ne!(snapped(&app).1, P, "a snap past the first one shows");
 }
@@ -356,7 +357,7 @@ fn shift_tab_moves_up_the_suggestions_when_they_show() {
     app.command_line
         .set_contextual_suggestions(["A", "B", "C"].map(CommandSuggestion::plain).into());
 
-    let _ = app.update(Message::DynTabPrev);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabPrev));
     assert_eq!(
         app.command_line.autocomplete_cursor,
         Some(2),

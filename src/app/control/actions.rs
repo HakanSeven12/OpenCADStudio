@@ -377,6 +377,10 @@ use crate::ui::messages::ExternalChangeMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::style::scale_manager::ScaleRenameMsg;
+use crate::ui::messages::SaveWarningMsg;
+use crate::ui::messages::UnsavedDialogMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 /// Read and decode an `embed_image` picture (run on a worker thread).
 #[cfg(not(target_arch = "wasm32"))]
@@ -1965,22 +1969,22 @@ impl OpenCADStudio {
             // Type `value` into the command line and press Enter.
             "command_submit" => {
                 self.command_line.input = req["value"].as_str().unwrap_or("").to_string();
-                Message::CommandSubmit
+                Message::CommandLine(CommandLineMsg::Submit)
             }
             // Types into the command line without submitting, as the
             // keyboard does, so the suggestion list follows the text.
             "command_type" => Message::CommandInput(req["value"].as_str().unwrap_or("").into()),
             // Tab / Shift+Tab in a table cell editor: value "next" or "prev".
             "table_cell_tab" => match req["value"].as_str() {
-                Some("prev") => Message::DynTabPrev,
-                _ => Message::DynTabNext,
+                Some("prev") => Message::CommandLine(CommandLineMsg::DynTabPrev),
+                _ => Message::CommandLine(CommandLineMsg::DynTabNext),
             },
             // The recovery prompt's Recover button; `close_modal` declines.
             "recovery_accept" => Message::Recovery(RecoveryMsg::Attempt),
             // The conversion-loss warning's choices: save with the losses it
             // lists, or drop the held-back save.
-            "conversion_loss_save_anyway" => Message::ConversionLossProceed,
-            "conversion_loss_back" => Message::ConversionLossBack,
+            "conversion_loss_save_anyway" => Message::SaveWarning(SaveWarningMsg::ConversionLossProceed),
+            "conversion_loss_back" => Message::SaveWarning(SaveWarningMsg::ConversionLossBack),
             // Show a layout (or "Model"), as clicking its tab does.
             "layout_switch" => Message::Layout(LayoutMsg::Switch(string(req, "value")?.into())),
             // Pick the Plot dialog's output device: a printer name, "pdf", "svg"
@@ -4539,10 +4543,10 @@ impl OpenCADStudio {
                     "select" | "ctrl" | "shift" => Message::ScaleManager(ScaleManagerMsg::Select(value.to_string())),
                     "add" => Message::ScaleManager(ScaleManagerMsg::New),
                     "edit" => Message::ScaleManager(ScaleManagerMsg::Edit),
-                    "name" => Message::ScaleRenameEdit(value.to_string()),
+                    "name" => Message::ScaleRename(ScaleRenameMsg::Edit(value.to_string())),
                     "paper" => Message::ScaleManager(ScaleManagerMsg::PaperBuf(value.to_string())),
                     "drawing" => Message::ScaleManager(ScaleManagerMsg::DrawingBuf(value.to_string())),
-                    "apply" => Message::ScaleRenameCommit,
+                    "apply" => Message::ScaleRename(ScaleRenameMsg::Commit),
                     "back" => Message::ScaleManager(ScaleManagerMsg::EditCancel),
                     "delete" => Message::ScaleManager(ScaleManagerMsg::Delete),
                     "delete_yes" => Message::ScaleManager(ScaleManagerMsg::DeleteChoice(true)),
@@ -5407,7 +5411,7 @@ impl OpenCADStudio {
             }
             // The open dialog's OK button.
             "dialog_ok" => match self.active_modal {
-                Some(crate::app::ModalKind::Unsaved) => Message::UnsavedDialogSave,
+                Some(crate::app::ModalKind::Unsaved) => Message::UnsavedDialog(UnsavedDialogMsg::Save),
                 Some(crate::app::ModalKind::BlockEditChanges) => Message::BlockEdit(BlockEditMsg::ChangesSave),
                 Some(crate::app::ModalKind::WriteBlock) => Message::Wblock(WblockMsg::Apply),
                 Some(crate::app::ModalKind::XrefAttach) => {
@@ -5484,9 +5488,9 @@ impl OpenCADStudio {
             "dialog_discard" | "dialog_cancel" => match self.active_modal {
                 Some(crate::app::ModalKind::Unsaved) => {
                     if name == "dialog_discard" {
-                        Message::UnsavedDialogDiscard
+                        Message::UnsavedDialog(UnsavedDialogMsg::Discard)
                     } else {
-                        Message::UnsavedDialogCancel
+                        Message::UnsavedDialog(UnsavedDialogMsg::Cancel)
                     }
                 }
                 Some(crate::app::ModalKind::BlockEditChanges) => {
@@ -5533,7 +5537,7 @@ impl OpenCADStudio {
             "text_commit" => Message::TextInlineOk,
             // One Esc key press, as the keyboard gives it: a command that
             // steps back on Esc (a sub-prompt) stays active.
-            "command_escape" => Message::CommandEscape,
+            "command_escape" => Message::CommandLine(CommandLineMsg::Escape),
             "pointer_move"
             | "pointer_press"
             | "pointer_release"

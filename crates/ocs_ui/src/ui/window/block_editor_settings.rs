@@ -42,14 +42,14 @@ pub fn view_window(state: &State) -> Element<'_, Message> {
                 | "BACTIONBARMODE"
         ) {
             fields = fields.push(checkbox(value == "1").label(crate::t!(*label)).on_toggle(
-                move |value| Message::BlockEditorSettingsInput(index, u8::from(value).to_string()),
+                move |value| Message::BlockEditorSettings(BlockEditorSettingsMsg::Input(index, u8::from(value).to_string())),
             ));
         } else {
             fields = fields.push(
                 row![
                     text(crate::t!(*label)).width(240),
                     text_input(name, value)
-                        .on_input(move |value| Message::BlockEditorSettingsInput(index, value))
+                        .on_input(move |value| Message::BlockEditorSettings(BlockEditorSettingsMsg::Input(index, value)))
                 ]
                 .spacing(12)
                 .align_y(iced::Center),
@@ -69,7 +69,7 @@ pub fn view_window(state: &State) -> Element<'_, Message> {
             row![
                 text(crate::t!(label)).width(240),
                 text_input("1–255 or RGB:r,g,b", &state.constraint_colors[index])
-                    .on_input(move |value| Message::BlockConstraintColorInput(index, value))
+                    .on_input(move |value| Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(index, value)))
             ]
             .spacing(12)
             .align_y(iced::Center),
@@ -82,12 +82,22 @@ pub fn view_window(state: &State) -> Element<'_, Message> {
     body = body.push(
         row![
             button(text(crate::t!("Reset to Defaults")))
-                .on_press(Message::BlockEditorSettingsReset),
+                .on_press(Message::BlockEditorSettings(BlockEditorSettingsMsg::Reset)),
             Space::new().width(Fill),
             button(text(crate::t!("Cancel"))).on_press(Message::CloseModal),
-            button(text(crate::t!("Apply"))).on_press(Message::BlockEditorSettingsApply),
+            button(text(crate::t!("Apply"))).on_press(Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply)),
         ]
         .spacing(8),
     );
     container(body).padding(18).width(670).into()
+}
+
+/// The Block Editor Settings dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum BlockEditorSettingsMsg {
+    Input(usize, String),
+    BlockConstraintColorInput(usize, String),
+    ToggleBlockConstraintStatus,
+    Reset,
+    Apply,
 }

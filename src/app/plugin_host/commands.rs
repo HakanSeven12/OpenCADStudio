@@ -1,6 +1,7 @@
 // Script gating and command execution.
 
 use super::*;
+use crate::ui::command_line::CommandLineMsg;
 
 impl<'a> HostSession<'a> {
     pub fn run_command(
@@ -68,7 +69,7 @@ impl<'a> HostSession<'a> {
                 task
             }
             R::Cancel => {
-                let task = self.app.update(crate::app::Message::CommandEscape);
+                let task = self.app.update(crate::app::Message::CommandLine(CommandLineMsg::Escape));
                 self.app.drive_headless_task(task)?;
                 // Close what the command opened: an editor or a dialog would leave
                 // the interface waiting on a script that has moved on.

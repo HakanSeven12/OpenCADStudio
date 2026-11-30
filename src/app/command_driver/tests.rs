@@ -644,7 +644,7 @@ mod dynamic_options_tests {
         let _ = app.update(down());
         assert!(app.context_menu_open(), "Down opens the options");
         // CIRCLE's first option is 3P; Enter picks it.
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Finalize));
         assert!(!app.context_menu_open());
         let prompt = app.tabs[app.active_tab]
             .active_cmd
@@ -2596,11 +2596,11 @@ mod dynamic_block_command_surface_tests {
 
         let _ = app.dispatch_command("BACTION MOVE");
         let _ = app.update(Message::CommandInput(parameter.name.clone()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         let _ = app.feed_command(StepInput::SelectionComplete(vec![member]));
         let _ = app.feed_command(StepInput::Enter);
         let _ = app.update(Message::CommandInput("3,4".into()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert!(app.tabs[i].active_cmd.is_none(), "the action was authored");
         assert!(app.command_line.last_error.is_none());
         assert_eq!(
@@ -4347,17 +4347,17 @@ fn plugin_command_text_input_routes_single_token_free_text_and_enter() {
     assert!(app.tabs[i].dyn_fields.is_empty());
 
     let _ = app.update(crate::app::Message::CommandInput("42".into()));
-    let _ = app.update(crate::app::Message::CommandSubmit);
+    let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
     assert!(app.tabs[i].active_cmd.is_some());
     assert!(app.plugin_dialog_state.is_none());
 
     let _ = app.update(crate::app::Message::CommandInput("Hello World".into()));
     assert_eq!(app.command_line.input, "Hello World");
-    let _ = app.update(crate::app::Message::CommandSubmit);
+    let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
     assert!(app.tabs[i].active_cmd.is_some());
     assert!(app.plugin_dialog_state.is_none());
 
-    let _ = app.update(crate::app::Message::CommandSubmit);
+    let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
     assert!(app.tabs[i].active_cmd.is_none());
     assert_eq!(
         *seen.lock().unwrap(),

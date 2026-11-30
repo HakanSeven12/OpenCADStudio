@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::messages::ViewportMsg;
 use crate::command::result::DocumentEdit;
+use crate::ui::command_line::CommandLineMsg;
 
 #[test]
 fn block_alignment_runtime_grip_events_preview_history_and_native_roundtrips() {
@@ -131,7 +132,7 @@ fn block_alignment_runtime_grip_events_preview_history_and_native_roundtrips() {
                 &[insert]
             );
             assert_eq!(app.tabs[i].scene.session.document, before);
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
             assert_eq!(app.tabs[i].scene.session.document, before);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
             select(&mut app);

@@ -245,7 +245,7 @@ mod tests {
         restarted.donation_prompt_version = "previous-release".to_string();
         restarted.queue_startup_prompts();
         assert_eq!(restarted.active_modal, Some(ModalKind::DonationPrompt));
-        let _ = restarted.update(Message::CommandEscape);
+        let _ = restarted.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         assert!(restarted.active_modal.is_none());
         assert_eq!(restarted.donation_prompt_version, env!("OCS_APP_VERSION"));
         let _ = restarted.update(Message::Noop);
@@ -301,7 +301,7 @@ mod tests {
             },
         ))));
         assert_eq!(app.active_modal, Some(ModalKind::AssocPrompt));
-        let _ = app.update(Message::AssocPromptNo);
+        let _ = app.update(Message::FileAssociation(crate::ui::messages::FileAssociationMsg::No));
         assert_eq!(app.active_modal, Some(ModalKind::DonationPrompt));
 
         // A file-recovery dialog may interrupt startup before the first frame.

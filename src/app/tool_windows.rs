@@ -27,6 +27,7 @@ pub use crate::ui::messages::ToolScope;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
 use crate::ui::messages::ModalMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 /// One open tool dialog.
 #[derive(Debug, Clone)]
@@ -456,7 +457,7 @@ impl OpenCADStudio {
         match self.keyboard_tool {
             Some(kind)
                 if self.active_modal.is_none()
-                    && (matches!(msg, Message::CommandEscape)
+                    && (matches!(msg, Message::CommandLine(CommandLineMsg::Escape))
                         || super::update::is_modal_blocked_key_msg(&msg)) =>
             {
                 Message::ToolWindow(kind, Box::new(msg))
@@ -2444,14 +2445,14 @@ pub(in crate::app) mod tests {
         let _ = app.update_root(Message::Noop);
         assert_eq!(app.active_modal, None);
         assert_eq!(app.keyboard_tool, Some(ModalKind::Unsaved));
-        let _ = app.update_root(Message::CommandEscape);
+        let _ = app.update_root(Message::CommandLine(CommandLineMsg::Escape));
         assert!(!app.tool_open(ModalKind::Unsaved), "Esc went to the dialog");
         assert!(app.tool_open(ModalKind::About) && app.tool_open(ModalKind::DraftingSettings));
         assert_eq!(
             app.keyboard_tool, None,
             "the keyboard is the drawing's again"
         );
-        let _ = app.update_root(Message::CommandEscape);
+        let _ = app.update_root(Message::CommandLine(CommandLineMsg::Escape));
         assert!(
             app.tool_open(ModalKind::About),
             "Esc on the drawing leaves tools open"

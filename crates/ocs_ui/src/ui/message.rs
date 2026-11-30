@@ -8,7 +8,6 @@ use crate::ui::messages::ContextMenuNav;
 use crate::ui::messages::ModalKind;
 use crate::ui::messages::PasteFocus;
 use crate::ui::messages::RecentView;
-use crate::ui::messages::StartSection;
 use crate::ui::messages::SystemClipboardText;
 use crate::ui::messages::ArrowKey;
 use crate::ui::messages::ColorPickTarget;
@@ -88,9 +87,8 @@ pub enum Message {
     /// Open the shared Find and Replace dialog (Ctrl/Cmd+F).
     FindReplaceOpen,
     Find(crate::ui::window::find_replace::FindMsg),
-    OverkillSettingsChanged(crate::modules::draw::modify::overkill::Settings),
-    OverkillToleranceChanged(String),
-    OverkillOk,
+    /// The OVERKILL dialog.
+    Overkill(crate::ui::window::overkill::OverkillMsg),
     /// The in-place MText editor.
     MText(crate::ui::messages::MTextMsg),
     /// System-clipboard text read for the single-line TEXT editor.
@@ -101,8 +99,8 @@ pub enum Message {
     FileDropped(PathBuf),
     /// Object snaps: the override menu, the marker and angle options and the snap list.
     Snap(crate::ui::messages::SnapMsg),
-    /// Select which section a narrow (tabbed) Start page shows.
-    StartSectionSelect(StartSection),
+    /// The Start page: its sections, templates and what it fetched at boot.
+    StartPage(crate::ui::messages::StartPageMsg),
     /// Scroll the status-bar layout-tab strip horizontally by `delta` px
     /// (negative = left). Driven by the ‹ › arrows next to the tabs.
     ScrollLayoutTabs(f32),
@@ -123,8 +121,6 @@ pub enum Message {
     Options(crate::ui::window::options::OptionsMsg),
     /// NEW: the picked template a new drawing starts from (`None` = cancelled).
     NewFromTemplate(Option<std::path::PathBuf>),
-    /// Open (true) or close the start page's template list.
-    StartTemplates(bool),
     /// The selection options: highlight, preview, cycling and the filter list.
     Selection(crate::ui::messages::SelectionMsg),
     /// The grip options and the grip menu.
@@ -238,13 +234,8 @@ pub enum Message {
     DocTabsAboveDocks(bool),
     /// Draw again a window whose view panicked.
     RetryWindowView(window::Id),
-    // ── Unsaved-changes confirmation dialog ───────────────────────────────
-    /// User clicked "Save" in the unsaved-changes dialog.
-    UnsavedDialogSave,
-    /// User clicked "Discard" in the unsaved-changes dialog.
-    UnsavedDialogDiscard,
-    /// User clicked "Cancel" in the unsaved-changes dialog.
-    UnsavedDialogCancel,
+    /// The unsaved-changes dialog.
+    UnsavedDialog(crate::ui::messages::UnsavedDialogMsg),
     /// The block editor: switching blocks, its picker, its settings and leaving it.
     BlockEdit(crate::ui::messages::BlockEditMsg),
     BlockSaveAsName(String),
@@ -262,32 +253,16 @@ pub enum Message {
     /// Select Similar settings: flip one SELECTSIMILARMODE bit.
     SelectSimilarSettingsToggle(u16),
     SelectSimilarSettingsOk,
-    // ── AEC / unsupported-object drop warning (lossy Save-As) ──────────────
-    /// Save as the source DWG version so the unsupported objects survive.
-    AecDropSameVersion,
-    /// Proceed with the chosen target format, dropping the unsupported objects.
-    AecDropProceed,
-    /// Go back to the Save dialog from the AEC-drop warning.
-    AecDropBack,
-    /// Save with the converter anyway, accepting the listed losses.
-    ConversionLossProceed,
-    IfccadAlphaProceed,
-    /// Drop the held-back save from the conversion-loss warning.
-    ConversionLossBack,
+    /// The warnings a save can stop at: objects the target format drops, conversion losses.
+    SaveWarning(crate::ui::messages::SaveWarningMsg),
     /// Periodic autosave tick — write `.sv$` recovery files for dirty tabs.
     AutoSave,
-    /// A clean viewport frame is ready for thumbnail capture.
-    ThumbnailCaptureFrame,
-    /// Restore drawing UI after the compositor screenshot is captured.
-    ThumbnailCaptureFinished,
+    /// Capturing the drawing's thumbnail from a clean frame.
+    ThumbnailCapture(crate::ui::messages::ThumbnailCaptureMsg),
     /// The prompt for a drawing changed outside the application.
     ExternalChange(crate::ui::messages::ExternalChangeMsg),
     // ─────────────────────────────────────────────────────────────────────
     CommandInput(String),
-    /// SVG markup pasted into the command line: the drawing's own copy or a
-    /// picture, never typed text (#2623).
-    CommandPasteMarkup,
-    CommandSubmit,
     Command(String),
     /// Execute one complete line read from a command script. Unlike UI/ribbon
     /// dispatch, this accepts an interactive verb and all of its arguments on
@@ -305,21 +280,6 @@ pub enum Message {
     CenterlineLinetypeFilePicked(Option<(String, String)>),
     /// The Data Link Manager.
     DataLink(crate::ui::window::annotation_data::DataLinkMsg),
-    /// Append one typed character to the command-line input from the
-    /// global key-press subscription. Used when the text-input widget
-    /// itself isn't focused (focus parked on viewport / button / etc.)
-    /// so typing still routes to the command line.
-    CommandAppendChar(String),
-    /// A character key went up: ends a held Shift+letter override.
-    HeldOverrideRelease,
-    /// Pop the trailing character off the command-line input — backspace
-    /// counterpart to `CommandAppendChar`.
-    CommandBackspace,
-    /// TAB pressed: move focus to the next dynamic-input field or
-    /// autocomplete suggestion.
-    DynTabNext,
-    /// Shift+TAB: move to the previous contextual autocomplete suggestion.
-    DynTabPrev,
     /// Split the active Model viewport in two. `true` → horizontal divider
     /// (top / bottom); `false` → vertical divider (left / right).
     SplitModelViewport(bool),
@@ -335,23 +295,10 @@ pub enum Message {
         shortcut: String,
         extend_selection: bool,
     },
-    /// Toggle the persistent literal-space mode (the `>` button): while on,
-    /// every command line behaves as if it started with `>` — Space stays in
-    /// the input instead of submitting. Saved in the user config.
-    CommandLiteralToggle,
     /// Copy every line currently retained by the PERF panel.
     PerfCopy,
     /// Clear the PERF panel's retained trace.
     PerfClear,
-    /// User clicked an autocomplete suggestion — fill the input with
-    /// the chosen command name and dispatch it.
-    CommandSuggestionPick(String),
-    /// User clicked a drawing name in the suggestions: make the layer
-    /// current, insert the block, hatch with the pattern or restore the view.
-    ContentSuggestionPick(crate::ui::command_line::ContentMatch),
-    /// User clicked a command-line option button — feed its keyword to the
-    /// active command as if typed (empty keyword = Enter). (#304)
-    CommandOptionPick(String),
     /// The External References palette and the attach dialog.
     Xref(crate::ui::window::xref_manager::XrefMsg),
     /// Import layers from another drawing.
@@ -406,13 +353,6 @@ pub enum Message {
     /// A window opened at this size; the main window's sets the layout as
     /// a resize does.
     WindowOpened(window::Id, f32, f32),
-    /// Enter pressed globally — finalises the active command (no text-input involvement).
-    CommandFinalize,
-    /// Space pressed globally — a literal space in the MText preview, otherwise
-    /// finalises like Enter.
-    CommandSpace,
-    /// Escape pressed globally — cancels the active command.
-    CommandEscape,
     /// Reset SNAPANG and return the active drafting coordinate system to World.
     ResetDraftingRotation,
     /// Live text edit of the polar picker's custom-angle field.
@@ -426,31 +366,16 @@ pub enum Message {
     AnnoObject(crate::ui::style::anno_object_scale::AnnoObjectMsg),
     /// The Properties palette.
     Prop(crate::ui::properties::PropMsg),
-    /// Begin inline rename of a scale row (double-click).
-    ScaleRenameStart(String),
-    /// Edit the inline-rename buffer.
-    ScaleRenameEdit(String),
-    /// Commit the inline rename.
-    ScaleRenameCommit,
+    /// Renaming a row of the scale list in place.
+    ScaleRename(crate::ui::style::scale_manager::ScaleRenameMsg),
     /// Removes one flagged redundant or conflicting constraint from the
     /// current parametric scope.
     /// No-op if the scope currently has no flagged conflict.
     ResolveOneParametricConflict,
-    /// Add an object from the selection-cycling list box to the selection.
-    CycleSelect(document::Handle),
-    /// Preview (highlight) a cycling-list row's object, or clear with `None`.
-    CycleHover(Option<document::Handle>),
-    /// Cursor left a cycling-list row; clear the preview only if it still
-    /// points at this row (guards against enter/exit event reordering).
-    CycleHoverExit(document::Handle),
-    /// Dismiss the selection-cycling list box without picking.
-    CycleCancel,
-    /// Open the Drawing Units dialog, seeded from the active drawing.
-    OpenDrawingUnits,
-    /// One field of the Drawing Units dialog changed.
-    DrawingUnitsField(crate::ui::window::drawing_units::Field),
-    /// Drawing Units OK — write the working copy into the drawing.
-    DrawingUnitsApply,
+    /// The selection-cycling list.
+    SelectionCycle(crate::ui::popup::cycle_popup::SelectionCycleMsg),
+    /// The Drawing Units dialog.
+    DrawingUnits(crate::ui::window::drawing_units::DrawingUnitsMsg),
     /// The Block Definition dialog.
     BlockDef(crate::ui::window::block_definition::BlockDefMsg),
     /// The WBLOCK dialog and its write.
@@ -512,15 +437,10 @@ pub enum Message {
     KeyListExportTo(Option<std::path::PathBuf>, Vec<Vec<String>>),
     /// The named parameters palette.
     NamedParameters(crate::ui::window::named_parameters::NamedParametersMsg),
-    BlockEditorSettingsInput(usize, String),
-    /// Visual Styles Manager: crease angle typed / submitted, occluded edges toggled.
-    VisualStylesCreaseInput(String),
-    VisualStylesCreaseApply,
-    VisualStylesOccludedEdges(bool),
-    BlockConstraintColorInput(usize, String),
-    ToggleBlockConstraintStatus,
-    BlockEditorSettingsReset,
-    BlockEditorSettingsApply,
+    /// The Block Editor Settings dialog.
+    BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg),
+    /// The Visual Styles Manager.
+    VisualStyles(crate::ui::window::visual_styles::VisualStylesMsg),
     /// The block editor's cycling order list.
     BlockCycle(crate::ui::messages::BlockCycleMsg),
     /// The block editor's action bars.
@@ -542,12 +462,6 @@ pub enum Message {
     AboutCopyInfo,
     /// Enable (`true`) or disable (`false`) the plugin with this id.
     SetPluginEnabled(String, bool),
-    /// Patreon supporters fetched at boot for the Start page (name, USD cents).
-    PatronsFetched(Result<Vec<(String, i64)>, String>),
-    /// Tutorial-playlist videos fetched at boot for the Start page.
-    VideosFetched(Result<Vec<crate::ui::messages::VideoEntry>, String>),
-    /// GitHub Discussions fetched at boot for the Start page.
-    DiscussionsFetched(Result<Vec<crate::ui::messages::DiscussionEntry>, String>),
     /// The point style dialog.
     PointStyle(crate::ui::messages::PointStyleMsg),
     // ── Quick Select / Select Similar ───────────────────────────────────
@@ -622,13 +536,8 @@ pub enum Message {
     #[cfg(not(target_arch = "wasm32"))]
     Terminate,
     DonationPromptDonate,
-    /// First-launch default-association prompt: user accepted — register this
-    /// app as the default handler for .dwg / .dxf.
-    AssocPromptYes,
-    /// First-launch default-association prompt: user declined (or "not now").
-    AssocPromptNo,
-    /// Result of the platform default-association call.
-    AssocResult(Result<String, String>),
+    /// The first-launch prompt to open .dwg and .dxf files, and its result.
+    FileAssociation(crate::ui::messages::FileAssociationMsg),
     /// Plotting, the plot style panel and the drawing exports.
     Plot(crate::ui::window::plot::PlotMsg),
     /// Completion of a PDF/preview/print job performed outside the UI thread.
@@ -798,36 +707,8 @@ pub enum Message {
     AttInPicked(Option<String>),
     /// Import from File (alignment points): the picked file's text.
     AlignmentPointFilePicked(Option<String>),
-    // ── STL export ────────────────────────────────────────────────────────
-    /// Trigger STL export: collect meshes and show save dialog.
-    StlExport,
-    /// Callback after the user picks (or cancels) the STL save path.
-    StlExportPath(Option<std::path::PathBuf>),
-    StlExportFinished(std::path::PathBuf, Result<(), String>),
-    // ── STEP export ───────────────────────────────────────────────────────
-    /// Trigger STEP AP214 export: show save dialog.
-    StepExport,
-    /// Callback after the user picks (or cancels) the STEP save path.
-    StepExportPath(Option<std::path::PathBuf>),
-    StepExportFinished(std::path::PathBuf, Result<(), String>),
-    // ── FBX export ────────────────────────────────────────────────────────
-    /// Trigger FBX export: show save dialog.
-    FbxExport,
-    /// Callback after the user picks (or cancels) the FBX save path.
-    FbxExportPath(Option<std::path::PathBuf>),
-    FbxExportFinished(std::path::PathBuf, Result<(), String>),
-    // ── OBJ import ────────────────────────────────────────────────────────
-    /// Trigger OBJ import: show open-file dialog.
-    ObjImport,
-    /// Callback after the user picks (or cancels) the OBJ file path.
-    /// Web never constructs it — the browser handle's bytes are read directly.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    ObjImportPath(Option<std::path::PathBuf>),
-    ObjImportFinished(
-        u64,
-        std::path::PathBuf,
-        Result<Vec<document::entities::mesh::Mesh>, String>,
-    ),
+    /// STL, STEP and FBX export and OBJ import: the file picked and the job's end.
+    ModelExchange(crate::ui::messages::ModelExchangeMsg),
     // ── Model import (ACIS/STEP/IGES) ─────────────────────────────────────
     /// Completion of a model import read off the UI thread: the tab it was
     /// started for, that document's generation (the id survives a document

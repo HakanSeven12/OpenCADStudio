@@ -21,6 +21,7 @@ use crate::ui::messages::SnapMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::FileOpenMsg;
+use crate::ui::window::drawing_units::DrawingUnitsMsg;
 
 /// Width of the vertical tab rail. Wide enough for the longest translated
 /// page name; German and Russian are the ones that set it.
@@ -1976,7 +1977,7 @@ pub fn view_window<'a>(
                 .size(12)
                 .width(Fill),
             button(text(crate::t!("Drawing Units…")).size(11))
-                .on_press(Message::OpenDrawingUnits)
+                .on_press(Message::DrawingUnits(DrawingUnitsMsg::OpenDrawingUnits))
                 .padding([4, 10])
                 .style(button::secondary),
         ]

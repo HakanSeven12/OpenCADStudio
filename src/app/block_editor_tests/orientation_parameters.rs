@@ -1,5 +1,6 @@
 use super::*;
 use crate::command::result::DocumentEdit;
+use crate::ui::command_line::CommandLineMsg;
 
 #[test]
 fn orientation_parameter_batch_numeric_rotation_local_history_save_and_parent_undo() {
@@ -88,7 +89,7 @@ fn orientation_parameter_chooser_cancels_invalid_picks_and_rotation_default_angl
             if picks > 1 {
                 feed(&mut app, "0,2");
             }
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
             assert_eq!(app.tabs[i].scene.session.document, before);
             assert!(app.tabs[i].history.undo_stack.is_empty());
         }

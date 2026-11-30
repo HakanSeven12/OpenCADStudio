@@ -1,5 +1,7 @@
 use super::*;
 use crate::command::result::DocumentEdit;
+use crate::ui::window::block_editor_settings::BlockEditorSettingsMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 #[test]
 fn block_editor_save_redraws_only_the_saved_blocks_palette_preview() {
@@ -46,7 +48,7 @@ fn block_constraint_display_variable_is_transient_validated_and_resets_on_entry(
     let _ = app.dispatch_command("SETVAR BCONSTATUSMODE");
     feed(&mut app, "0");
     assert!(!app.tabs[i].scene.block_edit.block_constraint_status_mode);
-    let _ = app.update(Message::ToggleBlockConstraintStatus);
+    let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::ToggleBlockConstraintStatus));
     assert!(app.tabs[i].scene.block_edit.block_constraint_status_mode);
     assert_eq!(app.tabs[i].scene.session.document, doc);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
@@ -86,16 +88,16 @@ fn block_constraint_colors_are_staged_validated_and_do_not_write_drawing_history
     let doc = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BESETTINGS");
-    let _ = app.update(Message::BlockConstraintColorInput(2, "RGB:10,20,30".into()));
+    let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(2, "RGB:10,20,30".into())));
     let _ = app.update(Message::CloseModal);
     assert_eq!(app.block_editor_preferences, original);
     let _ = app.dispatch_command("BESETTINGS");
-    let _ = app.update(Message::BlockConstraintColorInput(2, "BYLAYER".into()));
-    let _ = app.update(Message::BlockEditorSettingsApply);
+    let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(2, "BYLAYER".into())));
+    let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply));
     assert_eq!(app.block_editor_preferences, original);
     assert!(app.block_editor_settings.as_ref().unwrap().error.is_some());
-    let _ = app.update(Message::BlockConstraintColorInput(2, "RGB:10,20,30".into()));
-    let _ = app.update(Message::BlockEditorSettingsApply);
+    let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::BlockConstraintColorInput(2, "RGB:10,20,30".into())));
+    let _ = app.update(Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply));
     assert_eq!(
         app.block_editor_preferences.constraint_colors[2],
         "RGB:10,20,30"
@@ -190,7 +192,7 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
     let _ = app.dispatch_command("LINE");
     let _ = app.dispatch_command("BCONSTRUCTION CONVERT");
     assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "LINE");
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     begin(&mut app, reference);
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let handles = members(&app);
@@ -200,7 +202,7 @@ fn block_construction_command_history_display_cancel_and_stale_session() {
     let _ = app.feed_command(crate::command::StepInput::SelectionComplete(
         handles.clone(),
     ));
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     app.tabs[i].scene.select_entity(handles[0], true);

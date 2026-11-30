@@ -167,7 +167,7 @@ mod tests {
     fn escape_still_drops_the_typed_value() {
         let mut app = line_selected();
         type_into(&mut app, "start_x", "6");
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         let _ = app.update(Message::Prop(PropMsg::SyncActive(None)));
         assert_eq!(start_x(&mut app), 0.0);
     }

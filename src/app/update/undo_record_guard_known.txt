@@ -5,7 +5,7 @@
 # By design: the drawing is made, opened or saved. These are not edits.
 FileOpened
 Save(Finished)
-UnsavedDialogSave
+UnsavedDialog(Save)
 ScriptLine during EXIT
 ScriptPump
 Tab(New)
@@ -25,7 +25,7 @@ GeometryCleanup(Keep)
 # and the end of the command or of the grip edit completes one undo step
 # (`finish_live_entity_history`, `push_entity_group_history`).
 CommandInput during PLINE
-CommandOptionPick during PLINE
+CommandLine(OptionPick) during PLINE
 ContextMenuPick(Grip)
 Grip(MenuPick)
 SetModifiers
@@ -33,8 +33,8 @@ Viewport(LeftPressAt) during PLINE
 
 # By design: a cancelled command takes back what it placed, and a cancelled
 # grip edit puts back the entity that it changed.
-CommandEscape
-CommandEscape during BACTION
+CommandLine(Escape)
+CommandLine(Escape) during BACTION
 
 # By design: view state. A viewport's stale saved view is corrected when
 # the viewport becomes active.

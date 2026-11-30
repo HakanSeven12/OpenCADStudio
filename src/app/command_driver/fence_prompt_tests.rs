@@ -6,6 +6,7 @@ use document::entities::Line;
 use document::types::Vector3;
 use document::Handle;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 fn drawing() -> (OpenCADStudio, Handle, Handle, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -34,7 +35,7 @@ fn drawing() -> (OpenCADStudio, Handle, Handle, Handle) {
 
 fn feed(app: &mut OpenCADStudio, text: &str) {
     let _ = app.update(Message::CommandInput(text.to_string()));
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 }
 
 fn exists(app: &OpenCADStudio, h: Handle) -> bool {
@@ -262,7 +263,7 @@ fn escape_drops_a_path_and_its_highlights() {
     click(&mut app, 10.0, 8.0);
     hover(&mut app, 2.0, 8.0);
     assert!(highlighted(&app, inside));
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.tabs[app.active_tab].active_cmd.is_none());
     assert!(app.tabs[app.active_tab]
         .scene
@@ -307,7 +308,7 @@ fn a_clicked_box_asks_with_the_paths_as_its_options() {
     feed(&mut app, "F");
     assert!(!box_prompt_pinned(&app), "{:?}", pinned_prompt(&app));
     assert_ne!(option_keywords(&app), ["F", "WP", "CP"]);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(option_keywords(&app).is_empty());
 }
 
@@ -320,10 +321,10 @@ fn letters_typed_at_a_clicked_box_open_no_command_suggestions() {
     let _ = app.update(Message::CommandInput("F".to_string()));
     assert!(!app.autocomplete_allowed());
     // Escape takes the typed letter first and the box second, as anywhere.
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.command_line.input.is_empty());
     assert!(!app.autocomplete_allowed());
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.autocomplete_allowed());
 }
 
@@ -332,7 +333,7 @@ fn escape_at_a_clicked_box_takes_its_options_away() {
     let (mut app, _, _, _) = drawing();
     click(&mut app, 2.0, 2.0);
     assert_eq!(option_keywords(&app), ["F", "WP", "CP"]);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(option_keywords(&app).is_empty());
     assert!(!box_prompt_pinned(&app), "{:?}", pinned_prompt(&app));
 }
@@ -341,7 +342,7 @@ fn escape_at_a_clicked_box_takes_its_options_away() {
 fn a_path_button_at_a_clicked_box_starts_from_the_clicked_point() {
     let (mut app, inside, crossing, away) = drawing();
     click(&mut app, 2.0, 2.0);
-    let _ = app.update(Message::CommandOptionPick("CP".to_string()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::OptionPick("CP".to_string())));
     click(&mut app, 10.0, 2.0);
     click(&mut app, 10.0, 8.0);
     click(&mut app, 2.0, 8.0);

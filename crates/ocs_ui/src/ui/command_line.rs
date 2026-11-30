@@ -1165,7 +1165,7 @@ impl CommandLine {
                             ]
                         };
                         let btn = button(label)
-                            .on_press(Message::CommandOptionPick(opt.keyword.clone()))
+                            .on_press(Message::CommandLine(CommandLineMsg::OptionPick(opt.keyword.clone())))
                             .padding(PILL_PAD)
                             .style(|theme: &Theme, status| {
                                 let pair = if matches!(
@@ -1212,7 +1212,7 @@ impl CommandLine {
         // hand-typed leading `>` lights the button too (one line only).
         let literal_active = self.literal_spaces || self.input.starts_with('>');
         let literal_btn = button(text(">").size(ui_text::UI))
-            .on_press(Message::CommandLiteralToggle)
+            .on_press(Message::CommandLine(CommandLineMsg::LiteralToggle))
             .padding(BUTTON_PAD)
             .style(move |theme: &Theme, status| {
                 let pair = if literal_active {
@@ -1264,12 +1264,12 @@ impl CommandLine {
                 .on_input(Message::CommandInput)
                 .on_paste(|buffer| {
                     if is_svg_markup(&buffer) {
-                        Message::CommandPasteMarkup
+                        Message::CommandLine(CommandLineMsg::PasteMarkup)
                     } else {
                         Message::CommandInput(buffer)
                     }
                 })
-                .on_submit(Message::CommandSubmit);
+                .on_submit(Message::CommandLine(CommandLineMsg::Submit));
         }
         let input = input
             .size(self.font_size)
@@ -1357,7 +1357,7 @@ impl CommandLine {
                     }
 
                     let row = button(label)
-                        .on_press(Message::CommandSuggestionPick(cmd.clone()))
+                        .on_press(Message::CommandLine(CommandLineMsg::SuggestionPick(cmd.clone())))
                         .width(Length::Fill)
                         .clip(true)
                         .padding(ROW_PAD)
@@ -1383,7 +1383,7 @@ impl CommandLine {
                         .push(text(item.name.clone()).size(ui_text::UI))
                         .push(suggestion_summary(item.kind.label(), is_selected));
                     let row = button(label)
-                        .on_press(Message::ContentSuggestionPick(item.clone()))
+                        .on_press(Message::CommandLine(CommandLineMsg::ContentSuggestionPick(item.clone())))
                         .width(Length::Fill)
                         .padding(ROW_PAD)
                         .style(move |theme: &Theme, status| {
@@ -1478,7 +1478,7 @@ impl CommandLine {
             crate::ui::icons::CHECK,
             km::BAR_ICON,
         ))
-        .on_press(Message::CommandFinalize)
+        .on_press(Message::CommandLine(CommandLineMsg::Finalize))
         .style(crate::ui::kit::flat_button_style(false))
         .padding([km::LINE * 2.0, km::TOOL_GAP]);
         let enter_btn =
@@ -1950,6 +1950,45 @@ pub enum CommandLineMsg {
     MoveRelease,
     /// Put a floating command line back at the bottom of the drawing area.
     Dock,
+    /// SVG markup pasted into the command line: the drawing's own copy or a
+    /// picture, never typed text (#2623).
+    PasteMarkup,
+    Submit,
+    /// Append one typed character to the command-line input from the
+    /// global key-press subscription. Used when the text-input widget
+    /// itself isn't focused (focus parked on viewport / button / etc.)
+    /// so typing still routes to the command line.
+    AppendChar(String),
+    /// A character key went up: ends a held Shift+letter override.
+    HeldOverrideRelease,
+    /// Pop the trailing character off the command-line input — backspace
+    /// counterpart to `CommandAppendChar`.
+    Backspace,
+    /// TAB pressed: move focus to the next dynamic-input field or
+    /// autocomplete suggestion.
+    DynTabNext,
+    /// Shift+TAB: move to the previous contextual autocomplete suggestion.
+    DynTabPrev,
+    /// Toggle the persistent literal-space mode (the `>` button): while on,
+    /// every command line behaves as if it started with `>` — Space stays in
+    /// the input instead of submitting. Saved in the user config.
+    LiteralToggle,
+    /// User clicked an autocomplete suggestion — fill the input with
+    /// the chosen command name and dispatch it.
+    SuggestionPick(String),
+    /// User clicked a drawing name in the suggestions: make the layer
+    /// current, insert the block, hatch with the pattern or restore the view.
+    ContentSuggestionPick(ContentMatch),
+    /// User clicked a command-line option button — feed its keyword to the
+    /// active command as if typed (empty keyword = Enter). (#304)
+    OptionPick(String),
+    /// Enter pressed globally — finalises the active command (no text-input involvement).
+    Finalize,
+    /// Space pressed globally — a literal space in the MText preview, otherwise
+    /// finalises like Enter.
+    Space,
+    /// Escape pressed globally — cancels the active command.
+    Escape,
 }
 
 /// The command line's history: the messages it sends the application.

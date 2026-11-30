@@ -1376,10 +1376,10 @@ fn point_parameter_placement_starts_from_the_actual_palette_row() {
             "BPARAMETER"
         );
         let _ = app.update(Message::CommandInput("0.25,0.25".into()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert_eq!(app.tabs[i].scene.session.document, before);
         let _ = app.update(Message::CommandInput("0.65,0.15".into()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert!(
             app.tabs[i].scene.previews.preview_wires.is_empty(),
             "placement clears its rubber-band preview"
@@ -1401,7 +1401,7 @@ fn point_parameter_placement_starts_from_the_actual_palette_row() {
         authoring_capture(&app, "point-parameter-placed");
         let point = authoring_control(&app, "authoring-tool-point");
         authoring_click(&mut app, point);
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert_eq!(app.tabs[i].history.undo_stack.len(), 1);
     });
 }
@@ -1422,17 +1422,17 @@ fn distance_parameter_batch_starts_from_actual_palette_rows() {
             let before = app.tabs[i].scene.session.document.clone();
             for text in ["0.25,-0.15", "0.65,0.15"] {
                 let _ = app.update(Message::CommandInput(text.into()));
-                let _ = app.update(Message::CommandSubmit);
+                let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
                 assert_eq!(app.tabs[i].scene.session.document, before);
             }
             // XY asks for its grip count and labels itself; Polar takes the
             // label point; Linear takes the label point and then its grip count.
             let last = if name == "xy" { "1" } else { "0.3,0.2" };
             let _ = app.update(Message::CommandInput(last.into()));
-            let _ = app.update(Message::CommandSubmit);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
             if name == "linear" {
                 let _ = app.update(Message::CommandInput(String::new()));
-                let _ = app.update(Message::CommandSubmit);
+                let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
             }
             let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
             let found = crate::scene::block_distance_parameter::parameters(
@@ -1477,11 +1477,11 @@ fn orientation_parameter_batch_starts_from_actual_palette_rows() {
             let before = app.tabs[i].scene.session.document.clone();
             for text in &inputs[..inputs.len() - 1] {
                 let _ = app.update(Message::CommandInput((*text).into()));
-                let _ = app.update(Message::CommandSubmit);
+                let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
                 assert_eq!(app.tabs[i].scene.session.document, before);
             }
             let _ = app.update(Message::CommandInput(inputs.last().unwrap().to_string()));
-            let _ = app.update(Message::CommandSubmit);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
             let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
             let found = crate::scene::block_orientation_parameter::parameters(
                 &app.tabs[i].scene.session.document,
@@ -1545,7 +1545,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
             app.tabs[app.active_tab].active_cmd.as_ref().unwrap().name(),
             "BACTION"
         );
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         let _ = app.run_command_line("BPARAMETER LINEAR 0,0 1,0 0.5,0.3 1");
         let point = authoring_control(&app, "authoring-tool-scale-action");
         authoring_click(&mut app, point);
@@ -1553,7 +1553,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
             app.tabs[app.active_tab].active_cmd.as_ref().unwrap().name(),
             "BACTION"
         );
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         authoring_capture(&app, "move-scale-actions-enabled");
         let i = app.active_tab;
         let targets = app.tabs[i]
@@ -1578,7 +1578,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
         let _ = app.feed_command(crate::command::StepInput::SelectionComplete(targets));
         let _ = app.feed_command(crate::command::StepInput::Enter);
         let _ = app.update(Message::CommandInput("0.8,0.5".into()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert!(app.tabs[i].active_cmd.is_none());
         let _ = app.run_command_line("ZOOM E");
         authoring_capture(&app, "scale-action-placed");
@@ -1643,7 +1643,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
             "viewport click routes the parameter grip to the test command: modal={:?}, active grip={:?}, selected={:?}, navigation={:?}, ucs={}",app.active_modal,app.tabs[i].active_grip,app.tabs[i].selected_handle,(app.tabs[i].orbit_mode,app.tabs[i].pan_mode,app.tabs[i].zoom_dynamic_mode),app.ucs_icon_selected
         );
         let _ = app.update(Message::CommandInput("2,0".into()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         let line = app.tabs[i]
             .scene
             .session.document
@@ -1725,7 +1725,7 @@ fn block_actions_set_ribbon_flyout_starts_action_selection_and_uses_preselected_
             .unwrap()
             .is_selection_gathering());
         let before = app.tabs[i].scene.session.document.clone();
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert_eq!(app.tabs[i].scene.session.document, before);
     });
 }
@@ -1833,7 +1833,7 @@ fn block_actions_lookup_palette_asks_for_the_parameter_before_the_table() {
             command.prompt()
         );
         let _ = app.update(Message::CommandInput(name));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         let state = app
             .block_lookup
             .as_ref()
@@ -1871,7 +1871,7 @@ fn block_actions_rotate_flip_palette_requires_matching_parameters() {
             .unwrap()
             .prompt()
             .contains("Rotate"));
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         let _ = app.run_command_line("BPARAMETER FLIP 0,0 2,0 -1,1");
         let point = authoring_control(&app, "authoring-tool-flip-action");
         authoring_click(&mut app, point);
@@ -1968,10 +1968,10 @@ fn lookup_basepoint_palette_and_table_dialog_real_controls() {
                 "BPARAMETER"
             );
             let _ = app.update(Message::CommandInput(point_text.into()));
-            let _ = app.update(Message::CommandSubmit);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
             if id == "authoring-tool-lookup" {
                 let _ = app.update(Message::CommandInput(String::new()));
-                let _ = app.update(Message::CommandSubmit);
+                let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
             }
         }
         let _ = app.run_command_line("BPARAMETER LINEAR 0,0 1,0 0,0.3");
@@ -1988,7 +1988,7 @@ fn lookup_basepoint_palette_and_table_dialog_real_controls() {
             .map(|(_, parameter)| parameter.lookup_name.clone())
             .expect("the placed lookup parameter");
         let _ = app.update(Message::CommandInput(name));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert_eq!(app.active_modal, Some(crate::app::ModalKind::BlockLookup));
         let _ = app.update(Message::BlockLookup(A::Property(0)));
         let point = find_in_view(&app, "Add Property");
@@ -2464,7 +2464,7 @@ fn visibility_parameter_placement_starts_from_the_actual_palette_row() {
         );
         assert_eq!(app.tabs[app.active_tab].scene.session.document, before);
         let _ = app.update(Message::CommandInput("0.25,0.25,0".into()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         assert!(app
             .visibility_placement_error()
             .unwrap()
@@ -2800,7 +2800,7 @@ fn toolpalettes_commands_transparency_and_distinct_from_authoring_palettes() {
     assert!(!app.dock_panel_visible(crate::ui::dock::PanelId::ToolPalettes));
 
     // Cancel LINE command
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.tabs[i].active_cmd.is_none());
 
     // Verify general Tool Palettes commands do NOT alter Authoring Palettes dock state
@@ -3283,6 +3283,7 @@ use crate::ui::messages::OsWindowMsg;
 use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 /// A dock app whose main window stands at the screen's origin, with Quick
 /// Calc in a window of its own on a second screen to the right (physical

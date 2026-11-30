@@ -4,6 +4,7 @@
 use super::*;
 use crate::ui::window::drafting_settings::{DraftingSettingsState, DraftingSettingsTab};
 use crate::ui::window::drafting_settings::DraftingMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 /// A new drawing with the given LUNITS (2 decimal, 4 architectural) and
 /// LUPREC.
@@ -29,7 +30,7 @@ fn open_dialog(app: &mut OpenCADStudio) -> DraftingSettingsState {
 /// A line typed at the command line and ended with Enter.
 fn type_line(app: &mut OpenCADStudio, text: &str) {
     let _ = app.update(Message::CommandInput(text.to_string()));
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 }
 
 fn set_spacings(app: &mut OpenCADStudio, snap: f32, grid: (f32, f32)) {

@@ -2368,7 +2368,7 @@ mod tests {
 
     fn feed(app: &mut OpenCADStudio, text: &str) {
         let _ = app.update(crate::app::Message::CommandInput(text.to_string()));
-        let _ = app.update(crate::app::Message::CommandSubmit);
+        let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
     }
 
     // -INSERT remembers the last block used in *this* drawing, so the

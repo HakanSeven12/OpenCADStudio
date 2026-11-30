@@ -12,6 +12,7 @@ use crate::scene::viewport_ref::{AcceptedSnap, ViewportFrame};
 use crate::snap::{SnapResult, SnapType};
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::messages::SnapMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 /// Bound on the retained accepted-snap history. A command's point steps are a
 /// handful at most; the cap only stops a long polyline from growing forever.
@@ -313,7 +314,7 @@ impl OpenCADStudio {
     ) -> Option<iced::Task<crate::app::Message>> {
         use crate::app::Message;
         let typed = match msg {
-            Message::CommandAppendChar(s) => s.chars().next(),
+            Message::CommandLine(CommandLineMsg::AppendChar(s)) => s.chars().next(),
             // The focused field delivers its whole buffer; take the new char.
             Message::CommandInput(buf) => buf
                 .strip_prefix(self.command_line.input.as_str())

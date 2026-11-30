@@ -346,6 +346,8 @@ use crate::ui::messages::WebMsg;
 use crate::ui::messages::RecentMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::FileOpenMsg;
+use crate::ui::messages::ThumbnailCaptureMsg;
+use crate::ui::messages::StartPageMsg;
 
 // Re-export the text-input element ids so sibling modules can address them at
 // the `view::` path as before the split.
@@ -647,7 +649,7 @@ pub(crate) fn window_event_with_context(
         iced::Event::Window(window::Event::FileDropped(path)) => Some(Message::FileDropped(path)),
         iced::Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) => {
             crate::ui::ribbon::keytip_key_released(&key).or_else(|| {
-                matches!(key, keyboard::Key::Character(_)).then_some(Message::HeldOverrideRelease)
+                matches!(key, keyboard::Key::Character(_)).then_some(Message::CommandLine(CommandLineMsg::HeldOverrideRelease))
             })
         }
         iced::Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => {
@@ -716,12 +718,12 @@ pub(crate) fn window_event_with_context(
                     )
                 )
             {
-                return Some(Message::CommandAppendChar(".".to_string()));
+                return Some(Message::CommandLine(CommandLineMsg::AppendChar(".".to_string())));
             }
             if !shortcut_modifier && status == Status::Ignored {
                 if let Some(t) = text.as_deref() {
                     if !t.is_empty() && t.chars().all(|c| !c.is_control() && !c.is_whitespace()) {
-                        return Some(Message::CommandAppendChar(t.to_string()));
+                        return Some(Message::CommandLine(CommandLineMsg::AppendChar(t.to_string())));
                     }
                 }
             }
@@ -4574,9 +4576,9 @@ impl OpenCADStudio {
         let thumbnail_capture = if self.thumbnail_capture_clean {
             Subscription::batch([
                 crate::app::tool_windows::main_window_frames()
-                    .map(|_| Message::ThumbnailCaptureFrame),
+                    .map(|_| Message::ThumbnailCapture(ThumbnailCaptureMsg::Frame)),
                 every(std::time::Duration::from_millis(300))
-                    .map(|_| Message::ThumbnailCaptureFrame),
+                    .map(|_| Message::ThumbnailCapture(ThumbnailCaptureMsg::Frame)),
             ])
         } else {
             Subscription::none()
@@ -5439,7 +5441,7 @@ fn start_page_content<'a>(
         {
             let head = outline_btn(
                 crate::tr!("start", "new-from-template"),
-                Message::StartTemplates(templates.is_none()),
+                Message::StartPage(StartPageMsg::StartTemplates(templates.is_none())),
             );
             match templates {
                 Some(templates) => {
@@ -5480,7 +5482,7 @@ fn start_page_content<'a>(
                             ))
                             .alignment(iced_aw::drop_down::Alignment::Bottom)
                             .offset(2.0)
-                            .on_dismiss(Message::StartTemplates(false)),
+                            .on_dismiss(Message::StartPage(StartPageMsg::StartTemplates(false))),
                     )
                 }
                 None => head.into(),
@@ -6031,7 +6033,7 @@ fn start_page_content<'a>(
             let tab_btn = |label: String, section: super::StartSection| {
                 let is_active = active == section;
                 button(text(label).size(crate::ui::style::start_metrics::ACTION_TEXT))
-                    .on_press(Message::StartSectionSelect(section))
+                    .on_press(Message::StartPage(StartPageMsg::StartSectionSelect(section)))
                     .padding([8, 18])
                     .style(move |theme: &Theme, status| {
                         let pair = match (is_active, status) {

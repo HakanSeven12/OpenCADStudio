@@ -6,6 +6,7 @@ use crate::ui::window::named_selections::NamedSelectionsMsg as Msg;
 use document::entities::Line;
 use document::types::Vector3;
 use document::{EntityType, Handle};
+use crate::ui::command_line::CommandLineMsg;
 
 fn new_app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -356,7 +357,7 @@ fn add_with_nothing_selected_asks_for_objects_and_esc_changes_nothing() {
         .active_cmd
         .as_ref()
         .is_some_and(|command| command.is_selection_gathering()));
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.tabs[i].active_cmd.is_none(), "Esc ends the command");
     assert_eq!(members(&app, "A"), Some(lines[..2].to_vec()));
 

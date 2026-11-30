@@ -4,6 +4,7 @@
 
 use super::*;
 use document::Handle;
+use crate::ui::command_line::CommandLineMsg;
 
 fn opened(name: &str) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -17,7 +18,7 @@ fn opened(name: &str) -> OpenCADStudio {
 
 fn feed(app: &mut OpenCADStudio, text: &str) {
     let _ = app.update(Message::CommandInput(text.to_string()));
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 }
 
 /// One run of the command: the lines by number are selected first, as an

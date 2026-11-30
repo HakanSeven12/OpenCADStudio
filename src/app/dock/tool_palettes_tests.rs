@@ -15,6 +15,7 @@ use document::types::{Color, Vector3};
 use document::EntityType;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 fn define_block(app: &mut crate::app::OpenCADStudio, name: &str) {
     let i = app.active_tab;
@@ -102,7 +103,7 @@ fn toolpalettes_command_routing_transparency_and_distinct_panels() {
     );
 
     // Cancel LINE command
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.tabs[i].active_cmd.is_none());
 
     // Verify distinct from AuthoringPalettes and BlockPalette in Block Editor
@@ -673,7 +674,7 @@ fn cancelled_tool_placement_clears_the_palette_highlight() {
     let _ = app.insert_from_tool_palette(0, None);
     assert!(app.tabs[i].active_cmd.is_some());
     assert!(app.tool_palettes.placing.is_some());
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.tabs[i].active_cmd.is_none());
     assert!(app.tool_palettes.placing.is_none());
     assert_eq!(app.tabs[i].scene.session.document, before);

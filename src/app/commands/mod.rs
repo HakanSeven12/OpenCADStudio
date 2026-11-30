@@ -1933,12 +1933,12 @@ mod marquee_cancel_tests {
         assert_eq!(app.tabs[i].last_cmd.as_deref(), Some("LINE"));
 
         // Cancel LINE with Escape
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         assert!(app.tabs[i].active_cmd.is_none());
         assert_eq!(app.tabs[i].last_cmd.as_deref(), Some("LINE"));
 
         // Press Enter (CommandFinalize) on empty command line repeats LINE
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Finalize));
         assert_eq!(
             app.tabs[i].active_cmd.as_deref().map(|cmd| cmd.name()),
             Some("LINE")
@@ -2088,7 +2088,7 @@ mod marquee_cancel_tests {
             app.tabs[i].active_cmd.as_deref().map(|cmd| cmd.name()),
             Some("LINE")
         );
-        let _ = app.update(crate::app::Message::CommandEscape);
+        let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         assert!(app.tabs[i].active_cmd.is_none());
 
         // The scheme is the pick path's own: the generic dispatcher treats

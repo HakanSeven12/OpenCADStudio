@@ -6,6 +6,7 @@ use crate::scene::{
     block_grips::{config, runtime},
     block_orientation_parameter as orientation,
 };
+use crate::ui::command_line::CommandLineMsg;
 
 // Drawing-authored test data, not UI labels or Fluent translations.
 const AUTHORED_DESCRIPTION: &str = "  Façade — مسافة — 距離 ";
@@ -201,7 +202,7 @@ fn block_grip_description_hover_dwell_guards_and_native_visibility_are_independe
     app.grip_hover = Some(hover.clone());
     let _ = app.dispatch_command("LINE");
     assert!(app.hovered_dynamic_grip_tip().is_none());
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     app.grip_hover = Some(hover.clone());
     app.tabs[i].selected_grips.clear();
     assert!(app.hovered_dynamic_grip_tip().is_none());

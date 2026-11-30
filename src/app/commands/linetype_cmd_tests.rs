@@ -647,15 +647,15 @@ fn delete_undoes_in_one_step() {
 /// Through the messages the command line sends when the user presses Enter.
 fn typed(app: &mut OpenCADStudio, line: &str) {
     let _ = app.update(Message::CommandInput(line.to_string()));
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 }
 
 fn drawn_after(app: &mut OpenCADStudio, known: usize) -> String {
     typed(app, "LINE");
     typed(app, "0,0");
     typed(app, "@20<30");
-    let _ = app.update(Message::CommandEscape);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let entity = doc(app).entities().nth(known).expect("the line was drawn");
     entity.common().linetype.clone()
 }
@@ -809,6 +809,7 @@ fn split_quoted_keeps_quoted_runs_together() {
 // ── Linetype files ───────────────────────────────────────────────────────
 
 use super::linetype_library_lock as library_lock;
+use crate::ui::command_line::CommandLineMsg;
 
 fn file_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(

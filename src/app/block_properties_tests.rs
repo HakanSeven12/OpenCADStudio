@@ -872,7 +872,7 @@ fn a_generic_choice_list_is_panel_state_and_closes_on_escape_or_a_value() {
     );
 
     toggle(&mut app, field, false);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(open(&app), None);
     assert!(
         app.tabs[app.active_tab].scene.session.selection_set.selected.contains(&second),
@@ -913,9 +913,9 @@ fn open_dynamic_value_list_swallows_escape_enter_and_the_arrows() {
             direction: ArrowKey::Down,
             extend_selection: false,
         }),
-        Message::CommandFinalize,
-        Message::CommandSubmit,
-        Message::CommandSpace,
+        Message::CommandLine(CommandLineMsg::Finalize),
+        Message::CommandLine(CommandLineMsg::Submit),
+        Message::CommandLine(CommandLineMsg::Space),
         Message::Shortcut(ShortcutMsg::Pressed("ENTER".into())),
         Message::Shortcut(ShortcutMsg::Pressed("SPACE".into())),
     ] {
@@ -939,7 +939,7 @@ fn open_dynamic_value_list_swallows_escape_enter_and_the_arrows() {
 #[test]
 fn escape_closes_the_dynamic_value_list_and_keeps_the_selection() {
     for escape in [
-        Message::CommandEscape,
+        Message::CommandLine(CommandLineMsg::Escape),
         Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())),
     ] {
         let mut app = fixture();
@@ -958,7 +958,7 @@ fn enter_does_not_reach_the_command_line_while_the_list_is_open() {
     open_dynamic_value_list(&mut app);
     app.command_line.history_open = true;
     app.command_line.input = "LINE".into();
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
     // Submitting would close the history and run the typed command.
     assert!(app.command_line.history_open);
     assert_eq!(app.command_line.input, "LINE");
@@ -984,13 +984,13 @@ fn a_printable_key_belongs_to_the_open_list() {
         let mut app = fixture();
         open(&mut app);
         let before = app.command_line.input.clone();
-        let _ = app.update(Message::CommandAppendChar("M".into()));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("M".into())));
         assert_eq!(
             app.command_line.input, before,
             "a printable key belongs to the open list"
         );
-        let _ = app.update(Message::CommandEscape);
-        let _ = app.update(Message::CommandAppendChar("M".into()));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("M".into())));
         assert_eq!(
             app.command_line.input,
             format!("{before}M"),

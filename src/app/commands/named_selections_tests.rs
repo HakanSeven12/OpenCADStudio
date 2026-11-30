@@ -4,6 +4,7 @@ use crate::app::{Message, OpenCADStudio};
 use document::entities::Line;
 use document::types::Vector3;
 use document::{EntityType, Handle};
+use crate::ui::command_line::CommandLineMsg;
 
 fn new_app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -338,7 +339,7 @@ fn namedsel_saves_the_pickfirst_selection() {
 
 fn type_line(app: &mut OpenCADStudio, text: &str) {
     let _ = app.update(Message::CommandInput(text.to_string()));
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 }
 
 /// Typed at the command line, a set name keeps its case, and a Shift
@@ -365,12 +366,12 @@ fn a_name_typed_at_the_command_line_keeps_its_case() {
     );
     type_line(&mut app, "S");
     app.shift_down = true;
-    let _ = app.update(Message::CommandAppendChar("F".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("F".into())));
     app.shift_down = false;
     for glyph in ["r", "a", "m", "e"] {
-        let _ = app.update(Message::CommandAppendChar(glyph.into()));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar(glyph.into())));
     }
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 
     assert_eq!(app.quad, before, "SHIFT+F must not run its shortcut");
     assert_eq!(
@@ -494,7 +495,7 @@ fn escape_at_the_set_name_ends_the_named_option() {
     let lines = add_lines(&mut app, 3);
     start_move_with_frame(&mut app, &lines);
     let _ = app.feed_command(StepInput::Text("N".into()));
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.tabs[app.active_tab].active_cmd.is_none());
 
     let _ = app.run_command_line("ERASE");

@@ -2,6 +2,7 @@ use super::*;
 use crate::app::ModalKind;
 use iced::{mouse, Event, Point, Rectangle, Vector};
 use iced_test::Simulator;
+use crate::ui::messages::SaveWarningMsg;
 
 fn with_ui_test(test: impl FnOnce() + Send + 'static) {
     let _guard = crate::headless_ui_lock();
@@ -18,7 +19,7 @@ fn warning(app: &OpenCADStudio) -> Element<'_, Message> {
         Space::new().width(Fill).height(Fill),
         "Save warning",
         app.modal_content().expect("conversion warning"),
-        Message::ConversionLossBack,
+        Message::SaveWarning(SaveWarningMsg::ConversionLossBack),
         Vector::ZERO,
         crate::ui::modal::ModalOptions::STANDARD,
     )
@@ -64,10 +65,10 @@ fn conversion_loss_short_list_keeps_compact_dialog_and_existing_actions() {
         let messages: Vec<_> = ui.into_messages().collect();
         assert!(messages
             .iter()
-            .any(|message| matches!(message, Message::ConversionLossProceed)));
+            .any(|message| matches!(message, Message::SaveWarning(SaveWarningMsg::ConversionLossProceed))));
         assert!(messages
             .iter()
-            .any(|message| matches!(message, Message::ConversionLossBack)));
+            .any(|message| matches!(message, Message::SaveWarning(SaveWarningMsg::ConversionLossBack))));
     });
 }
 
@@ -111,7 +112,7 @@ fn conversion_loss_long_list_scrolls_without_moving_actions() {
                 .expect("back remains clickable");
             assert!(ui
                 .into_messages()
-                .any(|message| matches!(message, Message::ConversionLossBack)));
+                .any(|message| matches!(message, Message::SaveWarning(SaveWarningMsg::ConversionLossBack))));
         }
     });
 }
@@ -281,7 +282,7 @@ mod drawing_properties_loss {
         let mut app = app_with_properties();
         let before = app.tabs[0].scene.session.document.summary_info.clone();
         let _ = save_as(&mut app, &path, document::DxfVersion::AC1015);
-        let _ = run(app.update(Message::ConversionLossProceed));
+        let _ = run(app.update(Message::SaveWarning(SaveWarningMsg::ConversionLossProceed)));
         assert_eq!(app.active_modal, None);
         assert!(path.exists(), "the held-back save is replayed");
         assert_eq!(app.tabs[0].scene.session.document.summary_info, before);
@@ -294,7 +295,7 @@ mod drawing_properties_loss {
         let path = scratch.0.join("old.dwg");
         let mut app = app_with_properties();
         let _ = save_as(&mut app, &path, document::DxfVersion::AC1015);
-        let _ = app.update(Message::ConversionLossBack);
+        let _ = app.update(Message::SaveWarning(SaveWarningMsg::ConversionLossBack));
         assert_eq!(app.active_modal, None);
         assert!(!path.exists());
         assert!(

@@ -14,6 +14,7 @@ use crate::command::CadCommand;
 use crate::modules::draw::inquiry::calc_pick::{CalcPickCommand, PickKind};
 use crate::ui::dock::PanelId;
 use crate::ui::window::quick_calc::{full_text, FormMsg, QuickCalcMsg, VarMsg, INPUT_ID};
+use crate::ui::command_line::CommandLineMsg;
 
 /// The drawing's system variables `getvar` can read, as of now.
 pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
@@ -290,7 +291,7 @@ impl OpenCADStudio {
                     .as_ref()
                     .is_some_and(|c| c.quick_calc_step().is_some())
                 {
-                    return self.update(Message::CommandEscape);
+                    return self.update(Message::CommandLine(CommandLineMsg::Escape));
                 }
                 self.quick_calc.pick = None;
                 Task::none()
@@ -591,7 +592,7 @@ mod tests {
         let _ = app.dispatch_command("LINE");
         send(&mut app, [QuickCalcMsg::Pick(PickKind::Point)]);
         assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "LINE");
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         send(
             &mut app,
             [

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui::style::scale_manager::ScaleManagerMsg;
+use crate::ui::style::scale_manager::ScaleRenameMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_scale_manager(&mut self, msg: ScaleManagerMsg) -> Task<Message> {
@@ -109,7 +110,7 @@ impl OpenCADStudio {
                 if name.is_empty() || self.scale_manager_multi.len() > 1 {
                     return Task::none();
                 }
-                self.update(Message::ScaleRenameStart(name))
+                self.update(Message::ScaleRename(ScaleRenameMsg::Start(name)))
             }
             ScaleManagerMsg::EditCancel => {
                 self.scale_rename = None;

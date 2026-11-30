@@ -1982,7 +1982,7 @@ mod tests {
         filter(&mut app, FilterMsg::Apply);
         assert!(app.filter_dialog.is_none());
         assert!(app.tabs[i].active_cmd.is_some(), "ERASE is back");
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Finalize));
         let doc = &app.tabs[i].scene.session.document;
         assert!(doc.get_entity(handles[1]).is_none(), "the circle is erased");
         assert!(doc.get_entity(handles[0]).is_some() && doc.get_entity(handles[2]).is_some());

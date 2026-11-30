@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::command_line::CommandLineMsg;
 
 #[test]
 fn add_row_opens_a_blank_row_and_typing_a_value_keeps_a_blank_one_after_it() {
@@ -107,7 +108,7 @@ fn lookup_editor_cancel_apply_one_undo_and_stale_guard() {
     let i = app.active_tab;
     let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
-    for cancel in [Message::CloseModal, Message::CommandEscape] {
+    for cancel in [Message::CloseModal, Message::CommandLine(CommandLineMsg::Escape)] {
         let _ = app.dispatch_command("BLOOKUPTABLE");
         edit_lookup(&mut app);
         assert_eq!(app.tabs[i].scene.session.document, before, "draft is isolated");
@@ -169,7 +170,7 @@ fn lookup_editor_multiple_tables_apply_atomically_and_parameter_cancel_is_clean(
     let depth = app.tabs[i].history.undo_stack.len();
     for kind in ["BASEPOINT", "LOOKUP"] {
         let _ = app.dispatch_command(&format!("BPARAMETER {kind}"));
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert_eq!(app.tabs[i].scene.session.document, before);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     }
@@ -273,7 +274,7 @@ fn action_type_list_offers_lookup_and_routes_the_chosen_parameter_to_its_table()
             .contains("Lookup"),
         "an unknown name keeps the parameter prompt active"
     );
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.tabs[i].active_cmd.is_none());
     assert_eq!(app.tabs[i].scene.session.document, before);
 }

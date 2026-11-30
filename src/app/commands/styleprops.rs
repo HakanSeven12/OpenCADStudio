@@ -2052,7 +2052,7 @@ mod tests {
     /// Through the messages the command line sends when the user presses Enter.
     fn typed(app: &mut OpenCADStudio, line: &str) {
         let _ = app.update(crate::app::Message::CommandInput(line.to_string()));
-        let _ = app.update(crate::app::Message::CommandSubmit);
+        let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
     }
 
     /// Bare `SNAPANG` takes a typed angle, or the direction of two points as
@@ -2372,7 +2372,7 @@ mod tests {
         // Bare again, then Esc cancels without changing the value.
         let _ = app.run_command_line("COMMANDLINEFADETIME");
         assert!(app.tabs[app.active_tab].active_cmd.is_some());
-        let _ = app.update(crate::app::Message::CommandEscape);
+        let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         assert!(app.tabs[app.active_tab].active_cmd.is_none());
         assert_eq!(app.commandline_fade_ms, 5000);
     }

@@ -5,6 +5,7 @@ use crate::app::{Message, OpenCADStudio};
 use document::entities::Line;
 use document::types::Vector3;
 use document::{EntityType, Handle};
+use crate::ui::command_line::CommandLineMsg;
 
 fn new_app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -37,7 +38,7 @@ fn select(app: &mut OpenCADStudio, handles: &[Handle]) {
 
 fn type_line(app: &mut OpenCADStudio, text: &str) {
     let _ = app.update(Message::CommandInput(text.to_string()));
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 }
 
 fn exists(app: &OpenCADStudio, handle: Handle) -> bool {

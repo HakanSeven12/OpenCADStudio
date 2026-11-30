@@ -5,6 +5,7 @@ use crate::app::{Message, OpenCADStudio};
 use document::entities::{BoundaryEdge, BoundaryPath, Hatch, PolylineEdge};
 use document::types::Vector2;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 /// A solid hatch over (0,0)–(10,10), and the window point at its centre.
 fn app_with_hatch() -> (OpenCADStudio, document::Handle, iced::Point, iced::Point) {
@@ -171,7 +172,7 @@ fn matchprop_by_clicks_copies_a_hatch_pattern_to_another_hatch() {
         "still matching after the source pick"
     );
     click(&mut app, target_at);
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
     let _ = source;
     let Some(document::EntityType::Hatch(h)) = app.tabs[i].scene.session.document.get_entity(target)
     else {

@@ -719,9 +719,9 @@ mod tests {
                         .scene
                         .select_entity(document::Handle::new(handle_value), false);
                     let _ = app.update(if confirm {
-                        crate::app::Message::CommandFinalize
+                        crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Finalize)
                     } else {
-                        crate::app::Message::CommandEscape
+                        crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape)
                     });
                 } else {
                     // An `operation` poll from the parked user_select

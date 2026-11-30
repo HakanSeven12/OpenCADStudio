@@ -2,6 +2,7 @@ use super::*;
 use crate::ui::properties::PropMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::command::result::DocumentEdit;
+use crate::ui::command_line::CommandLineMsg;
 
 #[test]
 fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
@@ -213,7 +214,7 @@ fn block_actions_drawing_grips_history_cancel_transform_and_reopen() {
     assert!(grip.world.distance(glam::DVec3::new(20., 50., 0.)) < 1e-8);
     let depth = app.tabs[i].history.undo_stack.len();
     assert!(app.start_test_action_grip(reference, grip.id));
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[i].scene.session.document, original);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     // Escape also clears the ordinary drawing selection.
@@ -324,10 +325,10 @@ fn authoring_edit_basepoint_attribute_relocation_undo_and_cancel() {
     assert!(app.start_authoring_grip(handle, id));
     let after = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[i].scene.session.document, after);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[i].selected_authoring, None);
 }
 
@@ -417,7 +418,7 @@ fn authoring_edit_mouse_selection_endpoint_label_marker_history_and_reopen() {
         .find(|i| i.handle == p.handle)
         .unwrap();
     assert_eq!(graphic.graphic.labels[0].0, Vector3::new(5., 4., 0.));
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     click(&mut app, Vector3::new(5., 5., 0.));
     assert_eq!(app.tabs[i].selected_authoring, Some(a));
     click(&mut app, Vector3::new(5., 5., 0.));

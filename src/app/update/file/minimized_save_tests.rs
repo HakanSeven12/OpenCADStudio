@@ -5,6 +5,7 @@ use iced::futures::StreamExt;
 use iced_runtime::window::Action as WindowAction;
 use iced_runtime::Action;
 use crate::ui::messages::SaveMsg;
+use crate::ui::messages::ThumbnailCaptureMsg;
 
 /// A save driven with the window minimized (the MCP bridge saving while
 /// the window sits in the taskbar) skipped the thumbnail check and read
@@ -66,7 +67,7 @@ fn a_minimized_window_saves_without_reading_the_screen_back() {
     );
     assert!(outputs
         .iter()
-        .any(|message| matches!(message, Message::ThumbnailCaptureFinished)));
+        .any(|message| matches!(message, Message::ThumbnailCapture(ThumbnailCaptureMsg::Finished))));
     let saved = outputs.into_iter().find_map(|message| match message {
         Message::Save(SaveMsg::Finished(outcome)) => Some(outcome),
         _ => None,

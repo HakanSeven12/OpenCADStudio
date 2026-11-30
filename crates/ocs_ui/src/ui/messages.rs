@@ -1908,3 +1908,103 @@ pub enum FileOpenMsg {
     /// Reveal one of the application's own folders in the system file manager.
     OpenFolder(String),
 }
+
+/// The warnings a save can stop at: objects the target format drops, conversion losses: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum SaveWarningMsg {
+    // ── AEC / unsupported-object drop warning (lossy Save-As) ──────────────
+    /// Save as the source DWG version so the unsupported objects survive.
+    AecDropSameVersion,
+    /// Proceed with the chosen target format, dropping the unsupported objects.
+    AecDropProceed,
+    /// Go back to the Save dialog from the AEC-drop warning.
+    AecDropBack,
+    /// Save with the converter anyway, accepting the listed losses.
+    ConversionLossProceed,
+    IfccadAlphaProceed,
+    /// Drop the held-back save from the conversion-loss warning.
+    ConversionLossBack,
+}
+
+/// The unsaved-changes dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum UnsavedDialogMsg {
+    // ── Unsaved-changes confirmation dialog ───────────────────────────────
+    /// User clicked "Save" in the unsaved-changes dialog.
+    Save,
+    /// User clicked "Discard" in the unsaved-changes dialog.
+    Discard,
+    /// User clicked "Cancel" in the unsaved-changes dialog.
+    Cancel,
+}
+
+/// STL, STEP and FBX export and OBJ import: the file picked and the job's end: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ModelExchangeMsg {
+    // ── STL export ────────────────────────────────────────────────────────
+    /// Trigger STL export: collect meshes and show save dialog.
+    StlExport,
+    /// Callback after the user picks (or cancels) the STL save path.
+    StlExportPath(Option<std::path::PathBuf>),
+    StlExportFinished(std::path::PathBuf, Result<(), String>),
+    // ── STEP export ───────────────────────────────────────────────────────
+    /// Trigger STEP AP214 export: show save dialog.
+    StepExport,
+    /// Callback after the user picks (or cancels) the STEP save path.
+    StepExportPath(Option<std::path::PathBuf>),
+    StepExportFinished(std::path::PathBuf, Result<(), String>),
+    // ── FBX export ────────────────────────────────────────────────────────
+    /// Trigger FBX export: show save dialog.
+    FbxExport,
+    /// Callback after the user picks (or cancels) the FBX save path.
+    FbxExportPath(Option<std::path::PathBuf>),
+    FbxExportFinished(std::path::PathBuf, Result<(), String>),
+    // ── OBJ import ────────────────────────────────────────────────────────
+    /// Trigger OBJ import: show open-file dialog.
+    ObjImport,
+    /// Callback after the user picks (or cancels) the OBJ file path.
+    /// Web never constructs it — the browser handle's bytes are read directly.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    ObjImportPath(Option<std::path::PathBuf>),
+    ObjImportFinished(
+        u64,
+        std::path::PathBuf,
+        Result<Vec<document::entities::mesh::Mesh>, String>,
+    ),
+}
+
+/// Capturing the drawing's thumbnail from a clean frame: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ThumbnailCaptureMsg {
+    /// A clean viewport frame is ready for thumbnail capture.
+    Frame,
+    /// Restore drawing UI after the compositor screenshot is captured.
+    Finished,
+}
+
+/// The first-launch prompt to open .dwg and .dxf files, and its result: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum FileAssociationMsg {
+    /// First-launch default-association prompt: user accepted — register this
+    /// app as the default handler for .dwg / .dxf.
+    Yes,
+    /// First-launch default-association prompt: user declined (or "not now").
+    No,
+    /// Result of the platform default-association call.
+    AssocResult(Result<String, String>),
+}
+
+/// The Start page: its sections, templates and what it fetched at boot: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum StartPageMsg {
+    /// Select which section a narrow (tabbed) Start page shows.
+    StartSectionSelect(StartSection),
+    /// Open (true) or close the start page's template list.
+    StartTemplates(bool),
+    /// Patreon supporters fetched at boot for the Start page (name, USD cents).
+    PatronsFetched(Result<Vec<(String, i64)>, String>),
+    /// Tutorial-playlist videos fetched at boot for the Start page.
+    VideosFetched(Result<Vec<VideoEntry>, String>),
+    /// GitHub Discussions fetched at boot for the Start page.
+    DiscussionsFetched(Result<Vec<DiscussionEntry>, String>),
+}

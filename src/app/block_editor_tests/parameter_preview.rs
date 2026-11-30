@@ -7,6 +7,7 @@ use crate::scene::{
 use glam::DVec3;
 use crate::ui::properties::PropMsg;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 fn points(wires: &[WireModel]) -> Vec<[f64; 3]> {
     let mut points = Vec::new();
@@ -245,7 +246,7 @@ fn block_parameter_geometry_preview_cancel_and_invalid_input_restore_resident_re
             .scene
             .visible_entities_for_edit(|entity| entity.common().handle == insert)
             .is_empty());
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert!(!app.tabs[i]
             .scene
             .visible_entities_for_edit(|entity| entity.common().handle == insert)
@@ -463,7 +464,7 @@ fn setup_point_transport(
     Handle,
 ) {
     let (mut app, insert, def, root) = setup(0, testing);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let i = app.active_tab;
     let root_parameter = actions::all_parameters(&app.tabs[i].scene.session.document, def)
         .into_iter()
@@ -1166,7 +1167,7 @@ fn block_action_set_edits_point_targets_and_refreshes_reference_history() {
 fn block_action_set_rejects_ambiguous_points_and_transport_cycles_atomically() {
     let (mut app, insert, def, root, child, action) = setup_point_transport(false, true);
     let i = app.active_tab;
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     begin(&mut app, insert);
     let _ = app.dispatch_command("BACTIONBARMODE 0");
     let duplicate = point::create(
@@ -1212,7 +1213,7 @@ fn block_action_set_rejects_ambiguous_points_and_transport_cycles_atomically() {
     );
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let child_action = actions::actions(&app.tabs[i].scene.session.document, def)
         .into_iter()
         .find(|(_, _, kind, id)| *kind == actions::Kind::Move && *id == child.id)
@@ -1247,7 +1248,7 @@ fn block_action_set_rejects_ambiguous_points_and_transport_cycles_atomically() {
 fn block_action_set_rejects_stale_point_name_choices() {
     let (mut app, insert, _, _, child, action) = setup_point_transport(false, true);
     let i = app.active_tab;
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     begin(&mut app, insert);
     let _ = app.dispatch_command("BACTIONBARMODE 0");
     app.tabs[i].selected_authoring = Some(action);
@@ -1285,7 +1286,7 @@ fn block_action_set_rejects_stale_point_name_choices() {
 #[test]
 fn block_move_creation_accepts_named_point_targets_and_undoes() {
     let (mut app, insert, def, root, child, _) = setup_point_transport(false, true);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let i = app.active_tab;
     let offset = DVec3::new(3., 4., 0.);
     app.tabs[i].scene.session.document = actions::instance::evaluate_value(
@@ -1357,7 +1358,7 @@ fn block_move_creation_accepts_named_point_targets_and_undoes() {
 #[test]
 fn block_move_creation_rejects_stale_point_choices() {
     let (mut app, insert, _, root, child, _) = setup_point_transport(false, true);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     begin(&mut app, insert);
     let i = app.active_tab;
     let _ = app.dispatch_command("BACTION MOVE");
@@ -1394,7 +1395,7 @@ fn block_move_creation_rejects_stale_point_choices() {
 #[test]
 fn block_move_point_targets_can_be_picked_in_the_viewport() {
     let (mut app, insert, def, root, child, existing) = setup_point_transport(false, true);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     begin(&mut app, insert);
     let i = app.active_tab;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
@@ -1513,7 +1514,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
     for (method, pick_add) in (0..3).flat_map(|method| [true, false].map(|add| (method, add))) {
         let lasso = method == 1;
         let (mut app, insert, def, root, child, existing) = setup_point_transport(false, true);
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         let i = app.active_tab;
         let other = point::create(
             &mut app.tabs[i].scene.session.document,
@@ -1707,7 +1708,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
 #[test]
 fn block_move_marker_click_respects_pickadd_replacement() {
     let (mut app, insert, def, root, child, _) = setup_point_transport(false, true);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let i = app.active_tab;
     let other = point::create(
         &mut app.tabs[i].scene.session.document,
@@ -1847,7 +1848,7 @@ fn block_flip_action_targets_support_commands_and_reference_history() {
                 .contains("linked parameters"));
             assert_eq!(app.tabs[i].scene.session.document, before);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         }
     }
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
@@ -1959,7 +1960,7 @@ fn block_move_flip_targets_support_names_markers_and_history() {
 
 fn check_move_parameter_targets(flip: bool) {
     let (mut app, insert, def, root, _, action) = setup_point_transport(false, true);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let i = app.active_tab;
     let delta = DVec3::new(3., 4., 0.);
     app.tabs[i].scene.session.document = actions::instance::evaluate_value(
@@ -2142,7 +2143,7 @@ fn check_move_parameter_targets(flip: bool) {
 fn block_move_linear_target_choices_reject_ambiguity_and_stale_names() {
     for creation in [false, true] {
         let (mut app, insert, def, root, child, action) = setup_point_transport(false, true);
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         begin(&mut app, insert);
         let i = app.active_tab;
         let linear = distance::create(
@@ -2192,7 +2193,7 @@ fn block_move_linear_target_choices_reject_ambiguity_and_stale_names() {
             .as_ref()
             .unwrap()
             .selection_markers().is_some_and(|c| c.selection_marker_selected(linear)));
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         rename(&mut app, "Door width");
         start(&mut app);
         feed(&mut app, "Parameter Door width");

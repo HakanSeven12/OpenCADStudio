@@ -1,5 +1,6 @@
 use super::*;
 use crate::command::result::DocumentEdit;
+use crate::ui::command_line::CommandLineMsg;
 
 #[test]
 fn distance_parameter_batch_three_picks_local_undo_redo_and_saved_parent_undo() {
@@ -232,7 +233,7 @@ fn distance_parameter_cancel_chooser_invalid_endpoint_and_discard_are_safe() {
             if picks > 1 {
                 feed(&mut app, "6,7");
             }
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
             assert_eq!(app.tabs[i].scene.session.document, before);
             assert!(app.tabs[i].history.undo_stack.is_empty());
         }
@@ -426,7 +427,7 @@ fn point_parameter_placement_cancel_at_both_prompts_is_inert() {
         if picked {
             feed(&mut app, "3,4");
         }
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert_eq!(app.tabs[i].scene.session.document, before);
         assert!(app.tabs[i].history.undo_stack.is_empty());
         assert!(!app.block_edit_dirty(i));

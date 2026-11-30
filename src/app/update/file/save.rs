@@ -5,6 +5,8 @@ use crate::ui::messages::SaveMsg;
 use crate::ui::messages::WebMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::FileOpenMsg;
+use crate::ui::messages::ModelExchangeMsg;
+use crate::ui::messages::ThumbnailCaptureMsg;
 
 impl OpenCADStudio {
     /// Write `source` to `path` (WBLOCK and -WBLOCK): an existing block, the
@@ -459,7 +461,7 @@ impl OpenCADStudio {
                     .ok_or_else(|| "no mesh data to export".to_string())?;
                 write_export(&worker_path, &bytes)
             },
-            move |result| Message::StlExportFinished(path, result),
+            move |result| Message::ModelExchange(ModelExchangeMsg::StlExportFinished(path, result)),
         )
     }
 
@@ -523,7 +525,7 @@ impl OpenCADStudio {
                 let text = crate::io::step::build_step(&items, unit_mm, schema, &product)?;
                 write_export(&worker_path, text.as_bytes())
             },
-            move |result| Message::StepExportFinished(path, result),
+            move |result| Message::ModelExchange(ModelExchangeMsg::StepExportFinished(path, result)),
         )
     }
 
@@ -558,7 +560,7 @@ impl OpenCADStudio {
                     .ok_or_else(|| "no mesh data to export".to_string())?;
                 write_export(&worker_path, &bytes)
             },
-            move |result| Message::FbxExportFinished(path, result),
+            move |result| Message::ModelExchange(ModelExchangeMsg::FbxExportFinished(path, result)),
         )
     }
 
@@ -579,7 +581,7 @@ impl OpenCADStudio {
                 crate::io::obj::parse_mesh_file(&worker_path, &bytes, dir, drawing_mm)
                     .ok_or_else(|| "no usable geometry in file".to_string())
             },
-            move |result| Message::ObjImportFinished(tab_id, path, result),
+            move |result| Message::ModelExchange(ModelExchangeMsg::ObjImportFinished(tab_id, path, result)),
         )
     }
 
@@ -1482,7 +1484,7 @@ impl OpenCADStudio {
                 {
                     match slot.lock().ok().and_then(|mut run| run.take()) {
                         Some(mut run_save) => Task::batch([
-                            Task::done(Message::ThumbnailCaptureFinished),
+                            Task::done(Message::ThumbnailCapture(ThumbnailCaptureMsg::Finished)),
                             run_save(screenshot),
                         ]),
                         None => Task::none(),

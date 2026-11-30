@@ -205,7 +205,7 @@ mod measurement_tests {
         let first = app.measurement_readout(i).unwrap().text;
         let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(510.0, 310.0))));
         assert_ne!(first, app.measurement_readout(i).unwrap().text);
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         assert!(app.measurement_readout(i).is_none());
     }
 
@@ -214,7 +214,7 @@ mod measurement_tests {
         let mut app = app();
         let i = app.active_tab;
         for event in [
-            Message::CommandEscape,
+            Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape),
             Message::Viewport(ViewportMsg::RightPress),
             Message::Viewport(ViewportMsg::MiddlePress),
         ] {

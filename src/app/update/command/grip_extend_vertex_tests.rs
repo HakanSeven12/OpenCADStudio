@@ -5,6 +5,7 @@ use document::entities::LwPolyline;
 use document::types::Vector2;
 use document::{EntityType, Handle};
 use crate::ui::messages::GripMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 /// A selected open polyline (1,2) → (11,3) → (9,14); its first segment is
 /// an arc.
@@ -156,7 +157,7 @@ fn escape_while_placing_leaves_the_polyline_as_it_was() {
         let (mut app, i, handle) = app_with_polyline();
         let before = polyline(&app, i, handle);
         pick_extend_vertex(&mut app, i, handle, grip_id);
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         let after = polyline(&app, i, handle);
         assert_eq!(locations(&after), locations(&before), "grip {grip_id}");
         assert_eq!(after.vertices[0].bulge, 0.4, "grip {grip_id}");

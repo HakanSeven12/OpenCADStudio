@@ -22,6 +22,7 @@ use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::FileOpenMsg;
+use crate::ui::messages::UnsavedDialogMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -34,11 +35,11 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
     matches!(
         msg,
         Message::CommandInput(_)
-            | Message::CommandPasteMarkup
-            | Message::CommandAppendChar(_)
-            | Message::CommandSpace
-            | Message::CommandFinalize
-            | Message::CommandBackspace
+            | Message::CommandLine(CommandLineMsg::PasteMarkup)
+            | Message::CommandLine(CommandLineMsg::AppendChar(_))
+            | Message::CommandLine(CommandLineMsg::Space)
+            | Message::CommandLine(CommandLineMsg::Finalize)
+            | Message::CommandLine(CommandLineMsg::Backspace)
             | Message::CommandHistory(CommandHistoryMsg::Prev)
             | Message::CommandHistory(CommandHistoryMsg::Next)
             | Message::ArrowKeyPressed { .. }
@@ -46,8 +47,8 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::CommandLine(CommandLineMsg::ArrowResolved { .. })
             | Message::CommandLine(CommandLineMsg::SpaceProbe)
             | Message::CommandLine(CommandLineMsg::SpaceResolved)
-            | Message::DynTabNext
-            | Message::DynTabPrev
+            | Message::CommandLine(CommandLineMsg::DynTabNext)
+            | Message::CommandLine(CommandLineMsg::DynTabPrev)
             | Message::MText(MTextMsg::CaretMove(_))
             | Message::DeleteSelected
             | Message::StatusBar(StatusBarMsg::ToggleSnapEnabled)
@@ -75,8 +76,8 @@ fn perf_message_label(msg: &Message) -> &'static str {
         | Message::Pane(PaneMsg::PressAt(..)) => "pointer-down",
         Message::Viewport(ViewportMsg::LeftRelease) | Message::Pane(PaneMsg::Release(_)) => "pointer-up",
         Message::Viewport(ViewportMsg::Move(_)) | Message::Pane(PaneMsg::Move(_, _)) => "pointer-move",
-        Message::CommandFinalize => "command-finalize",
-        Message::CommandEscape => "command-escape",
+        Message::CommandLine(CommandLineMsg::Finalize) => "command-finalize",
+        Message::CommandLine(CommandLineMsg::Escape) => "command-escape",
         Message::Undo | Message::UndoMany(_) => "undo",
         Message::Redo | Message::RedoMany(_) => "redo",
         Message::DeleteSelected => "delete",
@@ -704,7 +705,7 @@ impl OpenCADStudio {
                 | Message::Pane(PaneMsg::Press(_))
                 | Message::Pane(PaneMsg::PressAt(..))
                 | Message::CommandInput(_)
-                | Message::CommandAppendChar(_)
+                | Message::CommandLine(CommandLineMsg::AppendChar(_))
         ) {
             if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                 tab.layers.keys_active = false;
@@ -927,10 +928,10 @@ impl OpenCADStudio {
         if self.color_picker.is_some() {
             use crate::ui::color_select::ColorPickerMsg;
             match &msg {
-                Message::CommandEscape => {
+                Message::CommandLine(CommandLineMsg::Escape) => {
                     return self.update(Message::ColorPicker(ColorPickerMsg::Cancel));
                 }
-                Message::CommandFinalize => {
+                Message::CommandLine(CommandLineMsg::Finalize) => {
                     return self.update(Message::ColorPicker(ColorPickerMsg::Ok));
                 }
                 Message::Shortcut(ShortcutMsg::Pressed(key)) => match key.rsplit('+').next() {
@@ -986,28 +987,28 @@ impl OpenCADStudio {
         if self.active_modal.is_some() {
             if self.active_modal == Some(super::ModalKind::Unsaved) {
                 let letter = match &msg {
-                    Message::CommandAppendChar(s) if s.chars().count() == 1 => {
+                    Message::CommandLine(CommandLineMsg::AppendChar(s)) if s.chars().count() == 1 => {
                         s.chars().next().map(|c| c.to_ascii_uppercase())
                     }
                     Message::Shortcut(ShortcutMsg::Pressed(key)) if key.len() == 1 => {
                         key.chars().next()
                     }
                     // Enter takes the default answer, Save.
-                    Message::CommandSubmit => Some('S'),
+                    Message::CommandLine(CommandLineMsg::Submit) => Some('S'),
                     Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ENTER" => Some('S'),
                     _ => None,
                 };
                 let answer = match letter {
-                    Some('S') => Some(Message::UnsavedDialogSave),
-                    Some('N') => Some(Message::UnsavedDialogDiscard),
-                    Some('C') => Some(Message::UnsavedDialogCancel),
+                    Some('S') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Save)),
+                    Some('N') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Discard)),
+                    Some('C') => Some(Message::UnsavedDialog(UnsavedDialogMsg::Cancel)),
                     _ => None,
                 };
                 if let Some(answer) = answer {
                     return self.update(answer);
                 }
             }
-            if matches!(msg, Message::CommandEscape)
+            if matches!(msg, Message::CommandLine(CommandLineMsg::Escape))
                 || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ESCAPE"))
             {
                 // Esc backs out of a pending ALIASEDIT draft first, mirroring
@@ -1049,7 +1050,7 @@ impl OpenCADStudio {
                 return self.update(Message::CloseModal);
             }
             if self.active_modal == Some(super::ModalKind::BlockDefinition)
-                && (matches!(msg, Message::CommandFinalize)
+                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
                     || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
                 if let Some(ref state) = self.block_definition {
@@ -1063,25 +1064,25 @@ impl OpenCADStudio {
             }
             // Enter in the unsaved-block question saves and closes.
             if self.active_modal == Some(super::ModalKind::BlockEditChanges)
-                && (matches!(msg, Message::CommandFinalize)
+                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
                     || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
                 return self.update(Message::BlockEdit(BlockEditMsg::ChangesSave));
             }
             if self.active_modal == Some(super::ModalKind::BlockEditPicker)
-                && (matches!(msg, Message::CommandFinalize)
+                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
                     || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
                 return self.apply_bedit_dialog();
             }
             if self.active_modal == Some(super::ModalKind::BlockSaveAs)
-                && (matches!(msg, Message::CommandFinalize)
+                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
                     || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
                 return self.apply_block_save_as_dialog();
             }
             if self.active_modal == Some(super::ModalKind::InsertAttributes)
-                && (matches!(msg, Message::CommandFinalize)
+                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
                     || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
                 return self.update(Message::InsertAttrDialog(
@@ -1089,7 +1090,7 @@ impl OpenCADStudio {
                 ));
             }
             if self.active_modal == Some(super::ModalKind::WriteBlock)
-                && (matches!(msg, Message::CommandFinalize)
+                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
                     || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
             {
                 return self.update(Message::Wblock(WblockMsg::Apply));

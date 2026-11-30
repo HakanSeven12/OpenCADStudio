@@ -27,6 +27,7 @@ use document::objects::Dictionary;
 use document::tables::{BlockRecord, DimStyle};
 use document::types::{Handle, Vector3};
 use document::EntityType;
+use crate::ui::command_line::CommandLineMsg;
 
 fn app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -1873,7 +1874,7 @@ fn locked_bedit_insert_refuses_cycle() {
     let _ = app.dispatch_command("-INSERT");
     let mut feed = |text: &str| {
         let _ = app.update(crate::app::Message::CommandInput(text.to_string()));
-        let _ = app.update(crate::app::Message::CommandSubmit);
+        let _ = app.update(crate::app::Message::CommandLine(CommandLineMsg::Submit));
     };
     feed(name_b);
     feed("0,0");

@@ -9,6 +9,7 @@ use ocs_geom::geom2d::cleanup::AngleErrorKind::{self, Absolute, Relative};
 use ocs_geom::geom2d::cleanup::EndErrorKind;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 fn app() -> (OpenCADStudio, usize) {
     let mut app = OpenCADStudio::new_for_test();
@@ -376,7 +377,7 @@ fn the_palette_waits_for_a_running_command_before_it_scans_again() {
     shift(&mut app, objects[1], -50.0);
     app.refresh_geometry_cleanup_if_stale();
     assert_eq!(findings(&app), before, "no scan while the command runs");
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.tabs[i].active_cmd.is_none());
     assert_ne!(findings(&app), before, "the scan comes when it ends");
 }
@@ -2084,7 +2085,7 @@ fn there_are_no_markers_while_the_palette_is_closed_or_a_command_runs() {
     let _ = app.dispatch_command("LINE");
     assert!(app.tabs[i].active_cmd.is_some());
     assert!(app.geometry_cleanup_markers(i).is_empty());
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.dispatch_command("GEOMETRYCLEANUPCLOSE");
     assert!(app.geometry_cleanup_markers(i).is_empty());
 }

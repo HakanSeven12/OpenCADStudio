@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::messages::BlockActionBarMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 #[test]
 fn block_action_bars_group_native_actions_and_preserve_drawing_history() {
@@ -73,18 +74,18 @@ fn block_action_bars_group_native_actions_and_preserve_drawing_history() {
         app.tabs[i].active_cmd.as_ref().unwrap().name(),
         "BACTIONSET"
     );
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.dispatch_command("LINE");
     for command in ["BACTIONSET", "BASSOCIATE", "BLOOKUPTABLE"] {
         let _ = app.dispatch_command(command);
         assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "LINE");
     }
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.dispatch_command("BACTIONBARMODE 0");
     let _ = app.dispatch_command("LINE");
     let _ = app.dispatch_command("BACTIONBAR Reset");
     assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "LINE");
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Edit(handles[0])));
     assert!(app.tabs[i].active_cmd.is_none());
     let _ = app.dispatch_command("BACTIONSET");
@@ -299,7 +300,7 @@ fn block_action_bars_open_lookup_and_orphan_association_and_ignore_stale_callbac
         app.tabs[i].active_cmd.as_ref().unwrap().name(),
         "BASSOCIATE"
     );
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.dispatch_command("BEDIT_DISCARD");
     let before = app.tabs[i].scene.session.document.clone();
     let _ = app.update(Message::BlockActionBar(BlockActionBarMsg::Move(

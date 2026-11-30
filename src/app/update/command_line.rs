@@ -146,6 +146,159 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            CommandLineMsg::AppendChar(s) => self.on_command_append_char(s),
+            CommandLineMsg::HeldOverrideRelease => {
+                self.release_held_override();
+                Task::none()
+            }
+            CommandLineMsg::Backspace => self.on_command_backspace(),
+            CommandLineMsg::DynTabNext if self.grip_popup.is_some() => {
+                if let Some(popup) = self.grip_popup.as_mut() {
+                    if !popup.items.is_empty() {
+                        popup.selected = (popup.selected + 1) % popup.items.len();
+                    }
+                }
+                Task::none()
+            }
+            CommandLineMsg::DynTabNext => {
+                if self.table_cell_editor.is_some() {
+                    return self.table_editor_step(0, 1, true);
+                }
+                if let Some(task) = self.table_cell_tab(true) {
+                    return task;
+                }
+                if self.command_line.has_contextual_suggestions()
+                    && self.command_line.autocomplete_next()
+                {
+                    return Task::none();
+                }
+                let (cycled, moved) = self.cycle_object_snap();
+                if cycled {
+                    return Task::batch([moved, self.focus_cmd_input()]);
+                }
+
+                let i = self.active_tab;
+                let n = self.tabs[i].dyn_fields.len();
+                if n > 0 {
+                    self.tabs[i].dyn_active = (self.tabs[i].dyn_active + 1) % n;
+                    // TAB locks the value just typed — reshape the rubber-band
+                    // to the constrained point now (#356).
+                    self.refresh_active_cmd_preview(i);
+                }
+                Task::batch([moved, self.focus_cmd_input()])
+            }
+            CommandLineMsg::DynTabPrev => {
+                if self.table_cell_editor.is_some() {
+                    return self.table_editor_step(0, -1, true);
+                }
+                if let Some(task) = self.table_cell_tab(false) {
+                    return task;
+                }
+                if self.command_line.has_contextual_suggestions() {
+                    self.command_line.autocomplete_prev();
+                    return self.focus_cmd_input();
+                }
+                let moved = self.cycle_object_snap_back();
+                Task::batch([moved, self.focus_cmd_input()])
+            }
+            CommandLineMsg::LiteralToggle => {
+                self.command_line.literal_spaces = !self.command_line.literal_spaces;
+                self.save_config();
+                self.focus_cmd_input()
+            }
+            CommandLineMsg::SuggestionPick(value) => {
+                self.command_line.close_history();
+
+                if self.tabs[self.active_tab].active_cmd.is_some()
+                    && self.command_line.has_contextual_suggestions()
+                {
+                    self.command_line.input = value;
+                    self.command_line.autocomplete_cursor = None;
+                    return self.on_command_submit();
+                }
+
+                self.command_line.input.clear();
+                self.command_line.autocomplete_cursor = None;
+                self.dispatch_command(&value)
+            }
+            CommandLineMsg::ContentSuggestionPick(item) => {
+                self.command_line.close_history();
+                self.run_content_suggestion(item)
+            }
+            CommandLineMsg::OptionPick(kw) => {
+                // Clicking an option button feeds its keyword to the active
+                // command through the same path as typed text; an empty keyword
+                // finishes the step like Enter. (#304)
+                self.command_line.input.clear();
+                self.command_line.close_history();
+                if self.awaiting_fill_close_answer() {
+                    return self.on_graphic_fill_close_input(&kw);
+                }
+                if kw.is_empty() {
+                    return self.feed_command(crate::command::StepInput::Enter);
+                }
+                // A path picked at a clicked box starts from the clicked
+                // point, as the typed word does.
+                if self.box_corner_prompt_pending() {
+                    self.command_line.input = kw.clone();
+                    if let Some(task) = self.try_box_path_keyword() {
+                        return task;
+                    }
+                    self.command_line.input.clear();
+                }
+                self.feed_active_cmd(&kw)
+            }
+            CommandLineMsg::Submit => self.on_command_submit(),
+            CommandLineMsg::Space => {
+                // What Space means is decided in one place: the MText preview
+                // and free-form text prompts take it as a literal character,
+                // everything else finalises the active command like Enter.
+                match self.text_entry_mode() {
+                    TextEntryMode::MTextPreview => {
+                        self.mtext_type(" ");
+                        Task::none()
+                    }
+                    // A free-form text prompt (table cell content, TEXT /
+                    // MTEXT bodies) keeps Space in the buffer as a literal
+                    // character.
+                    TextEntryMode::FreeText => {
+                        self.command_line.input.push(' ');
+                        Task::none()
+                    }
+                    TextEntryMode::Command => {
+                        // A leading `>` (or the persistent `>` toggle) puts
+                        // the command line in "literal space" mode so the user
+                        // can type arguments that contain spaces. The typed
+                        // `>` is stripped on submit.
+                        if self.command_line.literal_spaces
+                            || self.command_line.input.starts_with('>')
+                        {
+                            self.command_line.input.push(' ');
+                            return Task::none();
+                        }
+                        self.update(Message::CommandLine(CommandLineMsg::Finalize))
+                    }
+                }
+            }
+            CommandLineMsg::Finalize => self.on_command_finalize(),
+            CommandLineMsg::Escape => {
+                let panel = &mut self.tabs[self.active_tab].properties;
+                if panel.hatch_pattern_picker_open {
+                    panel.hatch_pattern_picker_open = false;
+                    panel.hatch_pattern_search.clear();
+                    panel.hatch_pattern_focus = 0;
+                    Task::none()
+                } else {
+                    self.on_command_escape()
+                }
+            }
+            CommandLineMsg::PasteMarkup => {
+                if self.clipboard.is_empty() {
+                    self.read_system_clipboard_for_paste()
+                } else {
+                    Task::none()
+                }
+            }
         }
     }
 }

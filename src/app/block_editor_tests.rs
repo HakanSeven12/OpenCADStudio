@@ -8,6 +8,7 @@ use crate::ui::window::named_parameters::NamedParametersMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::BlockActionBarMsg;
 use crate::command::result::DocumentEdit;
+use crate::ui::command_line::CommandLineMsg;
 
 mod construction_visibility;
 mod dxf_reference_integrity;
@@ -106,7 +107,7 @@ fn main_depth(app: &OpenCADStudio) -> usize {
 
 fn feed(app: &mut OpenCADStudio, text: &str) {
     let _ = app.update(Message::CommandInput(text.to_string()));
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 }
 
 /// Author one attribute definition through the command line, the way an
@@ -523,7 +524,7 @@ fn block_actions_command_selection_cancel_undo_and_test_block_isolation() {
     let _ = app.feed_command(crate::command::StepInput::SelectionComplete(
         targets.clone(),
     ));
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[source].scene.session.document, before);
     assert_eq!(app.tabs[source].history.undo_stack.len(), depth);
     for kind in ["Move", "Scale"] {
@@ -719,7 +720,7 @@ fn stretch_pair_sets_guide_both_frames_with_undo_and_cancel() {
         ] {
             let _ = app.feed_command(StepInput::Point(point));
         }
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert!(app.tabs[i].pending_action_pair.is_none());
         assert_eq!(app.tabs[i].scene.session.document, before);
 
@@ -738,7 +739,7 @@ fn stretch_pair_sets_guide_both_frames_with_undo_and_cancel() {
         let _ = app.dispatch_command("LINE");
         assert!(app.tabs[i].pending_action_pair.is_none());
         assert!(app.tabs[i].pending_parameter_set_follow_up.is_none());
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     }
 }
 
@@ -775,7 +776,7 @@ fn cancelling_a_parameter_set_takes_the_parameter_with_it() {
             "{label}: the parameter is placed before the action step"
         );
 
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
 
         assert!(
             distance::parameters(&app.tabs[i].scene.session.document, definition).is_empty(),
@@ -910,7 +911,7 @@ fn block_reset_selection_cancel_and_undo_preserve_reference_isolation() {
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("RESETBLOCK");
     let _ = app.feed_command(StepInput::SelectionComplete(vec![reference]));
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[i].scene.session.document, changed);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     let _ = app.dispatch_command("RESETBLOCK");
@@ -995,12 +996,12 @@ fn block_reset_and_table_context_guards_preserve_running_commands() {
     let _ = app.dispatch_command("LINE");
     let _ = app.dispatch_command("BTABLE");
     assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "LINE");
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     begin(&mut app, reference);
     let _ = app.dispatch_command("LINE");
     let _ = app.dispatch_command("RESETBLOCK");
     assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "LINE");
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 10,0 5,2");
     let _ = app.dispatch_command("BTABLE");
     assert_eq!(app.active_modal, Some(ModalKind::BlockPropertiesTable));
@@ -1021,7 +1022,7 @@ fn block_actions_rejected_outside_editor_preserve_running_command_and_stale_resu
     let _ = app.dispatch_command("BACTION MOVE");
     assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "LINE");
     assert_eq!(app.tabs[i].scene.session.document, before);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     begin(&mut app, reference);
     let _ = app.run_command_line("BPARAMETER POINT 2,3 4,5");
     let def = app.tabs[i].active_block_edit_session().unwrap().br_handle;
@@ -1364,7 +1365,7 @@ fn visibility_ribbon_manager_cancel_validation_and_single_undo() {
     visibility_action(&mut app, A::Name("Alternate".into()));
     visibility_action(&mut app, A::New);
     assert_eq!(app.tabs[i].scene.session.document, before, "dialog is staged");
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.block_visibility.is_none());
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert_eq!(app.tabs[i].scene.session.document, before);
@@ -1722,7 +1723,7 @@ fn visibility_ribbon_mode_and_make_visible_cancel_do_not_change_saved_flags() {
     let _ = app.run_command_line("BVSHOW");
     app.sync_block_visibility_display();
     assert!(!wires(&app).is_empty());
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(wires(&app).is_empty());
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
@@ -1931,7 +1932,7 @@ fn block_polygon_stretch_command_cancel_close_replace_and_local_history() {
     feed(&mut app, "Close");
     assert!(app.tabs[i].active_cmd.is_some());
     assert_eq!(app.tabs[i].scene.session.document, before);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     let _ = app.dispatch_command("BACTION STRETCH");
@@ -2009,7 +2010,7 @@ fn polar_stretch_authoring_collects_rotation_selection_and_edits_it_with_local_u
     let _ = app.feed_command(crate::command::StepInput::SelectionComplete(vec![
         targets[1],
     ]));
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     let _ = app.dispatch_command("BACTION POLAR STRETCH");
@@ -2319,7 +2320,7 @@ fn block_polar_stretch_end_binding_command_scratch_and_reference_history() {
             .unwrap()
             .prompt()
             .contains("<End>"));
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert_eq!(app.tabs[source].scene.session.document, initial);
         assert_eq!(app.tabs[source].history.undo_stack.len(), depth);
         let _ = app.dispatch_command("BACTION POLARSTRETCH");
@@ -2827,7 +2828,7 @@ fn block_runtime_native_roles_drag_cancel_undo_redo_and_preserve_relocated_grips
                     .and_then(|command| command.block_parameter_test().and_then(|c| c.block_parameter_grip_id())),
                 Some(id)
             );
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
             assert_eq!(app.tabs[i].scene.session.document, before);
             select(&mut app);
             let native_grips = config::locations(&app.tabs[i].scene.session.document, definition, p.handle)
@@ -3065,7 +3066,7 @@ fn block_alignment_type_placement_properties_history_and_native_roundtrips() {
     .is_err());
     assert_eq!(app.tabs[i].scene.session.document, before);
     let _ = app.run_command_line("BPARAMETER ALIGNMENT 2,2 TYPE");
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[i].scene.session.document, before);
     let _ = app.dispatch_command("BSAVE");
     let _ = app.dispatch_command("BCLOSE");
@@ -3612,7 +3613,7 @@ fn escape_reverts_a_pending_block_parameter_edit_and_keeps_the_selection() {
         Some(&"40".to_string())
     );
     let before = app.tabs[i].scene.session.document.clone();
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(
         app.tabs[i].properties.edit_buf.get(&key),
         None,
@@ -3921,7 +3922,7 @@ fn block_parameter_without_actions_hides_runtime_grips_and_rejects_stale_activat
             if kind != 5 {
                 assert!(app.start_test_action_grip(insert, grip));
                 assert!(app.tabs[i].active_cmd.is_some());
-                let _ = app.update(Message::CommandEscape);
+                let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
             }
             // A retained command result cannot mutate values after disassociation.
             let ObjectType::DynamicBlock(object) =
@@ -4087,7 +4088,7 @@ fn block_key_point_grip_eligibility_and_pending_result_follow_reassociation() {
         );
         let base_id = runtime::id(p.id, 0).unwrap();
         assert!(app.start_test_action_grip(insert, base_id));
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert!(runtime::action_grip_available(
             &app.tabs[i].scene.session.document,
             def,

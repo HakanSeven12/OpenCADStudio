@@ -1,5 +1,6 @@
 use super::*;
 use crate::command::result::DocumentEdit;
+use crate::ui::command_line::CommandLineMsg;
 
 #[test]
 fn block_actions_topology_save_updates_values_members_properties_and_history() {
@@ -461,7 +462,7 @@ fn block_actions_set_frame_cancel_stale_and_context_guards() {
         app.tabs[app.active_tab].active_cmd.as_ref().unwrap().name(),
         "LINE"
     );
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     begin(&mut app, reference);
     let _ = app.dispatch_command("BACTIONBARMODE 0");
     let i = app.active_tab;
@@ -486,7 +487,7 @@ fn block_actions_set_frame_cancel_stale_and_context_guards() {
     feed(&mut app, &name);
     feed(&mut app, "Frame");
     feed(&mut app, "-1,-1");
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[i].scene.session.document, original);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     app.tabs[i].selected_authoring = Some(action);
@@ -555,7 +556,7 @@ fn block_actions_stretch_frame_selection_history_test_and_saved_grip() {
     let _ = app.dispatch_command("BACTION Stretch");
     feed(&mut app, &p.name);
     feed(&mut app, "0.5,-1");
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     let _ = app.dispatch_command("BACTION Stretch");

@@ -7,6 +7,8 @@ pub use crate::ui::window::annotation_data::{DataLinkCsv, DataLinkRead};
 use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::window::drawing_units::DrawingUnitsMsg;
+use crate::ui::messages::ModelExchangeMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -683,7 +685,7 @@ impl OpenCADStudio {
             // status-bar button covers the length format alone; everything else
             // about how this drawing writes numbers is here.
             "UNITS" | "DDUNITS" => {
-                return Some(Task::done(Message::OpenDrawingUnits));
+                return Some(Task::done(Message::DrawingUnits(DrawingUnitsMsg::OpenDrawingUnits)));
             }
 
             // ── CLEANSCREEN — collapse the surrounding panels for a full canvas ──
@@ -1177,17 +1179,17 @@ impl OpenCADStudio {
 
             // ── OBJ import ───────────────────────────────────────────────
             "IMPORTOBJ" | "OBJIMPORT" => {
-                return Some(Task::done(Message::ObjImport));
+                return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::ObjImport)));
             }
 
             // ── STL export ────────────────────────────────────────────────
             "STLOUT" | "EXPORTSTL" => {
-                return Some(Task::done(Message::StlExport));
+                return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StlExport)));
             }
 
             // FBXEXPORT — export 3D meshes to FBX for visualisation tools
             "FBXEXPORT" | "EXPORTFBX" => {
-                return Some(Task::done(Message::FbxExport));
+                return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::FbxExport)));
             }
 
             // STEPOUT [AP203|AP214|AP242] — export the drawing's 3D objects
@@ -1209,7 +1211,7 @@ impl OpenCADStudio {
                         return Some(Task::none());
                     }
                 }
-                return Some(Task::done(Message::StepExport));
+                return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StepExport)));
             }
 
             // ── Plot Style Editor GUI ─────────────────────────────────────

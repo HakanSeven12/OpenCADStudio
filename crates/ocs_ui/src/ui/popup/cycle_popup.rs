@@ -51,7 +51,7 @@ pub fn cycle_popup_overlay(
     let positioned = iced::widget::pin(opaque(panel))
         .position(iced::Point::new(anchor.x.max(0.0), anchor.y.max(0.0)));
 
-    mouse_area(positioned).on_press(Message::CycleCancel).into()
+    mouse_area(positioned).on_press(Message::SelectionCycle(SelectionCycleMsg::Cancel)).into()
 }
 
 /// Column width for the widest label, using a per-glyph estimate with a
@@ -107,13 +107,27 @@ fn item_row(
     .align_y(iced::Center);
 
     let btn = button(content)
-        .on_press(Message::CycleSelect(handle))
+        .on_press(Message::SelectionCycle(SelectionCycleMsg::Select(handle)))
         .style(button::subtle)
         .width(Fill)
         .padding([3, 8]);
     // Highlight the underlying object while the cursor is over this row.
     mouse_area(btn)
-        .on_enter(Message::CycleHover(Some(handle)))
-        .on_exit(Message::CycleHoverExit(handle))
+        .on_enter(Message::SelectionCycle(SelectionCycleMsg::Hover(Some(handle))))
+        .on_exit(Message::SelectionCycle(SelectionCycleMsg::HoverExit(handle)))
         .into()
+}
+
+/// The selection-cycling list: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum SelectionCycleMsg {
+    /// Add an object from the selection-cycling list box to the selection.
+    Select(document::Handle),
+    /// Preview (highlight) a cycling-list row's object, or clear with `None`.
+    Hover(Option<document::Handle>),
+    /// Cursor left a cycling-list row; clear the preview only if it still
+    /// points at this row (guards against enter/exit event reordering).
+    HoverExit(document::Handle),
+    /// Dismiss the selection-cycling list box without picking.
+    Cancel,
 }

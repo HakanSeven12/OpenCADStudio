@@ -6571,7 +6571,7 @@ DEAD
         let _ = app.run_command_line("PICKDRAG");
         assert_eq!(app.pending_setvar.as_deref(), Some("PICKDRAG"));
         app.command_line.input = "1".into();
-        let _ = app.update(crate::app::Message::CommandSubmit);
+        let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert_eq!(app.pick_drag_mode, 1);
     }
 
@@ -7224,7 +7224,7 @@ DEAD
 
         // Start LINE
         let _ = app.update(Message::CommandInput("LINE".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().map(|c| c.name()),
             Some("LINE")
@@ -7232,7 +7232,7 @@ DEAD
 
         // Type M2P
         let _ = app.update(Message::CommandInput("M2P".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().map(|c| c.name()),
             Some("MTP")
@@ -7245,7 +7245,7 @@ DEAD
 
         // Point 1: 0,0
         let _ = app.update(Message::CommandInput("0,0".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().map(|c| c.name()),
             Some("MTP")
@@ -7253,7 +7253,7 @@ DEAD
 
         // Point 2: 10,20
         let _ = app.update(Message::CommandInput("10,20".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
 
         // MTP should have finished and restored LINE, with midpoint (5, 10, 0)
         assert_eq!(
@@ -7264,7 +7264,7 @@ DEAD
         assert_eq!(app.last_point, Some(glam::DVec3::new(5.0, 10.0, 0.0)));
 
         // Cancel LINE
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         assert!(app.tabs[0].active_cmd.is_none());
     }
 
@@ -7275,7 +7275,7 @@ DEAD
         app.automation_op(r#"{"op":"new"}"#);
 
         let _ = app.update(Message::CommandInput("LINE".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         let _ = app.update(Message::Snap(SnapMsg::OverrideMtp));
 
         assert_eq!(
@@ -7296,7 +7296,7 @@ DEAD
 
         // Start LINE
         let _ = app.update(Message::CommandInput("LINE".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().map(|c| c.name()),
             Some("LINE")
@@ -7304,14 +7304,14 @@ DEAD
 
         // Type MTP
         let _ = app.update(Message::CommandInput("MTP".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().map(|c| c.name()),
             Some("MTP")
         );
 
         // Escape during MTP
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         // Parent LINE must be restored, not cancelled!
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().map(|c| c.name()),
@@ -7320,7 +7320,7 @@ DEAD
         assert!(app.tabs[0].suspended_cmd.is_none());
 
         // Escape again cancels LINE
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         assert!(app.tabs[0].active_cmd.is_none());
     }
 
@@ -7333,25 +7333,25 @@ DEAD
 
         // Start LINE
         let _ = app.update(Message::CommandInput("LINE".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().map(|c| c.name()),
             Some("LINE")
         );
 
         // Simulate typing 'm', '2', 'p' character by character
-        let _ = app.update(Message::CommandAppendChar("m".to_string()));
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::AppendChar("m".to_string())));
         assert_eq!(app.command_line.input, "M");
 
         // The digit '2' must stay in command_line.input instead of routing to dyn fields!
-        let _ = app.update(Message::CommandAppendChar("2".to_string()));
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::AppendChar("2".to_string())));
         assert_eq!(app.command_line.input, "M2");
 
-        let _ = app.update(Message::CommandAppendChar("p".to_string()));
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::AppendChar("p".to_string())));
         assert_eq!(app.command_line.input, "M2P");
 
         // Submit triggers MTP
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().map(|c| c.name()),
             Some("MTP")
@@ -7418,7 +7418,7 @@ DEAD
             for token in ["FROM", "10,10"] {
                 from_submit(&mut app, token);
             }
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
             assert_eq!(
                 app.tabs[0].active_cmd.as_ref().map(|c| c.name()),
                 Some("LINE")
@@ -7470,7 +7470,7 @@ DEAD
                 if enter {
                     from_submit(&mut app, "");
                 } else {
-                    let _ = app.update(Message::CommandEscape);
+                    let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
                 }
                 assert_eq!(
                     app.tabs[0].active_cmd.as_ref().map(|c| c.name()),
@@ -7543,7 +7543,7 @@ DEAD
             if enter {
                 from_submit(&mut app, "");
             } else {
-                let _ = app.update(Message::CommandEscape);
+                let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
             }
             let line = app.tabs[0].active_cmd.as_ref().unwrap();
             assert_eq!(line.name(), "LINE");
@@ -7567,7 +7567,7 @@ DEAD
 
     fn from_submit(app: &mut OpenCADStudio, token: &str) {
         let _ = app.update(Message::CommandInput(token.to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
     }
 
     fn from_line_test_app() -> OpenCADStudio {
@@ -7591,7 +7591,7 @@ DEAD
 
         // Start LINE
         let _ = app.update(Message::CommandInput("LINE".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert_eq!(
             app.tabs[0].active_cmd.as_ref().map(|c| c.name()),
             Some("LINE")
@@ -7603,7 +7603,7 @@ DEAD
 
         // Type MID at first point prompt
         let _ = app.update(Message::CommandInput("MID".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
 
         // LINE remains the active command
         assert_eq!(
@@ -7621,14 +7621,14 @@ DEAD
 
         // Submit first point (0,0)
         let _ = app.update(Message::CommandInput("0,0".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
 
         // Override is consumed by the point commit, restoring snap_enabled == false
         assert!(!app.snapper.snap_enabled);
 
         // At next point prompt, type END
         let _ = app.update(Message::CommandInput("END".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
         assert!(app.snapper.snap_enabled);
         assert!(
             app.snapper
@@ -7637,7 +7637,7 @@ DEAD
         );
 
         // Escape cancels LINE and clears unconsumed snap override
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         assert!(app.tabs[0].active_cmd.is_none());
         assert!(!app.snapper.snap_enabled);
     }
@@ -7648,7 +7648,7 @@ DEAD
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let _ = app.update(Message::CommandInput("LINE".to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
 
         app.snapper.snap_enabled = false;
         let _ = app.feed_active_cmd("CEN");
@@ -7659,7 +7659,7 @@ DEAD
         let _ = app.feed_active_cmd("5,5");
         assert!(!app.snapper.snap_enabled);
 
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
     }
 
     /// A JSON-lines client streaming one endless line must not be buffered

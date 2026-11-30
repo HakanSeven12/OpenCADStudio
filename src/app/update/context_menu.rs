@@ -318,9 +318,9 @@ impl OpenCADStudio {
             MenuAction::Enter if self.tabs[i].active_grip.is_some() => {
                 self.commit_active_grip_edit()
             }
-            MenuAction::Enter => self.update(Message::CommandFinalize),
-            MenuAction::Cancel => self.update(Message::CommandEscape),
-            MenuAction::Option(kw) => self.update(Message::CommandOptionPick(kw)),
+            MenuAction::Enter => self.update(Message::CommandLine(CommandLineMsg::Finalize)),
+            MenuAction::Cancel => self.update(Message::CommandLine(CommandLineMsg::Escape)),
+            MenuAction::Option(kw) => self.update(Message::CommandLine(CommandLineMsg::OptionPick(kw))),
             MenuAction::FeedInput(token) => {
                 if self.tabs[i].active_cmd.is_some() {
                     self.feed_active_cmd(&token)
@@ -516,19 +516,19 @@ impl OpenCADStudio {
                     }
                 }
             },
-            Message::DynTabNext => Some(self.on_context_menu_navigate(ContextMenuNav::Down)),
-            Message::DynTabPrev => Some(self.on_context_menu_navigate(ContextMenuNav::Up)),
-            Message::CommandFinalize | Message::CommandSpace => {
+            Message::CommandLine(CommandLineMsg::DynTabNext) => Some(self.on_context_menu_navigate(ContextMenuNav::Down)),
+            Message::CommandLine(CommandLineMsg::DynTabPrev) => Some(self.on_context_menu_navigate(ContextMenuNav::Up)),
+            Message::CommandLine(CommandLineMsg::Finalize) | Message::CommandLine(CommandLineMsg::Space) => {
                 if self.command_line.input.trim().is_empty() {
                     Some(self.on_context_menu_navigate(ContextMenuNav::Enter))
                 } else {
                     // Typed text pending: Enter runs it, the menu just closes.
                     let close = self.close_context_menu();
-                    let run = self.update(Message::CommandFinalize);
+                    let run = self.update(Message::CommandLine(CommandLineMsg::Finalize));
                     Some(Task::batch(vec![close, run]))
                 }
             }
-            Message::CommandSubmit => {
+            Message::CommandLine(CommandLineMsg::Submit) => {
                 if self.command_line.input.trim().is_empty() {
                     Some(self.on_context_menu_navigate(ContextMenuNav::Enter))
                 } else {
@@ -536,7 +536,7 @@ impl OpenCADStudio {
                     None
                 }
             }
-            Message::CommandAppendChar(s) => self.context_menu_typed(s.chars().next()),
+            Message::CommandLine(CommandLineMsg::AppendChar(s)) => self.context_menu_typed(s.chars().next()),
             Message::CommandInput(buf) => {
                 // The focused command-line field delivers the whole buffer;
                 // only a single appended character is a candidate mnemonic.
@@ -567,10 +567,10 @@ impl OpenCADStudio {
             Message::Shortcut(ShortcutMsg::Pressed(key)) => key.rsplit('+').next(),
             _ => None,
         };
-        let escape = matches!(msg, Message::CommandEscape) || matches!(base, Some("ESCAPE"));
+        let escape = matches!(msg, Message::CommandLine(CommandLineMsg::Escape)) || matches!(base, Some("ESCAPE"));
         // A printable key names a row in the open list (type-ahead); it must
         // not start a command at the command line.
-        let printable = matches!(msg, Message::CommandAppendChar(_));
+        let printable = matches!(msg, Message::CommandLine(CommandLineMsg::AppendChar(_)));
         let consumed = escape
             || printable
             || matches!(
@@ -578,9 +578,9 @@ impl OpenCADStudio {
                 Message::ArrowKeyPressed { .. }
                     | Message::CommandLine(CommandLineMsg::ArrowProbe { .. })
                     | Message::CommandLine(CommandLineMsg::SpaceProbe)
-                    | Message::CommandFinalize
-                    | Message::CommandSubmit
-                    | Message::CommandSpace
+                    | Message::CommandLine(CommandLineMsg::Finalize)
+                    | Message::CommandLine(CommandLineMsg::Submit)
+                    | Message::CommandLine(CommandLineMsg::Space)
             )
             || matches!(base, Some("ENTER" | "RETURN" | "SPACE"));
         if !consumed {
@@ -1229,7 +1229,7 @@ impl OpenCADStudio {
             Message::Shortcut(ShortcutMsg::Pressed(key)) => key.rsplit('+').next(),
             _ => None,
         };
-        if matches!(msg, Message::CommandEscape) || base == Some("ESCAPE") {
+        if matches!(msg, Message::CommandLine(CommandLineMsg::Escape)) || base == Some("ESCAPE") {
             return Some(self.close_quad_refocus());
         }
         if !self.quad_open() {
@@ -1251,12 +1251,12 @@ impl OpenCADStudio {
         let key = matches!(
             msg,
             Message::Shortcut(ShortcutMsg::Pressed(_))
-                | Message::DynTabNext
-                | Message::DynTabPrev
-                | Message::CommandFinalize
-                | Message::CommandSpace
-                | Message::CommandSubmit
-                | Message::CommandAppendChar(_)
+                | Message::CommandLine(CommandLineMsg::DynTabNext)
+                | Message::CommandLine(CommandLineMsg::DynTabPrev)
+                | Message::CommandLine(CommandLineMsg::Finalize)
+                | Message::CommandLine(CommandLineMsg::Space)
+                | Message::CommandLine(CommandLineMsg::Submit)
+                | Message::CommandLine(CommandLineMsg::AppendChar(_))
                 | Message::CommandInput(_)
         );
         if hover && key {
@@ -1264,32 +1264,32 @@ impl OpenCADStudio {
             return None;
         }
         match msg {
-            Message::DynTabNext => {
+            Message::CommandLine(CommandLineMsg::DynTabNext) => {
                 if self.quad_cycle_tabs(1) {
                     Some(Task::none())
                 } else {
                     None
                 }
             }
-            Message::DynTabPrev => {
+            Message::CommandLine(CommandLineMsg::DynTabPrev) => {
                 if self.quad_cycle_tabs(-1) {
                     Some(Task::none())
                 } else {
                     None
                 }
             }
-            Message::CommandFinalize | Message::CommandSpace => {
+            Message::CommandLine(CommandLineMsg::Finalize) | Message::CommandLine(CommandLineMsg::Space) => {
                 if self.command_line.input.trim().is_empty() {
                     Some(self.on_quad_enter_pick())
                 } else {
                     // Typed text pending: Enter runs it, the quad just
                     // closes (mirrors the context-menu interception).
                     let close = self.close_quad_refocus();
-                    let run = self.update(Message::CommandFinalize);
+                    let run = self.update(Message::CommandLine(CommandLineMsg::Finalize));
                     Some(Task::batch(vec![close, run]))
                 }
             }
-            Message::CommandSubmit => {
+            Message::CommandLine(CommandLineMsg::Submit) => {
                 if self.command_line.input.trim().is_empty() {
                     Some(self.on_quad_enter_pick())
                 } else {
@@ -1297,7 +1297,7 @@ impl OpenCADStudio {
                     None
                 }
             }
-            Message::CommandAppendChar(s) => self.quad_typed(s.chars().next()),
+            Message::CommandLine(CommandLineMsg::AppendChar(s)) => self.quad_typed(s.chars().next()),
             Message::CommandInput(buf) => {
                 // The focused command-line field delivers the whole buffer;
                 // only a single appended character is a digit candidate.
@@ -1588,7 +1588,7 @@ mod tests {
             assert!(menu_open(&app));
             assert_eq!(active(&app), Some("PLINE"));
             // Dismiss, then a quick click finishes the polyline.
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
             assert!(!menu_open(&app));
             assert_eq!(active(&app), Some("PLINE"));
             right_click(&mut app);
@@ -1665,7 +1665,7 @@ mod tests {
             let mut app = app();
             start(&mut app, "PLINE", &[(0.0, 0.0), (10.0, 0.0)]);
             right_click(&mut app);
-            let _ = app.update(Message::CommandFinalize);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
             assert!(!menu_open(&app));
             assert_eq!(active(&app), None, "default row (Done) finishes PLINE");
         });
@@ -1695,7 +1695,7 @@ mod tests {
             let mut app = app();
             start(&mut app, "PLINE", &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]);
             right_click(&mut app);
-            let _ = app.update(Message::CommandAppendChar("c".into()));
+            let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("c".into())));
             assert!(!menu_open(&app));
             assert_eq!(active(&app), None);
             let closed = app.tabs[0]
@@ -1715,7 +1715,7 @@ mod tests {
             start(&mut app, "LINE", &[(0.0, 0.0)]);
             right_click(&mut app);
             assert!(menu_open(&app));
-            let _ = app.update(Message::CommandAppendChar("7".into()));
+            let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("7".into())));
             assert!(!menu_open(&app));
             assert_eq!(active(&app), Some("LINE"));
             assert!(
@@ -1757,7 +1757,7 @@ mod tests {
         with_stack(|| {
             let mut app = app();
             start(&mut app, "LINE", &[(0.0, 0.0), (10.0, 0.0)]);
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
             let handle = app.tabs[0]
                 .scene
                 .session.document
@@ -1920,7 +1920,7 @@ mod tests {
             )));
             assert!(app.tabs[0].grip_copy);
             move_cursor_to(&mut app, DVec3::new(3.0, 4.0, 0.0));
-            let _ = app.update(Message::CommandFinalize);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
             let lines: Vec<(f64, f64)> = app.tabs[0]
                 .scene
                 .session.document
@@ -2009,7 +2009,7 @@ mod transparent_tests {
             assert!(app.tabs[0].pan_mode);
             assert_eq!(active(&app), Some("LINE"));
             // Esc leaves pan mode; the line is still being drawn.
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
             assert!(!app.tabs[0].pan_mode);
             assert_eq!(active(&app), Some("LINE"));
         });
@@ -2048,7 +2048,7 @@ mod transparent_tests {
             assert_eq!(active(&app), Some("LINE"));
             let _ = app.dispatch_command("'ZOOM");
             assert_eq!(active(&app), Some("ZOOM WINDOW"));
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
             assert_eq!(active(&app), Some("LINE"));
             assert!(!app.tabs[0].transparent_resume);
         });
@@ -2062,7 +2062,7 @@ mod transparent_tests {
             let _ = app.dispatch_command("CIRCLE");
             assert_eq!(active(&app), Some("CIRCLE"));
             assert!(app.tabs[0].suspended_cmd.is_none());
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
             assert_eq!(active(&app), None, "no stale LINE comes back");
         });
     }
@@ -2193,7 +2193,7 @@ mod quad_tests {
         let _ = app.dispatch_command("LINE");
         let _ = app.feed_command(StepInput::Point(DVec3::new(0.0, 0.0, 0.0)));
         let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 0.0, 0.0)));
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         let handle = app.tabs[0]
             .scene
             .session.document
@@ -2589,7 +2589,7 @@ mod quad_tests {
             right_click(&mut app); // No Selection quad
             assert!(quad_state(&app).is_some());
             app.command_line.input = "3".into();
-            let _ = app.update(Message::CommandAppendChar("5".into()));
+            let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("5".into())));
             assert!(quad_state(&app).is_none(), "pending text closes the quad");
             assert_eq!(app.command_line.input, "35", "the digit reached the line");
             assert_eq!(active(&app), None);

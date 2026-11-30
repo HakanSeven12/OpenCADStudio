@@ -3873,7 +3873,7 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         let patrons_fetch = Task::perform(
             async { crate::patreon::fetch_patrons() },
-            Message::PatronsFetched,
+            |v0| Message::StartPage(StartPageMsg::PatronsFetched(v0)),
         );
         #[cfg(target_arch = "wasm32")]
         let patrons_fetch = Task::none();
@@ -3895,7 +3895,7 @@ impl OpenCADStudio {
                     rx.await
                         .unwrap_or_else(|_| Err("video fetch thread died".into()))
                 },
-                Message::VideosFetched,
+                |v0| Message::StartPage(StartPageMsg::VideosFetched(v0)),
             )
         };
         #[cfg(target_arch = "wasm32")]
@@ -3915,7 +3915,7 @@ impl OpenCADStudio {
                     rx.await
                         .unwrap_or_else(|_| Err("discussion fetch thread died".into()))
                 },
-                Message::DiscussionsFetched,
+                |v0| Message::StartPage(StartPageMsg::DiscussionsFetched(v0)),
             )
         };
         #[cfg(target_arch = "wasm32")]
@@ -3976,13 +3976,13 @@ impl OpenCADStudio {
         ]);
         // Web can't reach the Patreon API directly (CORS); fetch the CI-built
         // supporters.json served on the same origin instead.
-        let patrons = Task::perform(crate::patreon::fetch_patrons_web(), Message::PatronsFetched);
+        let patrons = Task::perform(crate::patreon::fetch_patrons_web(), |v0| Message::StartPage(StartPageMsg::PatronsFetched(v0)));
         s.videos_loading = true;
-        let videos = Task::perform(crate::videos::fetch_playlist_web(), Message::VideosFetched);
+        let videos = Task::perform(crate::videos::fetch_playlist_web(), |v0| Message::StartPage(StartPageMsg::VideosFetched(v0)));
         s.discussions_loading = true;
         let discussions = Task::perform(
             crate::discussions::fetch_discussions_web(),
-            Message::DiscussionsFetched,
+            |v0| Message::StartPage(StartPageMsg::DiscussionsFetched(v0)),
         );
         let thumbs_fetch = if embed_mode {
             Task::none()
@@ -4073,3 +4073,4 @@ use crate::ui::messages::TabMsg;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::FileOpenMsg;
 use crate::command::result::DocumentEdit;
+use crate::ui::messages::StartPageMsg;

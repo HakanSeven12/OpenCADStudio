@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::properties::PropMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 #[test]
 fn block_grip_count_command_and_properties_are_atomic_and_undoable() {
@@ -55,7 +56,7 @@ fn block_grip_count_command_and_properties_are_atomic_and_undoable() {
     );
     let _ = app.dispatch_command("BGRIPSET");
     let before = app.tabs[i].scene.session.document.clone();
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert_eq!(app.tabs[i].scene.session.document, before);
     let _ = app.run_command_line("BGRIPSET R");
     assert_eq!(app.tabs[i].scene.session.document, before);
@@ -242,7 +243,7 @@ fn block_grip_locations_edit_undo_and_drag_in_transformed_references_and_test_bl
         let grip_before = app.tabs[i].scene.session.document.objects[&grip].clone();
         assert!(app.start_test_action_grip(insert, id));
         let before = app.tabs[i].scene.session.document.clone();
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert_eq!(app.tabs[i].scene.session.document, before);
         app.tabs[i].scene.select_entity(insert, true);
         app.tabs[i].selected_handle = Some(insert);

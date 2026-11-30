@@ -6,6 +6,7 @@ use super::*;
 /// open) can carry an index the first removal already invalidated.
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::UnsavedDialogMsg;
 
 /// `[Start, Drawing A, Drawing B]` — three clean tabs.
 fn three_tabs() -> OpenCADStudio {
@@ -89,7 +90,7 @@ fn discarding_a_dirty_tab_drops_the_place_it_remembered() {
         app.pending_close.is_some(),
         "closing a dirty drawing opens the unsaved prompt"
     );
-    let _ = app.update(Message::UnsavedDialogDiscard);
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Discard));
 
     assert!(
         app.tabs.iter().all(|t| t.id != closed_id),
@@ -161,7 +162,7 @@ fn discarding_a_dirty_tab_drops_the_line_it_remembered() {
         app.pending_close.is_some(),
         "closing a dirty drawing opens the unsaved prompt"
     );
-    let _ = app.update(Message::UnsavedDialogDiscard);
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Discard));
 
     assert!(
         app.tabs.iter().all(|t| t.id != closed_id),
@@ -231,7 +232,7 @@ fn unsaved_dialog_discard_closes_the_tab_it_was_opened_for() {
     assert!(app.tabs.iter().all(|t| t.id != a_id));
 
     // User picks Discard.
-    let _ = app.update(Message::UnsavedDialogDiscard);
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Discard));
 
     assert!(
         app.tabs.iter().all(|t| t.id != b_id),
@@ -273,7 +274,7 @@ fn discarding_dirty_active_tab_cleans_mtext_and_resolves_pinned_get_point() {
 
     let _ = app.update(Message::Tab(TabMsg::Close(active_id)));
     assert!(app.pending_close.is_some());
-    let _ = app.update(Message::UnsavedDialogDiscard);
+    let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Discard));
 
     assert!(app.tabs.iter().all(|t| t.id != active_id));
     assert!(app.mtext_editor.is_none(), "mtext editor cancelled on discard");

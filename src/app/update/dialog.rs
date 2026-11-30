@@ -24,6 +24,7 @@ use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PluginMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn open_save_dialog_window(&mut self, tab_idx: usize) -> Task<Message> {
@@ -2856,7 +2857,7 @@ mod tests {
         // Escape closes the open calendar first, the dialog only after.
         date(&mut app, DateMsg::Toggle);
         app.active_modal = Some(crate::app::ModalKind::PluginDialog);
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert_eq!(open(&app), None);
         assert!(
             app.plugin_dialog_state.is_some(),
@@ -2867,12 +2868,12 @@ mod tests {
         // Escape is the calendar's too.
         date(&mut app, DateMsg::Toggle);
         date(&mut app, DateMsg::Close);
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert!(
             app.plugin_dialog_state.is_some(),
             "the calendar's Escape left the dialog open"
         );
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert!(app.plugin_dialog_state.is_none(), "the next Esc closes it");
     }
 

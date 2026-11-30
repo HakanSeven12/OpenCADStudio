@@ -10,6 +10,7 @@ use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::SnapMsg;
 use crate::ui::messages::TableMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 pub(super) fn fixture(raw: &str) -> (OpenCADStudio, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -107,7 +108,7 @@ fn opens_with_source_caret_style_and_highlight_without_document_mutation() {
     assert!(canvas.contains(center));
     let (x, y) = canvas.unproject(canvas.project(1.25, -0.75));
     assert!((x - 1.25).abs() < 1e-4 && (y + 0.75).abs() < 1e-4);
-    let _ = app.update(Message::CommandAppendChar("x".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("x".into())));
     assert_eq!(entities(&app), before, "typing changed the document");
     assert_eq!(app.tabs[app.active_tab].scene.session.document.objects, objects);
     assert!(!app.tabs[app.active_tab].dirty);
@@ -127,8 +128,8 @@ fn formula_character_edit_outside_commit_and_drawing_undo() {
         shortcut: "LEFT".into(),
         extend_selection: false,
     });
-    let _ = app.update(Message::CommandBackspace);
-    let _ = app.update(Message::CommandAppendChar("2".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Backspace));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("2".into())));
     assert_eq!(
         app.mtext_editor.as_ref().unwrap().content.text(),
         "=SUM(A1:D2)"
@@ -163,7 +164,7 @@ fn empty_cell_commit_and_escape_have_different_effects() {
     assert!(app.commit_table_cell_editor());
     assert_eq!(source(&app, handle), "");
     start(&mut app, handle);
-    let _ = app.update(Message::CommandAppendChar("discard".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("discard".into())));
     let _ = app.update(Message::MText(MTextMsg::Cancel));
     assert_eq!(source(&app, handle), "");
 }
@@ -173,13 +174,13 @@ fn alt_enter_breaks_the_line_in_the_cell_and_enter_still_moves_down() {
     let (mut app, handle) = fixture("a");
     start(&mut app, handle);
     app.mtext_select_all();
-    let _ = app.update(Message::CommandAppendChar("a".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("a".into())));
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ALT+ENTER".into())));
     let cell = app.table_cell_editor.as_ref().expect("Alt+Enter keeps the cell editor open");
     assert_eq!((cell.row, cell.column), (0, 0), "Alt+Enter must not leave the cell");
-    let _ = app.update(Message::CommandAppendChar("b".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("b".into())));
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("SHIFT+ENTER".into())));
-    let _ = app.update(Message::CommandAppendChar("c".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("c".into())));
     assert_eq!(app.mtext_editor.as_ref().unwrap().content.text(), r"a\Pb\Pc");
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ENTER".into())));
     assert_eq!(source(&app, handle), r"a\Pb\Pc");
@@ -191,8 +192,8 @@ fn alt_enter_breaks_the_line_in_the_cell_and_enter_still_moves_down() {
 fn tab_enter_and_arrows_move_the_editor_and_highlight() {
     let (mut app, handle) = fixture("first");
     start(&mut app, handle);
-    let _ = app.update(Message::CommandAppendChar("!".into()));
-    let _ = app.update(Message::DynTabNext);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("!".into())));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     assert_eq!(source(&app, handle), "first!");
     let cell = app.table_cell_editor.as_ref().unwrap();
     assert_eq!((cell.row, cell.column), (0, 1));
@@ -200,7 +201,7 @@ fn tab_enter_and_arrows_move_the_editor_and_highlight() {
         app.mtext_editor.as_ref().unwrap().content.text(),
         "neighbour"
     );
-    let _ = app.update(Message::CommandFinalize);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
     let cell = app.table_cell_editor.as_ref().unwrap();
     assert_eq!((cell.row, cell.column), (1, 1));
     let _ = app.update(Message::ArrowKeyPressed {
@@ -212,7 +213,7 @@ fn tab_enter_and_arrows_move_the_editor_and_highlight() {
         app.tabs[app.active_tab].scene.session.selection_set.table_cells.unwrap().anchor,
         (0, 1)
     );
-    let _ = app.update(Message::DynTabPrev);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabPrev));
     assert_eq!(
         app.tabs[app.active_tab].scene.session.selection_set.table_cells.unwrap().anchor,
         (0, 0)
@@ -230,7 +231,7 @@ fn find_inserts_a_native_cell_field_and_editor_undo_is_local() {
         .custom_properties = vec![("Job No".into(), "42".into())];
     start(&mut app, handle);
     let before = source(&app, handle);
-    let _ = app.update(Message::CommandAppendChar("x".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("x".into())));
     let _ = app.update(Message::Undo);
     assert_eq!(app.mtext_editor.as_ref().unwrap().content.text(), before);
     assert_eq!(source(&app, handle), before);
@@ -325,7 +326,7 @@ fn scripted_table_edit_keeps_the_free_text_command_path() {
         .table_cell()
         .is_some());
     assert!(app.mtext_editor.is_none());
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.begin_table_cell_edit(app.active_tab, handle, DVec3::new(10.0, -5.0, 0.0));
     assert!(
         app.table_cell_editor.is_some(),
@@ -402,10 +403,10 @@ fn tab_skips_merged_followers_and_locks_then_extends_the_last_row() {
         .scene
         .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
     start(&mut app, handle);
-    let _ = app.update(Message::DynTabNext);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     assert_eq!(app.tabs[i].scene.session.selection_set.table_cells.unwrap().anchor, (0, 3));
     assert!(app.open_table_cell_editor(handle, 2, 3));
-    let _ = app.update(Message::DynTabNext);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     let Some(EntityType::Table(table)) = app.tabs[i].scene.session.document.get_entity(handle) else {
         panic!("table")
     };
@@ -429,12 +430,12 @@ fn a_value_type_question_returns_to_the_cell_or_commits_and_moves() {
     start(&mut app, handle);
     app.mtext_select_all();
     app.mtext_type("word");
-    let _ = app.update(Message::DynTabNext);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     assert_eq!(app.active_modal, Some(super::ModalKind::TableCellEntry));
     assert_eq!(source(&app, handle), "12");
     let _ = app.update(Message::TableCellDialog(M::EntryValue));
     assert!(app.table_cell_editor.is_some());
-    let _ = app.update(Message::DynTabNext);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
     let _ = app.update(Message::TableCellDialog(M::EntryType));
     assert_eq!(source(&app, handle), "word");
     assert_eq!(app.tabs[i].scene.session.selection_set.table_cells.unwrap().anchor, (0, 1));
@@ -900,7 +901,7 @@ fn a_table_copy_keeps_every_kind_of_cell_by_every_route() {
         let _ = app.dispatch_command("COPY");
         let _ = app.feed_command(StepInput::Point(DVec3::ZERO));
         let _ = app.feed_command(StepInput::Point(DVec3::new(200.0, 0.0, 0.0)));
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         let new: Vec<_> = tables(&app, i)
             .into_iter()
             .filter(|h| !before.contains(h))
@@ -1047,8 +1048,8 @@ fn a_formula_typed_in_a_cell_is_saved_in_the_picture_as_its_value() {
         table.cell_mut(0, 3).unwrap().set_text("3");
     }
     start(&mut app, handle);
-    let _ = app.update(Message::CommandBackspace);
-    let _ = app.update(Message::CommandAppendChar("1".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Backspace));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("1".into())));
     let _ = app.update(Message::Table(TableMsg::EditorClick(iced::Point::new(
         -1000.0, -1000.0,
     ))));
@@ -1080,8 +1081,8 @@ fn a_formula_typed_in_a_cell_is_stored_as_a_formula_field() {
         table.cell_mut(0, 3).unwrap().set_text("3");
     }
     start(&mut app, handle);
-    let _ = app.update(Message::CommandBackspace);
-    let _ = app.update(Message::CommandAppendChar("1".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Backspace));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("1".into())));
     let _ = app.update(Message::Table(TableMsg::EditorClick(iced::Point::new(
         -1000.0, -1000.0,
     ))));
@@ -1164,10 +1165,10 @@ fn reopening_a_formula_cell_shows_the_formula() {
     // Edited: the new formula replaces the old one.
     start(&mut app, handle);
     for _ in 0..3 {
-        let _ = app.update(Message::CommandBackspace);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Backspace));
     }
-    let _ = app.update(Message::CommandAppendChar("*".into()));
-    let _ = app.update(Message::CommandAppendChar("D1".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("*".into())));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("D1".into())));
     let _ = app.update(Message::Table(TableMsg::EditorClick(iced::Point::new(
         -1000.0, -1000.0,
     ))));
@@ -1217,9 +1218,9 @@ fn a_formatted_formula_cell_opens_with_its_formula_and_keeps_its_format() {
     assert_eq!(shown, "=Sum(C1:D1)", "a formatted formula opens without its formula");
     // Edited to =C1*D1: the new formula keeps the number format.
     for _ in 0.."Sum(C1:D1)".len() {
-        let _ = app.update(Message::CommandBackspace);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Backspace));
     }
-    let _ = app.update(Message::CommandAppendChar("C1*D1".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("C1*D1".into())));
     let _ = app.update(Message::Table(TableMsg::EditorClick(iced::Point::new(
         -1000.0, -1000.0,
     ))));
@@ -1265,7 +1266,7 @@ fn a_shift_shortcut_types_its_letter_in_the_cell_editor() {
     let before = app.quad;
     start(&mut app, handle);
     app.shift_down = true;
-    let _ = app.update(Message::CommandAppendChar("D".into()));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("D".into())));
     app.shift_down = false;
     assert_eq!(app.quad, before, "SHIFT+D must not run its shortcut");
     assert_eq!(

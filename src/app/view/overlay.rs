@@ -27,6 +27,7 @@ use crate::app::update::qselect::QSelectMsg;
 use crate::ui::messages::MTextMsg;
 use crate::ui::messages::SnapMsg;
 use crate::ui::messages::TableMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 pub(super) fn position_canvas_overlay<'a>(
     anchor: iced::Point,
@@ -872,7 +873,7 @@ pub(super) fn table_cell_editor_overlay(
     };
     crate::ui::ime_zone::ime_zone(
         iced::widget::canvas(prog).width(size.0).height(size.1),
-        Message::CommandAppendChar,
+        |v0| Message::CommandLine(CommandLineMsg::AppendChar(v0)),
     )
 }
 
@@ -967,7 +968,7 @@ pub(super) fn mtext_inplace_overlay<'a>(
     };
     let surface = crate::ui::ime_zone::ime_zone(
         iced::widget::canvas(prog).width(size.0).height(size.1),
-        Message::CommandAppendChar,
+        |v0| Message::CommandLine(CommandLineMsg::AppendChar(v0)),
     );
     let surface = with_editor_menus(ed, cell, angle, bottom_inset, surface);
     // Keep the commonly edited fields visible together on a normal viewport.
@@ -1524,7 +1525,7 @@ fn mtext_editor_content<'a>(
         use iced::widget::scrollable::{Direction, Scrollbar};
         // Typing into the preview goes through the platform input method, so
         // Chinese, Japanese and Korean text can be entered (#2231).
-        let cv = crate::ui::ime_zone::ime_zone(cv, Message::CommandAppendChar);
+        let cv = crate::ui::ime_zone::ime_zone(cv, |v0| Message::CommandLine(CommandLineMsg::AppendChar(v0)));
         container(
             iced::widget::scrollable(cv)
                 .direction(Direction::Both {

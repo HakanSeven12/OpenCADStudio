@@ -1,6 +1,7 @@
 use super::*;
 use crate::scene::block_orientation_parameter as orientation;
 use glam::DVec3;
+use crate::ui::command_line::CommandLineMsg;
 
 #[test]
 fn block_alignment_insertion_command_paths_refresh_geometry_preserve_history_and_roundtrip() {
@@ -138,7 +139,7 @@ fn block_alignment_insertion_command_paths_refresh_geometry_preserve_history_and
             }
             let before = app.tabs[i].scene.session.document.clone();
             let depth = app.tabs[i].history.undo_stack.len();
-            let _ = app.update(Message::CommandEscape);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
             assert_eq!(app.tabs[i].scene.session.document, before);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
         }

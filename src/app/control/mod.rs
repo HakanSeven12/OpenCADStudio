@@ -601,14 +601,14 @@ impl OpenCADStudio {
         if let Some(cancel) = self.control.capture_cancel.take() {
             cancel.store(true, std::sync::atomic::Ordering::SeqCst);
         }
-        let mut tasks = vec![self.update(Message::CommandEscape)];
+        let mut tasks = vec![self.update(Message::CommandLine(CommandLineMsg::Escape))];
         // ponytail: fixed Esc budget; covers every overlay + step-back chain
         // in the escape path today, raise it if a deeper chain appears.
         for _ in 0..8 {
             if self.tabs[self.active_tab].active_cmd.is_none() {
                 break;
             }
-            tasks.push(self.update(Message::CommandEscape));
+            tasks.push(self.update(Message::CommandLine(CommandLineMsg::Escape)));
         }
         Task::batch(tasks)
     }
@@ -1907,10 +1907,10 @@ impl OpenCADStudio {
         }
         if matches!(
             message,
-            Message::CommandSubmit
-                | Message::CommandFinalize
-                | Message::CommandOptionPick(_)
-                | Message::CommandEscape
+            Message::CommandLine(CommandLineMsg::Submit)
+                | Message::CommandLine(CommandLineMsg::Finalize)
+                | Message::CommandLine(CommandLineMsg::OptionPick(_))
+                | Message::CommandLine(CommandLineMsg::Escape)
                 | Message::Viewport(ViewportMsg::LeftPress)
                 | Message::Viewport(ViewportMsg::LeftRelease)
                 | Message::Pane(PaneMsg::Press(_))
@@ -2372,6 +2372,7 @@ use crate::ui::messages::PaneMsg;
 use crate::ui::messages::ControlMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::FileOpenMsg;
+use crate::ui::command_line::CommandLineMsg;
 pub(crate) mod block_ops;
 pub(crate) mod spellcheck;
 pub(crate) mod text_ops;
@@ -5515,7 +5516,7 @@ mod tests {
         assert_eq!(busy["code"], "busy", "{busy}");
         // The person picks the line in the viewport and presses Enter.
         let handle = user_select_pick(&mut app, "LINE");
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
         let done = user_select_result(&mut app, "us-1");
         assert_eq!(done["status"], "completed", "{done}");
         assert_eq!(done["result"]["cancelled"], false);
@@ -5552,7 +5553,7 @@ mod tests {
                 )],
                 None,
             );
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
         let done = user_select_result(&mut app, "us-c");
         assert_eq!(
             done["result"]["entities"][0]["constraints"],
@@ -5566,7 +5567,7 @@ mod tests {
             json!({"op":"user_select","request_id":"us-cs","type":"LINE","detail":"summary"}),
         );
         user_select_pick(&mut app, "LINE");
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
         let done = user_select_result(&mut app, "us-cs");
         assert!(
             done["result"]["entities"][0].get("constraints").is_none(),
@@ -5587,7 +5588,7 @@ mod tests {
         );
         user_select_pick(&mut app, "LINE");
         user_select_pick(&mut app, "CIRCLE");
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
         let done = user_select_result(&mut app, "us-f");
         assert_eq!(done["status"], "completed", "{done}");
         assert_eq!(done["result"]["count"], 1);
@@ -5610,7 +5611,7 @@ mod tests {
         request(&mut app, json!({"op":"new"}));
         request(&mut app, json!({"op":"run","cmd":"LINE 0,0 10,10"}));
         request(&mut app, json!({"op":"user_select","request_id":"us-x"}));
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         let cancelled = user_select_result(&mut app, "us-x");
         assert_eq!(cancelled["status"], "cancelled", "{cancelled}");
         assert_eq!(cancelled["result"]["cancelled"], true);
@@ -5618,7 +5619,7 @@ mod tests {
         // An immediate Enter with nothing picked answers the
         // request with an empty set rather than hanging forever.
         request(&mut app, json!({"op":"user_select","request_id":"us-e"}));
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
         let empty = user_select_result(&mut app, "us-e");
         assert_eq!(empty["result"]["cancelled"], false, "{empty}");
         assert_eq!(empty["result"]["count"], 0);
@@ -5657,7 +5658,7 @@ mod tests {
         // The person answers: the line un-pins and the resolution is printed
         // with the same identity.
         user_select_pick(&mut app, "LINE");
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
         assert!(app.pending_pick_label().is_none());
         let tail: Vec<String> = app
             .command_line
@@ -5703,10 +5704,10 @@ mod tests {
         assert_eq!(done["status"], "completed", "{done}");
         assert_eq!(done["result"]["point"], json!([125.5, 64.25, 0.0]));
         // Escape with no request pending is still just Escape.
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         // A second pick parks again and cancels on Escape.
         request(&mut app, json!({"op":"getpoint","request_id":"gp-3"}));
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         let cancelled = user_select_result(&mut app, "gp-3");
         assert_eq!(cancelled["status"], "cancelled", "{cancelled}");
         assert_eq!(cancelled["result"]["cancelled"], true);
@@ -5828,7 +5829,7 @@ mod tests {
         app.tabs[i]
             .scene
             .select_entity(document::Handle::new(value), false);
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
         let done = user_select_result(&mut app, "us-snap");
         assert_eq!(done["status"], "completed", "{done}");
         assert_eq!(done["result"]["count"], 1);

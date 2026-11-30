@@ -476,26 +476,26 @@ mod tests {
             app.active_modal,
             Some(crate::app::ModalKind::BlockEditorSettings)
         );
-        let _ = app.update(Message::BlockEditorSettingsInput(0, "RGB:12,34,56".into()));
-        let _ = app.update(Message::BlockEditorSettingsInput(3, "0".into()));
-        let _ = app.update(Message::BlockEditorSettingsApply);
+        let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Input(0, "RGB:12,34,56".into())));
+        let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Input(3, "0".into())));
+        let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Apply));
         assert_eq!(app.block_editor_preferences, baseline);
         assert!(app.block_editor_settings.as_ref().unwrap().error.is_some());
-        let _ = app.update(Message::BlockEditorSettingsInput(3, "32".into()));
-        let _ = app.update(Message::BlockEditorSettingsApply);
+        let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Input(3, "32".into())));
+        let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Apply));
         assert_eq!(app.block_editor_preferences.action_color, "RGB:12,34,56");
         assert_eq!(app.block_editor_preferences.grip_size, 32);
         assert!(app.active_modal.is_none());
         let applied = app.block_editor_preferences.clone();
         let _ = app.dispatch_command("BESETTINGS");
-        let _ = app.update(Message::BlockEditorSettingsReset);
+        let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Reset));
         assert_eq!(app.block_editor_preferences, applied);
         let _ = app.update(Message::CloseModal);
         assert_eq!(app.block_editor_preferences, applied);
         assert!(app.block_editor_settings.is_none());
         let _ = app.dispatch_command("BESETTINGS");
-        let _ = app.update(Message::BlockEditorSettingsReset);
-        let _ = app.update(Message::BlockEditorSettingsApply);
+        let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Reset));
+        let _ = app.update(Message::BlockEditorSettings(crate::ui::window::block_editor_settings::BlockEditorSettingsMsg::Apply));
         assert_eq!(app.block_editor_preferences, baseline);
     }
 }

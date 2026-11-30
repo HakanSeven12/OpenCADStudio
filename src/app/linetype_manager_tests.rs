@@ -10,6 +10,7 @@ use document::{Document, EntityType};
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::style::mlstyle::MlMsg;
 use crate::ui::messages::StyleRenameMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 fn fresh() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -33,7 +34,7 @@ fn send(app: &mut OpenCADStudio, message: M) {
 
 fn typed(app: &mut OpenCADStudio, line: &str) {
     let _ = app.update(Message::CommandInput(line.to_string()));
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 }
 
 fn is_open(app: &OpenCADStudio) -> bool {
@@ -746,8 +747,8 @@ fn drawn_linetype(app: &mut OpenCADStudio) -> String {
     typed(app, "LINE");
     typed(app, "0,0");
     typed(app, "@20<30");
-    let _ = app.update(Message::CommandEscape);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     doc(app)
         .entities()
         .nth(known)

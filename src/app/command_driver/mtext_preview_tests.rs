@@ -1,6 +1,7 @@
 use super::*;
 use glam::DVec3;
 use crate::ui::messages::MTextMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 fn mtext_with_corner_preview() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -55,7 +56,7 @@ fn mtext_preview_cleared_after_editor_escape() {
     app.refresh_active_cmd_preview(i);
     assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
     open_editor(&mut app);
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     assert!(app.mtext_editor.is_none());
     assert_eq!(app.tabs[i].scene.session.document.entities().count(), 0);
     assert!(

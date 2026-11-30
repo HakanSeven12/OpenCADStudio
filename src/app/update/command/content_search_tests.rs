@@ -5,6 +5,7 @@ use crate::app::{Message, OpenCADStudio};
 use crate::command::StepInput;
 use crate::ui::command_line::ContentKind;
 use glam::DVec3;
+use crate::ui::command_line::CommandLineMsg;
 
 fn fresh_app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -15,7 +16,7 @@ fn fresh_app() -> OpenCADStudio {
 /// Type `text` at the command line and press Enter.
 fn type_and_enter(app: &mut OpenCADStudio, text: &str) {
     let _ = app.update(Message::CommandInput(text.to_string()));
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 }
 
 fn add_layer(app: &mut OpenCADStudio, name: &str) {
@@ -53,7 +54,7 @@ fn a_typed_layer_name_shows_under_the_commands_and_enter_makes_it_current() {
     assert_eq!(rows[0].kind, ContentKind::Layer);
     assert_eq!(rows[0].name, "Kitchen walls");
 
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
     let i = app.active_tab;
     assert_eq!(
         app.tabs[i].scene.session.document.header.current_layer_name,
@@ -137,7 +138,7 @@ fn a_clicked_block_row_inserts_that_block() {
     let _ = app.update(Message::CommandInput("sink".to_string()));
     let row = app.command_line.content_rows()[0].clone();
 
-    let _ = app.update(Message::ContentSuggestionPick(row));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::ContentSuggestionPick(row)));
     assert_eq!(active_command(&app), Some("-INSERT"));
     assert!(app.command_line.input.is_empty());
 }
@@ -153,7 +154,7 @@ fn a_command_name_still_runs_when_a_layer_has_the_same_name() {
         .content_rows()
         .iter()
         .any(|row| row.kind == ContentKind::Layer && row.name == "LINE"));
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
     assert_eq!(active_command(&app), Some("LINE"));
     let i = app.active_tab;
     assert_eq!(app.tabs[i].scene.session.document.header.current_layer_name, "0");
@@ -286,7 +287,7 @@ fn a_typed_text_style_name_makes_that_style_current() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].kind, ContentKind::TextStyle);
 
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
     let header = &app.tabs[i].scene.session.document.header;
     assert_eq!(header.current_text_style_name, "Room labels");
     let handle = app.tabs[i]
@@ -320,7 +321,7 @@ fn a_typed_dimension_style_name_makes_that_style_current() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].kind, ContentKind::DimStyle);
 
-    let _ = app.update(Message::CommandSubmit);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
     let i = app.active_tab;
     let header = &app.tabs[i].scene.session.document.header;
     assert_eq!(header.current_dimstyle_name, "Site plan 1-100");
@@ -344,7 +345,7 @@ fn a_typed_visual_style_name_draws_the_drawing_in_that_style() {
         "{rows:?}"
     );
 
-    let task = app.update(Message::CommandSubmit);
+    let task = app.update(Message::CommandLine(CommandLineMsg::Submit));
     app.drive_headless_task(task).unwrap();
     assert_eq!(app.tabs[i].render_mode, ViewportRenderMode::GouraudShaded);
     assert!(active_command(&app).is_none());
@@ -364,7 +365,7 @@ fn a_clicked_visual_style_row_draws_the_drawing_in_that_style() {
         .expect("a visual style row");
     assert_eq!(row.kind, ContentKind::VisualStyle);
 
-    let task = app.update(Message::ContentSuggestionPick(row));
+    let task = app.update(Message::CommandLine(CommandLineMsg::ContentSuggestionPick(row)));
     app.drive_headless_task(task).unwrap();
     let i = app.active_tab;
     assert_eq!(app.tabs[i].render_mode, ViewportRenderMode::FlatShaded);
@@ -412,7 +413,7 @@ fn a_drawing_visual_style_name_draws_the_closest_style() {
         "{rows:?}"
     );
 
-    let task = app.update(Message::CommandSubmit);
+    let task = app.update(Message::CommandLine(CommandLineMsg::Submit));
     app.drive_headless_task(task).unwrap();
     assert_eq!(app.tabs[i].render_mode, ViewportRenderMode::GouraudShaded);
 }

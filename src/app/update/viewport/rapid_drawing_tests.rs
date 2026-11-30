@@ -4,6 +4,7 @@ use super::*;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
 use crate::ui::messages::SnapMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 #[test]
 fn discrete_snap_preview_is_rate_limited_to_60_hz() {
@@ -130,7 +131,7 @@ fn otrack_rapid_moves_defer_and_stationary_ticks_acquire_once() {
     app.snapper.enabled.clear();
     app.snapper.enabled.insert(SnapType::Endpoint);
     app.snapper.otrack_enabled = true;
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.run_command_line("ZOOM EXTENTS");
     let _ = app.run_command_line("LINE");
     let at = screen(&app, glam::DVec3::new(40.0, 30.0, 0.0));
@@ -715,7 +716,7 @@ fn otrack_departure_resets_acquired_latch_after_removing_final_reference() {
     app.snapper.enabled.clear();
     app.snapper.enabled.insert(SnapType::Endpoint);
     app.snapper.otrack_enabled = true;
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.run_command_line("ZOOM EXTENTS");
     let _ = app.run_command_line("LINE");
 
@@ -804,7 +805,7 @@ fn parallel_snap_acquires_reference_on_line_interior() {
     app.snapper.enabled.clear();
     app.snapper.enabled.insert(SnapType::Parallel);
     app.snapper.otrack_enabled = true;
-    let _ = app.update(Message::CommandEscape);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
     let _ = app.run_command_line("ZOOM EXTENTS");
     let _ = app.run_command_line("LINE");
 

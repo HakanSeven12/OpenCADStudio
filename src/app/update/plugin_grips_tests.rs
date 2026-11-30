@@ -35,6 +35,7 @@ use ocs_plugin_api::host::{
 use crate::app::{Message, OpenCADStudio};
 use crate::plugin::grip_points::{self, PluginGripHover};
 use crate::ui::messages::ViewportMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 fn app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -772,7 +773,7 @@ fn custom_grip_press_drag_release_still_settles() {
 
 #[test]
 fn enter_settles_custom_grip_instead_of_repeating_last_command() {
-    for message in [Message::CommandFinalize, Message::CommandSubmit] {
+    for message in [Message::CommandLine(CommandLineMsg::Finalize), Message::CommandLine(CommandLineMsg::Submit)] {
         let mut app = app();
         let state = install_sink(TEST_PLUGIN);
         let expected = [3.0, 3.0, 0.0];
@@ -812,7 +813,7 @@ fn enter_settles_custom_grip_instead_of_repeating_last_command() {
 
 #[test]
 fn enter_applies_typed_dynamic_distance_and_angle_to_custom_grip() {
-    for message in [Message::CommandFinalize, Message::CommandSubmit] {
+    for message in [Message::CommandLine(CommandLineMsg::Finalize), Message::CommandLine(CommandLineMsg::Submit)] {
         let mut app = app();
         app.dyn_input = true;
         let state = install_sink(TEST_PLUGIN);
@@ -857,7 +858,7 @@ fn enter_applies_typed_dynamic_distance_and_angle_to_custom_grip() {
 
 #[test]
 fn enter_applies_direct_distance_and_reapplies_custom_grip_axis() {
-    for message in [Message::CommandFinalize, Message::CommandSubmit] {
+    for message in [Message::CommandLine(CommandLineMsg::Finalize), Message::CommandLine(CommandLineMsg::Submit)] {
         let mut app = app();
         app.dyn_input = false;
         let state = install_sink(TEST_PLUGIN);

@@ -4,6 +4,7 @@ use super::*;
 use crate::app::OpenCADStudio;
 use crate::ui::overlay::NavCursor;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 fn zoom_armed_app() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -77,7 +78,7 @@ fn each_navigation_tool_reports_its_own_mode() {
             want,
             "{command} must have its own cursor"
         );
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
         assert_eq!(
             crate::app::view::nav_cursor(&app.tabs[0]),
             NavCursor::None,

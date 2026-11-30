@@ -32,6 +32,7 @@ use crate::ui::messages::PluginMsg;
 use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::StatusBarMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::window::block_editor_settings::BlockEditorSettingsMsg;
 
 /// Height of one status-bar row. Matches the drawing-tab strip above it so the
 /// three horizontal strips — tabs, status bar, command line — line up, and it
@@ -439,7 +440,7 @@ impl StatusBar {
                 toggle_pill(
                     include_bytes!("../../../../../assets/icons/constrain/fixed.svg"),
                     enabled,
-                    Message::ToggleBlockConstraintStatus,
+                    Message::BlockEditorSettings(BlockEditorSettingsMsg::ToggleBlockConstraintStatus),
                 ),
                 t!("Constraint status display (BCONSTATUSMODE)"),
             ));

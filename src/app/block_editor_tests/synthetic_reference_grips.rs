@@ -9,6 +9,7 @@ use crate::scene::block_distance_parameter as distance;
 use crate::scene::block_grips::{config, runtime};
 use document::entities::Arc;
 use glam::DVec3;
+use crate::ui::command_line::CommandLineMsg;
 
 const EPS: f64 = 1e-6;
 
@@ -339,12 +340,12 @@ fn synthetic_linear_grip_accepts_an_absolute_length_with_or_without_dynamic_inpu
         app.sync_dyn_fields();
         if dynamic_input {
             assert_eq!(app.tabs[i].dyn_fields.len(), 1);
-            let _ = app.update(Message::CommandAppendChar("8".into()));
+            let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("8".into())));
             assert_eq!(app.tabs[i].dyn_fields[0].buffer.as_deref(), Some("8"));
-            let _ = app.update(Message::CommandFinalize);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Finalize));
         } else {
             app.command_line.input = "8".into();
-            let _ = app.update(Message::CommandSubmit);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
         }
         assert_eq!(app.command_line.last_error, None);
         assert!(app.tabs[i].active_cmd.is_none());

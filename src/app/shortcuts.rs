@@ -13,6 +13,7 @@ use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::ViewCubeMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::StatusBarMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 /// True when the live `SPACE` binding resolves to something other than
 /// `COMMANDSPACE`. The view's key-dispatch closure must stay a non-capturing fn
@@ -622,13 +623,13 @@ impl OpenCADStudio {
             "SPACEMOUSE3D" => {
                 Message::SpaceMouse(SpaceMouseMsg::Mode(crate::input::spacemouse::NavigationMode::Full3D))
             }
-            "FINALIZE" => Message::CommandFinalize,
-            "COMMANDSPACE" => Message::CommandSpace,
-            "CANCEL" => Message::CommandEscape,
+            "FINALIZE" => Message::CommandLine(CommandLineMsg::Finalize),
+            "COMMANDSPACE" => Message::CommandLine(CommandLineMsg::Space),
+            "CANCEL" => Message::CommandLine(CommandLineMsg::Escape),
             "DELETESELECTED" => Message::DeleteSelected,
-            "BACKSPACE" => Message::CommandBackspace,
-            "DYNTAB" => Message::DynTabNext,
-            "DYNTABPREV" => Message::DynTabPrev,
+            "BACKSPACE" => Message::CommandLine(CommandLineMsg::Backspace),
+            "DYNTAB" => Message::CommandLine(CommandLineMsg::DynTabNext),
+            "DYNTABPREV" => Message::CommandLine(CommandLineMsg::DynTabPrev),
             "HISTORYPREV" => Message::CommandHistory(CommandHistoryMsg::Prev),
             "HISTORYNEXT" => Message::CommandHistory(CommandHistoryMsg::Next),
             "CARETLEFT" => Message::MText(MTextMsg::CaretMove(-1)),

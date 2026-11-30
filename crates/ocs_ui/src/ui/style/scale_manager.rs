@@ -176,7 +176,7 @@ pub fn view_window<'a, 'b>(
                 area.into()
             } else {
                 area.on_press(Message::ScaleManager(ScaleManagerMsg::Select(name.clone())))
-                    .on_double_click(Message::ScaleRenameStart(name.clone()))
+                    .on_double_click(Message::ScaleRename(ScaleRenameMsg::Start(name.clone())))
                     .into()
             }
         })
@@ -327,7 +327,7 @@ fn edit_card<'a>(card: EditCard<'a>, sizing: crate::ui::modal::ModalSizing) -> E
         let locked = on.is_none();
         let mut input = text_input(ph.as_ref(), value)
             .on_input_maybe(on)
-            .on_submit(Message::ScaleRenameCommit)
+            .on_submit(Message::ScaleRename(ScaleRenameMsg::Commit))
             .style(move |theme, status| {
                 let style = field_style_with_radius(theme, status, 4.0);
                 if locked {
@@ -389,7 +389,7 @@ fn edit_card<'a>(card: EditCard<'a>, sizing: crate::ui::modal::ModalSizing) -> E
                 t!("Name"),
                 Cow::Borrowed("1:50"),
                 card.name,
-                Some(Message::ScaleRenameEdit),
+                Some(|v0| Message::ScaleRename(ScaleRenameMsg::Edit(v0))),
                 Some(rename_input_id())
             ),
             field(
@@ -411,7 +411,7 @@ fn edit_card<'a>(card: EditCard<'a>, sizing: crate::ui::modal::ModalSizing) -> E
             row![
                 Space::new().width(sizing.width),
                 tb_button(t!("Cancel"), Message::ScaleManager(ScaleManagerMsg::EditCancel), false),
-                tb_button(ok_label, Message::ScaleRenameCommit, true),
+                tb_button(ok_label, Message::ScaleRename(ScaleRenameMsg::Commit), true),
             ]
             .spacing(4),
         ]
@@ -472,4 +472,15 @@ pub enum ScaleManagerMsg {
     /// Annotation-scale manager editor field edits.
     PaperBuf(String),
     DrawingBuf(String),
+}
+
+/// Renaming a row of the scale list in place: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum ScaleRenameMsg {
+    /// Begin inline rename of a scale row (double-click).
+    Start(String),
+    /// Edit the inline-rename buffer.
+    Edit(String),
+    /// Commit the inline rename.
+    Commit,
 }

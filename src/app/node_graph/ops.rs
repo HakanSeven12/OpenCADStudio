@@ -13,6 +13,7 @@ use ocs_geom::geom2d::{cross, Tolerance};
 use serde_json::{json, Value};
 pub use crate::modules::node_graph::*;
 use crate::command::result::DocumentEdit;
+use crate::ui::command_line::CommandLineMsg;
 
 impl AppHost<'_> {
     pub(super) fn op(&mut self, _node: NodeId, spec: &'static Spec, a: &[Value]) -> Vec<Value> {
@@ -998,7 +999,7 @@ impl AppHost<'_> {
                 break;
             }
             self.tasks
-                .push(app.update(crate::app::Message::CommandEscape));
+                .push(app.update(crate::app::Message::CommandLine(CommandLineMsg::Escape)));
         }
         app.tabs[i].active_cmd = open;
         app.tabs[i].scene.deselect_all();

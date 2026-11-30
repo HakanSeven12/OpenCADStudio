@@ -99,7 +99,7 @@ fn drop_row<'a>(
 ) -> Element<'a, Message> {
     let picker =
         crate::ui::dropdown_list::pick_list(selected, options, |choice| choice.to_string())
-            .on_select(move |choice| Message::DrawingUnitsField(ctor(choice.code)))
+            .on_select(move |choice| Message::DrawingUnits(DrawingUnitsMsg::Field(ctor(choice.code))))
             .text_size(12)
             .padding([3, 6])
             .width(Fill);
@@ -211,7 +211,7 @@ pub fn view_window<'a>(
             row![
                 text(t!("Zero at")).size(11).style(muted).width(78),
                 text_input("0", &state.base_angle)
-                    .on_input(|value| Message::DrawingUnitsField(Field::BaseAngle(value)))
+                    .on_input(|value| Message::DrawingUnits(DrawingUnitsMsg::Field(Field::BaseAngle(value))))
                     .size(12)
                     .padding([3, 6])
                     .width(Length::Fixed(80.0)),
@@ -222,7 +222,7 @@ pub fn view_window<'a>(
             row![
                 Space::new().width(Length::Fixed(78.0)),
                 checkbox(state.clockwise)
-                    .on_toggle(|on| Message::DrawingUnitsField(Field::Clockwise(on)))
+                    .on_toggle(|on| Message::DrawingUnits(DrawingUnitsMsg::Field(Field::Clockwise(on))))
                     .size(14),
                 text(t!("Positive angles run clockwise")).size(11),
             ]
@@ -267,7 +267,7 @@ pub fn view_window<'a>(
 
     let actions = row![
         Space::new().width(Fill),
-        dialog_button(t!("OK"), Message::DrawingUnitsApply, true),
+        dialog_button(t!("OK"), Message::DrawingUnits(DrawingUnitsMsg::Apply), true),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
     ]
     .spacing(8)
@@ -320,4 +320,15 @@ fn with_context(state: &State, body: impl FnOnce() -> String) -> String {
     let out = body();
     set_unit_context(previous);
     out
+}
+
+/// The Drawing Units dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum DrawingUnitsMsg {
+    /// Open the Drawing Units dialog, seeded from the active drawing.
+    OpenDrawingUnits,
+    /// One field of the Drawing Units dialog changed.
+    Field(Field),
+    /// Drawing Units OK — write the working copy into the drawing.
+    Apply,
 }

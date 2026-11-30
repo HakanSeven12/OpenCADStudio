@@ -45,6 +45,7 @@ pub(crate) use self::qselect_cmd::*;
 pub(crate) use self::properties::*;
 use crate::app::update::qselect::QSelectMsg;
 use crate::ui::messages::GripMsg;
+use crate::ui::command_line::CommandLineMsg;
 
 impl OpenCADStudio {
     pub(super) fn on_command_append_char(&mut self, s: String) -> Task<Message> {
@@ -522,7 +523,7 @@ impl OpenCADStudio {
         // an option keyword like "R") and pressing Enter works without
         // first clicking into the command line (issue #99).
         if !self.command_line.input.trim().is_empty() {
-            return self.update(Message::CommandSubmit);
+            return self.update(Message::CommandLine(CommandLineMsg::Submit));
         }
         if self.awaiting_fill_close_answer() {
             return self.on_graphic_fill_close_input("");
@@ -540,7 +541,7 @@ impl OpenCADStudio {
             && self.tabs[i].dyn_fields.iter().any(|field| field.locked());
 
         if grip_dyn_locked {
-            return self.update(Message::CommandSubmit);
+            return self.update(Message::CommandLine(CommandLineMsg::Submit));
         }
         // Enter while a grip is hot places it where it is (or keeps
         // it hot when it has not moved) — it must not fall through to

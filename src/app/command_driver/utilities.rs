@@ -1,5 +1,6 @@
 use super::*;
 use crate::command::result::DocumentEdit;
+use crate::ui::command_line::CommandLineMsg;
 
 /// Whether a command's first point may align the UCS to a solid face. Commands
 /// that only pick points to measure a displacement or locate an edit have no
@@ -1686,7 +1687,7 @@ impl OpenCADStudio {
                 // batch line is a complete unit, and leaving that repeat armed
                 // would make the *next* line get eaten as the next text position,
                 // so end the command here, exactly as Esc does in the GUI.
-                tasks.push(Task::done(Message::CommandEscape));
+                tasks.push(Task::done(Message::CommandLine(CommandLineMsg::Escape)));
             }
             // On a failed commit the tokens stay unconsumed (assigned below), so
             // the caller still sees the text it passed in.
@@ -2573,7 +2574,7 @@ impl OpenCADStudio {
             let committed = self.text_inline_commit();
             let task = self.post_editor_closed(committed);
             return if committed {
-                Task::batch([task, Task::done(Message::CommandEscape)])
+                Task::batch([task, Task::done(Message::CommandLine(CommandLineMsg::Escape))])
             } else {
                 task
             };

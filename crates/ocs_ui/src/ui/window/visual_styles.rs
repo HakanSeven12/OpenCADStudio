@@ -39,8 +39,8 @@ pub fn view_window(v: View<'_>) -> Element<'_, Message> {
                 .size(12)
                 .width(220),
             text_input("1", v.crease)
-                .on_input(Message::VisualStylesCreaseInput)
-                .on_submit(Message::VisualStylesCreaseApply)
+                .on_input(|v0| Message::VisualStyles(VisualStylesMsg::CreaseInput(v0)))
+                .on_submit(Message::VisualStyles(VisualStylesMsg::CreaseApply))
                 .size(12)
                 .width(80),
         ]
@@ -55,7 +55,7 @@ pub fn view_window(v: View<'_>) -> Element<'_, Message> {
                 "Show occluded edges dashed in Hidden Line (VSOCCLUDEDEDGES)"
             ))
             .text_size(12)
-            .on_toggle(Message::VisualStylesOccludedEdges),
+            .on_toggle(|v0| Message::VisualStyles(VisualStylesMsg::OccludedEdges(v0))),
         checkbox(v.silhouette)
             .label(crate::t!("Show silhouette edges on solids (DISPSILH)"))
             .text_size(12)
@@ -72,4 +72,13 @@ pub fn view_window(v: View<'_>) -> Element<'_, Message> {
     ]
     .spacing(16);
     container(body).padding(18).width(460).into()
+}
+
+/// The Visual Styles Manager: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum VisualStylesMsg {
+    /// Visual Styles Manager: crease angle typed / submitted, occluded edges toggled.
+    CreaseInput(String),
+    CreaseApply,
+    OccludedEdges(bool),
 }

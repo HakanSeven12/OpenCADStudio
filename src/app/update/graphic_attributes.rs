@@ -1328,7 +1328,7 @@ mod tests {
             .entities()
             .any(|entity| { matches!(entity, EntityType::Hatch(_)) }));
 
-        let _ = app.update(Message::CommandOptionPick("Y".to_string()));
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::OptionPick("Y".to_string())));
         assert!(app.graphic_attributes.pending_fill_close.is_none());
         assert!(matches!(
             app.tabs[i].scene.session.document.get_entity(boundary),
@@ -1443,7 +1443,7 @@ mod tests {
             Some("GRAPHICATTRIBUTELAYER")
         );
         let _ = app.update(Message::CommandInput("Graphic Settings".to_string()));
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Finalize));
 
         let layer = app.tabs[i]
             .scene
@@ -1487,7 +1487,7 @@ mod tests {
 
     fn type_and_enter(app: &mut OpenCADStudio, input: &str) {
         let _ = app.update(Message::CommandInput(input.to_string()));
-        let _ = app.update(Message::CommandSubmit);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
     }
 
     #[test]
@@ -1498,7 +1498,7 @@ mod tests {
         let undo_before = app.tabs[i].history.undo_stack.len();
 
         let _ = app.update(ga(GraphicAttributesMsg::Fill(GraphicAttribute::Solid)));
-        let _ = app.update(Message::CommandOptionPick("Y".to_string()));
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::OptionPick("Y".to_string())));
         assert!(is_closed(&app, boundary));
         assert!(has_hatch(&app));
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before + 1);
@@ -1533,14 +1533,14 @@ mod tests {
         type_and_enter(&mut app, "maybe");
         assert!(app.graphic_attributes.pending_fill_close.is_some());
         assert!(app.tabs[app.active_tab].active_cmd.is_none());
-        let _ = app.update(Message::CommandFinalize);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Finalize));
         assert!(is_closed(&app, boundary) && has_hatch(&app));
 
         // Escape cancels the request.
         let mut app = fresh();
         let boundary = open_square(&mut app);
         let _ = app.update(ga(GraphicAttributesMsg::Fill(GraphicAttribute::Solid)));
-        let _ = app.update(Message::CommandEscape);
+        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         assert!(app.graphic_attributes.pending_fill_close.is_none());
         assert!(!is_closed(&app, boundary) && !has_hatch(&app));
     }

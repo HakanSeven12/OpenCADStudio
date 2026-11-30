@@ -57,7 +57,7 @@ pub fn view_window(
         checkbox(on).label(t!(label)).on_toggle(move |value| {
             let mut next = s;
             set(&mut next, value);
-            Message::OverkillSettingsChanged(next)
+            Message::Overkill(OverkillMsg::SettingsChanged(next))
         })
     };
     let property = |(label, bit): (&'static str, u16)| {
@@ -70,7 +70,7 @@ pub fn view_window(
                 } else {
                     s.ignore & !bit
                 };
-                Message::OverkillSettingsChanged(next)
+                Message::Overkill(OverkillMsg::SettingsChanged(next))
             })
             .width(150)
             .into()
@@ -87,7 +87,7 @@ pub fn view_window(
         row![
             text(t!("Tolerance")).size(12).width(90),
             text_input("0.000001", &state.tolerance)
-                .on_input(Message::OverkillToleranceChanged)
+                .on_input(|v0| Message::Overkill(OverkillMsg::ToleranceChanged(v0)))
                 .padding([6, 8])
                 .size(13)
                 .width(field_width),
@@ -98,9 +98,9 @@ pub fn view_window(
         properties,
         row![
             button(text(t!("Select All")).size(12))
-                .on_press(Message::OverkillSettingsChanged(all())),
+                .on_press(Message::Overkill(OverkillMsg::SettingsChanged(all()))),
             button(text(t!("Clear All")).size(12))
-                .on_press(Message::OverkillSettingsChanged(none())),
+                .on_press(Message::Overkill(OverkillMsg::SettingsChanged(none()))),
         ]
         .spacing(8),
         text(t!("Options")).size(13),
@@ -125,7 +125,7 @@ pub fn view_window(
             dialog_button(t!("Cancel"), Message::CloseModal, false),
             dialog_button_styled_opt(
                 t!("OK"),
-                state.parsed().is_some().then_some(Message::OverkillOk),
+                state.parsed().is_some().then_some(Message::Overkill(OverkillMsg::Ok)),
                 button::primary,
             ),
         ]
@@ -137,4 +137,12 @@ pub fn view_window(
     .width(sizing.width)
     .height(sizing.height)
     .into()
+}
+
+/// The OVERKILL dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum OverkillMsg {
+    SettingsChanged(crate::modules::draw::modify::overkill::Settings),
+    ToleranceChanged(String),
+    Ok,
 }

@@ -58,10 +58,6 @@ mod annotation_visibility_tests;
 #[cfg(test)]
 mod attribute_over_wipeout_tests;
 #[cfg(test)]
-mod block_base_point_tests;
-#[cfg(test)]
-mod block_definition_handles_tests;
-#[cfg(test)]
 mod block_solid_fill_tests;
 mod boundary;
 mod camera_ops;
@@ -122,7 +118,7 @@ pub(crate) mod layout;
 #[cfg(test)]
 mod layout_viewport_tests;
 mod limits;
-mod modify;
+pub(crate) mod modify;
 #[cfg(test)]
 mod selection_preview_tests;
 #[cfg(test)]
@@ -139,7 +135,7 @@ pub mod named_parameters;
 mod outline_detail;
 mod page_setup;
 mod paper;
-mod preview;
+pub(crate) mod preview;
 mod project;
 pub mod reference_only;
 mod scene_markers;
@@ -164,7 +160,7 @@ mod viewport_underlay_tests;
 pub(crate) use selection::pe_url_of;
 pub mod parametric_constraints;
 pub use crate::entities::xref_info;
-mod parametric_solve;
+pub(crate) mod parametric_solve;
 
 #[cfg(test)]
 pub(crate) use boundary::SOURCES_EXAMINED;
@@ -942,7 +938,7 @@ pub use pipeline::viewcube::{
     hit_test, hit_test_cardinal, hover_id, CubeRegion, NudgeDir, VIEWCUBE_DRAW_PX, VIEWCUBE_PAD,
     VIEWCUBE_PX, VIEWCUBE_REGION_PX, VIEWCUBE_RENDER_PX,
 };
-use view::camera::Camera;
+pub(crate) use view::camera::Camera;
 pub use view::camera::Projection;
 
 use crate::entities::transform::EntityTransform;
@@ -2038,15 +2034,15 @@ pub fn prepare_open_geometry(
         );
     }
     // Taken, not cloned: the scene is discarded on the next line.
-    let tess_memo = std::mem::take(&mut *scene.tess.resident_tess_memo.borrow_mut());
-    let tess_memo_backing = std::mem::take(&mut *scene.tess.resident_memo_backing.borrow_mut());
-    let tess_guard = scene.tess.resident_tess_guard.get();
-    let tess_atlas = scene.tess.resident_tess_atlas.get();
+    let tess_memo = std::mem::take(&mut *scene.tessellation.resident_tess_memo.borrow_mut());
+    let tess_memo_backing = std::mem::take(&mut *scene.tessellation.resident_memo_backing.borrow_mut());
+    let tess_guard = scene.tessellation.resident_tess_guard.get();
+    let tess_atlas = scene.tessellation.resident_tess_atlas.get();
     let draw_depths = scene.caches.draw_depth_cache.borrow_mut().take();
     // The layout the loader already built for exactly these wires. Taken by
     // identity so it cannot be paired with a different assembly.
     let resident_layout = scene
-        .tess.resident_wire_sets
+        .tessellation.resident_wire_sets
         .borrow_mut()
         .drain()
         .find_map(|(_, set)| {
@@ -2511,7 +2507,7 @@ impl NavPerfOp {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(in crate::scene) struct NavPerfSample {
+pub(crate) struct NavPerfSample {
     pub(in crate::scene) op: NavPerfOp,
     /// Message label that caused the sample.
     pub(in crate::scene) cause: &'static str,
@@ -2531,7 +2527,7 @@ struct BlockMeshInherit {
 }
 
 #[derive(Clone)]
-struct SceneLight {
+pub(crate) struct SceneLight {
     handle: Handle,
     /// Present when `color` must follow the current ByLayer color.
     color_layer: Option<String>,
@@ -2585,7 +2581,7 @@ type AnnotationSelectedEntry = (
 
 pub struct Scene {
     /// How the scene turns the drawing into wires frame to frame (`Tessellation`).
-    pub(crate) tess: Tessellation,
+    pub(crate) tessellation: Tessellation,
     /// The counters the caches key on (`Epochs`).
     pub epochs: Epochs,
     /// What the scene builds for each entity it draws beyond wires (`EntityModels`).
@@ -3972,7 +3968,7 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
-            tess: Tessellation::new(),
+            tessellation: Tessellation::new(),
             epochs: Epochs::new(),
             models: EntityModels::new(),
             display_settings: DisplaySettings::new(),
@@ -4389,8 +4385,8 @@ impl Scene {
             None,
         );
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
-        self.tess.last_model_wire_gen.set(gen);
-        self.tess.resident_wire_sets.borrow_mut().insert(
+        self.tessellation.last_model_wire_gen.set(gen);
+        self.tessellation.resident_wire_sets.borrow_mut().insert(
             key,
             ResidentWireSet {
                 estimated_bytes: Self::resident_wire_bytes(&prepared.wires),
@@ -4404,12 +4400,12 @@ impl Scene {
         // Adopt the loader thread's tessellation memo so the first edit patches
         // the entities it touched instead of rebuilding every one of them.
         if !prepared.tess_memo.is_empty() {
-            *self.tess.resident_tess_memo.borrow_mut() = prepared.tess_memo;
-            *self.tess.resident_memo_backing.borrow_mut() = prepared.tess_memo_backing;
-            self.tess.resident_tess_guard.set(prepared.tess_guard);
-            self.tess.resident_tess_atlas.set(prepared.tess_atlas);
+            *self.tessellation.resident_tess_memo.borrow_mut() = prepared.tess_memo;
+            *self.tessellation.resident_memo_backing.borrow_mut() = prepared.tess_memo_backing;
+            self.tessellation.resident_tess_guard.set(prepared.tess_guard);
+            self.tessellation.resident_tess_atlas.set(prepared.tess_atlas);
             // The loader tessellates model space, outside any viewport.
-            self.tess.resident_tess_complex_lt.set(0);
+            self.tessellation.resident_tess_complex_lt.set(0);
         }
         // Reuse the loader's draw-order map with this scene's epoch.
         if let Some(mut depths) = prepared.draw_depths {
@@ -4899,7 +4895,7 @@ impl Scene {
             self.load_current_layout_state();
             self.sync_active_space_to_document();
             self.recolor_meshes();
-            *self.tess.wire_cache.borrow_mut() = None;
+            *self.tessellation.wire_cache.borrow_mut() = None;
             *self.caches.interaction_mesh_cache.borrow_mut() = None;
             *self.caches.mesh_pick_lookup_cache.borrow_mut() = None;
             *self.caches.mesh_pick_boxes_cache.borrow_mut() = None;
@@ -5085,8 +5081,8 @@ impl Scene {
             self.epochs.geometry_epoch = epoch;
             self.invalidate_projection_bounds();
             for (handle, _) in &changes {
-                self.tess.tess_memo.borrow_mut().remove(handle);
-                self.tess.resident_tess_memo.borrow_mut().remove(handle);
+                self.tessellation.tess_memo.borrow_mut().remove(handle);
+                self.tessellation.resident_tess_memo.borrow_mut().remove(handle);
             }
             self.push_geometry_delta(epoch, changes, false);
         }
@@ -5114,8 +5110,8 @@ impl Scene {
             self.epochs.geometry_epoch = epoch;
             self.invalidate_projection_bounds();
             for (h, _) in &changes {
-                self.tess.tess_memo.borrow_mut().remove(h);
-                self.tess.resident_tess_memo.borrow_mut().remove(h);
+                self.tessellation.tess_memo.borrow_mut().remove(h);
+                self.tessellation.resident_tess_memo.borrow_mut().remove(h);
             }
             self.push_geometry_delta(epoch, changes, false);
         }
@@ -5193,7 +5189,7 @@ impl Scene {
             .wrapping_mul(2)
             .wrapping_add(u64::from(!show_interaction));
         {
-            let cache = self.tess.viewport_interaction_sets.borrow();
+            let cache = self.tessellation.viewport_interaction_sets.borrow();
             if let Some((cached_sel, cached_hover, selected, hover, sig)) = cache.as_ref() {
                 if *cached_sel == sel_key && *cached_hover == hover_key {
                     return (
@@ -5227,7 +5223,7 @@ impl Scene {
         };
         let selected = std::sync::Arc::new(selected);
         let hover = std::sync::Arc::new(hover);
-        *self.tess.viewport_interaction_sets.borrow_mut() = Some((
+        *self.tessellation.viewport_interaction_sets.borrow_mut() = Some((
             sel_key,
             hover_key,
             std::sync::Arc::clone(&selected),
@@ -5777,7 +5773,7 @@ impl Scene {
         // through it measure the same model geometry at a new paper
         // size and have to be re-placed.
         self.notify_viewport_changed(viewport);
-        self.tess.resident_wire_sets.borrow_mut().clear();
+        self.tessellation.resident_wire_sets.borrow_mut().clear();
         self.bump_geometry();
 
         Some(scale_handle)
@@ -5821,7 +5817,7 @@ impl Scene {
             _ => return false,
         }
         self.notify_viewport_changed(viewport);
-        self.tess.resident_wire_sets.borrow_mut().clear();
+        self.tessellation.resident_wire_sets.borrow_mut().clear();
         self.bump_geometry();
         true
     }
@@ -5871,7 +5867,7 @@ impl Scene {
         // through it measure the same model geometry at a new paper
         // size and have to be re-placed.
         self.notify_viewport_changed(viewport);
-        self.tess.resident_wire_sets.borrow_mut().clear();
+        self.tessellation.resident_wire_sets.borrow_mut().clear();
         self.bump_geometry();
         true
     }
@@ -6083,7 +6079,7 @@ impl Scene {
             let cache = self.caches.paper_sheet_cache.borrow();
             if let Some((epoch, gen, arc)) = cache.get(&self.current_layout) {
                 if *epoch == self.epochs.geometry_epoch {
-                    self.tess.last_model_wire_gen.set(*gen);
+                    self.tessellation.last_model_wire_gen.set(*gen);
                     return Arc::clone(arc);
                 }
             }
@@ -6105,7 +6101,7 @@ impl Scene {
         }
         let arc = Arc::new(wires);
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
-        self.tess.last_model_wire_gen.set(gen);
+        self.tessellation.last_model_wire_gen.set(gen);
         let mut cache = self.caches.paper_sheet_cache.borrow_mut();
         cache.retain(|_, (epoch, _, _)| *epoch == self.epochs.geometry_epoch);
         cache.insert(
@@ -6121,10 +6117,10 @@ impl Scene {
     pub(crate) fn entity_wires_arc(&self) -> Arc<Vec<WireModel>> {
         let key = (self.epochs.geometry_epoch, self.epochs.camera_generation);
         {
-            let cache = self.tess.wire_cache.borrow();
+            let cache = self.tessellation.wire_cache.borrow();
             if let Some((cached_key, gen, ref arc)) = *cache {
                 if cached_key == key {
-                    self.tess.last_model_wire_gen.set(gen);
+                    self.tessellation.last_model_wire_gen.set(gen);
                     return Arc::clone(arc);
                 }
             }
@@ -6150,8 +6146,8 @@ impl Scene {
         wires.extend(self.viewport_content_wires(layout_block, None, None, false, None));
         let arc = Arc::new(wires);
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
-        self.tess.last_model_wire_gen.set(gen);
-        *self.tess.wire_cache.borrow_mut() = Some((key, gen, Arc::clone(&arc)));
+        self.tessellation.last_model_wire_gen.set(gen);
+        *self.tessellation.wire_cache.borrow_mut() = Some((key, gen, Arc::clone(&arc)));
         arc
     }
 
@@ -9667,8 +9663,8 @@ impl Scene {
             return None;
         }
         if self.cached_interaction_index(wires).is_some() {
-            if self.tess.interaction_index_pending_key.get() == Some(key) {
-                self.tess.interaction_index_pending_key.set(None);
+            if self.tessellation.interaction_index_pending_key.get() == Some(key) {
+                self.tessellation.interaction_index_pending_key.set(None);
             }
             return None;
         }
@@ -9676,7 +9672,7 @@ impl Scene {
     }
 
     pub fn mark_interaction_index_pending(&self, epoch: u64, source: usize) {
-        self.tess.interaction_index_pending_key
+        self.tessellation.interaction_index_pending_key
             .set(Some((epoch, source)));
     }
 
@@ -9689,8 +9685,8 @@ impl Scene {
         wires: std::sync::Weak<Vec<WireModel>>,
         index: Arc<crate::scene::pick::interaction_index::InteractionIndex>,
     ) -> bool {
-        if self.tess.interaction_index_pending_key.get() == Some((epoch, source)) {
-            self.tess.interaction_index_pending_key.set(None);
+        if self.tessellation.interaction_index_pending_key.get() == Some((epoch, source)) {
+            self.tessellation.interaction_index_pending_key.set(None);
         }
         let Some(wires) = wires.upgrade() else {
             return false;
@@ -9707,7 +9703,7 @@ impl Scene {
     fn interaction_overlay_can_replay(&self, base_epoch: u64, changes: usize) -> bool {
         changes <= Self::INTERACTION_OVERLAY_MAX_HANDLES
             || self
-                .tess.geometry_deltas
+                .tessellation.geometry_deltas
                 .borrow()
                 .iter()
                 .filter(|delta| delta.epoch > base_epoch && !delta.layer_visibility_only)
@@ -9727,7 +9723,7 @@ impl Scene {
             (*epoch, Arc::clone(index))
         };
         {
-            let cached = self.tess.interaction_overlay_changes.borrow();
+            let cached = self.tessellation.interaction_overlay_changes.borrow();
             if let Some((base_epoch, geometry_epoch, cached_space, changes)) = cached.as_ref() {
                 if *base_epoch == epoch
                     && *geometry_epoch == self.epochs.geometry_epoch
@@ -9740,7 +9736,7 @@ impl Scene {
             }
         }
         let changes = Arc::new(self.replay_since(epoch)?);
-        *self.tess.interaction_overlay_changes.borrow_mut() =
+        *self.tessellation.interaction_overlay_changes.borrow_mut() =
             Some((epoch, self.epochs.geometry_epoch, space_key, Arc::clone(&changes)));
         self.interaction_overlay_can_replay(epoch, changes.len())
             .then_some((epoch, index, changes))
@@ -9847,8 +9843,8 @@ impl Scene {
         }
 
         let changed: HashSet<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
-        let memo = self.tess.resident_tess_memo.borrow();
-        let backing_ref = self.tess.resident_memo_backing.borrow();
+        let memo = self.tessellation.resident_tess_memo.borrow();
+        let backing_ref = self.tessellation.resident_memo_backing.borrow();
         let backing_set = backing_ref.set.upgrade();
         let base_iter = base_keys.into_iter();
         let base_hint = base_iter.size_hint().0;
@@ -10103,7 +10099,7 @@ impl Scene {
     ) -> InteractionCandidates {
         let pending = allow_pending_empty
             && (snap.is_some() && wires.len() > 512
-                || self.tess.interaction_index_pending_key.get()
+                || self.tessellation.interaction_index_pending_key.get()
                     == Some((self.epochs.geometry_epoch, Arc::as_ptr(&wires) as usize)));
         if pending {
             InteractionCandidates::pending(wires)
@@ -12078,17 +12074,17 @@ impl Scene {
             };
             let (memo_cell, guard_cell, atlas_cell, complex_lt_cell) = if resident {
                 (
-                    &self.tess.resident_tess_memo,
-                    &self.tess.resident_tess_guard,
-                    &self.tess.resident_tess_atlas,
-                    &self.tess.resident_tess_complex_lt,
+                    &self.tessellation.resident_tess_memo,
+                    &self.tessellation.resident_tess_guard,
+                    &self.tessellation.resident_tess_atlas,
+                    &self.tessellation.resident_tess_complex_lt,
                 )
             } else {
                 (
-                    &self.tess.tess_memo,
-                    &self.tess.tess_memo_guard,
-                    &self.tess.tess_memo_atlas,
-                    &self.tess.tess_memo_complex_lt,
+                    &self.tessellation.tess_memo,
+                    &self.tessellation.tess_memo_guard,
+                    &self.tessellation.tess_memo_atlas,
+                    &self.tessellation.tess_memo_complex_lt,
                 )
             };
             guard_dbg = guard;
@@ -12123,7 +12119,7 @@ impl Scene {
                 .flat_map_iter(|hit| hit.wires().iter().cloned())
                 .collect();
             hits_ms = crate::perf::elapsed_ms(t_hits);
-            let is_building_resident = resident && self.tess.building_resident_set.get();
+            let is_building_resident = resident && self.tessellation.building_resident_set.get();
             let mut out = hit_wires;
             if is_building_resident {
                 const MISS_CHUNK_SIZE: usize = 256;
@@ -13201,8 +13197,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             self.mark_block_definitions_dirty(touched);
         }
         let kept: Vec<_> = {
-            let mut tm = self.tess.tess_memo.borrow_mut();
-            let mut rm = self.tess.resident_tess_memo.borrow_mut();
+            let mut tm = self.tessellation.tess_memo.borrow_mut();
+            let mut rm = self.tessellation.resident_tess_memo.borrow_mut();
             targets
                 .render_handles
                 .iter()
@@ -13219,12 +13215,12 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // A series of layer toggles can name thousands of handles, but most
         // are hidden and never enter the overlay's replacement index.
         // Keep using the base instead of rescanning all resident geometry.
-        if let Some(delta) = self.tess.geometry_deltas.get_mut().back_mut() {
+        if let Some(delta) = self.tessellation.geometry_deltas.get_mut().back_mut() {
             debug_assert_eq!(delta.epoch, self.epochs.geometry_epoch);
             delta.layer_visibility_only = true;
         }
-        let mut tm = self.tess.tess_memo.borrow_mut();
-        let mut rm = self.tess.resident_tess_memo.borrow_mut();
+        let mut tm = self.tessellation.tess_memo.borrow_mut();
+        let mut rm = self.tessellation.resident_tess_memo.borrow_mut();
         for (handle, culled, resident) in kept {
             if let Some(wires) = culled {
                 tm.insert(handle, wires);

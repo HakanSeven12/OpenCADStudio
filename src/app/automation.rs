@@ -3572,14 +3572,14 @@ DEAD
                 viewport.status.grid_on = true;
             }
         }
-        let before = scene.tess.last_tess_wires.get();
+        let before = scene.tessellation.last_tess_wires.get();
         app.layout_settling = true;
         drop(app.view_main());
-        assert_eq!(app.tabs[i].scene.tess.last_tess_wires.get(), before);
+        assert_eq!(app.tabs[i].scene.tessellation.last_tess_wires.get(), before);
         let _ = app.update(crate::app::Message::LayoutSettled);
         assert!(!app.layout_settling);
         drop(app.view_main());
-        assert!(app.tabs[i].scene.tess.last_tess_wires.get() > before);
+        assert!(app.tabs[i].scene.tessellation.last_tess_wires.get() > before);
     }
 
     #[test]

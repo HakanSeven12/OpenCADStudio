@@ -1,4 +1,6 @@
-use super::*;
+#![allow(unused_imports)]
+use document::Handle;
+use crate::scene::block_construction::*;
 use crate::entities::construction::APP;
 use crate::scene::{render_graph, Scene};
 use document::{
@@ -27,7 +29,7 @@ fn fixture() -> (Scene, Handle, Vec<Handle>) {
 fn block_construction_roundtrip_revert_preserves_geometry_and_unrelated_metadata() {
     let (mut scene, definition, handles) = fixture();
     let doc = &mut scene.document;
-    super::super::view::dispatch::set_entity_xdata(
+    crate::scene::view::dispatch::set_entity_xdata(
         doc,
         handles[0],
         "OCS_TEST_DATA",
@@ -122,7 +124,7 @@ fn block_construction_is_atomic_and_rejects_foreign_locked_or_unknown_records() 
     let before = scene.document.clone();
     assert!(set(&mut scene.document, def, &handles, false, "MISSING").is_err());
     assert_eq!(scene.document, before);
-    super::super::view::dispatch::set_entity_xdata(
+    crate::scene::view::dispatch::set_entity_xdata(
         &mut scene.document,
         handles[1],
         APP,
@@ -184,7 +186,7 @@ fn block_construction_display_is_editor_only_and_properties_are_protected() {
     let common = scene.document.get_entity(handles[0]).unwrap().common();
     assert!(!scene.display_entity_invisible(common));
     let style =
-        super::super::view::render::render_style_for_common_viewport(&scene.document, common, None);
+        crate::scene::view::render::render_style_for_common_viewport(&scene.document, common, None);
     assert_eq!(style.0, [0.55, 0.55, 0.55, 1.]);
     assert_eq!(style.2[..2], [4., -4.]);
     scene.set_construction_shown(def, false);
@@ -198,10 +200,10 @@ fn block_construction_display_is_editor_only_and_properties_are_protected() {
     assert!(visible(&scene, def, true).contains(&handles[0]));
     let entity = scene.document.get_entity_mut(handles[0]).unwrap();
     let before = entity.clone();
-    super::super::view::dispatch::apply_color(entity, Color::Index(2));
-    super::super::view::dispatch::apply_named_color(entity, Color::Index(3), Some("test".into()));
-    super::super::view::dispatch::apply_common_prop(entity, "layer", "MISSING");
-    super::super::view::dispatch::apply_common_prop(entity, "linetype", "DASHED");
+    crate::scene::view::dispatch::apply_color(entity, Color::Index(2));
+    crate::scene::view::dispatch::apply_named_color(entity, Color::Index(3), Some("test".into()));
+    crate::scene::view::dispatch::apply_common_prop(entity, "layer", "MISSING");
+    crate::scene::view::dispatch::apply_common_prop(entity, "linetype", "DASHED");
     assert_eq!(*entity, before);
 }
 

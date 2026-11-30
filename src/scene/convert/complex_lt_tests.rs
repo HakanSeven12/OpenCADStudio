@@ -1278,7 +1278,7 @@ fn a_drawing_without_complex_linetypes_keeps_one_viewport_set_across_zooms() {
     scene.active_viewport = Some(viewport);
     assert_eq!(scene.viewport_complex_lt_factor(viewport, false), None);
     let _ = scene.model_wires_for_viewport_arc(viewport, 0.0);
-    let generation = scene.tess.last_model_wire_gen.get();
+    let generation = scene.tessellation.last_model_wire_gen.get();
     settle_view(&scene);
     scene.document.header.paper_space_linetype_scaling = true;
     if let Some(EntityType::Viewport(vp)) = scene.document.get_entity_mut(viewport) {
@@ -1286,7 +1286,7 @@ fn a_drawing_without_complex_linetypes_keeps_one_viewport_set_across_zooms() {
         vp.custom_scale = vp.height / vp.view_height;
     }
     let _ = scene.model_wires_for_viewport_arc(viewport, 0.0);
-    assert_eq!(scene.tess.last_model_wire_gen.get(), generation);
+    assert_eq!(scene.tessellation.last_model_wire_gen.get(), generation);
 }
 
 /// A multileader showing block `name` at the origin, with no leaders or text.

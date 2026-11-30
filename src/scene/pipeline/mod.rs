@@ -22,10 +22,8 @@ macro_rules! draw_order_shader {
 mod analytic_slots;
 pub mod circle_gpu;
 #[cfg(test)]
-mod dash_gpu_tests;
-#[cfg(test)]
 mod depth_tests;
-mod device_capabilities;
+pub(crate) mod device_capabilities;
 pub mod ellipse_gpu;
 pub mod face3d_gpu;
 pub mod gpu_budget;

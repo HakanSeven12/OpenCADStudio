@@ -2213,8 +2213,8 @@ impl Scene {
         // text in the affected blocks / viewports. One structural bump
         // re-lays-out all text against the settled atlas.
         let atlas_gen = crate::scene::text::sdf_atlas::generation();
-        if self.tess.last_atlas_generation.get() != atlas_gen {
-            self.tess.last_atlas_generation.set(atlas_gen);
+        if self.tessellation.last_atlas_generation.get() != atlas_gen {
+            self.tessellation.last_atlas_generation.set(atlas_gen);
             self.bump_geometry();
         }
     }

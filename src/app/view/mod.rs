@@ -3314,8 +3314,8 @@ bg={bg_ms:.1}ms n={view_count}"
                 };
                 let summary = format!(
                     "tess {:.1} ms · {} wires · epoch {}",
-                    s.tess.last_tess_ms.get(),
-                    s.tess.last_tess_wires.get(),
+                    s.tessellation.last_tess_ms.get(),
+                    s.tessellation.last_tess_wires.get(),
                     s.epochs.geometry_epoch,
                 );
                 let trace = crate::perf::snapshot_tail_text(80);

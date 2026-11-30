@@ -1,4 +1,9 @@
-use super::*;
+#![allow(unused_imports)]
+use crate::scene::*;
+use crate::scene::view::camera::Camera;
+use document::{EntityType, Handle};
+use crate::scene::model::hatch_model::HatchPattern;
+use crate::scene::preview::*;
 use crate::command::CadCommand;
 use crate::modules::draw::modify::{
     copy::CopyCommand, mirror::MirrorCommand, rotate::RotateCommand, scale::ScaleCommand,

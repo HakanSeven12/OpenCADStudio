@@ -1,6 +1,14 @@
 //! Pixels of the dash layout through the real wire pipelines, storage and
 //! packed, plain and instanced: the screen must draw what the plot cuts.
-use super::*;
+#![allow(unused_imports)]
+use iced::wgpu;
+use iced::{Rectangle, Size};
+use crate::scene::model::hatch_model::HatchModel;
+use crate::scene::model::image_model::ImageModel;
+use crate::scene::model::mesh_model::MeshLodSet;
+use crate::display::wire_model::WireModel;
+use crate::scene::pipeline::device_capabilities::DeviceCapabilities;
+use crate::scene::pipeline::*;
 use crate::output::pdf_export::dash_ranges;
 use crate::scene::model::instance_model::RenderInstance;
 use crate::scene::model::wire_model::DashClosure;

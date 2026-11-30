@@ -108,6 +108,8 @@ pub use ocs_base::xml_depth;
 mod model_tests;
 #[cfg(test)]
 mod io_tests;
+#[cfg(test)]
+mod scene_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod isolation_tests {

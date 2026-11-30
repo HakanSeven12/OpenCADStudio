@@ -924,7 +924,7 @@ impl OpenCADStudio {
             crate::perf_record!(
                 "[perf] hover-dwell        {:>7.1}ms wires={} hit={}",
                 hover_ms,
-                self.tabs[i].scene.tess.last_tess_wires.get(),
+                self.tabs[i].scene.tessellation.last_tess_wires.get(),
                 hovered.is_some(),
             );
         }

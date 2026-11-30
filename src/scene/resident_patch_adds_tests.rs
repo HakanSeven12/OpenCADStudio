@@ -67,10 +67,10 @@ fn with_added(base: usize, added: usize, draw_first: bool) -> Scene {
 
 fn adds_are_patched(base: usize, added: usize) {
     let scene = with_added(base, added, true);
-    let hits = scene.tess.resident_patch_hits.get();
+    let hits = scene.tessellation.resident_patch_hits.get();
     let patched = drawn(&scene);
     assert_eq!(
-        scene.tess.resident_patch_hits.get(),
+        scene.tessellation.resident_patch_hits.get(),
         hits + 1,
         "{added} entities added after a draw are patched into the set"
     );
@@ -115,9 +115,9 @@ fn added_entities_with_one_erased_again_are_patched_into_the_set() {
         scene
     };
     let scene = build(true);
-    let hits = scene.tess.resident_patch_hits.get();
+    let hits = scene.tessellation.resident_patch_hits.get();
     let patched = drawn(&scene);
-    assert_eq!(scene.tess.resident_patch_hits.get(), hits + 1);
+    assert_eq!(scene.tessellation.resident_patch_hits.get(), hits + 1);
     assert_eq!(patched.len(), 49);
     let sorted = |mut set: Vec<(String, usize, usize)>| {
         set.sort();
@@ -146,9 +146,9 @@ fn added_entities_and_a_moved_one_are_patched_into_the_set() {
         scene
     };
     let scene = build(true);
-    let hits = scene.tess.resident_patch_hits.get();
+    let hits = scene.tessellation.resident_patch_hits.get();
     let patched = drawn(&scene);
-    assert_eq!(scene.tess.resident_patch_hits.get(), hits + 1);
+    assert_eq!(scene.tessellation.resident_patch_hits.get(), hits + 1);
     assert_eq!(patched.len(), 60);
     assert_eq!(patched, drawn(&build(false)));
 }
@@ -163,9 +163,9 @@ fn entities_added_in_several_rounds_are_patched_each_time() {
             scene.add_entity(line(1000 + round * 100 + i));
             reference.add_entity(line(1000 + round * 100 + i));
         }
-        let hits = scene.tess.resident_patch_hits.get();
+        let hits = scene.tessellation.resident_patch_hits.get();
         let patched = drawn(&scene);
-        assert_eq!(scene.tess.resident_patch_hits.get(), hits + 1, "round {round}");
+        assert_eq!(scene.tessellation.resident_patch_hits.get(), hits + 1, "round {round}");
         assert_eq!(patched.len(), 10 + (round + 1) * 25);
     }
     assert_eq!(drawn(&scene), drawn(&reference));
@@ -200,15 +200,15 @@ fn a_patch_that_cannot_place_its_new_entities_declines_before_tessellating_them(
     assert_eq!(drawn(&scene).len(), 40);
 
     assert_eq!(scene.restore_erased_entities(images).len(), 360);
-    let hits = scene.tess.resident_patch_hits.get();
-    let tessellated = scene.tess.resident_patch_tessellated.get();
+    let hits = scene.tessellation.resident_patch_hits.get();
+    let tessellated = scene.tessellation.resident_patch_tessellated.get();
     let restored = drawn(&scene);
     assert_eq!(
-        scene.tess.resident_patch_hits.get(),
+        scene.tessellation.resident_patch_hits.get(),
         hits,
         "entities that come back between the ones that stayed are not patched in"
     );
-    let cost = scene.tess.resident_patch_tessellated.get() - tessellated;
+    let cost = scene.tessellation.resident_patch_tessellated.get() - tessellated;
     assert!(
         cost <= 4,
         "the declined patch tessellated {cost} of the 360 entities before the full build"

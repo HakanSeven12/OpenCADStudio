@@ -57,7 +57,7 @@ impl Scene {
     /// scene may hold (see [`Self::try_resident_patch`]), and not a copy made
     /// from one.
     pub(in crate::scene) fn is_resident_wire_set(&self, wires: &Arc<Vec<WireModel>>) -> bool {
-        self.tess.resident_wire_sets
+        self.tessellation.resident_wire_sets
             .borrow()
             .values()
             .any(|set| Arc::ptr_eq(&set.wires, wires))
@@ -103,11 +103,11 @@ impl Scene {
             0
         };
         {
-            let sets = self.tess.resident_wire_sets.borrow();
+            let sets = self.tessellation.resident_wire_sets.borrow();
             if let Some(set) = sets.get(&key) {
                 if set.epoch == self.epochs.geometry_epoch {
                     set.used.set(resident_touch());
-                    self.tess.last_model_wire_gen.set(set.gen);
+                    self.tessellation.last_model_wire_gen.set(set.gen);
                     return Arc::clone(&set.wires);
                 }
             }
@@ -147,7 +147,7 @@ impl Scene {
         // set is zoom-independent (GPU analytical circles/arcs/ellipses).
         let t_tess = iced::time::Instant::now();
         let mut atlas_gen = crate::scene::text::sdf_atlas::generation();
-        self.tess.building_resident_set.set(true);
+        self.tessellation.building_resident_set.set(true);
         let mut wires = self.wires_for_block_culled(
             block,
             None,
@@ -197,7 +197,7 @@ impl Scene {
                 None,
             );
         }
-        self.tess.building_resident_set.set(false);
+        self.tessellation.building_resident_set.set(false);
         let perf = crate::perf::enabled();
         let t_post = perf.then(iced::time::Instant::now);
         // Synthesized nonprint markers (geo-location daisy) live in model space
@@ -222,11 +222,11 @@ impl Scene {
                 wires.len(),
             );
         }
-        self.tess.last_tess_ms
+        self.tessellation.last_tess_ms
             .set(t_tess.elapsed().as_secs_f32() * 1000.0);
-        self.tess.last_tess_wires.set(wires.len());
-        self.tess.resident_full_builds
-            .set(self.tess.resident_full_builds.get() + 1);
+        self.tessellation.last_tess_wires.set(wires.len());
+        self.tessellation.resident_full_builds
+            .set(self.tessellation.resident_full_builds.get() + 1);
         let arc = Arc::new(wires);
         // The memo keeps one copy of what this set holds; read before the
         // previous set is evicted below, which may hold runs it still needs.
@@ -247,14 +247,14 @@ impl Scene {
             );
         }
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
-        self.tess.last_model_wire_gen.set(gen);
+        self.tessellation.last_model_wire_gen.set(gen);
         // A full rebuild of the Model set — the GPU arena must rebuild too, not
         // apply a stale patch, so drop this set's pending handoff. Only this
         // viewport's: another viewport's set is a separate chain with its own
         // generations, and clearing it here is what left every viewport
         // patchless on a two-viewport layout.
         if block == self.model_space_block_handle() {
-            self.tess.model_wire_gpu_patch
+            self.tessellation.model_wire_gpu_patch
                 .borrow_mut()
                 .remove(&style_viewport);
         }
@@ -266,9 +266,9 @@ impl Scene {
         } else {
             self.paper_viewport_handles().2.len()
         }
-        .max(self.tess.transient_prune_floor.get());
+        .max(self.tessellation.transient_prune_floor.get());
         let cur_epoch = self.epochs.geometry_epoch;
-        let mut sets = self.tess.resident_wire_sets.borrow_mut();
+        let mut sets = self.tessellation.resident_wire_sets.borrow_mut();
         let evicted = sets.insert(
             key,
             ResidentWireSet {
@@ -307,7 +307,7 @@ impl Scene {
     /// Idle sets are bounded by bytes as well as count. Keep the visible
     /// layout and its content viewports even when one drawing exceeds budget.
     pub(crate) fn prune_resident_wire_sets(&self, sets: &mut HashMap<u64, ResidentWireSet>, shown: usize) {
-        let floor = self.tess.geometry_journal_floor.get();
+        let floor = self.tessellation.geometry_journal_floor.get();
         let mut bytes: usize = sets.values().map(|set| set.estimated_bytes).sum();
         let cap = shown.max(4) + 2;
         let protected = shown + 1;
@@ -356,7 +356,7 @@ impl Scene {
         mix(all_visible as u64);
         mix(self.viewport_style_key(style_viewport));
         mix(self
-            .tess.viewport_complex_lt
+            .tessellation.viewport_complex_lt
             .get()
             .map_or(u64::MAX, |factor| factor.to_bits() as u64));
         // quantized_wpp removed: GPU analytical rendering for circles/arcs/
@@ -407,7 +407,7 @@ impl Scene {
     /// Model tile applies the same patch; gen-matching keeps it from applying to
     /// a viewport that rebuilt independently.
     pub(crate) fn model_wire_patch_for(&self, gen: u64) -> Option<(u64, Arc<WireGpuPatch>)> {
-        let mut pending = self.tess.model_wire_gpu_patch.borrow_mut();
+        let mut pending = self.tessellation.model_wire_gpu_patch.borrow_mut();
         // The caller knows only the content generation it is rendering, not
         // which viewport produced it, so the entry is found by generation.
         // Generations come from one global counter, so at most one entry can
@@ -432,7 +432,7 @@ impl Scene {
         match run {
             MemoRun::Owned(wires) => Some(MemoHit::Owned(Arc::clone(wires))),
             MemoRun::InSet => {
-                let backing = self.tess.resident_memo_backing.borrow();
+                let backing = self.tessellation.resident_memo_backing.borrow();
                 let set = backing.set.upgrade()?;
                 let &(start, len) = backing.ranges.get(&handle)?;
                 (start + len <= set.len()).then_some(MemoHit::Slice(set, start, len))
@@ -467,9 +467,9 @@ impl Scene {
         set: &Arc<Vec<WireModel>>,
         ranges: &HashMap<Handle, (usize, usize)>,
     ) {
-        let old = std::mem::take(&mut *self.tess.resident_memo_backing.borrow_mut());
+        let old = std::mem::take(&mut *self.tessellation.resident_memo_backing.borrow_mut());
         let old_set = old.set.upgrade();
-        self.tess.resident_tess_memo.borrow_mut().retain(|handle, run| {
+        self.tessellation.resident_tess_memo.borrow_mut().retain(|handle, run| {
             if ranges.contains_key(handle) {
                 *run = MemoRun::InSet;
             } else if let MemoRun::Pending = run {
@@ -484,7 +484,7 @@ impl Scene {
             }
             true
         });
-        *self.tess.resident_memo_backing.borrow_mut() = MemoBacking {
+        *self.tessellation.resident_memo_backing.borrow_mut() = MemoBacking {
             set: Arc::downgrade(set),
             ranges: ranges.clone(),
             keep: None,
@@ -494,9 +494,9 @@ impl Scene {
     /// Give every `InSet` run a copy of its own and drop the backing, before
     /// a build whose set will not match the memo.
     pub(crate) fn detach_memo_backing(&self) {
-        let old = std::mem::take(&mut *self.tess.resident_memo_backing.borrow_mut());
+        let old = std::mem::take(&mut *self.tessellation.resident_memo_backing.borrow_mut());
         let set = old.set.upgrade();
-        self.tess.resident_tess_memo.borrow_mut().retain(|handle, run| {
+        self.tessellation.resident_tess_memo.borrow_mut().retain(|handle, run| {
             if let MemoRun::Pending = run {
                 return false;
             }
@@ -517,7 +517,7 @@ impl Scene {
     /// the runs it blanked were copied out or dropped from the memo first.
     pub(crate) fn keep_memo_backing(&self, wires: Vec<WireModel>) {
         let keep = Arc::new(wires);
-        let mut backing = self.tess.resident_memo_backing.borrow_mut();
+        let mut backing = self.tessellation.resident_memo_backing.borrow_mut();
         backing.set = Arc::downgrade(&keep);
         backing.keep = Some(keep);
     }
@@ -616,7 +616,7 @@ impl Scene {
         // The entry must exist, be stale, and be uniquely held so we can move
         // its wires out rather than deep-clone them.
         let (cached_epoch, backed_here) = {
-            let sets = self.tess.resident_wire_sets.borrow();
+            let sets = self.tessellation.resident_wire_sets.borrow();
             let Some(entry) = sets.get(&key) else {
                 drop(sets);
                 return declined("no-entry");
@@ -637,7 +637,7 @@ impl Scene {
             }
             let backed_here = shareable
                 && self
-                    .tess.resident_memo_backing
+                    .tessellation.resident_memo_backing
                     .borrow()
                     .set
                     .ptr_eq(&Arc::downgrade(&entry.wires));
@@ -651,7 +651,7 @@ impl Scene {
         // `prev_gen` is the content id the GPU currently holds for this set — the
         // base the wire-arena patch replays from.
         let (prev_gen, mut estimated_bytes, owned, mut layout) = {
-            let removed = self.tess.resident_wire_sets.borrow_mut().remove(&key)?;
+            let removed = self.tessellation.resident_wire_sets.borrow_mut().remove(&key)?;
             (
                 removed.gen,
                 removed.estimated_bytes,
@@ -692,10 +692,10 @@ impl Scene {
         // survived its delta marks a visibility-only change: its wires come
         // back from the memo, provided it was built under this display context.
         let avp = style_viewport.or(self.active_viewport);
-        let memo_ok = self.tess.resident_tess_guard.get()
+        let memo_ok = self.tessellation.resident_tess_guard.get()
             == tess_memo_guard(None, anno, annotation_scale_handle, all_visible, bg, avp)
-            && self.tess.resident_tess_atlas.get() == crate::scene::text::sdf_atlas::generation()
-            && self.tess.resident_tess_complex_lt.get() == self.viewport_complex_lt_guard();
+            && self.tessellation.resident_tess_atlas.get() == crate::scene::text::sdf_atlas::generation()
+            && self.tessellation.resident_tess_complex_lt.get() == self.viewport_complex_lt_guard();
         let tessellate = {
             let document = &self.document;
             let selection = &empty_sel;
@@ -784,8 +784,8 @@ impl Scene {
                         ) {
                             continue;
                         }
-                        self.tess.resident_patch_tessellated
-                            .set(self.tess.resident_patch_tessellated.get() + 1);
+                        self.tessellation.resident_patch_tessellated
+                            .set(self.tessellation.resident_patch_tessellated.get() + 1);
                         if !tessellate(entity).is_empty() {
                             return declined("new-run-not-at-the-tail");
                         }
@@ -834,7 +834,7 @@ impl Scene {
             visible_changed.insert(*h);
             let memoized = memo_ok
                 .then(|| {
-                    let memo = self.tess.resident_tess_memo.borrow();
+                    let memo = self.tessellation.resident_tess_memo.borrow();
                     match memo.get(h)? {
                         MemoRun::Owned(wires) => Some(wires.as_ref().clone()),
                         MemoRun::InSet if backed_here => {
@@ -900,10 +900,10 @@ impl Scene {
             new_runs.insert(h, faded);
         }
         let tessellated = memo_updates.len();
-        self.tess.resident_patch_tessellated
-            .set(self.tess.resident_patch_tessellated.get() + tessellated as u64);
+        self.tessellation.resident_patch_tessellated
+            .set(self.tessellation.resident_patch_tessellated.get() + tessellated as u64);
         {
-            let mut memo = self.tess.resident_tess_memo.borrow_mut();
+            let mut memo = self.tessellation.resident_tess_memo.borrow_mut();
             for (h, run) in memo_updates {
                 memo.insert(h, run);
             }
@@ -1111,7 +1111,7 @@ impl Scene {
                     // again.
                     let mut moved_out = false;
                     if backed_here && !matches!(kind, ChangeKind::Removed) {
-                        let mut memo = self.tess.resident_tess_memo.borrow_mut();
+                        let mut memo = self.tessellation.resident_tess_memo.borrow_mut();
                         if let Some(run) = memo.get_mut(&handle) {
                             if matches!(run, MemoRun::InSet) {
                                 *run = MemoRun::Owned(Arc::new(
@@ -1276,11 +1276,11 @@ impl Scene {
 
         let place_done = t_patch.elapsed();
         let arc = Arc::new(reclaim.wires.take().unwrap_or_default());
-        self.tess.last_tess_wires.set(arc.len());
-        self.tess.resident_patch_hits
-            .set(self.tess.resident_patch_hits.get() + 1);
+        self.tessellation.last_tess_wires.set(arc.len());
+        self.tessellation.resident_patch_hits
+            .set(self.tessellation.resident_patch_hits.get() + 1);
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
-        self.tess.last_model_wire_gen.set(gen);
+        self.tessellation.last_model_wire_gen.set(gen);
         // Hand the exact changed handles to the GPU wire arena so it patches just
         // those entities' slabs. Only for the Model set (the arena is model-only);
         // the render layer verifies prev_gen against what the GPU actually holds.
@@ -1293,7 +1293,7 @@ impl Scene {
                 face_pass_changed,
                 text_pass_changed,
             };
-            let mut pending = self.tess.model_wire_gpu_patch.borrow_mut();
+            let mut pending = self.tessellation.model_wire_gpu_patch.borrow_mut();
             let combined = match pending.remove(&style_viewport) {
                 Some((base, pending_gen, previous, false)) if pending_gen == prev_gen => (
                     base,
@@ -1326,8 +1326,8 @@ impl Scene {
         if backed_here && all_additions_appended && added.len() == deltas.len() {
             // An append keeps the offsets of every existing run. Advance the
             // memo to the patched set and bind only the newly added runs.
-            let mut memo = self.tess.resident_tess_memo.borrow_mut();
-            let mut backing = self.tess.resident_memo_backing.borrow_mut();
+            let mut memo = self.tessellation.resident_tess_memo.borrow_mut();
+            let mut backing = self.tessellation.resident_memo_backing.borrow_mut();
             for handle in added {
                 if let Some(&range) = layout.ranges.get(&handle) {
                     backing.ranges.insert(handle, range);
@@ -1352,8 +1352,8 @@ impl Scene {
         } else {
             self.paper_viewport_handles().2.len()
         }
-        .max(self.tess.transient_prune_floor.get());
-        let mut sets = self.tess.resident_wire_sets.borrow_mut();
+        .max(self.tessellation.transient_prune_floor.get());
+        let mut sets = self.tessellation.resident_wire_sets.borrow_mut();
         sets.insert(
             key,
             ResidentWireSet {
@@ -1408,8 +1408,8 @@ impl Scene {
     /// The counters now. Subtract two readings for the work of a step.
     pub(crate) fn display_work(&self) -> DisplayWork {
         DisplayWork {
-            full_builds: self.tess.resident_full_builds.get(),
-            patches: self.tess.resident_patch_hits.get(),
+            full_builds: self.tessellation.resident_full_builds.get(),
+            patches: self.tessellation.resident_patch_hits.get(),
             contexts: TESSELLATION_CONTEXTS.with(|count| count.get()) as u64,
         }
     }

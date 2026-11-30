@@ -92,5 +92,3 @@ impl super::Scene {
     }
 }
 
-#[cfg(test)]
-mod tests;

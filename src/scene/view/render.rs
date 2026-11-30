@@ -2042,7 +2042,7 @@ pub(in crate::scene) fn model_linetype_ratio(document: &Document) -> Option<f32>
 
 /// FROM uses the overlay tracking cadence in pixels, independent of zoom and
 /// annotation / paper-space linetype scaling. GPU wire patterns are world units.
-fn scale_from_guide_dashes(wires: &mut [WireModel], world_per_pixel: f32, linetype_scale: f32) {
+pub(crate) fn scale_from_guide_dashes(wires: &mut [WireModel], world_per_pixel: f32, linetype_scale: f32) {
     let raw_scale = world_per_pixel / linetype_scale;
     let scale = raw_scale.max(1e-6);
     for wire in wires.iter_mut().filter(|wire| wire.name == "from_guide") {
@@ -2248,27 +2248,6 @@ impl Primitive {
 mod preview_signature_tests {
     use super::*;
     use std::hash::Hasher;
-
-    #[test]
-    fn from_guide_uses_tracking_pixel_dashes_at_each_viewport_scale() {
-        use crate::command::CadCommand;
-        let mut command = crate::command::FromPointCommand::new(None);
-        command.on_point(glam::DVec3::ZERO);
-        for world_per_pixel in [1e-8_f32, 0.001, 1.0, 10000.0] {
-            for linetype_scale in [0.25_f32, 1.0, 16.0] {
-                let mut wires = command.on_preview_wires(glam::DVec3::new(100.0, 0.0, 0.0));
-                scale_from_guide_dashes(&mut wires, world_per_pixel, linetype_scale);
-                let guide = &wires[0];
-                let station_scale = guide.pattern_stations.get(1).copied().unwrap_or(100.0) / 100.0;
-                let pixels = |world: f32| world * linetype_scale / world_per_pixel / station_scale;
-                assert!((pixels(guide.pattern_length) - 10.0).abs() < 1e-4);
-                assert!((pixels(guide.pattern[0]) - 6.0).abs() < 1e-4);
-                assert!((pixels(guide.pattern[1]) + 4.0).abs() < 1e-4);
-                assert!(guide.pattern[1].abs() * linetype_scale >= world_per_pixel);
-                assert!(guide.dash_from_start);
-            }
-        }
-    }
 
     fn signature(wires: &[WireModel]) -> u64 {
         let mut h = rustc_hash::FxHasher::default();
@@ -4722,7 +4701,7 @@ impl Scene {
         // edits.
         {
             let reuse = {
-                let last = self.tess.last_sdf_text.borrow();
+                let last = self.tessellation.last_sdf_text.borrow();
                 match last.get(&source_key) {
                     Some((epoch, arc))
                         if self.text_unchanged(*epoch) && self.draw_ranks_stable(*epoch) =>
@@ -4736,7 +4715,7 @@ impl Scene {
                 self.sdf_text_cache
                     .borrow_mut()
                     .insert(wire_content_id, arc.clone());
-                self.tess.last_sdf_text
+                self.tessellation.last_sdf_text
                     .borrow_mut()
                     .insert(source_key, (self.epochs.geometry_epoch, arc.clone()));
                 return arc;
@@ -4781,7 +4760,7 @@ impl Scene {
             cache.insert(wire_content_id, verts.clone());
         }
         {
-            let mut last = self.tess.last_sdf_text.borrow_mut();
+            let mut last = self.tessellation.last_sdf_text.borrow_mut();
             if last.len() > 8 {
                 last.clear();
             }
@@ -4860,7 +4839,7 @@ impl Scene {
         // While the view is being zoomed the outlines stay the ones it had:
         // they are built again once it rests, not at every step it crosses.
         let outline_step = {
-            let mut steps = self.tess.outline_steps.borrow_mut();
+            let mut steps = self.tessellation.outline_steps.borrow_mut();
             let view = (inst.handle, inst.tile_idx);
             match (outline_step, steps.get(&view)) {
                 (Some(_), Some(kept)) if self.navigating_lod() => *kept,
@@ -5604,10 +5583,10 @@ impl Scene {
             );
         }
         vp_mark("wires");
-        let source_gen = self.tess.last_model_wire_gen.get();
+        let source_gen = self.tessellation.last_model_wire_gen.get();
         let styled_fill_source = Arc::clone(&base_arc);
         let (base_arc, styled_gen) = self.display_styled_wires(base_arc, source_gen);
-        self.tess.last_model_wire_gen.set(styled_gen);
+        self.tessellation.last_model_wire_gen.set(styled_gen);
         vp_mark("styled");
         // A sheet with entities after the first content viewport in draw order
         // draws in two passes, under and over the viewports.
@@ -6057,7 +6036,7 @@ impl Scene {
         };
         let draw_depths = if inst.render_mode == document::entities::ViewportRenderMode::Wireframe3D
         {
-            Arc::clone(&self.tess.no_draw_depths)
+            Arc::clone(&self.tessellation.no_draw_depths)
         } else {
             self.draw_depth_map()
         };

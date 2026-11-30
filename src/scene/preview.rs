@@ -4,8 +4,6 @@ use crate::scene::model::hatch_model::HatchPattern;
 
 pub(super) mod block_parameter;
 
-#[cfg(test)]
-mod transform_tests;
 
 /// Preview transforms edit world-space points directly. Resolve cached block
 /// copies once when taking the snapshot, then detach their translation-only

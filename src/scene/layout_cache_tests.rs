@@ -136,12 +136,12 @@ fn memoized_plain_line_matches_fresh_background() {
         .unwrap()
     };
     let original = build(&s);
-    assert!(s.tess.resident_tess_memo.borrow().contains_key(&handle));
+    assert!(s.tessellation.resident_tess_memo.borrow().contains_key(&handle));
     s.view_state.paper_bg_color = [1.0; 4];
     s.document.add_layout("Review").unwrap();
     s.set_current_layout("Review".to_string());
     let cached = build(&s);
-    s.tess.resident_tess_memo.borrow_mut().clear();
+    s.tessellation.resident_tess_memo.borrow_mut().clear();
     let fresh = build(&s);
     assert_ne!(
         original.color, fresh.color,
@@ -175,12 +175,12 @@ fn model_extents_reuse_resident_geometry_in_every_layout() {
             None,
             None,
         );
-        let generation = s.tess.last_model_wire_gen.get();
+        let generation = s.tessellation.last_model_wire_gen.get();
         let bounds = s.model_space_extents().unwrap();
         assert_eq!(bounds.0, glam::Vec3::new(1_000_000.0, 2_000_000.0, 30.0));
         assert_eq!(bounds.1, glam::Vec3::new(1_000_010.0, 2_000_020.0, 40.0));
         assert_eq!(
-            s.tess.last_model_wire_gen.get(),
+            s.tessellation.last_model_wire_gen.get(),
             generation,
             "fitting must reuse the resident source"
         );

@@ -200,11 +200,11 @@ fn patches_both_ways(build: impl Fn() -> Scene) {
     let mut scene = build();
     let before = drawn(&scene);
 
-    let hits = scene.tess.resident_patch_hits.get();
+    let hits = scene.tessellation.resident_patch_hits.get();
     switch(&mut scene, "A", false);
     let off = drawn(&scene);
     assert_eq!(
-        scene.tess.resident_patch_hits.get(),
+        scene.tessellation.resident_patch_hits.get(),
         hits + 1,
         "the reference that carried the full run must get it back, so no          reference grows past its slots and the set is patched"
     );
@@ -216,11 +216,11 @@ fn patches_both_ways(build: impl Fn() -> Scene) {
         "the patched set draws what a new one does"
     );
 
-    let hits = scene.tess.resident_patch_hits.get();
+    let hits = scene.tessellation.resident_patch_hits.get();
     switch(&mut scene, "A", true);
     let on = drawn(&scene);
     assert_eq!(
-        scene.tess.resident_patch_hits.get(),
+        scene.tessellation.resident_patch_hits.get(),
         hits + 1,
         "switching A back on patches the set again"
     );
@@ -255,7 +255,7 @@ fn a_layer_switched_off_inside_a_block_patches_the_references_in_place() {
     let name = first.value().to_string();
     let count = |set: &Drawn| set.iter().filter(|wire| wire.0 == name).count();
 
-    let hits = scene.tess.resident_patch_hits.get();
+    let hits = scene.tessellation.resident_patch_hits.get();
     switch(&mut scene, "A", false);
     let off = drawn(&scene);
     assert!(
@@ -266,7 +266,7 @@ fn a_layer_switched_off_inside_a_block_patches_the_references_in_place() {
         count(&off)
     );
     assert_eq!(
-        scene.tess.resident_patch_hits.get(),
+        scene.tessellation.resident_patch_hits.get(),
         hits + 1,
         "the shortened runs are not the last ones in the set: they must be \
          patched where they are, not make the whole set be assembled again"
@@ -285,11 +285,11 @@ fn a_layer_switched_off_inside_a_block_patches_the_references_in_place() {
          selecting its entity"
     );
 
-    let hits = scene.tess.resident_patch_hits.get();
+    let hits = scene.tessellation.resident_patch_hits.get();
     switch(&mut scene, "A", true);
     let on = drawn(&scene);
     assert_eq!(
-        scene.tess.resident_patch_hits.get(),
+        scene.tessellation.resident_patch_hits.get(),
         hits + 1,
         "switching A back on refills the slots the runs kept"
     );

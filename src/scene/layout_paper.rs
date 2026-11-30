@@ -316,14 +316,14 @@ impl Scene {
                 *self.scene.view_state.camera.borrow_mut() = self.original_camera.clone();
                 self.scene.epochs.camera_generation = self.original_camera_generation;
                 self.scene
-                    .tess.last_model_wire_gen
+                    .tessellation.last_model_wire_gen
                     .set(self.original_last_model_wire_gen);
                 self.scene
-                    .tess.transient_prune_floor
+                    .tessellation.transient_prune_floor
                     .set(self.original_prune_floor);
 
                 if self.restore_wire_cache {
-                    *self.scene.tess.wire_cache.borrow_mut() = self.original_wire_cache.take();
+                    *self.scene.tessellation.wire_cache.borrow_mut() = self.original_wire_cache.take();
                 }
                 if self.crossing_space {
                     self.scene.recolor_meshes();
@@ -343,13 +343,13 @@ impl Scene {
         let original_camera = self.view_state.camera.borrow().clone();
         let original_camera_generation = self.epochs.camera_generation;
         let original_wire_cache = if restore_wire_cache {
-            self.tess.wire_cache.borrow_mut().take()
+            self.tessellation.wire_cache.borrow_mut().take()
         } else {
             None
         };
-        let original_last_model_wire_gen = self.tess.last_model_wire_gen.get();
-        let original_prune_floor = self.tess.transient_prune_floor.get();
-        let protected_resident_len = self.tess.resident_wire_sets.borrow().len();
+        let original_last_model_wire_gen = self.tessellation.last_model_wire_gen.get();
+        let original_prune_floor = self.tessellation.transient_prune_floor.get();
+        let protected_resident_len = self.tessellation.resident_wire_sets.borrow().len();
         let (
             original_ps_linetype_scaling,
             original_ps_limit_check,
@@ -392,7 +392,7 @@ impl Scene {
             original_ps_limits_max,
         };
 
-        guard.scene.tess.transient_prune_floor.set(protected_resident_len);
+        guard.scene.tessellation.transient_prune_floor.set(protected_resident_len);
         if layout_changed {
             guard.scene.current_layout = layout.to_string();
             guard.scene.load_layout_header_fields();

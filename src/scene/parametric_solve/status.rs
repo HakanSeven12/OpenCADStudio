@@ -66,9 +66,9 @@ impl Scene {
     }
 
     fn invalidate_constraint_display(&self) {
-        self.tess.resident_wire_sets.borrow_mut().clear();
-        self.tess.tess_memo.borrow_mut().clear();
-        self.tess.resident_tess_memo.borrow_mut().clear();
+        self.tessellation.resident_wire_sets.borrow_mut().clear();
+        self.tessellation.tess_memo.borrow_mut().clear();
+        self.tessellation.resident_tess_memo.borrow_mut().clear();
         self.caches.block_defn_cache.borrow_mut().clear();
         self.caches.hatch_cache.borrow_mut().clear();
         self.caches.frozen_hatch_cache.borrow_mut().clear();

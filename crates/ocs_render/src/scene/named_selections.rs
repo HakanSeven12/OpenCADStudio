@@ -290,6 +290,23 @@ impl Scene {
         true
     }
 
+    /// The members of set `name` that exist in the current space.
+    pub fn named_selection_members_here(&self, name: &str) -> Vec<Handle> {
+        let Some((_, members)) = self.named_selection(name) else {
+            return Vec::new();
+        };
+        let space = self.interaction_block_handle();
+        members
+            .into_iter()
+            .filter(|&handle| {
+                !matches!(
+                    self.member_reach(handle, space),
+                    Reach::Erased | Reach::OtherSpace
+                )
+            })
+            .collect()
+    }
+
     /// The members of a set that a recall selects in the current space, and
     /// how many it leaves out because they are erased, in another space, or
     /// out of reach of a pick.
@@ -322,7 +339,7 @@ impl Scene {
         let common = entity.common();
         if common.owner_handle != space && !common.owner_handle.is_null() {
             Reach::OtherSpace
-        } else if self.layer_hidden(&common.layer)
+        } else if self.entity_layer_hidden(handle, &common.layer)
             || self.display_entity_invisible(common)
             || self.entity_temporarily_hidden(handle)
             || (!self.display_settings.pick_locked && self.is_layer_locked(handle))

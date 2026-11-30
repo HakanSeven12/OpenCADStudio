@@ -3,7 +3,7 @@
 //! `NAMEDSEL` step; `app::commands::named_selections_palette` handles it.
 
 use document::Handle;
-use iced::widget::{column, container, row, text_input, Space};
+use iced::widget::{checkbox, column, container, row, text_input, Space};
 use iced::{Element, Fill, Length};
 
 use crate::ui::dock::PanelId;
@@ -55,6 +55,8 @@ pub enum NamedSelectionsMsg {
     Delete,
     Hide,
     Isolate,
+    /// The "Show hidden and locked" check box.
+    ShowHidden(bool),
     /// The list was scrolled: its offset and its viewport height.
     Scrolled {
         offset: f32,
@@ -65,6 +67,9 @@ pub enum NamedSelectionsMsg {
 #[derive(Debug, Default)]
 pub struct NamedSelectionsPalette {
     pub show: bool,
+    /// "Show hidden and locked": the picked set's hidden members show and
+    /// its locked members can be edited. Off each time the palette opens.
+    pub show_hidden: bool,
     /// The name of the set the user picked.
     pub picked: Option<String>,
     /// The name typed in the Save box, while it is open.
@@ -194,7 +199,14 @@ pub fn view<'a>(
     ]
     .spacing(km::TOOL_GAP)
     .align_y(iced::Center);
-    let mut body = column![kit::band(column![first, second].spacing(km::TOOL_GAP))];
+    let show_hidden = checkbox(palette.show_hidden)
+        .label(crate::t!("Show hidden and locked").into_owned())
+        .on_toggle(|on| msg(NamedSelectionsMsg::ShowHidden(on)))
+        .size(13)
+        .text_size(11);
+    let mut body = column![kit::band(
+        column![first, second, show_hidden].spacing(km::TOOL_GAP)
+    )];
     if let Some(name) = &palette.save_name {
         body = body.push(kit::band(
             row![

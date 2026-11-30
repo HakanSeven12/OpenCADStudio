@@ -244,7 +244,10 @@ impl Scene {
             return false;
         }
         let common = entity.common();
-        if self.display_entity_invisible(common) || self.entity_temporarily_hidden(common.handle) {
+        if self.display_entity_invisible(common)
+            || self.entity_temporarily_hidden(common.handle)
+            || self.reveal_only(common.handle)
+        {
             return false;
         }
         let layer = self.session.document.layers.get(&common.layer);

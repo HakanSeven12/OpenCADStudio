@@ -259,6 +259,11 @@ pub struct Visibility {
     pub block_construction_hidden: rustc_hash::FxHashSet<Handle>,
     /// Session-only ISOLATEOBJECTS / HIDEOBJECTS state. Never written to DWG/DXF.
     pub object_isolation: ObjectIsolationState,
+    /// Session-only reveal of a saved selection set's members (the Selection
+    /// Sets palette's "Show hidden and locked"): they draw although their
+    /// state hides them, and their layer lock does not apply. Never written
+    /// to DWG/DXF; no undo step.
+    pub revealed: rustc_hash::FxHashSet<Handle>,
     /// Session-only LAYWALK per-space visible-layer sets. In-memory only;
     /// never serialized and never touches the layer table, so undo is
     /// unaffected and a document replace drops it with the rest of the
@@ -285,6 +290,7 @@ impl Visibility {
         Self {
             visibility_states: HashMap::default(),
             object_isolation: ObjectIsolationState::default(),
+            revealed: Default::default(),
             layer_walk: LayerWalkState::default(),
             reference_only: Default::default(),
             mtext_editor_hidden: None,

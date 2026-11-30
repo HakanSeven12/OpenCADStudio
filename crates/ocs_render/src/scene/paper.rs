@@ -665,6 +665,8 @@ impl Scene {
             let common = entity.common();
             if common.invisible
                 || self.entity_temporarily_hidden(handle)
+                // A plot shows what HIDEOBJECTS hides as hidden, revealed or not.
+                || self.session.visibility.object_isolation.hides(handle)
                 || layer_hidden(&common.layer)
                 || !layer_plottable(&common.layer)
                 || self.layer_frozen_in(&common.layer, frozen)

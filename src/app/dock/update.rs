@@ -740,7 +740,12 @@ impl OpenCADStudio {
                     PanelId::PointCloudManager => self.pc_manager.show = true,
                     PanelId::Count => self.set_count_palette(true),
                     PanelId::GeometryCleanup => self.geometry_cleanup.show = true,
-                    PanelId::NamedSelections => self.named_selections.show = true,
+                    PanelId::NamedSelections => {
+                        if !self.named_selections.show {
+                            self.named_selections.show_hidden = false;
+                        }
+                        self.named_selections.show = true;
+                    }
                     PanelId::BricscadVisibility => self.set_bricscad_visibility_panel(true),
                     PanelId::SheetSetManager => self.show_sheet_set_manager(true),
                     PanelId::Files => self.set_files_palette(true),
@@ -844,6 +849,7 @@ impl OpenCADStudio {
             PanelId::NamedSelections => {
                 self.named_selections.show = false;
                 self.named_selections.close_boxes();
+                self.apply_named_selection_reveal();
             }
             PanelId::BricscadVisibility => self.bricscad_visibility.show = false,
             PanelId::SheetSetManager => {

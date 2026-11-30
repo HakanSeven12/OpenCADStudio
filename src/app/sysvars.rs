@@ -4,6 +4,7 @@
 //! variables and the function that answers for them.
 
 use super::*;
+use crate::ui::messages::StatusBarMsg;
 
 /// What SETVAR says about a variable, and whether the value changed (or the
 /// refusal to show).
@@ -3819,14 +3820,14 @@ fn setvar_view_grid(
         }
         ("GRIDMODE", "0" | "1") => {
             if (value == "1") != app.show_grid {
-                return Some(Task::done(Message::ToggleGrid));
+                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleGrid)));
             }
         }
         // 2 (only objects with configured properties) shows the
         // panel for every object, as no per-type list exists.
         ("QPMODE", "0" | "1" | "2") => {
             if (value != "0") != app.quick_properties {
-                return Some(Task::done(Message::ToggleQuickProperties));
+                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleQuickProperties)));
             }
         }
         ("QPLOCATION", "0" | "1") => {

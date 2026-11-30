@@ -9,6 +9,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::PanelsMsg;
 
 #[test]
 fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
@@ -965,9 +966,9 @@ fn open_in_layer_manager_then_layers_again() {
     let _ = app.update(Message::FilterDialog(FilterMsg::ShowLayers));
     assert!(app.show_layers);
     assert!(app.dock_panel_visible(crate::ui::dock::PanelId::Layers));
-    let _ = app.update(Message::ToggleLayers);
+    let _ = app.update(Message::Panels(PanelsMsg::ToggleLayers));
     assert!(!app.show_layers);
-    let _ = app.update(Message::ToggleLayers);
+    let _ = app.update(Message::Panels(PanelsMsg::ToggleLayers));
     assert!(app.show_layers);
     assert!(app.dock_panel_visible(crate::ui::dock::PanelId::Layers));
 }

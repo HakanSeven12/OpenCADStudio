@@ -9,6 +9,7 @@ use crate::ui::style::common::muted_style;
 use crate::ui::style::form::dialog_button;
 use iced::widget::{Space, column, container, row, text};
 use iced::{Background, Element, Fill, Length, Theme};
+use crate::ui::messages::FileOpenMsg;
 
 /// GitHub issues page linked from the help window, so web users can report
 /// missing or broken behavior where it will be seen.
@@ -43,7 +44,7 @@ pub fn view_window(sizing: crate::ui::modal::ModalSizing) -> Element<'static, Me
 
     let report_button = dialog_button(
         crate::t!("Report an issue"),
-        Message::OpenUrl(XREF_ISSUES_URL.to_string()),
+        Message::FileOpen(FileOpenMsg::OpenUrl(XREF_ISSUES_URL.to_string())),
         true,
     );
     let close_button = dialog_button(crate::t!("Close"), Message::CloseModal, false);

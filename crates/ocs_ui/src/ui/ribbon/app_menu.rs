@@ -11,6 +11,8 @@ use crate::ui::message::Message;
 use crate::ui::icons;
 use crate::ui::style::chrome;
 use crate::ui::wrap_bar::PosReport;
+use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::FileOpenMsg;
 
 /// The application menu's dropdown id.
 pub const APP_MENU_ID: &str = "APP_MENU";
@@ -55,7 +57,7 @@ impl Ribbon {
             )
         };
         let logo = button(logo)
-            .on_press(Message::ToggleRibbonDropdown(APP_MENU_ID.to_string()))
+            .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(APP_MENU_ID.to_string())))
             .padding(padding)
             .style(move |theme: &Theme, status| {
                 // A pointer on it outlines it and lifts its fill a little.
@@ -109,7 +111,7 @@ impl Ribbon {
                     .file_name()
                     .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
                     .into_owned();
-                Item::new(name, Message::OpenRecent(path.clone()))
+                Item::new(name, Message::FileOpen(FileOpenMsg::OpenRecent(path.clone())))
                     .icon(icons::DOC)
                     .tip(path.display().to_string())
             }));

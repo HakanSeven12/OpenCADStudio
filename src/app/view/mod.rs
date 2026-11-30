@@ -345,6 +345,7 @@ use crate::ui::messages::OsWindowMsg;
 use crate::ui::messages::WebMsg;
 use crate::ui::messages::RecentMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::FileOpenMsg;
 
 // Re-export the text-input element ids so sibling modules can address them at
 // the `view::` path as before the split.
@@ -4661,7 +4662,7 @@ impl OpenCADStudio {
         // Drawings handed over by a second launch (single instance). Inert in a
         // process that lost the port election, so it costs nothing there.
         #[cfg(not(target_arch = "wasm32"))]
-        let single_instance = crate::io::single_instance::subscribe().map(Message::OpenExternal);
+        let single_instance = crate::io::single_instance::subscribe().map(|v0| Message::FileOpen(FileOpenMsg::OpenExternal(v0)));
         #[cfg(target_arch = "wasm32")]
         let single_instance = Subscription::none();
         // Drain plugin-to-host requests on a timer when any plugin is loaded.
@@ -4922,7 +4923,7 @@ fn doc_tab_menu_items(
     }
     items.push(Item::Separator);
     items.push(Item::new(t!("New"), Message::Tab(TabMsg::New)));
-    items.push(Item::new(t!("Open"), Message::OpenFile));
+    items.push(Item::new(t!("Open"), Message::FileOpen(FileOpenMsg::OpenFile)));
     items.push(Item::new(t!("Save All"), Message::DocTab(DocTabMsg::SaveAll)));
     items.push(Item::new(t!("Close All"), Message::DocTab(DocTabMsg::CloseAll)));
     items.push(Item::Separator);
@@ -5485,7 +5486,7 @@ fn start_page_content<'a>(
                 None => head.into(),
             }
         },
-        outline_btn(crate::tr!("start", "open-file"), Message::OpenFile).into(),
+        outline_btn(crate::tr!("start", "open-file"), Message::FileOpen(FileOpenMsg::OpenFile)).into(),
         donate_btn.into(),
     ])
     .spacing_x(crate::ui::style::start_metrics::ACTION_GAP)
@@ -5525,9 +5526,9 @@ fn start_page_content<'a>(
     #[cfg(target_arch = "wasm32")]
     secondary_items.push(
         button(text(crate::t!("OCS Desktop")).size(crate::ui::style::start_metrics::ACTION_TEXT))
-            .on_press(Message::OpenUrl(
+            .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(
                 "https://github.com/HakanSeven12/OpenCADStudio/releases/latest".to_string(),
-            ))
+            )))
             .padding(crate::ui::style::start_metrics::ACTION_PAD)
             .style(|theme: &Theme, status| start_action_shape(button::primary(theme, status)))
             .into(),
@@ -5549,9 +5550,9 @@ fn start_page_content<'a>(
         .spacing(7)
         .align_y(iced::Center),
     )
-    .on_press(Message::OpenUrl(
+    .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(
         "https://www.reddit.com/r/OpenCADStudio/".to_string(),
-    ))
+    )))
     .padding(crate::ui::style::start_metrics::ACTION_PAD)
     .style(|theme: &Theme, status| {
         let pair = match status {
@@ -5592,7 +5593,7 @@ fn start_page_content<'a>(
             .width(Fill.max(300.0)),
         )
         .interaction(iced::mouse::Interaction::Pointer)
-        .on_press(Message::OpenUrl("https://open-aec.com/".to_string())),
+        .on_press(Message::FileOpen(FileOpenMsg::OpenUrl("https://open-aec.com/".to_string()))),
     ]
     .spacing(crate::ui::style::start_metrics::GAP_L)
     .align_x(iced::alignment::Horizontal::Center)
@@ -5725,7 +5726,7 @@ fn start_page_content<'a>(
             list = list.push(
                 mouse_area(card)
                     .interaction(iced::mouse::Interaction::Pointer)
-                    .on_press(Message::OpenUrl(crate::videos::watch_url(&v.id))),
+                    .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(crate::videos::watch_url(&v.id)))),
             );
         }
         if videos.is_empty() {
@@ -5762,7 +5763,7 @@ fn start_page_content<'a>(
             }),
         )
         .interaction(iced::mouse::Interaction::Pointer)
-        .on_press(Message::OpenUrl(crate::videos::PLAYLIST_URL.to_string()));
+        .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(crate::videos::PLAYLIST_URL.to_string())));
         container(column![
             iced::widget::scrollable(list).height(Fill),
             Space::new().height(iced::Length::Fixed(
@@ -5842,7 +5843,7 @@ fn start_page_content<'a>(
             list = list.push(
                 mouse_area(card)
                     .interaction(iced::mouse::Interaction::Pointer)
-                    .on_press(Message::OpenUrl(discussion.url.clone())),
+                    .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(discussion.url.clone()))),
             );
         }
         if discussions.is_empty() {
@@ -5883,9 +5884,9 @@ fn start_page_content<'a>(
             }),
         )
         .interaction(iced::mouse::Interaction::Pointer)
-        .on_press(Message::OpenUrl(
+        .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(
             crate::discussions::DISCUSSIONS_URL.to_string(),
-        ));
+        )));
         container(column![
             iced::widget::scrollable(list).height(Fill),
             Space::new().height(iced::Length::Fixed(
@@ -5975,9 +5976,9 @@ fn start_page_content<'a>(
             }),
         )
         .interaction(iced::mouse::Interaction::Pointer)
-        .on_press(Message::OpenUrl(
+        .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(
             "https://patreon.com/HakanSeven12".to_string(),
-        ));
+        )));
         container(column![
             iced::widget::scrollable(list).height(Fill),
             Space::new().height(iced::Length::Fixed(
@@ -6254,7 +6255,7 @@ fn recent_tiles<'a>(
             ]
             .spacing(crate::ui::style::start_metrics::GAP_S),
         )
-        .on_press(Message::OpenRecent(path.clone()))
+        .on_press(Message::FileOpen(FileOpenMsg::OpenRecent(path.clone())))
         .padding(6)
         .width(if large { Fill } else { iced::Length::Shrink })
         .style(|theme: &Theme, status| button::Style {
@@ -6423,7 +6424,7 @@ pub(super) fn recent_files_panel<'a>(
                 .spacing(crate::ui::style::start_metrics::GAP_M)
                 .align_y(iced::Center),
             )
-            .on_press(Message::OpenRecent(path_for_open))
+            .on_press(Message::FileOpen(FileOpenMsg::OpenRecent(path_for_open)))
             .padding([6, 12])
             .width(Fill)
             .style(move |theme: &Theme, status| button::Style {

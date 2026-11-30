@@ -6,6 +6,7 @@ use iced::Element;
 use crate::ui::message::Message;
 use crate::ui::statusbar::status_menu::Entry;
 use crate::ui::style::scale_manager::ScaleManagerMsg;
+use crate::ui::messages::StatusBarMsg;
 
 /// - `is_model`: true = model space (dispatches SetAnnotationScale), false = paper space (SetViewportScale).
 /// - `current_anno_scale`: current annotation_scale from Scene (used to highlight active row in model space).
@@ -33,9 +34,9 @@ pub fn menu_entries(
                             .unwrap_or(false))
             };
             let msg = if is_model {
-                Message::SetAnnotationScale(label.clone())
+                Message::StatusBar(StatusBarMsg::SetAnnotationScale(label.clone()))
             } else {
-                Message::SetViewportScale(label.clone())
+                Message::StatusBar(StatusBarMsg::SetViewportScale(label.clone()))
             };
             Entry::close(scale_row(label.clone(), active, msg))
         })

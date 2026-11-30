@@ -3799,7 +3799,7 @@ impl OpenCADStudio {
             Task::batch(
                 cfg.files
                     .into_iter()
-                    .map(|p| Task::done(Message::OpenExternal(p))),
+                    .map(|p| Task::done(Message::FileOpen(FileOpenMsg::OpenExternal(p)))),
             )
         } else if cfg.new || !cfg.script_lines.is_empty() {
             Task::done(Message::Tab(TabMsg::New))
@@ -4050,3 +4050,5 @@ use crate::ui::messages::WebMsg;
 use crate::ui::messages::UpdateMsg;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::TabMsg;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ui::messages::FileOpenMsg;

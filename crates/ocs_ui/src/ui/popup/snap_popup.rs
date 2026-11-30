@@ -9,6 +9,7 @@ use crate::snap::{SnapType, Snapper, ALL_SNAP_MODES};
 use crate::t;
 use crate::ui::statusbar::status_menu::Entry;
 use crate::ui::messages::SnapMsg;
+use crate::ui::messages::StatusBarMsg;
 
 pub fn menu_entries<'a>(
     snapper: &'a Snapper,
@@ -38,7 +39,7 @@ pub fn menu_entries<'a>(
     for plane in IsoPlane::ALL {
         iso_planes = iso_planes.push(
             button(text(t!(plane.label())).size(10))
-                .on_press(Message::SetIsoPlane(plane))
+                .on_press(Message::StatusBar(StatusBarMsg::SetIsoPlane(plane)))
                 .style(if isometric && iso_plane == plane {
                     button::primary
                 } else {
@@ -50,7 +51,7 @@ pub fn menu_entries<'a>(
     let drafting = column![
         row![
             checkbox(isometric)
-                .on_toggle(|_| Message::ToggleIsometricDrafting)
+                .on_toggle(|_| Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting))
                 .size(14),
             text(t!("Isometric drafting")).size(11),
         ]
@@ -114,7 +115,7 @@ fn snap_row<'a>(snap_type: SnapType, label: &'a str, active: bool) -> Element<'a
         .align_y(iced::Center);
 
     button(content)
-        .on_press(Message::ToggleSnap(snap_type))
+        .on_press(Message::StatusBar(StatusBarMsg::ToggleSnap(snap_type)))
         .style(button::subtle)
         .width(Fill)
         .padding([3, 8])

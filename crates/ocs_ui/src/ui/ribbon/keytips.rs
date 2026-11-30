@@ -27,6 +27,7 @@ use crate::modules::{RibbonItem, ToolDef};
 use crate::ui::wrap_bar::{fresh_bounds, PosReport};
 use crate::ui::window::xref_manager::XrefMsg;
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::PanelsMsg;
 
 /// Key tip input, from the keyboard listener or automation.
 #[derive(Debug, Clone)]
@@ -756,7 +757,7 @@ fn dropdown_tip(scope: &str, id: &'static str) -> Tip {
         anchor: id.to_string(),
         target: id.into(),
         code: code(scope, id).map(str::to_string),
-        action: Action::Open(Message::ToggleRibbonDropdown(id.to_string())),
+        action: Action::Open(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string()))),
     }
 }
 
@@ -912,7 +913,7 @@ impl Ribbon {
             return Vec::new();
         }
         use super::qat::{QAT_SWITCH_ID, QAT_UI_ID};
-        let open = |id: &str| Action::Open(Message::ToggleRibbonDropdown(id.to_string()));
+        let open = |id: &str| Action::Open(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())));
         let codes = qat_codes(&self.layout.qat);
         self.layout
             .qat
@@ -1020,7 +1021,7 @@ impl Ribbon {
                 anchor: collapsed,
                 target: group.title.into(),
                 code: code(scope, group.title).map(str::to_string),
-                action: Action::Open(Message::ToggleRibbonPanel(group.title.to_string())),
+                action: Action::Open(Message::Panels(PanelsMsg::ToggleRibbonPanel(group.title.to_string()))),
             };
             let key = extras::panel_key(scope, group.title);
             // The panel's dialog launcher, with or without a slide-out.
@@ -1050,7 +1051,7 @@ impl Ribbon {
                 anchor: id.to_string(),
                 target: group.title.into(),
                 code: code(scope, group.title).map(str::to_string),
-                action: Action::Open(Message::ToggleRibbonDropdown(id.to_string())),
+                action: Action::Open(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string()))),
             };
             // In the open flyout the code reaches the slide-out.
             if was_collapsed && self.collapsed_open.as_deref() != Some(group.title) {
@@ -1099,7 +1100,7 @@ impl Ribbon {
                     code(open, cmd).map_or_else(|| (position + 1).to_string(), str::to_string),
                 ),
                 action: if submenu {
-                    Action::Open(Message::ToggleRibbonDropdown(cmd.to_string()))
+                    Action::Open(Message::Panels(PanelsMsg::ToggleRibbonDropdown(cmd.to_string())))
                 } else {
                     Action::Run(Message::DropdownSelectItem { dropdown_id, cmd })
                 },
@@ -1176,7 +1177,7 @@ impl Ribbon {
             .into_iter()
             .filter_map(|tip| {
                 let code = tip.code?;
-                let dropdown = matches!(tip.action, Action::Open(Message::ToggleRibbonDropdown(_)));
+                let dropdown = matches!(tip.action, Action::Open(Message::Panels(PanelsMsg::ToggleRibbonDropdown(_))));
                 // A collapsed panel's title is centred in a wider box: its
                 // text width places the code beside the words.
                 let title_w = if tip.anchor.starts_with(COLLAPSED_PREFIX) {
@@ -1676,6 +1677,7 @@ fn pill_candidates(
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::PanelsMsg;
     use super::super::layout::{default_qat, QatBuiltin, QatItem, RibbonLayout};
     use super::{qat_codes, Ribbon};
 
@@ -1778,7 +1780,7 @@ mod tests {
             assert_eq!(tip.target, id);
             assert!(matches!(
                 &tip.action,
-                super::Action::Open(crate::ui::message::Message::ToggleRibbonDropdown(open)) if open == id
+                super::Action::Open(crate::ui::message::Message::Panels(PanelsMsg::ToggleRibbonDropdown(open))) if open == id
             ));
         }
     }

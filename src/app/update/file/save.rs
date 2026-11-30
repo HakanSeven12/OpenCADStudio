@@ -4,6 +4,7 @@ use crate::ui::window::wblock::WblockMsg;
 use crate::ui::messages::SaveMsg;
 use crate::ui::messages::WebMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::FileOpenMsg;
 
 impl OpenCADStudio {
     /// Write `source` to `path` (WBLOCK and -WBLOCK): an existing block, the
@@ -1915,10 +1916,10 @@ impl OpenCADStudio {
         self.tabs[i] = crate::app::tab_document::DocumentTab::new_drawing(self.tab_counter);
         self.active_tab = i;
         self.apply_display_defaults(i);
-        self.update(Message::OpenPathPicked(Some((
+        self.update(Message::FileOpen(FileOpenMsg::OpenPathPicked(Some((
             conflict.path,
             metadata.len(),
-        ))))
+        )))))
     }
 
     pub(in crate::app) fn on_save_file(&mut self) -> Task<Message> {

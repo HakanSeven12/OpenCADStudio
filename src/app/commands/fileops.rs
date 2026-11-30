@@ -3,6 +3,8 @@ use crate::ui::messages::SaveMsg;
 #[cfg(target_arch = "wasm32")]
 use crate::ui::messages::WebMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::FileOpenMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -78,7 +80,7 @@ impl OpenCADStudio {
                 self.command_line.push_info(&c.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(c));
             }
-            "OPEN" => return Some(Task::done(Message::OpenFile)),
+            "OPEN" => return Some(Task::done(Message::FileOpen(FileOpenMsg::OpenFile))),
             cmd if cmd.starts_with("OPEN ") => {
                 let path = cmd["OPEN ".len()..].trim().trim_matches('"');
                 if path.is_empty() {
@@ -512,7 +514,7 @@ impl OpenCADStudio {
             // drafting aid, the same state the status-bar pill drives. Camera
             // projection is a separate concern: PARALLEL / PERSP, driven by the
             // Projection ribbon group.
-            "ORTHO" => return Some(Task::done(Message::ToggleOrtho)),
+            "ORTHO" => return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleOrtho))),
             "PARALLEL" => return Some(Task::done(Message::SetProjection(true))),
             "PERSP" => return Some(Task::done(Message::SetProjection(false))),
             // LAYERS opens the Layer Manager pallet (its close button or
@@ -792,12 +794,12 @@ impl OpenCADStudio {
             }
             // As a message: under SDI the open closes this tab, which the
             // OPEN prompt's own command step may still be indexing.
-            Task::done(Message::OpenRecent(path))
+            Task::done(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
         }
         #[cfg(target_arch = "wasm32")]
         {
             let _ = path;
-            Task::done(Message::OpenFile)
+            Task::done(Message::FileOpen(FileOpenMsg::OpenFile))
         }
     }
 

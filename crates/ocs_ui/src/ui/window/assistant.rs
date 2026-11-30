@@ -24,6 +24,7 @@ use crate::ui::message::Message;
 use crate::ui::dock::{Chrome, PanelId};
 use crate::ui::kit;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
+use crate::ui::messages::FileOpenMsg;
 
 pub const ICON: &[u8] = include_bytes!("../../../../../assets/icons/assistant.svg");
 pub const INPUT_ID: &str = "assistant-input";
@@ -873,7 +874,7 @@ fn item_view<'a>(i: usize, item: &'a Item, theme: &'a Theme) -> Element<'a, Mess
             content.items(),
             markdown::Settings::with_text_size(ui_text::UI, theme),
         )
-        .map(|uri| Message::OpenUrl(uri.to_string())),
+        .map(|uri| Message::FileOpen(FileOpenMsg::OpenUrl(uri.to_string()))),
         Item::Note(n) => {
             // Thinking summaries: keep the latest line short.
             let last = n.trim().lines().last().unwrap_or("").trim();

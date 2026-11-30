@@ -1407,6 +1407,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod ui_state_tests {
+    use crate::ui::messages::PanelsMsg;
     use crate::app::{Message, OpenCADStudio};
 
     /// #2616: the Layer Manager and the file tabs come back as they were left.
@@ -1416,7 +1417,7 @@ mod ui_state_tests {
         app.automation_op(r#"{"op":"new"}"#);
         app.open_layers_pallet();
         app.open_blocks_palette(None);
-        let _ = app.update(Message::ToggleFileTabs);
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleFileTabs));
         let saved = app.current_config();
         assert!(saved.show_layers);
         assert!(saved.show_block_palette);
@@ -1436,7 +1437,7 @@ mod ui_state_tests {
         use crate::ui::dock::PanelId;
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
-        let _ = app.update(Message::ToggleXrefManager);
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleXrefManager));
         assert!(app.dock_panel_visible(PanelId::ExternalReferences));
         let place = app.dock.location(PanelId::ExternalReferences);
         let saved = app.current_config();

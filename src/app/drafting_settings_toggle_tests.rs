@@ -8,6 +8,7 @@ use crate::ui::window::drafting_settings::DraftingSettingsTab;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::drafting_settings::DraftingMsg;
 use crate::ui::messages::ViewportMsg;
+use crate::ui::messages::StatusBarMsg;
 
 /// The dialog open as the app opens it: a tool window, with the keyboard.
 fn app_with_open_dialog() -> OpenCADStudio {
@@ -38,7 +39,7 @@ fn checkboxes(app: &OpenCADStudio) -> (bool, bool) {
 #[test]
 fn a_snap_click_while_the_dialog_has_the_keyboard_shows_in_it() {
     let mut app = app_with_open_dialog();
-    let _ = app.update_root(Message::ToggleGridSnap);
+    let _ = app.update_root(Message::StatusBar(StatusBarMsg::ToggleGridSnap));
     assert!(app.snapper.grid_snap(), "the click turns the snap on");
     assert_eq!(checkboxes(&app), (false, true), "the checkbox follows");
     assert!(
@@ -54,7 +55,7 @@ fn a_snap_click_while_the_dialog_has_the_keyboard_shows_in_it() {
 #[test]
 fn a_grid_click_while_the_dialog_has_the_keyboard_shows_in_it() {
     let mut app = app_with_open_dialog();
-    let _ = app.update_root(Message::ToggleGrid);
+    let _ = app.update_root(Message::StatusBar(StatusBarMsg::ToggleGrid));
     assert!(app.show_grid, "the click turns the grid on");
     assert_eq!(checkboxes(&app), (true, false));
 
@@ -66,7 +67,7 @@ fn a_grid_click_while_the_dialog_has_the_keyboard_shows_in_it() {
 fn a_snap_click_keeps_a_change_made_in_the_dialog() {
     let mut app = app_with_open_dialog();
     in_dialog(&mut app, Message::Drafting(DraftingMsg::SettingsToggleGrid));
-    let _ = app.update_root(Message::ToggleGridSnap);
+    let _ = app.update_root(Message::StatusBar(StatusBarMsg::ToggleGridSnap));
     assert_eq!(checkboxes(&app), (true, true));
     assert!(
         app.drafting_settings_dirty(),

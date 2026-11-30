@@ -2045,6 +2045,7 @@ fn rename_symbol(doc: &mut document::Document, ty: &str, old: &str, new: &str) -
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::StatusBarMsg;
     use crate::ui::messages::GripMsg;
     use crate::app::OpenCADStudio;
 
@@ -2431,11 +2432,11 @@ mod tests {
         assert!(app.dyn_input);
 
         // F12 turns it off temporarily (negative) and restores the mode.
-        let _ = app.update(crate::app::Message::ToggleDynInput);
+        let _ = app.update(crate::app::Message::StatusBar(StatusBarMsg::ToggleDynInput));
         assert!(!app.dyn_input);
         assert_eq!(app.dyn_mode, -1);
 
-        let _ = app.update(crate::app::Message::ToggleDynInput);
+        let _ = app.update(crate::app::Message::StatusBar(StatusBarMsg::ToggleDynInput));
         assert!(app.dyn_input);
         assert_eq!(app.dyn_mode, 1);
     }

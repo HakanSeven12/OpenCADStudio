@@ -9,6 +9,7 @@ use crate::ui::interface_settings::{InterfaceMsg, Snapshot, INTERFACE_SETTINGS_I
 use crate::ui::ribbon::RibbonLayout;
 use crate::ui::window::options::OptionsMsg;
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::PanelsMsg;
 
 /// The theme names the popover offers: every built-in theme, then Custom.
 /// Built once; the list does not change while the app runs.
@@ -65,7 +66,7 @@ impl OpenCADStudio {
             }
             InterfaceMsg::FileTabsShown(shown) => {
                 if self.show_file_tabs != shown {
-                    return self.update(Message::ToggleFileTabs);
+                    return self.update(Message::Panels(PanelsMsg::ToggleFileTabs));
                 }
             }
             InterfaceMsg::FileTabsAbove(above) => {
@@ -223,7 +224,7 @@ mod tests {
         let _ = app.update(Message::Interface(M::Open));
         assert!(app.interface_settings_open());
         // A press outside it closes it as any ribbon dropdown.
-        let _ = app.update(Message::CloseRibbonDropdown);
+        let _ = app.update(Message::Panels(PanelsMsg::CloseRibbonDropdown));
         assert!(!app.interface_settings_open());
         // INTERFACESETTINGS opens it.
         app.automation_op(r#"{"op":"new"}"#);

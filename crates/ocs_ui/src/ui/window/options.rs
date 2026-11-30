@@ -18,6 +18,9 @@ use crate::ui::messages::SaveMsg;
 use crate::ui::messages::GripMsg;
 use crate::ui::messages::PluginMsg;
 use crate::ui::messages::SnapMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::FileOpenMsg;
 
 /// Width of the vertical tab rail. Wide enough for the longest translated
 /// page name; German and Russian are the ones that set it.
@@ -993,7 +996,7 @@ pub fn view_window<'a>(
         .push(
             row![
                 iced::widget::checkbox(lineweight_display)
-                    .on_toggle(|_| Message::ToggleLineweightDisplay)
+                    .on_toggle(|_| Message::StatusBar(StatusBarMsg::ToggleLineweightDisplay))
                     .size(15),
                 text(crate::t!("Show Lineweight")).size(12),
             ]
@@ -2087,7 +2090,7 @@ pub fn view_window<'a>(
                 .size(12)
                 .width(Fill),
             button(text(crate::t!("Drafting Settings…")).size(11))
-                .on_press(Message::ToggleSnapPopup)
+                .on_press(Message::StatusBar(StatusBarMsg::ToggleSnapPopup))
                 .padding([4, 10])
                 .style(button::secondary),
         ]
@@ -2132,7 +2135,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(prefs.show_viewcube)
-                .on_toggle(Message::ShowViewCubeChanged)
+                .on_toggle(|v0| Message::Panels(PanelsMsg::ShowViewCubeChanged(v0)))
                 .size(15),
             text(crate::t!("Show the navigation cube (NAVVCUBE)")).size(12),
         ]
@@ -2141,7 +2144,7 @@ pub fn view_window<'a>(
         Space::new().height(10),
         row![
             iced::widget::checkbox(prefs.show_ucs_icon)
-                .on_toggle(Message::ShowUcsIconChanged)
+                .on_toggle(|v0| Message::Panels(PanelsMsg::ShowUcsIconChanged(v0)))
                 .size(15),
             text(crate::t!("Show the UCS icon (UCSICON)")).size(12),
         ]
@@ -2286,7 +2289,7 @@ pub fn view_window<'a>(
                         show_history_options,
                         |choice| choice.label.clone(),
                     )
-                    .on_select(|choice| Message::ShowHistChanged(choice.value))
+                    .on_select(|choice| Message::Panels(PanelsMsg::ShowHistChanged(choice.value)))
                     .width(Fill),
                 ]
                 .spacing(10)
@@ -2310,7 +2313,7 @@ pub fn view_window<'a>(
             .padding([4, 10])
             .style(button::secondary);
         if let Some(path) = path {
-            open = open.on_press(Message::OpenFolder(path));
+            open = open.on_press(Message::FileOpen(FileOpenMsg::OpenFolder(path)));
         }
         let mut buttons = row![open].spacing(6);
         if let Some((folder, moved)) = movable {

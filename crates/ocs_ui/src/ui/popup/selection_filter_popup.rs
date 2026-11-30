@@ -11,6 +11,7 @@ use iced::{Background, Element, Fill, Theme};
 use crate::ui::message::Message;
 use crate::ui::statusbar::status_menu::Entry;
 use crate::ui::messages::SelectionMsg;
+use crate::ui::messages::StatusBarMsg;
 
 /// - `types`: entity-type names present in the current layout.
 /// - `excluded`: types currently filtered out (unchecked).
@@ -68,7 +69,7 @@ fn type_row(name: String, included: bool) -> Element<'static, Message> {
     let content = row![check, lbl].spacing(6).align_y(iced::Center);
 
     button(content)
-        .on_press(Message::ToggleSelectionFilterType(name))
+        .on_press(Message::StatusBar(StatusBarMsg::ToggleSelectionFilterType(name)))
         .style(button::subtle)
         .width(Fill)
         .padding([4, 10])

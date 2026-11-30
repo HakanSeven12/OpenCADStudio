@@ -126,6 +126,7 @@ mod xref_attach;
 // path (`commands::DrawOrderRefCommand`) from `update.rs`, so re-export it at
 // the module root to keep that path valid.
 pub(crate) use view::DrawOrderCommand;
+use crate::ui::messages::FileOpenMsg;
 
 /// A point modifier a toolbar button sends (`_ENDP`, `_FROM`, ...): only
 /// these macro words, so a button running INSERT or INTERSECT stays a command.
@@ -689,7 +690,7 @@ impl OpenCADStudio {
         if let Some(path_str) = cmd.strip_prefix("OPEN_RECENT:") {
             let path = PathBuf::from(path_str);
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            return Some(Task::done(Message::OpenPathPicked(Some((path, size)))));
+            return Some(Task::done(Message::FileOpen(FileOpenMsg::OpenPathPicked(Some((path, size))))));
         }
 
         // The Start (welcome) tab has no drawing to act on, so a drawing

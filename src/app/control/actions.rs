@@ -375,6 +375,8 @@ use crate::ui::messages::StyleRenameMsg;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::ui::messages::ExternalChangeMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::PanelsMsg;
 
 /// Read and decode an `embed_image` picture (run on a worker thread).
 #[cfg(not(target_arch = "wasm32"))]
@@ -3146,7 +3148,7 @@ impl OpenCADStudio {
                     _ => return Err(failure("invalid_value", "Unknown sheet set action")),
                 })
             }
-            "ribbon_dropdown" => Message::ToggleRibbonDropdown(string(req, "value")?.into()),
+            "ribbon_dropdown" => Message::Panels(PanelsMsg::ToggleRibbonDropdown(string(req, "value")?.into())),
             // The Password Protected PDF window, one field per call:
             // "password=<text>", "show=0|1", "remember=0|1", "ok", "cancel" or
             // "help".
@@ -5497,11 +5499,11 @@ impl OpenCADStudio {
                 _ => return Err(failure("no_dialog", "No dialog with that button is open")),
             },
             "close_document" => Message::Tab(TabMsg::Close(self.tabs[self.active_tab].id)),
-            "toggle_properties" => Message::ToggleProperties,
-            "toggle_layers" => Message::ToggleLayers,
-            "toggle_grid" => Message::ToggleGrid,
-            "toggle_snap" => Message::ToggleSnapEnabled,
-            "toggle_ortho" => Message::ToggleOrtho,
+            "toggle_properties" => Message::Panels(PanelsMsg::ToggleProperties),
+            "toggle_layers" => Message::Panels(PanelsMsg::ToggleLayers),
+            "toggle_grid" => Message::StatusBar(StatusBarMsg::ToggleGrid),
+            "toggle_snap" => Message::StatusBar(StatusBarMsg::ToggleSnapEnabled),
+            "toggle_ortho" => Message::StatusBar(StatusBarMsg::ToggleOrtho),
             // Choose an entry of the open multi-functional grip menu by its
             // position (0 = first), as a click on it does.
             "grip_menu_pick" => {

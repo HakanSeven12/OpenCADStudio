@@ -6,6 +6,7 @@ use iced::{Element, Fill, Length};
 
 use crate::ui::message::Message;
 use crate::ui::statusbar::status_menu::Entry;
+use crate::ui::messages::StatusBarMsg;
 
 /// Angle increments offered in the picker, in degrees. Matches the common
 /// drafting set and adds the fine 1° step requested in #264.
@@ -62,7 +63,7 @@ fn angle_row<'a>(deg: f32, active: bool) -> Element<'a, Message> {
     let content = row![check, lbl].spacing(6).align_y(iced::Center);
 
     button(content)
-        .on_press(Message::SetPolarAngle(deg))
+        .on_press(Message::StatusBar(StatusBarMsg::SetPolarAngle(deg)))
         .style(button::subtle)
         .width(Fill)
         .padding([4, 10])

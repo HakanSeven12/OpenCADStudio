@@ -2629,6 +2629,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::FileOpenMsg;
     use crate::ui::messages::SnapMsg;
     use crate::ui::messages::ViewportMsg;
     use crate::ui::messages::RecoveryMsg;
@@ -6962,7 +6963,7 @@ DEAD
         app.tabs[target].current_path = Some(canon.clone());
         app.active_tab = 0;
 
-        let _ = app.update(Message::OpenExternal(canon.clone()));
+        let _ = app.update(Message::FileOpen(FileOpenMsg::OpenExternal(canon.clone())));
         assert_eq!(app.active_tab, target, "should have switched to the tab");
         assert!(
             app.opening.is_none(),
@@ -6980,7 +6981,7 @@ DEAD
                 .unwrap(),
         );
         app.active_tab = 0;
-        let _ = app.update(Message::OpenExternal(indirect));
+        let _ = app.update(Message::FileOpen(FileOpenMsg::OpenExternal(indirect)));
         assert_eq!(
             app.active_tab, target,
             "an unresolved spelling of the same path must still match the tab"
@@ -7034,7 +7035,7 @@ DEAD
         assert!(prompt_open(&app), "the first drawing asks for its fonts");
 
         // The queue hands the second drawing over once the first is in.
-        let _ = app.update_root(Message::OpenExternal(b.clone()));
+        let _ = app.update_root(Message::FileOpen(FileOpenMsg::OpenExternal(b.clone())));
         let _ = finish(&mut app, &b);
         assert!(
             prompt_open(&app),
@@ -7064,14 +7065,14 @@ DEAD
         std::fs::write(&a, b"x").unwrap();
         std::fs::write(&b, b"x").unwrap();
 
-        let _ = app.update(Message::OpenExternal(a.clone()));
+        let _ = app.update(Message::FileOpen(FileOpenMsg::OpenExternal(a.clone())));
         assert!(
             app.opening.is_some(),
             "first handoff should start an open, not queue"
         );
         assert!(app.pending_opens.is_empty(), "nothing to queue yet");
 
-        let _ = app.update(Message::OpenExternal(b.clone()));
+        let _ = app.update(Message::FileOpen(FileOpenMsg::OpenExternal(b.clone())));
         assert_eq!(
             app.pending_opens.len(),
             1,

@@ -14,6 +14,7 @@ use crate::t;
 use crate::ui::statusbar::status_menu::Entry;
 
 use crate::modules::draw::units;
+use crate::ui::messages::StatusBarMsg;
 
 pub fn menu_entries(current: i16) -> Vec<Entry<'static>> {
     let mut entries: Vec<Entry<'static>> = units::linear_formats()
@@ -22,7 +23,7 @@ pub fn menu_entries(current: i16) -> Vec<Entry<'static>> {
                 label,
                 sample,
                 code == current,
-                Message::SetLinearFormat(code),
+                Message::StatusBar(StatusBarMsg::SetLinearFormat(code)),
             ))
         })
         .collect();

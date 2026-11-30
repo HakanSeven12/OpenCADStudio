@@ -1761,3 +1761,150 @@ pub enum PdfMsg {
     /// Result of the PDFATTACH file picker.
     AttachPickResult(Result<(std::path::PathBuf, std::sync::Arc<Vec<u8>>), String>),
 }
+
+/// The status bar: its drafting aids, popups and the units, scales and angles it sets: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum StatusBarMsg {
+    /// F6 / UCSDETECT: toggle the dynamic UCS.
+    ToggleDynamicUcs,
+    /// Toggle the global snap on/off (OSNAP button body click).
+    ToggleSnapEnabled,
+    /// Toggle 3D object snap on/off — F4.
+    ToggleSnap3dEnabled,
+    /// Toggle grid-snap on/off — F9 / SNAP status-bar button.
+    ToggleGridSnap,
+    /// Enable or disable isometric drafting.
+    ToggleIsometricDrafting,
+    /// Select one isometric drafting axis pair.
+    SetIsoPlane(crate::ui::prefs::IsoPlane),
+    /// Advance Left → Top → Right, enabling isometric drafting if necessary.
+    CycleIsoPlane,
+    /// Toggle grid display in the viewport — F7 / GRID status-bar button.
+    ToggleGrid,
+    /// Toggle orthogonal drawing constraint — F8 / ORTHO status-bar button.
+    ToggleOrtho,
+    /// Toggle LWDISPLAY header flag — LWT status-bar button.
+    ToggleLineweightDisplay,
+    /// Toggle polar-angle constraint — F10 / POLAR status-bar button.
+    TogglePolar,
+    /// Set polar tracking angle increment (POLAR picker / right-click cycle).
+    SetPolarAngle(f32),
+    /// Open/close the polar-tracking angle picker (POLAR pill caret).
+    TogglePolarPopup,
+    /// Close the polar-tracking angle picker.
+    ClosePolarPopup,
+    /// Set the model-space annotation scale (CANNOSCALE equivalent).
+    SetAnnotationScale(String),
+    /// Set the active viewport's custom_scale (paper space).
+    SetViewportScale(String),
+    ToggleAnnotationVisibility,
+    ToggleAnnotationAutoAdd,
+    /// Status bar: toggle the display lock of the entered or selected viewports.
+    ToggleViewportLock,
+    /// Toggle the scale picker popup open/closed.
+    ToggleScalePopup,
+    /// Close the scale picker popup.
+    CloseScalePopup,
+    /// Toggle the leftmost hamburger's Model/layout list dropdown.
+    ToggleLayoutList,
+    /// Close the Model/layout list dropdown.
+    CloseLayoutList,
+    /// Cycle the coordinate readout mode ($COORDS): static → live → polar.
+    CycleCoordsMode,
+    /// Toggle the status-bar customization menu open/closed.
+    ToggleStatusBarMenu,
+    /// Close the status-bar customization menu.
+    CloseStatusBarMenu,
+    /// Show/hide a single status-bar pill.
+    ToggleStatusPill(crate::ui::statusbar::statusbar_config::StatusPill),
+    /// Toggle whether entity transparency is shown on screen.
+    ToggleTransparencyDisplay,
+    /// Toggle the Quick Properties floating panel.
+    ToggleQuickProperties,
+    /// Toggle selection cycling for overlapping objects.
+    ToggleSelectionCycling,
+    /// Toggle the selection-filter type picker open/closed.
+    ToggleSelectionFilterPopup,
+    /// Close the selection-filter type picker.
+    CloseSelectionFilterPopup,
+    /// Include/exclude an entity type from interactive selection.
+    ToggleSelectionFilterType(String),
+    /// Toggle the drawing-units picker open/closed.
+    ToggleUnitsPopup,
+    /// Close the drawing-units picker.
+    CloseUnitsPopup,
+    /// Set the drawing units (INSUNITS) for the active drawing.
+    SetDrawingUnits(i16),
+    /// LUNITS — how lengths are written, from the status-bar units button.
+    SetLinearFormat(i16),
+    /// Toggle the Isolate pill's action menu open/closed.
+    ToggleIsolatePopup,
+    /// Close the Isolate action menu.
+    CloseIsolatePopup,
+    /// Toggle dynamic input overlay (F12).
+    ToggleDynInput,
+    /// Toggle object snap tracking (F11).
+    ToggleOTrack,
+    /// Toggle an individual snap mode (from popup row click).
+    ToggleSnap(crate::snap::SnapType),
+    /// Open / close the OSNAP popup (▾ arrow click).
+    ToggleSnapPopup,
+    /// Close the OSNAP popup (click-catcher outside the panel).
+    CloseSnapPopup,
+}
+
+/// Which panels, tabs and bars the window shows: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PanelsMsg {
+    /// Toggle the navigation cube (NAVVCUBE).
+    ShowViewCubeChanged(bool),
+    /// Toggle the UCS icon (UCSICON).
+    ShowUcsIconChanged(bool),
+    /// Change when solid history is shown in the current drawing (SHOWHIST).
+    ShowHistChanged(i16),
+    /// Open or close the active viewport's visual-style flyout.
+    ToggleRenderModeMenu(document::entities::ViewportRenderMode),
+    ToggleLayers,
+    /// Open/focus (or close) the Reference Manager palette.
+    ToggleXrefManager,
+    /// Toggle the ViewCube 3D gizmo visibility (NAVVCUBE).
+    ToggleViewCube,
+    /// Toggle the Properties panel visibility (PROPERTIES).
+    ToggleProperties,
+    /// Toggle the Graphic Attributes panel visibility (GRAPHICATTRIBUTES).
+    ToggleGraphicAttributes,
+    /// Toggle the document file tabs at the top (FILETAB).
+    ToggleFileTabs,
+    /// Toggle the layout tabs at the bottom (LAYOUTTAB).
+    ToggleLayoutTabs,
+    /// Toggle clean-screen mode (hide ribbon + side panels).
+    ToggleCleanScreen,
+    /// Toggle a ribbon dropdown open/closed.
+    ToggleRibbonDropdown(String),
+    /// Toggle a collapsed ribbon panel's flyout open/closed (by panel title).
+    ToggleRibbonPanel(String),
+    /// Close any open ribbon dropdown (click-catcher outside the panel).
+    CloseRibbonDropdown,
+}
+
+/// Opening drawings: the file dialog, recent files, links and folders: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum FileOpenMsg {
+    OpenFile,
+    /// File picker returned. `Some((path, size_in_bytes))` → start loading;
+    /// `None` → user cancelled the dialog (no overlay shown).
+    OpenPathPicked(Option<(std::path::PathBuf, u64)>),
+    /// Open a path from the Start tab's recent-documents list (skips the
+    /// file picker; the path is already known).
+    OpenRecent(std::path::PathBuf),
+    /// A second launch handed us a drawing to open (single instance). Queued
+    /// behind any open already in flight — see `pending_opens`.
+    OpenExternal(std::path::PathBuf),
+    /// Open a URL in the system browser (start-page intro video, links).
+    OpenUrl(String),
+    /// User clicked Cancel on the loading overlay. The parser thread keeps
+    /// running but its result is discarded.
+    OpenCancel,
+    /// Reveal one of the application's own folders in the system file manager.
+    OpenFolder(String),
+}

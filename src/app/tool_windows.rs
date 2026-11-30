@@ -1576,6 +1576,7 @@ fn open_window(
 
 #[cfg(test)]
 pub(in crate::app) mod tests {
+    use crate::ui::messages::PanelsMsg;
     use crate::ui::messages::TabMsg;
     use super::*;
     use crate::ui::messages::SpaceMouseMsg;
@@ -2184,7 +2185,7 @@ pub(in crate::app) mod tests {
         let windows = app.os_windows.len();
         assert_eq!(focus_targets(app.dispatch_command("LAYERS")), vec![manager]);
         assert_eq!(
-            focus_targets(app.update_root(Message::ToggleLayers)),
+            focus_targets(app.update_root(Message::Panels(PanelsMsg::ToggleLayers))),
             vec![manager]
         );
         assert!(app.show_layers);
@@ -2238,7 +2239,7 @@ pub(in crate::app) mod tests {
         assert_eq!(dialog.opener, None);
         let closed = app.update_root(Message::WindowCloseRequested(dialog.id));
         assert!(focus_targets(closed).is_empty());
-        let _ = app.update_root(Message::ToggleLayers);
+        let _ = app.update_root(Message::Panels(PanelsMsg::ToggleLayers));
         assert!(!app.show_layers);
     }
 

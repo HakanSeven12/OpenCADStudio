@@ -20,6 +20,8 @@ use crate::ui::messages::SnapMsg;
 use crate::ui::messages::OsWindowMsg;
 use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::FileOpenMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -48,15 +50,15 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::DynTabPrev
             | Message::MText(MTextMsg::CaretMove(_))
             | Message::DeleteSelected
-            | Message::ToggleSnapEnabled
-            | Message::ToggleSnap3dEnabled
-            | Message::ToggleOrtho
-            | Message::TogglePolar
-            | Message::ToggleOTrack
-            | Message::ToggleDynInput
+            | Message::StatusBar(StatusBarMsg::ToggleSnapEnabled)
+            | Message::StatusBar(StatusBarMsg::ToggleSnap3dEnabled)
+            | Message::StatusBar(StatusBarMsg::ToggleOrtho)
+            | Message::StatusBar(StatusBarMsg::TogglePolar)
+            | Message::StatusBar(StatusBarMsg::ToggleOTrack)
+            | Message::StatusBar(StatusBarMsg::ToggleDynInput)
             | Message::Shortcut(ShortcutMsg::Pressed(_))
             | Message::Tab(TabMsg::New)
-            | Message::OpenFile
+            | Message::FileOpen(FileOpenMsg::OpenFile)
             | Message::Save(SaveMsg::File)
             | Message::Save(SaveMsg::As)
             | Message::Undo

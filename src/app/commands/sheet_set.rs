@@ -19,6 +19,7 @@ use iced::Task;
 use std::path::{Path, PathBuf};
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::FileOpenMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -1178,7 +1179,7 @@ impl OpenCADStudio {
                 }
                 self.save_current_sheet_set();
             }
-            SheetSetMsg::OpenDrawing(path) => return self.update(Message::OpenRecent(PathBuf::from(path))),
+            SheetSetMsg::OpenDrawing(path) => return self.update(Message::FileOpen(FileOpenMsg::OpenRecent(PathBuf::from(path)))),
             SheetSetMsg::Refresh => {
                 if let Some(path) = self.sheet_set.db().and_then(|db| db.path.clone()) {
                     match read_set(&path) {
@@ -1529,7 +1530,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         self.sheet_set_pending_layout = Some((ss::path_key(&reference.file_name), reference.name));
-        self.update(Message::OpenRecent(path))
+        self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
     }
 
     /// After a drawing opened: switch to the sheet layout that was asked for,

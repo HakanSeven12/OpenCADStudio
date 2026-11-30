@@ -95,22 +95,12 @@ pub enum Message {
     MText(crate::ui::messages::MTextMsg),
     /// System-clipboard text read for the single-line TEXT editor.
     TextInlinePasteClip(Option<String>),
-    OpenFile,
-    /// File picker returned. `Some((path, size_in_bytes))` → start loading;
-    /// `None` → user cancelled the dialog (no overlay shown).
-    OpenPathPicked(Option<(PathBuf, u64)>),
+    /// Opening drawings: the file dialog, recent files, links and folders.
+    FileOpen(crate::ui::messages::FileOpenMsg),
     /// A file was dragged from the desktop and dropped on the window (#344).
     FileDropped(PathBuf),
     /// Object snaps: the override menu, the marker and angle options and the snap list.
     Snap(crate::ui::messages::SnapMsg),
-    /// Open a path from the Start tab's recent-documents list (skips the
-    /// file picker; the path is already known).
-    OpenRecent(PathBuf),
-    /// A second launch handed us a drawing to open (single instance). Queued
-    /// behind any open already in flight — see `pending_opens`.
-    OpenExternal(PathBuf),
-    /// Open a URL in the system browser (start-page intro video, links).
-    OpenUrl(String),
     /// Select which section a narrow (tabbed) Start page shows.
     StartSectionSelect(StartSection),
     /// Scroll the status-bar layout-tab strip horizontally by `delta` px
@@ -121,9 +111,6 @@ pub enum Message {
     /// Set how many recent documents to keep (persisted).
     SetRecentLimit(usize),
     SetRecentView(RecentView),
-    /// User clicked Cancel on the loading overlay. The parser thread keeps
-    /// running but its result is discarded.
-    OpenCancel,
     FileOpened(
         u64,
         Result<crate::loader::OpenedDrawing, crate::io::OpenLoadError>,
@@ -209,8 +196,8 @@ pub enum Message {
     /// Toggle reversing the mouse-wheel zoom direction (ZOOMWHEEL).
     ZoomWheelReversedChanged(bool),
     NavigationStyleChanged(crate::ui::prefs::NavigationStyle),
-    /// F6 / UCSDETECT: toggle the dynamic UCS.
-    ToggleDynamicUcs,
+    /// The status bar: its drafting aids, popups and the units, scales and angles it sets.
+    StatusBar(crate::ui::messages::StatusBarMsg),
     TouchpadPanChanged(bool),
     /// Options: the keypad decimal key always types a point.
     KeypadDecimalPointChanged(bool),
@@ -251,14 +238,10 @@ pub enum Message {
     AnnoAutoScaleChanged(i8),
     /// Change the polar tracking increment in degrees.
     PolarIncrementChanged(f32),
-    /// Toggle the navigation cube (NAVVCUBE).
-    ShowViewCubeChanged(bool),
-    /// Toggle the UCS icon (UCSICON).
-    ShowUcsIconChanged(bool),
+    /// Which panels, tabs and bars the window shows.
+    Panels(crate::ui::messages::PanelsMsg),
     /// Toggle drawing the UCS icon at the origin (UCSICON ORigin).
     UcsIconAtOriginChanged(bool),
-    /// Reveal one of the application's own folders in the system file manager.
-    OpenFolder(String),
     /// Choose another folder for fonts or plot styles (`None` result:
     /// cancelled).
     ChooseFolder(crate::ui::window::options::MovableFolder),
@@ -281,8 +264,6 @@ pub enum Message {
     SurfaceTypeChanged(i16),
     /// Toggle recording composite-solid history in the current drawing (SOLIDHIST).
     SolidHistChanged(bool),
-    /// Change when solid history is shown in the current drawing (SHOWHIST).
-    ShowHistChanged(i16),
     /// Restore Model Space display/canvas appearance to defaults.
     RestoreModelSpaceDisplayDefaults,
     /// Restore Selection visual effect settings to defaults.
@@ -307,8 +288,6 @@ pub enum Message {
     /// Set the active tab's render mode — one of the seven visual styles, and
     /// the only way a style is ever set.
     SetRenderMode(document::entities::ViewportRenderMode),
-    /// Open or close the active viewport's visual-style flyout.
-    ToggleRenderModeMenu(document::entities::ViewportRenderMode),
     /// Close the visual-style flyout after Escape or an outside click.
     DismissRenderModeMenu,
     /// Change only the sample shown beside the visual-style list.
@@ -508,9 +487,6 @@ pub enum Message {
     /// User clicked a command-line option button — feed its keyword to the
     /// active command as if typed (empty keyword = Enter). (#304)
     CommandOptionPick(String),
-    ToggleLayers,
-    /// Open/focus (or close) the Reference Manager palette.
-    ToggleXrefManager,
     /// The External References palette and the attach dialog.
     Xref(crate::ui::window::xref_manager::XrefMsg),
     /// Import layers from another drawing.
@@ -572,61 +548,13 @@ pub enum Message {
     CommandSpace,
     /// Escape pressed globally — cancels the active command.
     CommandEscape,
-    /// Toggle the global snap on/off (OSNAP button body click).
-    ToggleSnapEnabled,
-    /// Toggle 3D object snap on/off — F4.
-    ToggleSnap3dEnabled,
-    /// Toggle grid-snap on/off — F9 / SNAP status-bar button.
-    ToggleGridSnap,
-    /// Enable or disable isometric drafting.
-    ToggleIsometricDrafting,
-    /// Select one isometric drafting axis pair.
-    SetIsoPlane(crate::ui::prefs::IsoPlane),
-    /// Advance Left → Top → Right, enabling isometric drafting if necessary.
-    CycleIsoPlane,
     /// Reset SNAPANG and return the active drafting coordinate system to World.
     ResetDraftingRotation,
-    /// Toggle the ViewCube 3D gizmo visibility (NAVVCUBE).
-    ToggleViewCube,
-    /// Toggle the Properties panel visibility (PROPERTIES).
-    ToggleProperties,
-    /// Toggle the Graphic Attributes panel visibility (GRAPHICATTRIBUTES).
-    ToggleGraphicAttributes,
-    /// Toggle the document file tabs at the top (FILETAB).
-    ToggleFileTabs,
-    /// Toggle the layout tabs at the bottom (LAYOUTTAB).
-    ToggleLayoutTabs,
-    /// Toggle grid display in the viewport — F7 / GRID status-bar button.
-    ToggleGrid,
-    /// Toggle orthogonal drawing constraint — F8 / ORTHO status-bar button.
-    ToggleOrtho,
-    /// Toggle LWDISPLAY header flag — LWT status-bar button.
-    ToggleLineweightDisplay,
-    /// Toggle polar-angle constraint — F10 / POLAR status-bar button.
-    TogglePolar,
-    /// Set polar tracking angle increment (POLAR picker / right-click cycle).
-    SetPolarAngle(f32),
-    /// Open/close the polar-tracking angle picker (POLAR pill caret).
-    TogglePolarPopup,
-    /// Close the polar-tracking angle picker.
-    ClosePolarPopup,
     /// Live text edit of the polar picker's custom-angle field.
     PolarCustomInput(String),
     /// Apply the typed custom polar angle (Enter in the picker's field).
     SubmitPolarCustom,
-    /// Set the model-space annotation scale (CANNOSCALE equivalent).
-    SetAnnotationScale(String),
-    /// Set the active viewport's custom_scale (paper space).
-    SetViewportScale(String),
-    ToggleAnnotationVisibility,
-    ToggleAnnotationAutoAdd,
     SyncViewportAnnotationScale,
-    /// Status bar: toggle the display lock of the entered or selected viewports.
-    ToggleViewportLock,
-    /// Toggle the scale picker popup open/closed.
-    ToggleScalePopup,
-    /// Close the scale picker popup.
-    CloseScalePopup,
     /// The Edit Drawing Scales manager.
     ScaleManager(crate::ui::style::scale_manager::ScaleManagerMsg),
     /// The object's annotation scales list.
@@ -639,30 +567,10 @@ pub enum Message {
     ScaleRenameEdit(String),
     /// Commit the inline rename.
     ScaleRenameCommit,
-    /// Toggle the leftmost hamburger's Model/layout list dropdown.
-    ToggleLayoutList,
-    /// Close the Model/layout list dropdown.
-    CloseLayoutList,
-    /// Cycle the coordinate readout mode ($COORDS): static → live → polar.
-    CycleCoordsMode,
     /// Removes one flagged redundant or conflicting constraint from the
     /// current parametric scope.
     /// No-op if the scope currently has no flagged conflict.
     ResolveOneParametricConflict,
-    /// Toggle the status-bar customization menu open/closed.
-    ToggleStatusBarMenu,
-    /// Close the status-bar customization menu.
-    CloseStatusBarMenu,
-    /// Show/hide a single status-bar pill.
-    ToggleStatusPill(crate::ui::statusbar::statusbar_config::StatusPill),
-    /// Toggle clean-screen mode (hide ribbon + side panels).
-    ToggleCleanScreen,
-    /// Toggle whether entity transparency is shown on screen.
-    ToggleTransparencyDisplay,
-    /// Toggle the Quick Properties floating panel.
-    ToggleQuickProperties,
-    /// Toggle selection cycling for overlapping objects.
-    ToggleSelectionCycling,
     /// Add an object from the selection-cycling list box to the selection.
     CycleSelect(document::Handle),
     /// Preview (highlight) a cycling-list row's object, or clear with `None`.
@@ -672,20 +580,6 @@ pub enum Message {
     CycleHoverExit(document::Handle),
     /// Dismiss the selection-cycling list box without picking.
     CycleCancel,
-    /// Toggle the selection-filter type picker open/closed.
-    ToggleSelectionFilterPopup,
-    /// Close the selection-filter type picker.
-    CloseSelectionFilterPopup,
-    /// Include/exclude an entity type from interactive selection.
-    ToggleSelectionFilterType(String),
-    /// Toggle the drawing-units picker open/closed.
-    ToggleUnitsPopup,
-    /// Close the drawing-units picker.
-    CloseUnitsPopup,
-    /// Set the drawing units (INSUNITS) for the active drawing.
-    SetDrawingUnits(i16),
-    /// LUNITS — how lengths are written, from the status-bar units button.
-    SetLinearFormat(i16),
     /// Open the Drawing Units dialog, seeded from the active drawing.
     OpenDrawingUnits,
     /// One field of the Drawing Units dialog changed.
@@ -698,20 +592,6 @@ pub enum Message {
     Wblock(crate::ui::window::wblock::WblockMsg),
     /// The geometric tolerance dialog.
     ToleranceDialog(crate::ui::messages::ToleranceDialogMsg),
-    /// Toggle the Isolate pill's action menu open/closed.
-    ToggleIsolatePopup,
-    /// Close the Isolate action menu.
-    CloseIsolatePopup,
-    /// Toggle dynamic input overlay (F12).
-    ToggleDynInput,
-    /// Toggle object snap tracking (F11).
-    ToggleOTrack,
-    /// Toggle an individual snap mode (from popup row click).
-    ToggleSnap(crate::snap::SnapType),
-    /// Open / close the OSNAP popup (▾ arrow click).
-    ToggleSnapPopup,
-    /// Close the OSNAP popup (click-catcher outside the panel).
-    CloseSnapPopup,
     /// The Drafting Settings dialog.
     Drafting(crate::ui::window::drafting_settings::DraftingMsg),
     /// Open Drafting Settings (or bring it up) on `tab`: a status pill's
@@ -721,12 +601,6 @@ pub enum Message {
     QuickPropertiesGrab,
     /// The AutoConstrain settings.
     AutoConstrain(crate::ui::window::auto_constrain_settings::AutoConstrainMsg),
-    /// Toggle a ribbon dropdown open/closed.
-    ToggleRibbonDropdown(String),
-    /// Toggle a collapsed ribbon panel's flyout open/closed (by panel title).
-    ToggleRibbonPanel(String),
-    /// Close any open ribbon dropdown (click-catcher outside the panel).
-    CloseRibbonDropdown,
     /// User selected a specific item from a ribbon dropdown.
     DropdownSelectItem {
         dropdown_id: &'static str,

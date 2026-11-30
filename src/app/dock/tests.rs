@@ -832,7 +832,7 @@ fn dock_divider_resizes_only_its_group() {
 fn layers_command_opens_a_floating_pallet_and_toggles_it_closed() {
     use crate::ui::dock::PanelId;
     let mut app = dock_app();
-    let _ = app.update(Message::ToggleLayers);
+    let _ = app.update(Message::Panels(PanelsMsg::ToggleLayers));
     assert!(app.show_layers);
     assert!(app.active_modal.is_none(), "no modal backdrop");
     let f = app
@@ -840,7 +840,7 @@ fn layers_command_opens_a_floating_pallet_and_toggles_it_closed() {
         .float_rect(PanelId::Layers)
         .expect("floats on first use");
     assert!(f.x > 0.0 && f.y >= 0.0);
-    let _ = app.update(Message::ToggleLayers);
+    let _ = app.update(Message::Panels(PanelsMsg::ToggleLayers));
     assert!(!app.show_layers);
     // Its place is kept for next time.
     assert!(app.dock.float_rect(PanelId::Layers).is_some());
@@ -1692,7 +1692,7 @@ fn block_actions_set_ribbon_flyout_starts_action_selection_and_uses_preselected_
             .set_collapse_mode(crate::ui::ribbon::CollapseMode::Collapsed);
         // The top-level Manage tab has the same label as this panel opener.
         // Open the existing panel, then click the new command in its real flyout.
-        let _ = app.update(Message::ToggleRibbonPanel("Manage".into()));
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleRibbonPanel("Manage".into())));
         assert_eq!(app.ribbon.collapsed_open.as_deref(), Some("Manage"));
         let messages = {
             let mut simulator = iced_test::Simulator::with_size(
@@ -2590,7 +2590,7 @@ fn authoring_clean_screen(open: &str, close: &str, manager: bool) {
         }
         let placement = app.dock.location(id);
         assert!(try_find_in_view(&app, "Parametric").is_some());
-        let _ = app.update(Message::ToggleCleanScreen);
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
         assert!(app.clean_screen);
         assert!(try_find_in_view(&app, "Parametric").is_none());
         assert!(!app.dock_panel_visible(id));
@@ -2630,7 +2630,7 @@ fn authoring_clean_screen(open: &str, close: &str, manager: bool) {
             "close affects only its own pane"
         );
 
-        let _ = app.update(Message::ToggleCleanScreen);
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
         assert!(!app.clean_screen);
         assert!(try_find_in_view(&app, "Parametric").is_some());
         assert!(
@@ -2639,7 +2639,7 @@ fn authoring_clean_screen(open: &str, close: &str, manager: bool) {
         );
         assert!(app.dock_panel_visible(other));
         assert!(app.dock_panel_visible(PanelId::Properties));
-        let _ = app.update(Message::ToggleCleanScreen);
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
         assert!(!app.dock_panel_visible(id));
         assert!(
             !app.dock_panel_visible(other),
@@ -3282,6 +3282,7 @@ use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::OsWindowMsg;
 use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::PanelsMsg;
 
 /// A dock app whose main window stands at the screen's origin, with Quick
 /// Calc in a window of its own on a second screen to the right (physical

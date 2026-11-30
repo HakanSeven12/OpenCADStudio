@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::window::plugin_panel::PluginPanelMsg;
+use crate::ui::messages::PanelsMsg;
 
 fn api16_text_panel() -> ocs_plugin_api::dialog::PanelDef {
     use ocs_plugin_api::dialog::{DialogControl, PanelDef};
@@ -301,13 +302,13 @@ fn plugin_panels_toggle_like_graphic_attributes_including_clean_screen() {
     app.clean_screen = true;
     let graphic_id = crate::ui::dock::PanelId::GraphicAttributes;
     assert!(!app.dock_panel_visible(graphic_id));
-    let _ = app.update(crate::app::Message::ToggleGraphicAttributes);
+    let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleGraphicAttributes));
     assert!(app.show_graphic_attributes);
     assert!(!app.dock_panel_visible(graphic_id));
-    let _ = app.update(crate::app::Message::ToggleGraphicAttributes);
+    let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleGraphicAttributes));
     assert!(!app.show_graphic_attributes);
     assert!(!app.dock_panel_visible(graphic_id));
-    let _ = app.update(crate::app::Message::ToggleGraphicAttributes);
+    let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleGraphicAttributes));
     assert!(app.show_graphic_attributes);
     assert!(!app.dock_panel_visible(graphic_id));
 

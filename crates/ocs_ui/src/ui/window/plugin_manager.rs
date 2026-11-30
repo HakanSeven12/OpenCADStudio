@@ -19,6 +19,7 @@ use iced::{Background, Border, Element, Fill, Length, Theme};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use crate::ui::messages::PluginMsg;
+use crate::ui::messages::FileOpenMsg;
 
 /// Empty lane kept at the right edge of scroll content so the vertical
 /// scrollbar never covers card controls.
@@ -1022,7 +1023,7 @@ fn readme_panel<'a>(
         .width(width),
         pill_button(
             t!("View on GitHub"),
-            Message::OpenUrl(format!("https://github.com/{repo}")),
+            Message::FileOpen(FileOpenMsg::OpenUrl(format!("https://github.com/{repo}"))),
             button::secondary,
         ),
     ]
@@ -1051,7 +1052,7 @@ fn readme_panel<'a>(
                     readme.items(),
                     markdown::Settings::with_text_size(13, theme),
                 )
-                .map(move |uri| Message::OpenUrl(resolve_readme_link(&source_repo, &uri)))
+                .map(move |uri| Message::FileOpen(FileOpenMsg::OpenUrl(resolve_readme_link(&source_repo, &uri))))
             }
             Some(Err(error)) => container(
                 column![
@@ -1388,7 +1389,7 @@ pub fn view_consent_modal<'a>(
 #[cfg(target_arch = "wasm32")]
 pub fn view_web_notice<'a>() -> Element<'a, Message> {
     let download = button(text(t!("Download desktop app")).size(13))
-        .on_press(Message::OpenUrl(DESKTOP_DOWNLOAD_URL.to_string()))
+        .on_press(Message::FileOpen(FileOpenMsg::OpenUrl(DESKTOP_DOWNLOAD_URL.to_string())))
         .padding([9, 18])
         .style(|theme: &Theme, status| {
             let mut style = button::primary(theme, status);

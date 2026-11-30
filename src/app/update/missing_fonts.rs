@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui::window::missing_fonts::MissingFontsMsg;
+use crate::ui::messages::FileOpenMsg;
 
 impl OpenCADStudio {
     pub(super) fn update_missing_fonts(&mut self, msg: MissingFontsMsg) -> Task<Message> {
@@ -106,7 +107,7 @@ impl OpenCADStudio {
                         let path = self.missing_fonts_path.take();
                         self.close_active_modal();
                         if let Some(path) = path {
-                            return Task::done(Message::OpenExternal(path));
+                            return Task::done(Message::FileOpen(FileOpenMsg::OpenExternal(path)));
                         }
                         self.command_line.push_info(
                             crate::t!("Save and reopen the drawing to apply the new fonts.")

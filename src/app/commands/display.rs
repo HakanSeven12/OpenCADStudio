@@ -5,6 +5,8 @@ use crate::ui::window::drafting_settings::DraftingMsg;
 use crate::ui::window::annotation_data::DataLinkMsg;
 pub use crate::ui::window::annotation_data::{DataLinkCsv, DataLinkRead};
 use crate::ui::style::anno_object_scale::AnnoObjectMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::PanelsMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -480,7 +482,7 @@ impl OpenCADStudio {
 
             // ── NAVVCUBE — toggle ViewCube visibility ────────────────────────────
             "NAVVCUBE" => {
-                return Some(Task::done(Message::ToggleViewCube));
+                return Some(Task::done(Message::Panels(PanelsMsg::ToggleViewCube)));
             }
 
             // ── LIMITS — drawing/grid boundary for the active space ─────────────
@@ -553,22 +555,22 @@ impl OpenCADStudio {
 
             // ── PROPERTIES — toggle Properties panel visibility ──────────────────
             "PROPERTIES" | "PROPS" => {
-                return Some(Task::done(Message::ToggleProperties));
+                return Some(Task::done(Message::Panels(PanelsMsg::ToggleProperties)));
             }
 
             // ── GRAPHICATTRIBUTES — toggle Graphic Attributes palette ───────────
             "GRAPHICATTRIBUTES" => {
-                return Some(Task::done(Message::ToggleGraphicAttributes));
+                return Some(Task::done(Message::Panels(PanelsMsg::ToggleGraphicAttributes)));
             }
 
             // ── FILETAB — toggle file/document tabs ──────────────────────────────
             "FILETAB" => {
-                return Some(Task::done(Message::ToggleFileTabs));
+                return Some(Task::done(Message::Panels(PanelsMsg::ToggleFileTabs)));
             }
 
             // ── LAYOUTTAB — toggle layout/paper-space tabs ───────────────────────
             "LAYOUTTAB" => {
-                return Some(Task::done(Message::ToggleLayoutTabs));
+                return Some(Task::done(Message::Panels(PanelsMsg::ToggleLayoutTabs)));
             }
 
             // ── REDRAW / REGEN ──────────────────────────────────────────────
@@ -611,15 +613,15 @@ impl OpenCADStudio {
             //    reachable by name from the command line. ─────────────────────────
             // GRID — show / hide the reference grid.
             "GRID" => {
-                return Some(Task::done(Message::ToggleGrid));
+                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleGrid)));
             }
             // SNAP — toggle cursor snapping to the grid.
             "SNAP" => {
-                return Some(Task::done(Message::ToggleGridSnap));
+                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleGridSnap)));
             }
             // ISOPLANE — cycle the isometric drafting axis pair (F5).
             "ISOPLANE" => {
-                return Some(Task::done(Message::CycleIsoPlane));
+                return Some(Task::done(Message::StatusBar(StatusBarMsg::CycleIsoPlane)));
             }
             cmd if cmd.starts_with("ISOPLANE ") => {
                 let plane = match cmd.trim_start_matches("ISOPLANE").trim() {
@@ -629,14 +631,14 @@ impl OpenCADStudio {
                     _ => None,
                 };
                 if let Some(plane) = plane {
-                    return Some(Task::done(Message::SetIsoPlane(plane)));
+                    return Some(Task::done(Message::StatusBar(StatusBarMsg::SetIsoPlane(plane))));
                 }
                 self.command_line
                     .push_error(crate::t!("ISOPLANE: expected Left, Top, or Right.").as_ref());
             }
             // ISODRAFT — enable or disable isometric drafting.
             "ISODRAFT" => {
-                return Some(Task::done(Message::ToggleIsometricDrafting));
+                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
             }
             cmd if cmd.starts_with("ISODRAFT ") => {
                 let requested = match cmd.trim_start_matches("ISODRAFT").trim() {
@@ -646,7 +648,7 @@ impl OpenCADStudio {
                 };
                 match requested {
                     Some(value) if value != self.isometric_drafting => {
-                        return Some(Task::done(Message::ToggleIsometricDrafting));
+                        return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
                     }
                     Some(_) => {}
                     None => self
@@ -656,16 +658,16 @@ impl OpenCADStudio {
             }
             // POLAR — toggle polar tracking.
             "POLAR" => {
-                return Some(Task::done(Message::TogglePolar));
+                return Some(Task::done(Message::StatusBar(StatusBarMsg::TogglePolar)));
             }
             // DSETTINGS / OSNAP — open the drafting-settings popup, which is OCS's
             // settings surface (the persisted DYN/ORTHO/POLAR/OSNAP prefs).
             "DSETTINGS" => {
-                return Some(Task::done(Message::ToggleSnapPopup));
+                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleSnapPopup)));
             }
             // OSNAP opens it on the Object Snap tab.
             "OSNAP" => {
-                return Some(Task::done(Message::ToggleSnapPopup).chain(Task::done(
+                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleSnapPopup)).chain(Task::done(
                     Message::Drafting(DraftingMsg::SettingsTabChanged(
                         crate::ui::window::drafting_settings::DraftingSettingsTab::ObjectSnap,
                     )),
@@ -686,7 +688,7 @@ impl OpenCADStudio {
                     _ => !self.clean_screen,
                 };
                 if self.clean_screen != want {
-                    return Some(Task::done(Message::ToggleCleanScreen));
+                    return Some(Task::done(Message::Panels(PanelsMsg::ToggleCleanScreen)));
                 }
                 return Some(Task::none());
             }
@@ -822,7 +824,7 @@ impl OpenCADStudio {
             }
             // ── QUICKPROPERTIES — toggle the floating quick-properties readout ───
             "QUICKPROPERTIES" => {
-                return Some(Task::done(Message::ToggleQuickProperties));
+                return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleQuickProperties)));
             }
 
             "BPARAMETERS" | "BPARAMETERSCLOSE" => {

@@ -143,6 +143,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::PanelsMsg;
     use super::*;
     use document::{entities::Insert, types::Vector3, EntityType, Handle};
 
@@ -328,7 +329,7 @@ mod tests {
             Some(1),
             "the palettes are open, so the variable says so"
         );
-        let _ = app.update(Message::ToggleCleanScreen);
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
         assert!(app.clean_screen, "the viewport is cleared of panels");
         assert!(
             app.show_authoring_palettes,
@@ -343,7 +344,7 @@ mod tests {
             Some(0),
             "so the variable cannot report palettes the screen is not showing"
         );
-        let _ = app.update(Message::ToggleCleanScreen);
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
         assert_eq!(
             app.block_editor_session_variable("APSTATE", i),
             Some(1),

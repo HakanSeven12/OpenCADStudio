@@ -5,6 +5,8 @@ use iced::widget::{button, column, container, mouse_area, row, text, tooltip};
 use iced::{Background, Border, Element, Length, Theme};
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::PanelsMsg;
 
 fn viewport_tooltip<'a>(
     control: impl Into<Element<'a, Message>>,
@@ -218,7 +220,7 @@ pub(super) fn viewport_controls<'a>(
         .height(Length::Fill)
         .align_y(iced::Center),
     )
-    .on_press(Message::ToggleRenderModeMenu(render_mode))
+    .on_press(Message::Panels(PanelsMsg::ToggleRenderModeMenu(render_mode)))
     .height(Length::Fixed(VP_PICKER_H))
     .padding([0.0, VP_PICKER_PAD_X])
     .style(move |theme: &Theme, status| {
@@ -318,14 +320,14 @@ pub(super) fn viewport_controls<'a>(
         .push(icon_btn(
             crate::ui::icons::GRID,
             show_grid,
-            Message::ToggleGrid,
+            Message::StatusBar(StatusBarMsg::ToggleGrid),
             crate::t!("Toggle Grid").into_owned(),
             "GRID",
         ))
         .push(icon_btn(
             crate::ui::icons::SNAP,
             snap_on,
-            Message::ToggleGridSnap,
+            Message::StatusBar(StatusBarMsg::ToggleGridSnap),
             crate::t!("Toggle Grid Snap").into_owned(),
             "SNAP",
         ))

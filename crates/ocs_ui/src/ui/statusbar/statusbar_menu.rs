@@ -7,6 +7,7 @@ use crate::t;
 use crate::ui::statusbar::status_menu::Entry;
 use crate::ui::statusbar::statusbar_config::{StatusBarConfig, StatusPill};
 use crate::ui::messages::LayoutMsg;
+use crate::ui::messages::StatusBarMsg;
 
 pub fn customization_entries(config: &StatusBarConfig) -> Vec<Entry<'static>> {
     StatusPill::ALL
@@ -15,7 +16,7 @@ pub fn customization_entries(config: &StatusBarConfig) -> Vec<Entry<'static>> {
             Entry::stay(menu_row(
                 t!(pill.label()),
                 config.is_visible(pill),
-                Message::ToggleStatusPill(pill),
+                Message::StatusBar(StatusBarMsg::ToggleStatusPill(pill)),
             ))
         })
         .collect()

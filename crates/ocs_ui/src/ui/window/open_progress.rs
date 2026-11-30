@@ -16,6 +16,7 @@ use crate::io::{
     OPEN_PHASE_XREF,
 };
 use std::sync::Arc;
+use crate::ui::messages::FileOpenMsg;
 
 const CARD_WIDTH: f32 = 420.0;
 const BAR_TRACK_WIDTH: f32 = 380.0;
@@ -128,7 +129,7 @@ pub fn view<'a>(progress: &'a OpenProgress, _now: Instant) -> Element<'a, Messag
     });
 
     let cancel_btn: Element<'_, Message> = button(text(t!("Cancel")).size(12))
-        .on_press(Message::OpenCancel)
+        .on_press(Message::FileOpen(FileOpenMsg::OpenCancel))
         .style(button::danger)
         .padding([4, 14])
         .into();

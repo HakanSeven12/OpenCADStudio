@@ -23,6 +23,7 @@ use crate::ui::window::plugin_dialog::PluginDialogMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PluginMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::PanelsMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn open_save_dialog_window(&mut self, tab_idx: usize) -> Task<Message> {
@@ -183,7 +184,7 @@ impl OpenCADStudio {
                 }
             }
             ModuleEvent::ToggleLayers => {
-                return Task::done(Message::ToggleLayers);
+                return Task::done(Message::Panels(PanelsMsg::ToggleLayers));
             }
             ModuleEvent::PluginFileDialog {
                 command,

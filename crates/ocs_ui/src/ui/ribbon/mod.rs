@@ -76,6 +76,7 @@ pub use ribbon_menu::{MenuTarget, RibbonMenuMsg, Submenu};
 pub use search::{results_scroll_id, SearchMsg, SearchOutcome, SEARCH_INPUT_ID};
 use crate::ui::window::layer_state_manager::LayerStateMsg;
 use crate::ui::window::layers::LayerMsg;
+use crate::ui::messages::PanelsMsg;
 
 /// A line over the items of a split button whose face names the chosen item.
 fn dropdown_header(id: &str) -> Option<&'static str> {
@@ -338,7 +339,7 @@ fn start_shield<'a>(colour: fn(&Theme) -> Color) -> Element<'a, Message> {
                 ..Default::default()
             }),
     )
-    .on_press(Message::CloseRibbonDropdown)
+    .on_press(Message::Panels(PanelsMsg::CloseRibbonDropdown))
     .interaction(iced::mouse::Interaction::Idle);
     let shield = crate::ui::kit::tooltip_gap(
         shield,
@@ -569,7 +570,7 @@ pub(super) fn layer_color(layers: &[LayerInfo], name: &str) -> Option<Color> {
 /// can only capture button presses, never CursorMoved. #227.)
 fn dropdown_backdrop<'a>(positioned: Element<'a, Message>) -> Element<'a, Message> {
     mouse_area(positioned)
-        .on_press(Message::CloseRibbonDropdown)
+        .on_press(Message::Panels(PanelsMsg::CloseRibbonDropdown))
         .into()
 }
 
@@ -2204,7 +2205,7 @@ impl Ribbon {
 
             let list = DropdownList::new(rows)
                 .selected(Some(0))
-                .on_escape(Message::CloseRibbonDropdown);
+                .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
             let panel = container(list)
                 .style(crate::ui::kit::menu::frame_style)
                 .width(Length::Fixed(170.0));
@@ -2426,7 +2427,7 @@ impl Ribbon {
         let list =
             DropdownList::with_options(rows, Length::Fixed(list_height), Length::Fill, 1.0, 0.0)
                 .selected(initial_selected)
-                .on_escape(Message::CloseRibbonDropdown);
+                .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
         let panel = container(list)
             .style(crate::ui::kit::menu::frame_style)
             .padding(2)
@@ -2484,10 +2485,10 @@ impl Ribbon {
                 .width(12)
                 .height(12);
             let color = button(container(swatch).center(Length::Fixed(SMALL_ICON)))
-                .on_press(Message::ToggleRibbonDropdown(format!(
+                .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(format!(
                     "LAYER_COLOR:{id}:{}",
                     info.name
-                )))
+                ))))
                 .style(crate::ui::kit::dropdown_row_style)
                 .padding([2, 4]);
 
@@ -2555,7 +2556,7 @@ impl Ribbon {
         let list = DropdownList::with_options(rows, Length::Fixed(list_h), Length::Fill, 0.0, 0.0)
             .selected(initial_selected)
             .query(self.layer_filter.clone())
-            .on_escape(Message::CloseRibbonDropdown);
+            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
         let state_manager = button(
             row![
                 crate::ui::icons::themed_arrow_right(9.0),
@@ -2717,7 +2718,7 @@ impl Ribbon {
 
         let list = DropdownList::new(rows)
             .selected(initial_selected)
-            .on_escape(Message::CloseRibbonDropdown);
+            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
         let panel = container(list)
             .style(crate::ui::kit::menu::frame_style)
             .width(Length::Fixed(LARGE_W * 2.3));
@@ -2804,7 +2805,7 @@ impl Ribbon {
         let dd_list =
             DropdownList::with_options(rows, Length::Fixed(200.0), Length::Fill, 0.0, 0.0)
                 .selected(initial_selected)
-                .on_escape(Message::CloseRibbonDropdown);
+                .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
         let list = container(dd_list)
             .style(crate::ui::kit::menu::frame_style)
             .width(Length::Fixed(220.0));
@@ -2848,7 +2849,7 @@ impl Ribbon {
 
         let list = DropdownList::new(rows)
             .selected(initial_selected)
-            .on_escape(Message::CloseRibbonDropdown);
+            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
         let panel = container(list)
             .style(crate::ui::kit::menu::frame_style)
             .width(Length::Fixed(140.0));
@@ -2971,7 +2972,7 @@ fn dropdown_list<'a>(
 
     let list = DropdownList::new(rows)
         .selected(initial_selected)
-        .on_escape(Message::CloseRibbonDropdown);
+        .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
     let panel = container(list)
         .style(crate::ui::kit::menu::frame_style)
         .width(Length::Fixed(panel_w));
@@ -3319,6 +3320,7 @@ pub enum RibbonMsg {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::PanelsMsg;
     use crate::ui::ribbon::RibbonMsg;
     use super::widgets::is_active_tool;
     use super::{
@@ -3363,7 +3365,7 @@ mod tests {
             ui.point_at(iced::Point::new(label.x - 20., label.center_y()));
             ui.simulate(iced_test::simulator::click());
             let messages: Vec<_> = ui.into_messages().collect();
-            let [Message::ToggleRibbonDropdown(target)] = messages.as_slice() else {
+            let [Message::Panels(PanelsMsg::ToggleRibbonDropdown(target))] = messages.as_slice() else {
                 panic!("The colour button must open only its own palette");
             };
             assert_eq!(target, &format!("LAYER_COLOR:{id}:Walls"));

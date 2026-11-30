@@ -28,6 +28,7 @@ use crate::ui::icons;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};
 use crate::ui::wrap_bar::{recent_bounds, PosReport};
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::PanelsMsg;
 
 /// The search field, in the box or in the narrow window's overlay.
 pub const SEARCH_INPUT_ID: &str = "ribbon_search_input";
@@ -517,7 +518,7 @@ impl Ribbon {
                     command: Some(variable.to_string()),
                     icon: None,
                     // Never run: More Commands adds the list instead.
-                    run: Message::ToggleRibbonDropdown(open.to_string()),
+                    run: Message::Panels(PanelsMsg::ToggleRibbonDropdown(open.to_string())),
                     place: None,
                 };
                 (hit, QatItem::Builtin(control))

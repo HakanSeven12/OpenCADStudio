@@ -1055,6 +1055,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::PanelsMsg;
     use super::*;
     use document::entities::{Line, LwPolyline};
     use document::types::Vector2;
@@ -1590,12 +1591,12 @@ mod tests {
         assert!(!app.show_graphic_attributes);
         assert!(!app.ribbon.show_graphic_attributes);
 
-        let _ = app.update(Message::ToggleGraphicAttributes);
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleGraphicAttributes));
         assert!(app.show_graphic_attributes);
         assert!(app.ribbon.show_graphic_attributes);
         assert!(app.current_config().show_graphic_attributes);
 
-        let _ = app.update(Message::ToggleGraphicAttributes);
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleGraphicAttributes));
         assert!(!app.show_graphic_attributes);
         assert!(!app.ribbon.show_graphic_attributes);
         assert!(!app.current_config().show_graphic_attributes);
@@ -1687,7 +1688,7 @@ mod tests {
         app.apply_config(crate::app::config::AppConfig::default());
         assert_eq!(app.dock.location(PanelId::GraphicAttributes), None);
 
-        let _ = app.update(Message::ToggleGraphicAttributes);
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleGraphicAttributes));
         let properties = app
             .dock
             .location(PanelId::Properties)
@@ -1700,8 +1701,8 @@ mod tests {
         // A place the user chose is kept when the palette is shown again.
         app.dock
             .dock(PanelId::GraphicAttributes, DockSide::Right, 0);
-        let _ = app.update(Message::ToggleGraphicAttributes);
-        let _ = app.update(Message::ToggleGraphicAttributes);
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleGraphicAttributes));
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleGraphicAttributes));
         assert_eq!(
             app.dock.location(PanelId::GraphicAttributes),
             Some((DockSide::Right, 0))

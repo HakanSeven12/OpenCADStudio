@@ -12,6 +12,7 @@ use crate::ui::messages::SpaceMouseMsg;
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::ViewCubeMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::StatusBarMsg;
 
 /// True when the live `SPACE` binding resolves to something other than
 /// `COMMANDSPACE`. The view's key-dispatch closure must stay a non-capturing fn
@@ -633,12 +634,12 @@ impl OpenCADStudio {
             "CARETLEFT" => Message::MText(MTextMsg::CaretMove(-1)),
             "CARETRIGHT" => Message::MText(MTextMsg::CaretMove(1)),
             "COMMANDHISTORY" => Message::CommandHistory(CommandHistoryMsg::Toggle),
-            "TOGGLEOSNAP" => Message::ToggleSnapEnabled,
-            "TOGGLE3DOSNAP" => Message::ToggleSnap3dEnabled,
-            "TOGGLEDUCS" => Message::ToggleDynamicUcs,
-            "OTRACK" => Message::ToggleOTrack,
-            "DYNINPUT" => Message::ToggleDynInput,
-            "TOGGLESELECTIONCYCLING" => Message::ToggleSelectionCycling,
+            "TOGGLEOSNAP" => Message::StatusBar(StatusBarMsg::ToggleSnapEnabled),
+            "TOGGLE3DOSNAP" => Message::StatusBar(StatusBarMsg::ToggleSnap3dEnabled),
+            "TOGGLEDUCS" => Message::StatusBar(StatusBarMsg::ToggleDynamicUcs),
+            "OTRACK" => Message::StatusBar(StatusBarMsg::ToggleOTrack),
+            "DYNINPUT" => Message::StatusBar(StatusBarMsg::ToggleDynInput),
+            "TOGGLESELECTIONCYCLING" => Message::StatusBar(StatusBarMsg::ToggleSelectionCycling),
             "TOGGLEGROUPS" => {
                 let header = &mut self.tabs[self.active_tab].scene.session.document.header;
                 header.pick_style ^= 1;

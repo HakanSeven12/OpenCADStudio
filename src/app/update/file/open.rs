@@ -1,6 +1,7 @@
 use super::super::util::*;
 use super::*;
 use crate::ui::messages::WebMsg;
+use crate::ui::messages::FileOpenMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_open_file(&mut self) -> Task<Message> {
@@ -22,7 +23,7 @@ impl OpenCADStudio {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            Task::perform(crate::io::pick_open_path(), Message::OpenPathPicked)
+            Task::perform(crate::io::pick_open_path(), |v0| Message::FileOpen(FileOpenMsg::OpenPathPicked(v0)))
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -134,7 +135,7 @@ impl OpenCADStudio {
     /// forever the first time a file fails to parse.
     pub(in crate::app) fn drain_pending_open(&mut self) -> Task<Message> {
         match self.pending_opens.pop_front() {
-            Some(p) => Task::done(Message::OpenExternal(p)),
+            Some(p) => Task::done(Message::FileOpen(FileOpenMsg::OpenExternal(p))),
             None => Task::none(),
         }
     }

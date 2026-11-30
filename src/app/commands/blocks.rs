@@ -2,6 +2,7 @@ use super::*;
 use crate::ui::window::wblock::WblockMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::messages::PdfMsg;
+use crate::ui::messages::FileOpenMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
@@ -2149,7 +2150,7 @@ impl OpenCADStudio {
                                 self.command_line.push_output(
                                     crate::tf!("XOPEN: opening \"{}\".", path.display()).as_ref(),
                                 );
-                                Task::done(Message::OpenRecent(path))
+                                Task::done(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
                             }
                             Err(message) => {
                                 self.command_line.push_error(&message);
@@ -2217,7 +2218,7 @@ impl OpenCADStudio {
                             self.command_line.push_output(
                                 crate::tf!("XOPEN: opening \"{}\".", path.display()).as_ref(),
                             );
-                            Task::done(Message::OpenRecent(path))
+                            Task::done(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
                         }
                         Err(message) => {
                             self.command_line.push_error(&message);
@@ -2243,6 +2244,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::messages::PanelsMsg;
     use crate::ui::window::block_definition::BlockDefMsg;
     use crate::app::OpenCADStudio;
 
@@ -2777,7 +2779,7 @@ mod tests {
         // Opening the gallery (with the palette hidden) works out its first
         // rows only.
         assert!(!app.show_block_palette);
-        let _ = app.update(crate::app::Message::ToggleRibbonDropdown(gallery.clone()));
+        let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleRibbonDropdown(gallery.clone())));
         let first = built(&app);
         assert!(first.contains(&"B000".to_string()));
         assert!(first.len() < 40, "{}", first.len());
@@ -2789,8 +2791,8 @@ mod tests {
         assert!(now.len() > first.len() && now.len() < 80, "{}", now.len());
         assert!(!now.contains(&"B299".to_string()));
         // Opened again, it starts at the top.
-        let _ = app.update(crate::app::Message::ToggleRibbonDropdown(gallery.clone()));
-        let _ = app.update(crate::app::Message::ToggleRibbonDropdown(gallery));
+        let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleRibbonDropdown(gallery.clone())));
+        let _ = app.update(crate::app::Message::Panels(PanelsMsg::ToggleRibbonDropdown(gallery)));
         assert_eq!(app.block_palette.gallery_offset, 0.0);
         // A block defined while it is open replaces the previews, and the
         // ones in view are worked out again.

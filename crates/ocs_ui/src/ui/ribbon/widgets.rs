@@ -27,6 +27,8 @@ use crate::ui::wrap_bar::PosReport;
 
 use super::LayerInfo;
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::FileOpenMsg;
 
 /// Live on/off state of every ribbon toggle button. Passed as a single value
 /// through the render path so adding a new toggle only touches `is_active_tool`
@@ -604,7 +606,7 @@ pub(super) fn layer_combo_face<'a>(
             .height(12),
     )
     .padding(0)
-    .on_press(Message::ToggleRibbonDropdown(format!("LAYER_COLOR:{id}")))
+    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(format!("LAYER_COLOR:{id}"))))
     .style(button::text);
 
     const FIXED_COMBO_W: f32 = 14.0 * 3.0 + 12.0 + 9.0 + 4.0 * 4.0 + 8.0 * 2.0;
@@ -635,7 +637,7 @@ pub(super) fn layer_combo_face<'a>(
         .spacing(4)
         .align_y(iced::Center),
     )
-    .on_press(Message::ToggleRibbonDropdown(id.to_string()))
+    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
     .style(move |theme: &Theme, status| combo_btn_style(theme, is_open, status, 3.0))
     .padding([0, 8])
     .height(metrics::COMBO_H)
@@ -666,7 +668,7 @@ mod layer_color_tests {
             let ids: Vec<_> = ui
                 .into_messages()
                 .filter_map(|m| match m {
-                    Message::ToggleRibbonDropdown(id) => Some(id),
+                    Message::Panels(PanelsMsg::ToggleRibbonDropdown(id)) => Some(id),
                     _ => None,
                 })
                 .collect();
@@ -937,7 +939,7 @@ fn small_button<'a>(
                     .align_x(iced::Center)
                     .align_y(iced::Center),
             )
-            .on_press(Message::ToggleRibbonDropdown(id.to_string()))
+            .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
             .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
             .width(Length::Fixed(ARROW_W))
             .height(ROW_H)
@@ -1019,7 +1021,7 @@ fn small_button<'a>(
             // A state that is only shown (not chosen) opens the list instead.
             let face_btn = button(face)
                 .on_press(if !follows || is_disabled_item(last) {
-                    Message::ToggleRibbonDropdown(id.to_string())
+                    Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string()))
                 } else {
                     Message::Ribbon(RibbonMsg::ToolClick {
                         tool_id: last.to_string(),
@@ -1042,7 +1044,7 @@ fn small_button<'a>(
                     .align_x(iced::Center)
                     .align_y(iced::Center),
             )
-            .on_press(Message::ToggleRibbonDropdown(id.to_string()))
+            .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
             .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
             .width(Length::Fixed(ARROW_W))
             .height(ROW_H)
@@ -1166,7 +1168,7 @@ pub(super) fn render_large_dropdown<'a>(
             event: ModuleEvent::Command(last.to_string()),
         })
     } else {
-        Message::ToggleRibbonDropdown(id.to_string())
+        Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string()))
     })
     .style(move |theme: &Theme, status| split_part_style(theme, active, status))
     .width(Fill)
@@ -1213,7 +1215,7 @@ pub(super) fn render_large_dropdown<'a>(
         || super::keytips::label_id(id),
         lines,
     ))
-    .on_press(Message::ToggleRibbonDropdown(id.to_string()))
+    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
     .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
     .width(Fill)
     .height(Fill)
@@ -1515,7 +1517,7 @@ fn large_item<'a>(
                     .spacing(4)
                     .align_y(iced::Center),
                 )
-                .on_press(Message::ToggleRibbonDropdown(dd_id.to_string()))
+                .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(dd_id.to_string())))
                 .style(move |theme: &Theme, status| combo_btn_style(theme, is_open, status, 2.0))
                 .padding([0, 8])
                 .height(metrics::COMBO_H)
@@ -1601,7 +1603,7 @@ fn large_item<'a>(
                 .spacing(4)
                 .align_y(iced::Center),
             )
-            .on_press(Message::ToggleRibbonDropdown(combo_id.to_string()))
+            .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(combo_id.to_string())))
             .style(move |theme: &Theme, status| combo_btn_style(theme, is_open, status, 3.0))
             .padding([0, 8])
             .height(metrics::COMBO_H)
@@ -1776,7 +1778,7 @@ pub(super) fn layer_combo<'a>(
         .spacing(4)
         .align_y(iced::Center),
     )
-    .on_press(Message::ToggleRibbonDropdown(id.to_string()))
+    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
     .style(move |theme: &Theme, status| combo_btn_style(theme, open, status, 3.0))
     .padding([3, 8])
     .width(Fill);
@@ -1836,7 +1838,7 @@ fn text_height_box<'a>(value: &str) -> Element<'a, Message> {
 pub fn module_event_to_message(event: ModuleEvent) -> Message {
     match event {
         ModuleEvent::Command(cmd) => Message::Command(cmd),
-        ModuleEvent::OpenFileDialog => Message::OpenFile,
+        ModuleEvent::OpenFileDialog => Message::FileOpen(FileOpenMsg::OpenFile),
         ModuleEvent::ClearModels => Message::ClearScene,
         ModuleEvent::SetVisualStyle(name) => {
             match crate::modules::view::visual_style::mode_for_keyword(&name) {
@@ -1846,7 +1848,7 @@ pub fn module_event_to_message(event: ModuleEvent) -> Message {
                 None => Message::Command(format!("VISUALSTYLES {name}")),
             }
         }
-        ModuleEvent::ToggleLayers => Message::ToggleLayers,
+        ModuleEvent::ToggleLayers => Message::Panels(PanelsMsg::ToggleLayers),
         // Needs the tool context + async picker — route through the normal
         // ribbon-click handler rather than a direct 1:1 message.
         e @ (ModuleEvent::PluginFileDialog { .. } | ModuleEvent::PluginFolderDialog { .. }) => {
@@ -1963,7 +1965,7 @@ pub(super) fn render_history_control<'a>(
         .height(TOP_BUTTON_H)
         .padding(0);
         let btn = if active {
-            btn.on_press(Message::ToggleRibbonDropdown(dropdown_id.to_string()))
+            btn.on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(dropdown_id.to_string())))
         } else {
             btn
         };

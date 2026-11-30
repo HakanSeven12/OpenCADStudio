@@ -25,6 +25,7 @@ use crate::ui::icons;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};
 use crate::ui::wrap_bar::PosReport;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::PanelsMsg;
 
 /// The layer combo in the toolbar; it opens the ribbon combo's list.
 pub const QAT_LAYER_COMBO_ID: &str = "QAT_LAYER_COMBO";
@@ -543,7 +544,7 @@ impl Ribbon {
                 .center_x(Fill)
                 .center_y(Fill),
         )
-        .on_press(Message::ToggleRibbonDropdown(QAT_CUSTOMIZE_ID.to_string()))
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(QAT_CUSTOMIZE_ID.to_string())))
         .style(move |theme: &Theme, status| top_hist_btn_style(theme, true, open, status))
         .width(Length::Fixed(metrics::QAT_CUSTOMIZE_W))
         .height(metrics::QAT_BUTTON)
@@ -647,7 +648,7 @@ impl Ribbon {
                 Message::RibbonQat(QatMsg::SetPosition(place_after(below))),
             ));
         }
-        let list = DropdownList::new(items).on_escape(Message::CloseRibbonDropdown);
+        let list = DropdownList::new(items).on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
         let panel = container(list)
             .style(crate::ui::kit::menu::frame_style)
             .padding(icons::hairline())
@@ -725,7 +726,7 @@ impl Ribbon {
             };
         let list = DropdownList::with_options(rows, Length::Fixed(list_h), Length::Fill, 0.0, 0.0)
             .query(self.qat_query.clone())
-            .on_escape(Message::CloseRibbonDropdown);
+            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
         let panel = container(
             iced::widget::column![
                 menu_header(crate::tr!("ribbon-menu", "more-commands-title")),
@@ -857,7 +858,7 @@ impl Ribbon {
                 .center_x(Fill)
                 .center_y(Fill),
         )
-        .on_press(Message::ToggleRibbonDropdown(open_id.clone()))
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(open_id.clone())))
         .style(move |theme: &Theme, status| qat_split_part_style(theme, true, open, status))
         .width(Length::Fixed(metrics::QAT_SPLIT_ARROW_W))
         .height(metrics::QAT_BUTTON)
@@ -966,7 +967,7 @@ impl Ribbon {
             .spacing(4)
             .align_y(iced::Center),
         )
-        .on_press(Message::ToggleRibbonDropdown(id.to_string()))
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
         .style(move |theme: &Theme, status| combo_btn_style(theme, open, status, 3.0))
         .padding([0, 8])
         .height(metrics::COMBO_H)
@@ -992,7 +993,7 @@ impl Ribbon {
                 .spacing(metrics::QAT_ARROW_GAP)
                 .align_y(iced::Center),
         )
-        .on_press(Message::ToggleRibbonDropdown(id.to_string()))
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
         .style(move |theme: &Theme, status| top_hist_btn_style(theme, true, open, status))
         .width(Length::Fixed(metrics::QAT_MENU_BUTTON_W))
         .height(metrics::QAT_BUTTON)
@@ -1139,7 +1140,7 @@ impl Ribbon {
             .collect();
         let list = DropdownList::new(items)
             .selected(initial_selected)
-            .on_escape(Message::CloseRibbonDropdown);
+            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
         let panel = container(list)
             .style(crate::ui::kit::menu::frame_style)
             .padding(icons::hairline())

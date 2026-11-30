@@ -14,6 +14,7 @@ use document::entities::{Insert, Line};
 use document::types::{Color, Vector3};
 use document::EntityType;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::PanelsMsg;
 
 fn define_block(app: &mut crate::app::OpenCADStudio, name: &str) {
     let i = app.active_tab;
@@ -162,13 +163,13 @@ fn toolpalettes_panel_lifecycle_and_cleanscreen() {
     let _ = app.set_tool_palettes_open(true);
     assert!(app.dock_panel_visible(PanelId::ToolPalettes));
 
-    let _ = app.update(Message::ToggleCleanScreen);
+    let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
     assert!(
         !app.dock_panel_visible(PanelId::ToolPalettes),
         "Clean screen on must hide Tool Palettes"
     );
 
-    let _ = app.update(Message::ToggleCleanScreen);
+    let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
     assert!(
         app.dock_panel_visible(PanelId::ToolPalettes),
         "Clean screen off must restore Tool Palettes"

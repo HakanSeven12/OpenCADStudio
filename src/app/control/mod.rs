@@ -1360,9 +1360,9 @@ impl OpenCADStudio {
                     ));
                 }
             }
-            "open" => self.update(Message::OpenExternal(std::path::PathBuf::from(string(
+            "open" => self.update(Message::FileOpen(FileOpenMsg::OpenExternal(std::path::PathBuf::from(string(
                 req, "path",
-            )?))),
+            )?)))),
             "font_register" => {
                 let (name, bytes) = font_register_request(req)?;
                 let (family, faces) =
@@ -2371,6 +2371,7 @@ use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::PaneMsg;
 use crate::ui::messages::ControlMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::messages::FileOpenMsg;
 pub(crate) mod block_ops;
 pub(crate) mod spellcheck;
 pub(crate) mod text_ops;

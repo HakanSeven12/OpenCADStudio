@@ -4,6 +4,7 @@ use crate::scene::model::object::BlockParameterComponent as Component;
 use crate::ui::window::parameters_manager::Cell;
 use crate::ui::window::parameters_manager::ParametersMsg;
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::PanelsMsg;
 
 /// A definition the manager is open on, left in the editor so a test can answer
 /// a cell the way the panel does.
@@ -1735,7 +1736,7 @@ fn closing_the_pane_applies_the_number_typed_in_its_open_cell() {
 fn closing_the_manager_in_clean_screen_applies_its_open_cell() {
     use crate::ui::dock::PanelId;
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
-    let _ = app.update(Message::ToggleCleanScreen);
+    let _ = app.update(Message::Panels(PanelsMsg::ToggleCleanScreen));
     let _ = app.dispatch_command("PARAMETERS");
     assert!(app.dock_panel_visible(PanelId::ParametersManager));
     let history = app.tabs[tab].history.undo_stack.len();

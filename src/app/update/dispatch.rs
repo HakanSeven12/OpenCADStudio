@@ -53,6 +53,9 @@ use crate::ui::messages::RecentMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::ImageMsg;
 use crate::ui::messages::PdfMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::FileOpenMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -427,11 +430,11 @@ impl OpenCADStudio {
 
             Message::Tick(t) => self.on_tick(t),
 
-            Message::OpenFile => self.on_open_file(),
+            Message::FileOpen(FileOpenMsg::OpenFile) => self.on_open_file(),
 
-            Message::OpenPathPicked(None) => Task::none(),
+            Message::FileOpen(FileOpenMsg::OpenPathPicked(None)) => Task::none(),
 
-            Message::OpenUrl(url) => crate::sys::open_url(&url, self.main_window),
+            Message::FileOpen(FileOpenMsg::OpenUrl(url)) => crate::sys::open_url(&url, self.main_window),
 
             Message::StartSectionSelect(section) => {
                 self.start_section = section;
@@ -444,7 +447,7 @@ impl OpenCADStudio {
                 iced::widget::scrollable::AbsoluteOffset { x: dx, y: 0.0 },
             ),
 
-            Message::OpenRecent(path) => {
+            Message::FileOpen(FileOpenMsg::OpenRecent(path)) => {
                 // Opened from the application menu, which closes.
                 self.ribbon.close_app_menu();
                 #[cfg(not(target_arch = "wasm32"))]
@@ -453,7 +456,7 @@ impl OpenCADStudio {
                     // stale. Skip silently if the file no longer exists; the
                     // entry stays in the list so the user can clean it up.
                     match std::fs::metadata(&path) {
-                        Ok(m) => self.update(Message::OpenPathPicked(Some((path, m.len())))),
+                        Ok(m) => self.update(Message::FileOpen(FileOpenMsg::OpenPathPicked(Some((path, m.len()))))),
                         Err(_) => {
                             self.command_line.push_error(
                                 crate::tf!("Recent file no longer exists: {}", path.display())
@@ -503,7 +506,7 @@ impl OpenCADStudio {
                 }
             }
 
-            Message::OpenExternal(path) => {
+            Message::FileOpen(FileOpenMsg::OpenExternal(path)) => {
                 // A second launch forwarded this drawing. Route it through
                 // `OpenRecent` so the redirect and a cold start share one path:
                 // it stats the file and reports a missing one visibly, instead
@@ -534,7 +537,7 @@ impl OpenCADStudio {
                 } else if let Some(idx) = self.tab_showing(&path) {
                     Task::batch([raise, self.update(Message::Tab(TabMsg::Switch(idx)))])
                 } else {
-                    Task::batch([raise, self.update(Message::OpenRecent(path))])
+                    Task::batch([raise, self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))])
                 }
             }
 
@@ -716,7 +719,7 @@ impl OpenCADStudio {
                 } else if let Some(idx) = self.tab_showing(&path) {
                     self.update(Message::Tab(TabMsg::Switch(idx)))
                 } else {
-                    self.update(Message::OpenRecent(path))
+                    self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
                 }
             }
 
@@ -749,7 +752,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::OpenPathPicked(Some((path, size_bytes))) => {
+            Message::FileOpen(FileOpenMsg::OpenPathPicked(Some((path, size_bytes)))) => {
                 // SDI 1: one drawing at a time, so the current one closes first.
                 let i = self.active_tab;
                 let sdi_close = if self.sdi && !self.tabs[i].is_start {
@@ -804,7 +807,7 @@ impl OpenCADStudio {
                 ])
             }
 
-            Message::OpenCancel => {
+            Message::FileOpen(FileOpenMsg::OpenCancel) => {
                 #[cfg(target_arch = "wasm32")]
                 crate::io::cancel_active_parse_workers();
                 #[cfg(target_arch = "wasm32")]
@@ -1767,7 +1770,7 @@ impl OpenCADStudio {
                 self.on_set_render_mode(mode)
             }
 
-            Message::ToggleRenderModeMenu(mode) => {
+            Message::Panels(PanelsMsg::ToggleRenderModeMenu(mode)) => {
                 self.render_mode_menu_open = !self.render_mode_menu_open;
                 self.render_mode_preview = self.render_mode_menu_open.then_some(mode);
                 Task::none()
@@ -3029,7 +3032,7 @@ impl OpenCADStudio {
             #[cfg(target_arch = "wasm32")]
             Message::CenterlineLinetypeFilePicked(None) => Task::none(),
 
-            Message::ToggleLayers => {
+            Message::Panels(PanelsMsg::ToggleLayers) => {
                 if self.show_layers {
                     // In a window of its own it may be behind the main one,
                     // the only place this can be pressed from: bring it up.
@@ -3045,7 +3048,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ToggleXrefManager => {
+            Message::Panels(PanelsMsg::ToggleXrefManager) => {
                 if !self.show_external_references {
                     self.float_on_first_open(crate::ui::dock::PanelId::ExternalReferences);
                 }
@@ -3240,9 +3243,9 @@ impl OpenCADStudio {
                                     crate::tf!("XOPEN: opening \"{}\".", found).as_ref(),
                                 );
                                 if is_dwg {
-                                    return self.update(Message::OpenRecent(
+                                    return self.update(Message::FileOpen(FileOpenMsg::OpenRecent(
                                         std::path::PathBuf::from(found),
-                                    ));
+                                    )));
                                 } else {
                                     #[cfg(not(target_arch = "wasm32"))]
                                     let _ = open::that_detached(&found);
@@ -4242,36 +4245,36 @@ impl OpenCADStudio {
             Message::Grip(GripMsg::MenuPick(idx)) => self.on_grip_menu_pick(idx),
 
             // ── Snap / mode toggles ───────────────────────────────────────
-            Message::ToggleSnapEnabled => {
+            Message::StatusBar(StatusBarMsg::ToggleSnapEnabled) => {
                 self.snapper.toggle_global();
                 self.sync_vport_display(self.active_tab);
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            Message::ToggleSnap3dEnabled => {
+            Message::StatusBar(StatusBarMsg::ToggleSnap3dEnabled) => {
                 self.snapper.toggle_snap3d();
                 self.sync_vport_display(self.active_tab);
                 Task::none()
             }
-            Message::ToggleGridSnap => {
+            Message::StatusBar(StatusBarMsg::ToggleGridSnap) => {
                 self.snapper.toggle_grid_snap();
                 self.sync_vport_display(self.active_tab);
                 let snap_on = self.snapper.grid_snap();
                 self.show_toggle_in_drafting_settings(|state| state.snap_on = snap_on);
                 Task::none()
             }
-            Message::ToggleIsometricDrafting => {
+            Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting) => {
                 self.isometric_drafting = !self.isometric_drafting;
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            Message::SetIsoPlane(plane) => {
+            Message::StatusBar(StatusBarMsg::SetIsoPlane(plane)) => {
                 self.isometric_drafting = true;
                 self.iso_plane = plane;
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            Message::CycleIsoPlane => {
+            Message::StatusBar(StatusBarMsg::CycleIsoPlane) => {
                 if self.isometric_drafting {
                     self.iso_plane = self.iso_plane.next();
                 } else {
@@ -4296,14 +4299,14 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            Message::ToggleGrid => {
+            Message::StatusBar(StatusBarMsg::ToggleGrid) => {
                 self.show_grid ^= true;
                 self.sync_vport_display(self.active_tab);
                 let grid_on = self.show_grid;
                 self.show_toggle_in_drafting_settings(|state| state.grid_on = grid_on);
                 Task::none()
             }
-            Message::ToggleOrtho => {
+            Message::StatusBar(StatusBarMsg::ToggleOrtho) => {
                 self.ortho_mode ^= true;
                 if self.ortho_mode {
                     self.polar_mode = false;
@@ -4314,7 +4317,7 @@ impl OpenCADStudio {
                 self.rect_suppressed_ortho = false;
                 Task::none()
             }
-            Message::ToggleLineweightDisplay => {
+            Message::StatusBar(StatusBarMsg::ToggleLineweightDisplay) => {
                 let i = self.active_tab;
                 if i < self.tabs.len() {
                     let h = &mut self.tabs[i].scene.session.document.header;
@@ -4324,7 +4327,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::CycleCoordsMode => {
+            Message::StatusBar(StatusBarMsg::CycleCoordsMode) => {
                 // $COORDS 0 (static) → 1 (live absolute) → 2 (polar) → 0.
                 let i = self.active_tab;
                 if i < self.tabs.len() {
@@ -4348,23 +4351,23 @@ impl OpenCADStudio {
                 self.resolve_one_parametric_conflict();
                 Task::none()
             }
-            Message::TogglePolar => {
+            Message::StatusBar(StatusBarMsg::TogglePolar) => {
                 self.polar_mode ^= true;
                 if self.polar_mode {
                     self.ortho_mode = false;
                 }
                 Task::none()
             }
-            Message::ToggleDynInput => {
+            Message::StatusBar(StatusBarMsg::ToggleDynInput) => {
                 self.set_dyn_input(!self.dyn_input);
                 Task::none()
             }
-            Message::ToggleViewCube => {
+            Message::Panels(PanelsMsg::ToggleViewCube) => {
                 self.show_viewcube ^= true;
                 self.ribbon.set_viewcube(self.show_viewcube);
                 Task::none()
             }
-            Message::ToggleProperties => {
+            Message::Panels(PanelsMsg::ToggleProperties) => {
                 let id = crate::ui::dock::PanelId::Properties;
                 // Open but tucked away (an auto-hiding edge, another group
                 // shown): the shortcut brings it into view (#2251).
@@ -4387,7 +4390,7 @@ impl OpenCADStudio {
                 }
                 self.dock_set_open(id, open)
             }
-            Message::ToggleGraphicAttributes => {
+            Message::Panels(PanelsMsg::ToggleGraphicAttributes) => {
                 let id = crate::ui::dock::PanelId::GraphicAttributes;
                 let open = !self.show_graphic_attributes;
                 if open {
@@ -4395,19 +4398,19 @@ impl OpenCADStudio {
                 }
                 self.dock_set_open(id, open)
             }
-            Message::ToggleFileTabs => {
+            Message::Panels(PanelsMsg::ToggleFileTabs) => {
                 self.show_file_tabs ^= true;
                 self.ribbon.set_file_tabs(self.show_file_tabs);
                 self.save_config();
                 Task::none()
             }
-            Message::ToggleLayoutTabs => {
+            Message::Panels(PanelsMsg::ToggleLayoutTabs) => {
                 self.show_layout_tabs ^= true;
                 self.ribbon.set_layout_tabs(self.show_layout_tabs);
                 self.save_config();
                 Task::none()
             }
-            Message::ToggleOTrack => {
+            Message::StatusBar(StatusBarMsg::ToggleOTrack) => {
                 self.snapper.otrack_enabled ^= true;
                 if !self.snapper.otrack_enabled {
                     self.snapper.clear_tracking();
@@ -4417,20 +4420,20 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::SetPolarAngle(deg) => {
+            Message::StatusBar(StatusBarMsg::SetPolarAngle(deg)) => {
                 self.polar_increment_deg = deg;
                 self.polar_mode = true;
                 self.ortho_mode = false;
                 self.polar_popup_open = false;
                 Task::none()
             }
-            Message::TogglePolarPopup => {
+            Message::StatusBar(StatusBarMsg::TogglePolarPopup) => {
                 // MenuBar owns its open state. Reset only the transient field
                 // whenever the caret starts a fresh interaction.
                 self.polar_custom_input.clear();
                 Task::none()
             }
-            Message::ClosePolarPopup => {
+            Message::StatusBar(StatusBarMsg::ClosePolarPopup) => {
                 self.polar_popup_open = false;
                 Task::none()
             }
@@ -4451,7 +4454,7 @@ impl OpenCADStudio {
                 self.polar_popup_open = false;
                 Task::none()
             }
-            Message::SetAnnotationScale(scale) => {
+            Message::StatusBar(StatusBarMsg::SetAnnotationScale(scale)) => {
                 self.scale_popup_open = false;
                 let auto_scale = self.annotation_auto_scale;
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
@@ -4469,7 +4472,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::SetViewportScale(scale) => {
+            Message::StatusBar(StatusBarMsg::SetViewportScale(scale)) => {
                 self.scale_popup_open = false;
                 let auto_scale = self.annotation_auto_scale;
                 // Say why nothing changed instead of leaving the list silent
@@ -4510,7 +4513,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ToggleAnnotationVisibility => {
+            Message::StatusBar(StatusBarMsg::ToggleAnnotationVisibility) => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     let value = !tab.scene.annotation_all_visible();
                     tab.scene.set_annotation_all_visible(value);
@@ -4518,7 +4521,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ToggleAnnotationAutoAdd => {
+            Message::StatusBar(StatusBarMsg::ToggleAnnotationAutoAdd) => {
                 self.annotation_auto_scale = match self.annotation_auto_scale {
                     0 => 4,
                     value => -value,
@@ -4533,7 +4536,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ToggleViewportLock => {
+            Message::StatusBar(StatusBarMsg::ToggleViewportLock) => {
                 let i = self.active_tab;
                 let scene = &self.tabs[i].scene;
                 let lock = scene.viewports_display_locked() == Some(false);
@@ -4547,11 +4550,11 @@ impl OpenCADStudio {
                 });
                 Task::none()
             }
-            Message::ToggleScalePopup => {
+            Message::StatusBar(StatusBarMsg::ToggleScalePopup) => {
                 self.scale_popup_open ^= true;
                 Task::none()
             }
-            Message::CloseScalePopup => {
+            Message::StatusBar(StatusBarMsg::CloseScalePopup) => {
                 self.scale_popup_open = false;
                 Task::none()
             }
@@ -4670,7 +4673,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ToggleLayoutList => {
+            Message::StatusBar(StatusBarMsg::ToggleLayoutList) => {
                 if self.tabs[self.active_tab].is_start {
                     self.layout_list_open = false;
                     return Task::none();
@@ -4678,25 +4681,25 @@ impl OpenCADStudio {
                 self.layout_list_open ^= true;
                 Task::none()
             }
-            Message::CloseLayoutList => {
+            Message::StatusBar(StatusBarMsg::CloseLayoutList) => {
                 self.layout_list_open = false;
                 Task::none()
             }
-            Message::ToggleStatusBarMenu => {
+            Message::StatusBar(StatusBarMsg::ToggleStatusBarMenu) => {
                 self.statusbar_menu_open ^= true;
                 Task::none()
             }
-            Message::CloseStatusBarMenu => {
+            Message::StatusBar(StatusBarMsg::CloseStatusBarMenu) => {
                 self.statusbar_menu_open = false;
                 Task::none()
             }
-            Message::ToggleStatusPill(pill) => {
+            Message::StatusBar(StatusBarMsg::ToggleStatusPill(pill)) => {
                 // Keep the menu open so several pills can be toggled in a row.
                 self.statusbar_config.toggle(pill);
                 self.save_config();
                 Task::none()
             }
-            Message::ToggleCleanScreen => {
+            Message::Panels(PanelsMsg::ToggleCleanScreen) => {
                 self.clean_screen ^= true;
                 self.clean_screen_properties = false;
                 self.clean_screen_parameters_manager = false;
@@ -4709,7 +4712,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ToggleTransparencyDisplay => {
+            Message::StatusBar(StatusBarMsg::ToggleTransparencyDisplay) => {
                 let i = self.active_tab;
                 if i < self.tabs.len() {
                     // No retessellate — the wire shader reads the flag from uniforms.
@@ -4717,7 +4720,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ToggleQuickProperties => {
+            Message::StatusBar(StatusBarMsg::ToggleQuickProperties) => {
                 self.quick_properties ^= true;
                 // The Quick Properties copy of the row, and its list, go with
                 // the panel.
@@ -4729,7 +4732,7 @@ impl OpenCADStudio {
                 self.save_config();
                 Task::none()
             }
-            Message::ToggleSelectionCycling => {
+            Message::StatusBar(StatusBarMsg::ToggleSelectionCycling) => {
                 self.toggle_selection_cycling(self.selection_cycling <= 0);
                 self.persist_settings_if_changed();
                 Task::none()
@@ -4789,15 +4792,15 @@ impl OpenCADStudio {
                 self.tabs[self.active_tab].scene.set_hover_highlight(None);
                 Task::none()
             }
-            Message::ToggleSelectionFilterPopup => {
+            Message::StatusBar(StatusBarMsg::ToggleSelectionFilterPopup) => {
                 self.selection_filter_popup_open ^= true;
                 Task::none()
             }
-            Message::CloseSelectionFilterPopup => {
+            Message::StatusBar(StatusBarMsg::CloseSelectionFilterPopup) => {
                 self.selection_filter_popup_open = false;
                 Task::none()
             }
-            Message::ToggleSelectionFilterType(name) => {
+            Message::StatusBar(StatusBarMsg::ToggleSelectionFilterType(name)) => {
                 let f = &mut self.tabs[self.active_tab].scene.session.selection_set.selection_filter;
                 if !f.remove(&name) {
                     f.insert(name);
@@ -4817,11 +4820,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ToggleUnitsPopup => {
+            Message::StatusBar(StatusBarMsg::ToggleUnitsPopup) => {
                 self.units_popup_open ^= true;
                 Task::none()
             }
-            Message::CloseUnitsPopup => {
+            Message::StatusBar(StatusBarMsg::CloseUnitsPopup) => {
                 self.units_popup_open = false;
                 Task::none()
             }
@@ -5158,7 +5161,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::SetLinearFormat(code) => {
+            Message::StatusBar(StatusBarMsg::SetLinearFormat(code)) => {
                 self.units_popup_open = false;
                 let i = self.active_tab;
                 if self.tabs[i].scene.session.document.header.linear_unit_format == code {
@@ -5182,7 +5185,7 @@ impl OpenCADStudio {
                     .push_output(crate::tf!("Length format is now {label}.").as_ref());
                 Task::none()
             }
-            Message::SetDrawingUnits(code) => {
+            Message::StatusBar(StatusBarMsg::SetDrawingUnits(code)) => {
                 self.units_popup_open = false;
                 let i = self.active_tab;
                 let current = self.tabs[i].scene.session.document.header.insertion_units;
@@ -5219,20 +5222,20 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::ToggleIsolatePopup => {
+            Message::StatusBar(StatusBarMsg::ToggleIsolatePopup) => {
                 self.isolate_popup_open ^= true;
                 Task::none()
             }
-            Message::CloseIsolatePopup => {
+            Message::StatusBar(StatusBarMsg::CloseIsolatePopup) => {
                 self.isolate_popup_open = false;
                 Task::none()
             }
-            Message::ToggleSnap(t) => {
+            Message::StatusBar(StatusBarMsg::ToggleSnap(t)) => {
                 self.snapper.toggle(t);
                 self.persist_settings_if_changed();
                 Task::none()
             }
-            Message::ToggleSnapPopup => {
+            Message::StatusBar(StatusBarMsg::ToggleSnapPopup) => {
                 if self.active_modal == Some(super::super::ModalKind::DraftingSettings) {
                     if !self.drafting_settings_close_confirm && self.drafting_settings_dirty() {
                         self.drafting_settings_close_confirm = true;
@@ -5251,7 +5254,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::CloseSnapPopup => {
+            Message::StatusBar(StatusBarMsg::CloseSnapPopup) => {
                 self.snap_popup_open = false;
                 if self.active_modal == Some(super::super::ModalKind::DraftingSettings) {
                     self.close_active_modal();
@@ -5272,7 +5275,7 @@ impl OpenCADStudio {
                 let task = if self.focus_dialog(super::super::ModalKind::DraftingSettings) {
                     Task::none()
                 } else {
-                    self.update(Message::ToggleSnapPopup)
+                    self.update(Message::StatusBar(StatusBarMsg::ToggleSnapPopup))
                 };
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.active_tab = tab;
@@ -5397,7 +5400,7 @@ impl OpenCADStudio {
             }
 
             // ── Ribbon dropdowns ──────────────────────────────────────────
-            Message::ToggleRibbonDropdown(id) => {
+            Message::Panels(PanelsMsg::ToggleRibbonDropdown(id)) => {
                 let mut task = Task::none();
                 // The minimize button's menu works without a drawing.
                 if self.tabs[self.active_tab].is_start
@@ -5440,7 +5443,7 @@ impl OpenCADStudio {
                 }
                 task
             }
-            Message::ToggleRibbonPanel(id) => {
+            Message::Panels(PanelsMsg::ToggleRibbonPanel(id)) => {
                 if self.tabs[self.active_tab].is_start {
                     self.ribbon.close_dropdown();
                 } else {
@@ -5448,7 +5451,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::CloseRibbonDropdown => {
+            Message::Panels(PanelsMsg::CloseRibbonDropdown) => {
                 self.ribbon.close_dropdown();
                 Task::none()
             }
@@ -7094,7 +7097,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ToggleDynamicUcs => {
+            Message::StatusBar(StatusBarMsg::ToggleDynamicUcs) => {
                 self.dynamic_ucs = !self.dynamic_ucs;
                 self.command_line.push_output(
                     if self.dynamic_ucs {
@@ -7246,14 +7249,14 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ShowViewCubeChanged(show) => {
+            Message::Panels(PanelsMsg::ShowViewCubeChanged(show)) => {
                 self.show_viewcube = show;
                 self.ribbon.set_viewcube(show);
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::ShowUcsIconChanged(show) => {
+            Message::Panels(PanelsMsg::ShowUcsIconChanged(show)) => {
                 self.show_ucs_icon = show;
                 self.ribbon.set_ucs_icon(show);
                 self.persist_settings_if_changed();
@@ -7312,7 +7315,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::ShowHistChanged(mode) => {
+            Message::Panels(PanelsMsg::ShowHistChanged(mode)) => {
                 self.set_drawing_var(|header| header.show_solid_history = mode.clamp(0, 2));
                 let i = self.active_tab;
                 if let Some(tab) = self.tabs.get_mut(i) {
@@ -7327,7 +7330,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::OpenFolder(path) => {
+            Message::FileOpen(FileOpenMsg::OpenFolder(path)) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     // The fonts folder exists only once something is put in it.

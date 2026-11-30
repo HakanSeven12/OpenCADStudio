@@ -20,6 +20,7 @@ use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
 use crate::ui::wrap_bar::{dropdown_bounds, recent_bounds, PosReport};
 use crate::ui::window::xref_manager::XrefMsg;
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::messages::PanelsMsg;
 
 /// The title strip at the bottom of a panel and the line over it, which an
 /// open slide-out covers.
@@ -370,7 +371,7 @@ pub(super) fn group_title<'a>(
         launcher,
         press: match look {
             SlideLook::Pinned => None,
-            _ => Some(Message::ToggleRibbonDropdown(panel.id.to_string())),
+            _ => Some(Message::Panels(PanelsMsg::ToggleRibbonDropdown(panel.id.to_string()))),
         },
     }
 }
@@ -638,7 +639,7 @@ fn text_layers<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
     let list =
         DropdownList::with_options(layers, Length::Fixed(list_height), Length::Fill, 1.0, 0.0)
             .selected(initial_selected)
-            .on_escape(Message::CloseRibbonDropdown);
+            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
     column![title, list].spacing(4).into()
 }
 
@@ -745,7 +746,7 @@ fn slide_out_button(
     }
     // The arrow opens the tool's submenu under itself.
     let arrow = button(container(icons::dropdown_arrow()).center(Fill))
-        .on_press(Message::ToggleRibbonDropdown(command.to_string()))
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(command.to_string())))
         .style(move |theme: &Theme, status| tool_btn_style(theme, false, status))
         .width(SPLIT_W)
         .height(cell)
@@ -838,7 +839,7 @@ fn footer_bar<'a>(
         .align_y(iced::Center),
     )
     .on_press(if peek {
-        Message::ToggleRibbonDropdown(panel.id.to_string())
+        Message::Panels(PanelsMsg::ToggleRibbonDropdown(panel.id.to_string()))
     } else {
         Message::RibbonSlideOut(SlideOutMsg::Collapse(key))
     })
@@ -906,7 +907,7 @@ fn options_list<'a>(
             DropdownRow::item(anchored, translated, msg)
         })
         .collect();
-    let dd_list = DropdownList::new(rows).on_escape(Message::CloseRibbonDropdown);
+    let dd_list = DropdownList::new(rows).on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
     let list = container(dd_list)
         .style(crate::ui::kit::menu::frame_style)
         .width(OPTIONS_W);

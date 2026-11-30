@@ -30,6 +30,8 @@ use crate::ui::wrap_bar::WrapBar;
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::PluginMsg;
 use crate::ui::messages::BlockEditMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::PanelsMsg;
 
 /// Height of one status-bar row. Matches the drawing-tab strip above it so the
 /// three horizontal strips — tabs, status bar, command line — line up, and it
@@ -410,7 +412,7 @@ impl StatusBar {
             let coords_label = format_coords(cursor_world, last_point, coords_mode, picking);
             let chars = self.coords_pill_chars(coords_mode, &coords_label);
             pills.push(tip(
-                fixed_width_pill(&coords_label, chars, Message::CycleCoordsMode),
+                fixed_width_pill(&coords_label, chars, Message::StatusBar(StatusBarMsg::CycleCoordsMode)),
                 t!("Cursor coordinates ($COORDS)\nClick to cycle: static / live / polar"),
             ));
         }
@@ -457,7 +459,7 @@ impl StatusBar {
         if vis(StatusPill::Grid) {
             pills.push(with_settings(
                 tip(
-                    toggle_pill(crate::ui::icons::GRID, grid, Message::ToggleGrid),
+                    toggle_pill(crate::ui::icons::GRID, grid, Message::StatusBar(StatusBarMsg::ToggleGrid)),
                     t!("Toggle Grid"),
                 ),
                 t!("Grid Settings..."),
@@ -467,7 +469,7 @@ impl StatusBar {
         if vis(StatusPill::Snap) {
             pills.push(with_settings(
                 tip(
-                    toggle_pill(crate::ui::icons::SNAP, grid_snap, Message::ToggleGridSnap),
+                    toggle_pill(crate::ui::icons::SNAP, grid_snap, Message::StatusBar(StatusBarMsg::ToggleGridSnap)),
                     t!("Toggle Grid Snap"),
                 ),
                 t!("Snap Settings..."),
@@ -476,7 +478,7 @@ impl StatusBar {
         }
         if vis(StatusPill::Ortho) {
             pills.push(tip(
-                toggle_pill(crate::ui::icons::ST_ORTHO, ortho_mode, Message::ToggleOrtho),
+                toggle_pill(crate::ui::icons::ST_ORTHO, ortho_mode, Message::StatusBar(StatusBarMsg::ToggleOrtho)),
                 t!("Orthogonal Mode\nF8"),
             ));
         }
@@ -485,7 +487,7 @@ impl StatusBar {
                 toggle_pill(
                     crate::ui::icons::ST_LWT,
                     lineweight_display,
-                    Message::ToggleLineweightDisplay,
+                    Message::StatusBar(StatusBarMsg::ToggleLineweightDisplay),
                 ),
                 t!("Show Lineweight\nLWDISPLAY"),
             ));
@@ -504,7 +506,7 @@ impl StatusBar {
         if vis(StatusPill::Dyn) {
             pills.push(with_settings(
                 tip(
-                    toggle_pill(crate::ui::icons::ST_DYN, dyn_input, Message::ToggleDynInput),
+                    toggle_pill(crate::ui::icons::ST_DYN, dyn_input, Message::StatusBar(StatusBarMsg::ToggleDynInput)),
                     t!("Dynamic Input\nF12"),
                 ),
                 t!("Dynamic Input Settings..."),
@@ -514,7 +516,7 @@ impl StatusBar {
         if vis(StatusPill::Otrack) {
             pills.push(with_settings(
                 tip(
-                    toggle_pill(crate::ui::icons::ST_OTRACK, otrack, Message::ToggleOTrack),
+                    toggle_pill(crate::ui::icons::ST_OTRACK, otrack, Message::StatusBar(StatusBarMsg::ToggleOTrack)),
                     t!("Object Snap Tracking\nF11"),
                 ),
                 t!("Object Snap Tracking Settings..."),
@@ -526,7 +528,7 @@ impl StatusBar {
                 toggle_pill(
                     crate::ui::icons::ST_DUCS,
                     dynamic_ucs,
-                    Message::ToggleDynamicUcs,
+                    Message::StatusBar(StatusBarMsg::ToggleDynamicUcs),
                 ),
                 t!("Dynamic UCS\nF6"),
             ));
@@ -567,7 +569,7 @@ impl StatusBar {
                 toggle_pill(
                     ST_ANNO_VISIBILITY,
                     annotation_all_visible,
-                    Message::ToggleAnnotationVisibility,
+                    Message::StatusBar(StatusBarMsg::ToggleAnnotationVisibility),
                 ),
                 t!("Show Annotation Objects"),
             ));
@@ -577,7 +579,7 @@ impl StatusBar {
                 toggle_pill(
                     ST_ANNO_AUTO_ADD,
                     annotation_auto_add,
-                    Message::ToggleAnnotationAutoAdd,
+                    Message::StatusBar(StatusBarMsg::ToggleAnnotationAutoAdd),
                 ),
                 t!("Automatically Add Scales"),
             ));
@@ -597,7 +599,7 @@ impl StatusBar {
         if vis(StatusPill::VpLock) {
             if let Some(locked) = viewport_locked {
                 pills.push(tip(
-                    toggle_pill(crate::ui::icons::LOCK, locked, Message::ToggleViewportLock),
+                    toggle_pill(crate::ui::icons::LOCK, locked, Message::StatusBar(StatusBarMsg::ToggleViewportLock)),
                     t!("Lock/Unlock Viewport"),
                 ));
             }
@@ -625,7 +627,7 @@ impl StatusBar {
                 toggle_pill(
                     crate::ui::icons::ST_TRANSPARENCY,
                     transparency_display,
-                    Message::ToggleTransparencyDisplay,
+                    Message::StatusBar(StatusBarMsg::ToggleTransparencyDisplay),
                 ),
                 t!("Show Transparency\nForce opaque when off"),
             ));
@@ -651,7 +653,7 @@ impl StatusBar {
                     toggle_pill(
                         crate::ui::icons::ST_QUICKPROPS,
                         quick_properties,
-                        Message::ToggleQuickProperties,
+                        Message::StatusBar(StatusBarMsg::ToggleQuickProperties),
                     ),
                     t!("Quick Properties\nFloating panel on selection"),
                 ),
@@ -683,7 +685,7 @@ impl StatusBar {
                     toggle_pill(
                         crate::ui::icons::ST_SELCYCLE,
                         selection_cycling,
-                        Message::ToggleSelectionCycling,
+                        Message::StatusBar(StatusBarMsg::ToggleSelectionCycling),
                     ),
                     t!("Selection Cycling\nRepeat-click to step through overlapping objects"),
                 ),
@@ -702,7 +704,7 @@ impl StatusBar {
                 toggle_pill(
                     crate::ui::icons::ST_CLEANSCREEN,
                     clean_screen,
-                    Message::ToggleCleanScreen,
+                    Message::Panels(PanelsMsg::ToggleCleanScreen),
                 ),
                 t!("Clean Screen\nHide ribbon and panels"),
             ));
@@ -1025,8 +1027,8 @@ fn polar_pill<'a>(
         .spacing(2)
         .align_y(iced::Center),
     )
-    .on_press(Message::TogglePolar)
-    .on_right_press(Message::SetPolarAngle(next_angle));
+    .on_press(Message::StatusBar(StatusBarMsg::TogglePolar))
+    .on_right_press(Message::StatusBar(StatusBarMsg::SetPolarAngle(next_angle)));
     let main = tooltip(
         main,
         container(text(tooltip_text).size(11))
@@ -1130,7 +1132,7 @@ fn osnap_btn<'a>(
     };
     let main = tip(
         mouse_area(snap_icon)
-            .on_press(Message::ToggleSnapEnabled)
+            .on_press(Message::StatusBar(StatusBarMsg::ToggleSnapEnabled))
             .into(),
         t!("Object Snap: toggle on/off\nF3"),
     );

@@ -1,4 +1,6 @@
 
+use crate::ui::style::anno_object_scale::AnnoObjectMsg;
+
     // #59: silent no-op toggles must explain themselves on the command line.
     use super::Message;
     use crate::app::OpenCADStudio;
@@ -29,7 +31,7 @@
             .flags
             .locked = true;
         let before = app.command_line.history.len();
-        let _ = app.update(Message::AnnoObjectScaleToggle("1:50".to_string()));
+        let _ = app.update(Message::AnnoObject(AnnoObjectMsg::ScaleToggle("1:50".to_string())));
         let new: Vec<String> = app.command_line.history[before..]
             .iter()
             .map(|e| e.text.clone())
@@ -44,7 +46,7 @@
     fn unknown_scale_toggle_explains_itself() {
         let (mut app, _i) = app_with_target();
         let before = app.command_line.history.len();
-        let _ = app.update(Message::AnnoObjectScaleToggle("NOPE".to_string()));
+        let _ = app.update(Message::AnnoObject(AnnoObjectMsg::ScaleToggle("NOPE".to_string())));
         let new: Vec<String> = app.command_line.history[before..]
             .iter()
             .map(|e| e.text.clone())
@@ -61,7 +63,7 @@
         app.automation_op(r#"{"op":"new"}"#);
         app.anno_object_scale_target = None;
         let before = app.command_line.history.len();
-        let _ = app.update(Message::AnnoObjectScaleToggle("1:50".to_string()));
+        let _ = app.update(Message::AnnoObject(AnnoObjectMsg::ScaleToggle("1:50".to_string())));
         let new: Vec<String> = app.command_line.history[before..]
             .iter()
             .map(|e| e.text.clone())

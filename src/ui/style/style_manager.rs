@@ -429,9 +429,9 @@ pub(crate) fn import_view<'a>(
             )))
             .push(
                 row![
-                    button(text(t!("Overwrite"))).on_press(Message::StyleImportConfirm(true)),
-                    button(text(t!("Skip"))).on_press(Message::StyleImportConfirm(false)),
-                    button(text(t!("Cancel"))).on_press(Message::StyleImportCancel),
+                    button(text(t!("Overwrite"))).on_press(Message::StyleImport(StyleImportMsg::Confirm(true))),
+                    button(text(t!("Skip"))).on_press(Message::StyleImport(StyleImportMsg::Confirm(false))),
+                    button(text(t!("Cancel"))).on_press(Message::StyleImport(StyleImportMsg::Cancel)),
                 ]
                 .spacing(8),
             );
@@ -447,7 +447,7 @@ pub(crate) fn import_view<'a>(
             rows = rows.push(
                 checkbox(*on)
                     .label(label)
-                    .on_toggle(move |_| Message::StyleImportToggle(key.clone())),
+                    .on_toggle(move |_| Message::StyleImport(StyleImportMsg::Toggle(key.clone()))),
             );
         }
         if draft.selected.is_empty() {
@@ -460,9 +460,9 @@ pub(crate) fn import_view<'a>(
                         .selected
                         .iter()
                         .any(|(_, on)| *on)
-                        .then_some(Message::StyleImportApply)
+                        .then_some(Message::StyleImport(StyleImportMsg::Apply))
                 ),
-                button(text(t!("Cancel"))).on_press(Message::StyleImportCancel),
+                button(text(t!("Cancel"))).on_press(Message::StyleImport(StyleImportMsg::Cancel)),
             ]
             .spacing(8),
         );
@@ -739,4 +739,16 @@ pub(crate) fn style_exists(doc: &Document, kind: StyleKind, name: &str) -> bool 
         StyleKind::Dim => doc.dim_styles.get(name).is_some(),
         _ => false,
     }
+}
+
+/// Importing styles from another drawing: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum StyleImportMsg {
+    Pick(StyleKind),
+    File(StyleKind, Option<std::path::PathBuf>),
+    Loaded(StyleKind, Result<(String, document::Document), String>),
+    Toggle(String),
+    Apply,
+    Confirm(bool),
+    Cancel,
 }

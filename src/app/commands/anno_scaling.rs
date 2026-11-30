@@ -25,6 +25,7 @@ pub(crate) use crate::scene::annotative::{
     anno_monitor, selection_anno_display, set_anno_monitor, set_selection_anno_display,
 };
 use crate::ui::style::scale_manager::ScaleManagerMsg;
+use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 
 /// The integer variables of the panel and their ranges.
 const RANGED: &[(&str, i16, i16)] = &[
@@ -309,7 +310,7 @@ impl OpenCADStudio {
             "OBJECTSCALE" if arg.is_none() => {
                 Some(self.anno_select(i, "OBJECTSCALE", "_ANNOSCALEDLG_APPLY", true))
             }
-            "ANNOSCALEDLG_APPLY" => Some(Task::done(Message::AnnoObjectScaleOpen)),
+            "ANNOSCALEDLG_APPLY" => Some(Task::done(Message::AnnoObject(AnnoObjectMsg::ScaleOpen))),
             "ANNORESET" => {
                 self.command_line
                     .push_output(&trs!("anno-scale-cmd", "reset-intro"));

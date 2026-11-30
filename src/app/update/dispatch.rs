@@ -13,6 +13,10 @@ use crate::ui::style::textstyle::TextStyleMsg;
 use crate::ui::window::plugin_dialog::PluginDialogMsg;
 use crate::ui::window::annotation_data::DataLinkMsg;
 use crate::ui::window::auto_constrain_settings::AutoConstrainMsg;
+use crate::ui::style::anno_object_scale::AnnoObjectMsg;
+use crate::ui::window::missing_fonts::MissingFontsMsg;
+use crate::ui::window::named_parameters::NamedParametersMsg;
+use crate::ui::style::style_manager::StyleImportMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -1144,11 +1148,11 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::MissingFontsSourceChanged(url) => {
+            Message::MissingFonts(MissingFontsMsg::SourceChanged(url)) => {
                 self.font_source_input = url;
                 Task::none()
             }
-            Message::MissingFontsDownload => {
+            Message::MissingFonts(MissingFontsMsg::Download) => {
                 if self.missing_fonts_downloading {
                     return Task::none();
                 }
@@ -1168,10 +1172,10 @@ impl OpenCADStudio {
                         let source = crate::io::font_repo::FontSource::from_url(&source);
                         crate::io::font_repo::download_fonts(&fonts, &source)
                     },
-                    Message::MissingFontsResult,
+                    |v0| Message::MissingFonts(MissingFontsMsg::Result(v0)),
                 )
             }
-            Message::MissingFontsDismiss => {
+            Message::MissingFonts(MissingFontsMsg::Dismiss) => {
                 if self.missing_fonts_downloading {
                     return Task::none();
                 }
@@ -1188,11 +1192,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::MissingFontsSilence(on) => {
+            Message::MissingFonts(MissingFontsMsg::Silence(on)) => {
                 self.missing_fonts_silence = on;
                 Task::none()
             }
-            Message::MissingFontsResult(result) => {
+            Message::MissingFonts(MissingFontsMsg::Result(result)) => {
                 self.missing_fonts_downloading = false;
                 match result {
                     Ok(pairs) if pairs.is_empty() => {
@@ -4717,7 +4721,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::ScaleManager(msg) => self.update_scale_manager(msg),
-            Message::AnnoObjectScaleOpen => {
+            Message::AnnoObject(AnnoObjectMsg::ScaleOpen) => {
                 // The dialog edits the selected objects' per-scale memberships.
                 let i = self.active_tab;
                 let handles: Vec<_> = self
@@ -4760,7 +4764,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::AnnoObjectScaleCommon(common) => {
+            Message::AnnoObject(AnnoObjectMsg::ScaleCommon(common)) => {
                 self.anno_object_scale.common_only = common;
                 // The shared list opens on its first scale when none of the
                 // selected ones is in it.
@@ -4774,16 +4778,16 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::AnnoObjectScaleSelect(name) => {
+            Message::AnnoObject(AnnoObjectMsg::ScaleSelect(name)) => {
                 let (ctrl, shift) = (self.ctrl_down, self.shift_down);
                 self.anno_object_scale.click(name, ctrl, shift);
                 Task::none()
             }
-            Message::AnnoObjectScaleAdd => {
+            Message::AnnoObject(AnnoObjectMsg::ScaleAdd) => {
                 self.anno_object_scale.adding = Some(Vec::new());
                 Task::none()
             }
-            Message::AnnoObjectScaleAddToggle(name) => {
+            Message::AnnoObject(AnnoObjectMsg::ScaleAddToggle(name)) => {
                 if let Some(ticked) = self.anno_object_scale.adding.as_mut() {
                     if let Some(at) = ticked.iter().position(|t| t.eq_ignore_ascii_case(&name)) {
                         ticked.remove(at);
@@ -4793,11 +4797,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::AnnoObjectScaleAddCancel => {
+            Message::AnnoObject(AnnoObjectMsg::ScaleAddCancel) => {
                 self.anno_object_scale.adding = None;
                 Task::none()
             }
-            Message::AnnoObjectScaleAddOk => {
+            Message::AnnoObject(AnnoObjectMsg::ScaleAddOk) => {
                 // The ticked scales go to every edited object lacking them,
                 // in the drawing's list order.
                 let ticked = self.anno_object_scale.adding.take().unwrap_or_default();
@@ -4814,13 +4818,13 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::AnnoObjectScaleDelete => {
+            Message::AnnoObject(AnnoObjectMsg::ScaleDelete) => {
                 if self.anno_object_scale.can_delete() {
                     self.anno_object_scale.delete_picked();
                 }
                 Task::none()
             }
-            Message::AnnoObjectScaleOk => {
+            Message::AnnoObject(AnnoObjectMsg::ScaleOk) => {
                 self.apply_anno_object_scale();
                 self.close_active_modal();
                 Task::none()
@@ -4906,7 +4910,7 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 Task::none()
             }
-            Message::AnnoObjectScaleToggle(name) => {
+            Message::AnnoObject(AnnoObjectMsg::ScaleToggle(name)) => {
                 let i = self.active_tab;
                 let Some(entity) = self.anno_object_scale_target else {
                     self.command_line.push_info(
@@ -7215,7 +7219,7 @@ impl OpenCADStudio {
             }
 
             // ── Named Parameters (PARAMETERS) ─────────────────────────────────
-            Message::NamedParametersOpen => {
+            Message::NamedParameters(NamedParametersMsg::Open) => {
                 let i = self.active_tab;
                 self.named_parameter_editor_rows = self.tabs[i]
                     .scene
@@ -7378,7 +7382,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::NamedParametersInput { idx, field, value } => {
+            Message::NamedParameters(NamedParametersMsg::Input { idx, field, value }) => {
                 use crate::ui::window::named_parameters::ParamField;
                 if let Some(row) = self.named_parameter_editor_rows.get_mut(idx) {
                     match field {
@@ -7388,18 +7392,18 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::NamedParametersAdd => {
+            Message::NamedParameters(NamedParametersMsg::Add) => {
                 self.named_parameter_editor_rows
                     .push(crate::ui::window::named_parameters::ParamEditorRow::default());
                 Task::none()
             }
-            Message::NamedParametersRemove(idx) => {
+            Message::NamedParameters(NamedParametersMsg::Remove(idx)) => {
                 if idx < self.named_parameter_editor_rows.len() {
                     self.named_parameter_editor_rows.remove(idx);
                 }
                 Task::none()
             }
-            Message::NamedParametersApply => {
+            Message::NamedParameters(NamedParametersMsg::Apply) => {
                 self.apply_named_parameter_editor_rows();
                 Task::none()
             }
@@ -8404,7 +8408,7 @@ impl OpenCADStudio {
                 // the same thing as Skip for this prompt. Record that choice
                 // so reopening the drawing does not immediately nag again.
                 if self.active_modal == Some(super::super::ModalKind::MissingFonts) {
-                    return self.update(Message::MissingFontsDismiss);
+                    return self.update(Message::MissingFonts(MissingFontsMsg::Dismiss));
                 }
                 // The Options window's × and Esc behave like its Close button.
                 if self.active_modal == Some(super::super::ModalKind::Options) {
@@ -10379,22 +10383,22 @@ impl OpenCADStudio {
 
             // ── TextStyle Font Browser ────────────────────────────────────────
             Message::TextStyle(TextStyleMsg::DialogOpen) => self.on_text_style_dialog_open(),
-            Message::StyleImportPick(kind) => self.style_import_pick(kind),
-            Message::StyleImportFile(kind, path) => self.style_import_file(kind, path),
-            Message::StyleImportLoaded(kind, result) => self.style_import_loaded(kind, result),
-            Message::StyleImportToggle(name) => {
+            Message::StyleImport(StyleImportMsg::Pick(kind)) => self.style_import_pick(kind),
+            Message::StyleImport(StyleImportMsg::File(kind, path)) => self.style_import_file(kind, path),
+            Message::StyleImport(StyleImportMsg::Loaded(kind, result)) => self.style_import_loaded(kind, result),
+            Message::StyleImport(StyleImportMsg::Toggle(name)) => {
                 self.style_import_toggle(&name);
                 Task::none()
             }
-            Message::StyleImportApply => {
+            Message::StyleImport(StyleImportMsg::Apply) => {
                 self.style_import_apply();
                 Task::none()
             }
-            Message::StyleImportConfirm(overwrite) => {
+            Message::StyleImport(StyleImportMsg::Confirm(overwrite)) => {
                 self.style_import_confirm(overwrite);
                 Task::none()
             }
-            Message::StyleImportCancel => {
+            Message::StyleImport(StyleImportMsg::Cancel) => {
                 self.style_import_cancel();
                 Task::none()
             }

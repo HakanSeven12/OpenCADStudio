@@ -20,6 +20,7 @@ use crate::ui::window::annotation_data::DataExtractionMsg;
 use crate::ui::window::annotation_data::DataLinkMsg;
 use crate::ui::style::scale_manager::ScaleManagerMsg;
 use crate::ui::style::mleaderstyle::MLeaderMsg;
+use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 
 pub(crate) fn control_color(value: &Value) -> Result<document::types::Color, Value> {
     crate::entities::common::color_from_json(value).map_err(|error| failure("invalid_color", error))
@@ -4384,12 +4385,12 @@ impl OpenCADStudio {
                 self.shift_down = key == "shift";
                 match key {
                     "select" | "ctrl" | "shift" => {
-                        Message::AnnoObjectScaleSelect(value.to_string())
+                        Message::AnnoObject(AnnoObjectMsg::ScaleSelect(value.to_string()))
                     }
-                    "common" => Message::AnnoObjectScaleCommon(value == "1"),
-                    "add" => Message::AnnoObjectScaleAdd,
-                    "delete" => Message::AnnoObjectScaleDelete,
-                    "ok" => Message::AnnoObjectScaleOk,
+                    "common" => Message::AnnoObject(AnnoObjectMsg::ScaleCommon(value == "1")),
+                    "add" => Message::AnnoObject(AnnoObjectMsg::ScaleAdd),
+                    "delete" => Message::AnnoObject(AnnoObjectMsg::ScaleDelete),
+                    "ok" => Message::AnnoObject(AnnoObjectMsg::ScaleOk),
                     "cancel" => Message::CloseModal,
                     _ => {
                         return Err(failure(

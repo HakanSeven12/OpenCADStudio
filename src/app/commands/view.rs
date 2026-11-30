@@ -3,6 +3,7 @@ use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::options::OptionsMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::window::layout_manager::LayoutManagerMsg;
+use crate::ui::window::named_parameters::NamedParametersMsg;
 
 const WIKI_URL: &str = "https://github.com/HakanSeven12/OpenCADStudio/wiki";
 
@@ -466,7 +467,7 @@ impl OpenCADStudio {
                     let open = !self.dock_panel_visible(id);
                     return Some(self.dock_set_open(id, open));
                 }
-                return Some(Task::done(Message::NamedParametersOpen));
+                return Some(Task::done(Message::NamedParameters(NamedParametersMsg::Open)));
             }
             "PARAMETERSCLOSE" => {
                 if self.tabs[self.active_tab]

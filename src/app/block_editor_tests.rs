@@ -4,6 +4,7 @@ use document::entities::{Insert, Line};
 use document::types::Vector3;
 use document::{EntityType, Handle};
 use crate::ui::properties::PropMsg;
+use crate::ui::window::named_parameters::NamedParametersMsg;
 
 mod construction_visibility;
 mod dxf_reference_integrity;
@@ -1001,7 +1002,7 @@ fn block_reset_and_table_context_guards_preserve_running_commands() {
     let _ = app.dispatch_command("BTABLE");
     assert_eq!(app.active_modal, Some(ModalKind::BlockPropertiesTable));
     let _ = app.update(Message::CloseModal);
-    let _ = app.update(Message::NamedParametersOpen);
+    let _ = app.update(Message::NamedParameters(NamedParametersMsg::Open));
     assert_eq!(app.active_modal, Some(ModalKind::NamedParameters));
     let _ = app.dispatch_command("PARAMETERSCLOSE");
     assert_eq!(app.active_modal, None);

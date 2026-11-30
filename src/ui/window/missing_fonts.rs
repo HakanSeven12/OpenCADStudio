@@ -43,19 +43,19 @@ pub fn view_window<'a>(
         } else {
             crate::t!("Download available")
         },
-        (!downloading).then_some(Message::MissingFontsDownload),
+        (!downloading).then_some(Message::MissingFonts(MissingFontsMsg::Download)),
         button::primary,
     );
     let actions = row![
         crate::ui::window::block_definition::labeled_checkbox(
             crate::tr!("gpu", "silence"),
             silence,
-            Message::MissingFontsSilence,
+            |v0| Message::MissingFonts(MissingFontsMsg::Silence(v0)),
         ),
         Space::new().width(content_width),
         dialog_button_styled_opt(
             crate::t!("Skip"),
-            (!downloading).then_some(Message::MissingFontsDismiss),
+            (!downloading).then_some(Message::MissingFonts(MissingFontsMsg::Dismiss)),
             button::secondary,
         ),
         download,
@@ -91,7 +91,7 @@ pub fn view_window<'a>(
                     crate::t!("https://server/fonts or a GitHub raw folder").as_ref(),
                     font_source,
                 )
-                .on_input(Message::MissingFontsSourceChanged)
+                .on_input(|v0| Message::MissingFonts(MissingFontsMsg::SourceChanged(v0)))
                 .size(11)
                 .padding([4, 8])
                 .width(content_width),
@@ -105,4 +105,20 @@ pub fn view_window<'a>(
     )
     .padding([12, 16])
     .into()
+}
+
+/// The missing fonts dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum MissingFontsMsg {
+    // ── Missing fonts ─────────────────────────────────────────────────────
+    /// Download the offered missing fonts from the community repository.
+    Download,
+    /// Edit the custom font source URL in the missing-fonts prompt.
+    SourceChanged(String),
+    /// Close the missing-fonts prompt without downloading.
+    Dismiss,
+    Silence(bool),
+    /// Fonts fetched (or failed); payload lists (name, saved-path) pairs.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Result(Result<Vec<(String, std::path::PathBuf)>, String>),
 }

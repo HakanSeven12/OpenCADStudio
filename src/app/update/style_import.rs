@@ -6,6 +6,7 @@ use iced::Task;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 pub(crate) use crate::ui::style::style_manager::{StyleImportDraft, style_exists};
+use crate::ui::style::style_manager::StyleImportMsg;
 
 fn style_names(kind: StyleKind, doc: &Document) -> Vec<(String, bool)> {
     match kind {
@@ -180,7 +181,7 @@ impl OpenCADStudio {
                     .await
                     .map(|handle| crate::sys::handle_path(&handle))
             },
-            move |path| Message::StyleImportFile(kind, path),
+            move |path| Message::StyleImport(StyleImportMsg::File(kind, path)),
         )
     }
 
@@ -201,7 +202,7 @@ impl OpenCADStudio {
                     .unwrap_or_else(|| path.display().to_string());
                 crate::io::load_file(&path).map(|doc| (file, doc))
             },
-            move |result| Message::StyleImportLoaded(kind, result),
+            move |result| Message::StyleImport(StyleImportMsg::Loaded(kind, result)),
         )
     }
 

@@ -81,7 +81,7 @@ BlockEditPickerApply
 automation:run -BEDIT
 
 # Drawing variables, view state and plot settings.
-AnnoObjectScaleToggle
+AnnoObject(ScaleToggle)
 DispSilhChanged
 IsolinesChanged
 Layer(Menu)

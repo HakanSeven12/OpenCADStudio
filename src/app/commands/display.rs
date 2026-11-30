@@ -4,6 +4,7 @@ use crate::ui::window::plot::PlotMsg;
 use crate::ui::window::drafting_settings::DraftingMsg;
 use crate::ui::window::annotation_data::DataLinkMsg;
 pub use crate::ui::window::annotation_data::{DataLinkCsv, DataLinkRead};
+use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 
 impl OpenCADStudio {
     pub(super) fn dispatch_display(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
@@ -2384,7 +2385,7 @@ impl OpenCADStudio {
             // Reachable now that the immediate "add current scale" quick action
             // moved to the explicit `OBJECTSCALE ADD` keyword above.
             "OBJECTSCALE" => {
-                return Some(Task::done(Message::AnnoObjectScaleOpen));
+                return Some(Task::done(Message::AnnoObject(AnnoObjectMsg::ScaleOpen)));
             }
 
             // Reset every alternate scale representation to the position of

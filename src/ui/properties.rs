@@ -34,6 +34,7 @@ pub(crate) const PATTERN_PICKER_H: f32 = 720.0;
 const LINETYPE_MENU_W: f32 = 220.0;
 use crate::app::Message;
 use crate::scene::model::object::{PropSection, PropValue};
+use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 
 const VARIES_LABEL: &str = "*VARIES*";
 
@@ -2260,7 +2261,7 @@ fn render_annotative_scale_row<'a>(label: &'a str, value: &'a str) -> Element<'a
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line()),
     )
-    .on_press(Message::AnnoObjectScaleOpen)
+    .on_press(Message::AnnoObject(AnnoObjectMsg::ScaleOpen))
     .style(crate::ui::kit::cell_button_style)
     .padding([0.0, crate::ui::style::kit_metrics::CELL_PAD_X]);
     let manage = crate::ui::kit::on_selected_row(manage);

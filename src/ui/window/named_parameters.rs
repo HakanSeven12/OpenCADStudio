@@ -235,20 +235,20 @@ pub fn view_window<'a>(
     let mut list = column![].spacing(3);
     for (idx, row) in rows.iter().enumerate() {
         let name_box = text_input(t!("name").as_ref(), &row.name)
-            .on_input(move |v| Message::NamedParametersInput {
+            .on_input(move |v| Message::NamedParameters(NamedParametersMsg::Input {
                 idx,
                 field: ParamField::Name,
                 value: v,
-            })
+            }))
             .size(13)
             .padding([3, 6])
             .width(Length::Fixed(NAME_WIDTH));
         let formula_box = text_input(t!("formula").as_ref(), &row.formula)
-            .on_input(move |v| Message::NamedParametersInput {
+            .on_input(move |v| Message::NamedParameters(NamedParametersMsg::Input {
                 idx,
                 field: ParamField::Formula,
                 value: v,
-            })
+            }))
             .size(13)
             .padding([3, 6])
             .width(sizing.width);
@@ -264,7 +264,7 @@ pub fn view_window<'a>(
             crate::ui::icons::CLOSE,
             12.0,
         ))
-        .on_press(Message::NamedParametersRemove(idx))
+        .on_press(Message::NamedParameters(NamedParametersMsg::Remove(idx)))
         .padding([2, 6])
         .style(button::danger);
         list = list.push(
@@ -281,12 +281,12 @@ pub fn view_window<'a>(
     }
 
     let add = button(text(t!("+ Add parameter")).size(12))
-        .on_press(Message::NamedParametersAdd)
+        .on_press(Message::NamedParameters(NamedParametersMsg::Add))
         .padding([4, 10])
         .style(button::secondary);
 
     let apply = button(text(t!("Apply")).size(12))
-        .on_press(Message::NamedParametersApply)
+        .on_press(Message::NamedParameters(NamedParametersMsg::Apply))
         .padding([4, 16])
         .style(button::primary);
 
@@ -312,6 +312,30 @@ pub fn view_window<'a>(
         ..Default::default()
     })
     .into()
+}
+
+
+/// The named parameters palette: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum NamedParametersMsg {
+    // ── Named Parameters (PARAMETERS) ───────────────────────────────────
+    /// Open the named-parameter editor, seeding rows from the active tab's
+    /// `Scene::named_parameters`.
+    Open,
+    /// Live edit of the name or formula in row `idx`.
+    Input {
+        idx: usize,
+        field: ParamField,
+        value: String,
+    },
+    /// Append a blank parameter row.
+    Add,
+    /// Remove parameter row `idx`.
+    Remove(usize),
+    /// Commit the edited rows to `Scene::named_parameters` (Apply button)
+    /// and re-solve every constraint that reads a named parameter; stays
+    /// open.
+    Apply,
 }
 
 #[cfg(test)]

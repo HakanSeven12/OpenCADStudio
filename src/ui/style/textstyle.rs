@@ -18,6 +18,7 @@ use iced::widget::{
 use iced::{mouse, Background, Element, Length, Point, Rectangle, Theme};
 use std::borrow::Cow;
 use std::rc::Rc;
+use crate::ui::style::style_manager::StyleImportMsg;
 
 pub struct TextStyleView<'a> {
     /// The listed styles (all, or those in use) and what each row shows.
@@ -969,7 +970,7 @@ fn layout<'a>(
         on_new: Message::TextStyle(TextStyleMsg::DialogNew),
         on_copy: Message::TextStyle(TextStyleMsg::DialogCopy),
         on_delete: Message::TextStyle(TextStyleMsg::DialogDelete),
-        on_import: Some(Message::StyleImportPick(StyleKind::Text)),
+        on_import: Some(Message::StyleImport(StyleImportMsg::Pick(StyleKind::Text))),
         on_select: |v0| Message::TextStyle(TextStyleMsg::DialogSelect(v0)),
         on_set_current: Message::TextStyle(TextStyleMsg::DialogSetCurrent),
         on_apply: Message::TextStyle(TextStyleMsg::Apply),

@@ -143,7 +143,7 @@ pub fn view_window(
         .iter()
         .map(|name| {
             let is_sel = picked.iter().any(|s| s.eq_ignore_ascii_case(name));
-            list_row(name.clone(), is_sel, Message::AnnoObjectScaleSelect(name.clone()))
+            list_row(name.clone(), is_sel, Message::AnnoObject(AnnoObjectMsg::ScaleSelect(name.clone())))
         })
         .collect();
     // The units line describes the selected scale, else the first listed;
@@ -164,10 +164,10 @@ pub fn view_window(
     };
 
     let buttons = column![
-        tb_button(t!("Add..."), Message::AnnoObjectScaleAdd, false),
+        tb_button(t!("Add..."), Message::AnnoObject(AnnoObjectMsg::ScaleAdd), false),
         tb_button_maybe(
             t!("Delete"),
-            state.can_delete().then_some(Message::AnnoObjectScaleDelete),
+            state.can_delete().then_some(Message::AnnoObject(AnnoObjectMsg::ScaleDelete)),
             false
         ),
     ]
@@ -180,7 +180,7 @@ pub fn view_window(
             t!("List all scales of the selected objects").into_owned(),
             false,
             Some(common),
-            Message::AnnoObjectScaleCommon,
+            |v0| Message::AnnoObject(AnnoObjectMsg::ScaleCommon(v0)),
         )
         .size(14)
         .text_size(11),
@@ -188,7 +188,7 @@ pub fn view_window(
             t!("List only the scales all selected objects share").into_owned(),
             true,
             Some(common),
-            Message::AnnoObjectScaleCommon,
+            |v0| Message::AnnoObject(AnnoObjectMsg::ScaleCommon(v0)),
         )
         .size(14)
         .text_size(11),
@@ -212,7 +212,7 @@ pub fn view_window(
         row![
             Space::new().width(Length::Fill),
             tb_button(t!("Cancel"), Message::CloseModal, false),
-            tb_button(t!("OK"), Message::AnnoObjectScaleOk, true),
+            tb_button(t!("OK"), Message::AnnoObject(AnnoObjectMsg::ScaleOk), true),
         ]
         .spacing(6)
         .into(),
@@ -245,7 +245,7 @@ fn add_view(
             .spacing(6)
             .align_y(iced::Center);
             mouse_area(container(line).padding([4, 8]).width(Length::Fill))
-                .on_press(Message::AnnoObjectScaleAddToggle(name.clone()))
+                .on_press(Message::AnnoObject(AnnoObjectMsg::ScaleAddToggle(name.clone())))
                 .into()
         })
         .collect();
@@ -261,10 +261,10 @@ fn add_view(
         body.into(),
         row![
             Space::new().width(Length::Fill),
-            tb_button(t!("Back"), Message::AnnoObjectScaleAddCancel, false),
+            tb_button(t!("Back"), Message::AnnoObject(AnnoObjectMsg::ScaleAddCancel), false),
             tb_button_maybe(
                 t!("Add"),
-                (!ticked.is_empty()).then_some(Message::AnnoObjectScaleAddOk),
+                (!ticked.is_empty()).then_some(Message::AnnoObject(AnnoObjectMsg::ScaleAddOk)),
                 true
             ),
         ]
@@ -362,4 +362,29 @@ fn number(value: f64) -> String {
     } else {
         text.to_string()
     }
+}
+
+/// The object's annotation scales list: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum AnnoObjectMsg {
+    /// Open the Annotation Object Scale dialog for the current single selection.
+    ScaleOpen,
+    /// Toggle whether the dialog's object has a representation for this scale.
+    ScaleToggle(String),
+    /// Annotation Object Scale window: list only the shared scales.
+    ScaleCommon(bool),
+    /// Annotation Object Scale window: pick a scale in the list.
+    ScaleSelect(String),
+    /// Annotation Object Scale window: open the list of scales to add.
+    ScaleAdd,
+    /// Annotation Object Scale window: tick a scale to add.
+    ScaleAddToggle(String),
+    /// Annotation Object Scale window: add the ticked scales to the list.
+    ScaleAddOk,
+    /// Annotation Object Scale window: leave the Add list unchanged.
+    ScaleAddCancel,
+    /// Annotation Object Scale window: take the selected scale off the list.
+    ScaleDelete,
+    /// Annotation Object Scale window: apply the staged edits.
+    ScaleOk,
 }

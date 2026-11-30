@@ -1039,8 +1039,8 @@ pub enum Message {
     CloseScalePopup,
     /// The Edit Drawing Scales manager.
     ScaleManager(crate::ui::style::scale_manager::ScaleManagerMsg),
-    /// Open the Annotation Object Scale dialog for the current single selection.
-    AnnoObjectScaleOpen,
+    /// The object's annotation scales list.
+    AnnoObject(crate::ui::style::anno_object_scale::AnnoObjectMsg),
     /// The Properties palette.
     Prop(crate::ui::properties::PropMsg),
     HyperlinkUrlChanged(String),
@@ -1048,24 +1048,6 @@ pub enum Message {
     HyperlinkApply,
     HyperlinkRemove,
     HyperlinkCancel,
-    /// Toggle whether the dialog's object has a representation for this scale.
-    AnnoObjectScaleToggle(String),
-    /// Annotation Object Scale window: list only the shared scales.
-    AnnoObjectScaleCommon(bool),
-    /// Annotation Object Scale window: pick a scale in the list.
-    AnnoObjectScaleSelect(String),
-    /// Annotation Object Scale window: open the list of scales to add.
-    AnnoObjectScaleAdd,
-    /// Annotation Object Scale window: tick a scale to add.
-    AnnoObjectScaleAddToggle(String),
-    /// Annotation Object Scale window: add the ticked scales to the list.
-    AnnoObjectScaleAddOk,
-    /// Annotation Object Scale window: leave the Add list unchanged.
-    AnnoObjectScaleAddCancel,
-    /// Annotation Object Scale window: take the selected scale off the list.
-    AnnoObjectScaleDelete,
-    /// Annotation Object Scale window: apply the staged edits.
-    AnnoObjectScaleOk,
     /// Begin inline rename of a scale row (double-click).
     ScaleRenameStart(String),
     /// Edit the inline-rename buffer.
@@ -1246,10 +1228,8 @@ pub enum Message {
     /// The file the export goes to (none when the picker was cancelled),
     /// with the rows to write.
     KeyListExportTo(Option<std::path::PathBuf>, Vec<Vec<String>>),
-    // ── Named Parameters (PARAMETERS) ───────────────────────────────────
-    /// Open the named-parameter editor, seeding rows from the active tab's
-    /// `Scene::named_parameters`.
-    NamedParametersOpen,
+    /// The named parameters palette.
+    NamedParameters(crate::ui::window::named_parameters::NamedParametersMsg),
     BlockEditorSettingsInput(usize, String),
     /// Visual Styles Manager: crease angle typed / submitted, occluded edges toggled.
     VisualStylesCreaseInput(String),
@@ -1267,20 +1247,6 @@ pub enum Message {
     BlockActionBarEdit(document::Handle),
     BlockActionBarMove(document::Handle, iced::Vector),
     BlockActionBarHide(document::Handle),
-    /// Live edit of the name or formula in row `idx`.
-    NamedParametersInput {
-        idx: usize,
-        field: crate::ui::window::named_parameters::ParamField,
-        value: String,
-    },
-    /// Append a blank parameter row.
-    NamedParametersAdd,
-    /// Remove parameter row `idx`.
-    NamedParametersRemove(usize),
-    /// Commit the edited rows to `Scene::named_parameters` (Apply button)
-    /// and re-solve every constraint that reads a named parameter; stays
-    /// open.
-    NamedParametersApply,
     // ── About window ────────────────────────────────────────────────────
     AboutOpen,
     // ── Graphics warning ────────────────────────────────────────────────
@@ -1712,13 +1678,8 @@ pub enum Message {
     StyleRenameEdit(String),
     StyleRenameCommit(StyleKind),
     StyleRenameCancel,
-    StyleImportPick(StyleKind),
-    StyleImportFile(StyleKind, Option<std::path::PathBuf>),
-    StyleImportLoaded(StyleKind, Result<(String, document::Document), String>),
-    StyleImportToggle(String),
-    StyleImportApply,
-    StyleImportConfirm(bool),
-    StyleImportCancel,
+    /// Importing styles from another drawing.
+    StyleImport(crate::ui::style::style_manager::StyleImportMsg),
     /// The text style window's cards: New, a refused name, Delete, a style
     /// in use, unsaved changes.
     TextStyleCard(crate::ui::style::textstyle::CardMsg),
@@ -1772,17 +1733,8 @@ pub enum Message {
         document::Handle,
         Result<crate::io::ole_embed::EmbeddedImage, String>,
     ),
-    // ── Missing fonts ─────────────────────────────────────────────────────
-    /// Download the offered missing fonts from the community repository.
-    MissingFontsDownload,
-    /// Edit the custom font source URL in the missing-fonts prompt.
-    MissingFontsSourceChanged(String),
-    /// Close the missing-fonts prompt without downloading.
-    MissingFontsDismiss,
-    MissingFontsSilence(bool),
-    /// Fonts fetched (or failed); payload lists (name, saved-path) pairs.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    MissingFontsResult(Result<Vec<(String, std::path::PathBuf)>, String>),
+    /// The missing fonts dialog.
+    MissingFonts(crate::ui::window::missing_fonts::MissingFontsMsg),
     // ── PDF Underlay ──────────────────────────────────────────────────────
     /// Open file-picker dialog for PDFATTACH command (async).
     PdfAttachPick,

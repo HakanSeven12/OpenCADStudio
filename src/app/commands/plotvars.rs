@@ -12,7 +12,7 @@ use iced::Task;
 
 /// The variables this family answers for, for the command registry and the
 /// `SETVAR ?` listing.
-pub(super) const PLOT_SYSVARS: &[&str] = &[
+pub(crate) const PLOT_SYSVARS: &[&str] = &[
     "PLOTOFFSET",
     "PAPERUPDATE",
     "PLOTROTMODE",
@@ -21,11 +21,6 @@ pub(super) const PLOT_SYSVARS: &[&str] = &[
     "CTAB",
     "TILEMODE",
 ];
-
-/// The `SETVAR ?` line for this family.
-pub(super) fn setvar_listing() -> String {
-    format!("SETVAR (plot): {}", PLOT_SYSVARS.join(" "))
-}
 
 /// What setting a variable did.
 enum Outcome {
@@ -40,7 +35,7 @@ enum Outcome {
 }
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_plotvars(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+    pub(crate) fn dispatch_plotvars(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         // PSETUPIN [file [* | name,name…]] — the dash form is the same
         // command; both read the file and report on the command line.
         for name in ["PSETUPIN", "-PSETUPIN"] {
@@ -51,7 +46,7 @@ impl OpenCADStudio {
                 return Some(self.on_psetupin(args));
             }
         }
-        let rest = cmd.strip_prefix("SETVAR ").map(str::trim).unwrap_or(cmd);
+        let rest = cmd.trim();
         let mut parts = rest.splitn(2, char::is_whitespace);
         let name = parts.next().unwrap_or("").to_ascii_uppercase();
         if !PLOT_SYSVARS.contains(&name.as_str()) {

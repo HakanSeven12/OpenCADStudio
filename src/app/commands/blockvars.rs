@@ -9,7 +9,7 @@ use iced::Task;
 
 /// The variables this family answers for, for the command registry and the
 /// `SETVAR ?` listing.
-pub(super) const BLOCK_SYSVARS: &[&str] = &[
+pub(crate) const BLOCK_SYSVARS: &[&str] = &[
     "BLOCKMRULIST",
     "BLOCKREDEFINEMODE",
     "BLOCKNAVIGATE",
@@ -21,11 +21,6 @@ pub(super) const BLOCK_SYSVARS: &[&str] = &[
     "XFADECTL",
 ];
 
-/// The `SETVAR ?` line for this family.
-pub(super) fn setvar_listing() -> String {
-    format!("SETVAR (block): {}", BLOCK_SYSVARS.join(" "))
-}
-
 /// EXPLMODE of the drawing (default 1).
 pub(crate) fn explmode(document: &document::Document) -> i16 {
     crate::io::drawing_variable(document, "EXPLMODE")
@@ -34,8 +29,8 @@ pub(crate) fn explmode(document: &document::Document) -> i16 {
 }
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_blockvars(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        let rest = cmd.strip_prefix("SETVAR ").map(str::trim).unwrap_or(cmd);
+    pub(crate) fn dispatch_blockvars(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        let rest = cmd.trim();
         let mut parts = rest.splitn(2, char::is_whitespace);
         let name = parts.next().unwrap_or("").to_ascii_uppercase();
         if !BLOCK_SYSVARS.contains(&name.as_str()) {

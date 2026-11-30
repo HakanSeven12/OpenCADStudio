@@ -3,6 +3,10 @@
 //! along one run of the command on five lines (see the README there). The
 //! same run here leaves the same visibility setup.
 
+// The application's tests use the fixture helpers through `test-hooks`;
+// the steps and checks are only for the tests here.
+#![cfg_attr(not(test), allow(dead_code))]
+
 use super::author::{Action, Naming};
 use super::record::Value;
 use super::*;

@@ -1129,16 +1129,6 @@ impl OpenCADStudio {
                 let name = it.next().unwrap_or("").to_uppercase();
                 let value = it.next().map(|s| s.trim().to_string());
                 if name.is_empty() || name == "?" {
-                    self.command_line
-                        .push_info(&super::plotvars::setvar_listing());
-                    self.command_line.push_info("SETVAR (view): UCSFOLLOW");
-                    self.command_line.push_info(
-                        "SETVAR (selection): PICKADD PICKAUTO PICKDRAG PICKFIRST SELECTIONCYCLING",
-                    );
-                    self.command_line
-                        .push_info(&super::blockvars::setvar_listing());
-                    self.command_line
-                        .push_info(&super::block_editor_vars::setvar_listing());
                     self.command_line.push_info(&crate::app::sysvars::listing());
                 } else {
                     // The variables with a handler of their own (app::sysvars).

@@ -1722,6 +1722,22 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
         ],
         run: setvar_pellipse,
     },
+    CommandVar {
+        names: crate::app::commands::plotvars::PLOT_SYSVARS,
+        run: setvar_plot,
+    },
+    CommandVar {
+        names: crate::app::commands::blockvars::BLOCK_SYSVARS,
+        run: setvar_block,
+    },
+    CommandVar {
+        names: crate::app::commands::block_editor_vars::NAMES,
+        run: setvar_block_editor,
+    },
+    CommandVar {
+        names: &["UCSFOLLOW"],
+        run: setvar_ucsfollow,
+    },
 ];
 
 /// The variable with a handler of its own called `name`, if it is one.
@@ -3595,4 +3611,58 @@ pub(crate) fn user_register(name: &str) -> Option<(char, usize)> {
         _ => return None,
     };
     Some((kind, slot))
+}
+
+/// A variable family's handler takes the bare form, `NAME [value]`.
+fn bare(name: &str, value: &Option<String>) -> String {
+    match value {
+        Some(value) => format!("{name} {value}"),
+        None => name.to_string(),
+    }
+}
+
+/// The plot preferences and the current layout (`commands::plotvars`).
+fn setvar_plot(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    _cmd: &str,
+) -> Option<Task<Message>> {
+    app.dispatch_plotvars(&bare(name, value), i)
+}
+
+/// The block variables (`commands::blockvars`).
+fn setvar_block(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    _cmd: &str,
+) -> Option<Task<Message>> {
+    app.dispatch_blockvars(&bare(name, value), i)
+}
+
+/// The Block Editor's settings (`commands::block_editor_vars`). They are
+/// answered before a running command ends, `SETVAR` form included, so this
+/// row serves the listing and the lookups.
+fn setvar_block_editor(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    _cmd: &str,
+) -> Option<Task<Message>> {
+    app.dispatch_block_editor_vars(&bare(name, value), i)
+}
+
+/// UCSFOLLOW, kept with the viewport (`commands::ucsfollow`).
+fn setvar_ucsfollow(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    _cmd: &str,
+) -> Option<Task<Message>> {
+    app.dispatch_ucsfollow(&bare(name, value), i)
 }

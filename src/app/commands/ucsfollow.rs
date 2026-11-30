@@ -7,8 +7,8 @@ inventory::submit!(crate::command::CommandRegistration {
 });
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_ucsfollow(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        let rest = cmd.strip_prefix("SETVAR ").unwrap_or(cmd).trim();
+    pub(crate) fn dispatch_ucsfollow(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        let rest = cmd.trim();
         let mut parts = rest.splitn(2, char::is_whitespace);
         if parts.next()? != "UCSFOLLOW" {
             return None;

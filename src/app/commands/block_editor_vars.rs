@@ -1,7 +1,7 @@
 use crate::app::{Message, OpenCADStudio};
 use iced::Task;
 
-const NAMES: &[&str] = &[
+pub(crate) const NAMES: &[&str] = &[
     "APSTATE",
     "BLOCKEDITOR",
     "BLOCKTESTWINDOW",
@@ -26,10 +26,6 @@ inventory::submit!(crate::command::CommandRegistration {
     names: &["BESETTINGS"]
 });
 
-pub(super) fn setvar_listing() -> String {
-    format!("SETVAR (block editor): {}", NAMES.join(" "))
-}
-
 impl OpenCADStudio {
     pub(in crate::app) fn block_editor_session_variable(&self, name: &str, i: usize) -> Option<u8> {
         let tab = self.tabs.get(i)?;
@@ -47,7 +43,7 @@ impl OpenCADStudio {
         })
     }
 
-    pub(super) fn dispatch_block_editor_vars(
+    pub(crate) fn dispatch_block_editor_vars(
         &mut self,
         cmd: &str,
         i: usize,
@@ -68,6 +64,8 @@ impl OpenCADStudio {
             }
             return Some(Task::none());
         }
+        // `SETVAR NAME` too: these are answered here, before a running
+        // command is ended, so they stay transparent inside one.
         let rest = command.strip_prefix("SETVAR ").unwrap_or(command).trim();
         let mut parts = rest.splitn(2, char::is_whitespace);
         let name = parts.next()?.to_ascii_uppercase();

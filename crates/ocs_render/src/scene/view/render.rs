@@ -298,8 +298,6 @@ pub struct Primitive {
     pub(in crate::scene) selection_color: [f32; 4],
     /// Whether selection visual effect (glow/highlight) is enabled.
     pub(in crate::scene) selection_effect: bool,
-    /// Extra screen pixels the selection highlight is drawn wider.
-    pub(in crate::scene) selection_widen: f32,
     /// One input-to-render sample, carried only when PERF tracing is enabled.
     pub(in crate::scene) nav_perf: Option<NavPerfSample>,
     /// The scene's `geometry_epoch` when the frame was built.
@@ -5155,7 +5153,6 @@ impl Scene {
             viewcube_text_color,
             selection_color: self.display_settings.selection_color,
             selection_effect: self.display_settings.selection_effect,
-            selection_widen: self.display_settings.selection_widen,
             nav_perf: perf_nav,
         }
     }
@@ -5281,7 +5278,6 @@ impl Scene {
         let hl_color = [0.0, 0.72, 1.0, 1.0];
         let mut selection_effect = false;
         let mut selection_color = self.display_settings.selection_color;
-        let mut selection_widen = self.display_settings.selection_widen;
         if let Some(hl) = highlight_handles.filter(|s| !s.is_empty()) {
             let mut sig: u64 = 0xcbf29ce484222325;
             let mut sorted: Vec<u64> = hl.iter().map(|h| h.value()).collect();
@@ -5293,7 +5289,6 @@ impl Scene {
             let hl_arc = Arc::new(hl.clone());
             selection_effect = true;
             selection_color = hl_color;
-            selection_widen = self.display_settings.selection_widen.max(1.5);
             for vp in &mut viewports {
                 vp.selected_handles = Arc::clone(&hl_arc);
                 vp.selection_generation = sig.max(1);
@@ -5373,7 +5368,6 @@ impl Scene {
             viewcube_text_color: [1.0, 1.0, 1.0, 1.0],
             selection_color,
             selection_effect,
-            selection_widen,
             nav_perf: None,
         }
     }
@@ -5408,7 +5402,6 @@ impl Scene {
                 viewcube_text_color,
                 selection_color: self.display_settings.selection_color,
                 selection_effect: self.display_settings.selection_effect,
-                selection_widen: self.display_settings.selection_widen,
                 nav_perf: None,
             };
         };
@@ -5474,7 +5467,6 @@ impl Scene {
             viewcube_text_color,
             selection_color: self.display_settings.selection_color,
             selection_effect: self.display_settings.selection_effect,
-            selection_widen: self.display_settings.selection_widen,
             nav_perf: perf_nav,
         }
     }

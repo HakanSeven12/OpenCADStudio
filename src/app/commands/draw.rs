@@ -3543,7 +3543,13 @@ impl OpenCADStudio {
         let mut panels = self.ribbon.custom_panels().to_vec();
         let selected = state.selected.filter(|index| *index < panels.len());
         match msg {
-            M::Select(index) => state.selected = Some(index),
+            M::Select(index) => {
+                if state.selected != Some(index) {
+                    state.command = None;
+                }
+                state.selected = Some(index);
+            }
+            M::SelectCommand(index) => state.command = Some(index),
             M::NewPanel => {
                 let title = (1..)
                     .map(|n| crate::tr!("ribbon-customize", "default-title", n = n))
@@ -3554,10 +3560,12 @@ impl OpenCADStudio {
                     commands: Vec::new(),
                 });
                 state.selected = Some(panels.len() - 1);
+                state.command = None;
             }
             M::DeletePanel => {
                 if let Some(index) = selected {
                     panels.remove(index);
+                    state.command = None;
                     state.selected = (!panels.is_empty()).then(|| index.min(panels.len() - 1));
                 }
             }
@@ -3603,18 +3611,26 @@ impl OpenCADStudio {
                 state.draft = name;
                 return self.on_ribbon_customize(M::AddCommand);
             }
-            M::RemoveCommand(at) => {
-                if let Some(panel) = selected.and_then(|index| panels.get_mut(index)) {
+            M::RemoveCommand => {
+                if let (Some(panel), Some(at)) =
+                    (selected.and_then(|index| panels.get_mut(index)), state.command)
+                {
                     if at < panel.commands.len() {
                         panel.commands.remove(at);
+                        // The next row (or the new last one) stays picked.
+                        state.command = (!panel.commands.is_empty())
+                            .then(|| at.min(panel.commands.len() - 1));
                     }
                 }
             }
-            M::MoveCommand(at, up) => {
-                if let Some(panel) = selected.and_then(|index| panels.get_mut(index)) {
+            M::MoveCommand(up) => {
+                if let (Some(panel), Some(at)) =
+                    (selected.and_then(|index| panels.get_mut(index)), state.command)
+                {
                     let other = if up { at.checked_sub(1) } else { Some(at + 1) };
                     if let Some(other) = other.filter(|other| *other < panel.commands.len()) {
                         panel.commands.swap(at, other);
+                        state.command = Some(other);
                     }
                 }
             }

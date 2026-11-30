@@ -17,6 +17,8 @@ use crate::ui::ribbon::RibbonMsg;
 #[derive(Debug, Clone, Default)]
 pub struct State {
     pub selected: Option<usize>,
+    /// The picked row of the selected panel's command list.
+    pub command: Option<usize>,
     /// The command being typed for the selected panel.
     pub draft: String,
     /// The suggestion list was closed (Esc, a click outside) for the text
@@ -36,8 +38,11 @@ pub enum Msg {
     AddCommand,
     /// A suggestion row was clicked: its command goes through `AddCommand`.
     PickSuggestion(String),
-    RemoveCommand(usize),
-    MoveCommand(usize, bool),
+    SelectCommand(usize),
+    /// Remove the picked command.
+    RemoveCommand,
+    /// Move the picked command up (`true`) or down.
+    MoveCommand(bool),
     /// Close the suggestion list without picking.
     HideSuggestions,
     Shortcuts,
@@ -171,29 +176,6 @@ fn tool<'a>(art: &'static [u8], tip: String, m: Option<Msg>) -> Element<'a, Mess
     kit::tool_button(icon, tip, m.map(msg), false)
 }
 
-/// A command row's own move / remove buttons, at its end.
-fn row_tools<'a>(index: usize, count: usize) -> Element<'a, Message> {
-    row![
-        tool(
-            crate::ui::icons::TRI_UP,
-            crate::tr!("ribbon-customize", "move-up").to_string(),
-            (index > 0).then_some(Msg::MoveCommand(index, true)),
-        ),
-        tool(
-            crate::ui::icons::TRI_DOWN,
-            crate::tr!("ribbon-customize", "move-down").to_string(),
-            (index + 1 < count).then_some(Msg::MoveCommand(index, false)),
-        ),
-        tool(
-            crate::ui::icons::TRASH,
-            crate::tr!("ribbon-customize", "remove-command").to_string(),
-            Some(Msg::RemoveCommand(index)),
-        ),
-    ]
-    .spacing(2)
-    .into()
-}
-
 fn panels_column<'a>(
     state: &State,
     panels: &[CustomPanel],
@@ -266,24 +248,45 @@ fn panel_editor<'a>(
     height: Length,
 ) -> Element<'a, Message> {
     let count = panel.commands.len();
+    let picked = state.command.filter(|index| *index < count);
     let commands: Element<'a, Message> = if count == 0 {
         empty_note(crate::tr!("ribbon-customize", "no-commands").to_string())
     } else {
         let mut rows = column![];
         for (index, command) in panel.commands.iter().enumerate() {
             rows = rows.push(
-                row![
-                    container(text(command.to_string()).size(12))
-                        .padding([0.0, 6.0])
-                        .width(Length::Fill),
-                    row_tools(index, count),
-                ]
-                .height(Length::Fixed(km::TOOL_H + 2.0))
-                .align_y(iced::Center),
+                kit::list_row(vec![(kit::text_cell(command.clone(), false), Length::Fill)])
+                    .selected(picked == Some(index))
+                    .on_press(msg(Msg::SelectCommand(index)))
+                    .view(),
             );
         }
         kit::scroll_area(container(rows).padding(iced::Padding::ZERO.top(2.0)))
     };
+    // Ordering and removing act on the picked row, under the list, the same
+    // as the panel list's.
+    let toolbar = row![
+        Space::new().width(Length::Fill),
+        tool(
+            crate::ui::icons::TRI_UP,
+            crate::tr!("ribbon-customize", "move-up").to_string(),
+            picked.filter(|index| *index > 0).map(|_| Msg::MoveCommand(true)),
+        ),
+        tool(
+            crate::ui::icons::TRI_DOWN,
+            crate::tr!("ribbon-customize", "move-down").to_string(),
+            picked
+                .filter(|index| index + 1 < count)
+                .map(|_| Msg::MoveCommand(false)),
+        ),
+        tool(
+            crate::ui::icons::TRASH,
+            crate::tr!("ribbon-customize", "remove-command").to_string(),
+            picked.map(|_| Msg::RemoveCommand),
+        ),
+    ]
+    .spacing(2)
+    .align_y(iced::Center);
 
     // The suggestions float under the add box: they move nothing and need
     // no room of their own.
@@ -348,6 +351,7 @@ fn panel_editor<'a>(
         // list, never over the dialog's footer.
         row![input, add].spacing(6).align_y(iced::Center),
         well(commands, height),
+        toolbar,
     ]
     .spacing(6)
     .width(Length::Fill)

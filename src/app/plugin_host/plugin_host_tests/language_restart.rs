@@ -26,13 +26,77 @@ fn test_plugin_path() -> Option<std::path::PathBuf> {
     Some(path)
 }
 
-/// Load the test plugin into the app's plugin manager, as startup does.
+/// The test plugin installed as a package in a scratch plugins folder and
+/// approved in its `plugin.lock.json`, the way the Plugin Manager leaves an
+/// installed plugin: a language-change restart checks the package and the
+/// lock before it starts the plugin again. The folder is the plugins folder
+/// (`OCS_PLUGINS_DIR`) until this is dropped.
+struct InstalledPackage {
+    root: std::path::PathBuf,
+    previous: Option<std::ffi::OsString>,
+}
+
+impl InstalledPackage {
+    fn new(id: &str, library: &std::path::Path, api_version: u32) -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "ocs_language_restart_{}_{}",
+            std::process::id(),
+            id
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let package = root.join(id);
+        std::fs::create_dir_all(&package).expect("package folder");
+        let file_name = library.file_name().expect("library file name");
+        std::fs::copy(library, package.join(file_name)).expect("copy library");
+        std::fs::write(
+            package.join("plugin.toml"),
+            format!(
+                "[plugin]
+id = \"{id}\"
+name = \"{id}\"
+version = \"0.1.0\"
+
+                 [opencad]
+api_version = {api_version}
+library = \"{}\"
+",
+                file_name.to_string_lossy()
+            ),
+        )
+        .expect("plugin.toml");
+        let previous = std::env::var_os("OCS_PLUGINS_DIR");
+        std::env::set_var("OCS_PLUGINS_DIR", &root);
+        let plugin = crate::plugin::external::discover()
+            .into_iter()
+            .find(|plugin| plugin.id == id)
+            .expect("the package is discovered");
+        let sha256 =
+            crate::plugin::external::sha256_file(&package.join(file_name)).expect("library digest");
+        crate::plugin::external::approve_plugin_in_root(&root, &plugin, &sha256, None)
+            .expect("approve the package");
+        Self { root, previous }
+    }
+}
+
+impl Drop for InstalledPackage {
+    fn drop(&mut self) {
+        match self.previous.take() {
+            Some(previous) => std::env::set_var("OCS_PLUGINS_DIR", previous),
+            None => std::env::remove_var("OCS_PLUGINS_DIR"),
+        }
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// Load the test plugin into the app's plugin manager, as startup does, and
+/// install it as an approved package for the restart to find.
 fn load(
     app: &mut OpenCADStudio,
     path: &std::path::Path,
 ) -> (
     String,
     std::sync::Arc<ocs_plugin_api::process::PluginProcess>,
+    InstalledPackage,
 ) {
     let loaded = {
         let mut host = HostSession::new(app, 0);
@@ -45,7 +109,8 @@ fn load(
     };
     app.loaded_plugin_ids.insert(loaded.0.clone());
     app.rebuild_ribbon_modules();
-    loaded
+    let package = InstalledPackage::new(&loaded.0, path, loaded.1.manifest().api_version);
+    (loaded.0, loaded.1, package)
 }
 
 fn runner(id: &str) -> Option<std::sync::Arc<ocs_plugin_api::process::PluginProcess>> {
@@ -67,7 +132,7 @@ fn a_language_change_starts_the_loaded_plugins_again() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut app = OpenCADStudio::new_for_test();
-    let (id, before) = load(&mut app, &path);
+    let (id, before, _package) = load(&mut app, &path);
 
     let _ = app.update(Message::LanguageChanged(crate::i18n::Language::EnUs));
     let after = runner(&id);
@@ -97,7 +162,7 @@ fn a_language_change_waits_for_an_open_plugin_dialog() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut app = OpenCADStudio::new_for_test();
-    let (id, before) = load(&mut app, &path);
+    let (id, before, _package) = load(&mut app, &path);
     app.open_plugin_dialog(ocs_plugin_api::dialog::DialogDef::new("Dialog"));
 
     let _ = app.update(Message::LanguageChanged(crate::i18n::Language::EnUs));

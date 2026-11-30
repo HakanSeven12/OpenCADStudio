@@ -18,6 +18,8 @@ To import from a file (the **File** option, or the Import panel button):
 2. In the import dialog, choose the page, the placement (insertion point, scale, rotation) and, with **Options...**, the import settings.
 3. Click **Import**. If the insertion point is set to **On screen**, specify it.
 
+On desktop, you can also drop a PDF onto an open drawing. The file opens in the same PDF Import dialog with its pages ready to select.
+
 ## Options
 | Option | What it does |
 |---|---|

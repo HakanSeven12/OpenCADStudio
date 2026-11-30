@@ -127,6 +127,18 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            QSelectMsg::SetTarget(target) => {
+                if let Some(state) = self.qselect.as_mut() {
+                    state.target = target;
+                }
+                Task::none()
+            }
+            QSelectMsg::SetSetName(name) => {
+                if let Some(state) = self.qselect.as_mut() {
+                    state.set_name = name;
+                }
+                Task::none()
+            }
             QSelectMsg::SetShow(show) => {
                 if let Some(state) = self.qselect.as_mut() {
                     state.show = show;
@@ -243,18 +255,42 @@ impl OpenCADStudio {
                     }
                     return Task::none();
                 }
+                let i = self.active_tab;
+                let to_set = self.qselect.as_ref().is_some_and(|state| {
+                    state.target == crate::app::QSelectTarget::Set
+                        && self.transparent_select.is_none()
+                        && !self.block_dialog_waits()
+                });
+                if to_set {
+                    let state = self.qselect.as_ref().expect("checked above");
+                    if let Some(problem) =
+                        self.set_target_problem_in(i, state.target, state.result, &state.set_name)
+                    {
+                        let text = Self::set_target_problem_text(problem, &state.set_name);
+                        if let Some(state) = self.qselect.as_mut() {
+                            state.error = Some(text);
+                        }
+                        return Task::none();
+                    }
+                }
                 self.qselect_clear_preview();
                 let Some(state) = self.qselect.take() else {
                     return Task::none();
                 };
                 self.qselect_settings = Some((&state).into());
                 self.reset_modal_geometry();
-                let i = self.active_tab;
                 let conditions = if state.conditions.is_empty() {
                     vec![state.draft_condition()]
                 } else {
                     state.conditions.clone()
                 };
+                if to_set {
+                    let matches =
+                        self.tabs[i]
+                            .scene
+                            .qselect_matches(state.scope, &conditions, state.mode);
+                    return self.send_matches_to_set(state.result, &state.set_name, &matches);
+                }
                 let matched = self.tabs[i].scene.qselect_conditions(
                     state.scope,
                     &conditions,

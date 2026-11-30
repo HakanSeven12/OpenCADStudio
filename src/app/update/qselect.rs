@@ -261,6 +261,8 @@ mod tests {
             value: "unfinished draft".into(),
             mode: QSelectMode::Exclude,
             result: crate::app::QSelectResult::New,
+            target: Default::default(),
+            set_name: String::new(),
             error: None,
             live_count: 0,
             live_by_type: Vec::new(),

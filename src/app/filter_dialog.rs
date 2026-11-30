@@ -4,7 +4,9 @@
 //! the same engine as Quick Select, whose "Advanced…" opens it with the
 //! Quick Select conditions as groups.
 
-use super::{Message, OpenCADStudio, QSelectPropertyChoice, QSelectResult, QSelectScope};
+use super::{
+    Message, OpenCADStudio, QSelectPropertyChoice, QSelectResult, QSelectScope, QSelectTarget,
+};
 pub use crate::filter::dialog_state::{FilterBucket, FilterDialogState, FilterRow, FilterSeed};
 use crate::filter::{Condition, Filter, Group, Item, Match, Op};
 use document::Handle;
@@ -551,6 +553,14 @@ impl OpenCADStudio {
                 state.result = result;
                 return Task::none();
             }
+            FilterMsg::Target(target) => {
+                state.target = target;
+                return Task::none();
+            }
+            FilterMsg::SetName(name) => {
+                state.set_name = name;
+                return Task::none();
+            }
             FilterMsg::Invert(on) => state.invert = on,
             FilterMsg::Show(on) => state.show = on,
             FilterMsg::Focus(bucket) => {
@@ -781,6 +791,8 @@ impl OpenCADStudio {
             },
             scope: QSelectScope::CurrentSpace,
             result: QSelectResult::New,
+            target: QSelectTarget::Selection,
+            set_name: String::new(),
             invert: false,
             show: false,
         });
@@ -788,6 +800,8 @@ impl OpenCADStudio {
             filter: seed.filter,
             scope: seed.scope,
             result: seed.result,
+            target: seed.target,
+            set_name: seed.set_name,
             invert: seed.invert,
             show: seed.show,
             candidate_count: 0,
@@ -829,6 +843,8 @@ impl OpenCADStudio {
             },
             scope: QSelectScope::CurrentSpace,
             result: QSelectResult::New,
+            target: QSelectTarget::Selection,
+            set_name: String::new(),
             invert: false,
             show: false,
         }));
@@ -868,6 +884,8 @@ impl OpenCADStudio {
             filter,
             scope: QSelectScope::CurrentSpace,
             result: QSelectResult::New,
+            target: QSelectTarget::Selection,
+            set_name: String::new(),
             invert: false,
             show: false,
         }));
@@ -1308,15 +1326,33 @@ impl OpenCADStudio {
         {
             return Task::none();
         }
+        let i = self.active_tab;
+        let to_set = self.filter_dialog.as_ref().is_some_and(|state| {
+            state.target == QSelectTarget::Set
+                && state.layer_filter.is_none()
+                && self.transparent_select.is_none()
+                && !self.block_dialog_waits()
+        });
+        if to_set {
+            let state = self.filter_dialog.as_ref().expect("checked above");
+            if self
+                .set_target_problem_in(i, state.target, state.result, &state.set_name)
+                .is_some()
+            {
+                return Task::none();
+            }
+        }
         let Some(state) = self.filter_dialog.take() else {
             return Task::none();
         };
-        let i = self.active_tab;
         self.tabs[i].scene.set_filter_preview_highlights(&[]);
         self.reset_modal_geometry();
         let found = self.tabs[i]
             .scene
             .filter_matches(state.scope, &state.filter, state.invert);
+        if to_set {
+            return self.send_matches_to_set(state.result, &state.set_name, &found);
+        }
         let selected = self.tabs[i].scene.apply_found(found, state.result);
         if self.transparent_select.is_some() {
             return self.finish_transparent_select(Some(selected));
@@ -1328,6 +1364,12 @@ impl OpenCADStudio {
             return Task::none();
         }
         self.unfocus_widgets()
+    }
+
+    /// The Block Definition or Write Block dialog waits for what Quick
+    /// Select or FILTER selects.
+    pub(super) fn block_dialog_waits(&self) -> bool {
+        self.block_definition.is_some() || self.wblock.is_some()
     }
 
     /// The Block Definition or Write Block dialog Quick Select or FILTER
@@ -1451,6 +1493,8 @@ impl OpenCADStudio {
             filter,
             scope: state.scope,
             result: state.result,
+            target: state.target,
+            set_name: state.set_name.clone(),
             invert: matches!(state.mode, super::QSelectMode::Exclude),
             show: state.show,
         }));
@@ -2287,6 +2331,7 @@ mod view {
 
     pub(in crate::app) fn content<'a>(
         state: &'a FilterDialogState,
+        set_target: Option<&crate::app::commands::SetTargetRow>,
         sizing: crate::ui::modal::ModalSizing,
     ) -> Element<'a, Message> {
         // ── Search in ─────────────────────────────────────────────────────
@@ -2754,14 +2799,62 @@ mod view {
             );
         }
         let problem = state.problem();
+        // With the Set target the button names the set, or says why it cannot.
+        let to_set = set_target.filter(|_| state.target == QSelectTarget::Set);
+        let set_blocked = to_set.is_some_and(|row_info| row_info.problem.is_some());
         let select = dialog_button_styled_opt(
-            match &state.for_command {
-                Some(command) => crate::tf!("Use {} in {}", state.live_count, command),
-                None => crate::tf!("Select {}", state.live_count),
+            match (&state.for_command, to_set) {
+                (_, Some(row_info)) => Cow::Owned(row_info.problem.clone().unwrap_or_else(|| {
+                    crate::app::commands::set_target_caption(
+                        state.result,
+                        state.live_count,
+                        &state.set_name,
+                    )
+                })),
+                (Some(command), None) => crate::tf!("Use {} in {}", state.live_count, command),
+                (None, None) => crate::tf!("Select {}", state.live_count),
             },
-            (problem.is_none() && state.live_count > 0).then_some(msg(FilterMsg::Apply)),
+            (problem.is_none() && !set_blocked && state.live_count > 0)
+                .then_some(msg(FilterMsg::Apply)),
             button::primary,
         );
+        // ── Target: the selection or a saved set ─────────────────────────
+        let target_row: Element<'a, Message> = match set_target {
+            None => Space::new().height(0).into(),
+            Some(row_info) => {
+                let mut target_row = row![text(t!("Target")).size(12)]
+                    .spacing(4)
+                    .align_y(iced::Alignment::Center);
+                for (value, caption) in [
+                    (QSelectTarget::Selection, t!("Selection")),
+                    (QSelectTarget::Set, t!("Selection set")),
+                ] {
+                    target_row = target_row.push(
+                        button(text(caption).size(12))
+                            .on_press(msg(FilterMsg::Target(value)))
+                            .style(button_style(state.target == value))
+                            .padding([4, 10]),
+                    );
+                }
+                if state.target == QSelectTarget::Set {
+                    target_row = target_row.push(
+                        text_input(t!("Name of the set").as_ref(), &state.set_name)
+                            .on_input(|name| msg(FilterMsg::SetName(name)))
+                            .size(12)
+                            .width(200),
+                    );
+                    for name in &row_info.suggestions {
+                        target_row = target_row.push(
+                            button(text(name.clone()).size(11))
+                                .on_press(msg(FilterMsg::SetName(name.clone())))
+                                .style(button_style(false))
+                                .padding([2, 8]),
+                        );
+                    }
+                }
+                target_row.into()
+            }
+        };
         let footer = row![
             result_row,
             checkbox(state.invert)
@@ -2863,6 +2956,7 @@ mod view {
                     None => text("").size(11),
                 }
                 .into(),
+                target_row,
                 footer,
             ])
             .width(sizing.width)
@@ -2893,8 +2987,22 @@ impl OpenCADStudio {
         &self,
         state: &'a FilterDialogState,
     ) -> iced::Element<'a, Message> {
-        let measurement = view::content(state, crate::ui::modal::ModalSizing::INTRINSIC);
-        let content = view::content(state, crate::ui::modal::ModalSizing::FILL);
+        // A layer filter edits the Layer manager's filter: no target.
+        let set_target = state
+            .layer_filter
+            .is_none()
+            .then(|| self.set_target_row(state.target, state.result, &state.set_name))
+            .flatten();
+        let measurement = view::content(
+            state,
+            set_target.as_ref(),
+            crate::ui::modal::ModalSizing::INTRINSIC,
+        );
+        let content = view::content(
+            state,
+            set_target.as_ref(),
+            crate::ui::modal::ModalSizing::FILL,
+        );
         let content = crate::ui::modal::intrinsic(
             measurement,
             content,

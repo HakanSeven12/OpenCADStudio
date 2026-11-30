@@ -114,6 +114,30 @@ impl Scene {
         sets
     }
 
+    /// Whether a set has `name` (without case), with no members read.
+    pub fn has_named_selection(&self, name: &str) -> bool {
+        self.named_selection_entry(name).is_some()
+    }
+
+    /// The names of the saved sets, sorted without case, with no members read.
+    pub fn named_selection_names(&self) -> Vec<String> {
+        let Some(dictionary) = self.named_selections_dictionary() else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = dictionary
+            .iter()
+            .filter(|(_, handle)| {
+                matches!(
+                    self.session.document.objects.get(handle),
+                    Some(ObjectType::XRecord(_))
+                )
+            })
+            .map(|(name, _)| name.to_string())
+            .collect();
+        names.sort_by_key(|name| name.to_lowercase());
+        names
+    }
+
     /// One set by name without case: its saved name and members.
     pub fn named_selection(&self, name: &str) -> Option<(String, Vec<Handle>)> {
         let (name, record) = self.named_selection_entry(name)?;

@@ -4883,6 +4883,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocs_expr"
+version = "0.1.0"
+
+[[package]]
 name = "ocs_geom"
 version = "0.1.0"
 dependencies = [
@@ -4973,6 +4977,7 @@ dependencies = [
  "lyon_tessellation",
  "md-5",
  "ocs_base",
+ "ocs_expr",
  "ocs_geom",
  "ocs_plugin_api",
  "ocs_solid",
@@ -5080,6 +5085,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.34.3",
  "ocs_constraints",
+ "ocs_expr",
  "ocs_geom",
  "ocs_model",
  "opencaddocument",

@@ -1,19 +1,20 @@
-//! Walks the syntax tree and computes a [`Value`].
+//! Walks the shared `ocs_expr` syntax tree and computes a [`Value`].
 
 use std::ops::Range;
 
-use super::parser::{Expr, ExprKind};
+use ocs_expr::{apply_unit, Expr, ExprKind};
+
 use super::value::{CalcContext, SysVar, Value};
-use super::{functions, units, CalcError};
+use super::{functions, CalcError};
 
 pub(super) fn eval(expr: &Expr, ctx: &CalcContext) -> Result<Value, CalcError> {
     let value = match &expr.kind {
         ExprKind::Number(n) => Value::Number(*n),
         ExprKind::Quantity(n, unit) => {
-            Value::Number(units::apply(*n, *unit, ctx.base_unit, ctx.angle_mode))
+            Value::Number(apply_unit(*n, *unit, ctx.base_unit, ctx.angle_mode))
         }
         // Plain names are the built-in constants; variables carry a `$`.
-        ExprKind::Ref(name) => {
+        ExprKind::Ident(name) | ExprKind::QuotedIdent(name) => {
             let lower = name.to_ascii_lowercase();
             match lower.as_str() {
                 "pi" => Value::Number(std::f64::consts::PI),
@@ -78,7 +79,7 @@ pub(super) fn eval(expr: &Expr, ctx: &CalcContext) -> Result<Value, CalcError> {
                 Value::Point(p) => Value::Point(p / divisor),
             }
         }
-        ExprKind::Mod(a, b) => {
+        ExprKind::Mod(a, b) | ExprKind::Rem(a, b) => {
             let x = number(eval(a, ctx)?, a.span.clone())?;
             let m = number(eval(b, ctx)?, b.span.clone())?;
             if m == 0.0 {
@@ -110,6 +111,12 @@ pub(super) fn eval(expr: &Expr, ctx: &CalcContext) -> Result<Value, CalcError> {
                 *slot = number(eval(coord, ctx)?, coord.span.clone())?;
             }
             Value::Point(xyz.into())
+        }
+        ExprKind::Range(_, _) => {
+            return Err(CalcError::new(
+                expr.span.clone(),
+                crate::t!("unexpected ':'"),
+            ))
         }
     };
     finite(value, expr.span.clone())
@@ -154,7 +161,7 @@ fn mixed(expr: &Expr, op: &str) -> CalcError {
 /// reader. The argument is the bare name, as in `getvar(luprec)`.
 fn getvar(args: &[Expr], span: Range<usize>, ctx: &CalcContext) -> Result<Value, CalcError> {
     let [Expr {
-        kind: ExprKind::Ref(name),
+        kind: ExprKind::Ident(name),
         ..
     }] = args
     else {

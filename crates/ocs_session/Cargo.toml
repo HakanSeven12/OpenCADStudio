@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 ocs_model = { path = "../ocs_model" }
+ocs_expr = { path = "../ocs_expr" }
 rustc-hash = "2"
 glam = { version = "0.34", features = ["bytemuck"] }
 ocs_geom = { path = "../ocs_geom" }

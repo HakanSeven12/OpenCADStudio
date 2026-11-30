@@ -1,103 +1,14 @@
-/// Math expression evaluator — recursive-descent parser.
+/// Math expression evaluator backed by the shared `ocs_expr` crate.
 ///
 /// Supports operators: `+ - * / ^ %` with standard precedence.
-/// Supports functions: `abs sin cos tan sqrt ceil floor round log exp`
+/// Supports functions: `abs sin cos tan sqrt ceil floor round log exp atand`
 /// Supports coord functions: `PtDist PtAngle`
 /// Supports constant: `pi`
 /// Case-insensitive for function names and constant.
 
-// ── Token ───────────────────────────────────────────────────────────
+use std::ops::Range;
 
-#[derive(Debug, Clone, PartialEq)]
-enum Token {
-    Number(f64),
-    Ident(String),
-    Plus,
-    Minus,
-    Star,
-    Slash,
-    Caret,
-    Percent,
-    LParen,
-    RParen,
-    Comma,
-}
-
-// ── Tokenizer ───────────────────────────────────────────────────────
-
-fn tokenize(input: &str) -> Result<Vec<Token>, ()> {
-    let mut tokens = Vec::new();
-    let mut chars = input.chars().peekable();
-
-    while let Some(ch) = chars.next() {
-        if ch.is_whitespace() {
-            continue;
-        }
-        match ch {
-            '(' => tokens.push(Token::LParen),
-            ')' => tokens.push(Token::RParen),
-            ',' => tokens.push(Token::Comma),
-            '+' => tokens.push(Token::Plus),
-            '-' => tokens.push(Token::Minus),
-            '*' => tokens.push(Token::Star),
-            '/' => tokens.push(Token::Slash),
-            '^' => tokens.push(Token::Caret),
-            '%' => tokens.push(Token::Percent),
-            c if c.is_ascii_digit()
-                || (c == '.' && chars.peek().is_some_and(|c| c.is_ascii_digit())) =>
-            {
-                let mut num_str = String::new();
-                if c == '.' {
-                    num_str.push('.');
-                } else {
-                    num_str.push(c);
-                }
-                while let Some(&c) = chars.peek() {
-                    if c.is_ascii_digit() || c == '.' {
-                        num_str.push(c);
-                        chars.next();
-                    } else {
-                        break;
-                    }
-                }
-                match num_str.parse::<f64>() {
-                    Ok(v) => tokens.push(Token::Number(v)),
-                    Err(_) => return Err(()),
-                }
-            }
-            c if c.is_ascii_alphabetic() || c == '_' => {
-                let mut ident = String::new();
-                ident.push(c.to_ascii_lowercase());
-                while let Some(&c) = chars.peek() {
-                    if c.is_ascii_alphanumeric() || c == '_' {
-                        ident.push(c.to_ascii_lowercase());
-                        chars.next();
-                    } else {
-                        break;
-                    }
-                }
-                tokens.push(Token::Ident(ident));
-            }
-            _ => return Err(()),
-        }
-    }
-
-    Ok(tokens)
-}
-
-// ── Parser ──────────────────────────────────────────────────────────
-
-struct Parser {
-    tokens: Vec<Token>,
-    pos: usize,
-}
-
-/// Maximum recursion depth (parser stack frames) for the recursive-descent
-/// parser. Deeply nested expressions otherwise overflow the stack. This counts
-/// *frames*, not nesting levels: each parenthesis level descends ~6 methods
-/// (expr→sum→product→power→unary→atom), so 256 frames ≈ 41 nested parens — well
-/// past anything a human types, while still capping the stack at a safe depth.
-const MAX_RECURSION: usize = 256;
+use ocs_expr::{eval_math, eval_scalar, parse_expr, AngleMode, Expr, ParseOptions, ScalarEnv};
 
 /// Maximum input length for `eval_to_string`'s embedded-expression fallback
 /// scan. The scan is super-linear in the input length, so this bounds it to a
@@ -105,309 +16,71 @@ const MAX_RECURSION: usize = 256;
 /// never legitimately this long; longer text is returned unchanged.
 const MAX_EVAL_SCAN_LEN: usize = 256;
 
-impl Parser {
-    fn new(tokens: Vec<Token>) -> Self {
-        Self { tokens, pos: 0 }
-    }
+struct DynamicInputEnv;
 
-    fn peek(&self) -> Option<&Token> {
-        self.tokens.get(self.pos)
-    }
+impl ScalarEnv for DynamicInputEnv {
+    type Error = ();
 
-    fn advance(&mut self) -> Option<Token> {
-        let t = self.tokens.get(self.pos).cloned();
-        self.pos += 1;
-        t
-    }
-
-    fn expect_paren(&mut self) -> Result<(), ()> {
-        match self.advance() {
-            Some(Token::LParen) => Ok(()),
-            _ => Err(()),
+    fn resolve_ident(&mut self, name: &str, _span: Range<usize>) -> Result<f64, ()> {
+        if name.eq_ignore_ascii_case("pi") {
+            Ok(std::f64::consts::PI)
+        } else {
+            Err(())
         }
     }
 
-    fn expect_rparen(&mut self) -> Result<(), ()> {
-        match self.advance() {
-            Some(Token::RParen) => Ok(()),
-            _ => Err(()),
+    fn eval_call(&mut self, name: &str, args: &[Expr], _span: Range<usize>) -> Result<f64, ()> {
+        let mut vals = Vec::with_capacity(args.len());
+        for arg in args {
+            vals.push(eval_scalar(arg, self)?);
         }
-    }
-
-    // expr → sum
-    fn parse_expr(&mut self, depth: usize) -> Result<f64, ()> {
-        if depth > MAX_RECURSION {
-            return Err(());
-        }
-        self.parse_sum(depth + 1)
-    }
-
-    // sum → product (('+' | '-') product)*
-    fn parse_sum(&mut self, depth: usize) -> Result<f64, ()> {
-        if depth > MAX_RECURSION {
-            return Err(());
-        }
-        let mut left = self.parse_product(depth + 1)?;
-        loop {
-            let op = match self.peek().cloned() {
-                Some(Token::Plus) => Some("+"),
-                Some(Token::Minus) => Some("-"),
-                _ => None,
-            };
-            match op {
-                Some("+") => {
-                    self.advance();
-                    let right = self.parse_product(depth + 1)?;
-                    left += right;
-                }
-                Some("-") => {
-                    self.advance();
-                    let right = self.parse_product(depth + 1)?;
-                    left -= right;
-                }
-                _ => break,
-            }
-        }
-        Ok(left)
-    }
-
-    // product → power (('*' | '/' | '%') power)*
-    fn parse_product(&mut self, depth: usize) -> Result<f64, ()> {
-        if depth > MAX_RECURSION {
-            return Err(());
-        }
-        let mut left = self.parse_power(depth + 1)?;
-        loop {
-            let op = match self.peek().cloned() {
-                Some(Token::Star) => Some("*"),
-                Some(Token::Slash) => Some("/"),
-                Some(Token::Percent) => Some("%"),
-                _ => None,
-            };
-            match op {
-                Some("*") => {
-                    self.advance();
-                    let right = self.parse_power(depth + 1)?;
-                    left *= right;
-                }
-                Some("/") => {
-                    self.advance();
-                    let right = self.parse_power(depth + 1)?;
-                    if right == 0.0 {
-                        return Ok(if left > 0.0 {
-                            f64::INFINITY
-                        } else if left < 0.0 {
-                            f64::NEG_INFINITY
-                        } else {
-                            f64::NAN
-                        });
-                    }
-                    left /= right;
-                }
-                Some("%") => {
-                    self.advance();
-                    let right = self.parse_power(depth + 1)?;
-                    left %= right;
-                }
-                _ => break,
-            }
-        }
-        Ok(left)
-    }
-
-    // power → unary ('^' power)?
-    //
-    // The exponent recurses into `parse_power`, not `parse_unary`, so `^` is
-    // right-associative — `2^3^2` is `2^(3^2)`, the standard reading. Binding
-    // it to the left both gave the wrong number and left the trailing `^2`
-    // unconsumed, which the caller's scan then handed back as literal text:
-    // `2^3^2` evaluated to the string "8^2" instead of 512.
-    fn parse_power(&mut self, depth: usize) -> Result<f64, ()> {
-        if depth > MAX_RECURSION {
-            return Err(());
-        }
-        let base = self.parse_unary(depth + 1)?;
-        if let Some(Token::Caret) = self.peek() {
-            self.advance();
-            let exp = self.parse_power(depth + 1)?;
-            return Ok(base.powf(exp));
-        }
-        Ok(base)
-    }
-
-    // unary → ('-' | '+') unary | atom
-    fn parse_unary(&mut self, depth: usize) -> Result<f64, ()> {
-        if depth > MAX_RECURSION {
-            return Err(());
-        }
-        if let Some(Token::Minus) = self.peek() {
-            self.advance();
-            return Ok(-self.parse_unary(depth + 1)?);
-        }
-        if let Some(Token::Plus) = self.peek() {
-            self.advance();
-            return self.parse_unary(depth + 1);
-        }
-        self.parse_atom(depth + 1)
-    }
-
-    // atom → NUMBER | NAME | NAME '(' args ')' | 'pi'
-    fn parse_atom(&mut self, depth: usize) -> Result<f64, ()> {
-        if depth > MAX_RECURSION {
-            return Err(());
-        }
-        let next = match self.peek() {
-            Some(t) => t.clone(),
-            None => return Err(()),
-        };
-        match next {
-            Token::LParen => {
-                self.advance();
-                let result = self.parse_expr(depth + 1)?;
-                self.expect_rparen()?;
-                Ok(result)
-            }
-            Token::Number(v) => {
-                self.advance();
-                Ok(v)
-            }
-            Token::Ident(name) => {
-                self.advance();
-                // Check for function call
-                if let Some(Token::LParen) = self.peek() {
-                    self.expect_paren()?;
-                    let args = self.parse_args(depth + 1)?;
-                    self.expect_rparen()?;
-                    return Self::call_function(&name, &args);
-                }
-                // Check for constant
-                if name == "pi" {
-                    Ok(std::f64::consts::PI)
-                } else {
-                    Err(())
-                }
-            }
-            _ => Err(()),
-        }
-    }
-
-    fn parse_args(&mut self, depth: usize) -> Result<Vec<f64>, ()> {
-        if depth > MAX_RECURSION {
-            return Err(());
-        }
-        let mut args = Vec::new();
-        if matches!(self.peek(), Some(Token::RParen)) {
-            return Ok(args);
-        }
-        args.push(self.parse_expr(depth + 1)?);
-        loop {
-            if matches!(self.peek(), Some(Token::RParen)) {
-                break;
-            }
-            if let Some(Token::Comma) = self.peek() {
-                self.advance();
-                args.push(self.parse_expr(depth + 1)?);
-            } else {
-                break;
-            }
-        }
-        Ok(args)
-    }
-
-    fn call_function(name: &str, args: &[f64]) -> Result<f64, ()> {
-        let n = args.len();
-        match name {
-            "abs" => {
+        let lower = name.to_ascii_lowercase();
+        let n = vals.len();
+        match lower.as_str() {
+            "abs" | "sin" | "cos" | "tan" | "ceil" | "floor" | "round" | "exp" => {
                 if n != 1 {
                     return Err(());
                 }
-                Ok(args[0].abs())
-            }
-            "sin" => {
-                if n != 1 {
-                    return Err(());
-                }
-                Ok(args[0].sin())
-            }
-            "cos" => {
-                if n != 1 {
-                    return Err(());
-                }
-                Ok(args[0].cos())
-            }
-            "tan" => {
-                if n != 1 {
-                    return Err(());
-                }
-                Ok(args[0].tan())
+                eval_math(&lower, &vals, AngleMode::Radians).map_err(|_| ())
             }
             "sqrt" => {
                 if n != 1 {
                     return Err(());
                 }
-                Ok(args[0].sqrt().max(0.0))
-            }
-            "ceil" => {
-                if n != 1 {
-                    return Err(());
-                }
-                Ok(args[0].ceil())
-            }
-            "floor" => {
-                if n != 1 {
-                    return Err(());
-                }
-                Ok(args[0].floor())
-            }
-            "round" => {
-                if n != 1 {
-                    return Err(());
-                }
-                Ok(args[0].round())
+                Ok(vals[0].sqrt().max(0.0))
             }
             "log" => {
-                if n != 1 {
+                if n != 1 || vals[0] <= 0.0 {
                     return Err(());
                 }
-                if args[0] <= 0.0 {
-                    return Err(());
-                }
-                Ok(args[0].ln())
+                Ok(vals[0].ln())
             }
-            "exp" => {
-                if n != 1 {
-                    return Err(());
-                }
-                Ok(args[0].exp())
-            }
-            "atand" => {
-                if n == 1 {
-                    Ok(args[0].to_degrees())
-                } else if n == 2 {
-                    Ok((args[1] / args[0]).atan().to_degrees())
-                } else {
-                    Err(())
-                }
-            }
+            "atand" => match n {
+                1 => Ok(vals[0].to_degrees()),
+                2 => Ok((vals[1] / vals[0]).atan().to_degrees()),
+                _ => Err(()),
+            },
             "ptdist" => {
                 if n != 4 {
                     return Err(());
                 }
-                let dx = args[2] - args[0];
-                let dy = args[3] - args[1];
+                let dx = vals[2] - vals[0];
+                let dy = vals[3] - vals[1];
                 Ok((dx * dx + dy * dy).sqrt())
             }
             "ptangle" => {
                 if n != 4 {
                     return Err(());
                 }
-                let dx = args[2] - args[0];
-                let dy = args[3] - args[1];
+                let dx = vals[2] - vals[0];
+                let dy = vals[3] - vals[1];
                 Ok(dy.atan2(dx))
             }
             _ => Err(()),
         }
     }
+
+    fn unsupported(&mut self, _expr: &Expr) {}
 }
 
 // ── Public API ──────────────────────────────────────────────────────
@@ -419,13 +92,8 @@ pub fn eval_number(input: &str) -> Option<f64> {
     if input.contains(['\'', '"']) {
         return crate::entities::common::parse_typed_length(input);
     }
-    let tokens = tokenize(input.trim()).ok()?;
-    let mut parser = Parser::new(tokens);
-    let result = parser.parse_expr(0).ok()?;
-    if parser.pos != parser.tokens.len() {
-        return None;
-    }
-    Some(result)
+    let expr = parse_expr(input.trim(), ParseOptions::DYNAMIC_INPUT).ok()?;
+    eval_scalar(&expr, &mut DynamicInputEnv).ok()
 }
 
 /// Evaluate a string as a number expression, returning the result as a string.

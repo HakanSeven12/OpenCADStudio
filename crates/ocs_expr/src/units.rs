@@ -1,9 +1,33 @@
 //! Unit suffixes on number literals (`3.6m`, `90deg`, `2'9"`).
 
-use super::value::AngleMode;
+/// How trig functions read and return angles, and what an unsuffixed angle
+/// literal means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AngleMode {
+    #[default]
+    Degrees,
+    Radians,
+}
 
+impl AngleMode {
+    pub fn to_radians(self, a: f64) -> f64 {
+        match self {
+            AngleMode::Degrees => a.to_radians(),
+            AngleMode::Radians => a,
+        }
+    }
+
+    pub fn radians_to_mode(self, a: f64) -> f64 {
+        match self {
+            AngleMode::Degrees => a.to_degrees(),
+            AngleMode::Radians => a,
+        }
+    }
+}
+
+/// A unit suffix attached to a numeric literal.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Unit {
+pub enum Unit {
     /// Millimetres per one of this unit.
     Length(f64),
     /// Radians per one of this unit.
@@ -11,7 +35,7 @@ pub(super) enum Unit {
 }
 
 /// The unit a suffix names, case-insensitive. `'` and `"` are feet and inches.
-pub(super) fn lookup(suffix: &str) -> Option<Unit> {
+pub fn lookup_unit(suffix: &str) -> Option<Unit> {
     use std::f64::consts::PI;
     Some(match suffix.to_ascii_lowercase().as_str() {
         "mm" => Unit::Length(1.0),
@@ -29,7 +53,7 @@ pub(super) fn lookup(suffix: &str) -> Option<Unit> {
 
 /// `value` in `unit`, expressed in drawing units (lengths) or in the current
 /// angle mode (angles).
-pub(super) fn apply(value: f64, unit: Unit, base_unit: f64, mode: AngleMode) -> f64 {
+pub fn apply_unit(value: f64, unit: Unit, base_unit: f64, mode: AngleMode) -> f64 {
     match unit {
         Unit::Length(mm) => value * mm / base_unit,
         Unit::Angle(rad) => mode.radians_to_mode(value * rad),

@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 use glam::DVec3;
 
+pub use ocs_expr::AngleMode;
+
 /// A calculator result: a plain number, or a point (`[x,y]` / `[x,y,z]`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Value {
@@ -45,31 +47,6 @@ fn format_number(n: f64) -> String {
         s = "0".into();
     }
     s
-}
-
-/// How trig functions read and return angles, and what an unsuffixed angle
-/// literal means.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AngleMode {
-    #[default]
-    Degrees,
-    Radians,
-}
-
-impl AngleMode {
-    pub(super) fn to_radians(self, a: f64) -> f64 {
-        match self {
-            AngleMode::Degrees => a.to_radians(),
-            AngleMode::Radians => a,
-        }
-    }
-
-    pub fn radians_to_mode(self, a: f64) -> f64 {
-        match self {
-            AngleMode::Degrees => a.to_degrees(),
-            AngleMode::Radians => a,
-        }
-    }
 }
 
 /// A system variable as `getvar` sees it.

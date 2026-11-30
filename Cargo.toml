@@ -31,6 +31,7 @@ members = [
     "crates/step-export",
     "crates/ocs_geom",
     "crates/ocs_constraints",
+    "crates/ocs_expr",
 ]
 
 # Clippy warns at an `unsafe` block that has no `// SAFETY:` comment, the
@@ -342,6 +343,7 @@ ocs_save = { opt-level = 0 }
 ocs_web_worker = { opt-level = 0 }
 dwg-thumbnailer = { opt-level = 0 }
 dwg-thumbnailer-win = { opt-level = 0 }
+ocs_expr = { opt-level = 0 }
 
 # Keep translation-resource and manifest parsing fast during macro expansion.
 i18n-embed = { opt-level = 2 }

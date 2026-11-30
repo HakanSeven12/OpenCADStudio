@@ -3,52 +3,13 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::ops::Range;
 
-/// A parsed formula. Ordinary arithmetic plus [`Expr::Ref`] (a reference to
-/// another parameter by name) and [`Expr::Call`] (a function call). Only the
-/// small builtin set in `call_builtin` is accepted.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Expr {
-    Number(f64),
-    Ref(String),
-    Neg(Box<Expr>),
-    Add(Box<Expr>, Box<Expr>),
-    Sub(Box<Expr>, Box<Expr>),
-    Mul(Box<Expr>, Box<Expr>),
-    Div(Box<Expr>, Box<Expr>),
-    Pow(Box<Expr>, Box<Expr>),
-    Call(String, Vec<Expr>),
-}
+use ocs_expr::{
+    eval_math, eval_scalar, tokenize, AngleMode, LexOptions, ParseOptions, ScalarEnv, TokKind,
+};
 
-impl Expr {
-    /// Every parameter name this expression reads, deduplicated in
-    /// first-seen order. This is the entire basis for cycle detection
-    /// (`ParameterTable::set`): one dependency edge per name returned here.
-    fn refs(&self, out: &mut Vec<String>) {
-        match self {
-            Expr::Number(_) => {}
-            Expr::Ref(name) => {
-                if !out.contains(name) {
-                    out.push(name.clone());
-                }
-            }
-            Expr::Neg(a) => a.refs(out),
-            Expr::Add(a, b)
-            | Expr::Sub(a, b)
-            | Expr::Mul(a, b)
-            | Expr::Div(a, b)
-            | Expr::Pow(a, b) => {
-                a.refs(out);
-                b.refs(out);
-            }
-            Expr::Call(_, args) => {
-                for arg in args {
-                    arg.refs(out);
-                }
-            }
-        }
-    }
-}
+pub use ocs_expr::{Expr, ExprKind};
 
 /// Everything that can go wrong parsing, defining, or resolving a
 /// parameter. Every case is reported back to the caller (and, in later
@@ -156,319 +117,20 @@ impl From<f64> for DrivingValue {
 }
 
 fn call_builtin(name: &str, args: &[f64]) -> Result<f64, ParamError> {
-    fn check_arity(name: &str, args: &[f64], expected: usize) -> Result<(), ParamError> {
-        if args.len() != expected {
-            return Err(ParamError::WrongArgCount {
-                function: name.to_string(),
-                expected,
-                found: args.len(),
-            });
-        }
-        Ok(())
+    let expected = match name {
+        "sqrt" | "abs" => 1,
+        "pow" | "min" | "max" => 2,
+        _ => return Err(ParamError::UnknownFunction(name.to_string())),
+    };
+    if args.len() != expected {
+        return Err(ParamError::WrongArgCount {
+            function: name.to_string(),
+            expected,
+            found: args.len(),
+        });
     }
-    match name {
-        "sqrt" => {
-            check_arity(name, args, 1)?;
-            Ok(args[0].sqrt())
-        }
-        "abs" => {
-            check_arity(name, args, 1)?;
-            Ok(args[0].abs())
-        }
-        "pow" => {
-            check_arity(name, args, 2)?;
-            Ok(args[0].powf(args[1]))
-        }
-        "min" => {
-            check_arity(name, args, 2)?;
-            Ok(args[0].min(args[1]))
-        }
-        "max" => {
-            check_arity(name, args, 2)?;
-            Ok(args[0].max(args[1]))
-        }
-        _ => Err(ParamError::UnknownFunction(name.to_string())),
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-enum Token {
-    Number(f64),
-    Ident(String),
-    QuotedIdent(String),
-    Plus,
-    Minus,
-    Star,
-    Slash,
-    Caret,
-    LParen,
-    RParen,
-    Comma,
-}
-
-fn tokenize(src: &str) -> Result<Vec<Token>, ParamError> {
-    Ok(tokenize_spanned(src)?
-        .into_iter()
-        .map(|(token, _)| token)
-        .collect())
-}
-
-fn tokenize_spanned(src: &str) -> Result<Vec<(Token, std::ops::Range<usize>)>, ParamError> {
-    let chars: Vec<char> = src.chars().collect();
-    let mut tokens = Vec::new();
-    let mut spans = Vec::new();
-    let offsets: Vec<_> = src
-        .char_indices()
-        .map(|(offset, _)| offset)
-        .chain(std::iter::once(src.len()))
-        .collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c.is_whitespace() {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        match c {
-            '`' => {
-                i += 1;
-                let mut name = String::new();
-                let mut closed = false;
-                while i < chars.len() {
-                    let ch = chars[i];
-                    i += 1;
-                    if ch == '`' {
-                        if chars.get(i) == Some(&'`') {
-                            name.push('`');
-                            i += 1;
-                        } else {
-                            closed = true;
-                            break;
-                        }
-                    } else {
-                        name.push(ch);
-                    }
-                }
-                if !closed || name.is_empty() || name.chars().any(char::is_control) {
-                    return Err(ParamError::Parse("invalid quoted parameter name".into()));
-                }
-                tokens.push(Token::QuotedIdent(name));
-            }
-            '+' => {
-                tokens.push(Token::Plus);
-                i += 1;
-            }
-            '-' => {
-                tokens.push(Token::Minus);
-                i += 1;
-            }
-            '*' => {
-                tokens.push(Token::Star);
-                i += 1;
-            }
-            '/' => {
-                tokens.push(Token::Slash);
-                i += 1;
-            }
-            '^' => {
-                tokens.push(Token::Caret);
-                i += 1;
-            }
-            '(' => {
-                tokens.push(Token::LParen);
-                i += 1;
-            }
-            ')' => {
-                tokens.push(Token::RParen);
-                i += 1;
-            }
-            ',' => {
-                tokens.push(Token::Comma);
-                i += 1;
-            }
-            _ if c.is_ascii_digit() || c == '.' => {
-                let start = i;
-                let mut seen_dot = c == '.';
-                i += 1;
-                while i < chars.len() {
-                    let d = chars[i];
-                    if d.is_ascii_digit() {
-                        i += 1;
-                    } else if d == '.' && !seen_dot {
-                        seen_dot = true;
-                        i += 1;
-                    } else {
-                        break;
-                    }
-                }
-                // Scientific notation: 1e-3, 2.5E10. Only consumed when a
-                // digit (optionally signed) actually follows the e/E, so a
-                // bare trailing "e" is left for the identifier lexer instead
-                // (not reachable today since no builtin/constant is named
-                // "e", but keeps this branch from eating an identifier that
-                // happens to start with it, e.g. a formula like `2 * ecc`).
-                if i < chars.len() && (chars[i] == 'e' || chars[i] == 'E') {
-                    let mut j = i + 1;
-                    if j < chars.len() && (chars[j] == '+' || chars[j] == '-') {
-                        j += 1;
-                    }
-                    if j < chars.len() && chars[j].is_ascii_digit() {
-                        while j < chars.len() && chars[j].is_ascii_digit() {
-                            j += 1;
-                        }
-                        i = j;
-                    }
-                }
-                let text: String = chars[start..i].iter().collect();
-                let value: f64 = text
-                    .parse()
-                    .map_err(|_| ParamError::Parse(format!("invalid number '{text}'")))?;
-                tokens.push(Token::Number(value));
-            }
-            _ if c.is_alphabetic() || c == '_' => {
-                let start = i;
-                i += 1;
-                while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
-                    i += 1;
-                }
-                tokens.push(Token::Ident(chars[start..i].iter().collect()));
-            }
-            other => return Err(ParamError::Parse(format!("unexpected character '{other}'"))),
-        }
-        spans.push(offsets[start]..offsets[i]);
-    }
-    Ok(tokens.into_iter().zip(spans).collect())
-}
-
-struct Parser<'a> {
-    tokens: &'a [Token],
-    pos: usize,
-}
-
-impl<'a> Parser<'a> {
-    fn peek(&self) -> Option<&Token> {
-        self.tokens.get(self.pos)
-    }
-
-    fn bump(&mut self) -> Option<Token> {
-        let t = self.tokens.get(self.pos).cloned();
-        if t.is_some() {
-            self.pos += 1;
-        }
-        t
-    }
-
-    fn expect(&mut self, expected: Token) -> Result<(), ParamError> {
-        match self.bump() {
-            Some(t) if t == expected => Ok(()),
-            Some(t) => Err(ParamError::Parse(format!(
-                "expected {expected:?}, found {t:?}"
-            ))),
-            None => Err(ParamError::Parse(format!(
-                "expected {expected:?}, found end of formula"
-            ))),
-        }
-    }
-
-    // Precedence, low to high: expr (+ -) > term (* /) > unary (-) > power (^) > primary.
-    // `^` binds tighter than unary minus on its left operand but is
-    // right-associative on its own exponent (`parse_unary` recursing back
-    // into `parse_power` covers `2^-2` == `2^(-2)`, and `2^3^2` ==
-    // `2^(3^2)`).
-    fn parse_expr(&mut self) -> Result<Expr, ParamError> {
-        let mut lhs = self.parse_term()?;
-        loop {
-            match self.peek() {
-                Some(Token::Plus) => {
-                    self.pos += 1;
-                    lhs = Expr::Add(Box::new(lhs), Box::new(self.parse_term()?));
-                }
-                Some(Token::Minus) => {
-                    self.pos += 1;
-                    lhs = Expr::Sub(Box::new(lhs), Box::new(self.parse_term()?));
-                }
-                _ => break,
-            }
-        }
-        Ok(lhs)
-    }
-
-    fn parse_term(&mut self) -> Result<Expr, ParamError> {
-        let mut lhs = self.parse_unary()?;
-        loop {
-            match self.peek() {
-                Some(Token::Star) => {
-                    self.pos += 1;
-                    lhs = Expr::Mul(Box::new(lhs), Box::new(self.parse_unary()?));
-                }
-                Some(Token::Slash) => {
-                    self.pos += 1;
-                    lhs = Expr::Div(Box::new(lhs), Box::new(self.parse_unary()?));
-                }
-                _ => break,
-            }
-        }
-        Ok(lhs)
-    }
-
-    fn parse_unary(&mut self) -> Result<Expr, ParamError> {
-        match self.peek() {
-            Some(Token::Minus) => {
-                self.pos += 1;
-                Ok(Expr::Neg(Box::new(self.parse_unary()?)))
-            }
-            Some(Token::Plus) => {
-                self.pos += 1;
-                self.parse_unary()
-            }
-            _ => self.parse_power(),
-        }
-    }
-
-    fn parse_power(&mut self) -> Result<Expr, ParamError> {
-        let base = self.parse_primary()?;
-        if let Some(Token::Caret) = self.peek() {
-            self.pos += 1;
-            let exponent = self.parse_unary()?;
-            return Ok(Expr::Pow(Box::new(base), Box::new(exponent)));
-        }
-        Ok(base)
-    }
-
-    fn parse_primary(&mut self) -> Result<Expr, ParamError> {
-        match self.bump() {
-            Some(Token::QuotedIdent(name)) => Ok(Expr::Ref(name)),
-            Some(Token::Number(n)) => Ok(Expr::Number(n)),
-            Some(Token::Ident(name)) => {
-                if matches!(self.peek(), Some(Token::LParen)) {
-                    self.pos += 1;
-                    let mut args = Vec::new();
-                    if !matches!(self.peek(), Some(Token::RParen)) {
-                        loop {
-                            args.push(self.parse_expr()?);
-                            if matches!(self.peek(), Some(Token::Comma)) {
-                                self.pos += 1;
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                    self.expect(Token::RParen)?;
-                    Ok(Expr::Call(name, args))
-                } else {
-                    Ok(Expr::Ref(name))
-                }
-            }
-            Some(Token::LParen) => {
-                let inner = self.parse_expr()?;
-                self.expect(Token::RParen)?;
-                Ok(inner)
-            }
-            Some(other) => Err(ParamError::Parse(format!("unexpected token {other:?}"))),
-            None => Err(ParamError::Parse("unexpected end of formula".to_string())),
-        }
-    }
+    eval_math(name, args, AngleMode::Radians)
+        .map_err(|_| ParamError::UnknownFunction(name.to_string()))
 }
 
 /// Parses a formula's text into an [`Expr`], without evaluating or
@@ -476,22 +138,8 @@ impl<'a> Parser<'a> {
 /// exposed standalone so a UI stage can validate-as-you-type without
 /// touching the table.
 pub fn parse(source: &str) -> Result<Expr, ParamError> {
-    let tokens = tokenize(source)?;
-    if tokens.is_empty() {
-        return Err(ParamError::Parse("empty formula".to_string()));
-    }
-    let mut parser = Parser {
-        tokens: &tokens,
-        pos: 0,
-    };
-    let expr = parser.parse_expr()?;
-    if parser.pos != tokens.len() {
-        return Err(ParamError::Parse(format!(
-            "unexpected trailing token {:?}",
-            tokens[parser.pos]
-        )));
-    }
-    Ok(expr)
+    ocs_expr::parse_expr(source, ParseOptions::PARAMETERS)
+        .map_err(|err| ParamError::Parse(err.to_string()))
 }
 
 /// One named parameter: a name plus its formula, both the original typed
@@ -636,7 +284,7 @@ impl ParameterTable {
     /// branch — no cycle through something that doesn't exist yet.
     fn check_no_cycle(&self, name: &str, new_expr: &Expr) -> Result<(), ParamError> {
         let mut direct_refs = Vec::new();
-        new_expr.refs(&mut direct_refs);
+        new_expr.collect_refs(&mut direct_refs);
         for start in &direct_refs {
             let mut visiting = Vec::new();
             if let Some(mut path) = self.find_path(start, name, &mut visiting) {
@@ -671,7 +319,7 @@ impl ParameterTable {
         let param = self.get(current)?;
         visiting.push(current.to_string());
         let mut refs = Vec::new();
-        param.expr.refs(&mut refs);
+        param.expr.collect_refs(&mut refs);
         for r in &refs {
             if let Some(mut rest) = self.find_path(r, target, visiting) {
                 let mut path = vec![current.to_string()];
@@ -744,31 +392,51 @@ impl ParameterTable {
         cache: &mut HashMap<String, f64>,
         stack: &mut Vec<String>,
     ) -> Result<f64, ParamError> {
-        Ok(match expr {
-            Expr::Number(n) => *n,
-            Expr::Ref(name) => self.resolve_inner(name, cache, stack)?,
-            Expr::Neg(a) => -self.eval(a, cache, stack)?,
-            Expr::Add(a, b) => self.eval(a, cache, stack)? + self.eval(b, cache, stack)?,
-            Expr::Sub(a, b) => self.eval(a, cache, stack)? - self.eval(b, cache, stack)?,
-            Expr::Mul(a, b) => self.eval(a, cache, stack)? * self.eval(b, cache, stack)?,
-            Expr::Div(a, b) => {
-                let denom = self.eval(b, cache, stack)?;
-                if denom == 0.0 {
-                    return Err(ParamError::DivisionByZero);
-                }
-                self.eval(a, cache, stack)? / denom
+        struct ParamEvalEnv<'a> {
+            table: &'a ParameterTable,
+            cache: &'a mut HashMap<String, f64>,
+            stack: &'a mut Vec<String>,
+        }
+
+        impl ScalarEnv for ParamEvalEnv<'_> {
+            type Error = ParamError;
+
+            fn resolve_ident(
+                &mut self,
+                name: &str,
+                _span: Range<usize>,
+            ) -> Result<f64, ParamError> {
+                self.table.resolve_inner(name, self.cache, self.stack)
             }
-            Expr::Pow(a, b) => self
-                .eval(a, cache, stack)?
-                .powf(self.eval(b, cache, stack)?),
-            Expr::Call(fname, args) => {
+
+            fn eval_call(
+                &mut self,
+                name: &str,
+                args: &[Expr],
+                _span: Range<usize>,
+            ) -> Result<f64, ParamError> {
                 let mut values = Vec::with_capacity(args.len());
                 for arg in args {
-                    values.push(self.eval(arg, cache, stack)?);
+                    values.push(eval_scalar(arg, self)?);
                 }
-                call_builtin(fname, &values)?
+                call_builtin(name, &values)
             }
-        })
+
+            fn div_by_zero(&mut self, _lhs: f64, _span: Range<usize>) -> Result<f64, ParamError> {
+                Err(ParamError::DivisionByZero)
+            }
+
+            fn unsupported(&mut self, _expr: &Expr) -> ParamError {
+                ParamError::Parse("unsupported expression".to_string())
+            }
+        }
+
+        let mut env = ParamEvalEnv {
+            table: self,
+            cache,
+            stack,
+        };
+        eval_scalar(expr, &mut env)
     }
 }
 
@@ -1009,15 +677,20 @@ mod tests {
 /// function calls. Uses the same lexer/parser as evaluation.
 pub fn rename_reference(source: &str, old: &str, new: &str) -> Result<String, ParamError> {
     parse(source)?;
-    let tokens = tokenize_spanned(source)?;
+    let tokens =
+        tokenize(source, LexOptions::PARAMETERS).map_err(|e| ParamError::Parse(e.to_string()))?;
     let quoted = format!("`{}`", new.replace('`', "``"));
     let mut result = String::new();
     let mut cursor = 0;
-    for (index, (token, span)) in tokens.iter().enumerate() {
-        let replacement = match token {
-            Token::QuotedIdent(name) if name == old => Some(quoted.as_str()),
-            Token::Ident(name)
-                if name == old && !matches!(tokens.get(index + 1), Some((Token::LParen, _))) =>
+    for (index, token) in tokens.iter().enumerate() {
+        let replacement = match &token.kind {
+            TokKind::QuotedIdent(name) if name == old => Some(quoted.as_str()),
+            TokKind::Ident(name)
+                if name == old
+                    && !matches!(
+                        tokens.get(index + 1).map(|t| &t.kind),
+                        Some(TokKind::LParen)
+                    ) =>
             {
                 Some(if is_valid_name(new) && !is_reserved_name(new) {
                     new
@@ -1028,9 +701,9 @@ pub fn rename_reference(source: &str, old: &str, new: &str) -> Result<String, Pa
             _ => None,
         };
         if let Some(replacement) = replacement {
-            result.push_str(&source[cursor..span.start]);
+            result.push_str(&source[cursor..token.span.start]);
             result.push_str(replacement);
-            cursor = span.end;
+            cursor = token.span.end;
         }
     }
     result.push_str(&source[cursor..]);

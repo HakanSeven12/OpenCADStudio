@@ -804,181 +804,61 @@ pub fn formula_range_values(table: &Table, first: &str, last: &str) -> Option<Ve
     Some(values)
 }
 
-/// Recursive-descent parser for the arithmetic half of a table formula:
+/// Evaluates the arithmetic half of a table formula using `ocs_expr`:
 /// numbers, cell references, `+ - * / ^`, parentheses and the aggregate
 /// functions. A returned `None` means the body is not a well-formed
 /// expression, so the cell keeps its literal text.
-pub struct FormulaParser<'a> {
-    table: &'a Table,
-    body: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> FormulaParser<'a> {
-    fn parse(table: &'a Table, body: &str) -> Option<f64> {
-        let mut parser = FormulaParser {
-            table,
-            body: body.as_bytes(),
-            pos: 0,
-        };
-        let value = parser.expression()?;
-        parser.skip_space();
-        (parser.pos == parser.body.len()).then_some(value)
+fn evaluate_table_formula_body(table: &Table, body: &str) -> Option<f64> {
+    struct TableFormulaEnv<'a> {
+        table: &'a Table,
     }
 
-    fn skip_space(&mut self) {
-        while self
-            .body
-            .get(self.pos)
-            .is_some_and(u8::is_ascii_whitespace)
-        {
-            self.pos += 1;
+    impl ocs_expr::ScalarEnv for TableFormulaEnv<'_> {
+        type Error = ();
+
+        fn resolve_ident(&mut self, name: &str, _span: std::ops::Range<usize>) -> Result<f64, ()> {
+            formula_cell_number(self.table, name).ok_or(())
         }
-    }
 
-    fn peek(&mut self) -> Option<u8> {
-        self.skip_space();
-        self.body.get(self.pos).copied()
-    }
-
-    fn eat(&mut self, byte: u8) -> bool {
-        if self.peek() == Some(byte) {
-            self.pos += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn expression(&mut self) -> Option<f64> {
-        let mut value = self.term()?;
-        loop {
-            match self.peek() {
-                Some(b'+') => {
-                    self.pos += 1;
-                    value += self.term()?;
+        fn eval_call(
+            &mut self,
+            name: &str,
+            args: &[ocs_expr::Expr],
+            _span: std::ops::Range<usize>,
+        ) -> Result<f64, ()> {
+            let (first, last) = match args {
+                [ocs_expr::Expr {
+                    kind: ocs_expr::ExprKind::Range(first, last),
+                    ..
+                }] => (first.as_str(), last.as_str()),
+                [ocs_expr::Expr {
+                    kind: ocs_expr::ExprKind::Ident(cell),
+                    ..
+                }] => (cell.as_str(), cell.as_str()),
+                _ => return Err(()),
+            };
+            let values = formula_range_values(self.table, first, last).ok_or(())?;
+            match name.to_ascii_uppercase().as_str() {
+                "SUM" => Ok(values.iter().sum()),
+                "AVERAGE" | "AVG" if !values.is_empty() => {
+                    Ok(values.iter().sum::<f64>() / values.len() as f64)
                 }
-                Some(b'-') => {
-                    self.pos += 1;
-                    value -= self.term()?;
+                "COUNT" => Ok(values.len() as f64),
+                "MIN" if !values.is_empty() => {
+                    Ok(values.iter().copied().fold(f64::INFINITY, f64::min))
                 }
-                _ => return Some(value),
-            }
-        }
-    }
-
-    fn term(&mut self) -> Option<f64> {
-        let mut value = self.power()?;
-        loop {
-            match self.peek() {
-                Some(b'*') => {
-                    self.pos += 1;
-                    value *= self.power()?;
+                "MAX" if !values.is_empty() => {
+                    Ok(values.iter().copied().fold(f64::NEG_INFINITY, f64::max))
                 }
-                Some(b'/') => {
-                    self.pos += 1;
-                    value /= self.power()?;
-                }
-                _ => return Some(value),
+                _ => Err(()),
             }
         }
+
+        fn unsupported(&mut self, _expr: &ocs_expr::Expr) {}
     }
 
-    fn power(&mut self) -> Option<f64> {
-        let value = self.unary()?;
-        if self.eat(b'^') {
-            Some(value.powf(self.power()?))
-        } else {
-            Some(value)
-        }
-    }
-
-    fn unary(&mut self) -> Option<f64> {
-        match self.peek() {
-            Some(b'+') => {
-                self.pos += 1;
-                self.unary()
-            }
-            Some(b'-') => {
-                self.pos += 1;
-                self.unary().map(|value| -value)
-            }
-            _ => self.primary(),
-        }
-    }
-
-    fn primary(&mut self) -> Option<f64> {
-        match self.peek()? {
-            b'(' => {
-                self.pos += 1;
-                let value = self.expression()?;
-                self.eat(b')').then_some(value)
-            }
-            b'0'..=b'9' | b'.' => self.number(),
-            byte if byte.is_ascii_alphabetic() => self.name(),
-            _ => None,
-        }
-    }
-
-    fn number(&mut self) -> Option<f64> {
-        let start = self.pos;
-        while matches!(self.peek(), Some(b'0'..=b'9' | b'.')) {
-            self.pos += 1;
-        }
-        std::str::from_utf8(&self.body[start..self.pos])
-            .ok()?
-            .parse::<f64>()
-            .ok()
-    }
-
-    fn name(&mut self) -> Option<f64> {
-        let start = self.pos;
-        while matches!(
-            self.peek(),
-            Some(byte) if byte.is_ascii_alphanumeric() || byte == b'_'
-        ) {
-            self.pos += 1;
-        }
-        let token = std::str::from_utf8(&self.body[start..self.pos]).ok()?;
-        if self.eat(b'(') {
-            self.function(token)
-        } else {
-            formula_cell_number(self.table, token)
-        }
-    }
-
-    fn function(&mut self, name: &str) -> Option<f64> {
-        let start = self.pos;
-        while matches!(
-            self.peek(),
-            Some(byte) if byte.is_ascii_alphanumeric() || byte == b':'
-        ) {
-            self.pos += 1;
-        }
-        let range = std::str::from_utf8(&self.body[start..self.pos]).ok()?;
-        if !self.eat(b')') {
-            return None;
-        }
-        let (first, last) = range.split_once(':').unwrap_or((range, range));
-        let values = formula_range_values(self.table, first, last)?;
-        match name.to_ascii_uppercase().as_str() {
-            "SUM" => Some(values.iter().sum()),
-            "AVERAGE" | "AVG" if !values.is_empty() => {
-                Some(values.iter().sum::<f64>() / values.len() as f64)
-            }
-            "COUNT" => Some(values.len() as f64),
-            "MIN" if !values.is_empty() => {
-                Some(values.iter().copied().fold(f64::INFINITY, f64::min))
-            }
-            "MAX" if !values.is_empty() => Some(
-                values
-                    .iter()
-                    .copied()
-                    .fold(f64::NEG_INFINITY, f64::max),
-            ),
-            _ => None,
-        }
-    }
+    let expr = ocs_expr::parse_expr(body, ocs_expr::ParseOptions::TABLE).ok()?;
+    ocs_expr::eval_scalar(&expr, &mut TableFormulaEnv { table }).ok()
 }
 
 pub fn evaluate_table_formula(table: &Table, expression: &str) -> Option<String> {
@@ -992,7 +872,7 @@ pub fn evaluate_table_formula(table: &Table, expression: &str) -> Option<String>
             .cell(row, column)
             .map(|cell| cell.text_value().to_string());
     }
-    FormulaParser::parse(table, body).map(|value| value.to_string())
+    evaluate_table_formula_body(table, body).map(|value| value.to_string())
 }
 
 pub fn fallback_content_centers(

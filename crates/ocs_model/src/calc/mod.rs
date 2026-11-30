@@ -6,9 +6,6 @@
 
 mod eval;
 mod functions;
-mod lexer;
-mod parser;
-mod units;
 mod value;
 
 #[cfg(test)]
@@ -18,12 +15,9 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
 
-pub use value::{AngleMode, CalcContext, SysVar, SysVars, Value};
+use ocs_expr::{LexErrorKind, LexOptions, ParseError, ParseErrorKind, ParseOptions, Statement, TokKind};
 
-/// Longer input is refused outright. It keeps the syntax tree (whose depth
-/// a long `1+1+…` chain grows) far from the stack limit; nobody types an
-/// expression this long.
-const MAX_INPUT_LEN: usize = 1024;
+pub use value::{AngleMode, CalcContext, SysVar, SysVars, Value};
 
 /// What went wrong, and where: `span` is the byte range of the offending
 /// text in the input, for underlining.
@@ -40,6 +34,40 @@ impl CalcError {
             message: message.into(),
         }
     }
+
+    fn from_parse(err: ParseError) -> Self {
+        let message = match err.kind {
+            ParseErrorKind::InputTooLong => crate::t!("expression is too long"),
+            ParseErrorKind::Empty => crate::t!("empty expression"),
+            ParseErrorKind::TooDeeplyNested => crate::t!("expression is too deeply nested"),
+            ParseErrorKind::Lex(LexErrorKind::MissingVarName) => {
+                crate::t!("Type a variable name after $")
+            }
+            ParseErrorKind::Lex(LexErrorKind::InvalidNumber(text)) => {
+                crate::tf!("invalid number '{}'", text)
+            }
+            ParseErrorKind::Lex(LexErrorKind::UnexpectedChar(c)) => {
+                crate::tf!("unexpected character '{}'", c)
+            }
+            ParseErrorKind::Lex(LexErrorKind::InvalidQuotedIdent) => {
+                crate::t!("invalid quoted parameter name")
+            }
+            ParseErrorKind::UnexpectedToken(tok) => {
+                crate::tf!("unexpected '{}'", tok.describe())
+            }
+            ParseErrorKind::UnexpectedEnd => crate::t!("unexpected end of expression"),
+            ParseErrorKind::MissingCloseParen => crate::t!("missing ')'"),
+            ParseErrorKind::MissingCloseBracket => crate::t!("missing ']'"),
+            ParseErrorKind::InvalidPointArity => crate::t!("a point needs 2 or 3 coordinates"),
+            ParseErrorKind::UnknownUnit(u) => crate::tf!("unknown unit '{}'", u),
+            ParseErrorKind::AssignRequiresDollar(name) => crate::tf!(
+                "Variable names start with $: ${} = …",
+                name.to_ascii_lowercase()
+            ),
+            ParseErrorKind::ExpectedRangeEnd => crate::t!("unexpected end of expression"),
+        };
+        Self::new(err.span, message)
+    }
 }
 
 impl std::fmt::Display for CalcError {
@@ -48,24 +76,17 @@ impl std::fmt::Display for CalcError {
     }
 }
 
-fn parse(input: &str) -> Result<parser::Statement, CalcError> {
-    if input.len() > MAX_INPUT_LEN {
-        return Err(CalcError::new(
-            0..input.len(),
-            crate::t!("expression is too long"),
-        ));
-    }
+fn parse(input: &str) -> Result<Statement, CalcError> {
     let input = decimal_comma(input);
-    let tokens = lexer::tokenize(&input)?;
-    parser::parse(&tokens, input.len())
+    ocs_expr::parse_statement(&input, ParseOptions::CALC).map_err(CalcError::from_parse)
 }
 
 /// Evaluate one line: an expression, or `$name = expression`. On success
 /// the result becomes `ans`, and an assignment stores the variable.
 pub fn evaluate(input: &str, ctx: &mut CalcContext) -> Result<Value, CalcError> {
     let (target, expr) = match parse(input)? {
-        parser::Statement::Expr(expr) => (None, expr),
-        parser::Statement::Assign { name, value, .. } => (Some(name), value),
+        Statement::Expr(expr) => (None, expr),
+        Statement::Assign { name, value, .. } => (Some(name), value),
     };
     let value = eval::eval(&expr, ctx)?;
     if let Some(name) = target {
@@ -79,9 +100,7 @@ pub fn evaluate(input: &str, ctx: &mut CalcContext) -> Result<Value, CalcError> 
 /// assignment's value without storing it, and no `ans`.
 pub fn result_of(input: &str, ctx: &CalcContext) -> Result<Value, CalcError> {
     match parse(input)? {
-        parser::Statement::Expr(expr) | parser::Statement::Assign { value: expr, .. } => {
-            eval::eval(&expr, ctx)
-        }
+        Statement::Expr(expr) | Statement::Assign { value: expr, .. } => eval::eval(&expr, ctx),
     }
 }
 
@@ -90,8 +109,8 @@ pub fn result_of(input: &str, ctx: &CalcContext) -> Result<Value, CalcError> {
 /// not a `$name = …` line).
 pub fn value_of(input: &str, ctx: &CalcContext) -> Result<Value, CalcError> {
     match parse(input)? {
-        parser::Statement::Expr(expr) => eval::eval(&expr, ctx),
-        parser::Statement::Assign { name_span, .. } => Err(CalcError::new(
+        Statement::Expr(expr) => eval::eval(&expr, ctx),
+        Statement::Assign { name_span, .. } => Err(CalcError::new(
             name_span,
             crate::t!("Leave out the $name = part"),
         )),
@@ -100,10 +119,10 @@ pub fn value_of(input: &str, ctx: &CalcContext) -> Result<Value, CalcError> {
 
 /// The variable `input` assigns (`$name = …`), lowercased, and its span.
 pub fn assigned_variable(input: &str) -> Option<(String, Range<usize>)> {
-    let tokens = lexer::tokenize(input).ok()?;
+    let tokens = ocs_expr::tokenize(input, LexOptions::CALC).ok()?;
     match (tokens.first(), tokens.get(1)) {
-        (Some(first), Some(second)) if second.kind == lexer::TokKind::Eq => match &first.kind {
-            lexer::TokKind::Var(name) => Some((name.clone(), first.span.clone())),
+        (Some(first), Some(second)) if second.kind == TokKind::Eq => match &first.kind {
+            TokKind::Var(name) => Some((name.clone(), first.span.clone())),
             _ => None,
         },
         _ => None,
@@ -112,10 +131,10 @@ pub fn assigned_variable(input: &str) -> Option<(String, Range<usize>)> {
 
 /// Whether `input` reads `$name`.
 pub fn uses_variable(input: &str, name: &str) -> bool {
-    lexer::tokenize(input).is_ok_and(|tokens| {
+    ocs_expr::tokenize(input, LexOptions::CALC).is_ok_and(|tokens| {
         tokens
             .iter()
-            .any(|t| matches!(&t.kind, lexer::TokKind::Var(v) if v.eq_ignore_ascii_case(name)))
+            .any(|t| matches!(&t.kind, TokKind::Var(v) if v.eq_ignore_ascii_case(name)))
     })
 }
 

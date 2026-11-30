@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 ocs_base = { path = "../ocs_base" }
+ocs_expr = { path = "../ocs_expr" }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 iced_core = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39" }

@@ -488,20 +488,21 @@ pub(super) fn rewritable_row(
     table: &BlockLookupAction,
     row: usize,
 ) -> bool {
-    use named_parameters::Expr;
+    use named_parameters::{Expr, ExprKind};
     fn known(expr: &Expr, names: &std::collections::HashSet<&str>) -> bool {
-        match expr {
-            Expr::Number(_) => true,
-            Expr::Ref(name) => names.contains(name.as_str()),
-            Expr::Neg(a) => known(a, names),
-            Expr::Add(a, b)
-            | Expr::Sub(a, b)
-            | Expr::Mul(a, b)
-            | Expr::Div(a, b)
-            | Expr::Pow(a, b) => known(a, names) && known(b, names),
-            Expr::Call(name, args) => {
+        match &expr.kind {
+            ExprKind::Number(_) => true,
+            ExprKind::Ident(name) | ExprKind::QuotedIdent(name) => names.contains(name.as_str()),
+            ExprKind::Neg(a) => known(a, names),
+            ExprKind::Add(a, b)
+            | ExprKind::Sub(a, b)
+            | ExprKind::Mul(a, b)
+            | ExprKind::Div(a, b)
+            | ExprKind::Pow(a, b) => known(a, names) && known(b, names),
+            ExprKind::Call(name, args) => {
                 named_parameters::is_reserved_name(name) && args.iter().all(|arg| known(arg, names))
             }
+            _ => false,
         }
     }
     let inputs = table

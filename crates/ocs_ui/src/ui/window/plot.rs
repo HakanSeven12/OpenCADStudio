@@ -1532,28 +1532,16 @@ pub fn view_window(
     // name) is added at the top so the current selection stays selectable.
     let selected_paper = paper_catalog::from_drawing(&s.paper, s.paper_width_mm, s.paper_height_mm);
     let printer_sheets = (!s.to_file).then_some(()).and(s.printer_media.as_deref());
-    let mut paper_opts: Vec<PlotChoice> = match printer_sheets {
-        Some(caps) => caps
-            .media
-            .iter()
-            .map(|media| PlotChoice::paper(&media.paper))
-            .collect(),
-        None => paper_catalog::catalog()
-            .iter()
-            .map(PlotChoice::paper)
-            .collect(),
+    let base: Vec<PaperSize> = match printer_sheets {
+        Some(caps) => caps.media.iter().map(|media| media.paper.clone()).collect(),
+        None => paper_catalog::catalog().to_vec(),
     };
-    // User-defined sheets come last, after whatever the device offers.
-    for custom in &s.custom_papers {
-        let choice = PlotChoice::paper(&custom.paper());
-        if !paper_opts.contains(&choice) {
-            paper_opts.push(choice);
-        }
-    }
-    let paper_sel = PlotChoice::paper(&selected_paper);
-    if !paper_opts.contains(&paper_sel) {
-        paper_opts.insert(0, paper_sel.clone());
-    }
+    // User-defined sheets come last in their group, after whatever the
+    // device offers; plain, expand and full bleed sheets sit in groups.
+    let customs: Vec<PaperSize> = s.custom_papers.iter().map(|custom| custom.paper()).collect();
+    let (sorted, chosen) = paper_catalog::picker_list(base, &customs, &selected_paper);
+    let paper_opts: Vec<PlotChoice> = sorted.iter().map(PlotChoice::paper).collect();
+    let paper_sel = PlotChoice::paper(&chosen);
     let selected_is_custom = s
         .custom_papers
         .iter()

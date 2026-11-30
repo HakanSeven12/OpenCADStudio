@@ -3323,10 +3323,14 @@ fn has_window(app: &OpenCADStudio, window: iced::window::Id) -> bool {
 /// window's workspace point `p`.
 #[cfg(not(target_arch = "wasm32"))]
 fn over_workspace(p: iced::Point) -> iced::Point {
-    let main = crate::ui::icons::scale_factor();
+    use super::window::{placement_on_screen, unit, SCREEN_IN_POINTS};
+    // Screen units: physical pixels, or points on macOS.
+    let main = unit(crate::ui::icons::scale_factor(), SCREEN_IN_POINTS);
+    let at = placement_on_screen(PALLET_WINDOW_AT, PALLET_WINDOW_SCALE, SCREEN_IN_POINTS);
+    let u = unit(PALLET_WINDOW_SCALE, SCREEN_IN_POINTS);
     iced::Point::new(
-        (p.x * main - PALLET_WINDOW_AT.x) / PALLET_WINDOW_SCALE,
-        ((p.y + WORKSPACE_TOP) * main - PALLET_WINDOW_AT.y) / PALLET_WINDOW_SCALE,
+        (p.x * main - at.x) / u,
+        ((p.y + WORKSPACE_TOP) * main - at.y) / u,
     )
 }
 

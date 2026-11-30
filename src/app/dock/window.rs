@@ -576,10 +576,14 @@ impl OpenCADStudio {
         let began = placement_on_screen(start, start_scale, SCREEN_IN_POINTS);
         let u = unit(os.scale, SCREEN_IN_POINTS);
         let logical = Point::new(began.x / u, began.y / u);
-        self.keep_pallet_window_at(
-            window,
-            Point::new(logical.x * os.scale, logical.y * os.scale),
-        );
+        // On the screen it began on, exactly where it was: the round trip
+        // through points would leave it a rounding error away.
+        let placement = if os.scale == start_scale {
+            start
+        } else {
+            Point::new(logical.x * os.scale, logical.y * os.scale)
+        };
+        self.keep_pallet_window_at(window, placement);
         iced::window::move_to(window, logical)
     }
 

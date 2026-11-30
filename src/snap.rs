@@ -2798,6 +2798,16 @@ impl Snapper {
         if self.is_on(SnapType::ApparentIntersection)
             && (local_segments.is_some() || allow_unindexed_pairwise)
         {
+            // A coplanar pair with a curve is solved exactly by Intersection;
+            // where their chords cross off the true curve there is nothing to
+            // snap to, so such a pair offers no apparent crossing (#3858).
+            let mut exactly_solved = rustc_hash::FxHashMap::default();
+            let mut solved_exactly = |a: &WireModel, b: &WireModel| {
+                let key = (a as *const WireModel as usize, b as *const WireModel as usize);
+                *exactly_solved
+                    .entry((key.0.min(key.1), key.0.max(key.1)))
+                    .or_insert_with(|| exact_curve_intersections(a, b).is_some())
+            };
             if let Some(segments) = &local_segments {
                 // Project once, then run an exact screen-AABB sweep. Unlike the
                 // previous 512-item cap this cannot drop the true apparent
@@ -2849,6 +2859,13 @@ impl Snapper {
                             if let Some((ta, _)) =
                                 seg_intersect_2d(screen_a0, screen_a1, screen_b0, screen_b1)
                             {
+                                if wires
+                                    .source_wire(segment_a.wire)
+                                    .zip(wires.source_wire(segment_b.wire))
+                                    .is_some_and(|(wa, wb)| solved_exactly(wa, wb))
+                                {
+                                    continue;
+                                }
                                 let world_pt =
                                     segment_a.a + ta as f64 * (segment_a.b - segment_a.a);
                                 let apparent_screen = Point::new(
@@ -2895,6 +2912,9 @@ impl Snapper {
                 for (i, &wire_i) in pairwise_wires.iter().enumerate() {
                     let si = &screen_pts[i];
                     for (j, &wire_j) in pairwise_wires.iter().enumerate().skip(i + 1) {
+                        if solved_exactly(wire_i, wire_j) {
+                            continue;
+                        }
                         let sj = &screen_pts[j];
                         for ai in 0..wire_i.points.len().saturating_sub(1) {
                             let sa0 = si[ai];

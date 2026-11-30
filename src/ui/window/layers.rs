@@ -1689,8 +1689,6 @@ impl LayerPanel {
                 } else {
                     SEARCH_W
                 })),
-                // The search text as a filter, edited with FILTER's rows.
-                toolbar_text_btn(t!("Advanced…"), Message::Layer(LayerMsg::FilterEdit(None))),
                 // The search text kept as a property filter (LM-22a).
                 if self.filter.trim().is_empty() {
                     Element::from(iced::widget::Space::new().width(0))
@@ -1725,7 +1723,6 @@ impl LayerPanel {
                 t!("Import..."),
                 Message::LayerImport(crate::ui::messages::LayerImportMsg::Pick),
             ),
-            more_item(t!("Advanced…"), Message::Layer(LayerMsg::FilterEdit(None))),
         ];
         let more_head = button(kit::tool_icon(crate::ui::icons::MORE))
             .on_press(Message::Layer(LayerMsg::MoreMenu(!self.more_menu)))
@@ -1795,18 +1792,11 @@ impl LayerPanel {
         .width(Length::Fill);
         let mut top = column![tools, picker].spacing(km::TOOL_GAP);
         if self.search_open || !self.filter.is_empty() {
-            top = top.push(
-                row![
-                    kit::search_field(
-                        t!("Search…").as_ref(),
-                        &self.filter,
-                        |v0| Message::Layer(LayerMsg::ManagerFilterChanged(v0))
-                    ),
-                    toolbar_text_btn(t!("Advanced…"), Message::Layer(LayerMsg::FilterEdit(None))),
-                ]
-                .spacing(km::TOOL_GAP)
-                .align_y(iced::Center),
-            );
+            top = top.push(kit::search_field(
+                t!("Search…").as_ref(),
+                &self.filter,
+                |v0| Message::Layer(LayerMsg::ManagerFilterChanged(v0)),
+            ));
         }
         container(top)
             .width(Length::Fill)
@@ -2727,6 +2717,27 @@ mod more_menu_tests {
 
     /// #2610: the narrow pallet's "…" menu opens below the button at its own
     /// width; it had taken the button's ~30 px and showed no items.
+    /// The search box needs no "Advanced…" beside it: FILTER is one click
+    /// away under New Filter, and the button sat higher than the others.
+    #[test]
+    fn no_advanced_button_beside_search() {
+        for (width, search_open) in [(1400.0, false), (360.0, true)] {
+            let panel = LayerPanel {
+                search_open,
+                ..LayerPanel::default()
+            };
+            let mut ui = Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(width, 600.0),
+                panel.view_content(140.0, &HashMap::new(), width, None),
+            );
+            assert!(
+                ui.find("Advanced…".to_string()).is_err(),
+                "Advanced… still shown at width {width}"
+            );
+        }
+    }
+
     #[test]
     fn more_menu_opens_below_at_full_width() {
         let panel = LayerPanel {
@@ -2738,7 +2749,7 @@ mod more_menu_tests {
             iced::Size::new(360.0, 600.0),
             panel.view_content(140.0, &HashMap::new(), 360.0, None),
         );
-        for label in ["New Filter", "Layer States", "Import...", "Advanced…"] {
+        for label in ["New Filter", "Layer States", "Import..."] {
             let bounds = ui
                 .find(label.to_string())
                 .unwrap_or_else(|_| panic!("{label:?} is not in the menu"))

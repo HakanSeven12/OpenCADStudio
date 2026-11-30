@@ -710,6 +710,69 @@ fn unused_reference_is_inspectable_without_loading_or_a_cycle() {
     assert_eq!(graph.rows[0].status, "Unreferenced");
 }
 
+/// A reference placed inside an ordinary block counts as placed through every
+/// level of nesting; one whose insert sits only in a block nobody places stays
+/// unreferenced.
+#[test]
+fn a_reference_placed_through_nested_blocks_is_followed() {
+    use document::tables::BlockRecord;
+    use document::types::Vector3;
+    let mut doc = source(&[]).document.clone();
+    let record = |doc: &mut Document, name: &str, xref: bool| {
+        let mut br = BlockRecord::new(name);
+        br.handle = doc.allocate_handle();
+        br.flags.is_xref = xref;
+        if xref {
+            br.xref_path = name.to_string();
+        }
+        let handle = br.handle;
+        doc.block_records.add(br).unwrap();
+        handle
+    };
+    let outer = record(&mut doc, "OUTER", false);
+    let inner = record(&mut doc, "INNER", false);
+    let unused = record(&mut doc, "UNUSED", false);
+    record(&mut doc, "B", true);
+    record(&mut doc, "C", true);
+    let place = |doc: &mut Document, owner: Option<Handle>, name: &str| {
+        let mut insert = EntityType::Insert(Insert::new(name, Vector3::ZERO));
+        if let Some(owner) = owner {
+            insert.common_mut().owner_handle = owner;
+        }
+        doc.add_entity(insert).unwrap();
+    };
+    place(&mut doc, None, "OUTER");
+    place(&mut doc, Some(outer), "INNER");
+    place(&mut doc, Some(inner), "B");
+    place(&mut doc, Some(unused), "C");
+    let root = Arc::new(ParsedXrefSource {
+        document: doc,
+        context: None,
+        content: None,
+        path: PathBuf::from("A.dwg"),
+        unavailable: false,
+    });
+    let mut access = Access::default();
+    access.sources.insert(id("B"), source(&[]));
+    access.sources.insert(id("C"), source(&[]));
+    let graph = prepare_xref_closure(id("A"), root, 10, &[], &mut access).unwrap();
+    let status = |name: &str| {
+        graph
+            .rows
+            .iter()
+            .find(|r| r.name == name)
+            .map(|r| r.status.clone())
+    };
+    assert_eq!(status("B").as_deref(), Some("Loaded"), "{:?}", graph.rows);
+    assert_eq!(
+        status("C").as_deref(),
+        Some("Unreferenced"),
+        "{:?}",
+        graph.rows
+    );
+    assert_eq!(access.reads, 1);
+}
+
 #[test]
 fn direct_self_reference_reports_circular_on_its_own_palette_row() {
     use crate::io::xref_model::RefStatus;

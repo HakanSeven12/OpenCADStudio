@@ -1909,6 +1909,11 @@ impl Scene {
         self.epochs.groups_epoch = self.epochs.groups_epoch.wrapping_add(1);
     }
 
+    /// Mark the selection sets saved by name as changed.
+    pub fn bump_named_selections_epoch(&mut self) {
+        self.epochs.named_selections_epoch = self.epochs.named_selections_epoch.wrapping_add(1);
+    }
+
     pub fn bump_selection_set(&mut self) {
         self.session.selection_set.selection_fingerprint_dirty = true;
         self.bump_selection();

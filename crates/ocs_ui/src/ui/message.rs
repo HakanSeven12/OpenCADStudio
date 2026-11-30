@@ -1022,6 +1022,8 @@ pub enum Message {
     Count(crate::ui::window::count_palette::CountMsg),
     /// The Geometry Cleanup palette.
     GeometryCleanup(crate::ui::window::geometry_cleanup::GeometryCleanupMsg),
+    /// The Selection Sets palette (NAMEDSELOPEN).
+    NamedSelections(crate::ui::window::named_selections::NamedSelectionsMsg),
     /// The Visibility States palette of a BricsCAD parametric block.
     BricscadVisibility(crate::ui::window::bricscad_visibility::VisMsg),
     /// The Files palette.

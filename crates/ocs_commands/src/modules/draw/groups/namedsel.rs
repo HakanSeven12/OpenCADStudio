@@ -10,8 +10,8 @@ use crate::command::{CadCommand, CmdOption, CmdResult, CommandSuggestion, InputK
 use crate::scene::model::wire_model::WireModel;
 
 /// What the objects selected at the command's own prompt are for.
-#[derive(Clone, Copy)]
-enum Gather {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gather {
     Save,
     Add,
     Remove,
@@ -45,6 +45,9 @@ pub struct NamedSelCommand {
     /// The drawing's set names, offered at the name steps.
     names: Vec<String>,
     step: Step,
+    /// The set name given in advance (the Selection Sets palette): the
+    /// command dispatches as soon as the objects are selected.
+    preset: Option<String>,
 }
 
 impl NamedSelCommand {
@@ -53,6 +56,17 @@ impl NamedSelCommand {
             selection,
             names,
             step: Step::Option,
+            preset: None,
+        }
+    }
+
+    /// Start at "Select objects:" for a Save, Add or Remove under `name`.
+    pub fn gather_for(gather: Gather, name: String, names: Vec<String>) -> Self {
+        Self {
+            selection: Vec::new(),
+            names,
+            step: Step::Select(gather),
+            preset: Some(name),
         }
     }
 
@@ -205,6 +219,14 @@ impl CadCommand for NamedSelCommand {
             return CmdResult::Cancel;
         }
         self.selection = handles;
+        if let Some(name) = &self.preset {
+            let sub = match gather {
+                Gather::Save => "SAVE",
+                Gather::Add => "ADD",
+                Gather::Remove => "REMOVE",
+            };
+            return CmdResult::Dispatch(self.typed(sub, name));
+        }
         self.step = self.gather(gather);
         CmdResult::NeedPoint
     }
@@ -347,6 +369,27 @@ mod tests {
                 dispatched(change.on_text_input("FRAME")),
                 format!("NAMEDSEL {sub} FRAME 2A")
             );
+        }
+    }
+
+    #[test]
+    fn gather_for_dispatches_with_the_given_name() {
+        for (gather, sub) in [
+            (Gather::Save, "SAVE"),
+            (Gather::Add, "ADD"),
+            (Gather::Remove, "REMOVE"),
+        ] {
+            let mut command = NamedSelCommand::gather_for(gather, "FRAME".to_string(), Vec::new());
+            assert!(command.is_selection_gathering(), "{sub}");
+            assert!(matches!(
+                command.on_selection_complete(Vec::new()),
+                CmdResult::Cancel
+            ));
+            let mut command = NamedSelCommand::gather_for(gather, "FRAME".to_string(), Vec::new());
+            match command.on_selection_complete(vec![Handle::new(0x2A)]) {
+                CmdResult::Dispatch(text) => assert_eq!(text, format!("NAMEDSEL {sub} FRAME 2A")),
+                _ => panic!("{sub}: expected a dispatch"),
+            }
         }
     }
 

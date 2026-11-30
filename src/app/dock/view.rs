@@ -743,6 +743,9 @@ impl OpenCADStudio {
                 width,
                 chrome,
             ),
+            crate::ui::dock::PanelId::NamedSelections => {
+                crate::ui::window::named_selections::view(&self.named_selections, width, chrome)
+            }
             crate::ui::dock::PanelId::PointCloudManager => crate::ui::window::pc_manager::view(
                 &self.pc_manager,
                 &tab.scene.session.document,

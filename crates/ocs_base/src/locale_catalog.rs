@@ -8717,6 +8717,10 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "NAMEDSEL: a selection set name has no spaces." => Some(("named-selection", "name-has-no-spaces")),
         "Enter selection set name:" => Some(("named-selection", "enter-set-name")),
         "Invalid selection set name." => Some(("named-selection", "invalid-set-name")),
+        "Selection Sets" => Some(("named-selection-palette", "title")),
+        "Name of the new set" => Some(("named-selection-palette", "new-set-name")),
+        "No selection sets. Select objects and click Save…" => Some(("named-selection-palette", "empty")),
+        "{} of {} members cannot be picked now" => Some(("named-selection-palette", "out-of-reach")),
         _ => None,
     }
 }

@@ -10,6 +10,15 @@ pub const NAMED_SELECTIONS_DICTIONARY: &str = "OCS_NAMED_SELECTIONS";
 /// object nor keeps it from being erased.
 const MEMBER_CODE: i32 = 330;
 
+/// Whether a pick can reach a member of a set now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Erased,
+    OtherSpace,
+    Unpickable,
+    Selectable,
+}
+
 /// What a recall of a set can select now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedSelectionRecall {
@@ -184,6 +193,7 @@ impl Scene {
         self.session.document
             .objects
             .insert(handle, ObjectType::XRecord(record));
+        self.bump_named_selections_epoch();
     }
 
     /// Add to a set the objects that are in the drawing and not members
@@ -245,6 +255,7 @@ impl Scene {
         if let Some(ObjectType::XRecord(record)) = self.session.document.objects.get_mut(&record) {
             record.name = new.to_string();
         }
+        self.bump_named_selections_epoch();
         true
     }
 
@@ -275,6 +286,7 @@ impl Scene {
             }
             self.session.document.objects.remove(&dictionary);
         }
+        self.bump_named_selections_epoch();
         true
     }
 
@@ -292,25 +304,62 @@ impl Scene {
             unpickable: 0,
         };
         for handle in members {
-            match self.session.document.get_entity(handle) {
-                None => recall.erased += 1,
-                Some(entity) => {
-                    let common = entity.common();
-                    if common.owner_handle != space && !common.owner_handle.is_null() {
-                        recall.other_space += 1;
-                    } else if self.layer_hidden(&common.layer)
-                        || self.display_entity_invisible(common)
-                        || self.entity_temporarily_hidden(handle)
-                        || (!crate::scene::pick_locked() && self.is_layer_locked(handle))
-                    {
-                        recall.unpickable += 1;
-                    } else {
-                        recall.selectable.push(handle);
-                    }
-                }
+            match self.member_reach(handle, space) {
+                Reach::Erased => recall.erased += 1,
+                Reach::OtherSpace => recall.other_space += 1,
+                Reach::Unpickable => recall.unpickable += 1,
+                Reach::Selectable => recall.selectable.push(handle),
             }
         }
         Some(recall)
+    }
+
+    /// Whether a pick can reach member `handle` in `space` now, and why not.
+    fn member_reach(&self, handle: Handle, space: Handle) -> Reach {
+        let Some(entity) = self.session.document.get_entity(handle) else {
+            return Reach::Erased;
+        };
+        let common = entity.common();
+        if common.owner_handle != space && !common.owner_handle.is_null() {
+            Reach::OtherSpace
+        } else if self.layer_hidden(&common.layer)
+            || self.display_entity_invisible(common)
+            || self.entity_temporarily_hidden(handle)
+            || (!crate::scene::pick_locked() && self.is_layer_locked(handle))
+        {
+            Reach::Unpickable
+        } else {
+            Reach::Selectable
+        }
+    }
+
+    /// Every set, sorted by name without case, with the number of its
+    /// members and of the members that a pick cannot reach now. One pass
+    /// over the members of each set, each set read from its own record.
+    pub fn named_selection_counts(&self) -> Vec<(String, usize, usize)> {
+        let Some(dictionary) = self.named_selections_dictionary() else {
+            return Vec::new();
+        };
+        let space = self.interaction_block_handle();
+        let mut counts: Vec<(String, usize, usize)> = dictionary
+            .iter()
+            .filter(|(_, record)| {
+                matches!(
+                    self.session.document.objects.get(record),
+                    Some(ObjectType::XRecord(_))
+                )
+            })
+            .map(|(name, record)| {
+                let members = self.named_selection_members(record);
+                let out_of_reach = members
+                    .iter()
+                    .filter(|&&member| self.member_reach(member, space) != Reach::Selectable)
+                    .count();
+                (name.to_string(), members.len(), out_of_reach)
+            })
+            .collect();
+        counts.sort_by_key(|(name, _, _)| name.to_lowercase());
+        counts
     }
 }
 
@@ -572,5 +621,66 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert!(record.entries_complete);
+    }
+
+    #[test]
+    fn each_change_of_a_set_moves_the_sets_epoch() {
+        let (mut scene, handles) = lines(2);
+        let mut last = scene.epochs.named_selections_epoch;
+        let mut moved = |scene: &Scene, what: &str| {
+            assert_ne!(scene.epochs.named_selections_epoch, last, "{what}");
+            last = scene.epochs.named_selections_epoch;
+        };
+        scene.save_named_selection("A", &handles[..1]);
+        moved(&scene, "save");
+        let _ = scene.add_to_named_selection("A", &handles[1..]);
+        moved(&scene, "add");
+        let _ = scene.remove_from_named_selection("A", &handles[1..]);
+        moved(&scene, "remove");
+        scene.rename_named_selection("A", "B");
+        moved(&scene, "rename");
+        scene.delete_named_selection("B");
+        moved(&scene, "delete");
+
+        scene.save_named_selection("C", &handles);
+        let epoch = scene.epochs.named_selections_epoch;
+        let _ = scene.add_to_named_selection("C", &handles);
+        let _ = scene.remove_from_named_selection("C", &[]);
+        assert_eq!(
+            scene.epochs.named_selections_epoch, epoch,
+            "a change of nothing"
+        );
+    }
+
+    #[test]
+    fn the_counts_of_two_sets_whose_names_differ_only_in_case_are_their_own() {
+        // A file written elsewhere can hold "A" and "a"; NAMEDSEL never makes both.
+        let (mut scene, handles) = lines(3);
+        scene.save_named_selection("A", &handles[..2]);
+        let (_, record) = scene.named_selection_entry("A").unwrap();
+        let Some(ObjectType::XRecord(mut copy)) =
+            scene.session.document.objects.get(&record).cloned()
+        else {
+            panic!("a record");
+        };
+        let handle = scene.session.document.allocate_handle();
+        copy.handle = handle;
+        copy.name = "a".to_string();
+        copy.entries.clear();
+        copy.add_handle(MEMBER_CODE, handles[2]);
+        let dictionary = copy.owner;
+        scene
+            .session
+            .document
+            .objects
+            .insert(handle, ObjectType::XRecord(copy));
+        if let Some(ObjectType::Dictionary(dictionary)) =
+            scene.session.document.objects.get_mut(&dictionary)
+        {
+            dictionary.add_entry("a", handle);
+        }
+        let counts = scene.named_selection_counts();
+        assert!(counts.contains(&("A".to_string(), 2, 0)), "{counts:?}");
+        assert!(counts.contains(&("a".to_string(), 1, 0)), "{counts:?}");
     }
 }

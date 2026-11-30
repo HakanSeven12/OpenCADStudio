@@ -3340,7 +3340,7 @@ impl Scene {
             (Some(EntityType::Insert(insert)), None, None) => {
                 crate::entities::insert::unscale_attribute_grip(
                     insert,
-                    self.annotation_scale,
+                    self.display_settings.annotation_scale,
                     grip_id,
                     apply,
                 )

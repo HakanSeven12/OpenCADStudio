@@ -3019,16 +3019,16 @@ mod tests {
         // SELECTIONEFFECT
         let _ = app.run_command_line("SETVAR SELECTIONEFFECT 0");
         assert!(!app.model_space.selection_effect);
-        assert!(!app.tabs[app.active_tab].scene.selection_effect);
+        assert!(!app.tabs[app.active_tab].scene.display_settings.selection_effect);
         let _ = app.run_command_line("SELECTIONEFFECT 1");
         assert!(app.model_space.selection_effect);
-        assert!(app.tabs[app.active_tab].scene.selection_effect);
+        assert!(app.tabs[app.active_tab].scene.display_settings.selection_effect);
 
         // SELECTIONEFFECTCOLOR
         let _ = app.run_command_line("SETVAR SELECTIONEFFECTCOLOR 4");
         assert_eq!(app.model_space.selection_highlight_color, 4);
         assert_eq!(
-            app.tabs[app.active_tab].scene.selection_color,
+            app.tabs[app.active_tab].scene.display_settings.selection_color,
             app.model_space.resolve_selection_color()
         );
 

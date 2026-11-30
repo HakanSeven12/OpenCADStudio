@@ -927,7 +927,7 @@ impl Scene {
             let edge_color = if cell_mode {
                 INDICATOR_EDGE
             } else {
-                self.selection_color
+                self.display_settings.selection_color
             };
             let mut edge_wire = WireModel::solid(name.clone(), edges, edge_color, false);
             edge_wire.plot_visible = false;

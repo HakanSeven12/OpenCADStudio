@@ -237,7 +237,7 @@ impl Targets {
             scene.annotation_all_visible(),
             depths.as_ref(),
         )
-        .with_annotation_scale(scene.annotation_scale)
+        .with_annotation_scale(scene.display_settings.annotation_scale)
         .with_viewport(scene.active_viewport);
         graph.walk_root(
             scene.render_scene_root(scene.interaction_block_handle()),

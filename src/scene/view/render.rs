@@ -4825,7 +4825,7 @@ impl Scene {
         } else if content_viewport {
             self.viewport_annotation_multiplier(inst.handle)
         } else {
-            self.annotation_scale
+            self.display_settings.annotation_scale
         };
         let frozen: rustc_hash::FxHashSet<Handle> = if content_viewport {
             match self.document.get_entity(inst.handle) {
@@ -4890,7 +4890,7 @@ impl Scene {
         mix(crate::scene::annotative::selection_anno_display() as u64);
         mix(self.active_viewport.map_or(0, |handle| handle.value()));
         mix(crate::scene::text::sdf_atlas::generation());
-        for component in bg.into_iter().chain(self.selection_color) {
+        for component in bg.into_iter().chain(self.display_settings.selection_color) {
             mix(component.to_bits() as u64);
         }
         let mut frozen_sig = frozen.len() as u64;
@@ -4950,7 +4950,7 @@ impl Scene {
             }
 
             let tint = if selected {
-                self.selection_color
+                self.display_settings.selection_color
             } else {
                 WireModel::HOVER
             };
@@ -5001,7 +5001,7 @@ impl Scene {
                                 entity,
                                 content_viewport.then_some(inst.handle),
                             );
-                        wire.color = self.selection_color;
+                        wire.color = self.display_settings.selection_color;
                         wire.selected = true;
                         wire.pattern_length = pattern_length;
                         wire.pattern = pattern;
@@ -5174,9 +5174,9 @@ impl Scene {
             viewports,
             bg_color,
             viewcube_text_color,
-            selection_color: self.selection_color,
-            selection_effect: self.selection_effect,
-            selection_widen: self.selection_widen,
+            selection_color: self.display_settings.selection_color,
+            selection_effect: self.display_settings.selection_effect,
+            selection_widen: self.display_settings.selection_widen,
             nav_perf: perf_nav,
         }
     }
@@ -5301,8 +5301,8 @@ impl Scene {
 
         let hl_color = [0.0, 0.72, 1.0, 1.0];
         let mut selection_effect = false;
-        let mut selection_color = self.selection_color;
-        let mut selection_widen = self.selection_widen;
+        let mut selection_color = self.display_settings.selection_color;
+        let mut selection_widen = self.display_settings.selection_widen;
         if let Some(hl) = highlight_handles.filter(|s| !s.is_empty()) {
             let mut sig: u64 = 0xcbf29ce484222325;
             let mut sorted: Vec<u64> = hl.iter().map(|h| h.value()).collect();
@@ -5314,7 +5314,7 @@ impl Scene {
             let hl_arc = Arc::new(hl.clone());
             selection_effect = true;
             selection_color = hl_color;
-            selection_widen = self.selection_widen.max(1.5);
+            selection_widen = self.display_settings.selection_widen.max(1.5);
             for vp in &mut viewports {
                 vp.selected_handles = Arc::clone(&hl_arc);
                 vp.selection_generation = sig.max(1);
@@ -5427,9 +5427,9 @@ impl Scene {
                 viewports: vec![],
                 bg_color,
                 viewcube_text_color,
-                selection_color: self.selection_color,
-                selection_effect: self.selection_effect,
-                selection_widen: self.selection_widen,
+                selection_color: self.display_settings.selection_color,
+                selection_effect: self.display_settings.selection_effect,
+                selection_widen: self.display_settings.selection_widen,
                 nav_perf: None,
             };
         };
@@ -5493,9 +5493,9 @@ impl Scene {
             viewports,
             bg_color,
             viewcube_text_color,
-            selection_color: self.selection_color,
-            selection_effect: self.selection_effect,
-            selection_widen: self.selection_widen,
+            selection_color: self.display_settings.selection_color,
+            selection_effect: self.display_settings.selection_effect,
+            selection_widen: self.display_settings.selection_widen,
             nav_perf: perf_nav,
         }
     }
@@ -5851,7 +5851,7 @@ impl Scene {
         };
         let mut uniforms = Uniforms::new(&inst.camera, full_bounds, self.lineweights_on_screen());
         if self.current_layout == "Model" {
-            uniforms.lineweight_scale = -self.model_lineweight_scale;
+            uniforms.lineweight_scale = -self.display_settings.model_lineweight_scale;
         } else {
             let paper_per_pixel = 2.0 * self.view_state.camera.borrow().ortho_size() / canvas.1.max(1.0);
             let paper_units_per_mm = self.paper_space_unit_factor() as f32;
@@ -5884,9 +5884,9 @@ impl Scene {
         uniforms.view_rot = crop_view_proj(uniforms.view_rot, uo, vo, us, vs);
         uniforms.viewport_size = [visible_w, visible_h];
         uniforms.flat_shade = if flags.flat_shade { 1.0 } else { 0.0 };
-        uniforms.transparency_enable = if self.transparency_display { 1.0 } else { 0.0 };
-        uniforms.highlight_widen = self.selection_widen;
-        uniforms.edge_rgb = crate::scene::pipeline::uniforms::edge_rgb_bits(self.edge_color);
+        uniforms.transparency_enable = if self.display_settings.transparency_display { 1.0 } else { 0.0 };
+        uniforms.highlight_widen = self.display_settings.selection_widen;
+        uniforms.edge_rgb = crate::scene::pipeline::uniforms::edge_rgb_bits(self.display_settings.edge_color);
         uniforms.viewport_background = display.background.base;
         uniforms.view_tone = [display.brightness, display.contrast, 0.0, 0.0];
         uniforms.background_top = display.background.colors[0];
@@ -6199,7 +6199,7 @@ impl Scene {
             hidden_line: flags.hidden_line,
             // VSOCCLUDEDEDGES, or the style's obscured edge flag (4).
             occluded_edges: flags.hidden_line
-                && (self.occluded_edges
+                && (self.display_settings.occluded_edges
                     || display
                         .visual_style
                         .as_ref()

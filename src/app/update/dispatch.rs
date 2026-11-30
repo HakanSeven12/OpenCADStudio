@@ -4724,7 +4724,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 if i < self.tabs.len() {
                     // No retessellate — the wire shader reads the flag from uniforms.
-                    self.tabs[i].scene.transparency_display ^= true;
+                    self.tabs[i].scene.display_settings.transparency_display ^= true;
                 }
                 Task::none()
             }
@@ -6760,7 +6760,7 @@ impl OpenCADStudio {
                 self.lineweight_display_scale = value.clamp(25, 200);
                 let scale = self.lineweight_display_scale as f32 / 100.0;
                 for tab in &mut self.tabs {
-                    tab.scene.model_lineweight_scale = scale;
+                    tab.scene.display_settings.model_lineweight_scale = scale;
                 }
                 self.persist_settings_if_changed();
                 Task::none()

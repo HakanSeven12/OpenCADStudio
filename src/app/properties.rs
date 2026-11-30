@@ -4251,7 +4251,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             entity_grips = crate::entities::insert::visible_attribute_grips(
                 &self.tabs[i].scene.document,
                 insert,
-                self.tabs[i].scene.annotation_scale,
+                self.tabs[i].scene.display_settings.annotation_scale,
                 annotation_scale_handle,
             );
         }
@@ -4289,7 +4289,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                             _ => None,
                         },
                     )
-                    .unwrap_or(self.tabs[i].scene.annotation_scale as f64);
+                    .unwrap_or(self.tabs[i].scene.display_settings.annotation_scale as f64);
 
                 if let Some(position) = crate::entities::dimension::dimension_text_grip_position(
                     dim,
@@ -7119,7 +7119,7 @@ mod arrow_tip_grips_tests {
         let text = crate::entities::dimension::dimension_text_grip_position(
             &dim,
             &app.tabs[i].scene.document,
-            app.tabs[i].scene.annotation_scale as f64,
+            app.tabs[i].scene.display_settings.annotation_scale as f64,
         )
         .expect("automatic text placement");
         let handle = app.tabs[i]

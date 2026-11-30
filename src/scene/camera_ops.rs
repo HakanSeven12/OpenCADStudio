@@ -885,7 +885,7 @@ impl Scene {
                 &insert_entity.block_name,
                 entity,
                 &mut visited,
-                self.annotation_scale,
+                self.display_settings.annotation_scale,
             ) else {
                 return false;
             };
@@ -894,7 +894,7 @@ impl Scene {
                 inner.then(&crate::scene::render_graph::insert_transform_at_scale(
                     &self.document,
                     insert_entity,
-                    self.annotation_scale,
+                    self.display_settings.annotation_scale,
                 )),
             )
         };

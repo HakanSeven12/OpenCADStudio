@@ -2652,7 +2652,7 @@ mod tests {
 
         let scene = &app.tabs[app.active_tab].scene;
         assert_eq!(scene.document.header.current_annotation_scale, "1:100");
-        assert!((scene.annotation_scale - 100.0).abs() < 1e-3);
+        assert!((scene.display_settings.annotation_scale - 100.0).abs() < 1e-3);
     }
 
     #[test]

@@ -1968,8 +1968,8 @@ pub fn prepare_open_geometry(
     // for the build and handed back below.
     scene.meshes = std::mem::take(&mut caches.meshes);
     scene.block_meshes = std::mem::take(&mut caches.block_meshes);
-    scene.local_extent_max = caches.local_extent_max;
-    scene.local_center = caches.local_center;
+    scene.display_settings.local_extent_max = caches.local_extent_max;
+    scene.display_settings.local_center = caches.local_center;
     scene.view_state.bg_color = model_bg;
     scene.sync_annotation_scale_from_header();
     scene.current_layout = "Model".to_string();
@@ -2584,6 +2584,8 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
+    /// How the scene draws what it shows (`DisplaySettings`).
+    pub(crate) display_settings: DisplaySettings,
     /// What the session hides or shows beyond the drawing's own layers (`Visibility`).
     pub(crate) visibility: Visibility,
     /// The drawing's parametric state as the session keeps it (`Parametrics`).
@@ -2650,21 +2652,6 @@ pub struct Scene {
     /// The table whose cell is open in the in-place editor: the editor's
     /// picture hides it, but its row and column labels stay drawn.
     pub table_cell_editing: Option<Handle>,
-    /// Color used to draw the selection highlight overlay wires (SELECTIONEFFECTCOLOR).
-    pub selection_color: [f32; 4],
-    /// Whether selection visual effect (glow/highlight) is enabled (SELECTIONEFFECT).
-    pub selection_effect: bool,
-    /// Extra screen pixels the selection highlight is drawn wider.
-    pub selection_widen: f32,
-    /// VSEDGECOLOR: edge colour of the shaded-with-edges modes (`None`: black).
-    pub edge_color: Option<[u8; 3]>,
-    /// VSOCCLUDEDEDGES: HiddenLine draws the edges behind faces dashed.
-    pub occluded_edges: bool,
-    /// Whether entity transparency is honoured on screen. When false the
-    /// wire shader forces every line opaque (a uniform toggle, no retessellate).
-    pub transparency_display: bool,
-    /// User-adjustable model-space lineweight preview multiplier.
-    pub model_lineweight_scale: f32,
     /// Set when an entity creation or update automatically registers a novel
     /// layer into the document layer table, signalling the UI to refresh.
     pub layer_table_dirty: bool,
@@ -2783,14 +2770,6 @@ pub struct Scene {
     /// `None` = paper space editing (PSPACE).  Only meaningful when
     /// `current_layout != "Model"`.
     pub active_viewport: Option<Handle>,
-    /// Dense model-space cluster half-span used for viewport recovery.
-    pub local_extent_max: f32,
-    /// Dense model-space cluster median used for viewport recovery.
-    pub local_center: [f64; 2],
-    /// Current annotation scale (CANNOSCALE equivalent).
-    /// Multiplier applied to Text/MText/Dimension sizes during tessellation.
-    /// 1.0 = no scaling. 50.0 = "1:50" drawing scale.
-    pub annotation_scale: f32,
     /// Dimension variables typed at the command line (DIMSCALE, DIMDEC, …):
     /// overrides of the named current dimension style that new dimensions
     /// take. Dropped once another style is current.
@@ -2978,6 +2957,53 @@ pub struct Scene {
     /// [`UndoRecording`].
     undo_recording: Option<UndoRecording>,
 }
+
+/// How the scene draws what it shows: the selection colour, effect and
+/// widening, edge colour and occluded edges, transparency, the model
+/// lineweight scale, the annotation scale and the local extent and centre.
+pub(crate) struct DisplaySettings {
+    /// Color used to draw the selection highlight overlay wires (SELECTIONEFFECTCOLOR).
+    pub selection_color: [f32; 4],
+    /// Whether selection visual effect (glow/highlight) is enabled (SELECTIONEFFECT).
+    pub selection_effect: bool,
+    /// Extra screen pixels the selection highlight is drawn wider.
+    pub selection_widen: f32,
+    /// VSEDGECOLOR: edge colour of the shaded-with-edges modes (`None`: black).
+    pub edge_color: Option<[u8; 3]>,
+    /// VSOCCLUDEDEDGES: HiddenLine draws the edges behind faces dashed.
+    pub occluded_edges: bool,
+    /// Whether entity transparency is honoured on screen. When false the
+    /// wire shader forces every line opaque (a uniform toggle, no retessellate).
+    pub transparency_display: bool,
+    /// User-adjustable model-space lineweight preview multiplier.
+    pub model_lineweight_scale: f32,
+    /// Dense model-space cluster half-span used for viewport recovery.
+    pub local_extent_max: f32,
+    /// Dense model-space cluster median used for viewport recovery.
+    pub local_center: [f64; 2],
+    /// Current annotation scale (CANNOSCALE equivalent).
+    /// Multiplier applied to Text/MText/Dimension sizes during tessellation.
+    /// 1.0 = no scaling. 50.0 = "1:50" drawing scale.
+    pub annotation_scale: f32,
+}
+
+impl DisplaySettings {
+    fn new() -> Self {
+        Self {
+            selection_color: crate::scene::model::wire_model::WireModel::SELECTED,
+            selection_widen: 0.0,
+            edge_color: None,
+            occluded_edges: false,
+            selection_effect: true,
+            transparency_display: true,
+            model_lineweight_scale: 1.0,
+            local_extent_max: 1e9,
+            local_center: [0.0, 0.0],
+            annotation_scale: 1.0,
+        }
+    }
+}
+
 
 /// What the session hides or shows beyond the drawing's own layers: block
 /// visibility states and construction geometry, object isolation, LAYWALK,
@@ -3846,6 +3872,7 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            display_settings: DisplaySettings::new(),
             visibility: Visibility::new(),
             parametrics: Parametrics::new(),
             selection_set: SelectionSet::new(),
@@ -3862,13 +3889,6 @@ impl Scene {
             table_fill_drag: None,
             table_fill_fields: None,
             table_cell_editing: None,
-            selection_color: crate::scene::model::wire_model::WireModel::SELECTED,
-            selection_widen: 0.0,
-            edge_color: None,
-            occluded_edges: false,
-            selection_effect: true,
-            transparency_display: true,
-            model_lineweight_scale: 1.0,
             layer_table_dirty: false,
             camera_generation: 0,
             geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
@@ -3899,9 +3919,6 @@ impl Scene {
             solid_models: HashMap::default(),
             images: HashMap::default(),
             active_viewport: None,
-            local_extent_max: 1e9,
-            local_center: [0.0, 0.0],
-            annotation_scale: 1.0,
             dim_overrides: None,
             annotation_affects_wires: std::cell::Cell::new(None),
             layout_epoch: 0,
@@ -5582,7 +5599,7 @@ impl Scene {
                 Some(ObjectType::Scale(scale)) => Some(scale.inverse_factor() as f32),
                 _ => None,
             })
-            .unwrap_or(self.annotation_scale)
+            .unwrap_or(self.display_settings.annotation_scale)
     }
 
     pub fn displayed_annotation_scale_name(&self) -> String {
@@ -6425,7 +6442,7 @@ impl Scene {
         let Some(entity @ EntityType::Insert(_)) = self.document.get_entity(handle) else {
             return false;
         };
-        render_graph::entity_render_block_uses(&self.document, entity, self.annotation_scale)
+        render_graph::entity_render_block_uses(&self.document, entity, self.display_settings.annotation_scale)
             .into_iter()
             .filter(|block_use| block_use.active)
             .any(|block_use| {
@@ -6516,7 +6533,7 @@ impl Scene {
                         || render_graph::entity_render_block_uses(
                             &self.document,
                             entity,
-                            self.annotation_scale,
+                            self.display_settings.annotation_scale,
                         )
                         .into_iter()
                         .filter(|block_use| block_use.active)
@@ -7148,7 +7165,7 @@ impl Scene {
         )
         .with_visibility_reveal(&visibility_reveal)
         .with_layer_walk(layer_walk)
-        .with_annotation_scale(self.annotation_scale)
+        .with_annotation_scale(self.display_settings.annotation_scale)
         .with_viewport(viewport);
         let mut models = Vec::new();
         let mut image_sources = rustc_hash::FxHashMap::default();
@@ -7418,7 +7435,7 @@ impl Scene {
                                             && render_graph::entity_render_block_uses(
                                                 &self.document,
                                                 entity,
-                                                self.annotation_scale,
+                                                self.display_settings.annotation_scale,
                                             )
                                             .into_iter()
                                             .filter(|block_use| block_use.active)
@@ -8776,7 +8793,7 @@ impl Scene {
         )
         .with_visibility_reveal(&visibility_reveal)
         .with_layer_walk(layer_walk)
-        .with_annotation_scale(self.annotation_scale)
+        .with_annotation_scale(self.display_settings.annotation_scale)
         .with_viewport(viewport);
         let mut out = Vec::new();
         // Skip block subtrees that hold no mesh at all, the way the instanced
@@ -8800,14 +8817,14 @@ impl Scene {
                 }) {
                     return false;
                 }
-                // The graph walks at `self.annotation_scale`, so the presence
+                // The graph walks at `self.display_settings.annotation_scale`, so the presence
                 // test has to resolve representations at that same scale: at
                 // a different one an annotative INSERT can resolve to another
                 // block, and skipping on that answer would hide real meshes.
                 let block_uses: Vec<_> = render_graph::entity_render_block_uses(
                     &self.document,
                     entity,
-                    self.annotation_scale,
+                    self.display_settings.annotation_scale,
                 )
                 .into_iter()
                 .filter(|block_use| block_use.active)
@@ -9199,7 +9216,7 @@ impl Scene {
                             render_graph::entity_render_block_uses(
                                 &self.document,
                                 entity,
-                                self.annotation_scale,
+                                self.display_settings.annotation_scale,
                             )
                             .into_iter()
                             .any(|block_use| block_use.active)
@@ -9291,7 +9308,7 @@ impl Scene {
         // The cache is keyed on `interaction_space_key`, already walk-folded,
         // so this build always serves the walked interaction space.
         .with_layer_walk(self.interaction_layer_walk())
-        .with_annotation_scale(self.annotation_scale);
+        .with_annotation_scale(self.display_settings.annotation_scale);
         for entity in entities {
             let contextual = crate::scene::annotative::entity_for_annotation_context(
                 &self.document,
@@ -9304,7 +9321,7 @@ impl Scene {
             // holds a hatch, and the visibility tests below are far costlier
             // per entity than this lookup.
             let block_uses: Vec<_> =
-                render_graph::entity_render_block_uses(&self.document, host, self.annotation_scale)
+                render_graph::entity_render_block_uses(&self.document, host, self.display_settings.annotation_scale)
                     .into_iter()
                     .filter(|block_use| {
                         block_use.active
@@ -11609,7 +11626,7 @@ impl Scene {
         frozen_layers: Option<&HashSet<Handle>>,
         // Paper-space content viewports compute their own annotation
         // scale from `vp_effective_scale`; the Model-space and paper-
-        // sheet paths use `self.annotation_scale` / 1.0 respectively.
+        // sheet paths use `self.display_settings.annotation_scale` / 1.0 respectively.
         // `None` selects the default branch on `current_layout`.
         anno_scale_override: Option<f32>,
         annotation_scale_handle: Option<Handle>,
@@ -11946,7 +11963,7 @@ impl Scene {
         let anno = if let Some(a) = anno_scale_override {
             a
         } else if self.current_layout == "Model" {
-            self.annotation_scale
+            self.display_settings.annotation_scale
         } else {
             1.0
         };
@@ -13472,7 +13489,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             self.view_state.paper_bg_color
         };
         let anno = if is_model {
-            self.annotation_scale
+            self.display_settings.annotation_scale
         } else if let Some(viewport) = self.active_viewport {
             self.viewport_annotation_multiplier(viewport)
         } else {

@@ -35,7 +35,7 @@ impl Scene {
                 _ => None,
             })
             .unwrap_or(self.document.header.annotation_scale_value);
-        self.annotation_scale = if cannoscale_value > 1e-9 {
+        self.display_settings.annotation_scale = if cannoscale_value > 1e-9 {
             (1.0 / cannoscale_value) as f32
         } else {
             1.0
@@ -654,7 +654,7 @@ impl Scene {
 
     pub(crate) fn creation_annotation_multiplier(&self) -> f64 {
         if self.current_layout == "Model" {
-            return self.annotation_scale.max(1.0e-9) as f64;
+            return self.display_settings.annotation_scale.max(1.0e-9) as f64;
         }
         let Some(handle) = self.active_viewport else {
             return 1.0;
@@ -683,7 +683,7 @@ impl Scene {
             (scale.name.clone(), factor, 1.0 / factor)
         };
 
-        self.annotation_scale = multiplier as f32;
+        self.display_settings.annotation_scale = multiplier as f32;
         self.document.header.current_annotation_scale = scale_name;
         self.document.header.annotation_scale_value = scale_factor;
         self.invalidate_annotation_dependencies();
@@ -908,7 +908,7 @@ impl Scene {
                 Some(ObjectType::Scale(scale)) => Some(scale.inverse_factor()),
                 _ => None,
             })
-            .unwrap_or(self.annotation_scale as f64);
+            .unwrap_or(self.display_settings.annotation_scale as f64);
         let ratio = crate::scene::annotative::text_context_ratio(&self.document, handle, scale)
             .unwrap_or(1.0);
         Some(model_per_paper / ratio)

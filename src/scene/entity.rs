@@ -2645,7 +2645,7 @@ impl Scene {
         )
         .with_visibility_reveal(&visibility_reveal)
         .with_layer_walk(layer_walk)
-        .with_annotation_scale(self.annotation_scale)
+        .with_annotation_scale(self.display_settings.annotation_scale)
         .with_viewport(viewport);
         let mut hatch_block_memo = std::collections::HashMap::new();
         let mut models = Vec::new();
@@ -2891,7 +2891,7 @@ impl Scene {
         )
         .with_visibility_reveal(&visibility_reveal)
         .with_layer_walk(layer_walk)
-        .with_annotation_scale(self.annotation_scale);
+        .with_annotation_scale(self.display_settings.annotation_scale);
         let mut models = Vec::new();
         let mut wipeout_sources = rustc_hash::FxHashMap::default();
         let mut wipeout_block_memo = std::collections::HashMap::new();

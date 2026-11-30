@@ -779,10 +779,10 @@ impl OpenCADStudio {
         if tab.is_start {
             return;
         }
-        tab.scene.model_lineweight_scale = self.lineweight_display_scale as f32 / 100.0;
-        tab.scene.selection_color = self.model_space.resolve_selection_color();
-        tab.scene.selection_effect = self.model_space.selection_effect;
-        tab.scene.selection_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
+        tab.scene.display_settings.model_lineweight_scale = self.lineweight_display_scale as f32 / 100.0;
+        tab.scene.display_settings.selection_color = self.model_space.resolve_selection_color();
+        tab.scene.display_settings.selection_effect = self.model_space.selection_effect;
+        tab.scene.display_settings.selection_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
         tab.scene.view_state.desk_bg_color = self.model_space.resolve_desk_bg();
         if bg.is_none() && paper_bg.is_none() {
             return;
@@ -1209,15 +1209,15 @@ impl OpenCADStudio {
             let old_bg = tab.scene.view_state.bg_color;
             let old_paper = tab.scene.view_state.paper_bg_color;
             let old_desk = std::mem::replace(&mut tab.scene.view_state.desk_bg_color, desk_bg);
-            let old_sel_color = tab.scene.selection_color;
-            let old_sel_effect = tab.scene.selection_effect;
+            let old_sel_color = tab.scene.display_settings.selection_color;
+            let old_sel_effect = tab.scene.display_settings.selection_effect;
             tab.scene.view_state.bg_color = model_bg;
             tab.scene.view_state.paper_bg_color = paper_bg;
-            tab.scene.selection_color = sel_color;
-            tab.scene.selection_effect = sel_effect;
-            let old_sel_widen = std::mem::replace(&mut tab.scene.selection_widen, sel_widen);
-            tab.scene.edge_color = self.model_space.edge_color;
-            tab.scene.occluded_edges = self.model_space.occluded_edges;
+            tab.scene.display_settings.selection_color = sel_color;
+            tab.scene.display_settings.selection_effect = sel_effect;
+            let old_sel_widen = std::mem::replace(&mut tab.scene.display_settings.selection_widen, sel_widen);
+            tab.scene.display_settings.edge_color = self.model_space.edge_color;
+            tab.scene.display_settings.occluded_edges = self.model_space.occluded_edges;
             tab.bg_color = Some(model_bg);
             tab.paper_bg_color = Some(paper_bg);
 

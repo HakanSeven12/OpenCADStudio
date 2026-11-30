@@ -678,7 +678,7 @@ impl Scene {
         let anno = if let Some(a) = anno_scale_override {
             a
         } else if self.current_layout == "Model" {
-            self.annotation_scale
+            self.display_settings.annotation_scale
         } else {
             1.0
         };

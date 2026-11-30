@@ -755,7 +755,7 @@ impl Scene {
         // without a fresh block epoch a reopened drawing's dimensions stay
         // drawn where they were until REGEN. (#1342)
         if !dim_block_subs.is_empty() {
-            self.block_epoch =
+            self.epochs.block_epoch =
                 super::GEOMETRY_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         // Only the transformed entities changed (a top-level move/rotate/scale/

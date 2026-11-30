@@ -3443,7 +3443,7 @@ mod tests {
         assert_eq!(app.block_palette.source_tab_id, Some(app.tabs[other].id));
         assert_eq!(
             app.block_palette.source_block_epoch,
-            app.tabs[other].scene.block_epoch
+            app.tabs[other].scene.epochs.block_epoch
         );
     }
 }

@@ -969,7 +969,7 @@ impl OpenCADStudio {
         // file's active viewport state rather than a global preference.
         self.adopt_view_display(i);
         self.sync_render_mode_to_active_tile(i);
-        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.camera_generation;
+        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
         self.tabs[i].dirty = document_repaired;
         self.tabs[i].recovery_save_as_required = document_repaired;
         self.tabs[i].history = crate::app::tab_document::HistoryState::default();

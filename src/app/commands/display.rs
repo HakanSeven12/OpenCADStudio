@@ -3421,19 +3421,19 @@ mod tests {
     fn redraw_requests_and_leaves_geometry_untouched() {
         let mut app = fresh_app();
         let i = app.active_tab;
-        let geom_before = app.tabs[i].scene.geometry_epoch;
-        let block_before = app.tabs[i].scene.block_epoch;
+        let geom_before = app.tabs[i].scene.epochs.geometry_epoch;
+        let block_before = app.tabs[i].scene.epochs.block_epoch;
         let _ = app.run_command_line("REDRAW");
         assert!(
             app.tabs[i].scene.refresh_pending_any(),
             "REDRAW must leave a pending force request"
         );
         assert_eq!(
-            app.tabs[i].scene.geometry_epoch, geom_before,
+            app.tabs[i].scene.epochs.geometry_epoch, geom_before,
             "REDRAW must not regen"
         );
         assert_eq!(
-            app.tabs[i].scene.block_epoch, block_before,
+            app.tabs[i].scene.epochs.block_epoch, block_before,
             "REDRAW must not regen blocks"
         );
     }
@@ -3471,16 +3471,16 @@ mod tests {
     fn regen_rebuilds_but_does_not_dirty_document() {
         let mut app = fresh_app();
         let i = app.active_tab;
-        let geom_before = app.tabs[i].scene.geometry_epoch;
-        let block_before = app.tabs[i].scene.block_epoch;
+        let geom_before = app.tabs[i].scene.epochs.geometry_epoch;
+        let block_before = app.tabs[i].scene.epochs.block_epoch;
         app.tabs[i].dirty = false;
         let _ = app.run_command_line("REGEN");
         assert_ne!(
-            app.tabs[i].scene.geometry_epoch, geom_before,
+            app.tabs[i].scene.epochs.geometry_epoch, geom_before,
             "REGEN must regenerate geometry"
         );
         assert_ne!(
-            app.tabs[i].scene.block_epoch, block_before,
+            app.tabs[i].scene.epochs.block_epoch, block_before,
             "REGEN must regenerate block epoch"
         );
         assert!(
@@ -3502,7 +3502,7 @@ mod tests {
 
         let stale = document::Handle::new(0xDEAD);
         app.tabs[i].scene.models.meshes.insert(stale, stale_mesh());
-        let epoch_before = app.tabs[i].scene.geometry_epoch;
+        let epoch_before = app.tabs[i].scene.epochs.geometry_epoch;
 
         let _ = app.run_command_line("REGEN");
 
@@ -3511,7 +3511,7 @@ mod tests {
             "REGEN left a stale mesh",
         );
         assert_ne!(
-            app.tabs[i].scene.geometry_epoch, epoch_before,
+            app.tabs[i].scene.epochs.geometry_epoch, epoch_before,
             "REGEN did not bump the geometry epoch",
         );
     }

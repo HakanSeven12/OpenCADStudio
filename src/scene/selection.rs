@@ -31,7 +31,7 @@ impl Scene {
             let cache = self.caches.leaders_by_annotation_cache.borrow();
             if cache
                 .as_ref()
-                .is_some_and(|(epoch, _)| *epoch == self.geometry_epoch)
+                .is_some_and(|(epoch, _)| *epoch == self.epochs.geometry_epoch)
             {
                 drop(cache);
                 return std::cell::Ref::map(self.caches.leaders_by_annotation_cache.borrow(), |c| {
@@ -50,7 +50,7 @@ impl Scene {
                 }
             }
         }
-        *self.caches.leaders_by_annotation_cache.borrow_mut() = Some((self.geometry_epoch, by_annotation));
+        *self.caches.leaders_by_annotation_cache.borrow_mut() = Some((self.epochs.geometry_epoch, by_annotation));
         std::cell::Ref::map(self.caches.leaders_by_annotation_cache.borrow(), |c| {
             c.as_ref().unwrap()
         })
@@ -632,7 +632,7 @@ impl Scene {
             let cache = self.caches.layout_type_names_cache.borrow();
             if let Some((epoch, cached_block, _, names)) = cache.as_ref() {
                 if *cached_block == block {
-                    if *epoch == self.geometry_epoch {
+                    if *epoch == self.epochs.geometry_epoch {
                         return std::sync::Arc::clone(names);
                     }
                     cached_epoch = Some(*epoch);
@@ -666,7 +666,7 @@ impl Scene {
                         if added {
                             *names = std::sync::Arc::new(present.iter().cloned().collect());
                         }
-                        *epoch = self.geometry_epoch;
+                        *epoch = self.epochs.geometry_epoch;
                         return std::sync::Arc::clone(names);
                     }
                 }
@@ -713,7 +713,7 @@ impl Scene {
         let names: std::sync::Arc<Vec<String>> =
             std::sync::Arc::new(present.iter().cloned().collect());
         *self.caches.layout_type_names_cache.borrow_mut() = Some((
-            self.geometry_epoch,
+            self.epochs.geometry_epoch,
             block,
             present,
             std::sync::Arc::clone(&names),

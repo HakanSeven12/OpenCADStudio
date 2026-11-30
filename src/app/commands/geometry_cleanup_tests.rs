@@ -2360,11 +2360,11 @@ fn with_auto_zoom_off_a_pick_of_an_error_beside_the_view_zooms_to_it() {
 fn the_review_display_needs_no_new_scan() {
     let (mut app, i) = app();
     markers_drawing(&mut app);
-    let before = app.tabs[i].scene.geometry_epoch;
+    let before = app.tabs[i].scene.epochs.geometry_epoch;
     let index = index_of(&app, ErrorType::Gap);
     // The handler alone: the update after it would scan a stale list again.
     let _ = app.on_geometry_cleanup(GeometryCleanupMsg::Pick(index));
-    let epoch = app.tabs[i].scene.geometry_epoch;
+    let epoch = app.tabs[i].scene.epochs.geometry_epoch;
     assert_ne!(epoch, before, "the review display moves the epoch");
     let scan = app.geometry_cleanup.scan.as_ref().expect("the scan");
     assert_eq!(scan.epoch, epoch, "the colours change, not the geometry");
@@ -2642,7 +2642,7 @@ fn an_edit_of_an_object_that_was_not_scanned_does_not_scan_again() {
     assert_eq!(n, 0);
     assert_eq!(findings(&app), before);
     let scan = app.geometry_cleanup.scan.as_ref().unwrap();
-    assert_eq!(scan.epoch, app.tabs[i].scene.geometry_epoch);
+    assert_eq!(scan.epoch, app.tabs[i].scene.epochs.geometry_epoch);
 }
 
 #[test]

@@ -165,6 +165,6 @@ impl Scene {
         self.view_state.camera
             .borrow_mut()
             .fit_to_bounds_bordered_f32(min, max, aspect, pixels);
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
     }
 }

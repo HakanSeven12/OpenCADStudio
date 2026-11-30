@@ -252,7 +252,7 @@ impl<'a> HostSession<'a> {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let key = (self.tab_id(), self.app.tabs[self.tab].scene.geometry_epoch);
+            let key = (self.tab_id(), self.app.tabs[self.tab].scene.epochs.geometry_epoch);
             let key_changed = self.app.last_plugin_document != Some(key);
             if key_changed {
                 v4_support::publish_drawing_changed(key.0, key.1);
@@ -280,7 +280,7 @@ impl<'a> HostSession<'a> {
                         self.publish_plugin_dirty_regions(snapshot);
                     }
                     self.app.last_plugin_document =
-                        Some((self.tab_id(), self.app.tabs[self.tab].scene.geometry_epoch));
+                        Some((self.tab_id(), self.app.tabs[self.tab].scene.epochs.geometry_epoch));
                 }
                 Err(e) => {
                     eprintln!(
@@ -308,11 +308,11 @@ impl<'a> HostSession<'a> {
         // `Ok` arm), so no snapshot failure can force the flag here.
         let snapshot_failed = false;
         let fresh = tab.take_document_boundary(snapshot, snapshot_failed);
-        v4_support::publish_document_delta(tab.id, tab.scene.geometry_epoch, fresh);
+        v4_support::publish_document_delta(tab.id, tab.scene.epochs.geometry_epoch, fresh);
     }
 
     fn geometry_epoch(&self) -> u64 {
-        self.app.tabs[self.tab].scene.geometry_epoch
+        self.app.tabs[self.tab].scene.epochs.geometry_epoch
     }
 
     /// Plugin-driven edits refresh the app-side selection caches exactly

@@ -99,7 +99,7 @@ impl OpenCADStudio {
                     name,
                     new_visibility: NewVisibility::Keep,
                     error: None,
-                    epoch: self.tabs[i].scene.geometry_epoch,
+                    epoch: self.tabs[i].scene.epochs.geometry_epoch,
                 });
                 self.active_modal = Some(ModalKind::BlockVisibility);
                 return cancellation;
@@ -141,7 +141,7 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 if !self.visibility_target_valid(state.target)
-                    || self.tabs[i].scene.geometry_epoch != state.epoch
+                    || self.tabs[i].scene.epochs.geometry_epoch != state.epoch
                     || visibility::parameter(&self.tabs[i].scene.document, state.target.definition)
                         != Some(&state.original)
                 {

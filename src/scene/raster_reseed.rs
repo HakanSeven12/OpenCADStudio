@@ -260,7 +260,7 @@ impl Scene {
             // fresh pixels go into the cached gathered lists directly, and
             // the GPU re-uploads them off the pixel-buffer identity.
             let handles: Vec<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
-            self.patch_image_caches(self.geometry_epoch, &handles);
+            self.patch_image_caches(self.epochs.geometry_epoch, &handles);
         }
         self.fresh_images.clear();
         taken

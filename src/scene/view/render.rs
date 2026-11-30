@@ -3695,7 +3695,7 @@ impl Scene {
     }
 
     fn apply_document_render_environment(&self, background: &mut ViewportBackgroundSettings) {
-        let key = (self.geometry_epoch, self.document.objects.len());
+        let key = (self.epochs.geometry_epoch, self.document.objects.len());
         let needs_build = match self.caches.document_render_env_cache.borrow().as_ref() {
             Some((epoch, len, _)) => *epoch != key.0 || *len != key.1,
             None => true,
@@ -4032,7 +4032,7 @@ impl Scene {
             return source;
         };
         let key = (
-            self.geometry_epoch,
+            self.epochs.geometry_epoch,
             Arc::as_ptr(&source) as usize,
             wire_fills.map_or(0, |fills| Arc::as_ptr(fills) as usize),
             style.name.to_ascii_lowercase(),
@@ -4076,7 +4076,7 @@ impl Scene {
         let hatches = Arc::new(hatches);
         let limit = self.display_style_cache_limit() * 2;
         let mut cache = self.caches.styled_hatch_cache.borrow_mut();
-        cache.retain(|(epoch, _, _, _, _), _| *epoch == self.geometry_epoch);
+        cache.retain(|(epoch, _, _, _, _), _| *epoch == self.epochs.geometry_epoch);
         if cache.len() >= limit {
             cache.clear();
         }
@@ -4738,7 +4738,7 @@ impl Scene {
                     .insert(wire_content_id, arc.clone());
                 self.last_sdf_text
                     .borrow_mut()
-                    .insert(source_key, (self.geometry_epoch, arc.clone()));
+                    .insert(source_key, (self.epochs.geometry_epoch, arc.clone()));
                 return arc;
             }
         }
@@ -4785,7 +4785,7 @@ impl Scene {
             if last.len() > 8 {
                 last.clear();
             }
-            last.insert(source_key, (self.geometry_epoch, verts.clone()));
+            last.insert(source_key, (self.epochs.geometry_epoch, verts.clone()));
         }
         verts
     }
@@ -4874,7 +4874,7 @@ impl Scene {
         let mut key = 0xcbf2_9ce4_8422_2325_u64;
         let mut mix =
             |value: u64| key = key.rotate_left(17) ^ value.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        mix(self.geometry_epoch);
+        mix(self.epochs.geometry_epoch);
         mix(outline_step.map_or(u64::MAX, |step| step as u32 as u64));
         if !selected_part {
             // The hover part is `hovered − selected`: it changes on a rollover
@@ -5169,8 +5169,8 @@ impl Scene {
             sample
         });
         Primitive {
-            scene_owner: std::sync::Arc::downgrade(&self.render_lifetime),
-            geometry_epoch: self.geometry_epoch,
+            scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
+            geometry_epoch: self.epochs.geometry_epoch,
             viewports,
             bg_color,
             viewcube_text_color,
@@ -5387,8 +5387,8 @@ impl Scene {
         }
 
         Primitive {
-            scene_owner: std::sync::Arc::downgrade(&self.render_lifetime),
-            geometry_epoch: self.geometry_epoch,
+            scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
+            geometry_epoch: self.epochs.geometry_epoch,
             viewports,
             bg_color: [0.0, 0.0, 0.0, 0.0],
             viewcube_text_color: [1.0, 1.0, 1.0, 1.0],
@@ -5422,8 +5422,8 @@ impl Scene {
         let tiles = self.view_state.model_tiles.borrow();
         let Some(tile) = tiles.get(tile_idx) else {
             return Primitive {
-                scene_owner: std::sync::Arc::downgrade(&self.render_lifetime),
-                geometry_epoch: self.geometry_epoch,
+                scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
+                geometry_epoch: self.epochs.geometry_epoch,
                 viewports: vec![],
                 bg_color,
                 viewcube_text_color,
@@ -5488,8 +5488,8 @@ impl Scene {
             sample
         });
         Primitive {
-            scene_owner: std::sync::Arc::downgrade(&self.render_lifetime),
-            geometry_epoch: self.geometry_epoch,
+            scene_owner: std::sync::Arc::downgrade(&self.epochs.render_lifetime),
+            geometry_epoch: self.epochs.geometry_epoch,
             viewports,
             bg_color,
             viewcube_text_color,
@@ -6215,8 +6215,8 @@ impl Scene {
                 || (!inst.paper_sheet
                     && self.current_layout != "Model"
                     && display.background.params[0] < 0.5),
-            geometry_epoch: self.geometry_epoch,
-            camera_generation: self.camera_generation,
+            geometry_epoch: self.epochs.geometry_epoch,
+            camera_generation: self.epochs.camera_generation,
             wire_content_id,
             wire_patch,
             selected_handles: interaction_selected,
@@ -6605,7 +6605,7 @@ mod layer0_inherit_tests {
         assert!(scene.caches.document_render_env_cache.borrow().is_some());
 
         let (epoch, len, _) = scene.caches.document_render_env_cache.borrow().clone().unwrap();
-        assert_eq!(epoch, scene.geometry_epoch);
+        assert_eq!(epoch, scene.epochs.geometry_epoch);
         assert_eq!(len, scene.document.objects.len());
 
         let mut bg2 = ViewportBackgroundSettings::canvas([0.2, 0.2, 0.2, 1.0]);

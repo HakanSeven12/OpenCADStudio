@@ -2866,10 +2866,10 @@ impl super::Scene {
         let Some(wpp) = self.world_per_pixel() else {
             return;
         };
-        if !force && self.parametrics.dynamic_dimension_camera_gen == Some(self.camera_generation) {
+        if !force && self.parametrics.dynamic_dimension_camera_gen == Some(self.epochs.camera_generation) {
             return;
         }
-        self.parametrics.dynamic_dimension_camera_gen = Some(self.camera_generation);
+        self.parametrics.dynamic_dimension_camera_gen = Some(self.epochs.camera_generation);
         let handles: Vec<Handle> = self
             .parametrics.parametric_constraints
             .iter()
@@ -3711,8 +3711,8 @@ impl super::Scene {
         let key = GlyphKey {
             scope,
             c_epoch: self.parametrics.constraints_epoch,
-            g_epoch: self.geometry_epoch,
-            cam_gen: self.camera_generation,
+            g_epoch: self.epochs.geometry_epoch,
+            cam_gen: self.epochs.camera_generation,
             active_vp: self.active_viewport,
             layout_is_model: self.current_layout == "Model",
             vp_bits: (vp_size.0.to_bits(), vp_size.1.to_bits()),
@@ -3965,7 +3965,7 @@ mod tests {
         };
         let zoom = |scene: &mut super::super::Scene, world_per_pixel: f32| {
             scene.view_state.last_world_per_pixel.set(world_per_pixel);
-            scene.camera_generation += 1;
+            scene.epochs.camera_generation += 1;
             scene.refresh_dynamic_dimension_scales(false);
         };
 

@@ -508,7 +508,7 @@ impl DocumentTab {
         let entities = std::mem::take(&mut self.plugin_dirty_entities);
         let records = std::mem::take(&mut self.plugin_dirty_records);
         let degraded = std::mem::replace(&mut self.plugin_dirty_overflow, false);
-        self.plugin_dirty_epoch = self.scene.geometry_epoch;
+        self.plugin_dirty_epoch = self.scene.epochs.geometry_epoch;
         if degraded {
             (Vec::new(), Vec::new())
         } else {

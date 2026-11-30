@@ -52,8 +52,8 @@ impl Scene {
         parameter: Handle,
         local: crate::scene::block_actions::Value,
     ) -> Option<(Vec<WireModel>, Vec<HatchModel>)> {
-        let geometry_epoch = self.geometry_epoch;
-        let block_epoch = self.block_epoch;
+        let geometry_epoch = self.epochs.geometry_epoch;
+        let block_epoch = self.epochs.block_epoch;
         let next_handle = self.document.next_handle();
         let objects_len = self.document.objects.len();
         let cache_valid = self.caches.dynamic_preview_cache.as_ref().is_some_and(|c| {

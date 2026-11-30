@@ -183,7 +183,7 @@ impl OpenCADStudio {
                         camera.pan_screen(dx, 0.0, bounds.height);
                         camera.zoom_about_point(local, local_bounds, zoom_delta);
                     }
-                    self.tabs[i].scene.camera_generation += 1;
+                    self.tabs[i].scene.epochs.camera_generation += 1;
                     self.tabs[i]
                         .scene
                         .record_nav_perf(crate::scene::NavPerfOp::Zoom, move_started);
@@ -206,7 +206,7 @@ impl OpenCADStudio {
                     let scene = &self.tabs[i].scene;
                     if scene.active_viewport.is_none() && scene.current_layout == "Model" {
                         scene.view_state.camera.borrow_mut().roll_by(dx * 0.005);
-                        self.tabs[i].scene.camera_generation += 1;
+                        self.tabs[i].scene.epochs.camera_generation += 1;
                     }
                     self.tabs[i]
                         .scene
@@ -221,7 +221,7 @@ impl OpenCADStudio {
                         // Orbit the floating viewport's own model view.
                         drop(sel);
                         self.tabs[i].scene.orbit_active_viewport(dx, dy);
-                        self.tabs[i].scene.camera_generation += 1;
+                        self.tabs[i].scene.epochs.camera_generation += 1;
                         self.tabs[i]
                             .scene
                             .record_nav_perf(crate::scene::NavPerfOp::Rotate, move_started);
@@ -258,7 +258,7 @@ impl OpenCADStudio {
                                 camera.roll_by((ax * by - ay * bx).atan2(ax * bx + ay * by));
                             }
                         }
-                        self.tabs[i].scene.camera_generation += 1;
+                        self.tabs[i].scene.epochs.camera_generation += 1;
                         self.tabs[i]
                             .scene
                             .record_nav_perf(crate::scene::NavPerfOp::Rotate, move_started);
@@ -290,7 +290,7 @@ impl OpenCADStudio {
                         drop(sel);
                         self.tabs[i].scene.refresh_projection_bounds();
                         self.tabs[i].scene.view_state.camera.borrow_mut().orbit(dx, dy, pivot);
-                        self.tabs[i].scene.camera_generation += 1;
+                        self.tabs[i].scene.epochs.camera_generation += 1;
                         self.tabs[i]
                             .scene
                             .record_nav_perf(crate::scene::NavPerfOp::Rotate, move_started);
@@ -1497,7 +1497,7 @@ impl OpenCADStudio {
                 point: p,
                 tile_size: vp_size,
                 tab: i,
-                camera_generation: self.tabs[i].scene.camera_generation,
+                camera_generation: self.tabs[i].scene.epochs.camera_generation,
             });
         } else {
             // Suppress the rollover during a command or a drag.

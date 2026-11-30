@@ -238,7 +238,7 @@ impl Scene {
     /// both the live camera and inactive tile snapshots immediately so no view
     /// can clip against the old drawing until its bounds are refreshed.
     pub(super) fn invalidate_projection_bounds(&self) {
-        self.projection_bounds_epoch.set(0);
+        self.epochs.projection_bounds_epoch.set(0);
         self.view_state.camera.borrow_mut().invalidate_model_bounds();
         for tile in self.view_state.model_tiles.borrow_mut().iter_mut() {
             tile.camera.invalidate_model_bounds();
@@ -291,7 +291,7 @@ impl Scene {
 
     fn restore_named_view_camera(&mut self, view: &document::tables::View) {
         named_view_camera(view, &mut self.view_state.camera.borrow_mut());
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
     }
 
     /// Restores a model-space view into a paper-space viewport: its camera,
@@ -314,7 +314,7 @@ impl Scene {
         }
         erase_background(&mut self.document, old);
         self.notify_viewport_changed(viewport);
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
     }
 
     /// The paper-space viewport of the current layout takes a copy of a
@@ -460,7 +460,7 @@ impl Scene {
             return;
         };
         let old = std::mem::replace(&mut value.background_handle, background);
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
         if old != background {
             erase_background(&mut self.document, old);
         }
@@ -508,13 +508,13 @@ impl Scene {
     pub fn zoom_camera(&mut self, factor: f32) {
         if self.active_viewport.is_some() && self.current_layout != "Model" {
             self.scale_active_viewport(factor as f64, None);
-            self.camera_generation += 1;
+            self.epochs.camera_generation += 1;
             return;
         }
         let mut cam = self.view_state.camera.borrow_mut();
         cam.distance = (cam.distance * factor).max(0.001);
         drop(cam);
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
     }
 
     /// Save the active view immediately before a navigation operation. The
@@ -562,7 +562,7 @@ impl Scene {
                 };
                 *self.view_state.camera.borrow_mut() = camera;
                 self.view_state.previous_view = Some(current);
-                self.camera_generation += 1;
+                self.epochs.camera_generation += 1;
                 true
             }
             ViewSnapshot::Floating {
@@ -606,7 +606,7 @@ impl Scene {
                     handle,
                     viewport: current,
                 });
-                self.camera_generation += 1;
+                self.epochs.camera_generation += 1;
                 true
             }
             snapshot => {
@@ -622,23 +622,23 @@ impl Scene {
     pub(crate) fn refresh_projection_bounds(&mut self) {
         if self.current_layout != "Model"
             || self.active_viewport.is_some()
-            || (self.projection_bounds_epoch.get() == self.geometry_epoch
+            || (self.epochs.projection_bounds_epoch.get() == self.epochs.geometry_epoch
                 && self.view_state.camera.borrow().fitted_model_bounds().is_some())
         {
             return;
         }
 
         let saved_camera = self.view_state.camera.borrow().clone();
-        let saved_generation = self.camera_generation;
+        let saved_generation = self.epochs.camera_generation;
         self.view_state.camera.borrow_mut().invalidate_model_bounds();
         self.fit_all();
         let refreshed = self.view_state.camera.borrow().fitted_model_bounds();
         *self.view_state.camera.borrow_mut() = saved_camera;
-        self.camera_generation = saved_generation;
+        self.epochs.camera_generation = saved_generation;
 
         if let Some((min, max)) = refreshed {
             self.view_state.camera.borrow_mut().fit_depth_to_bounds_f64(min, max);
-            self.projection_bounds_epoch.set(self.geometry_epoch);
+            self.epochs.projection_bounds_epoch.set(self.epochs.geometry_epoch);
         }
     }
 
@@ -659,7 +659,7 @@ impl Scene {
         self.view_state.camera
             .borrow_mut()
             .set_projection_preserving_frame(projection, aspect);
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
         true
     }
 
@@ -738,8 +738,8 @@ impl Scene {
         camera.fit_to_bounds(min, max, aspect);
         camera.keep_depth_bounds(known);
         drop(camera);
-        self.projection_bounds_epoch.set(self.geometry_epoch);
-        self.camera_generation += 1;
+        self.epochs.projection_bounds_epoch.set(self.epochs.geometry_epoch);
+        self.epochs.camera_generation += 1;
     }
 
     /// Fit the active view to the rendered bounds of the supplied entities.
@@ -793,8 +793,8 @@ impl Scene {
         camera.fit_to_bounds_bordered_f32(min, max, aspect, pixels);
         camera.keep_depth_bounds(known);
         drop(camera);
-        self.projection_bounds_epoch.set(self.geometry_epoch);
-        self.camera_generation += 1;
+        self.epochs.projection_bounds_epoch.set(self.epochs.geometry_epoch);
+        self.epochs.camera_generation += 1;
         true
     }
 
@@ -944,7 +944,7 @@ impl Scene {
         } else {
             self.view_state.camera.borrow_mut().target = center;
         }
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
         true
     }
 
@@ -973,7 +973,7 @@ impl Scene {
             return false;
         };
         *self.view_state.camera.borrow_mut() = cam;
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
         true
     }
 
@@ -1018,7 +1018,7 @@ impl Scene {
             return false;
         };
         *self.view_state.camera.borrow_mut() = new_cam;
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
         true
     }
 
@@ -1269,11 +1269,11 @@ impl Scene {
         *self.view_state.model_tiles.borrow_mut() = tiles;
         self.view_state.active_model_tile.set(0);
         *self.view_state.camera.borrow_mut() = active_cam;
-        self.projection_bounds_epoch.set(0);
+        self.epochs.projection_bounds_epoch.set(0);
         // Rebuild the pane_grid layout from the restored tile rects so the panes
         // match (the renderer / input iterate panes, not tiles).
         self.rebuild_panes_from_tiles();
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
         true
     }
 
@@ -1583,7 +1583,7 @@ impl Scene {
             return false;
         };
         *self.view_state.camera.borrow_mut() = cam;
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
         true
     }
 
@@ -1833,7 +1833,7 @@ impl Scene {
             self.view_state.last_render_aspect.get().max(0.01),
             self.active_camera_pixels(),
         );
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
     }
 
     /// Absolute-WCS bounds of everything visible in `block` — the one extents
@@ -2118,8 +2118,8 @@ impl Scene {
         self.view_state.camera
             .borrow_mut()
             .fit_to_bounds_bordered(min, max, aspect, pixels);
-        self.projection_bounds_epoch.set(self.geometry_epoch);
-        self.camera_generation += 1;
+        self.epochs.projection_bounds_epoch.set(self.epochs.geometry_epoch);
+        self.epochs.camera_generation += 1;
     }
 
     /// Fit model space while including transient locations that affect the
@@ -2147,8 +2147,8 @@ impl Scene {
         self.view_state.camera
             .borrow_mut()
             .fit_to_bounds_bordered(min, max, aspect, pixels);
-        self.projection_bounds_epoch.set(self.geometry_epoch);
-        self.camera_generation += 1;
+        self.epochs.projection_bounds_epoch.set(self.epochs.geometry_epoch);
+        self.epochs.camera_generation += 1;
     }
 
     /// Fit every tiled Model viewport independently. The drawing bounds are
@@ -2159,9 +2159,9 @@ impl Scene {
             self.fit_all();
             return;
         }
-        let generation_before = self.camera_generation;
+        let generation_before = self.epochs.camera_generation;
         self.fit_all();
-        if self.camera_generation == generation_before {
+        if self.epochs.camera_generation == generation_before {
             return;
         }
         let Some((min, max)) = self.view_state.camera.borrow().fitted_model_bounds() else {
@@ -2203,7 +2203,7 @@ impl Scene {
         if let Some(aspect) = aspects.get(active) {
             self.view_state.last_render_aspect.set(*aspect);
         }
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
     }
 
     pub fn update(&mut self, _dt: Duration) {

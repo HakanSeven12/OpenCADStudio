@@ -396,7 +396,7 @@ fn a_view_that_is_being_zoomed_keeps_its_outlines_until_it_rests() {
     show_at(&scene, 1.0);
     let rested = scene.annotation_context_highlight_wires(&instance(&scene), true);
     // The camera moves: five steps closer, in the middle of a zoom.
-    scene.camera_generation += 1;
+    scene.epochs.camera_generation += 1;
     assert!(scene.navigating_lod());
     // Still moving for as long as the test takes, whatever the machine does.
     scene.view_state.nav_changed_at.set(Some(

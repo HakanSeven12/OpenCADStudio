@@ -1428,7 +1428,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                 static MTEXT_FRAME_BOUNDS: std::cell::RefCell<Option<(u64, u64, document::Handle, [f32; 4])>> = const { std::cell::RefCell::new(None) };
                             }
                             let b = MTEXT_FRAME_BOUNDS.with(|cache| {
-                                let key = (tab.id, tab.scene.geometry_epoch, handle);
+                                let key = (tab.id, tab.scene.epochs.geometry_epoch, handle);
                                 if let Some((id, revision, h, bounds)) = *cache.borrow() {
                                     if (id, revision, h) == key {
                                         return bounds;
@@ -3307,7 +3307,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     "tess {:.1} ms · {} wires · epoch {}",
                     s.last_tess_ms.get(),
                     s.last_tess_wires.get(),
-                    s.geometry_epoch,
+                    s.epochs.geometry_epoch,
                 );
                 let trace = crate::perf::snapshot_tail_text(80);
                 let trace = if trace.is_empty() {

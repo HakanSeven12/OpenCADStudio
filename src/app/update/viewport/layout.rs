@@ -59,8 +59,8 @@ impl OpenCADStudio {
         self.reset_block_constraint_display(i);
         self.tabs[i].active_block_edit = Some(target_index);
         *self.tabs[i].scene.view_state.camera.borrow_mut() = editor_camera;
-        self.tabs[i].scene.camera_generation += 1;
-        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.camera_generation;
+        self.tabs[i].scene.epochs.camera_generation += 1;
+        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
         self.tabs[i].scene.deselect_all();
         self.tabs[i].active_grip = None;
         self.grip_hover = None;
@@ -142,7 +142,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.block_edit_block = None;
             self.tabs[i].scene.set_current_layout(return_layout);
             *self.tabs[i].scene.view_state.camera.borrow_mut() = return_camera;
-            self.tabs[i].scene.camera_generation += 1;
+            self.tabs[i].scene.epochs.camera_generation += 1;
             self.tabs[i].scene.bump_geometry_no_blocks();
         }
         let going_to_paper = name != "Model";
@@ -152,7 +152,7 @@ impl OpenCADStudio {
         // since the last pan/zoom).
         let perf_phase = Instant::now();
         self.tabs[i].scene.sync_camera_to_document();
-        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.camera_generation;
+        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
         let sync_ms = perf_phase.elapsed().as_secs_f64() * 1000.0;
         // Cancel any pending rename and active viewport when switching.
         self.layout_rename_state = None;
@@ -169,7 +169,7 @@ impl OpenCADStudio {
         } else {
             self.tabs[i].scene.restore_saved_camera_view_only();
         }
-        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.camera_generation;
+        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
         // `deselect_all` invalidates the scene highlight, but grips and the
         // Properties panel are separate caches owned by the app.
         self.refresh_properties();
@@ -204,7 +204,7 @@ impl OpenCADStudio {
                 switch_ms,
                 restore_ms,
                 layers_ms,
-                self.tabs[i].scene.geometry_epoch,
+                self.tabs[i].scene.epochs.geometry_epoch,
             );
         }
         if context_changed {

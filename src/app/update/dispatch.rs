@@ -2553,14 +2553,14 @@ impl OpenCADStudio {
             Message::SplitModelViewport(horizontal) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.split_active_pane(horizontal);
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 Task::none()
             }
 
             Message::CloseModelViewport => {
                 let i = self.active_tab;
                 self.tabs[i].scene.close_active_pane();
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 self.sync_render_mode_to_active_tile(i);
                 self.adopt_view_display(i);
                 Task::none()
@@ -3590,7 +3590,7 @@ impl OpenCADStudio {
                 if let Some(from) = self.pane_move_from.take() {
                     let i = self.active_tab;
                     self.tabs[i].scene.swap_model_panes(from, idx);
-                    self.tabs[i].scene.camera_generation += 1;
+                    self.tabs[i].scene.epochs.camera_generation += 1;
                     return Task::none();
                 }
                 self.focus_model_pane(idx);
@@ -3937,7 +3937,7 @@ impl OpenCADStudio {
                 } else {
                     self.tabs[i].scene.view_state.camera.borrow_mut().home_view(r_ucs);
                 }
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 self.command_line
                     .push_output(crate::t!("View: Home").as_ref());
                 Task::none()
@@ -3959,7 +3959,7 @@ impl OpenCADStudio {
                 } else {
                     self.tabs[i].scene.view_state.camera.borrow_mut().roll_by(ang);
                 }
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 Task::none()
             }
 
@@ -3985,7 +3985,7 @@ impl OpenCADStudio {
                         .borrow_mut()
                         .nudge_90(horizontal, positive);
                 }
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 Task::none()
             }
 
@@ -4005,7 +4005,7 @@ impl OpenCADStudio {
                 }
                 if changed {
                     self.commit_active_ucs_change(i, "UCS");
-                    self.tabs[i].scene.camera_generation += 1;
+                    self.tabs[i].scene.epochs.camera_generation += 1;
                 }
                 Task::none()
             }
@@ -4085,7 +4085,7 @@ impl OpenCADStudio {
                     let Some(i) = self.tabs.iter().position(|tab| tab.id == queued_tab) else {
                         continue;
                     };
-                    let stale = self.tabs[i].scene.geometry_epoch != queued_epoch
+                    let stale = self.tabs[i].scene.epochs.geometry_epoch != queued_epoch
                         || std::sync::Arc::as_ptr(&queued_wires) as usize != queued_source;
                     let (wires, screen_height) = if stale {
                         (
@@ -4220,7 +4220,7 @@ impl OpenCADStudio {
                 if self.tabs[i].active_ucs.is_some() {
                     self.tabs[i].active_ucs = None;
                     self.commit_active_ucs_change(i, "UCS");
-                    self.tabs[i].scene.camera_generation += 1;
+                    self.tabs[i].scene.epochs.camera_generation += 1;
                 }
                 self.command_line
                     .push_output(crate::t!("Drafting rotation reset to World at 0°.").as_ref());

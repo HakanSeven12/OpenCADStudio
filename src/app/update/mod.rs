@@ -610,12 +610,12 @@ impl OpenCADStudio {
             return;
         }
         let tab = &self.tabs[self.active_tab];
-        let key = (tab.id, tab.scene.geometry_epoch);
+        let key = (tab.id, tab.scene.epochs.geometry_epoch);
         if self.last_plugin_document == Some(key) {
             return;
         }
         self.last_plugin_document = Some(key);
-        crate::plugin::v4_support::publish_drawing_changed(tab.id, tab.scene.geometry_epoch);
+        crate::plugin::v4_support::publish_drawing_changed(tab.id, tab.scene.epochs.geometry_epoch);
         // Publish/correlate the shared snapshot FIRST: the delta below cites
         // exactly the (version, generation) this call published, so a plugin
         // can never be told a snapshot state that was not (or is no longer)
@@ -633,7 +633,7 @@ impl OpenCADStudio {
         // Same guarded boundary, second surface (API v9): the plain
         // `DocumentChanged` carries the settled geometry epoch to every
         // loaded native plugin through `BuiltinPlugin::on_notification`.
-        crate::plugin::v4_support::publish_document_changed(tab.scene.geometry_epoch);
+        crate::plugin::v4_support::publish_document_changed(tab.scene.epochs.geometry_epoch);
         // API v27 exact delta + legacy v13 dirty regions, one publication
         // per endpoint: pre-27 plugins keep the byte-identical Regions
         // stream (the sets deliberately degrade to empty at this built-in
@@ -642,7 +642,7 @@ impl OpenCADStudio {
         let tab = &mut self.tabs[self.active_tab];
         tab.plugin_dirty_overflow = true;
         let fresh = tab.take_document_boundary(snapshot, snapshot_failed);
-        crate::plugin::v4_support::publish_document_delta(tab.id, tab.scene.geometry_epoch, fresh);
+        crate::plugin::v4_support::publish_document_delta(tab.id, tab.scene.epochs.geometry_epoch, fresh);
     }
 
     /// Announce that a whole document became resident in the active tab —
@@ -905,7 +905,7 @@ impl OpenCADStudio {
         // Keep the stable tab id because dispatch may switch or close tabs.
         let perf_edit_before = perf_started.map(|started| {
             let tab = &self.tabs[self.active_tab];
-            (started, tab.id, tab.scene.geometry_epoch)
+            (started, tab.id, tab.scene.epochs.geometry_epoch)
         });
         // The Select Color panel can open on top of another dialog, so it
         // takes the keyboard first: Esc cancels, Enter confirms, the arrows
@@ -1359,7 +1359,7 @@ impl OpenCADStudio {
         }
         if let Some((started, tab_id, before)) = perf_edit_before {
             if let Some(tab) = self.tabs.iter().find(|tab| tab.id == tab_id) {
-                if tab.scene.geometry_epoch != before {
+                if tab.scene.epochs.geometry_epoch != before {
                     tab.scene.record_nav_perf_caused(
                         crate::scene::NavPerfOp::Edit,
                         perf_label,

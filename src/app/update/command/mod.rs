@@ -670,7 +670,7 @@ impl OpenCADStudio {
             // the persisted pane UCS so Escape really cancels it.
             if self.ucs_grip_drag.take().is_some() {
                 self.tabs[i].refresh_active_ucs();
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
             }
             self.ucs_icon_selected = false;
             self.ucs_icon_hover = false;

@@ -753,7 +753,7 @@ impl OpenCADStudio {
         let tab = &self.tabs[self.active_tab];
         let tab_id = tab.id;
         let edit_revision = tab.edit_revision;
-        let original_camera_gen = tab.scene.camera_generation;
+        let original_camera_gen = tab.scene.epochs.camera_generation;
         let original_layout = tab.scene.current_layout.clone();
         let original_block_edit = tab.scene.block_edit_block;
         let original_camera = tab.scene.view_state.camera.borrow().clone();
@@ -1259,11 +1259,11 @@ mod tests {
                 cam.target = glam::DVec3::new(17.5, -9.25, 0.0);
                 cam.distance = 123.0;
             }
-            scene.camera_generation += 7;
+            scene.epochs.camera_generation += 7;
         }
         let orig_cam_target = app.tabs[idx].scene.view_state.camera.borrow().target;
         let orig_cam_distance = app.tabs[idx].scene.view_state.camera.borrow().distance;
-        let orig_cam_gen = app.tabs[idx].scene.camera_generation;
+        let orig_cam_gen = app.tabs[idx].scene.epochs.camera_generation;
         let orig_selection = app.tabs[idx].scene.selected_handles_in_order();
 
         let layout_file = TempFile::new(&format!("layout1-{renderer}"), "png");
@@ -1291,7 +1291,7 @@ mod tests {
             assert_eq!(scene.current_layout, "Model");
             assert_eq!(scene.view_state.camera.borrow().target, orig_cam_target);
             assert_eq!(scene.view_state.camera.borrow().distance, orig_cam_distance);
-            assert_eq!(scene.camera_generation, orig_cam_gen);
+            assert_eq!(scene.epochs.camera_generation, orig_cam_gen);
             assert_eq!(scene.selected_handles_in_order(), orig_selection);
         }
 

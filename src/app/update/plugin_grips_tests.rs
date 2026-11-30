@@ -1726,7 +1726,7 @@ mod notification_attach {
         for boot in 1..=FRESH_BOOTS {
             let mut app = OpenCADStudio::new_for_test();
             let _ = app.automation_op(r#"{"op":"new"}"#);
-            let baseline_epoch = app.tabs[0].scene.geometry_epoch;
+            let baseline_epoch = app.tabs[0].scene.epochs.geometry_epoch;
             let mut host = crate::app::plugin_host::HostSession::new(&mut app, 0);
             // Spawn THROUGH THE MANAGER (like a real boot): broadcasts and
             // dispatches reach the plugin through the same live machinery the
@@ -1748,7 +1748,7 @@ mod notification_attach {
             ));
             assert!(!handle.is_null());
             drop(host);
-            let target_epoch = app.tabs[0].scene.geometry_epoch;
+            let target_epoch = app.tabs[0].scene.epochs.geometry_epoch;
             assert!(
                 target_epoch > baseline_epoch,
                 "fresh boot {boot}: the plugin write must bump the geometry epoch"

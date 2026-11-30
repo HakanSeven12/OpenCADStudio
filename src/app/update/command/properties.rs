@@ -746,7 +746,7 @@ impl OpenCADStudio {
                             }
                         }
                     });
-                    self.tabs[i].scene.camera_generation += 1;
+                    self.tabs[i].scene.epochs.camera_generation += 1;
                 } else {
                     self.invalidate_property_targets(i, &handles);
                     self.refresh_properties();

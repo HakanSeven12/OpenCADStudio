@@ -897,7 +897,7 @@ mod tests {
         let i = app.active_tab;
         let before = (
             app.tabs[i].edit_revision,
-            app.tabs[i].scene.geometry_epoch,
+            app.tabs[i].scene.epochs.geometry_epoch,
             app.tabs[i].dirty,
             history_depth(app),
         );
@@ -907,7 +907,7 @@ mod tests {
         assert_eq!(response["code"], code, "{response}");
         let after = (
             app.tabs[i].edit_revision,
-            app.tabs[i].scene.geometry_epoch,
+            app.tabs[i].scene.epochs.geometry_epoch,
             app.tabs[i].dirty,
             history_depth(app),
         );
@@ -935,14 +935,14 @@ mod tests {
         let i = app.active_tab;
         let before = (
             app.tabs[i].edit_revision,
-            app.tabs[i].scene.geometry_epoch,
+            app.tabs[i].scene.epochs.geometry_epoch,
             app.tabs[i].dirty,
             history_depth(&app),
         );
         assert!(list(&mut app).is_empty());
         let after = (
             app.tabs[i].edit_revision,
-            app.tabs[i].scene.geometry_epoch,
+            app.tabs[i].scene.epochs.geometry_epoch,
             app.tabs[i].dirty,
             history_depth(&app),
         );

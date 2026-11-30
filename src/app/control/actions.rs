@@ -893,7 +893,7 @@ impl OpenCADStudio {
         let original_window = self.plot_window;
         let original_style = self.active_plot_style.clone();
         let original_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
-        let original_camera_generation = self.tabs[i].scene.camera_generation;
+        let original_camera_generation = self.tabs[i].scene.epochs.camera_generation;
         // A requested table is only a fallback when the request enables it.
         // Otherwise `page.plot_style = None` would be undone at export time.
         let export_style = loaded_style.as_ref().filter(|_| request.apply_plot_styles);
@@ -1078,7 +1078,7 @@ impl OpenCADStudio {
         self.plot_window = original_window;
         self.active_plot_style = original_style;
         *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
-        self.tabs[i].scene.camera_generation = original_camera_generation;
+        self.tabs[i].scene.epochs.camera_generation = original_camera_generation;
         let pages = built.map_err(|e| failure("plot_failed", e))?;
         if req["per_page"].as_bool().unwrap_or(false) {
             // One file per layout: <stem>-<Layout>.pdf/.svg beside the requested

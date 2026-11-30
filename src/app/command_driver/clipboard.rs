@@ -1184,7 +1184,7 @@ mod paste_entities_kernel_tests {
         app.clipboard = entities;
         app.clipboard_deps = deps;
         app.active_tab = tab;
-        let epoch_before = app.tabs[tab].scene.geometry_epoch;
+        let epoch_before = app.tabs[tab].scene.epochs.geometry_epoch;
         let records_before = app.tabs[tab].scene.document.block_records.len();
         let handles = app.finalize_paste(
             tab,

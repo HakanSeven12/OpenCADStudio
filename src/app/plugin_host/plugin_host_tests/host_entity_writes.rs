@@ -36,7 +36,7 @@ fn update_entity_replaces_in_place_preserving_handle() {
     let h = host.add_entity(EntityType::Point(Point::at(document::types::Vector3::new(
         1.0, 1.0, 0.0,
     ))));
-    let epoch_before = host.app.tabs[0].scene.geometry_epoch;
+    let epoch_before = host.app.tabs[0].scene.epochs.geometry_epoch;
 
     // Edit a snapshot copy (as a plugin would) and commit it.
     let mut edited = host.document().get_entity(h).unwrap().clone();
@@ -50,7 +50,7 @@ fn update_entity_replaces_in_place_preserving_handle() {
         .expect("entity kept its handle");
     assert_eq!(got.common().layer, "PLUGIN_EDIT");
     assert_ne!(
-        host.app.tabs[0].scene.geometry_epoch, epoch_before,
+        host.app.tabs[0].scene.epochs.geometry_epoch, epoch_before,
         "update should bump geometry"
     );
 

@@ -32,7 +32,7 @@ fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
         .scene
         .add_entity(document::EntityType::Line(line));
     app.tabs[i].scene.select_entity(handle, true);
-    let epoch = app.tabs[i].scene.geometry_epoch;
+    let epoch = app.tabs[i].scene.epochs.geometry_epoch;
     let _ = app.update(Message::Ribbon(RibbonMsg::LayerColorChanged {
         layer: "ZULU".into(),
         color: Color::Index(1),
@@ -66,7 +66,7 @@ fn ribbon_layer_color_changes_only_named_layer_and_supports_undo() {
         app.tabs[i].scene.document.header.current_entity_color,
         creation
     );
-    assert!(app.tabs[i].scene.geometry_epoch > epoch);
+    assert!(app.tabs[i].scene.epochs.geometry_epoch > epoch);
     assert_eq!(app.tabs[i].recent_colors.first(), Some(&Color::Index(1)));
     app.undo_active_tab();
     assert_eq!(

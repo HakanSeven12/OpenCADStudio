@@ -289,7 +289,7 @@ fn cursor_motion_with_nearest_snap_never_runs_snapping_during_editing() {
     app.snapper.snap_enabled = true;
     app.snapper.enabled.insert(crate::snap::SnapType::Nearest);
     start(&mut app, handle);
-    let epoch = app.tabs[app.active_tab].scene.geometry_epoch;
+    let epoch = app.tabs[app.active_tab].scene.epochs.geometry_epoch;
     for p in [
         iced::Point::new(400.0, 300.0),
         iced::Point::new(410.0, 320.0),
@@ -299,7 +299,7 @@ fn cursor_motion_with_nearest_snap_never_runs_snapping_during_editing() {
         assert!(app.tabs[app.active_tab].snap_result.is_none());
         assert!(app.snap_dwell.is_none());
     }
-    assert_eq!(app.tabs[app.active_tab].scene.geometry_epoch, epoch);
+    assert_eq!(app.tabs[app.active_tab].scene.epochs.geometry_epoch, epoch);
     assert_eq!(source(&app, handle), "typing");
 }
 

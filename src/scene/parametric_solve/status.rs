@@ -101,7 +101,7 @@ impl Scene {
             let cache = self.caches.constraint_status_cache.borrow();
             if let Some(entry) = &cache.entry {
                 if entry.definition == definition
-                    && entry.epoch == self.geometry_epoch
+                    && entry.epoch == self.epochs.geometry_epoch
                     && entry.constraints == set.constraints
                     && entry.parameters == self.parametrics.named_parameters
                     && entry.local == set.local_parameters
@@ -124,7 +124,7 @@ impl Scene {
         }
         self.caches.constraint_status_cache.borrow_mut().entry = Some(CacheEntry {
             definition,
-            epoch: self.geometry_epoch,
+            epoch: self.epochs.geometry_epoch,
             constraints: set.constraints.clone(),
             parameters: self.parametrics.named_parameters.clone(),
             local: set.local_parameters.clone(),

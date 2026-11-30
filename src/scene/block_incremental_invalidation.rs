@@ -64,7 +64,7 @@ fn bump_entities_with_block_deps_preserves_unrelated_caches() {
     let before_cache = scene.active_block_cache_arc();
     let unrelated_defn_before = before_cache.defn_ptr("Unrelated").unwrap();
     let child_defn_before = before_cache.defn_ptr("Child").unwrap();
-    let epoch_before = scene.geometry_epoch;
+    let epoch_before = scene.epochs.geometry_epoch;
 
     if let Some(EntityType::Line(line)) = scene.document.get_entity_mut(child_line) {
         line.end.x = 6.0;

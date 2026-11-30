@@ -12,9 +12,9 @@ fn as_map(v: Option<Vec<(Handle, ChangeKind)>>) -> Option<HashMap<Handle, Change
 #[test]
 fn replay_reports_changes_since_a_synced_epoch() {
     let mut s = Scene::new();
-    let e0 = s.geometry_epoch;
+    let e0 = s.epochs.geometry_epoch;
     s.bump_entities(&[(h(10), ChangeKind::Added)]);
-    let e1 = s.geometry_epoch;
+    let e1 = s.epochs.geometry_epoch;
     s.bump_entities(&[(h(11), ChangeKind::Modified)]);
 
     // From e0 we see both; from e1 only the second.
@@ -29,7 +29,7 @@ fn replay_reports_changes_since_a_synced_epoch() {
 #[test]
 fn added_then_removed_cancels() {
     let mut s = Scene::new();
-    let e0 = s.geometry_epoch;
+    let e0 = s.epochs.geometry_epoch;
     s.bump_entities(&[(h(20), ChangeKind::Added)]);
     s.bump_entities(&[(h(20), ChangeKind::Removed)]);
     let m = as_map(s.replay_since(e0)).unwrap();
@@ -42,7 +42,7 @@ fn added_then_removed_cancels() {
 #[test]
 fn modified_then_removed_is_removed() {
     let mut s = Scene::new();
-    let e0 = s.geometry_epoch;
+    let e0 = s.epochs.geometry_epoch;
     s.bump_entities(&[(h(21), ChangeKind::Modified)]);
     s.bump_entities(&[(h(21), ChangeKind::Removed)]);
     assert_eq!(
@@ -54,7 +54,7 @@ fn modified_then_removed_is_removed() {
 #[test]
 fn full_bump_forces_rebuild() {
     let mut s = Scene::new();
-    let e0 = s.geometry_epoch;
+    let e0 = s.epochs.geometry_epoch;
     s.bump_entities(&[(h(30), ChangeKind::Added)]);
     s.bump_geometry(); // full delta
     assert!(s.replay_since(e0).is_none(), "a spanned full delta ⇒ None");
@@ -66,7 +66,7 @@ fn insert_add_and_update_publish_targeted_deltas() {
     use document::types::Vector3;
 
     let mut s = Scene::new();
-    let before_add = s.geometry_epoch;
+    let before_add = s.epochs.geometry_epoch;
     let handle = s.add_entity(EntityType::Insert(Insert::new(
         "EXISTING_BLOCK",
         Vector3::new(0.0, 0.0, 0.0),
@@ -77,7 +77,7 @@ fn insert_add_and_update_publish_targeted_deltas() {
         "adding an INSERT must not force a whole-drawing rebuild"
     );
 
-    let before_update = s.geometry_epoch;
+    let before_update = s.epochs.geometry_epoch;
     let mut edited = s.document.get_entity(handle).cloned().unwrap();
     if let EntityType::Insert(insert) = &mut edited {
         insert.insert_point.x = 25.0;
@@ -110,13 +110,13 @@ fn dependency_categories_invalidate_only_affected_render_handles() {
     annotative.is_annotative = true;
     let annotative = s.add_entity(EntityType::MText(Box::new(annotative)));
 
-    let before_points = s.geometry_epoch;
+    let before_points = s.epochs.geometry_epoch;
     s.invalidate_point_dependencies();
     let points = as_map(s.replay_since(before_points)).unwrap();
     assert_eq!(points.len(), 1);
     assert_eq!(points.get(&point), Some(&ChangeKind::Modified));
 
-    let before_text = s.geometry_epoch;
+    let before_text = s.epochs.geometry_epoch;
     s.invalidate_text_geometry_dependencies();
     let texts = as_map(s.replay_since(before_text)).unwrap();
     assert_eq!(texts.get(&text), Some(&ChangeKind::Modified));
@@ -124,7 +124,7 @@ fn dependency_categories_invalidate_only_affected_render_handles() {
     assert!(!texts.contains_key(&line));
     assert!(!texts.contains_key(&point));
 
-    let before_annotation = s.geometry_epoch;
+    let before_annotation = s.epochs.geometry_epoch;
     s.invalidate_annotation_dependencies();
     let annotation = as_map(s.replay_since(before_annotation)).unwrap();
     assert_eq!(annotation.len(), 1);
@@ -147,14 +147,14 @@ fn object_visibility_uses_entity_deltas() {
     )));
 
     s.selection_set.selected.insert(hidden);
-    let before_hide = s.geometry_epoch;
+    let before_hide = s.epochs.geometry_epoch;
     s.hide_selected();
     let hide = as_map(s.replay_since(before_hide)).unwrap();
     assert_eq!(hide.len(), 1);
     assert_eq!(hide.get(&hidden), Some(&ChangeKind::Modified));
     assert!(!hide.contains_key(&untouched));
 
-    let before_show = s.geometry_epoch;
+    let before_show = s.epochs.geometry_epoch;
     s.end_isolation();
     let show = as_map(s.replay_since(before_show)).unwrap();
     assert_eq!(show.len(), 1);
@@ -164,7 +164,7 @@ fn object_visibility_uses_entity_deltas() {
 #[test]
 fn ring_overflow_forces_rebuild() {
     let mut s = Scene::new();
-    let e0 = s.geometry_epoch;
+    let e0 = s.epochs.geometry_epoch;
     for i in 0..(GEOMETRY_JOURNAL_CAP as u64 + 5) {
         s.bump_entities(&[(h(1000 + i), ChangeKind::Added)]);
     }
@@ -173,7 +173,7 @@ fn ring_overflow_forces_rebuild() {
         "a consumer older than the ring floor ⇒ None"
     );
     // A recent consumer is still replayable.
-    let recent = s.geometry_epoch;
+    let recent = s.epochs.geometry_epoch;
     s.bump_entities(&[(h(9999), ChangeKind::Added)]);
     assert!(s.replay_since(recent).is_some());
 }
@@ -445,10 +445,10 @@ fn imported_model_space_hatch_without_layout_object_is_a_layer_target() {
     assert!(!targets.touches_block_definition);
 
     scene.document.layers.get_mut("Shadows").unwrap().flags.off = true;
-    let epoch = scene.geometry_epoch;
+    let epoch = scene.epochs.geometry_epoch;
     scene.invalidate_layer_dependencies(&["Shadows".to_string()]);
     assert_ne!(
-        scene.geometry_epoch, epoch,
+        scene.epochs.geometry_epoch, epoch,
         "the cached hatch needs an entity delta"
     );
 }
@@ -492,13 +492,13 @@ fn linetype_dependency_invalidation_stays_incremental_for_direct_and_bylayer_use
     let plain_line = Line::from_points(Vector3::new(0.0, 4.0, 0.0), Vector3::new(10.0, 4.0, 0.0));
     let plain = scene.add_entity(EntityType::Line(plain_line));
 
-    let epoch_before = scene.geometry_epoch;
-    let block_epoch_before = scene.block_epoch;
+    let epoch_before = scene.epochs.geometry_epoch;
+    let block_epoch_before = scene.epochs.block_epoch;
 
     scene.invalidate_linetype_dependencies(&["DASHED".to_string()]);
 
-    assert_ne!(scene.geometry_epoch, epoch_before);
-    assert_eq!(scene.block_epoch, block_epoch_before);
+    assert_ne!(scene.epochs.geometry_epoch, epoch_before);
+    assert_eq!(scene.epochs.block_epoch, block_epoch_before);
     let deltas = scene
         .replay_since(epoch_before)
         .expect("linetype invalidation must emit an incremental delta");
@@ -599,7 +599,7 @@ fn prepared_open_geometry_keeps_layout_for_the_first_edit_patch() {
             .borrow()
             .as_ref()
             .map(|(epoch, _)| *epoch),
-        Some(scene.geometry_epoch),
+        Some(scene.epochs.geometry_epoch),
         "the loader's entity index must be installed under the receiving scene epoch",
     );
 
@@ -985,7 +985,7 @@ fn undoing_an_erase_gives_every_entity_its_draw_depth_back() {
 #[test]
 fn category_gate_keeps_unrelated_caches_warm() {
     let mut s = Scene::new();
-    let e0 = s.geometry_epoch;
+    let e0 = s.epochs.geometry_epoch;
     // Editing handles NOT in the (empty) hatch category leaves it valid.
     s.bump_entities(&[(h(40), ChangeKind::Modified)]);
     assert!(
@@ -1257,7 +1257,7 @@ fn plain_line_erase_keeps_unrelated_category_and_text_caches_warm() {
         Vector3::new(0.0, 0.0, 0.0),
         Vector3::new(1.0, 0.0, 0.0),
     )));
-    let cached_epoch = s.geometry_epoch;
+    let cached_epoch = s.epochs.geometry_epoch;
     s.erase_entities(&[line]);
 
     assert!(
@@ -1286,7 +1286,7 @@ fn plain_line_erase_keeps_unrelated_category_and_text_caches_warm() {
 fn erasing_broken_raster_reference_invalidates_text_cache() {
     let mut s = Scene::new();
     let image = s.add_entity(EntityType::RasterImage(broken_raster("erase")));
-    let cached_epoch = s.geometry_epoch;
+    let cached_epoch = s.epochs.geometry_epoch;
     s.erase_entities(&[image]);
 
     assert!(
@@ -1301,7 +1301,7 @@ fn erasing_broken_raster_reference_invalidates_text_cache() {
 #[test]
 fn attaching_broken_raster_reference_invalidates_text_cache() {
     let mut s = Scene::new();
-    let cached_epoch = s.geometry_epoch;
+    let cached_epoch = s.epochs.geometry_epoch;
     s.add_entity(EntityType::RasterImage(broken_raster("attach")));
 
     assert!(
@@ -1329,7 +1329,7 @@ fn erasing_resolvable_raster_keeps_text_cache_warm() {
         10.0,
         10.0,
     )));
-    let cached_epoch = s.geometry_epoch;
+    let cached_epoch = s.epochs.geometry_epoch;
     s.erase_entities(&[image]);
 
     assert!(s.text_unchanged(cached_epoch));

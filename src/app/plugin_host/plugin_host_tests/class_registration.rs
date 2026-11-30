@@ -360,7 +360,7 @@ fn plugin_class_instance_refusals_change_nothing_and_record_no_steps() {
         host.register_plugin_class("PLUGIN", &traverse_class())
             .is_ok()
     );
-    let epoch_before = host.app.tabs[0].scene.geometry_epoch;
+    let epoch_before = host.app.tabs[0].scene.epochs.geometry_epoch;
     // Unregistered class.
     let mut ghost = traverse_instance();
     ghost.class_id = "GHOST".to_owned();
@@ -384,5 +384,5 @@ fn plugin_class_instance_refusals_change_nothing_and_record_no_steps() {
             .is_err()
     );
     assert_eq!(host.document().entities().count(), 0);
-    assert_eq!(host.app.tabs[0].scene.geometry_epoch, epoch_before);
+    assert_eq!(host.app.tabs[0].scene.epochs.geometry_epoch, epoch_before);
 }

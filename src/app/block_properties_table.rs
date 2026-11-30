@@ -45,7 +45,7 @@ impl OpenCADStudio {
         self.block_properties_table = Some(State {
             document: tab.id,
             definition,
-            epoch: tab.scene.geometry_epoch,
+            epoch: tab.scene.epochs.geometry_epoch,
             original,
             must_match,
             columns,
@@ -104,7 +104,7 @@ impl OpenCADStudio {
         let tab = &self.tabs[i];
         let stale = tab.id != state.document
             || tab.active_block_edit_session().map(|s| s.br_handle) != Some(state.definition)
-            || tab.scene.geometry_epoch != state.epoch
+            || tab.scene.epochs.geometry_epoch != state.epoch
             || table::table(&tab.scene.document, state.definition)
                 .ok()
                 .flatten()

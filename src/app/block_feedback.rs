@@ -190,7 +190,7 @@ impl OpenCADStudio {
             if let Some((session, selected)) =
                 tab.active_block_edit_session().zip(tab.selected_authoring)
             {
-                let key = (tab.id, tab.scene.geometry_epoch, selected);
+                let key = (tab.id, tab.scene.epochs.geometry_epoch, selected);
                 let mut cache = self.block_dependency_cache.borrow_mut();
                 if cache.as_ref().is_none_or(|entry| entry.key != key) {
                     let handles =

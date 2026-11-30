@@ -18,7 +18,7 @@ impl OpenCADStudio {
 
         // If the camera moved since we last synced, write it back to
         // the document and mark the file dirty.
-        let gen = self.tabs[i].scene.camera_generation;
+        let gen = self.tabs[i].scene.epochs.camera_generation;
         if gen != self.tabs[i].last_synced_camera_gen {
             self.tabs[i].last_synced_camera_gen = gen;
             if self.tabs[i].active_block_edit.is_some() {

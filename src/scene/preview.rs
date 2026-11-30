@@ -98,7 +98,7 @@ impl Scene {
             return std::sync::Arc::new(Vec::new());
         }
         if let Some((epoch, sig, models)) = self.caches.selected_hatch_overlay_cache.borrow().as_ref() {
-            if *epoch == self.geometry_epoch && *sig == selection_sig {
+            if *epoch == self.epochs.geometry_epoch && *sig == selection_sig {
                 return std::sync::Arc::clone(models);
             }
         }
@@ -156,7 +156,7 @@ impl Scene {
             );
         }
         *self.caches.selected_hatch_overlay_cache.borrow_mut() = Some((
-            self.geometry_epoch,
+            self.epochs.geometry_epoch,
             selection_sig,
             std::sync::Arc::clone(&models),
         ));

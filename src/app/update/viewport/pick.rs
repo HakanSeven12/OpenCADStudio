@@ -746,8 +746,8 @@ impl OpenCADStudio {
         {
             let scene = &self.tabs[i].scene;
             let same_source = cache.tab_id == self.tabs[i].id
-                && cache.geometry_epoch == scene.geometry_epoch
-                && cache.camera_generation == scene.camera_generation
+                && cache.geometry_epoch == scene.epochs.geometry_epoch
+                && cache.camera_generation == scene.epochs.camera_generation
                 && cache.anchor == a
                 && cache.crossing == crossing
                 && cache.bounds == bounds
@@ -816,8 +816,8 @@ impl OpenCADStudio {
         if let Some(index) = index {
             self.box_preview_cache = Some(crate::app::BoxPreviewCache {
                 tab_id: self.tabs[i].id,
-                geometry_epoch: self.tabs[i].scene.geometry_epoch,
-                camera_generation: self.tabs[i].scene.camera_generation,
+                geometry_epoch: self.tabs[i].scene.epochs.geometry_epoch,
+                camera_generation: self.tabs[i].scene.epochs.camera_generation,
                 anchor: a,
                 cursor: p,
                 crossing,

@@ -835,13 +835,13 @@ mod display_read_tests {
             "the box shows during the read"
         );
         test_wait_for_read(&path);
-        let epoch = app.tabs[app.active_tab].scene.geometry_epoch;
+        let epoch = app.tabs[app.active_tab].scene.epochs.geometry_epoch;
         let _ = app.update(Message::PointCloudRead(point_cloud::ReadDone {
             path: path.clone(),
             failure: None,
         }));
         assert_ne!(
-            app.tabs[app.active_tab].scene.geometry_epoch, epoch,
+            app.tabs[app.active_tab].scene.epochs.geometry_epoch, epoch,
             "the drawing draws the cloud again"
         );
         let document = &app.tabs[app.active_tab].scene.document;

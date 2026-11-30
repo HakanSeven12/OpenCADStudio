@@ -532,7 +532,7 @@ fn layout_with_margins_and_stale_limmin(
             }
         }
     }
-    app.tabs[i].scene.geometry_epoch += 1;
+    app.tabs[i].scene.epochs.geometry_epoch += 1;
     app
 }
 
@@ -626,7 +626,7 @@ fn layout_sheet_origin_follows_the_paper_image_origin() {
             }
         }
     }
-    app.tabs[i].scene.geometry_epoch += 1;
+    app.tabs[i].scene.epochs.geometry_epoch += 1;
     let ((x0, y0), _) = app.tabs[i].scene.paper_limits().unwrap();
     assert!(
         (x0 - 38.0).abs() < 1e-9 && (y0 - 22.0).abs() < 1e-9,

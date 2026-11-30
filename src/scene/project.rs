@@ -45,7 +45,7 @@ impl Scene {
             if !plot {
                 let cache = self.caches.paper_projected_cache.borrow();
                 if let Some((cached_epoch, ref wires)) = cache.get(&vp_handle) {
-                    if *cached_epoch == self.geometry_epoch {
+                    if *cached_epoch == self.epochs.geometry_epoch {
                         result.extend_from_slice(wires);
                         continue;
                     }
@@ -527,7 +527,7 @@ impl Scene {
             if !plot {
                 self.caches.paper_projected_cache
                     .borrow_mut()
-                    .insert(vp_handle, (self.geometry_epoch, projected.clone()));
+                    .insert(vp_handle, (self.epochs.geometry_epoch, projected.clone()));
             }
             result.extend(projected);
         }

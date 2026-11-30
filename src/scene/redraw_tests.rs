@@ -31,8 +31,8 @@ fn render_instance_id_is_per_scene_and_stable() {
 #[test]
 fn request_resolves_to_instance_ids_and_consumes_per_id() {
     let scene = Scene::new(); // default: one model tile, index 0, active
-    let geom_before = scene.geometry_epoch;
-    let block_before = scene.block_epoch;
+    let geom_before = scene.epochs.geometry_epoch;
+    let block_before = scene.epochs.block_epoch;
 
     // Active -> the active model tile's instance_id.
     scene.request_refresh(ViewportRefreshScope::Active);
@@ -53,11 +53,11 @@ fn request_resolves_to_instance_ids_and_consumes_per_id() {
 
     // REDRAW never touches geometry / block epochs.
     assert_eq!(
-        scene.geometry_epoch, geom_before,
+        scene.epochs.geometry_epoch, geom_before,
         "REDRAW must not bump geometry_epoch"
     );
     assert_eq!(
-        scene.block_epoch, block_before,
+        scene.epochs.block_epoch, block_before,
         "REDRAW must not bump block_epoch"
     );
 }

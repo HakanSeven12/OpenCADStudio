@@ -4211,7 +4211,7 @@ impl Scene {
         self.models.block_meshes = HashMap::default();
         self.models.solid_models = HashMap::default();
         *self.view_state.camera.borrow_mut() = Camera::default();
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
         // A brand-new/replaced document has none of these yet — without
         // resetting them, a "new"/"open" (e.g. via automation, which reuses
         // this same reset) would leak the previous document's constraints

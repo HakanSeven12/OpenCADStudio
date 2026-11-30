@@ -6,7 +6,7 @@ impl Scene {
         {
             let cache = self.caches.paper_viewport_cache.borrow();
             if let Some(cache) = cache.get(&self.current_layout) {
-                if cache.epoch == self.geometry_epoch && cache.layout == self.current_layout {
+                if cache.epoch == self.epochs.geometry_epoch && cache.layout == self.current_layout {
                     return (cache.layout_block, cache.sheet, Arc::clone(&cache.content));
                 }
             }
@@ -60,7 +60,7 @@ impl Scene {
         self.caches.paper_viewport_cache.borrow_mut().insert(
             self.current_layout.clone(),
             PaperViewportCache {
-                epoch: self.geometry_epoch,
+                epoch: self.epochs.geometry_epoch,
                 layout: self.current_layout.clone(),
                 layout_block,
                 sheet,
@@ -276,7 +276,7 @@ impl Scene {
             .filter(|h| self.viewport_displays_content(**h))
             .filter_map(|h| depths.get(&h.value()).copied())
             .min_by(|a, b| (a[0], a[1]).partial_cmp(&(b[0], b[1])).unwrap_or(std::cmp::Ordering::Equal))?;
-        let key = self.geometry_epoch.rotate_left(32)
+        let key = self.epochs.geometry_epoch.rotate_left(32)
             ^ (Arc::as_ptr(&depths) as usize as u64)
             ^ (u64::from(first[0].to_bits()) << 32 | u64::from(first[1].to_bits())).rotate_left(7);
         let viewports = content.iter().map(|h| h.value()).collect();
@@ -369,7 +369,7 @@ impl Scene {
                 .borrow_mut()
                 .get_mut(&self.current_layout)
             {
-                cache.epoch = self.geometry_epoch;
+                cache.epoch = self.epochs.geometry_epoch;
             }
             return models;
         }
@@ -385,7 +385,7 @@ impl Scene {
         self.caches.paper_sheet_render_cache.borrow_mut().insert(
             self.current_layout.clone(),
             PaperSheetRenderCache {
-                epoch: self.geometry_epoch,
+                epoch: self.epochs.geometry_epoch,
                 layout: self.current_layout.clone(),
                 selected,
                 paper_bg: self.view_state.paper_bg_color,

@@ -35,7 +35,7 @@ impl OpenCADStudio {
                 viewport.twist_angle = saved.6;
                 viewport.status.perspective = saved.7;
             }
-            self.tabs[i].scene.camera_generation += 1;
+            self.tabs[i].scene.epochs.camera_generation += 1;
         }
         self.tabs[i].dirty = true;
         self.tabs[i].scene.clear_preview_wire();
@@ -151,7 +151,7 @@ impl OpenCADStudio {
             changes.push((clip, crate::scene::ChangeKind::Modified));
         }
         scene.bump_entities(&changes);
-        scene.camera_generation += 1;
+        scene.epochs.camera_generation += 1;
         self.tabs[i].dirty = true;
         self.restore_pre_cmd_tangent();
     }
@@ -668,7 +668,7 @@ impl OpenCADStudio {
         } else {
             set(&mut self.tabs[i].scene.view_state.camera.borrow_mut());
         }
-        self.tabs[i].scene.camera_generation += 1;
+        self.tabs[i].scene.epochs.camera_generation += 1;
         if let Some(prompt) = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt()) {
             self.command_line.push_info(&prompt);
         }

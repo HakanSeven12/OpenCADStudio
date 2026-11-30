@@ -2002,7 +2002,7 @@ impl OpenCADStudio {
             return json!({
                 "ok":true,
                 "document_id":tab.id,
-                "geometry_revision":tab.scene.geometry_epoch,
+                "geometry_revision":tab.scene.epochs.geometry_epoch,
                 "handles":[format!("{:X}",first.value()),format!("{:X}",second.value())],
                 "count":crossings.len(),
                 "intersections":crossings.into_iter().map(|crossing|json!({
@@ -2276,7 +2276,7 @@ impl OpenCADStudio {
         json!({
             "ok": true,
             "document_id":tab.id,
-            "geometry_revision":tab.scene.geometry_epoch,
+            "geometry_revision":tab.scene.epochs.geometry_epoch,
             "count": count,
             "returned": entities.len(),
             "next_offset": (offset + entities.len() < count).then_some(offset + entities.len()),
@@ -2675,7 +2675,7 @@ mod tests {
         let after = app.last_plugin_document.expect("line edit published");
         assert_eq!(after.0, app.tabs[app.active_tab].id);
         assert_ne!(after, before);
-        assert_eq!(after.1, app.tabs[app.active_tab].scene.geometry_epoch);
+        assert_eq!(after.1, app.tabs[app.active_tab].scene.epochs.geometry_epoch);
         app.automation_op(r#"{"op":"query","type":"Line"}"#);
         assert_eq!(app.last_plugin_document, Some(after));
     }
@@ -2938,7 +2938,7 @@ mod tests {
         drop(host);
         app.notify_plugins_document_changed();
 
-        let epoch = app.tabs[tab].scene.geometry_epoch;
+        let epoch = app.tabs[tab].scene.epochs.geometry_epoch;
         let log = plugin_dispatch_log();
         let changed: Vec<_> = log
             .iter()
@@ -3104,7 +3104,7 @@ mod tests {
         assert!(app.tabs[tab].scene.is_reference_only(handle));
 
         app.notify_plugins_document_changed();
-        let epoch = app.tabs[tab].scene.geometry_epoch;
+        let epoch = app.tabs[tab].scene.epochs.geometry_epoch;
         let log = plugin_dispatch_log();
         let changed: Vec<_> = log
             .iter()
@@ -3167,7 +3167,7 @@ mod tests {
         let mut app = super::OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let epoch = app.tabs[i].scene.geometry_epoch;
+        let epoch = app.tabs[i].scene.epochs.geometry_epoch;
         let selected: Vec<document::Handle> = app.tabs[i].scene.selection_set.selected.iter().copied().collect();
 
         let _ = plugin_dispatch_log();
@@ -3176,7 +3176,7 @@ mod tests {
         app.notify_plugins_document_opened();
         let log = plugin_dispatch_log();
 
-        assert_eq!(app.tabs[i].scene.geometry_epoch, epoch);
+        assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, epoch);
         assert_eq!(
             app.tabs[i]
                 .scene
@@ -4688,8 +4688,8 @@ DEAD
             "request_id":"mixed-common-properties",
             "document_id":app.tabs[i].id,
             "revision":app.tabs[i].edit_revision,
-            "geometry_revision":app.tabs[i].scene.geometry_epoch,
-            "camera_revision":app.tabs[i].scene.camera_generation,
+            "geometry_revision":app.tabs[i].scene.epochs.geometry_epoch,
+            "camera_revision":app.tabs[i].scene.epochs.camera_generation,
             "selection":[],
             "client_id":"test",
             "steps":[],
@@ -4854,7 +4854,7 @@ DEAD
             .clone();
         let undo_before = app.tabs[i].history.undo_stack.len();
         let revision_before = app.tabs[i].edit_revision;
-        let geometry_before = app.tabs[i].scene.geometry_epoch;
+        let geometry_before = app.tabs[i].scene.epochs.geometry_epoch;
 
         let missing = entities_set_core(
             &mut app,
@@ -4880,7 +4880,7 @@ DEAD
         }
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
         assert_eq!(app.tabs[i].edit_revision, revision_before);
-        assert_eq!(app.tabs[i].scene.geometry_epoch, geometry_before);
+        assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, geometry_before);
         assert!(!app.tabs[i].dirty);
 
         {
@@ -4912,7 +4912,7 @@ DEAD
         );
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
         assert_eq!(app.tabs[i].edit_revision, revision_before);
-        assert_eq!(app.tabs[i].scene.geometry_epoch, geometry_before);
+        assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, geometry_before);
         assert!(!app.tabs[i].dirty);
     }
 
@@ -4930,7 +4930,7 @@ DEAD
             .unwrap()
             .clone();
         let undo_before = app.tabs[i].history.undo_stack.len();
-        let geometry_before = app.tabs[i].scene.geometry_epoch;
+        let geometry_before = app.tabs[i].scene.epochs.geometry_epoch;
         let text = handle_text(handle);
         let cases = [
             ("invalid_layer", json!({"layer":null})),
@@ -4968,7 +4968,7 @@ DEAD
                 &before
             );
             assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
-            assert_eq!(app.tabs[i].scene.geometry_epoch, geometry_before);
+            assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, geometry_before);
             assert!(!app.tabs[i].dirty);
         }
 
@@ -4990,7 +4990,7 @@ DEAD
                 &before
             );
             assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
-            assert_eq!(app.tabs[i].scene.geometry_epoch, geometry_before);
+            assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, geometry_before);
             assert!(!app.tabs[i].dirty);
         }
     }
@@ -5011,7 +5011,7 @@ DEAD
         let undo_before = app.tabs[i].history.undo_stack.len();
         let redo_before = app.tabs[i].history.redo_stack.len();
         let revision_before = app.tabs[i].edit_revision;
-        let geometry_before = app.tabs[i].scene.geometry_epoch;
+        let geometry_before = app.tabs[i].scene.epochs.geometry_epoch;
         let request = json!({
             "op":"entities_set",
             "request_id":"replayed-noop",
@@ -5035,7 +5035,7 @@ DEAD
         assert_eq!(app.tabs[i].history.redo_stack.len(), redo_before);
         assert!(app.tabs[i].history.pending.is_none());
         assert_eq!(app.tabs[i].edit_revision, revision_before);
-        assert_eq!(app.tabs[i].scene.geometry_epoch, geometry_before);
+        assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, geometry_before);
         assert!(!app.tabs[i].dirty);
     }
 
@@ -5180,7 +5180,7 @@ DEAD
             .unwrap()
             .clone();
         let undo_before = app.tabs[i].history.undo_stack.len();
-        let geometry_before = app.tabs[i].scene.geometry_epoch;
+        let geometry_before = app.tabs[i].scene.epochs.geometry_epoch;
         let unchanged = entities_set_core(
             &mut app,
             json!({
@@ -5198,7 +5198,7 @@ DEAD
             &construction_before
         );
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
-        assert_eq!(app.tabs[i].scene.geometry_epoch, geometry_before);
+        assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, geometry_before);
         assert!(!app.tabs[i].dirty);
 
         let ordinary_before = app.tabs[i]
@@ -5246,7 +5246,7 @@ DEAD
             &ordinary_before
         );
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
-        assert_eq!(app.tabs[i].scene.geometry_epoch, geometry_before);
+        assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, geometry_before);
         assert!(!app.tabs[i].dirty);
     }
 
@@ -5275,7 +5275,7 @@ DEAD
             })
             .expect("block member line");
         let member = handle_text(line);
-        let geometry_before = app.tabs[i].scene.geometry_epoch;
+        let geometry_before = app.tabs[i].scene.epochs.geometry_epoch;
         let result = entities_set_core(&mut app, json!({"handles":[member],"color":4}));
         assert_eq!(result["ok"], true, "{result}");
         assert_eq!(result["result"]["written"], 1);
@@ -5471,14 +5471,14 @@ DEAD
         }));
 
         let history_after_write = app.tabs[i].history.undo_stack.len();
-        let geometry_after_write = app.tabs[i].scene.geometry_epoch;
+        let geometry_after_write = app.tabs[i].scene.epochs.geometry_epoch;
         let replay = entities_set_core(&mut app, request);
         assert_eq!(
             replay["result"],
             json!({"requested":10_000,"written":0,"unchanged":10_000})
         );
         assert_eq!(app.tabs[i].history.undo_stack.len(), history_after_write);
-        assert_eq!(app.tabs[i].scene.geometry_epoch, geometry_after_write);
+        assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, geometry_after_write);
 
         app.undo_active_tab();
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);

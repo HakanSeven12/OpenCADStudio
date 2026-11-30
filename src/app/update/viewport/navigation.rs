@@ -268,7 +268,7 @@ impl OpenCADStudio {
             }
         }
         self.tabs[i].sync_ucs_to_scene();
-        self.tabs[i].scene.camera_generation += 1;
+        self.tabs[i].scene.epochs.camera_generation += 1;
     }
 
     /// Commit the live UCS to its owning space. Model/viewport panes persist
@@ -300,7 +300,7 @@ impl OpenCADStudio {
                         .view_state.camera
                         .borrow_mut()
                         .apply_rigid_transform(&local_from_old);
-                    self.tabs[i].scene.camera_generation += 1;
+                    self.tabs[i].scene.epochs.camera_generation += 1;
                     self.tabs[i].dirty = true;
                 }
             }
@@ -356,7 +356,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn focus_model_pane(&mut self, idx: usize) {
         let i = self.active_tab;
         if self.tabs[i].scene.set_active_model_tile(idx) {
-            self.tabs[i].scene.camera_generation += 1;
+            self.tabs[i].scene.epochs.camera_generation += 1;
             self.sync_render_mode_to_active_tile(i);
             self.adopt_view_display(i);
         }

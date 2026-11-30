@@ -314,7 +314,7 @@ impl Scene {
                 self.scene.active_viewport = self.original_viewport;
                 self.scene.block_edit_block = self.original_block_edit;
                 *self.scene.view_state.camera.borrow_mut() = self.original_camera.clone();
-                self.scene.camera_generation = self.original_camera_generation;
+                self.scene.epochs.camera_generation = self.original_camera_generation;
                 self.scene
                     .last_model_wire_gen
                     .set(self.original_last_model_wire_gen);
@@ -341,7 +341,7 @@ impl Scene {
             && (!self.models.meshes.is_empty() || !self.models.block_meshes.is_empty());
 
         let original_camera = self.view_state.camera.borrow().clone();
-        let original_camera_generation = self.camera_generation;
+        let original_camera_generation = self.epochs.camera_generation;
         let original_wire_cache = if restore_wire_cache {
             self.wire_cache.borrow_mut().take()
         } else {
@@ -909,7 +909,7 @@ impl Scene {
         }
 
         if let Some(cache) = self.caches.paper_viewport_cache.borrow().get(&self.current_layout) {
-            if cache.epoch == self.geometry_epoch && cache.layout == self.current_layout {
+            if cache.epoch == self.epochs.geometry_epoch && cache.layout == self.current_layout {
                 return cache.paper_limits;
             }
         }

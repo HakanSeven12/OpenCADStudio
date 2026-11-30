@@ -2250,7 +2250,7 @@ fn bench_navigation_latency_and_coalescing(runner: &mut BenchmarkRunner) {
     for _ in 0..runs {
         let t0 = Instant::now();
         for _ in 0..n_frames {
-            scene.camera_generation += 1;
+            scene.epochs.camera_generation += 1;
             let prim = scene.build_viewports(
                 bounds,
                 document::entities::ViewportRenderMode::Wireframe2D,

@@ -204,7 +204,7 @@ impl Scene {
         category: u16,
         mut in_category: impl FnMut(Handle, ChangeKind) -> bool,
     ) -> bool {
-        if cached_epoch == self.geometry_epoch {
+        if cached_epoch == self.epochs.geometry_epoch {
             return true;
         }
         if cached_epoch < self.geometry_journal_floor.get() {
@@ -817,8 +817,8 @@ impl Scene {
         if touched.is_empty() {
             return;
         }
-        let from = self.block_epoch;
-        self.block_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+        let from = self.epochs.block_epoch;
+        self.epochs.block_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         // Switches made before the cache is rebuilt add up into one edit
         // from the cache's epoch. Once a cache was rebuilt at `from`, the
         // edit starts there: carrying the older base along made every
@@ -831,9 +831,9 @@ impl Scene {
         self.block_visibility_edits = match self.block_visibility_edits.take() {
             Some((base, to, mut existing)) if to == from && !rebuilt_at_from => {
                 existing.extend(touched);
-                Some((base, self.block_epoch, existing))
+                Some((base, self.epochs.block_epoch, existing))
             }
-            _ => Some((from, self.block_epoch, touched)),
+            _ => Some((from, self.epochs.block_epoch, touched)),
         };
     }
 
@@ -1186,7 +1186,7 @@ impl Scene {
             }
             // The block's cached drawing is stale once its texts change.
             if rebuilt {
-                self.block_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+                self.epochs.block_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
             }
         }
         // A restyle (layer on/off, colour, text or dimension style) moves no
@@ -1417,7 +1417,7 @@ impl Scene {
             self.has_ole_frames.set(Some(true));
         }
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
-        self.geometry_epoch = epoch;
+        self.epochs.geometry_epoch = epoch;
         self.invalidate_projection_bounds();
         {
             let mut tm = self.tess_memo.borrow_mut();
@@ -1713,7 +1713,7 @@ impl Scene {
 
     pub fn bump_geometry(&mut self) {
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
-        self.geometry_epoch = epoch;
+        self.epochs.geometry_epoch = epoch;
         self.invalidate_projection_bounds();
         // A full structural change may move lights between blocks or alter
         // layer visibility without naming the affected handles.
@@ -1727,7 +1727,7 @@ impl Scene {
         self.has_tables.set(None);
         // Default: also invalidate block definitions. Safe for every caller;
         // operations that know blocks are untouched use `bump_geometry_no_blocks`.
-        self.block_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+        self.epochs.block_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         // A change this coarse can carry a new document; re-determine whether
         // it holds associative centerlines or center marks.
         self.has_associative_centers.set(None);
@@ -1750,7 +1750,7 @@ impl Scene {
     /// rebuilt whatever derived caches it owns.
     pub fn bump_history_epoch(&mut self) {
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
-        self.geometry_epoch = epoch;
+        self.epochs.geometry_epoch = epoch;
         self.push_geometry_delta(epoch, Vec::new(), true);
     }
 
@@ -1770,7 +1770,7 @@ impl Scene {
     /// viewport's GPU slot. The multiplier is odd, so scenes never map one
     /// viewport id to the same key.
     pub(in crate::scene) fn render_instance_id(&self, inst: &ViewportInstance) -> u64 {
-        self.instance_id_for(inst) ^ self.render_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        self.instance_id_for(inst) ^ self.epochs.render_id.wrapping_mul(0x9E37_79B9_7F4A_7C15)
     }
 
     /// REDRAW core: resolve a scope to the concrete `instance_id`s it targets
@@ -1855,7 +1855,7 @@ impl Scene {
 
     pub(crate) fn bump_geometry_no_blocks_with(&mut self, full: bool) {
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
-        self.geometry_epoch = epoch;
+        self.epochs.geometry_epoch = epoch;
         self.invalidate_projection_bounds();
         self.caches.lighting_cache.borrow_mut().clear();
         *self.caches.document_render_env_cache.borrow_mut() = None;
@@ -1896,7 +1896,7 @@ impl Scene {
     /// creates, edits or removes a group object (and from undo / redo, which
     /// can restore them wholesale).
     pub fn bump_groups_epoch(&mut self) {
-        self.groups_epoch = self.groups_epoch.wrapping_add(1);
+        self.epochs.groups_epoch = self.epochs.groups_epoch.wrapping_add(1);
     }
 
     pub(crate) fn bump_selection_set(&mut self) {
@@ -1918,7 +1918,7 @@ impl Scene {
     /// back to false on settle, the frame renders hatches once and the
     /// scene-render cache holds that image, so a still view is full quality.
     pub fn navigating_lod(&self) -> bool {
-        let gen = self.camera_generation;
+        let gen = self.epochs.camera_generation;
         if gen != self.view_state.nav_last_gen.get() {
             self.view_state.nav_last_gen.set(gen);
             self.view_state.nav_changed_at.set(Some(iced::time::Instant::now()));

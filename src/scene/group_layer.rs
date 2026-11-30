@@ -318,7 +318,7 @@ impl Scene {
     fn selectable_group_snapshot(
         &self,
     ) -> std::sync::Arc<Vec<(Handle, std::sync::Arc<Vec<Handle>>)>> {
-        let epoch = self.groups_epoch;
+        let epoch = self.epochs.groups_epoch;
         let group_select = self.document.header.pick_style & 1 != 0;
         let mut snapshot = self.groups_snapshot.borrow_mut();
         if let Some((cached_epoch, cached_group_select, groups)) = snapshot.as_ref() {

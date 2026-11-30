@@ -2584,6 +2584,8 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
+    /// The counters the caches key on (`Epochs`).
+    pub epochs: Epochs,
     /// What the scene builds for each entity it draws beyond wires (`EntityModels`).
     pub models: EntityModels,
     /// How the scene draws what it shows (`DisplaySettings`).
@@ -2657,34 +2659,10 @@ pub struct Scene {
     /// Set when an entity creation or update automatically registers a novel
     /// layer into the document layer table, signalling the UI to refresh.
     pub layer_table_dirty: bool,
-    pub camera_generation: u64,
-    /// Incremented whenever geometry-affecting state changes (entities, selection,
-    /// preview wires, layer visibility, layout). The GPU pipeline uses this to
-    /// skip re-uploading unchanged geometry buffers every frame.
-    pub geometry_epoch: u64,
-    /// Geometry epoch represented by the model bounds cached on the live
-    /// camera. Projection and orientation changes refresh those bounds through
-    /// the same filtered fit path when this falls behind `geometry_epoch`.
-    projection_bounds_epoch: std::cell::Cell<u64>,
-    /// Separate epoch for the (expensive) block-definition tessellation cache.
-    /// Bumped together with `geometry_epoch` by `bump_geometry`, but NOT by
-    /// `bump_geometry_no_blocks` — so edits that provably can't change any
-    /// block definition (drawing a top-level entity, grip-moving an
-    /// entity/insert) re-tessellate only the visible wires (~baseline cost)
-    /// instead of rebuilding every block defn (the edit-time spike).
-    pub block_epoch: u64,
-    /// Process-wide identity of this scene, so that viewports of different
-    /// documents sharing the renderer keep separate GPU slots (#2304).
-    render_id: u64,
-    render_lifetime: Arc<()>,
     /// Layer visibility changes since a `block_epoch` (`from`, `to`, and the
     /// definitions they touched): a cache built at `from` is brought to `to`
     /// by rebuilding only those definitions, not all of them (#2696).
     block_visibility_edits: Option<(u64, u64, HashSet<String>)>,
-    /// Bumped whenever a group object is created, edited, or removed, and by
-    /// undo / redo (which can restore any of them). Invalidates
-    /// [`Scene::groups_snapshot`] so the next rollover sees the new groups.
-    pub groups_epoch: u64,
     /// Lazily rebuilt snapshot of every selectable group's member list, keyed
     /// by `(groups_epoch, PICKSTYLE group bit)`. Group-selection expansion used
     /// to scan ALL document objects on every pointer move, box-preview tick and
@@ -2728,9 +2706,6 @@ pub struct Scene {
     /// several times per gesture; replay the journal once per key instead
     /// of once per consult.
     interaction_overlay_changes: RefCell<Option<OverlayChanges>>,
-    /// Bumped when a full draw-order rebuild can move existing depths.
-    /// Cached uploads compare it before reusing baked depth values.
-    draw_depth_generation: std::cell::Cell<u64>,
     /// Shared empty map for 3-D wireframe, where true depth wins instead of
     /// the entity submission order used by the optimized 2-D style.
     no_draw_depths: Arc<HashMap<u64, [f32; 2]>>,
@@ -2762,19 +2737,12 @@ pub struct Scene {
     /// PSLTSCALE is handled by a per-viewport GPU uniform, so only real
     /// annotative entities require a scale-specific resident set.
     annotation_affects_wires: std::cell::Cell<Option<(u64, bool)>>,
-    /// Bump on any Layout object insert/remove/rename/reorder.
-    layout_epoch: u64,
     /// Layouts created in this session and not opened yet: the first time
     /// one opens it gets the LAYOUTCREATEVIEWPORT viewport.
     pub(crate) unopened_layouts: std::collections::HashSet<String>,
     /// The plot style table a layout's page setup takes when it is
     /// initialized on first opening.
     pub(crate) new_layout_plot_style: String,
-    /// Bump on any annotation-scale list mutation.
-    scale_epoch: u64,
-    /// Bump on any named-UCS table mutation (UCS SAVE / DELETE / RENAME,
-    /// record-API patch, file-open, undo Full-swap).
-    ucs_epoch: u64,
     /// Tables added or changed since the drawing was opened or last saved:
     /// their stored cell geometry is marked out of date (flag 7) in the
     /// next save.
@@ -2941,6 +2909,65 @@ pub struct Scene {
     /// [`UndoRecording`].
     undo_recording: Option<UndoRecording>,
 }
+
+/// The counters the caches key on: the camera generation and the geometry,
+/// projection, block, group, layout, scale and UCS epochs, the draw-depth
+/// generation, and the render id with its lifetime token.
+pub struct Epochs {
+    pub camera_generation: u64,
+    /// Incremented whenever geometry-affecting state changes (entities, selection,
+    /// preview wires, layer visibility, layout). The GPU pipeline uses this to
+    /// skip re-uploading unchanged geometry buffers every frame.
+    pub geometry_epoch: u64,
+    /// Geometry epoch represented by the model bounds cached on the live
+    /// camera. Projection and orientation changes refresh those bounds through
+    /// the same filtered fit path when this falls behind `geometry_epoch`.
+    projection_bounds_epoch: std::cell::Cell<u64>,
+    /// Separate epoch for the (expensive) block-definition tessellation cache.
+    /// Bumped together with `geometry_epoch` by `bump_geometry`, but NOT by
+    /// `bump_geometry_no_blocks` — so edits that provably can't change any
+    /// block definition (drawing a top-level entity, grip-moving an
+    /// entity/insert) re-tessellate only the visible wires (~baseline cost)
+    /// instead of rebuilding every block defn (the edit-time spike).
+    pub block_epoch: u64,
+    /// Process-wide identity of this scene, so that viewports of different
+    /// documents sharing the renderer keep separate GPU slots (#2304).
+    render_id: u64,
+    render_lifetime: Arc<()>,
+    /// Bumped whenever a group object is created, edited, or removed, and by
+    /// undo / redo (which can restore any of them). Invalidates
+    /// [`Scene::groups_snapshot`] so the next rollover sees the new groups.
+    pub groups_epoch: u64,
+    /// Bumped when a full draw-order rebuild can move existing depths.
+    /// Cached uploads compare it before reusing baked depth values.
+    draw_depth_generation: std::cell::Cell<u64>,
+    /// Bump on any Layout object insert/remove/rename/reorder.
+    layout_epoch: u64,
+    /// Bump on any annotation-scale list mutation.
+    scale_epoch: u64,
+    /// Bump on any named-UCS table mutation (UCS SAVE / DELETE / RENAME,
+    /// record-API patch, file-open, undo Full-swap).
+    ucs_epoch: u64,
+}
+
+impl Epochs {
+    fn new() -> Self {
+        Self {
+            camera_generation: 0,
+            geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
+            projection_bounds_epoch: std::cell::Cell::new(0),
+            block_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
+            render_id: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
+            render_lifetime: Arc::new(()),
+            groups_epoch: 0,
+            draw_depth_generation: std::cell::Cell::new(0),
+            layout_epoch: 0,
+            scale_epoch: 0,
+            ucs_epoch: 0,
+        }
+    }
+}
+
 
 /// What the scene builds for each entity it draws beyond wires: the hatch
 /// fills, the meshes of solids and surfaces (in model space and in blocks),
@@ -3894,6 +3921,7 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            epochs: Epochs::new(),
             models: EntityModels::new(),
             display_settings: DisplaySettings::new(),
             visibility: Visibility::new(),
@@ -3913,20 +3941,12 @@ impl Scene {
             table_fill_fields: None,
             table_cell_editing: None,
             layer_table_dirty: false,
-            camera_generation: 0,
-            geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
-            projection_bounds_epoch: std::cell::Cell::new(0),
-            block_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
-            render_id: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
-            render_lifetime: Arc::new(()),
             block_visibility_edits: None,
-            groups_epoch: 0,
             groups_snapshot: RefCell::new(None),
             viewport_interaction_sets: RefCell::new(None),
             wire_cache: RefCell::new(None),
             interaction_index_pending_key: std::cell::Cell::new(None),
             interaction_overlay_changes: RefCell::new(None),
-            draw_depth_generation: std::cell::Cell::new(0),
             no_draw_depths: Arc::new(HashMap::default()),
             hatch_hosts: RefCell::new(HashMap::default()),
             display_plot_style_cache: RefCell::new(HashMap::default()),
@@ -3938,11 +3958,8 @@ impl Scene {
             active_viewport: None,
             dim_overrides: None,
             annotation_affects_wires: std::cell::Cell::new(None),
-            layout_epoch: 0,
             unopened_layouts: Default::default(),
             new_layout_plot_style: String::new(),
-            scale_epoch: 0,
-            ucs_epoch: 0,
             tables_modified: HashSet::default(),
             associative_centerline_source_cache: RefCell::new(None),
             center_notices: Vec::new(),
@@ -4008,7 +4025,7 @@ impl Scene {
     /// frame of a zoom), and likewise the OLE pictures of the current layout
     /// and the underlays on its sheet.
     pub fn refresh_underlay_resolution(&mut self, now: iced::time::Instant) {
-        let generation = self.camera_generation;
+        let generation = self.epochs.camera_generation;
         if let Some((wpp, view)) = self.model_view_scale() {
             let layout = self.current_layout.clone();
             if self
@@ -4225,7 +4242,7 @@ impl Scene {
         let stale = {
             let cache = self.caches.block_defn_cache.borrow();
             match cache.get(&key) {
-                Some((epoch, arc)) if *epoch == self.block_epoch => return Arc::clone(arc),
+                Some((epoch, arc)) if *epoch == self.epochs.block_epoch => return Arc::clone(arc),
                 Some((epoch, arc)) => Some((*epoch, Arc::clone(arc))),
                 None => None,
             }
@@ -4235,7 +4252,7 @@ impl Scene {
         if let (Some((epoch, old)), Some((from, to, names))) =
             (stale, self.block_visibility_edits.as_ref())
         {
-            if epoch == *from && *to == self.block_epoch {
+            if epoch == *from && *to == self.epochs.block_epoch {
                 let started = crate::perf::enabled().then(iced::time::Instant::now);
                 let solid_snaps = self.block_solid_snaps();
                 let mut built = old.with_rebuilt_blocks(
@@ -4262,7 +4279,7 @@ impl Scene {
                 let arc = Arc::new(built);
                 let mut cache = self.caches.block_defn_cache.borrow_mut();
                 self.bound_block_defn_cache(&mut cache);
-                cache.insert(key, (self.block_epoch, Arc::clone(&arc)));
+                cache.insert(key, (self.epochs.block_epoch, Arc::clone(&arc)));
                 return arc;
             }
         }
@@ -4286,9 +4303,9 @@ impl Scene {
         }
         let arc = Arc::new(built);
         let mut cache = self.caches.block_defn_cache.borrow_mut();
-        cache.retain(|_, (epoch, _)| *epoch == self.block_epoch);
+        cache.retain(|_, (epoch, _)| *epoch == self.epochs.block_epoch);
         self.bound_block_defn_cache(&mut cache);
-        cache.insert(key, (self.block_epoch, Arc::clone(&arc)));
+        cache.insert(key, (self.epochs.block_epoch, Arc::clone(&arc)));
         arc
     }
 
@@ -4298,7 +4315,7 @@ impl Scene {
     /// the map is kept until the geometry changes.
     fn block_solid_snaps(&self) -> Arc<BlockSolidSnaps> {
         if let Some((epoch, snaps)) = self.caches.block_solid_snaps_cache.borrow().as_ref() {
-            if *epoch == self.geometry_epoch {
+            if *epoch == self.epochs.geometry_epoch {
                 return Arc::clone(snaps);
             }
         }
@@ -4310,7 +4327,7 @@ impl Scene {
                 .collect(),
         );
         *self.caches.block_solid_snaps_cache.borrow_mut() =
-            Some((self.geometry_epoch, Arc::clone(&snaps)));
+            Some((self.epochs.geometry_epoch, Arc::clone(&snaps)));
         snaps
     }
 
@@ -4359,7 +4376,7 @@ impl Scene {
             key,
             ResidentWireSet {
                 estimated_bytes: Self::resident_wire_bytes(&prepared.wires),
-                epoch: self.geometry_epoch,
+                epoch: self.epochs.geometry_epoch,
                 gen,
                 used: std::cell::Cell::new(resident_touch()),
                 wires: Arc::clone(&prepared.wires),
@@ -4378,31 +4395,31 @@ impl Scene {
         }
         // Reuse the loader's draw-order map with this scene's epoch.
         if let Some(mut depths) = prepared.draw_depths {
-            depths.epoch = self.geometry_epoch;
+            depths.epoch = self.epochs.geometry_epoch;
             *self.caches.draw_depth_cache.borrow_mut() = Some(depths);
         }
         // Same for the block definitions, stamped with this scene's block
         // epoch: the document has not been touched between the loader
         // finishing and this call, so they describe it exactly.
         if !prepared.block_defns.is_empty() {
-            let epoch = self.block_epoch;
+            let epoch = self.epochs.block_epoch;
             let mut cache = self.caches.block_defn_cache.borrow_mut();
             for (key, defns) in prepared.block_defns {
                 cache.insert(key, (epoch, defns));
             }
         }
         if let Some(index) = prepared.interaction_index {
-            self.cache_interaction_index(self.geometry_epoch, prepared.wires, index);
+            self.cache_interaction_index(self.epochs.geometry_epoch, prepared.wires, index);
         }
         if let Some(index) = prepared.entity_index {
-            *self.caches.entity_index_cache.borrow_mut() = Some((self.geometry_epoch, index));
+            *self.caches.entity_index_cache.borrow_mut() = Some((self.epochs.geometry_epoch, index));
         }
         if let Some((space_key, index)) = prepared.handle_index {
             *self.caches.interaction_handle_index_cache.borrow_mut() =
-                Some((self.geometry_epoch, space_key, index));
+                Some((self.epochs.geometry_epoch, space_key, index));
         }
         if let Some((space_key, hatches)) = prepared.insert_hatches {
-            *self.caches.insert_hatch_cache.borrow_mut() = Some((self.geometry_epoch, space_key, hatches));
+            *self.caches.insert_hatch_cache.borrow_mut() = Some((self.epochs.geometry_epoch, space_key, hatches));
         }
     }
 
@@ -5043,11 +5060,11 @@ impl Scene {
             let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
             if let Some(cache) = self.caches.dynamic_preview_cache.as_mut() {
                 // Hiding the source for its overlay leaves the solve input intact.
-                if cache.geometry_epoch == self.geometry_epoch {
+                if cache.geometry_epoch == self.epochs.geometry_epoch {
                     cache.geometry_epoch = epoch;
                 }
             }
-            self.geometry_epoch = epoch;
+            self.epochs.geometry_epoch = epoch;
             self.invalidate_projection_bounds();
             for (handle, _) in &changes {
                 self.tess_memo.borrow_mut().remove(handle);
@@ -5076,7 +5093,7 @@ impl Scene {
             .collect();
         if !changes.is_empty() {
             let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
-            self.geometry_epoch = epoch;
+            self.epochs.geometry_epoch = epoch;
             self.invalidate_projection_bounds();
             for (h, _) in &changes {
                 self.tess_memo.borrow_mut().remove(h);
@@ -5427,7 +5444,7 @@ impl Scene {
         };
         if let Some((epoch, cached_space, any)) = self.caches.persisted_hidden_cache.get() {
             if cached_space == space {
-                if epoch == self.geometry_epoch {
+                if epoch == self.epochs.geometry_epoch {
                     return any;
                 }
                 // The status bar asks on every frame and the answer is a
@@ -5450,7 +5467,7 @@ impl Scene {
                     };
                     if unchanged {
                         self.caches.persisted_hidden_cache
-                            .set(Some((self.geometry_epoch, space, any)));
+                            .set(Some((self.epochs.geometry_epoch, space, any)));
                         return any;
                     }
                 }
@@ -5458,7 +5475,7 @@ impl Scene {
         }
         let any = !self.persisted_hidden_objects().is_empty();
         self.caches.persisted_hidden_cache
-            .set(Some((self.geometry_epoch, space, any)));
+            .set(Some((self.epochs.geometry_epoch, space, any)));
         any
     }
 
@@ -5871,23 +5888,23 @@ impl Scene {
     }
 
     pub fn bump_layout_epoch(&mut self) {
-        self.layout_epoch += 1;
+        self.epochs.layout_epoch += 1;
     }
 
     pub fn cached_layout_names(&self) -> std::sync::Arc<Vec<String>> {
         if let Some((epoch, names)) = self.caches.layout_names_cache.borrow().as_ref() {
-            if *epoch == self.layout_epoch {
+            if *epoch == self.epochs.layout_epoch {
                 return std::sync::Arc::clone(names);
             }
         }
         let names = std::sync::Arc::new(self.layout_names());
         *self.caches.layout_names_cache.borrow_mut() =
-            Some((self.layout_epoch, std::sync::Arc::clone(&names)));
+            Some((self.epochs.layout_epoch, std::sync::Arc::clone(&names)));
         names
     }
 
     pub fn bump_scale_epoch(&mut self) {
-        self.scale_epoch += 1;
+        self.epochs.scale_epoch += 1;
     }
 
     /// Current parametric-constraint-set epoch (cache key input for the
@@ -5943,7 +5960,7 @@ impl Scene {
         if let Some((epoch, cached_factor, cached_imperial, cached_current, list)) =
             self.caches.scale_picker_cache.borrow().as_ref()
         {
-            if *epoch == self.scale_epoch
+            if *epoch == self.epochs.scale_epoch
                 && *cached_factor == factor
                 && *cached_imperial == imperial
                 && *cached_current == current
@@ -5953,7 +5970,7 @@ impl Scene {
         }
         let list = std::sync::Arc::new(self.scale_picker_list());
         *self.caches.scale_picker_cache.borrow_mut() = Some((
-            self.scale_epoch,
+            self.epochs.scale_epoch,
             factor,
             imperial,
             current,
@@ -5963,7 +5980,7 @@ impl Scene {
     }
 
     pub fn bump_ucs_epoch(&mut self) {
-        self.ucs_epoch += 1;
+        self.epochs.ucs_epoch += 1;
     }
 
     /// Named-UCS names for the ViewCube picker, memoised behind `ucs_epoch`
@@ -5971,7 +5988,7 @@ impl Scene {
     /// blocks used when building the list inline every frame.
     pub fn cached_ucs_names(&self) -> std::sync::Arc<[String]> {
         if let Some((epoch, names)) = self.caches.ucs_names_cache.borrow().as_ref() {
-            if *epoch == self.ucs_epoch {
+            if *epoch == self.epochs.ucs_epoch {
                 return std::sync::Arc::clone(names);
             }
         }
@@ -5983,7 +6000,7 @@ impl Scene {
             .filter(|n| !n.is_empty())
             .collect::<Vec<_>>()
             .into();
-        *self.caches.ucs_names_cache.borrow_mut() = Some((self.ucs_epoch, std::sync::Arc::clone(&names)));
+        *self.caches.ucs_names_cache.borrow_mut() = Some((self.epochs.ucs_epoch, std::sync::Arc::clone(&names)));
         names
     }
 
@@ -6047,7 +6064,7 @@ impl Scene {
         {
             let cache = self.caches.paper_sheet_cache.borrow();
             if let Some((epoch, gen, arc)) = cache.get(&self.current_layout) {
-                if *epoch == self.geometry_epoch {
+                if *epoch == self.epochs.geometry_epoch {
                     self.last_model_wire_gen.set(*gen);
                     return Arc::clone(arc);
                 }
@@ -6072,10 +6089,10 @@ impl Scene {
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
         self.last_model_wire_gen.set(gen);
         let mut cache = self.caches.paper_sheet_cache.borrow_mut();
-        cache.retain(|_, (epoch, _, _)| *epoch == self.geometry_epoch);
+        cache.retain(|_, (epoch, _, _)| *epoch == self.epochs.geometry_epoch);
         cache.insert(
             self.current_layout.clone(),
-            (self.geometry_epoch, gen, Arc::clone(&arc)),
+            (self.epochs.geometry_epoch, gen, Arc::clone(&arc)),
         );
         arc
     }
@@ -6084,7 +6101,7 @@ impl Scene {
     /// Returns a shared `Arc` so `build_primitive()` can skip the clone during
     /// navigation frames where no preview wires are active.
     pub(crate) fn entity_wires_arc(&self) -> Arc<Vec<WireModel>> {
-        let key = (self.geometry_epoch, self.camera_generation);
+        let key = (self.epochs.geometry_epoch, self.epochs.camera_generation);
         {
             let cache = self.wire_cache.borrow();
             if let Some((cached_key, gen, ref arc)) = *cache {
@@ -6225,7 +6242,7 @@ impl Scene {
     /// their depth, avoiding an O(all entities) map rewrite and GPU const upload.
     /// See [`Self::draw_depth_generation`].
     pub(in crate::scene) fn draw_depth_generation(&self) -> u64 {
-        self.draw_depth_generation.get()
+        self.epochs.draw_depth_generation.get()
     }
 
     #[doc(hidden)]
@@ -6233,7 +6250,7 @@ impl Scene {
         {
             let cache = self.caches.draw_depth_cache.borrow();
             if let Some(cache) = cache.as_ref() {
-                if cache.epoch == self.geometry_epoch {
+                if cache.epoch == self.epochs.geometry_epoch {
                     return Arc::clone(&cache.depths);
                 }
             }
@@ -6251,7 +6268,7 @@ impl Scene {
                     .iter()
                     .all(|(_, kind)| matches!(kind, ChangeKind::Modified))
                 {
-                    cache.epoch = self.geometry_epoch;
+                    cache.epoch = self.epochs.geometry_epoch;
                     let arc = Arc::clone(&cache.depths);
                     *self.caches.draw_depth_cache.borrow_mut() = Some(cache);
                     return arc;
@@ -6338,7 +6355,7 @@ impl Scene {
                     }
                 }
                 if incremental_ok {
-                    cache.epoch = self.geometry_epoch;
+                    cache.epoch = self.epochs.geometry_epoch;
                     let arc = Arc::clone(&cache.depths);
                     *self.caches.draw_depth_cache.borrow_mut() = Some(cache);
                     if perf {
@@ -6356,8 +6373,8 @@ impl Scene {
 
         // From here the labels are assigned afresh, so an existing entity's
         // depth can move. Anything holding a baked depth has to rebuild.
-        self.draw_depth_generation
-            .set(self.draw_depth_generation.get().wrapping_add(1));
+        self.epochs.draw_depth_generation
+            .set(self.epochs.draw_depth_generation.get().wrapping_add(1));
 
         use document::objects::ObjectType;
         // Per-block SortEntitiesTable overrides: block -> (entity_val -> sort_val).
@@ -6427,7 +6444,7 @@ impl Scene {
         }
         let arc = Arc::new(depth_map);
         *self.caches.draw_depth_cache.borrow_mut() = Some(DrawDepthCache {
-            epoch: self.geometry_epoch,
+            epoch: self.epochs.geometry_epoch,
             depths: Arc::clone(&arc),
             blocks,
             owners,
@@ -6621,7 +6638,7 @@ impl Scene {
         let arc = Arc::new(models);
         self.caches.hatch_cache.borrow_mut().insert(
             key.clone(),
-            (self.geometry_epoch, sel_sig, Arc::clone(&arc)),
+            (self.epochs.geometry_epoch, sel_sig, Arc::clone(&arc)),
         );
         self.hatch_hosts
             .borrow_mut()
@@ -6696,7 +6713,7 @@ impl Scene {
             };
             if let Some(arc) = reuse {
                 if let Some((e, _, _)) = self.caches.hatch_cache.borrow_mut().get_mut(&key) {
-                    *e = self.geometry_epoch;
+                    *e = self.epochs.geometry_epoch;
                 }
                 return arc;
             }
@@ -6737,7 +6754,7 @@ impl Scene {
         }
         self.caches.hatch_cache
             .borrow_mut()
-            .insert(key, (self.geometry_epoch, sel_sig, Arc::clone(&arc)));
+            .insert(key, (self.epochs.geometry_epoch, sel_sig, Arc::clone(&arc)));
         arc
     }
 
@@ -6850,7 +6867,7 @@ impl Scene {
             };
             if let Some(arc) = reuse {
                 if let Some((e, _)) = self.caches.wipeout_cache.borrow_mut().get_mut(&key) {
-                    *e = self.geometry_epoch;
+                    *e = self.epochs.geometry_epoch;
                 }
                 return arc;
             }
@@ -6877,7 +6894,7 @@ impl Scene {
         }
         self.caches.wipeout_cache
             .borrow_mut()
-            .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
+            .insert(key, (self.epochs.geometry_epoch, Arc::clone(&arc)));
         arc
     }
 
@@ -6903,7 +6920,7 @@ impl Scene {
                 // No image changed since — keep it warm, just advance the sync
                 // epoch so the next replay window stays short.
                 if let Some((e, _)) = self.caches.image_cache.borrow_mut().get_mut(&target_block) {
-                    *e = self.geometry_epoch;
+                    *e = self.epochs.geometry_epoch;
                 }
                 return arc;
             }
@@ -6922,7 +6939,7 @@ impl Scene {
         ));
         self.caches.image_cache
             .borrow_mut()
-            .insert(target_block, (self.geometry_epoch, Arc::clone(&arc)));
+            .insert(target_block, (self.epochs.geometry_epoch, Arc::clone(&arc)));
         arc
     }
 
@@ -6967,7 +6984,7 @@ impl Scene {
         prev_epoch: u64,
         handles: &[Handle],
     ) -> (usize, usize, usize) {
-        let epoch = self.geometry_epoch;
+        let epoch = self.epochs.geometry_epoch;
         let mut seen = 0usize;
         let mut patched = 0usize;
         let mut stale = 0usize;
@@ -6999,7 +7016,7 @@ impl Scene {
         prev_epoch: u64,
         handles: &[Handle],
     ) -> (usize, usize, usize) {
-        let epoch = self.geometry_epoch;
+        let epoch = self.epochs.geometry_epoch;
         let mut seen = 0usize;
         let mut patched = 0usize;
         let mut stale = 0usize;
@@ -7402,7 +7419,7 @@ impl Scene {
         let arc = Arc::new(models);
         self.caches.mesh_cache
             .borrow_mut()
-            .insert(key.clone(), (self.geometry_epoch, Arc::clone(&arc)));
+            .insert(key.clone(), (self.epochs.geometry_epoch, Arc::clone(&arc)));
         if let Some(started) = started {
             crate::perf_record!(
                 "[perf] mesh-models patch={:.1}ms hosts={} fresh={} models={}",
@@ -7479,7 +7496,7 @@ impl Scene {
             };
             if let Some(arc) = reuse {
                 if let Some((e, _)) = self.caches.mesh_cache.borrow_mut().get_mut(&key) {
-                    *e = self.geometry_epoch;
+                    *e = self.epochs.geometry_epoch;
                 }
                 return arc;
             }
@@ -7511,7 +7528,7 @@ impl Scene {
         let arc = Arc::new(models);
         self.caches.mesh_cache
             .borrow_mut()
-            .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
+            .insert(key, (self.epochs.geometry_epoch, Arc::clone(&arc)));
         arc
     }
 
@@ -7742,7 +7759,7 @@ impl Scene {
             let key = self.interaction_space_key();
             if let Some((epoch, cached_key, meshes)) = self.caches.interaction_mesh_cache.borrow().as_ref()
             {
-                if *epoch == self.geometry_epoch && *cached_key == key {
+                if *epoch == self.epochs.geometry_epoch && *cached_key == key {
                     return Arc::clone(meshes);
                 }
             }
@@ -7750,12 +7767,12 @@ impl Scene {
             let viewport = self.active_viewport.unwrap_or(Handle::NULL);
             let meshes = self.meshes_for_viewport(viewport, &frozen);
             *self.caches.interaction_mesh_cache.borrow_mut() =
-                Some((self.geometry_epoch, key, Arc::clone(&meshes)));
+                Some((self.epochs.geometry_epoch, key, Arc::clone(&meshes)));
             return meshes;
         }
         let key = self.interaction_space_key();
         if let Some((epoch, cached_key, meshes)) = self.caches.interaction_mesh_cache.borrow().as_ref() {
-            if *epoch == self.geometry_epoch && *cached_key == key {
+            if *epoch == self.epochs.geometry_epoch && *cached_key == key {
                 return Arc::clone(meshes);
             }
         }
@@ -7767,7 +7784,7 @@ impl Scene {
             self.active_viewport,
         ));
         *self.caches.interaction_mesh_cache.borrow_mut() =
-            Some((self.geometry_epoch, key, Arc::clone(&meshes)));
+            Some((self.epochs.geometry_epoch, key, Arc::clone(&meshes)));
         meshes
     }
 
@@ -8260,7 +8277,7 @@ impl Scene {
         if let Some((epoch, cached_model, references)) =
             self.caches.view_rep_reference_cache.borrow().as_ref()
         {
-            if *epoch == self.geometry_epoch && *cached_model == model {
+            if *epoch == self.epochs.geometry_epoch && *cached_model == model {
                 return Arc::clone(references);
             }
         }
@@ -8276,7 +8293,7 @@ impl Scene {
             .collect();
         let references = Arc::new(references);
         *self.caches.view_rep_reference_cache.borrow_mut() =
-            Some((self.geometry_epoch, model, Arc::clone(&references)));
+            Some((self.epochs.geometry_epoch, model, Arc::clone(&references)));
         references
     }
 
@@ -8320,7 +8337,7 @@ impl Scene {
             .caches.viewport_style_override_cache
             .borrow()
             .as_ref()
-            .map(|(epoch, _)| *epoch != self.geometry_epoch)
+            .map(|(epoch, _)| *epoch != self.epochs.geometry_epoch)
             .unwrap_or(true);
         if stale {
             use document::objects::KnownXRecordKind;
@@ -8342,7 +8359,7 @@ impl Scene {
                 }
             }
             *self.caches.viewport_style_override_cache.borrow_mut() =
-                Some((self.geometry_epoch, overridden));
+                Some((self.epochs.geometry_epoch, overridden));
         }
         self.caches.viewport_style_override_cache
             .borrow()
@@ -8381,7 +8398,7 @@ impl Scene {
             0
         };
         if let Some((e, s, arc)) = self.caches.frozen_hatch_cache.borrow().get(&key) {
-            if *e == self.geometry_epoch && *s == sel {
+            if *e == self.epochs.geometry_epoch && *s == sel {
                 return Arc::clone(arc);
             }
         }
@@ -8395,7 +8412,7 @@ impl Scene {
         ));
         self.caches.frozen_hatch_cache
             .borrow_mut()
-            .insert(key, (self.geometry_epoch, sel, Arc::clone(&arc)));
+            .insert(key, (self.epochs.geometry_epoch, sel, Arc::clone(&arc)));
         arc
     }
 
@@ -8432,7 +8449,7 @@ impl Scene {
                 // `geometry_journal_floor`, where no delta can be replayed and
                 // every later edit rebuilds it again.
                 if let Some((e, _)) = self.caches.frozen_wipeout_cache.borrow_mut().get_mut(&key) {
-                    *e = self.geometry_epoch;
+                    *e = self.epochs.geometry_epoch;
                 }
                 return arc;
             }
@@ -8446,7 +8463,7 @@ impl Scene {
         ));
         self.caches.frozen_wipeout_cache
             .borrow_mut()
-            .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
+            .insert(key, (self.epochs.geometry_epoch, Arc::clone(&arc)));
         arc
     }
 
@@ -8477,7 +8494,7 @@ impl Scene {
             Self::frozen_layers_sig(frozen) ^ Self::layer_walk_sig(layer_walk),
         );
         if let Some((epoch, arc)) = self.caches.point_cloud_cache.borrow().get(&key) {
-            if *epoch == self.geometry_epoch {
+            if *epoch == self.epochs.geometry_epoch {
                 return Arc::clone(arc);
             }
         }
@@ -8543,7 +8560,7 @@ impl Scene {
         };
         self.caches.point_cloud_cache
             .borrow_mut()
-            .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
+            .insert(key, (self.epochs.geometry_epoch, Arc::clone(&arc)));
         arc
     }
 
@@ -8628,7 +8645,7 @@ impl Scene {
         let sig = Self::frozen_layers_sig(frozen) ^ context_sig ^ Self::layer_walk_sig(layer_walk);
         let key = (target_block, sig);
         if let Some((e, arc)) = self.caches.frozen_image_cache.borrow().get(&key) {
-            if *e == self.geometry_epoch {
+            if *e == self.epochs.geometry_epoch {
                 return Arc::clone(arc);
             }
         }
@@ -8641,7 +8658,7 @@ impl Scene {
         ));
         self.caches.frozen_image_cache
             .borrow_mut()
-            .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
+            .insert(key, (self.epochs.geometry_epoch, Arc::clone(&arc)));
         arc
     }
 
@@ -8665,7 +8682,7 @@ impl Scene {
         let sig = Self::frozen_layers_sig(frozen) ^ context_sig ^ Self::layer_walk_sig(layer_walk);
         let key = (target_block, self.current_layout.clone(), sig);
         if let Some((e, arc)) = self.caches.frozen_mesh_cache.borrow().get(&key) {
-            if *e == self.geometry_epoch {
+            if *e == self.epochs.geometry_epoch {
                 return Arc::clone(arc);
             }
         }
@@ -8678,7 +8695,7 @@ impl Scene {
         ));
         self.caches.frozen_mesh_cache
             .borrow_mut()
-            .insert(key, (self.geometry_epoch, Arc::clone(&arc)));
+            .insert(key, (self.epochs.geometry_epoch, Arc::clone(&arc)));
         arc
     }
 
@@ -9245,7 +9262,7 @@ impl Scene {
                     if let Some((cached_epoch, _, _)) =
                         self.caches.insert_hatch_cache.borrow_mut().as_mut()
                     {
-                        *cached_epoch = self.geometry_epoch;
+                        *cached_epoch = self.epochs.geometry_epoch;
                     }
                     return arc;
                 }
@@ -9272,7 +9289,7 @@ impl Scene {
                     }
                     entries.extend(fresh);
                     *self.caches.insert_hatch_cache.borrow_mut() =
-                        Some((self.geometry_epoch, space_key, Arc::clone(&map)));
+                        Some((self.epochs.geometry_epoch, space_key, Arc::clone(&map)));
                     return map;
                 }
             }
@@ -9280,7 +9297,7 @@ impl Scene {
         let arc =
             Arc::new(self.collect_insert_hatches(interaction_block, self.document.entities()));
         *self.caches.insert_hatch_cache.borrow_mut() =
-            Some((self.geometry_epoch, space_key, Arc::clone(&arc)));
+            Some((self.epochs.geometry_epoch, space_key, Arc::clone(&arc)));
         arc
     }
 
@@ -9477,8 +9494,8 @@ impl Scene {
             let same_source = weak
                 .upgrade()
                 .is_some_and(|alive| Arc::ptr_eq(&alive, &source));
-            let same_geometry = *epoch == self.geometry_epoch;
-            let same_block = *block_epoch == self.block_epoch;
+            let same_geometry = *epoch == self.epochs.geometry_epoch;
+            let same_block = *block_epoch == self.epochs.block_epoch;
             if same_geometry && same_source {
                 if crate::perf::enabled() {
                     crate::perf_record!(
@@ -9511,8 +9528,8 @@ impl Scene {
             }
             *cache = Some((
                 Arc::downgrade(&source),
-                self.geometry_epoch,
-                self.block_epoch,
+                self.epochs.geometry_epoch,
+                self.epochs.block_epoch,
                 wires,
             ));
         }
@@ -9558,7 +9575,7 @@ impl Scene {
         }
         let cache = self.caches.interaction_index_cache.borrow();
         if let Some((_, _, _, index)) = cache.iter().rev().find(|(epoch, _, source, _)| {
-            *epoch == self.geometry_epoch && source.strong_count() > 0
+            *epoch == self.epochs.geometry_epoch && source.strong_count() > 0
         }) {
             index.prepare_screen_in_background();
         }
@@ -9571,7 +9588,7 @@ impl Scene {
         let source = Arc::as_ptr(wires) as usize;
         let mut cache = self.caches.interaction_index_cache.borrow_mut();
         cache
-            .retain(|(epoch, _, weak, _)| *epoch == self.geometry_epoch && weak.strong_count() > 0);
+            .retain(|(epoch, _, weak, _)| *epoch == self.epochs.geometry_epoch && weak.strong_count() > 0);
         if let Some(position) = cache.iter().position(|(_, ptr, weak, _)| {
             *ptr == source
                 && weak
@@ -9583,7 +9600,7 @@ impl Scene {
             cache.push(entry);
             if self.current_layout == "Model" {
                 *self.caches.interaction_base_index_cache.borrow_mut() = Some((
-                    self.geometry_epoch,
+                    self.epochs.geometry_epoch,
                     self.interaction_space_key(),
                     Arc::clone(&index),
                 ));
@@ -9603,7 +9620,7 @@ impl Scene {
         let source = Arc::as_ptr(&wires) as usize;
         let mut cache = self.caches.interaction_index_cache.borrow_mut();
         cache.retain(|(cached_epoch, ptr, weak, _)| {
-            *cached_epoch == self.geometry_epoch
+            *cached_epoch == self.epochs.geometry_epoch
                 && weak.strong_count() > 0
                 && !(*cached_epoch == epoch && *ptr == source)
         });
@@ -9611,7 +9628,7 @@ impl Scene {
         if cache.len() > MAX_CACHED_SOURCES {
             cache.remove(0);
         }
-        if epoch == self.geometry_epoch && self.current_layout == "Model" {
+        if epoch == self.epochs.geometry_epoch && self.current_layout == "Model" {
             *self.caches.interaction_base_index_cache.borrow_mut() =
                 Some((epoch, self.interaction_space_key(), index));
         }
@@ -9624,7 +9641,7 @@ impl Scene {
         wires: &Arc<Vec<WireModel>>,
         screen_height_px: f32,
     ) -> Option<(u64, usize)> {
-        let key = (self.geometry_epoch, Arc::as_ptr(wires) as usize);
+        let key = (self.epochs.geometry_epoch, Arc::as_ptr(wires) as usize);
         if !self.interaction_source_is_resident(wires, screen_height_px.max(1.0))
             || !self.interaction_index_worthwhile(wires)
             || self.interaction_overlay_base().is_some()
@@ -9660,7 +9677,7 @@ impl Scene {
         let Some(wires) = wires.upgrade() else {
             return false;
         };
-        if epoch != self.geometry_epoch || Arc::as_ptr(&wires) as usize != source {
+        if epoch != self.epochs.geometry_epoch || Arc::as_ptr(&wires) as usize != source {
             return false;
         }
         self.cache_interaction_index(epoch, wires, index);
@@ -9686,7 +9703,7 @@ impl Scene {
         let (epoch, index) = {
             let cache = self.caches.interaction_base_index_cache.borrow();
             let (epoch, cached_space, index) = cache.as_ref()?;
-            if *epoch == self.geometry_epoch || *cached_space != space_key {
+            if *epoch == self.epochs.geometry_epoch || *cached_space != space_key {
                 return None;
             }
             (*epoch, Arc::clone(index))
@@ -9695,7 +9712,7 @@ impl Scene {
             let cached = self.interaction_overlay_changes.borrow();
             if let Some((base_epoch, geometry_epoch, cached_space, changes)) = cached.as_ref() {
                 if *base_epoch == epoch
-                    && *geometry_epoch == self.geometry_epoch
+                    && *geometry_epoch == self.epochs.geometry_epoch
                     && *cached_space == space_key
                 {
                     return self
@@ -9706,7 +9723,7 @@ impl Scene {
         }
         let changes = Arc::new(self.replay_since(epoch)?);
         *self.interaction_overlay_changes.borrow_mut() =
-            Some((epoch, self.geometry_epoch, space_key, Arc::clone(&changes)));
+            Some((epoch, self.epochs.geometry_epoch, space_key, Arc::clone(&changes)));
         self.interaction_overlay_can_replay(epoch, changes.len())
             .then_some((epoch, index, changes))
     }
@@ -9740,7 +9757,7 @@ impl Scene {
         {
             let cache = self.caches.interaction_overlay_index_cache.borrow();
             if let Some((epoch, cached_base, cached_space, wires, index)) = cache.as_ref() {
-                if *epoch == self.geometry_epoch
+                if *epoch == self.epochs.geometry_epoch
                     && *cached_base == base_epoch
                     && *cached_space == space_key
                 {
@@ -9777,7 +9794,7 @@ impl Scene {
         let index =
             Arc::new(crate::scene::pick::interaction_index::InteractionIndex::build(&wires));
         *self.caches.interaction_overlay_index_cache.borrow_mut() = Some((
-            self.geometry_epoch,
+            self.epochs.geometry_epoch,
             base_epoch,
             space_key,
             Arc::clone(&wires),
@@ -10069,7 +10086,7 @@ impl Scene {
         let pending = allow_pending_empty
             && (snap.is_some() && wires.len() > 512
                 || self.interaction_index_pending_key.get()
-                    == Some((self.geometry_epoch, Arc::as_ptr(&wires) as usize)));
+                    == Some((self.epochs.geometry_epoch, Arc::as_ptr(&wires) as usize)));
         if pending {
             InteractionCandidates::pending(wires)
         } else {
@@ -10328,7 +10345,7 @@ impl Scene {
                 if let Some((epoch, _, _)) =
                     self.caches.interaction_handle_index_cache.borrow_mut().as_mut()
                 {
-                    *epoch = self.geometry_epoch;
+                    *epoch = self.epochs.geometry_epoch;
                 }
                 return index;
             }
@@ -10364,7 +10381,7 @@ impl Scene {
             );
         }
         *self.caches.interaction_handle_index_cache.borrow_mut() =
-            Some((self.geometry_epoch, space_key, Arc::clone(&index)));
+            Some((self.epochs.geometry_epoch, space_key, Arc::clone(&index)));
         index
     }
 
@@ -11670,7 +11687,7 @@ impl Scene {
                 .caches.sort_cache
                 .borrow()
                 .as_ref()
-                .map(|(e, _)| *e != self.geometry_epoch)
+                .map(|(e, _)| *e != self.epochs.geometry_epoch)
                 .unwrap_or(true);
 
             if needs_rebuild {
@@ -11686,7 +11703,7 @@ impl Scene {
                         }
                     }
                 }
-                *self.caches.sort_cache.borrow_mut() = Some((self.geometry_epoch, idx));
+                *self.caches.sort_cache.borrow_mut() = Some((self.epochs.geometry_epoch, idx));
             }
         }
 
@@ -12366,7 +12383,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             let cache = self.caches.unindexable_cache.borrow();
             if cache
                 .as_ref()
-                .is_some_and(|(epoch, _)| *epoch == self.geometry_epoch)
+                .is_some_and(|(epoch, _)| *epoch == self.epochs.geometry_epoch)
             {
                 drop(cache);
                 return std::cell::Ref::map(self.caches.unindexable_cache.borrow(), |c| {
@@ -12380,7 +12397,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             .filter(|entity| is_unindexable_entity(entity))
             .map(|entity| entity.common().handle)
             .collect();
-        *self.caches.unindexable_cache.borrow_mut() = Some((self.geometry_epoch, handles));
+        *self.caches.unindexable_cache.borrow_mut() = Some((self.epochs.geometry_epoch, handles));
         std::cell::Ref::map(self.caches.unindexable_cache.borrow(), |c| c.as_ref().unwrap())
     }
 
@@ -12391,7 +12408,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         {
             let cache = self.caches.block_members_cache.borrow();
             if let Some((epoch, _)) = cache.as_ref() {
-                if *epoch == self.geometry_epoch {
+                if *epoch == self.epochs.geometry_epoch {
                     drop(cache);
                     return std::cell::Ref::map(self.caches.block_members_cache.borrow(), |c| {
                         c.as_ref().unwrap()
@@ -12422,7 +12439,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     if let Some(owner) = owner {
                         members.entry(owner).or_default().push(handle);
                     }
-                    *epoch = self.geometry_epoch;
+                    *epoch = self.epochs.geometry_epoch;
                     drop(cache);
                     return std::cell::Ref::map(self.caches.block_members_cache.borrow(), |c| {
                         c.as_ref().unwrap()
@@ -12443,7 +12460,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 }
             }
         }
-        *self.caches.block_members_cache.borrow_mut() = Some((self.geometry_epoch, members));
+        *self.caches.block_members_cache.borrow_mut() = Some((self.epochs.geometry_epoch, members));
         std::cell::Ref::map(self.caches.block_members_cache.borrow(), |c| c.as_ref().unwrap())
     }
 
@@ -12503,7 +12520,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         {
             let cache = self.caches.entity_block_map_cache.borrow();
             if let Some((epoch, _)) = *cache {
-                if epoch == self.geometry_epoch {
+                if epoch == self.epochs.geometry_epoch {
                     drop(cache);
                     return std::cell::Ref::map(self.caches.entity_block_map_cache.borrow(), |c| {
                         &c.as_ref().unwrap().1
@@ -12517,7 +12534,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 map.insert(eh, br.handle);
             }
         }
-        *self.caches.entity_block_map_cache.borrow_mut() = Some((self.geometry_epoch, map));
+        *self.caches.entity_block_map_cache.borrow_mut() = Some((self.epochs.geometry_epoch, map));
         std::cell::Ref::map(self.caches.entity_block_map_cache.borrow(), |c| {
             &c.as_ref().unwrap().1
         })
@@ -13099,7 +13116,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             return;
         }
         if targets.touches_block_definition {
-            self.block_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+            self.epochs.block_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         }
         let sources: Vec<Handle> = targets.source_handles.iter().copied().collect();
         self.recolor_meshes_for_handles(&sources);
@@ -13185,7 +13202,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // are hidden and never enter the overlay's replacement index.
         // Keep using the base instead of rescanning all resident geometry.
         if let Some(delta) = self.geometry_deltas.get_mut().back_mut() {
-            debug_assert_eq!(delta.epoch, self.geometry_epoch);
+            debug_assert_eq!(delta.epoch, self.epochs.geometry_epoch);
             delta.layer_visibility_only = true;
         }
         let mut tm = self.tess_memo.borrow_mut();
@@ -13347,7 +13364,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         {
             let cache = self.caches.entity_index_cache.borrow();
             if let Some((epoch, _)) = *cache {
-                if epoch == self.geometry_epoch {
+                if epoch == self.epochs.geometry_epoch {
                     drop(cache);
                     return std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
                         &c.as_ref().unwrap().1
@@ -13412,7 +13429,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     }
                     idx.unbounded_handles.retain(|x| !touched.contains(x));
                     idx.unbounded_handles.extend(unbounded_pushes);
-                    *epoch = self.geometry_epoch;
+                    *epoch = self.epochs.geometry_epoch;
                     drop(cache);
                     return std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
                         &c.as_ref().unwrap().1
@@ -13472,7 +13489,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         }
 
         *self.caches.entity_index_cache.borrow_mut() = Some((
-            self.geometry_epoch,
+            self.epochs.geometry_epoch,
             EntityIndex {
                 tree,
                 unbounded_handles: unbounded,
@@ -13570,8 +13587,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     #[doc(hidden)]
     pub fn model_space_block_handle(&self) -> Handle {
         let key = (
-            self.geometry_epoch,
-            self.layout_epoch,
+            self.epochs.geometry_epoch,
+            self.epochs.layout_epoch,
             self.document.objects.len(),
         );
         if let Some((geometry, layout, objects, handle)) = self.caches.model_space_block_cache.get() {
@@ -13614,13 +13631,13 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         {
             let cache = self.caches.model_extents_cache.borrow();
             if let Some((epoch, ext)) = *cache {
-                if epoch == self.geometry_epoch {
+                if epoch == self.epochs.geometry_epoch {
                     return ext;
                 }
             }
         }
         let result = self.compute_model_space_extents();
-        *self.caches.model_extents_cache.borrow_mut() = Some((self.geometry_epoch, result));
+        *self.caches.model_extents_cache.borrow_mut() = Some((self.epochs.geometry_epoch, result));
         result
     }
 

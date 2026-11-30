@@ -1666,7 +1666,7 @@ impl OpenCADStudio {
         let original_window = self.plot_window;
         let original_setup = self.plot_setup_template.clone();
         let original_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
-        let original_camera_generation = self.tabs[i].scene.camera_generation;
+        let original_camera_generation = self.tabs[i].scene.epochs.camera_generation;
         let override_dialog = self
             .print_all_settings_override
             .then(|| original_dialog.clone());
@@ -1744,7 +1744,7 @@ impl OpenCADStudio {
         self.plot_window = original_window;
         self.plot_setup_template = original_setup;
         *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
-        self.tabs[i].scene.camera_generation = original_camera_generation;
+        self.tabs[i].scene.epochs.camera_generation = original_camera_generation;
         result
     }
 

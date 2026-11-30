@@ -653,7 +653,7 @@ impl OpenCADStudio {
             "mode":if self.main_window.is_some(){"gui"}else{"headless"},"enabled":self.control.enabled,
             "read_only":self.read_only,"missing_fonts":missing_fonts,
             "xrefs":tab.xref_report.iter().map(|(name,path,status)|json!({"name":name,"path":path,"status":status})).collect::<Vec<_>>(),
-            "document_id":tab.id,"revision":tab.edit_revision,"geometry_revision":tab.scene.geometry_epoch,"camera_revision":tab.scene.camera_generation,
+            "document_id":tab.id,"revision":tab.edit_revision,"geometry_revision":tab.scene.epochs.geometry_epoch,"camera_revision":tab.scene.epochs.camera_generation,
             "hand_seed":format!("{:X}",tab.scene.document.header.handle_seed.max(tab.scene.document.next_handle())),
             "plugins":plugin_ids(),
             "documents":self.tabs.iter().map(|t|json!({"id":t.id,"title":t.tab_title,"path":t.current_path,"dirty":t.dirty,"revision":t.edit_revision,"start":t.is_start})).collect::<Vec<_>>(),
@@ -1064,10 +1064,10 @@ impl OpenCADStudio {
             .is_some_and(|v| v != tab.edit_revision)
             || req["geometry_revision"]
                 .as_u64()
-                .is_some_and(|v| v != tab.scene.geometry_epoch)
+                .is_some_and(|v| v != tab.scene.epochs.geometry_epoch)
             || req["camera_revision"]
                 .as_u64()
-                .is_some_and(|v| v != tab.scene.camera_generation)
+                .is_some_and(|v| v != tab.scene.epochs.camera_generation)
         {
             return (
                 json!({"ok":false,"status":"failed","code":"stale_state","error":"Nothing ran. Read state (ocs_read op state) and retry, omitting revision or using state.revision","state":self.control_state()}),
@@ -1239,7 +1239,7 @@ impl OpenCADStudio {
             error_revision: self.command_line.error_revision,
             document_id: doc,
             origin_document: tab.id,
-            geometry_revision: tab.scene.geometry_epoch,
+            geometry_revision: tab.scene.epochs.geometry_epoch,
             result: json!({}),
             cancelled: false,
             failure: None,
@@ -2110,7 +2110,7 @@ impl OpenCADStudio {
             });
             out.push(json!({"handle":format!("{:X}",handle.value()),"type":crate::entities::names::ui_name(entity),"bounds":{"min":min,"max":max},"curve":curve,"mesh":metrics.map(|m|json!({"vertices":m.metrics.vertices,"triangles":m.metrics.triangles,"surface_area":m.metrics.surface_area,"volume":m.metrics.volume,"centroid":m.metrics.centroid,"moment_of_inertia":m.metrics.moment_of_inertia,"principal_directions":m.metrics.principal_directions,"principal_moments":m.metrics.principal_moments,"product_of_inertia":m.metrics.product_of_inertia,"radii_of_gyration":m.metrics.radii_of_gyration}))}));
         }
-        json!({"ok":true,"document_id":tab.id,"geometry_revision":tab.scene.geometry_epoch,"measurements":out})
+        json!({"ok":true,"document_id":tab.id,"geometry_revision":tab.scene.epochs.geometry_epoch,"measurements":out})
     }
 
     pub(super) fn control_screenshot(
@@ -2245,7 +2245,7 @@ impl OpenCADStudio {
                 "waited_for_frame": waited_for_frame,
                 "document_id": self.tabs[self.active_tab].id,
                 "revision": self.tabs[self.active_tab].edit_revision,
-                "camera_revision": self.tabs[self.active_tab].scene.camera_generation,
+                "camera_revision": self.tabs[self.active_tab].scene.epochs.camera_generation,
                 "_spatial": spatial_obj,
                 "pixel_to_world_matrix": grounding.pixel_to_world_matrix,
                 "world_to_pixel_matrix": grounding.world_to_pixel_matrix,
@@ -3451,7 +3451,7 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        let revision = |app: &OpenCADStudio| app.tabs[app.active_tab].scene.geometry_epoch;
+        let revision = |app: &OpenCADStudio| app.tabs[app.active_tab].scene.epochs.geometry_epoch;
         let mut moved: Vec<(&str, u64)> = Vec::new();
         let mut check = |app: &mut OpenCADStudio, label: &'static str, before: u64| {
             let after = revision(app);

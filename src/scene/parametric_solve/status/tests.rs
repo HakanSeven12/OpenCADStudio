@@ -274,7 +274,7 @@ fn block_constraint_shading_reuses_reports_and_updates_after_constraint_changes(
             None,
         );
     assert_eq!(wire_color(&scene.entity_wires(), handles[1]), palette[3]);
-    let epoch = scene.geometry_epoch;
+    let epoch = scene.epochs.geometry_epoch;
     for set in &mut scene.parametrics.parametric_constraints {
         for constraint in &mut set.constraints {
             constraint.enabled = false;
@@ -282,7 +282,7 @@ fn block_constraint_shading_reuses_reports_and_updates_after_constraint_changes(
     }
     let updated = scene.entity_wires();
     assert_eq!(
-        scene.geometry_epoch, epoch,
+        scene.epochs.geometry_epoch, epoch,
         "constraint-only edits need no geometry change"
     );
     for handle in &handles {

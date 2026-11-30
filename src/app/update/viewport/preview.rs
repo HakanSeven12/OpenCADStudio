@@ -333,7 +333,7 @@ impl OpenCADStudio {
                 camera.target = target;
             }
         }
-        self.tabs[i].scene.camera_generation += 1;
+        self.tabs[i].scene.epochs.camera_generation += 1;
     }
 
     pub(crate) fn on_viewport_exit(&mut self) -> Task<Message> {

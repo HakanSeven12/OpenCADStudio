@@ -431,7 +431,7 @@ impl Scene {
                 .map(|t| t.camera.clone());
             if let Some(c) = cam {
                 *self.view_state.camera.borrow_mut() = c;
-                self.projection_bounds_epoch.set(0);
+                self.epochs.projection_bounds_epoch.set(0);
             }
         }
     }
@@ -517,7 +517,7 @@ impl Scene {
         };
         if let Some(cam) = incoming {
             *self.view_state.camera.borrow_mut() = cam;
-            self.projection_bounds_epoch.set(0);
+            self.epochs.projection_bounds_epoch.set(0);
         }
         self.view_state.active_model_tile.set(idx);
         true

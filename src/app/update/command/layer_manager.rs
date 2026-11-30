@@ -646,7 +646,7 @@ impl OpenCADStudio {
         for layer in scene.document.layers.iter() {
             layer.name.hash(&mut hasher);
         }
-        let key = (scene.geometry_epoch, hasher.finish());
+        let key = (scene.epochs.geometry_epoch, hasher.finish());
         if self.tabs[i].layers.counts_key == Some(key) {
             return;
         }
@@ -906,7 +906,7 @@ impl OpenCADStudio {
             return;
         }
         let names = self.tabs[i].layers.eye_layers.clone();
-        let key = (self.tabs[i].scene.geometry_epoch, names.clone());
+        let key = (self.tabs[i].scene.epochs.geometry_epoch, names.clone());
         if self.tabs[i].layers.highlight_key.as_ref() == Some(&key) {
             return;
         }

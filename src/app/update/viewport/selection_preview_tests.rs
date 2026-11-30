@@ -921,7 +921,7 @@ fn rollover_hits(preview: u8) -> bool {
         point: iced::Point::new(400.0, 300.0),
         tile_size: (800.0, 600.0),
         tab: i,
-        camera_generation: app.tabs[i].scene.camera_generation,
+        camera_generation: app.tabs[i].scene.epochs.camera_generation,
     });
     let _ = app.on_hover_dwell_tick();
     app.tabs[i].scene.highlights.hover_highlight.is_some()
@@ -997,7 +997,7 @@ fn the_rollover_leaves_out_locked_layers_when_picklocked_is_off() {
             point: iced::Point::new(400.0, 300.0),
             tile_size: (800.0, 600.0),
             tab: i,
-            camera_generation: app.tabs[i].scene.camera_generation,
+            camera_generation: app.tabs[i].scene.epochs.camera_generation,
         });
         let _ = app.on_hover_dwell_tick();
         assert_eq!(
@@ -1028,7 +1028,7 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
         point: iced::Point::new(400.0, 300.0),
         tile_size: (800.0, 600.0),
         tab: i,
-        camera_generation: app.tabs[i].scene.camera_generation,
+        camera_generation: app.tabs[i].scene.epochs.camera_generation,
     });
     // The first tick picks (the line under the cursor is highlighted)
     // and arms the quad dwell — rest 501 < 700, so the quad is waiting.
@@ -1071,7 +1071,7 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
         point: iced::Point::new(400.0, 300.0),
         tile_size: (800.0, 600.0),
         tab: i,
-        camera_generation: app.tabs[i].scene.camera_generation,
+        camera_generation: app.tabs[i].scene.epochs.camera_generation,
     });
     let _ = app.on_hover_dwell_tick();
     assert!(

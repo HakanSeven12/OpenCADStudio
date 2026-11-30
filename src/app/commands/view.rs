@@ -1150,7 +1150,7 @@ impl OpenCADStudio {
                     }
                 }
                 self.tabs[i].scene.active_viewport = Some(handle);
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 self.vpmax_state = Some(saved);
                 self.command_line.push_output(
                     crate::tf!(
@@ -1190,7 +1190,7 @@ impl OpenCADStudio {
                 vp.height = saved.height;
                 vp.view_height = saved.view_height;
                 self.tabs[i].scene.active_viewport = saved.active_viewport;
-                self.tabs[i].scene.camera_generation += 1;
+                self.tabs[i].scene.epochs.camera_generation += 1;
                 self.vpmax_state = None;
                 self.tabs[i].dirty = true;
                 self.command_line.push_output(
@@ -1447,7 +1447,7 @@ impl OpenCADStudio {
                     match config {
                         Some((config, n)) => {
                             self.tabs[i].scene.set_model_panes(config);
-                            self.tabs[i].scene.camera_generation += 1;
+                            self.tabs[i].scene.epochs.camera_generation += 1;
                             self.command_line
                                 .push_output(crate::tf!("VPORTS: {n} viewport(s).").as_ref());
                         }

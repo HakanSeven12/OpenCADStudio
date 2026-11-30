@@ -1712,9 +1712,9 @@ mod tests {
         let outcome = crate::app::SaveOutcome {
             job_id,
             tab_id,
-            epoch: app.tabs[i].scene.geometry_epoch,
+            epoch: app.tabs[i].scene.epochs.geometry_epoch,
             revision: app.tabs[i].edit_revision,
-            camera_generation: app.tabs[i].scene.camera_generation,
+            camera_generation: app.tabs[i].scene.epochs.camera_generation,
             path: new_dir.join("host.dwg"),
             physical_path: None,
             version: app.tabs[i].scene.document.version,

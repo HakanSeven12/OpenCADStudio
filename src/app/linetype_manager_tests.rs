@@ -468,7 +468,7 @@ fn an_asymmetric_pattern_applies_exactly() {
         vec![8.0, -2.0, 3.0, -1.0],
         "not before Apply"
     );
-    let epoch = app.tabs[app.active_tab].scene.geometry_epoch;
+    let epoch = app.tabs[app.active_tab].scene.epochs.geometry_epoch;
     send(&mut app, M::Apply);
     assert_eq!(lengths(&app, "FENCE"), vec![1.5, -0.25, 0.0, -0.75]);
     let stored = doc(&app).line_types.get("FENCE").unwrap();
@@ -476,7 +476,7 @@ fn an_asymmetric_pattern_applies_exactly() {
     assert_eq!(stored.description, "Edited");
     assert!(app.tabs[app.active_tab].dirty);
     assert_ne!(
-        app.tabs[app.active_tab].scene.geometry_epoch, epoch,
+        app.tabs[app.active_tab].scene.epochs.geometry_epoch, epoch,
         "redrawn"
     );
     assert_eq!(entity_linetype(&app, line), "FENCE");

@@ -294,7 +294,7 @@ impl OpenCADStudio {
                 }
             });
         self.tabs[i].scene.set_count_display(display);
-        let epoch = self.tabs[i].scene.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
         if let Some(mode) = self.tabs[i].count.as_mut() {
             mode.epoch = epoch;
         }
@@ -306,7 +306,7 @@ impl OpenCADStudio {
         let Some(mode) = self.tabs[i]
             .count
             .as_ref()
-            .filter(|m| m.epoch != self.tabs[i].scene.geometry_epoch)
+            .filter(|m| m.epoch != self.tabs[i].scene.epochs.geometry_epoch)
         else {
             return;
         };

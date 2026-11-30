@@ -18,7 +18,7 @@ impl SelectionCache {
         let mut cache = self.0.borrow_mut();
         if let Some((stamp, geometry, selection, bounds)) = cache.as_ref() {
             if stamp.same_context(target)
-                && *geometry == scene.geometry_epoch
+                && *geometry == scene.epochs.geometry_epoch
                 && *selection == scene.selection_set.selection_generation
             {
                 return *bounds;
@@ -27,7 +27,7 @@ impl SelectionCache {
         let bounds = scene.navigation_selection_bounds();
         *cache = Some((
             target.clone(),
-            scene.geometry_epoch,
+            scene.epochs.geometry_epoch,
             scene.selection_set.selection_generation,
             bounds,
         ));
@@ -54,7 +54,7 @@ impl OpenCADStudio {
             layout: format!("{}:{:?}", tab.scene.current_layout, tab.active_block_edit),
             viewport: tab.scene.active_viewport.map(|h| h.value()),
             tile: tab.scene.view_state.active_model_tile.get(),
-            generation: tab.scene.camera_generation,
+            generation: tab.scene.epochs.camera_generation,
         }
     }
     pub(super) fn spacemouse_sheet(&self) -> bool {
@@ -393,7 +393,7 @@ mod tests {
         }
         let i = app.active_tab;
         let before = app.tabs[i].scene.navigation_camera();
-        let epoch = app.tabs[i].scene.geometry_epoch;
+        let epoch = app.tabs[i].scene.epochs.geometry_epoch;
         app.sync_spacemouse();
         app.spacemouse.test_propose(|v| v.eye.x += 3.);
         let _ = app.on_spacemouse_wake();
@@ -401,7 +401,7 @@ mod tests {
             app.tabs[i].scene.navigation_camera().target.x,
             before.target.x + 3.
         );
-        assert_eq!(app.tabs[i].scene.geometry_epoch, epoch);
+        assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, epoch);
         assert!(app.tabs[i].active_cmd.is_some());
         let _ = app.run_action("UNDO");
         assert!(app.tabs[i].active_cmd.is_some());
@@ -451,7 +451,7 @@ mod tests {
             let before = app.tabs[app.active_tab].scene.navigation_camera().target;
             app.spacemouse.test_propose(|v| v.eye.x += 30.);
             match guard {
-                "camera" => app.tabs[app.active_tab].scene.camera_generation += 1,
+                "camera" => app.tabs[app.active_tab].scene.epochs.camera_generation += 1,
                 "modal" => app.active_modal = Some(ModalKind::Options),
                 "pause" => app.spacemouse_paused = true,
                 _ => app.spacemouse_focused = false,

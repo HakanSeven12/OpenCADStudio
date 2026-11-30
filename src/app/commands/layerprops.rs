@@ -2228,7 +2228,7 @@ impl OpenCADStudio {
                 .borrow_mut()
                 .snap_to_face(eye_dir, r_ucs);
         }
-        self.tabs[i].scene.camera_generation += 1;
+        self.tabs[i].scene.epochs.camera_generation += 1;
     }
 }
 

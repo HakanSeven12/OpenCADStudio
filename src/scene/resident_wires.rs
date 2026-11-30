@@ -18,7 +18,7 @@ impl Scene {
     /// is applied in the wire shader from the viewport uniform.
     pub(crate) fn annotation_affects_wires(&self) -> bool {
         if let Some((epoch, v)) = self.annotation_affects_wires.get() {
-            if epoch == self.geometry_epoch {
+            if epoch == self.epochs.geometry_epoch {
                 return v;
             }
             // Skip the whole-document annotative scan when nothing annotative
@@ -31,7 +31,7 @@ impl Scene {
                     .unwrap_or(false)
             }) {
                 self.annotation_affects_wires
-                    .set(Some((self.geometry_epoch, v)));
+                    .set(Some((self.epochs.geometry_epoch, v)));
                 return v;
             }
         }
@@ -49,7 +49,7 @@ impl Scene {
             );
         }
         self.annotation_affects_wires
-            .set(Some((self.geometry_epoch, v)));
+            .set(Some((self.epochs.geometry_epoch, v)));
         v
     }
 
@@ -105,7 +105,7 @@ impl Scene {
         {
             let sets = self.resident_wire_sets.borrow();
             if let Some(set) = sets.get(&key) {
-                if set.epoch == self.geometry_epoch {
+                if set.epoch == self.epochs.geometry_epoch {
                     set.used.set(resident_touch());
                     self.last_model_wire_gen.set(set.gen);
                     return Arc::clone(&set.wires);
@@ -267,7 +267,7 @@ impl Scene {
             self.paper_viewport_handles().2.len()
         }
         .max(self.transient_prune_floor.get());
-        let cur_epoch = self.geometry_epoch;
+        let cur_epoch = self.epochs.geometry_epoch;
         let mut sets = self.resident_wire_sets.borrow_mut();
         let evicted = sets.insert(
             key,
@@ -621,7 +621,7 @@ impl Scene {
                 drop(sets);
                 return declined("no-entry");
             };
-            if entry.epoch == self.geometry_epoch {
+            if entry.epoch == self.epochs.geometry_epoch {
                 return None;
             }
             if entry.layout.is_none() {
@@ -1343,7 +1343,7 @@ impl Scene {
             self.bind_memo_to_set(&arc, &layout.ranges);
         }
         let bind_done = t_patch.elapsed();
-        let cur_epoch = self.geometry_epoch;
+        let cur_epoch = self.epochs.geometry_epoch;
         // Same bound as the full build: this path used to rely on the epoch
         // prune alone, so weakening that without a cap here would let
         // abandoned keys accumulate full sets.

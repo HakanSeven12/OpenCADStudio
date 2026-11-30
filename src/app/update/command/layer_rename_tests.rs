@@ -198,9 +198,9 @@ fn layer_rename_updates_mixed_case_entity_references() {
             .layer,
         "Renamed"
     );
-    let epoch = app.tabs[i].scene.geometry_epoch;
+    let epoch = app.tabs[i].scene.epochs.geometry_epoch;
     app.tabs[i]
         .scene
         .invalidate_layer_dependencies(&["Renamed".to_string()]);
-    assert_ne!(app.tabs[i].scene.geometry_epoch, epoch);
+    assert_ne!(app.tabs[i].scene.epochs.geometry_epoch, epoch);
 }

@@ -1685,7 +1685,7 @@ impl OpenCADStudio {
             "ok":true,
             "document_id":self.tabs[self.active_tab].id,
             "revision":self.tabs[self.active_tab].edit_revision,
-            "geometry_revision":self.tabs[self.active_tab].scene.geometry_epoch,
+            "geometry_revision":self.tabs[self.active_tab].scene.epochs.geometry_epoch,
             "collection":collection,
             "count":count,
             "returned":returned.len(),

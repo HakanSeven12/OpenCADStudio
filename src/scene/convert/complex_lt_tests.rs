@@ -1223,7 +1223,7 @@ fn a_viewport_relays_its_complex_linetype_only_once_the_zoom_settles() {
     // Every tick moves the camera, as the wheel does; the bake stays put.
     for _ in 0..3 {
         scene.zoom_active_viewport(-1.0, None);
-        scene.camera_generation += 1;
+        scene.epochs.camera_generation += 1;
         assert_fence_at_15(&viewport_stations(&scene, viewport, 8.0));
     }
 
@@ -1248,7 +1248,7 @@ fn a_plot_right_after_a_zoom_takes_the_current_viewport_scale() {
     scene.active_viewport = Some(viewport);
     let _ = viewport_stations(&scene, viewport, 8.0);
     scene.zoom_active_viewport(-1.0, None);
-    scene.camera_generation += 1;
+    scene.epochs.camera_generation += 1;
     let factor = scene
         .viewport_psltscale_factor(viewport)
         .expect("PSLTSCALE");

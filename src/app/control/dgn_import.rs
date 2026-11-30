@@ -350,7 +350,7 @@ mod tests {
                 app.tabs.len(),
                 tab.id,
                 tab.edit_revision,
-                tab.scene.geometry_epoch,
+                tab.scene.epochs.geometry_epoch,
                 tab.history.undo_stack.len(),
                 tab.active_cmd.is_some(),
                 entity_census(app),

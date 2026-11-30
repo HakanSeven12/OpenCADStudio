@@ -1951,7 +1951,7 @@ impl OpenCADStudio {
             camera.yaw = view.yaw;
             camera.pitch = view.pitch;
         }
-        scene.camera_generation += 1;
+        scene.epochs.camera_generation += 1;
     }
 
     pub(super) fn redo_steps(&mut self, steps: usize) {
@@ -2134,7 +2134,7 @@ mod block_history_tests {
         app.finish_pending_history(i);
 
         let _ = app.tabs[i].scene.entity_wires();
-        let epoch_before_undo = app.tabs[i].scene.geometry_epoch;
+        let epoch_before_undo = app.tabs[i].scene.epochs.geometry_epoch;
 
         app.undo_active_tab();
         let undo_delta = app.tabs[i]
@@ -2155,7 +2155,7 @@ mod block_history_tests {
             cache_after_undo.defn_ptr("KeepDef").unwrap()
         );
 
-        let epoch_before_redo = app.tabs[i].scene.geometry_epoch;
+        let epoch_before_redo = app.tabs[i].scene.epochs.geometry_epoch;
         app.redo_active_tab();
         let redo_delta = app.tabs[i]
             .scene

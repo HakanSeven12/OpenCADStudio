@@ -340,9 +340,9 @@ impl OpenCADStudio {
                 filename,
                 ext,
                 version,
-                geometry_epoch: tab.scene.geometry_epoch,
+                geometry_epoch: tab.scene.epochs.geometry_epoch,
                 edit_revision: tab.edit_revision,
-                camera_generation: tab.scene.camera_generation,
+                camera_generation: tab.scene.epochs.camera_generation,
                 // Placeholder — the serialization future below overwrites
                 // it before the completion message is built.
                 result: Ok(Vec::new()),
@@ -399,10 +399,10 @@ impl OpenCADStudio {
                     };
                     self.tabs[i].scene.document.version = entry.version;
                     self.tabs[i].recovery_save_as_required = false;
-                    let snapshot_is_current = self.tabs[i].scene.geometry_epoch
+                    let snapshot_is_current = self.tabs[i].scene.epochs.geometry_epoch
                         == entry.geometry_epoch
                         && self.tabs[i].edit_revision == entry.edit_revision
-                        && self.tabs[i].scene.camera_generation == entry.camera_generation;
+                        && self.tabs[i].scene.epochs.camera_generation == entry.camera_generation;
                     if snapshot_is_current {
                         self.tabs[i].dirty = false;
                         self.tabs[i].scene.note_tables_saved();
@@ -583,7 +583,7 @@ impl OpenCADStudio {
         self.sync_vport_display(i);
         if self.tabs[i].active_block_edit.is_none() {
             self.tabs[i].scene.sync_camera_to_document();
-            self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.camera_generation;
+            self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
             self.tabs[i].scene.sync_active_viewport_to_document();
         }
     }
@@ -734,9 +734,9 @@ impl OpenCADStudio {
         // Race guard (the web counterpart of native's `snapshot_is_current`):
         // completion only clears the dirty flag if the tab did not change
         // while the writer ran off-thread.
-        let geometry_epoch = self.tabs[i].scene.geometry_epoch;
+        let geometry_epoch = self.tabs[i].scene.epochs.geometry_epoch;
         let edit_revision = self.tabs[i].edit_revision;
-        let camera_generation = self.tabs[i].scene.camera_generation;
+        let camera_generation = self.tabs[i].scene.epochs.camera_generation;
         // Prepare the document here (clone + style sync + dimension bake — the
         // app-side half of the pipeline), then hand the DWG/DXF writer pass to
         // the browser worker so the UI thread stays responsive on large
@@ -977,9 +977,9 @@ impl OpenCADStudio {
         // A save may have renamed the tab (Save As): refresh the remembered
         // session list (web session memory).
         self.persist_web_session();
-        let snapshot_is_current = self.tabs[i].scene.geometry_epoch == geometry_epoch
+        let snapshot_is_current = self.tabs[i].scene.epochs.geometry_epoch == geometry_epoch
             && self.tabs[i].edit_revision == edit_revision
-            && self.tabs[i].scene.camera_generation == camera_generation;
+            && self.tabs[i].scene.epochs.camera_generation == camera_generation;
         if snapshot_is_current && !hold_for_host_ack {
             self.tabs[i].dirty = false;
             self.tabs[i].scene.note_tables_saved();
@@ -1263,9 +1263,9 @@ impl OpenCADStudio {
             }
         }
 
-        let epoch = self.tabs[i].scene.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
         let revision = self.tabs[i].edit_revision;
-        let camera_generation = self.tabs[i].scene.camera_generation;
+        let camera_generation = self.tabs[i].scene.epochs.camera_generation;
         let thumbnail = (purpose != crate::app::SavePurpose::Autosave && i == self.active_tab)
             .then_some(version >= document::DxfVersion::AC1027);
         let capture_bounds = thumbnail.and_then(|_| {
@@ -1650,9 +1650,9 @@ impl OpenCADStudio {
             };
         }
 
-        let snapshot_is_current = self.tabs[i].scene.geometry_epoch == outcome.epoch
+        let snapshot_is_current = self.tabs[i].scene.epochs.geometry_epoch == outcome.epoch
             && self.tabs[i].edit_revision == outcome.revision
-            && self.tabs[i].scene.camera_generation == outcome.camera_generation;
+            && self.tabs[i].scene.epochs.camera_generation == outcome.camera_generation;
         if snapshot_is_current && outcome.purpose != crate::app::SavePurpose::Autosave {
             if let Some(preview) = outcome.refreshed_preview {
                 self.tabs[i].scene.document.preview = preview;

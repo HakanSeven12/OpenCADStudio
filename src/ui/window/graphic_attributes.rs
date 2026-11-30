@@ -185,7 +185,7 @@ impl GraphicAttributesState {
     ) -> (Vec<Handle>, GraphicAttribute) {
         // Geometry epochs are unique across all scenes, so the epoch alone
         // identifies both the tab and the state of its drawing.
-        let key = scene.geometry_epoch;
+        let key = scene.epochs.geometry_epoch;
         let mut cache = self.fill_index.borrow_mut();
         if cache.as_ref().is_none_or(|(cached, _)| *cached != key) {
             *cache = Some((key, FillIndex::build(&scene.document)));

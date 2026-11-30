@@ -251,7 +251,7 @@ impl OpenCADStudio {
         self.block_lookup = Some(State {
             document: tab.id,
             definition,
-            epoch: tab.scene.geometry_epoch,
+            epoch: tab.scene.epochs.geometry_epoch,
             drafts,
             selected,
             properties: lookup::authoring_properties(&tab.scene.document, definition),
@@ -289,7 +289,7 @@ impl OpenCADStudio {
         let tab = &self.tabs[i];
         let stale = tab.id != state.document
             || tab.active_block_edit_session().map(|s| s.br_handle) != Some(state.definition)
-            || tab.scene.geometry_epoch != state.epoch
+            || tab.scene.epochs.geometry_epoch != state.epoch
             || state.drafts.iter().any(|d| {
                 lookup::parameters(&tab.scene.document, state.definition)
                     .into_iter()

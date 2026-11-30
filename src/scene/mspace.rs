@@ -494,7 +494,7 @@ impl Scene {
             }
         }
         self.notify_viewport_changed(viewport_handle);
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
         true
     }
 
@@ -867,7 +867,7 @@ impl Scene {
         } else {
             *self.view_state.camera.borrow_mut() = camera;
         }
-        self.camera_generation += 1;
+        self.epochs.camera_generation += 1;
         true
     }
 

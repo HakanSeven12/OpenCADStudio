@@ -731,7 +731,7 @@ impl OpenCADStudio {
                 tab.count.as_ref(),
                 &tab.scene.document,
                 tab.id,
-                tab.scene.geometry_epoch,
+                tab.scene.epochs.geometry_epoch,
                 width,
                 chrome,
             ),

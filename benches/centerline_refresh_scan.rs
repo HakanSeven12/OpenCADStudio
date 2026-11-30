@@ -96,9 +96,9 @@ fn main() {
     let changes = [(unrelated, ChangeKind::Modified)];
 
     let bump = |scene: &mut Scene| {
-        let before = scene.geometry_epoch;
+        let before = scene.epochs.geometry_epoch;
         scene.bump_entities(black_box(&changes));
-        scene.geometry_epoch - before
+        scene.epochs.geometry_epoch - before
     };
     for _ in 0..WARMUP {
         black_box(bump(&mut scene));

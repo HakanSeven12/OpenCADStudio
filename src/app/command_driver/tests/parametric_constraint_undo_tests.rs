@@ -233,7 +233,7 @@ mod parametric_constraint_undo_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let horizontal = add_line(&mut app, 0.0, 0.0, 100.0, 0.0);
         let vertical = add_line(&mut app, 0.0, 0.0, 0.0, 100.0);
-        let epoch = app.tabs[app.active_tab].scene.geometry_epoch;
+        let epoch = app.tabs[app.active_tab].scene.epochs.geometry_epoch;
         let _ = app.apply_cmd_result(CmdResult::AddParametricConstraint {
             kind: ConstraintKind::Parallel,
             refs: vec![

@@ -4047,7 +4047,7 @@ fn parametric_staging_refusals_change_nothing_and_record_no_steps() {
     app.tabs[0].is_start = false;
     let mut broken = staging_plan_chain();
     let mut host = HostSession::new(&mut app, 0);
-    let epoch_before = host.app.tabs[0].scene.geometry_epoch;
+    let epoch_before = host.app.tabs[0].scene.epochs.geometry_epoch;
     // Broken tolerances refuse before anything changes.
     assert!(host.stage_parametric_chain("bad", &broken, 0.0).is_err());
     assert!(host.stage_parametric_chain("bad", &broken, -1.0).is_err());
@@ -4055,7 +4055,7 @@ fn parametric_staging_refusals_change_nothing_and_record_no_steps() {
     broken.segments[0].def.length = -1.0;
     assert!(host.stage_parametric_chain("bad", &broken, 1e-3).is_err());
     assert_eq!(host.document().entities().count(), 0);
-    assert_eq!(host.app.tabs[0].scene.geometry_epoch, epoch_before);
+    assert_eq!(host.app.tabs[0].scene.epochs.geometry_epoch, epoch_before);
 }
 
 mod quad_panels;
@@ -4112,7 +4112,7 @@ fn parametric_sample_is_a_pure_read() {
     let chain = staging_profile_chain();
     {
         let host = HostSession::new(&mut app, 0);
-        let epoch_before = host.app.tabs[0].scene.geometry_epoch;
+        let epoch_before = host.app.tabs[0].scene.epochs.geometry_epoch;
         // The profile parabola h(s) = 100 + s^2/(2*800): the midpoint value.
         let mid = host.sample_parametric(&chain, 40.0).unwrap().unwrap();
         assert!((mid.point[1] - 101.0).abs() < 1e-9);
@@ -4121,7 +4121,7 @@ fn parametric_sample_is_a_pure_read() {
         assert!((mid.direction[1] / mid.direction[0] - 0.05).abs() < 1e-9);
         assert!(host.sample_parametric(&chain, -1.0).unwrap().is_none());
         assert!(host.sample_parametric(&chain, 141.0).unwrap().is_none());
-        assert_eq!(host.app.tabs[0].scene.geometry_epoch, epoch_before);
+        assert_eq!(host.app.tabs[0].scene.epochs.geometry_epoch, epoch_before);
     }
     assert_eq!(
         app.tabs[0].history.undo_stack.len(),
@@ -4154,7 +4154,7 @@ fn parametric_validation_is_pure_and_rejects_a_hard_corner() {
         });
 
     let host = HostSession::new(&mut app, 0);
-    let epoch_before = host.app.tabs[0].scene.geometry_epoch;
+    let epoch_before = host.app.tabs[0].scene.epochs.geometry_epoch;
     let document_before = host.document().clone();
     let undo_before = host.app.tabs[0].history.undo_stack.len();
     let dirty_before = host.app.tabs[0].dirty;
@@ -4176,7 +4176,7 @@ fn parametric_validation_is_pure_and_rejects_a_hard_corner() {
             .contains("at least one segment")
     );
 
-    assert_eq!(host.app.tabs[0].scene.geometry_epoch, epoch_before);
+    assert_eq!(host.app.tabs[0].scene.epochs.geometry_epoch, epoch_before);
     assert_eq!(host.document(), &document_before);
     assert_eq!(host.app.tabs[0].history.undo_stack.len(), undo_before);
     assert_eq!(host.app.tabs[0].dirty, dirty_before);

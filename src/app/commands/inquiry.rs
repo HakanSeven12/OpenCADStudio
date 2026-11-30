@@ -1196,7 +1196,7 @@ impl OpenCADStudio {
         if let Some(session) = self.tabs[i].active_block_edit_session_mut() {
             session.editor_camera = editor_camera;
         }
-        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.camera_generation;
+        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
         self.refresh_properties();
         self.tabs[i].active_cmd = None;
         self.begin_block_edit_history(i);
@@ -1252,8 +1252,8 @@ impl OpenCADStudio {
             *self.tabs[i].scene.view_state.camera.borrow_mut() = return_camera.clone();
         }
 
-        self.tabs[i].scene.camera_generation += 1;
-        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.camera_generation;
+        self.tabs[i].scene.epochs.camera_generation += 1;
+        self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
         if !saved {
             self.tabs[i].scene.bump_geometry_no_blocks();
         }

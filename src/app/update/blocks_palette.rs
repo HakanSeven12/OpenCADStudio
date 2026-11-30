@@ -850,7 +850,7 @@ impl OpenCADStudio {
             .collect();
         self.block_palette.cached_names = names;
         self.block_palette.source_tab_id = Some(tab_id);
-        self.block_palette.source_block_epoch = self.tabs[i].scene.block_epoch;
+        self.block_palette.source_block_epoch = self.tabs[i].scene.epochs.block_epoch;
         let here = self.current_drawing_path();
         for entry in &entries {
             let key = format!("{here}|{}", entry.name.to_ascii_uppercase());
@@ -1015,7 +1015,7 @@ impl OpenCADStudio {
     pub(crate) fn block_palette_stale(&self) -> bool {
         let i = self.active_tab;
         self.block_palette.source_tab_id != Some(self.tabs[i].id)
-            || self.block_palette.source_block_epoch != self.tabs[i].scene.block_epoch
+            || self.block_palette.source_block_epoch != self.tabs[i].scene.epochs.block_epoch
     }
 
     /// What `-INSERT`'s name step knows about the drawing's blocks.

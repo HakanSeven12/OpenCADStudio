@@ -1113,7 +1113,7 @@ impl OpenCADStudio {
         Ok(json!({
             "ok": true,
             "document_id": tab.id,
-            "geometry_revision": scene.geometry_epoch,
+            "geometry_revision": scene.epochs.geometry_epoch,
             "count": count,
             "returned": returned,
             "next_offset": (offset + returned < count).then_some(offset + returned),

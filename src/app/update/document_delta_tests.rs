@@ -125,7 +125,7 @@ fn document_delta_built_in_line_create_dispatches_added() {
     // message boundary (the boundary publisher runs at the end of update()).
     app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
     let i = tab(&app);
-    let epoch = app.tabs[i].scene.geometry_epoch;
+    let epoch = app.tabs[i].scene.epochs.geometry_epoch;
 
     let log = dispatch_log();
     let deltas = parse_boundary_deltas(&log);
@@ -687,7 +687,7 @@ fn document_delta_plugin_record_writes_reach_the_delta() {
 
     // Exact tuple counterpart through the real boundary take: the records
     // the boundary drained are the (entity, app) pairs the write marked.
-    let epoch = app.tabs[i].scene.geometry_epoch;
+    let epoch = app.tabs[i].scene.epochs.geometry_epoch;
     app.tabs[i].mark_plugin_record_dirty(handle, "PLUGIN".to_string(), epoch);
     let boundary = app.tabs[i].take_document_boundary(None, false);
     assert_eq!(

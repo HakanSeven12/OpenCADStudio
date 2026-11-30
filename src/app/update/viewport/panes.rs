@@ -19,7 +19,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.view_state.model_panes.resize(ev.split, ev.ratio);
         let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
         self.tabs[i].scene.sync_tiles_from_panes(vw, vh);
-        self.tabs[i].scene.camera_generation += 1;
+        self.tabs[i].scene.epochs.camera_generation += 1;
         Task::none()
     }
 
@@ -40,7 +40,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.view_state.model_panes.drop(pane, target);
             let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
             self.tabs[i].scene.sync_tiles_from_panes(vw, vh);
-            self.tabs[i].scene.camera_generation += 1;
+            self.tabs[i].scene.epochs.camera_generation += 1;
         }
         Task::none()
     }

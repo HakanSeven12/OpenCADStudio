@@ -279,6 +279,20 @@ mod tests {
             "NAMEDSEL DELETE FRAME"
         );
 
+        let mut add = command(&[0x2A, 0x31]);
+        let _ = add.on_text_input("A");
+        assert_eq!(
+            dispatched(add.on_text_input("FRAME")),
+            "NAMEDSEL ADD FRAME 2A 31"
+        );
+
+        let mut remove = command(&[0x2A, 0x31]);
+        let _ = remove.on_text_input("REM");
+        assert_eq!(
+            dispatched(remove.on_text_input("FRAME")),
+            "NAMEDSEL REMOVE FRAME 2A 31"
+        );
+
         let mut list = command(&[]);
         assert_eq!(dispatched(list.on_text_input("?")), "NAMEDSEL ?");
     }
@@ -315,6 +329,28 @@ mod tests {
     }
 
     #[test]
+    fn add_and_remove_with_no_selection_gather_objects_first() {
+        for (option, sub) in [("ADD", "ADD"), ("REMOVE", "REMOVE")] {
+            let mut change = command(&[]);
+            let _ = change.on_text_input(option);
+            assert!(change.is_selection_gathering(), "{option}");
+            assert!(matches!(
+                change.on_selection_complete(Vec::new()),
+                CmdResult::Cancel
+            ));
+
+            let mut change = command(&[]);
+            let _ = change.on_text_input(option);
+            let _ = change.on_selection_complete(vec![Handle::new(0x2A)]);
+            assert!(!change.is_selection_gathering(), "{option}");
+            assert_eq!(
+                dispatched(change.on_text_input("FRAME")),
+                format!("NAMEDSEL {sub} FRAME 2A")
+            );
+        }
+    }
+
+    #[test]
     fn a_name_with_a_space_is_refused() {
         let mut save = command(&[0x2A]);
         let _ = save.on_text_input("S");
@@ -342,5 +378,16 @@ mod tests {
             .map(|suggestion| suggestion.value)
             .collect();
         assert_eq!(names, ["FRAME"]);
+
+        for option in ["A", "REM"] {
+            let mut change = command(&[0x2A]);
+            let _ = change.on_text_input(option);
+            let names: Vec<String> = change
+                .text_suggestions("f")
+                .into_iter()
+                .map(|suggestion| suggestion.value)
+                .collect();
+            assert_eq!(names, ["FRAME"], "{option}");
+        }
     }
 }

@@ -475,4 +475,102 @@ mod tests {
         assert_eq!(recall.selectable, vec![handles[0]]);
         assert_eq!(recall.unpickable, 4);
     }
+
+    #[test]
+    fn add_puts_new_members_after_the_old_ones_once_each() {
+        let (mut scene, handles) = lines(4);
+        scene.save_named_selection("FRAME", &handles[..2]);
+        let added = scene
+            .add_to_named_selection("frame", &[handles[1], handles[2], handles[2], handles[3]]);
+        assert_eq!(added, Some(2));
+        assert_eq!(
+            scene.named_selection("FRAME"),
+            Some(("FRAME".to_string(), handles.clone()))
+        );
+    }
+
+    #[test]
+    fn add_and_remove_of_an_unknown_set_change_nothing() {
+        let (mut scene, handles) = lines(1);
+        assert_eq!(scene.add_to_named_selection("NOPE", &handles), None);
+        assert_eq!(scene.remove_from_named_selection("NOPE", &handles), None);
+        assert!(scene.named_selections().is_empty());
+        assert!(sets_dictionary(&scene).is_none());
+    }
+
+    #[test]
+    fn remove_keeps_the_order_of_the_members_that_stay() {
+        let (mut scene, handles) = lines(4);
+        let outside = scene.document.allocate_handle();
+        scene.save_named_selection("FRAME", &handles);
+        let removed =
+            scene.remove_from_named_selection("FRAME", &[handles[2], handles[0], outside]);
+        assert_eq!(removed, Some(2));
+        assert_eq!(
+            scene.named_selection("FRAME").unwrap().1,
+            vec![handles[1], handles[3]]
+        );
+    }
+
+    #[test]
+    fn removing_every_member_leaves_an_empty_set() {
+        let (mut scene, handles) = lines(4);
+        scene.save_named_selection("FRAME", &handles);
+        assert_eq!(
+            scene.remove_from_named_selection("FRAME", &handles),
+            Some(4)
+        );
+        assert_eq!(
+            scene.named_selection("FRAME"),
+            Some(("FRAME".to_string(), Vec::new()))
+        );
+    }
+
+    #[test]
+    fn add_ignores_objects_that_are_not_in_the_drawing() {
+        let (mut scene, handles) = lines(2);
+        scene.save_named_selection("FRAME", &handles[..1]);
+        scene.erase_entities(&[handles[1]]);
+        let missing = scene.document.allocate_handle();
+        assert_eq!(
+            scene.add_to_named_selection("FRAME", &[handles[1], missing]),
+            Some(0)
+        );
+        assert_eq!(scene.named_selection("FRAME").unwrap().1, vec![handles[0]]);
+    }
+
+    #[test]
+    fn a_save_keeps_each_object_once_in_its_first_place() {
+        let (mut scene, handles) = lines(2);
+        scene.save_named_selection("A", &[handles[1], handles[0], handles[1]]);
+        assert_eq!(
+            scene.named_selection("A").unwrap().1,
+            vec![handles[1], handles[0]]
+        );
+    }
+
+    #[test]
+    fn a_set_record_lists_each_member_as_a_soft_pointer() {
+        let (mut scene, handles) = lines(3);
+        scene.save_named_selection("A", &handles);
+        let _ = scene.add_to_named_selection("A", &handles[..1]);
+        let record = scene.named_selection_entry("A").unwrap().1;
+        let Some(ObjectType::XRecord(record)) = scene.document.objects.get(&record) else {
+            panic!("the set has a record");
+        };
+        let references: Vec<(Handle, document::objects::ProxyReferenceKind)> = record
+            .object_references
+            .iter()
+            .map(|reference| (reference.handle, reference.kind))
+            .collect();
+        let soft = document::objects::ProxyReferenceKind::SoftPointer;
+        assert_eq!(
+            references,
+            handles
+                .iter()
+                .map(|&handle| (handle, soft))
+                .collect::<Vec<_>>()
+        );
+        assert!(record.entries_complete);
+    }
 }

@@ -1527,9 +1527,11 @@ pub fn view_window(
     };
     // A printer that reported its media lists those sheets (with the
     // printable areas it will actually honour); PDF output and printers that
-    // could not be asked list the catalogue by series. A sheet that only
-    // exists in the drawing (a driver's custom size, an old config's bare
-    // name) is added at the top so the current selection stays selectable.
+    // could not be asked list the catalogue by series. `picker_list` sorts
+    // the list into plain, expand and full bleed groups per family. A sheet
+    // that only exists in the drawing (a driver's custom size, an old
+    // config's bare name) is added once and sorted into its own place, so
+    // the current selection stays selectable and never repeats at the top.
     let selected_paper = paper_catalog::from_drawing(&s.paper, s.paper_width_mm, s.paper_height_mm);
     let printer_sheets = (!s.to_file).then_some(()).and(s.printer_media.as_deref());
     let base: Vec<PaperSize> = match printer_sheets {

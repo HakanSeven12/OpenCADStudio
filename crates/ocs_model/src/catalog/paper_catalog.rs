@@ -592,6 +592,74 @@ pub fn match_dimensions_mm(w: f64, h: f64) -> Option<&'static PaperSize> {
         .min_by_key(|paper| paper.series)
 }
 
+/// Picker order: sheets grouped by family (first appearance in `sizes`
+/// decides the family order, ISO A and B form one `ISO` family), inside a
+/// family all plain sheets, then all `expand` sheets, then all `full bleed`
+/// sheets, each group keeping its incoming order. Names of one length sit
+/// together: `ISO A0..A5`, `ISO expand A0..A4`, `ISO full bleed A0..A4`.
+pub fn sort_for_picker(sizes: &mut [PaperSize]) {
+    fn family(series: PaperSeries) -> PaperSeries {
+        match series {
+            PaperSeries::IsoB => PaperSeries::IsoA,
+            other => other,
+        }
+    }
+    let mut order: Vec<PaperSeries> = Vec::new();
+    for size in sizes.iter() {
+        let f = family(size.series);
+        if !order.contains(&f) {
+            order.push(f);
+        }
+    }
+    let rank = |size: &PaperSize| {
+        let f = family(size.series);
+        let variant = match size.variant {
+            PaperVariant::Standard => 0,
+            PaperVariant::Expand => 1,
+            PaperVariant::FullBleed => 2,
+        };
+        (order.iter().position(|o| *o == f).unwrap_or(0), variant)
+    };
+    // `sort_by_key` is stable, so the incoming order survives inside a group.
+    sizes.sort_by_key(|size| rank(size));
+}
+
+/// The picker's rows and the row that is selected. `base` is the device's (or
+/// the catalogue's) sheets, `customs` the user-defined ones. The selected
+/// sheet appears once, in its own sorted place: as the existing row when the
+/// list already holds that sheet (same name, or the same size and variant under
+/// another name such as `Letter` for `ANSI A`), otherwise added to the list.
+pub fn picker_list(
+    base: Vec<PaperSize>,
+    customs: &[PaperSize],
+    selected: &PaperSize,
+) -> (Vec<PaperSize>, PaperSize) {
+    let mut list = base;
+    for custom in customs {
+        if !list.iter().any(|p| p.canonical == custom.canonical) {
+            list.push(custom.clone());
+        }
+    }
+    let same_size = |p: &PaperSize| {
+        let (pw, ph) = p.portrait_mm();
+        let (sw, sh) = selected.portrait_mm();
+        p.variant == selected.variant && (pw - sw).abs() <= 0.5 && (ph - sh).abs() <= 0.5
+    };
+    let chosen = match list
+        .iter()
+        .find(|p| p.canonical == selected.canonical)
+        .or_else(|| list.iter().find(|p| same_size(p)))
+    {
+        Some(existing) => existing.clone(),
+        None => {
+            list.push(selected.clone());
+            selected.clone()
+        }
+    };
+    sort_for_picker(&mut list);
+    (list, chosen)
+}
+
 /// Sheet for a name as read from a drawing: the catalogued or reconstructed
 /// sheet when the name carries one, otherwise the catalogued sheet with the
 /// given dimensions, otherwise a custom sheet built from the dimensions alone.
@@ -685,6 +753,47 @@ mod tests {
                 paper.canonical
             );
         }
+    }
+
+    #[test]
+    fn picker_groups_plain_then_expand_then_full_bleed() {
+        let mut list = catalog().to_vec();
+        sort_for_picker(&mut list);
+        let labels: Vec<&str> = list.iter().map(|p| p.label.as_ref()).collect();
+        let pos = |name: &str| labels.iter().position(|l| *l == name).unwrap();
+        assert_eq!(&labels[..6], ["ISO A0", "ISO A1", "ISO A2", "ISO A3", "ISO A4", "ISO A5"]);
+        assert!(pos("ISO B5") < pos("ISO expand A0"));
+        assert!(pos("ISO expand A0") + 4 == pos("ISO expand A4"));
+        assert_eq!(pos("ISO expand A4") + 1, pos("ISO full bleed A0"));
+        assert!(pos("ANSI E") < pos("ANSI expand A"));
+        assert_eq!(pos("ANSI expand A") + 4, pos("ANSI expand E"));
+        assert_eq!(pos("ANSI expand E") + 1, pos("ANSI full bleed A"));
+        assert_eq!(pos("ANSI full bleed A") + 4, pos("ANSI full bleed E"));
+        assert!(pos("ISO full bleed A4") < pos("ANSI A"));
+    }
+
+    #[test]
+    fn picker_shows_the_selected_sheet_once_in_its_own_place() {
+        let selected = resolve("ISO_A4_(210.00_x_297.00_MM)").unwrap();
+        let (list, chosen) = picker_list(catalog().to_vec(), &[], &selected);
+        assert_eq!(list.len(), catalog().len());
+        assert_eq!(list[0].label, "ISO A0");
+        assert_eq!(chosen.canonical, selected.canonical);
+        // Another name for a sheet the list holds is that row, not a new one.
+        let letter = resolve("Letter").unwrap();
+        let base: Vec<PaperSize> = catalog()
+            .iter()
+            .filter(|p| p.label == "ANSI A")
+            .cloned()
+            .collect();
+        let (list, chosen) = picker_list(base, &[], &letter);
+        assert_eq!(list.len(), 1);
+        assert_eq!(chosen.label, "ANSI A");
+        // A sheet the list lacks is added once, sorted, not put first.
+        let odd = PaperSize::custom(300.0, 500.0, PaperUnits::Millimeters);
+        let (list, _) = picker_list(catalog().to_vec(), &[], &odd);
+        assert_eq!(list[0].label, "ISO A0");
+        assert_eq!(list.iter().filter(|p| p.canonical == odd.canonical).count(), 1);
     }
 
     #[test]

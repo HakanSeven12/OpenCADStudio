@@ -11,7 +11,6 @@ pub use wires::display_wires;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::media::vector::{layered_item, Key};
 use document::entities::UnderlayType;
 
 /// Forget what was read from `path` (its bytes changed), and the vectors

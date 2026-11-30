@@ -5870,6 +5870,25 @@ mod stroke_run_tests {
     }
 
     #[test]
+    fn circles_and_arcs_in_a_block_keep_their_own_ranks() {
+        // A circle and an arc are drawn by the analytic curve pipeline; they
+        // order against their block siblings (a solid fill before them, say)
+        // by their own rank, as a line does, not at the insert's bare depth.
+        use document::entities::{Arc, Circle};
+        let members = vec![
+            line(0, RED),
+            EntityType::Circle(Circle::from_coords(5.0, 5.0, 0.0, 3.0)),
+            EntityType::Arc(Arc::from_coords(5.0, 5.0, 0.0, 2.0, 0.0, 1.5)),
+        ];
+        let strokes = expand(members, ranks);
+        assert_eq!(
+            strokes,
+            vec![(1, rank(3, 0)), (1, rank(3, 1)), (1, rank(3, 2))],
+            "each member at its own rank, the curves included"
+        );
+    }
+
+    #[test]
     fn lines_out_of_draw_order_keep_their_own_ranks() {
         // Ranks handed out against member order: places 1, 0, 3, 2.
         let shuffled = |members: &[Handle]| {

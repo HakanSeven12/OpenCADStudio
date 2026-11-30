@@ -1,3 +1,5 @@
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod docx_import;
 use super::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use iced::Task;

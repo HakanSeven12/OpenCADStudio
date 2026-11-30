@@ -1648,6 +1648,15 @@ pub enum Message {
     PdfAttachPick,
     /// PDFIMPORT File: pick the PDF to import.
     PdfImportPick,
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxImportPicked(u64, u64, Option<std::path::PathBuf>),
+    #[cfg(not(target_arch = "wasm32"))]
+    DocxImportReady(
+        u64,
+        u64,
+        crate::ui::window::import_dialogs::ReadTicket,
+        Result<(std::path::PathBuf, std::sync::Arc<Vec<u8>>), String>,
+    ),
     /// An edit in one of the PDF dialogs.
     PdfDialog(crate::ui::window::pdf_dialogs::PdfDialogMsg),
     HatchDialog(crate::ui::window::hatch_dialogs::HatchDialogMsg),

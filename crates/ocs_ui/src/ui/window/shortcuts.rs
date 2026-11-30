@@ -114,7 +114,7 @@ pub fn view_window<'a>(
         row![
             container(text(t!("Key")).size(12).style(muted_style)).width(Length::Fixed(KEY_WIDTH)),
             container(text(t!("Command")).size(12).style(muted_style)).width(Length::Fill),
-            Space::new().width(Length::Fixed(ACTIONS_WIDTH)),
+            Space::new().width(Length::Fixed(km::TOOL_H)),
         ]
         .spacing(8),
     )
@@ -264,7 +264,11 @@ pub fn view_window<'a>(
                 // Right-aligned: a lone trash sits by the scroll bar, not
                 // in the middle of the column sized for check + cancel.
                 container(remove)
-                    .width(Length::Fixed(ACTIONS_WIDTH))
+                    .width(Length::Fixed(if pending_add && idx == 0 {
+                        ACTIONS_WIDTH
+                    } else {
+                        km::TOOL_H
+                    }))
                     .align_x(iced::alignment::Horizontal::Right)
             ]
                 .spacing(8)
@@ -560,5 +564,49 @@ mod tests {
         r.insert(0, (String::new(), String::new()));
         assert_eq!(visible_rows(&r, "osnap", true), vec![0, 3]);
         assert_eq!(visible_rows(&r, "osnap", false), vec![3]);
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    /// A row's Command box reaches the delete icon: it ends where the
+    /// actions column starts, less the row spacing.
+    #[test]
+    fn the_command_box_fills_to_the_delete_icon() {
+        let rows = vec![("F2".to_owned(), "CIRCLE".to_owned())];
+        let none = rustc_hash::FxHashSet::default();
+        let view = view_window(
+            &rows,
+            "",
+            None,
+            None,
+            &[],
+            false,
+            false,
+            &none,
+            &[],
+            &none,
+            false,
+            crate::ui::modal::ModalSizing::FILL,
+        );
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1600.0, 900.0),
+            view,
+        );
+        let command = ui
+            .find(command_input_id(0))
+            .expect("the Command box")
+            .bounds();
+        let add = ui.find("+ Add").expect("the Add button").bounds();
+        let gap = (add.x + add.width) - (command.x + command.width);
+        // The trash is TOOL_H wide, the row spacing 8 and the scroll bar's
+        // inset 8: more than that is a Command box that stops short.
+        assert!(
+            gap <= km::TOOL_H + 16.0,
+            "the Command box ends {gap} px before the right edge ({command:?}, {add:?})"
+        );
     }
 }

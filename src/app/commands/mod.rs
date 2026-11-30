@@ -1224,6 +1224,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "PICKAUTO",
         "PICKDRAG",
         "PICKFIRST",
+        "SCALEPICKMODE",
         "PLAN",
         // Current object colour (CECOLOR).
         "COLOR",

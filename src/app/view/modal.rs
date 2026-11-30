@@ -303,6 +303,7 @@ impl OpenCADStudio {
                             aperture: self.snapper.osnap_radius_px.round() as i32,
                             pick_add: self.pick_add,
                             pick_drag_mode: self.pick_drag_mode,
+                            scale_pick_mode: crate::modules::draw::defaults::get_scale_pick_mode(),
                             pick_auto: self.pick_auto,
                             pick_first: self.pick_first,
                             grip_object_limit: self.grip_object_limit,

@@ -190,6 +190,7 @@ pub enum Message {
     /// Toggle "use Shift to add to selection"; this is the inverse of PICKADD.
     ShiftToAddToggled(bool),
     PickDragModeChanged(u8),
+    ScalePickModeChanged(u8),
     PickAutoBitToggled(u8, bool),
     PickFirstToggled(bool),
     /// Toggle keeping a `.bak` copy when overwriting a drawing (ISAVEBAK).

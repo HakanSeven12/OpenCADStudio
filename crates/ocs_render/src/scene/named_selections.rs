@@ -778,4 +778,175 @@ mod tests {
         assert!(counts.contains(&("A".to_string(), 2, 0)), "{counts:?}");
         assert!(counts.contains(&("a".to_string(), 1, 0)), "{counts:?}");
     }
+
+    fn hide(scene: &mut Scene, handles: &[Handle]) {
+        scene.deselect_all();
+        for &handle in handles {
+            scene.select_entity(handle, false);
+        }
+        scene.hide_selected();
+    }
+
+    fn isolate(scene: &mut Scene, handles: &[Handle]) {
+        scene.deselect_all();
+        for &handle in handles {
+            scene.select_entity(handle, false);
+        }
+        scene.isolate_selected();
+    }
+
+    #[test]
+    fn a_set_whose_members_are_all_hidden_reads_hidden() {
+        let (mut scene, h) = lines(3);
+        scene.save_named_selection("A", &h[..2]);
+        assert_eq!(
+            scene.named_selection_visibility("A"),
+            NamedSelectionVisibility::Shown
+        );
+        hide(&mut scene, &h[..2]);
+        assert_eq!(
+            scene.named_selection_visibility("a"),
+            NamedSelectionVisibility::Hidden
+        );
+    }
+
+    #[test]
+    fn a_set_with_some_members_hidden_reads_shown() {
+        let (mut scene, h) = lines(3);
+        scene.save_named_selection("A", &h[..2]);
+        hide(&mut scene, &h[..1]);
+        assert_eq!(
+            scene.named_selection_visibility("A"),
+            NamedSelectionVisibility::Shown
+        );
+    }
+
+    #[test]
+    fn a_set_that_the_isolation_keeps_reads_isolated() {
+        let (mut scene, h) = lines(3);
+        scene.save_named_selection("A", &h[..2]);
+        isolate(&mut scene, &h[..2]);
+        assert_eq!(
+            scene.named_selection_visibility("A"),
+            NamedSelectionVisibility::Isolated
+        );
+    }
+
+    #[test]
+    fn an_isolation_that_keeps_other_objects_too_is_not_this_sets() {
+        let (mut scene, h) = lines(3);
+        scene.save_named_selection("A", &h[..2]);
+        isolate(&mut scene, &h);
+        assert_eq!(
+            scene.named_selection_visibility("A"),
+            NamedSelectionVisibility::Shown
+        );
+    }
+
+    #[test]
+    fn another_sets_isolation_leaves_this_set_shown() {
+        let (mut scene, h) = lines(3);
+        scene.save_named_selection("A", &h[..2]);
+        scene.save_named_selection("B", &h[2..]);
+        isolate(&mut scene, &h[..2]);
+        assert!(
+            scene.entity_temporarily_hidden(h[2]),
+            "B's member is hidden by the isolation"
+        );
+        assert_eq!(
+            scene.named_selection_visibility("B"),
+            NamedSelectionVisibility::Shown
+        );
+    }
+
+    #[test]
+    fn erased_and_other_space_members_do_not_count() {
+        let (mut scene, h) = lines(3);
+        scene
+            .session
+            .document
+            .add_layout("Sheet")
+            .expect("unique layout");
+        scene.set_current_layout("Sheet".to_string());
+        let paper = scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        )));
+        scene.set_current_layout("Model".to_string());
+        scene.save_named_selection("A", &[h[0], h[1], h[2], paper]);
+        scene.erase_entities(&[h[2]]);
+        hide(&mut scene, &h[..2]);
+        assert_eq!(
+            scene.named_selection_visibility("A"),
+            NamedSelectionVisibility::Hidden
+        );
+    }
+
+    #[test]
+    fn an_empty_or_unknown_set_reads_shown() {
+        let (mut scene, h) = lines(1);
+        scene.save_named_selection("A", &h);
+        scene.remove_from_named_selection("A", &h);
+        hide(&mut scene, &h);
+        assert_eq!(
+            scene.named_selection_visibility("A"),
+            NamedSelectionVisibility::Shown
+        );
+        assert_eq!(
+            scene.named_selection_visibility("GHOST"),
+            NamedSelectionVisibility::Shown
+        );
+    }
+
+    #[test]
+    fn unhide_objects_shows_only_the_given_objects() {
+        let (mut scene, h) = lines(3);
+        hide(&mut scene, &h[..1]);
+        hide(&mut scene, &h[1..2]);
+        assert_eq!(scene.unhide_objects(&h[..1]), 1);
+        assert!(!scene.entity_temporarily_hidden(h[0]));
+        assert!(
+            scene.entity_temporarily_hidden(h[1]),
+            "the other hidden object stays hidden"
+        );
+        assert_eq!(scene.unhide_objects(&h[..1]), 0, "nothing left to show");
+    }
+
+    #[test]
+    fn unhide_objects_redraws_the_shown_objects() {
+        let (mut scene, h) = lines(2);
+        let drawn = |scene: &Scene, handle: Handle| {
+            scene
+                .entity_wires()
+                .iter()
+                .any(|wire| Scene::handle_from_wire_name(&wire.name) == Some(handle))
+        };
+        assert!(drawn(&scene, h[0]));
+        hide(&mut scene, &h);
+        assert!(!drawn(&scene, h[0]));
+        scene.unhide_objects(&h[..1]);
+        assert!(drawn(&scene, h[0]), "drawn again");
+        assert!(!drawn(&scene, h[1]), "still hidden");
+    }
+
+    #[test]
+    fn unhide_objects_does_nothing_while_an_isolation_is_active() {
+        let (mut scene, h) = lines(3);
+        isolate(&mut scene, &h[..1]);
+        assert_eq!(scene.unhide_objects(&h[1..2]), 0);
+        assert!(scene.entity_temporarily_hidden(h[1]));
+    }
+
+    #[test]
+    fn unhide_objects_takes_no_undo_step_and_leaves_the_drawing_unchanged() {
+        let (mut scene, h) = lines(2);
+        hide(&mut scene, &h);
+        let before = scene.session.document.clone();
+        scene.begin_undo_recording();
+        assert_eq!(scene.unhide_objects(&h), 2);
+        assert!(scene
+            .take_undo_recording()
+            .is_none_or(|recording| recording.is_empty()));
+        assert_eq!(scene.session.document, before);
+    }
 }

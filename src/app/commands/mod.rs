@@ -44,6 +44,8 @@ mod ifc_plan;
 mod layer_variable_tests;
 #[cfg(test)]
 mod named_selection_reveal_tests;
+#[cfg(test)]
+mod named_selection_unhide_tests;
 mod named_selections;
 mod named_selections_palette;
 #[cfg(test)]

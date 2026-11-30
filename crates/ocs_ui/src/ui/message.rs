@@ -335,6 +335,7 @@ pub enum Message {
     /// Toggle "use Shift to add to selection"; this is the inverse of PICKADD.
     ShiftToAddToggled(bool),
     PickDragModeChanged(u8),
+    ScalePickModeChanged(u8),
     PickAutoBitToggled(u8, bool),
     PickFirstToggled(bool),
     /// Change the automatic-save interval in minutes; 0 disables it (SAVETIME).

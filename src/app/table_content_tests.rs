@@ -178,8 +178,15 @@ fn table_scaling_command_grip_and_affine_rebuild_picture_and_content() {
     use crate::ui::popup::context_menu::GripMenuCmd;
     use glam::DVec3;
 
-    for (path, factor) in (0..3).flat_map(|path| [0.01, 3.0].map(|factor| (path, factor))) {
+    // Paths: 0 the SCALE command (typed factor), 1 the grip menu's Scale
+    // (picked factor), 2 an affine transform; each in both SCALEPICKMODEs.
+    for (mode, path, factor) in [0_u8, 1].into_iter().flat_map(|mode| {
+        (0..3).flat_map(move |path| [0.01, 3.0].map(move |factor| (mode, path, factor)))
+    }) {
         let (mut app, h) = fixture();
+        // After the fixture: building the app applies the user settings,
+        // which reset SCALEPICKMODE.
+        crate::modules::draw::defaults::set_scale_pick_mode(mode);
         let i = app.active_tab;
         app.tabs[i].scene.select_entity(h, false);
         let before = table(&app.tabs[i].scene.session.document, h).clone();
@@ -200,8 +207,12 @@ fn table_scaling_command_grip_and_affine_rebuild_picture_and_content() {
                 app.tabs[i].active_grip = Some(GripEdit::single(h, 0, false, DVec3::ZERO));
                 let _ = app.on_grip_context_pick(GripMenuCmd::Scale);
             }
+            // With SCALEPICKMODE 1 a picked factor point counts in half the
+            // table's larger side (80 wide x 30 high): 40 units from the
+            // base is factor 1. With 0 the distance is the factor.
+            let unit = if mode == 1 { 40.0 } else { 1.0 };
             let input = if path == 1 {
-                StepInput::Point(DVec3::X * factor)
+                StepInput::Point(DVec3::X * factor * unit)
             } else {
                 StepInput::Text(factor.to_string())
             };
@@ -209,7 +220,7 @@ fn table_scaling_command_grip_and_affine_rebuild_picture_and_content() {
         }
         let doc = &app.tabs[i].scene.session.document;
         let scaled = table(doc, h);
-        assert!((scaled.total_width() - 80.0 * factor).abs() < 1e-6);
+        assert!((scaled.total_width() - 80.0 * factor).abs() < 1e-6, "mode {mode} path {path} factor {factor}: width {}", scaled.total_width());
         assert_eq!(
             widths(scaled),
             widths(content(doc, h)),

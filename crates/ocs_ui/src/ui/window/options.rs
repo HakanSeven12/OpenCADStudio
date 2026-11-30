@@ -209,6 +209,8 @@ pub struct SelectionPrefs {
     /// PICKADD: true = a click adds to the selection.
     pub pick_add: bool,
     pub pick_drag_mode: u8,
+    /// SCALEPICKMODE.
+    pub scale_pick_mode: u8,
     pub pick_auto: u8,
     pub pick_first: bool,
     /// GRIPOBJLIMIT, 0..=32767; 0 = no limit.
@@ -1329,6 +1331,22 @@ pub fn view_window<'a>(
                 },
             )
             .on_select(Message::PickDragModeChanged)
+            .width(Fill),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+        Space::new().height(10),
+        row![
+            text(crate::t!("Picked SCALE Factor (SCALEPICKMODE)")).size(12),
+            crate::ui::dropdown_list::pick_list(
+                Some(selection.scale_pick_mode),
+                vec![0_u8, 1],
+                |mode| match mode {
+                    0 => crate::t!("Distance from base point").into_owned(),
+                    _ => crate::t!("Relative to selection size").into_owned(),
+                },
+            )
+            .on_select(Message::ScalePickModeChanged)
             .width(Fill),
         ]
         .spacing(8)

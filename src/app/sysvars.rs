@@ -62,6 +62,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_pickadd,
     },
     AppVar {
+        names: &["SCALEPICKMODE"],
+        run: setvar_scalepickmode,
+    },
+    AppVar {
         names: &["PICKBOX"],
         run: setvar_pickbox,
     },
@@ -523,6 +527,29 @@ fn setvar_pickadd(
                 )),
             },
         }
+    }
+}
+
+/// SCALEPICKMODE: 0 = a picked SCALE factor is the distance from the base
+/// point; 1 = that distance over half the larger side of the selection.
+fn setvar_scalepickmode(
+    _app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match &value {
+        Some(v) => match v.trim().parse::<u8>() {
+            Ok(mode) if mode <= 1 => {
+                crate::modules::draw::defaults::set_scale_pick_mode(mode);
+                Ok((format!("SCALEPICKMODE = {mode}"), true))
+            }
+            _ => Err("SCALEPICKMODE: integer from 0 to 1 required.".into()),
+        },
+        None => Ok((
+            format!("SCALEPICKMODE = {}", crate::modules::draw::defaults::get_scale_pick_mode()),
+            false,
+        )),
     }
 }
 

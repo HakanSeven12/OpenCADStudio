@@ -637,6 +637,10 @@ pub struct UserSettings {
     pub pick_drag_mode: Option<u8>,
     pub pick_auto: u8,
     pub pick_first: bool,
+    /// SCALEPICKMODE: how SCALE reads a picked factor point (see
+    /// `modules::draw::defaults::get_scale_pick_mode`). Per user, never
+    /// written into a drawing.
+    pub scale_pick_mode: u8,
     /// Show the floating Quick Properties panel when objects are selected.
     pub quick_properties: bool,
     /// QPLOCATION 1: the Quick Properties panel floats where it was last
@@ -1066,6 +1070,7 @@ impl Default for UserSettings {
             pick_drag_mode: None,
             pick_auto: 5,
             pick_first: true,
+            scale_pick_mode: 0,
             quick_properties: false,
             quick_properties_float: false,
             quick_properties_pos: [40.0, 40.0],

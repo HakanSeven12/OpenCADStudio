@@ -7422,6 +7422,11 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            Message::ScalePickModeChanged(mode) => {
+                crate::modules::draw::defaults::set_scale_pick_mode(mode);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             Message::PickAutoBitToggled(bit, checked) => {
                 self.pick_auto = (self.pick_auto & !bit) | if checked { bit } else { 0 };
                 self.persist_settings_if_changed();

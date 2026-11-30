@@ -38,6 +38,7 @@ thread_local! {
     static HELIX_COUNTER_CLOCKWISE: Cell<bool> = const { Cell::new(true) };
     static FILLET_TRIM:     Cell<bool> = const { Cell::new(true) };   // TRIMMODE
     static PELLIPSE:        Cell<bool> = const { Cell::new(false) };  // ELLIPSE draws a polyline
+    static SCALE_PICK_MODE: Cell<u8>   = const { Cell::new(0) };      // SCALEPICKMODE
 }
 
 macro_rules! accessors {
@@ -113,6 +114,17 @@ pub fn get_pellipse() -> bool {
 
 pub fn set_pellipse(value: bool) {
     PELLIPSE.with(|current| current.set(value));
+}
+
+/// SCALEPICKMODE, a per-user setting: how SCALE reads a point picked at its
+/// factor prompt. 0 = the distance from the base point is the factor; 1 = that
+/// distance over half the larger side of the selection's extents.
+pub fn get_scale_pick_mode() -> u8 {
+    SCALE_PICK_MODE.with(|value| value.get())
+}
+
+pub fn set_scale_pick_mode(value: u8) {
+    SCALE_PICK_MODE.with(|current| current.set(value.min(1)));
 }
 pub fn get_fillet_trim() -> bool {
     FILLET_TRIM.with(|value| value.get())

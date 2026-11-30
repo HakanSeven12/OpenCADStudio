@@ -268,6 +268,7 @@ impl OpenCADStudio {
             pick_drag_mode: Some(self.pick_drag_mode),
             pick_auto: self.pick_auto,
             pick_first: self.pick_first,
+            scale_pick_mode: crate::modules::draw::defaults::get_scale_pick_mode(),
             quick_properties: self.quick_properties,
             quick_properties_float: self.quick_properties_float,
             quick_properties_pos: [self.quick_properties_pos.x, self.quick_properties_pos.y],
@@ -563,6 +564,7 @@ impl OpenCADStudio {
             s.pick_auto & 7
         };
         self.pick_first = s.pick_first;
+        crate::modules::draw::defaults::set_scale_pick_mode(s.scale_pick_mode);
         self.quick_properties = s.quick_properties;
         self.quick_properties_float = s.quick_properties_float;
         self.quick_properties_pos = iced::Point::new(

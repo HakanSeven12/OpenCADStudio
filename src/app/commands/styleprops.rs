@@ -931,6 +931,7 @@ impl OpenCADStudio {
                     | "PICKAUTO"
                     | "PICKBOX"
                     | "PICKDRAG"
+                    | "SCALEPICKMODE"
                     | "PICKFIRST"
                     | "APERTURE"
                     | "HPASSOC"
@@ -1133,7 +1134,7 @@ impl OpenCADStudio {
                         .push_info(&super::plotvars::setvar_listing());
                     self.command_line.push_info("SETVAR (view): UCSFOLLOW");
                     self.command_line.push_info(
-                        "SETVAR (selection): PICKADD PICKAUTO PICKDRAG PICKFIRST SELECTIONCYCLING",
+                        "SETVAR (selection): PICKADD PICKAUTO PICKDRAG PICKFIRST SCALEPICKMODE SELECTIONCYCLING",
                     );
                     self.command_line
                         .push_info(&super::blockvars::setvar_listing());
@@ -1701,6 +1702,7 @@ impl OpenCADStudio {
                                         | "PICKAUTO"
                                         | "PICKBOX"
                                         | "PICKDRAG"
+                                        | "SCALEPICKMODE"
                                         | "PICKFIRST"
                                         | "APERTURE"
                                         | "HPASSOC"

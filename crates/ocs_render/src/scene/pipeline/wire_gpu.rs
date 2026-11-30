@@ -1287,6 +1287,7 @@ fn group_in_first_seen_order<T: Copy>(items: Vec<((u64, bool), T)>) -> Vec<((u64
 }
 
 /// The sequential reference: one pass with a map from key to group.
+#[cfg(any(target_arch = "wasm32", test))]
 fn group_with_map<T: Copy>(items: Vec<((u64, bool), T)>) -> Vec<((u64, bool), Vec<T>)> {
     let mut slots: rustc_hash::FxHashMap<(u64, bool), usize> = rustc_hash::FxHashMap::default();
     let mut groups: Vec<((u64, bool), Vec<T>)> = Vec::new();

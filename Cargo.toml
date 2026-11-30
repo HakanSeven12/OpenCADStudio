@@ -319,15 +319,13 @@ opt-level = 2
 opt-level = 0
 
 # Keep this list in sync with the root package and workspace members.
+# The geometry, constraint and solid crates stay at the dev level: their
+# solvers and booleans are what the tests spend their time in.
 [profile.dev.package]
 OpenCADStudio = { opt-level = 0 }
 ocs_base = { opt-level = 0 }
 ocs_model = { opt-level = 0 }
 ocs_io = { opt-level = 0 }
-ocs_geom = { opt-level = 0 }
-ocs_constraints = { opt-level = 0 }
-ocs_solid = { opt-level = 0 }
-step-export = { opt-level = 0 }
 ocs_plugin_api = { opt-level = 0 }
 ocs_save = { opt-level = 0 }
 ocs_web_worker = { opt-level = 0 }

@@ -1769,6 +1769,10 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
         names: &["PERSPECTIVE", "GRIDMODE", "GRIDUNIT", "QPMODE", "QPLOCATION"],
         run: setvar_view_grid,
     },
+    CommandVar {
+        names: &["COLORSCHEME"],
+        run: setvar_colorscheme,
+    },
 ];
 
 /// The variable with a handler of its own called `name`, if it is one.
@@ -2854,6 +2858,7 @@ fn setvar_donutid(
 /// the annotation scale, user register and UCSFOLLOW forms are read by
 /// their own handlers first).
 const OWN_COMMANDS: &[&str] = &[
+    "COLORSCHEME",
     "ANNOALLVISIBLE",
     "ANNOAUTOSCALE",
     "CANNOSCALE",
@@ -2897,14 +2902,20 @@ pub(crate) fn typed_bare(name: &str) -> bool {
 }
 
 /// SETVAR's listing of the variables it reads and writes: every table's
-/// names (the dimension variables' included) in alphabetical order, then
-/// the read-only ones.
+/// names (the dimension and mesh variables' included) in alphabetical
+/// order, then the read-only ones.
 pub(crate) fn listing() -> String {
     let header = crate::entities::header_vars::HEADER_VARS.iter().map(|var| var.name);
     let app = APP_VARS.iter().flat_map(|var| var.names.iter().copied());
     let command = COMMAND_VARS.iter().flat_map(|var| var.names.iter().copied());
     let dimension = crate::entities::dim_override::named_var_names();
-    let mut names: Vec<&str> = header.chain(app).chain(command).chain(dimension).collect();
+    // The Mesh tab's variables, answered by `app::meshing` before SETVAR looks.
+    let mesh = crate::modules::mesh::VARS
+        .iter()
+        .map(|var| var.name)
+        .chain(["SURFTAB1", "SURFTAB2"]);
+    let mut names: Vec<&str> =
+        header.chain(app).chain(command).chain(dimension).chain(mesh).collect();
     names.sort_unstable();
     names.dedup();
     format!("SETVAR: {} | CLAYER CELTYPE TEXTSTYLE (read-only)", names.join(" "))
@@ -3831,4 +3842,15 @@ fn setvar_view_grid(
             .push_rejection(crate::t!("Requires 0 or 1").as_ref()),
     }
     return Some(Task::none());
+}
+
+/// COLORSCHEME, the interface theme (`commands::view`).
+fn setvar_colorscheme(
+    app: &mut OpenCADStudio,
+    i: usize,
+    name: &String,
+    value: &Option<String>,
+    _cmd: &str,
+) -> Option<Task<Message>> {
+    app.dispatch_view(&bare(name, value), i)
 }

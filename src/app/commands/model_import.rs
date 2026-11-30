@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use crate::io::model_import::{self, ModelFormat};
 use crate::io::picture_import::{self, PictureFormat, PictureRead};
+use crate::ui::ribbon::RibbonMsg;
 
 impl OpenCADStudio {
     /// ACISIN and WMFIN; `None` defers to the other families.
@@ -1698,10 +1699,10 @@ mod import_tests {
         let i = app.active_tab;
         let tab_id = app.tabs[i].id;
         let generation = app.tabs[i].document_generation;
-        let _ = app.update(crate::app::Message::RibbonToolClick {
+        let _ = app.update(crate::app::Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: "CLEAR".to_string(),
             event: crate::modules::ModuleEvent::ClearModels,
-        });
+        }));
         let imported = model_import::Imported {
             blocks: Vec::new(),
             entities: vec![line(0.0)],

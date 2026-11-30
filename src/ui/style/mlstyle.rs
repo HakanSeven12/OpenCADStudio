@@ -41,7 +41,7 @@ fn input_row<'a>(
     row![
         text(label).size(11).style(muted_style).width(165),
         text_input(placeholder, value)
-            .on_input(move |value| Message::MlStyleEdit { field, value })
+            .on_input(move |value| Message::Ml(MlMsg::StyleEdit { field, value }))
             .size(11)
             .width(190),
     ]
@@ -53,7 +53,7 @@ fn input_row<'a>(
 fn toggle<'a>(label: Cow<'static, str>, value: bool, field: &'static str) -> Element<'a, Message> {
     checkbox(value)
         .label(label)
-        .on_toggle(move |_| Message::MlStyleToggle(field))
+        .on_toggle(move |_| Message::Ml(MlMsg::StyleToggle(field)))
         .size(14)
         .text_size(11)
         .into()
@@ -290,7 +290,7 @@ pub fn view_window<'a>(
                 text(t!("Color")).size(10).style(muted_style).width(100),
                 text(t!("Line type")).size(10).style(muted_style).width(170),
                 button(text(t!("Add")).size(10))
-                    .on_press(Message::MlStyleElementAdd)
+                    .on_press(Message::Ml(MlMsg::StyleElementAdd))
                     .padding([4, 12]),
             ]
             .spacing(6)
@@ -300,31 +300,31 @@ pub fn view_window<'a>(
                 items = items.push(
                     row![
                         text_input("0.0", &element[0])
-                            .on_input(move |value| Message::MlStyleElementEdit {
+                            .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
                                 index,
                                 field: "offset",
                                 value
-                            })
+                            }))
                             .size(11)
                             .width(110),
                         text_input("256", &element[1])
-                            .on_input(move |value| Message::MlStyleElementEdit {
+                            .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
                                 index,
                                 field: "color",
                                 value
-                            })
+                            }))
                             .size(11)
                             .width(100),
                         text_input("ByLayer", &element[2])
-                            .on_input(move |value| Message::MlStyleElementEdit {
+                            .on_input(move |value| Message::Ml(MlMsg::StyleElementEdit {
                                 index,
                                 field: "linetype",
                                 value
-                            })
+                            }))
                             .size(11)
                             .width(170),
                         button(text(t!("Delete")).size(10))
-                            .on_press(Message::MlStyleElementDelete(index))
+                            .on_press(Message::Ml(MlMsg::StyleElementDelete(index)))
                             .padding([4, 10]),
                     ]
                     .spacing(6)
@@ -414,18 +414,18 @@ pub fn view_window<'a>(
                 selected: v.compare_name,
                 options: v.compare_opts,
                 summary,
-                on_select: Message::MlStyleDialogCompare,
+                on_select: |v0| Message::Ml(MlMsg::StyleDialogCompare(v0)),
             }),
             tabs: vec![
                 crate::ui::style::style_manager::EditorTab {
                     label: t!("Elements"),
                     active: v.tab == 0,
-                    on_press: Message::MlStyleDialogTab(0),
+                    on_press: Message::Ml(MlMsg::StyleDialogTab(0)),
                 },
                 crate::ui::style::style_manager::EditorTab {
                     label: t!("Caps and Fill"),
                     active: v.tab == 1,
-                    on_press: Message::MlStyleDialogTab(1),
+                    on_press: Message::Ml(MlMsg::StyleDialogTab(1)),
                 },
             ],
             content,
@@ -439,13 +439,13 @@ pub fn view_window<'a>(
         current: Some(v.current.as_str()),
         rename_active: v.rename_active,
         rename_buf: v.rename_buf,
-        on_new: Message::MlStyleDialogNew,
-        on_copy: Message::MlStyleDialogCopy,
-        on_delete: Message::MlStyleDialogDelete,
+        on_new: Message::Ml(MlMsg::StyleDialogNew),
+        on_copy: Message::Ml(MlMsg::StyleDialogCopy),
+        on_delete: Message::Ml(MlMsg::StyleDialogDelete),
         on_import: None,
-        on_select: Message::MlStyleDialogSelect,
-        on_set_current: Message::MlStyleDialogSetCurrent,
-        on_apply: Message::MlStyleApply,
+        on_select: |v0| Message::Ml(MlMsg::StyleDialogSelect(v0)),
+        on_set_current: Message::Ml(MlMsg::StyleDialogSetCurrent),
+        on_apply: Message::Ml(MlMsg::StyleApply),
         read_only: false,
         locked_keeps_actions: false,
         on_list_scroll: None,
@@ -462,4 +462,32 @@ pub fn view_window<'a>(
         list_title: None,
         editor,
     })
+}
+
+/// The Multiline Style dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum MlMsg {
+    StyleDialogOpen,
+    #[allow(dead_code)]
+    StyleDialogClose,
+    StyleDialogSelect(String),
+    StyleDialogTab(u8),
+    StyleDialogCompare(String),
+    StyleDialogSetCurrent,
+    StyleApply,
+    StyleDialogNew,
+    StyleDialogCopy,
+    StyleDialogDelete,
+    StyleEdit {
+        field: &'static str,
+        value: String,
+    },
+    StyleToggle(&'static str),
+    StyleElementEdit {
+        index: usize,
+        field: &'static str,
+        value: String,
+    },
+    StyleElementAdd,
+    StyleElementDelete(usize),
 }

@@ -42,6 +42,7 @@ use document::Handle;
 use iced::{Point, Task};
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::options::OptionsMsg;
+use crate::ui::properties::PropMsg;
 
 impl OpenCADStudio {
     /// True while the viewport context menu is open on the active tab.
@@ -371,7 +372,7 @@ impl OpenCADStudio {
             MenuAction::Undo => self.update(Message::Undo),
             MenuAction::Redo => self.update(Message::Redo),
             MenuAction::DrawOrderPickRef(above) => self.update(Message::DrawOrderPickRef(above)),
-            MenuAction::ConstraintDelete(id) => self.update(Message::PropConstraintDelete(id)),
+            MenuAction::ConstraintDelete(id) => self.update(Message::Prop(PropMsg::ConstraintDelete(id))),
             MenuAction::Grip(cmd) => self.on_grip_context_pick(cmd),
             MenuAction::ToggleSubmenu(_) | MenuAction::Customize => Task::none(),
         };

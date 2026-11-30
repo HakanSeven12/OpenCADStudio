@@ -27,6 +27,7 @@ use crate::modules::{IconKind, ModuleEvent, RibbonItem, ToolDef};
 use crate::ui::icons;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};
 use crate::ui::wrap_bar::{recent_bounds, PosReport};
+use crate::ui::ribbon::RibbonMsg;
 
 /// The search field, in the box or in the narrow window's overlay.
 pub const SEARCH_INPUT_ID: &str = "ribbon_search_input";
@@ -196,10 +197,10 @@ fn qat_item_of(run: &Message) -> Option<QatItem> {
         Message::Redo => Some(QatItem::Builtin(QatBuiltin::Redo)),
         Message::MenuCommand(line) | Message::Command(line) => command(line),
         Message::DropdownSelectItem { cmd, .. } => command(cmd),
-        Message::RibbonToolClick {
+        Message::Ribbon(RibbonMsg::ToolClick {
             event: ModuleEvent::Command(line),
             ..
-        } => command(line),
+        }) => command(line),
         _ => None,
     }
 }
@@ -1265,10 +1266,10 @@ fn tool_found(
         crate::t!(tool.label).into_owned(),
         command,
         Some(tool.icon),
-        Message::RibbonToolClick {
+        Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: tool.id.to_string(),
             event: tool.event.clone(),
-        },
+        }),
         tool.id,
     )
 }
@@ -1644,7 +1645,7 @@ mod tests {
                 ui.into_messages().collect()
             };
             assert!(
-                messages.iter().any(|m| matches!(m, Message::RibbonRefit)),
+                messages.iter().any(|m| matches!(m, Message::Ribbon(RibbonMsg::Refit))),
                 "the redraw asks for a fresh view"
             );
 

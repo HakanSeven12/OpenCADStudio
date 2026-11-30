@@ -8,6 +8,7 @@ use document::tables::{Layer, LineType, TextStyle};
 use document::types::{Handle, Vector3};
 use document::{Document, EntityType};
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::style::mlstyle::MlMsg;
 
 fn fresh() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -373,7 +374,7 @@ fn another_managers_arrows_do_nothing_here() {
     send(&mut app, M::Open);
     send(&mut app, M::Select("ByLayer".into()));
     close(&mut app);
-    let _ = app.update(Message::MlStyleDialogOpen);
+    let _ = app.update(Message::Ml(MlMsg::StyleDialogOpen));
     key(&mut app, "ARROWDOWN");
     assert_eq!(app.linetype_selected, "ByLayer");
     assert_eq!(app.active_modal, Some(ModalKind::MlStyle));
@@ -627,7 +628,7 @@ fn another_managers_close_leaves_a_layer_edit_alone() {
     let mut app = fresh();
     add_simple(&mut app, "FENCE", &[8.0, -2.0]);
     add_layer(&mut app, "WALLS", "Continuous");
-    let _ = app.update(Message::MlStyleDialogOpen);
+    let _ = app.update(Message::Ml(MlMsg::StyleDialogOpen));
     doc_mut(&mut app).layers.get_mut("WALLS").unwrap().line_type = "FENCE".into();
     close(&mut app);
     assert_eq!(doc(&app).layers.get("WALLS").unwrap().line_type, "FENCE");

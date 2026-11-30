@@ -5,6 +5,7 @@ use crate::scene::{
     block_visibility,
 };
 use glam::DVec3;
+use crate::ui::properties::PropMsg;
 
 struct NestedFixture {
     app: OpenCADStudio,
@@ -149,11 +150,11 @@ fn nested_dynamic_properties_follow_editor_and_drawing_history() {
             .unwrap()
     };
     let submit = |app: &mut OpenCADStudio, key, value: &str| {
-        let _ = app.update(Message::PropBlockInput {
+        let _ = app.update(Message::Prop(PropMsg::BlockInput {
             key,
             value: value.into(),
-        });
-        let _ = app.update(Message::PropBlockCommit(key));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::BlockCommit(key)));
     };
 
     let drawing_depth = main_depth(&app);
@@ -170,10 +171,10 @@ fn nested_dynamic_properties_follow_editor_and_drawing_history() {
     app.redo_steps(1);
     assert_eq!(length(&app, nested), 15.);
     select_nested(&mut app);
-    let _ = app.update(Message::PropBlockChoice {
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice {
         key: key(&app, true),
         index: 1,
-    });
+    }));
     assert!(app.save_block_edit(i), "{:?}", app.command_line.last_error);
     app.close_block_edit(i, false);
     assert_eq!(main_depth(&app), drawing_depth + 1);
@@ -304,11 +305,11 @@ fn batch_nested_properties_respect_ownership_and_save_in_one_undo_step() {
             })
     };
     let submit = |app: &mut OpenCADStudio, key, value: &str| {
-        let _ = app.update(Message::PropBlockInput {
+        let _ = app.update(Message::Prop(PropMsg::BlockInput {
             key,
             value: value.into(),
-        });
-        let _ = app.update(Message::PropBlockCommit(key));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::BlockCommit(key)));
     };
     let lengths = |app: &OpenCADStudio| {
         [nested, sibling, independent].map(|handle| {
@@ -346,10 +347,10 @@ fn batch_nested_properties_respect_ownership_and_save_in_one_undo_step() {
     submit(&mut app, current, "22");
     assert_eq!(lengths(&app), [22., 22., 10.]);
     assert_eq!(app.tabs[i].history.undo_stack.len(), 1);
-    let _ = app.update(Message::PropBlockChoice {
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice {
         key: key(&app, true).unwrap(),
         index: 1,
-    });
+    }));
     assert!(hidden(&app, nested) && hidden(&app, sibling));
     assert!(!hidden(&app, independent));
     assert_eq!(app.tabs[i].history.undo_stack.len(), 2);

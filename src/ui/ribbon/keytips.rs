@@ -26,6 +26,7 @@ use crate::modules::panel_extras::{
 use crate::modules::{RibbonItem, ToolDef};
 use crate::ui::wrap_bar::{fresh_bounds, PosReport};
 use crate::ui::window::xref_manager::XrefMsg;
+use crate::ui::ribbon::RibbonMsg;
 
 /// Key tip input, from the keyboard listener or automation.
 #[derive(Debug, Clone)]
@@ -739,10 +740,10 @@ fn tool_tip(scope: &str, tool: &ToolDef) -> Tip {
         anchor: tool.id.to_string(),
         target: tool.id.into(),
         code: code(scope, tool.id).map(str::to_string),
-        action: Action::Run(Message::RibbonToolClick {
+        action: Action::Run(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: tool.id.to_string(),
             event: tool.event.clone(),
-        }),
+        })),
     }
 }
 
@@ -1034,7 +1035,7 @@ impl Ribbon {
                     anchor: TEXT_HEIGHT.to_string(),
                     target: TEXT_HEIGHT.into(),
                     code: code(scope, TEXT_HEIGHT).map(str::to_string),
-                    action: Action::Run(Message::RibbonTextHeightFocus),
+                    action: Action::Run(Message::Ribbon(RibbonMsg::TextHeightFocus)),
                 });
             }
             let Some(id) = draw_panel::slide_out_id(&key) else {

@@ -2,6 +2,7 @@ use super::*;
 use crate::scene::model::object::{BlockParameterKey, PropValue};
 use crate::scene::{block_actions as actions, block_lookup as lookup};
 use crate::ui::window::block_lookup::Action as A;
+use crate::ui::properties::PropMsg;
 
 fn choice(app: &OpenCADStudio) -> (BlockParameterKey, usize) {
     app.tabs[app.active_tab]
@@ -196,10 +197,10 @@ fn block_lookup_range_and_formula_properties_evaluate_in_drawing_and_test_block(
         let source_before = app.tabs[source].scene.document.clone();
         let depth = app.tabs[i].history.undo_stack.len();
         let (key, _) = choice(&app);
-        let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
         assert_eq!(choice(&app).1, 1);
         let (key, _) = choice(&app);
-        let _ = app.update(Message::PropBlockChoice { key, index: 0 });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 0 }));
         assert_eq!(choice(&app).1, 0);
         let p = actions::all_parameters(&app.tabs[i].scene.document, def)
             .into_iter()
@@ -214,7 +215,7 @@ fn block_lookup_range_and_formula_properties_evaluate_in_drawing_and_test_block(
         assert!(frame.end.distance(frame.base) < 6. && frame.end.distance(frame.base) > 5.9);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
         let (key, _) = choice(&app);
-        let _ = app.update(Message::PropBlockChoice { key, index: 0 });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 0 }));
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
         app.undo_steps(1);
         assert_eq!(choice(&app).1, 1);
@@ -259,11 +260,11 @@ fn block_lookup_input_rename_properties_rewrite_and_undo_the_native_table_togeth
     app.refresh_properties();
     let before = app.tabs[i].scene.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
-    let _ = app.update(Message::PropGeomInput {
+    let _ = app.update(Message::Prop(PropMsg::GeomInput {
         field: "authoring_name",
         value: "Panel width".into(),
-    });
-    let _ = app.update(Message::PropGeomCommit("authoring_name"));
+    }));
+    let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_name")));
     let changed = app.tabs[i].scene.document.clone();
     assert_eq!(
         lookup::table(&changed, def, lookup)

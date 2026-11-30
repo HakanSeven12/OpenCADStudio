@@ -3,6 +3,7 @@ use crate::scene::block_parameters_manager as manager;
 use crate::scene::model::object::BlockParameterComponent as Component;
 use crate::ui::window::parameters_manager::Cell;
 use crate::ui::window::parameters_manager::ParametersMsg;
+use crate::ui::ribbon::RibbonMsg;
 
 /// A definition the manager is open on, left in the editor so a test can answer
 /// a cell the way the panel does.
@@ -1364,10 +1365,10 @@ fn the_parameters_command_reaches_the_manager_in_the_editor_and_the_modal_outsid
         app.active_modal.is_none(),
         "without raising the global modal as well"
     );
-    let click = || Message::RibbonToolClick {
+    let click = || Message::Ribbon(RibbonMsg::ToolClick {
         tool_id: "PARAMETERS".into(),
         event: crate::modules::ModuleEvent::Command("PARAMETERS".into()),
-    };
+    });
     let _ = app.update(click());
     assert!(
         !app.dock_panel_visible(PanelId::ParametersManager),
@@ -1500,10 +1501,10 @@ fn the_parameters_toggle_changes_nothing_but_the_pane() {
         "Distance1".to_owned(),
         Cell::Value,
     )));
-    let click = || Message::RibbonToolClick {
+    let click = || Message::Ribbon(RibbonMsg::ToolClick {
         tool_id: "PARAMETERS".into(),
         event: crate::modules::ModuleEvent::Command("PARAMETERS".into()),
-    };
+    });
     let _ = app.update(click());
     assert!(!app.dock_panel_visible(PanelId::ParametersManager));
     assert!(

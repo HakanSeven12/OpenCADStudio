@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::properties::PropMsg;
 
 #[test]
 fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
@@ -634,11 +635,11 @@ fn block_editor_renames_orientation_basepoint_and_visibility_parameters() {
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let rename = |app: &mut OpenCADStudio, handle: Handle, name: &str| {
         app.tabs[i].selected_authoring = Some(handle);
-        let _ = app.update(Message::PropGeomInput {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field: "authoring_name",
             value: name.to_string(),
-        });
-        let _ = app.update(Message::PropGeomCommit("authoring_name"));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_name")));
         assert_eq!(
             edit::items(&app.tabs[i].scene.document, definition)
                 .into_iter()
@@ -795,11 +796,11 @@ fn linear_parameter_value_set_is_editable_and_undoable_in_properties() {
         ("authoring_set_linear_distance_increment", "0.5"),
         ("authoring_set_linear_distance_values", "2, 4, 8"),
     ] {
-        let _ = app.update(Message::PropGeomInput {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field,
             value: value.into(),
-        });
-        let _ = app.update(Message::PropGeomCommit(field));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
     }
     let ObjectType::DynamicBlock(object) = &app.tabs[i].scene.document.objects[&parameter] else {
         panic!("expected a dynamic parameter")
@@ -870,13 +871,13 @@ fn the_chain_actions_row_toggles_the_parameter_and_undoes() {
     let parameter =
         actions::parameters(&app.tabs[i].scene.document, definition, Kind::Move)[0].handle;
     app.tabs[i].selected_authoring = Some(parameter);
-    let _ = app.update(Message::PropGeomInput {
+    let _ = app.update(Message::Prop(PropMsg::GeomInput {
         field: "authoring_set_linear_distance_maximum",
         value: "20".into(),
-    });
-    let _ = app.update(Message::PropGeomCommit(
+    }));
+    let _ = app.update(Message::Prop(PropMsg::GeomCommit(
         "authoring_set_linear_distance_maximum",
-    ));
+    )));
     let limits_before = limits(&app, i, parameter);
     let graph_before = actions::actions(&app.tabs[i].scene.document, definition).len();
     let depth = app.tabs[i].history.undo_stack.len();
@@ -891,7 +892,7 @@ fn the_chain_actions_row_toggles_the_parameter_and_undoes() {
     };
     assert_eq!(value, false, "the row reads the bit off the record");
 
-    let _ = app.update(Message::PropBoolToggle("authoring_chain_actions"));
+    let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_chain_actions")));
     assert_eq!(
         chained(&app, i, parameter),
         true,

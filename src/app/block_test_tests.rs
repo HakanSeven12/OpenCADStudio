@@ -3,6 +3,8 @@ use document::entities::{Insert, Line};
 use document::types::Vector3;
 use document::{EntityType, Handle};
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::properties::PropMsg;
 
 fn fixture() -> (OpenCADStudio, usize, Handle) {
     let mut app = OpenCADStudio::new_for_test();
@@ -204,7 +206,7 @@ fn block_test_keytips_follow_context_and_offer_close() {
     };
     assert!(matches!(
         &close,
-        Message::RibbonToolClick { event: crate::modules::ModuleEvent::Command(command), .. }
+        Message::Ribbon(RibbonMsg::ToolClick { event: crate::modules::ModuleEvent::Command(command), .. })
             if command == "BCLOSETESTBLOCK"
     ));
     let _ = app.ribbon.hide_keytips();
@@ -687,7 +689,7 @@ fn block_test_lookup_choice_evaluates_temporary_reference_only() {
     assert_eq!(options, &["Small", "Large"]);
 
     let key = *key;
-    let _ = app.update(super::Message::PropBlockChoice { key, index: 1 });
+    let _ = app.update(super::Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
     let EntityType::Insert(evaluated) = app.tabs[test].scene.document.get_entity(insert).unwrap()
     else {
         panic!("expected the temporary Test Block reference")
@@ -1040,7 +1042,7 @@ fn open_lookup_list(
     tab: usize,
 ) -> crate::scene::model::object::BlockParameterKey {
     let key = lookup_choice_key(app, tab);
-    let _ = app.update(Message::PropBlockPickerToggle { key, quick: false });
+    let _ = app.update(Message::Prop(PropMsg::BlockPickerToggle { key, quick: false }));
     assert_eq!(
         app.tabs[tab].properties.open_block_picker,
         Some((key, false))
@@ -1092,10 +1094,10 @@ fn a_list_whose_row_is_gone_closes_even_when_other_choices_remain() {
         parameter: document::Handle::new(0x7fff),
         ..real
     };
-    let _ = app.update(Message::PropBlockPickerToggle {
+    let _ = app.update(Message::Prop(PropMsg::BlockPickerToggle {
         key: stale,
         quick: false,
-    });
+    }));
     app.refresh_properties();
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
 }
@@ -1106,7 +1108,7 @@ fn a_list_whose_row_is_gone_closes_even_when_other_choices_remain() {
 fn choosing_a_row_closes_the_list() {
     let (mut app, test) = lookup_choice_tab();
     let key = open_lookup_list(&mut app, test);
-    let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
     let value = app.tabs[test]
         .properties
@@ -1129,7 +1131,7 @@ fn choosing_a_row_closes_the_list() {
 fn the_overlay_escape_is_not_repeated_onto_the_selection() {
     let (mut app, test) = lookup_choice_tab();
     let key = open_lookup_list(&mut app, test);
-    let _ = app.update(Message::PropBlockPickerDismiss { key, quick: false });
+    let _ = app.update(Message::Prop(PropMsg::BlockPickerDismiss { key, quick: false }));
     assert_eq!(app.tabs[test].properties.open_block_picker, None);
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(!app.tabs[test].scene.selected.is_empty());
@@ -1152,7 +1154,7 @@ fn a_hidden_properties_panel_does_not_swallow_escape() {
 fn a_hidden_quick_properties_copy_does_not_swallow_escape() {
     let (mut app, test) = lookup_choice_tab();
     let key = lookup_choice_key(&app, test);
-    let _ = app.update(Message::PropBlockPickerToggle { key, quick: true });
+    let _ = app.update(Message::Prop(PropMsg::BlockPickerToggle { key, quick: true }));
     assert_eq!(
         app.tabs[test].properties.open_block_picker,
         Some((key, true))
@@ -1255,7 +1257,7 @@ fn drafting_settings_drops_a_quick_properties_list_with_the_panel() {
     let (mut app, test) = lookup_choice_tab();
     app.quick_properties = true;
     let key = lookup_choice_key(&app, test);
-    let _ = app.update(Message::PropBlockPickerToggle { key, quick: true });
+    let _ = app.update(Message::Prop(PropMsg::BlockPickerToggle { key, quick: true }));
     assert_eq!(
         app.tabs[test].properties.open_block_picker,
         Some((key, true))
@@ -1288,10 +1290,10 @@ fn drafting_settings_drops_a_quick_choice_list_with_the_panel() {
 
     let (mut app, test) = lookup_choice_tab();
     app.quick_properties = true;
-    let _ = app.update(Message::PropChoiceToggle {
+    let _ = app.update(Message::Prop(PropMsg::ChoiceToggle {
         field: "bedit_units",
         quick: true,
-    });
+    }));
     assert_eq!(
         app.tabs[test].properties.open_choice,
         Some(("bedit_units", true))

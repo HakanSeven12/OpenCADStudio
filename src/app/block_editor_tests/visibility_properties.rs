@@ -1,6 +1,7 @@
 use super::*;
 use crate::scene::model::object::{BlockParameterComponent, PropValue};
 use crate::scene::{block_authoring::metadata, block_visibility};
+use crate::ui::properties::PropMsg;
 
 #[test]
 fn batch_visibility_properties_isolate_copies_and_reject_stale_states() {
@@ -66,7 +67,7 @@ fn batch_visibility_properties_isolate_copies_and_reject_stale_states() {
         selected
     };
     let choose = |app: &mut OpenCADStudio, key, index| {
-        let _ = app.update(Message::PropBlockChoice { key, index });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index }));
     };
     let (key, selected) = row(&app);
     assert_eq!(selected, crate::ui::properties::MIXED_BLOCK_CHOICE);
@@ -163,10 +164,10 @@ fn block_visibility_reference_description_survives_state_history_and_drawing_rel
         assert_eq!(tooltip, DESCRIPTION);
         assert!(options.contains(&"Alternative".to_owned()));
         let depth = app.tabs[i].history.undo_stack.len();
-        let _ = app.update(Message::PropGeomChoiceChanged {
+        let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
             field: "dyn_visibility",
             value: "Alternative".into(),
-        });
+        }));
         app.finish_pending_history(i);
         app.refresh_properties();
         let read = |app: &OpenCADStudio| {

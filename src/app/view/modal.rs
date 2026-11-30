@@ -3,6 +3,7 @@ use crate::t;
 use iced::widget::{button, column, container, row, text, Space};
 use iced::{Background, Element, Fill, Fit, Theme};
 use std::borrow::Cow;
+use crate::ui::window::layers::LayerMsg;
 
 #[cfg(test)]
 #[path = "conversion_loss_tests.rs"]
@@ -2755,7 +2756,7 @@ fn layer_delete_warning_window(
             row![
                 dialog_button(
                     t!("Delete Objects"),
-                    Message::LayerDeleteConfirm,
+                    Message::Layer(LayerMsg::DeleteConfirm),
                     button::danger
                 ),
                 iced::widget::Space::new().width(8),

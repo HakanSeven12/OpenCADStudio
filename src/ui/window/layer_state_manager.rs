@@ -117,7 +117,7 @@ pub fn view_window<'a>(
                 ]
                 .spacing(2),
             )
-            .on_press(Message::LayerStateManagerSelect(state.name.clone()))
+            .on_press(Message::LayerState(LayerStateMsg::ManagerSelect(state.name.clone())))
             .style(list_style(is_selected))
             .padding([6, 9])
             .width(sizing.width)
@@ -154,7 +154,7 @@ pub fn view_window<'a>(
     let left = container(
         column![
             text_input(t!("Search layer states…").as_ref(), filter)
-                .on_input(Message::LayerStateManagerFilter)
+                .on_input(|v0| Message::LayerState(LayerStateMsg::ManagerFilter(v0)))
                 .size(11)
                 .padding([5, 8]),
             container(state_list)
@@ -221,21 +221,21 @@ pub fn view_window<'a>(
 
     let restore = if selected_state.is_some() {
         button(text(t!("Restore")).size(11))
-            .on_press(Message::LayerStateManagerRestore)
+            .on_press(Message::LayerState(LayerStateMsg::ManagerRestore))
             .style(button::primary)
     } else {
         button(text(t!("Restore")).size(11)).style(button::primary)
     };
     let delete = if selected_state.is_some() {
         button(text(t!("Delete")).size(11))
-            .on_press(Message::LayerStateManagerDelete)
+            .on_press(Message::LayerState(LayerStateMsg::ManagerDelete))
             .style(button::danger)
     } else {
         button(text(t!("Delete")).size(11)).style(button::danger)
     };
     let edit = if selected_state.is_some() {
         button(text(t!("Edit")).size(11))
-            .on_press(Message::LayerStateManagerEdit)
+            .on_press(Message::LayerState(LayerStateMsg::ManagerEdit))
             .style(button::secondary)
     } else {
         button(text(t!("Edit")).size(11)).style(button::secondary)
@@ -245,7 +245,7 @@ pub fn view_window<'a>(
         column![
             row![
                 button(text(t!("New")).size(11))
-                    .on_press(Message::LayerStateManagerNew)
+                    .on_press(Message::LayerState(LayerStateMsg::ManagerNew))
                     .style(button::secondary)
                     .padding([5, 12]),
                 edit.padding([5, 12]),
@@ -258,13 +258,13 @@ pub fn view_window<'a>(
             hdivider(sizing.width),
             text(t!("Name")).size(10).style(muted),
             text_input(t!("Layer state name").as_ref(), name)
-                .on_input(Message::LayerStateManagerName)
-                .on_submit(Message::LayerStateManagerSave)
+                .on_input(|v0| Message::LayerState(LayerStateMsg::ManagerName(v0)))
+                .on_submit(Message::LayerState(LayerStateMsg::ManagerSave))
                 .size(11)
                 .padding([5, 8]),
             text(t!("Description")).size(10).style(muted),
             text_input(t!("Optional description").as_ref(), description)
-                .on_input(Message::LayerStateManagerDescription)
+                .on_input(|v0| Message::LayerState(LayerStateMsg::ManagerDescription(v0)))
                 .size(11)
                 .padding([5, 8]),
             Space::new().height(8),
@@ -279,7 +279,7 @@ pub fn view_window<'a>(
                 t!("Save New State")
             })
             .size(11))
-            .on_press(Message::LayerStateManagerSave)
+            .on_press(Message::LayerState(LayerStateMsg::ManagerSave))
             .style(button::primary)
             .padding([6, 14]),
         ]
@@ -325,7 +325,7 @@ fn mask_button<'a>(
         .spacing(4)
         .align_y(iced::Center),
     )
-    .on_press(Message::LayerStateEditorMaskToggle(property))
+    .on_press(Message::LayerState(LayerStateMsg::EditorMaskToggle(property)))
     .style(list_style(enabled))
     .padding([4, 7])
     .into()
@@ -339,7 +339,7 @@ fn bool_cell<'a>(
 ) -> Element<'a, Message> {
     container(
         checkbox(value)
-            .on_toggle(move |_| Message::LayerStateEditorLayerFlagToggle(index, flag))
+            .on_toggle(move |_| Message::LayerState(LayerStateMsg::EditorLayerFlagToggle(index, flag)))
             .size(14),
     )
     .center_x(Length::Fixed(width))
@@ -428,8 +428,8 @@ fn editor_layer_row<'a>(
             by_block: false,
             ..Default::default()
         },
-        move |color| Message::LayerStateEditorLayerColor(index, color),
-        Message::LayerStateEditorLayerColorToggle(index),
+        move |color| Message::LayerState(LayerStateMsg::EditorLayerColor(index, color)),
+        Message::LayerState(LayerStateMsg::EditorLayerColorToggle(index)),
         Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::LayerState(index), layer.color),
     );
 
@@ -451,20 +451,20 @@ fn editor_layer_row<'a>(
             container(color).width(Length::Fixed(135.0)),
             crate::ui::dropdown_list::pick_list(current_linetype, linetypes, |value| value
                 .to_string(),)
-            .on_select(move |value| Message::LayerStateEditorLayerLinetype(index, value))
+            .on_select(move |value| Message::LayerState(LayerStateMsg::EditorLayerLinetype(index, value)))
             .text_size(11)
             .padding([3, 5])
             .width(Length::Fixed(150.0)),
             crate::ui::dropdown_list::pick_list(current_lineweight, lw_options(), |value| value
                 .to_string(),)
             .on_select(move |item: LwItem| {
-                Message::LayerStateEditorLayerLineweight(index, item.0)
+                Message::LayerState(LayerStateMsg::EditorLayerLineweight(index, item.0))
             })
             .text_size(11)
             .padding([3, 5])
             .width(Length::Fixed(115.0)),
             text_input(t!("Default").as_ref(), &layer.plot_style)
-                .on_input(move |value| Message::LayerStateEditorLayerPlotStyle(index, value))
+                .on_input(move |value| Message::LayerState(LayerStateMsg::EditorLayerPlotStyle(index, value)))
                 .size(11)
                 .padding([3, 5])
                 .width(Length::Fixed(135.0)),
@@ -473,7 +473,7 @@ fn editor_layer_row<'a>(
                 transparency_options(layer.transparency),
                 |value| value.to_string(),
             )
-            .on_select(move |item| Message::LayerStateEditorLayerTransparency(index, item.0))
+            .on_select(move |item| Message::LayerState(LayerStateMsg::EditorLayerTransparency(index, item.0)))
             .text_size(11)
             .padding([3, 5])
             .width(Length::Fixed(105.0)),
@@ -547,13 +547,13 @@ pub fn view_editor<'a>(
             row![
                 text(t!("Name")).size(10).style(muted),
                 text_input(t!("Layer state name").as_ref(), &state.name)
-                    .on_input(Message::LayerStateEditorName)
+                    .on_input(|v0| Message::LayerState(LayerStateMsg::EditorName(v0)))
                     .size(11)
                     .padding([3, 6])
                     .width(Length::Fixed(220.0)),
                 text(t!("Description")).size(10).style(muted),
                 text_input(t!("Optional description").as_ref(), &state.description)
-                    .on_input(Message::LayerStateEditorDescription)
+                    .on_input(|v0| Message::LayerState(LayerStateMsg::EditorDescription(v0)))
                     .size(11)
                     .padding([3, 6])
                     .width(sizing.width),
@@ -571,7 +571,7 @@ pub fn view_editor<'a>(
                     layer_names,
                     |value| { value.to_string() },
                 )
-                .on_select(Message::LayerStateEditorCurrentLayer)
+                .on_select(|v0| Message::LayerState(LayerStateMsg::EditorCurrentLayer(v0)))
                 .text_size(11)
                 .padding([3, 6])
                 .width(Length::Fixed(180.0)),
@@ -587,7 +587,7 @@ pub fn view_editor<'a>(
                 text(t!("Saved layer values")).size(12),
                 Space::new().width(sizing.width),
                 text_input(t!("Search layers…").as_ref(), filter)
-                    .on_input(Message::LayerStateEditorFilter)
+                    .on_input(|v0| Message::LayerState(LayerStateMsg::EditorFilter(v0)))
                     .size(11)
                     .padding([4, 7])
                     .width(Length::Fixed(190.0)),
@@ -615,11 +615,11 @@ pub fn view_editor<'a>(
                 .style(muted),
                 Space::new().width(sizing.width),
                 button(text(t!("Cancel")).size(11))
-                    .on_press(Message::LayerStateEditorCancel)
+                    .on_press(Message::LayerState(LayerStateMsg::EditorCancel))
                     .style(button::secondary)
                     .padding([5, 12]),
                 button(text(t!("Save Changes")).size(11))
-                    .on_press(Message::LayerStateEditorSave)
+                    .on_press(Message::LayerState(LayerStateMsg::EditorSave))
                     .style(button::primary)
                     .padding([5, 12]),
             ]
@@ -663,4 +663,34 @@ mod borrowed_linetypes_tests {
         // Shared ownership: the source stays usable after the call.
         assert_eq!(linetypes.len(), 1);
     }
+}
+
+/// The Layer States Manager: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum LayerStateMsg {
+    // ── Layer State Manager ─────────────────────────────────────────────
+    ManagerOpen,
+    ManagerSelect(String),
+    ManagerNew,
+    ManagerFilter(String),
+    ManagerName(String),
+    ManagerDescription(String),
+    ManagerSave,
+    ManagerRestore,
+    ManagerDelete,
+    ManagerEdit,
+    EditorMaskToggle(LayerStateProperty),
+    EditorLayerFlagToggle(usize, LayerStateLayerFlag),
+    EditorLayerColorToggle(usize),
+    EditorLayerColor(usize, document::types::Color),
+    EditorLayerLinetype(usize, String),
+    EditorLayerLineweight(usize, document::types::LineWeight),
+    EditorLayerPlotStyle(usize, String),
+    EditorLayerTransparency(usize, Option<document::types::Transparency>),
+    EditorName(String),
+    EditorDescription(String),
+    EditorCurrentLayer(String),
+    EditorFilter(String),
+    EditorSave,
+    EditorCancel,
 }

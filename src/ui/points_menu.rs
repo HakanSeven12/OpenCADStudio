@@ -1,7 +1,7 @@
 //! The civil Create Points menu: a panel at the canvas's right edge, opened
 //! from the ribbon's Create Points button. Its point creation groups fold
 //! open one at a time; under them sit the other point tools. Each entry runs
-//! its command through [`Message::RibbonToolClick`], like a ribbon button.
+//! its command through [`Message::Ribbon(RibbonMsg::ToolClick)`], like a ribbon button.
 
 use iced::widget::{button, column, container, row, scrollable, text, tooltip, Space};
 use iced::{Background, Border, Element, Length, Theme};
@@ -9,6 +9,7 @@ use iced::{Background, Border, Element, Length, Theme};
 use crate::app::Message;
 use crate::modules::ModuleEvent;
 pub use crate::modules::civil::OPEN_COMMAND;
+use crate::ui::ribbon::RibbonMsg;
 
 macro_rules! icon {
     ($name:literal) => {
@@ -208,7 +209,7 @@ const WIDTH: f32 = 300.0;
 const EDGE_MARGIN: f32 = 8.0;
 
 fn run(cmd: &'static str) -> Message {
-    Message::RibbonToolClick { tool_id: cmd.to_string(), event: ModuleEvent::Command(cmd.to_string()) }
+    Message::Ribbon(RibbonMsg::ToolClick { tool_id: cmd.to_string(), event: ModuleEvent::Command(cmd.to_string()) })
 }
 
 fn label(s: &'static str) -> String {

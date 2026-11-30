@@ -2,6 +2,7 @@ use super::*;
 use crate::scene::block_lookup as lookup;
 use crate::scene::model::object::{BlockParameterKey, PropValue};
 use crate::ui::window::block_lookup::Action as A;
+use crate::ui::properties::PropMsg;
 
 #[test]
 fn lookup_editor_shared_outputs_apply_reopen_remove_and_undo() {
@@ -163,21 +164,21 @@ fn block_lookup_output_properties_use_indexed_callbacks_and_history_in_both_cont
                 1,
             ),
         ] {
-            let _ = app.update(Message::PropBlockChoice { key, index });
+            let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index }));
             assert_eq!(app.tabs[i].scene.document, before);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
         }
-        let _ = app.update(Message::PropBlockChoice {
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice {
             key: keys[1].0,
             index: 1,
-        });
+        }));
         assert!(choices(&app).iter().all(|p| p.1 == 1));
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         let changed = app.tabs[i].scene.document.clone();
-        let _ = app.update(Message::PropBlockChoice {
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice {
             key: keys[0].0,
             index: 1,
-        });
+        }));
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         app.undo_steps(1);
         // Undo restores drawing content while keeping allocated handles monotonic.
@@ -284,11 +285,11 @@ fn blocks_reports_unmatched_lookup_rows_as_present_and_unmatched() {
             _ => None,
         })
         .unwrap();
-    let _ = app.update(Message::PropBlockInput {
+    let _ = app.update(Message::Prop(PropMsg::BlockInput {
         key: field,
         value: "3".into(),
-    });
-    let _ = app.update(Message::PropBlockCommit(field));
+    }));
+    let _ = app.update(Message::Prop(PropMsg::BlockCommit(field)));
     assert!(choices(&app).iter().all(|p| p.1 == usize::MAX));
     let (res, _) = app.control_request(serde_json::json!({
         "op": "blocks",

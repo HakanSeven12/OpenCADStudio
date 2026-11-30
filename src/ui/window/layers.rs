@@ -788,10 +788,10 @@ impl LayerPanel {
                         (
                             Some(self.layers.len()),
                             self.view == TreeNode::All,
-                            Message::LayerShow(TreeNode::All),
+                            Message::Layer(LayerMsg::Show(TreeNode::All)),
                         )
                     } else {
-                        (None, false, Message::LayerTreeSection(*section))
+                        (None, false, Message::Layer(LayerMsg::TreeSection(*section)))
                     };
                     let icon = match section {
                         TreeSection::Groups => Some(crate::ui::icons::FOLDER_OPEN),
@@ -823,7 +823,7 @@ impl LayerPanel {
                         node.label(),
                         Some(self.node_count(node)),
                         self.view == *node,
-                        Message::LayerShow(node.clone()),
+                        Message::Layer(LayerMsg::Show(node.clone())),
                     )
                 }
             };
@@ -838,7 +838,7 @@ impl LayerPanel {
                     })
                     .center(Length::Fill),
                 )
-                .on_press(Message::LayerTreeSection(section))
+                .on_press(Message::Layer(LayerMsg::TreeSection(section)))
                 .style(button::text)
                 .padding(0)
                 .width(km::INDENT)
@@ -902,8 +902,8 @@ impl LayerPanel {
                     let typed = self.tree_rename.as_ref().map_or("", |(_, t)| t.as_str());
                     text_input("", typed)
                         .id(tree_rename_input_id())
-                        .on_input(Message::LayerTreeRenameEdit)
-                        .on_submit(Message::LayerTreeRenameCommit)
+                        .on_input(|v0| Message::Layer(LayerMsg::TreeRenameEdit(v0)))
+                        .on_submit(Message::Layer(LayerMsg::TreeRenameCommit))
                         .size(ui_text::UI)
                         .line_height(ui_line())
                         .padding(kit::FIELD_PAD)
@@ -918,15 +918,15 @@ impl LayerPanel {
                     if let TreeNode::Group(group) = node {
                         // Dragged rows drop onto a group (#2610).
                         area = area
-                            .on_enter(Message::LayerDragOver(Some(group.clone())))
-                            .on_exit(Message::LayerDragOver(None))
-                            .on_release(Message::LayerDrop(group.clone()));
+                            .on_enter(Message::Layer(LayerMsg::DragOver(Some(group.clone()))))
+                            .on_exit(Message::Layer(LayerMsg::DragOver(None)))
+                            .on_release(Message::Layer(LayerMsg::Drop(group.clone())));
                     }
                     if matches!(node, TreeNode::Group(_) | TreeNode::Filter(_)) {
-                        area = area.on_double_click(Message::LayerTreeAction(
+                        area = area.on_double_click(Message::Layer(LayerMsg::TreeAction(
                             node.clone(),
                             TreeAction::Rename,
-                        ));
+                        )));
                     }
                     let dropping = matches!(node, TreeNode::Group(g)
                         if self.dragging && self.drag_over.as_deref() == Some(g.as_str()));
@@ -957,7 +957,7 @@ impl LayerPanel {
                     } else {
                         crate::ui::icons::themed_secondary(crate::ui::icons::EYE, km::BAR_ICON)
                     })
-                    .on_press(Message::LayerNodeEye(node.clone()))
+                    .on_press(Message::Layer(LayerMsg::NodeEye(node.clone())))
                     .style(button::text)
                     .padding((km::BAR_BUTTON - km::BAR_ICON) / 2.0);
                     // Shown while on, or under the pointer: the tree stays
@@ -1037,14 +1037,14 @@ impl LayerPanel {
                     .label(t!("Invert filter"))
                     .text_size(ui_text::UI)
                     .size(km::CHECK)
-                    .on_toggle(Message::LayerInvert),
+                    .on_toggle(|v0| Message::Layer(LayerMsg::Invert(v0))),
                 lit,
                 iced::widget::Space::new().width(Length::Fill),
                 checkbox(ribbon_follows)
                     .label(t!("Ribbon list follows the tree"))
                     .text_size(ui_text::UI)
                     .size(km::CHECK)
-                    .on_toggle(Message::LayerRibbonFollows),
+                    .on_toggle(|v0| Message::Layer(LayerMsg::RibbonFollows(v0))),
                 text(format!("{}:", t!("Current layer")))
                     .size(ui_text::UI)
                     .line_height(ui_line())
@@ -1343,7 +1343,7 @@ impl LayerPanel {
             toolbar_btn(
                 crate::ui::icons::PLUS,
                 t!("New, frozen in every viewport"),
-                Message::LayerNewVpFrozen,
+                Message::Layer(LayerMsg::NewVpFrozen),
                 compact,
             )
         };
@@ -1360,7 +1360,7 @@ impl LayerPanel {
                 .map(|(node, _)| node)
                 .collect();
             crate::ui::dropdown_list::pick_list(Some(self.view.clone()), nodes, TreeNode::label)
-                .on_select(Message::LayerShow)
+                .on_select(|v0| Message::Layer(LayerMsg::Show(v0)))
                 .text_size(ui_text::UI)
                 .padding(kit::BOX_PAD)
                 .width(Length::Fixed(NODE_PICKER_W))
@@ -1410,7 +1410,7 @@ impl LayerPanel {
                 header_cell(
                     sortable_header(t!("Name"), LayerSortCol::Name, Fill, sc, sa),
                     name_col_w,
-                    Message::LayerNameColGrab,
+                    Message::Layer(LayerMsg::NameColGrab),
                 ),
                 None,
             ),
@@ -1426,7 +1426,7 @@ impl LayerPanel {
                 header_cell(
                     sortable_header(col.label(), *col, Fill, sc, sa),
                     column_width(col_w, *col),
-                    Message::LayerColGrab(*col),
+                    Message::Layer(LayerMsg::ColGrab(*col)),
                 ),
                 Some((*col, left, right)),
             ));
@@ -1616,21 +1616,21 @@ impl LayerPanel {
                 toolbar_btn(
                     crate::ui::icons::PLUS,
                     t!("New"),
-                    Message::LayerNew,
+                    Message::Layer(LayerMsg::New),
                     compact
                 ),
                 new_vp_frozen,
                 toolbar_btn_cond(
                     crate::ui::icons::TRASH,
                     t!("Delete"),
-                    Message::LayerDelete,
+                    Message::Layer(LayerMsg::Delete),
                     can_delete,
                     compact,
                 ),
                 toolbar_btn_cond(
                     crate::ui::icons::CHECK,
                     t!("Set Current"),
-                    Message::LayerSetCurrent,
+                    Message::Layer(LayerMsg::SetCurrent),
                     can_set_current,
                     compact,
                 ),
@@ -1639,14 +1639,14 @@ impl LayerPanel {
                 toolbar_btn(
                     crate::ui::icons::ST_FILTER,
                     t!("New Filter"),
-                    Message::LayerFilterEdit(Some(String::new())),
+                    Message::Layer(LayerMsg::FilterEdit(Some(String::new()))),
                     compact,
                 ),
                 // A group from the selected layers.
                 toolbar_btn_cond(
                     crate::ui::icons::FOLDER_OPEN,
                     crate::tr!("layer-groups", "new-group").into(),
-                    Message::LayerGroupNew,
+                    Message::Layer(LayerMsg::GroupNew),
                     has_selection,
                     compact,
                 ),
@@ -1654,7 +1654,7 @@ impl LayerPanel {
                 toolbar_btn(
                     crate::ui::icons::LIST,
                     t!("Layer States"),
-                    Message::LayerMoreRun(Box::new(Message::Command("LAYERSTATE".into()))),
+                    Message::Layer(LayerMsg::MoreRun(Box::new(Message::Command("LAYERSTATE".into())))),
                     compact,
                 ),
                 // LAYERP: the last layer-property change undone (#2610).
@@ -1668,9 +1668,9 @@ impl LayerPanel {
                 toolbar_btn(
                     crate::ui::icons::IMPORT,
                     t!("Import..."),
-                    Message::LayerMoreRun(Box::new(Message::LayerImport(
+                    Message::Layer(LayerMsg::MoreRun(Box::new(Message::LayerImport(
                         crate::ui::messages::LayerImportMsg::Pick,
-                    ))),
+                    )))),
                     compact,
                 ),
                 node_picker,
@@ -1679,7 +1679,7 @@ impl LayerPanel {
                 kit::search_field(
                     t!("Search…").as_ref(),
                     &self.filter,
-                    Message::LayerManagerFilterChanged
+                    |v0| Message::Layer(LayerMsg::ManagerFilterChanged(v0))
                 )
                 .width(Length::Fixed(if compact {
                     SEARCH_W_COMPACT
@@ -1687,12 +1687,12 @@ impl LayerPanel {
                     SEARCH_W
                 })),
                 // The search text as a filter, edited with FILTER's rows.
-                toolbar_text_btn(t!("Advanced…"), Message::LayerFilterEdit(None)),
+                toolbar_text_btn(t!("Advanced…"), Message::Layer(LayerMsg::FilterEdit(None))),
                 // The search text kept as a property filter (LM-22a).
                 if self.filter.trim().is_empty() {
                     Element::from(iced::widget::Space::new().width(0))
                 } else {
-                    toolbar_text_btn(t!("Save as filter"), Message::LayerSaveSearch)
+                    toolbar_text_btn(t!("Save as filter"), Message::Layer(LayerMsg::SaveSearch))
                 },
             ]
             .spacing(km::TOOL_GAP)
@@ -1711,21 +1711,21 @@ impl LayerPanel {
         let more_items: Vec<Item> = vec![
             more_item(
                 t!("New Filter"),
-                Message::LayerFilterEdit(Some(String::new())),
+                Message::Layer(LayerMsg::FilterEdit(Some(String::new()))),
             ),
             more_item(
                 crate::tr!("layer-groups", "new-group").into(),
-                Message::LayerGroupNew,
+                Message::Layer(LayerMsg::GroupNew),
             ),
             more_item(t!("Layer States"), Message::Command("LAYERSTATE".into())),
             more_item(
                 t!("Import..."),
                 Message::LayerImport(crate::ui::messages::LayerImportMsg::Pick),
             ),
-            more_item(t!("Advanced…"), Message::LayerFilterEdit(None)),
+            more_item(t!("Advanced…"), Message::Layer(LayerMsg::FilterEdit(None))),
         ];
         let more_head = button(kit::tool_icon(crate::ui::icons::MORE))
-            .on_press(Message::LayerMoreMenu(!self.more_menu))
+            .on_press(Message::Layer(LayerMsg::MoreMenu(!self.more_menu)))
             .style(kit::flat_button_style(self.more_menu))
             .width(km::TOOL_H)
             .height(km::TOOL_H)
@@ -1737,26 +1737,26 @@ impl LayerPanel {
             .width(Length::Fixed(more_w))
             .alignment(iced_aw::drop_down::Alignment::Bottom)
             .offset(2.0)
-            .on_dismiss(Message::LayerMoreMenu(false));
+            .on_dismiss(Message::Layer(LayerMsg::MoreMenu(false)));
         let search_btn = button(kit::tool_icon(crate::ui::icons::SEARCH))
-            .on_press(Message::LayerSearchOpen(!self.search_open))
+            .on_press(Message::Layer(LayerMsg::SearchOpen(!self.search_open)))
             .style(kit::flat_button_style(self.search_open))
             .width(km::TOOL_H)
             .height(km::TOOL_H)
             .padding((km::TOOL_H - km::ROW_ICON) / 2.0);
         let tools = row![
-            toolbar_btn(crate::ui::icons::PLUS, t!("New"), Message::LayerNew, true),
+            toolbar_btn(crate::ui::icons::PLUS, t!("New"), Message::Layer(LayerMsg::New), true),
             toolbar_btn_cond(
                 crate::ui::icons::TRASH,
                 t!("Delete"),
-                Message::LayerDelete,
+                Message::Layer(LayerMsg::Delete),
                 can_delete,
                 true
             ),
             toolbar_btn_cond(
                 crate::ui::icons::CHECK,
                 t!("Set Current"),
-                Message::LayerSetCurrent,
+                Message::Layer(LayerMsg::SetCurrent),
                 can_set_current,
                 true,
             ),
@@ -1786,7 +1786,7 @@ impl LayerPanel {
                 format!("{}  ·  {count}", n.label())
             },
         )
-        .on_select(Message::LayerShow)
+        .on_select(|v0| Message::Layer(LayerMsg::Show(v0)))
         .text_size(ui_text::UI)
         .padding(kit::BOX_PAD)
         .width(Length::Fill);
@@ -1797,9 +1797,9 @@ impl LayerPanel {
                     kit::search_field(
                         t!("Search…").as_ref(),
                         &self.filter,
-                        Message::LayerManagerFilterChanged
+                        |v0| Message::Layer(LayerMsg::ManagerFilterChanged(v0))
                     ),
-                    toolbar_text_btn(t!("Advanced…"), Message::LayerFilterEdit(None)),
+                    toolbar_text_btn(t!("Advanced…"), Message::Layer(LayerMsg::FilterEdit(None))),
                 ]
                 .spacing(km::TOOL_GAP)
                 .align_y(iced::Center),
@@ -1846,7 +1846,7 @@ impl LayerPanel {
 
 /// A line of the compact toolbar's "…" menu: runs its message and closes.
 fn more_item(label: Cow<'static, str>, msg: Message) -> Item {
-    Item::new(label, Message::LayerMoreRun(Box::new(msg)))
+    Item::new(label, Message::Layer(LayerMsg::MoreRun(Box::new(msg))))
 }
 
 /// The movable column right-clicked, with the columns the header shows to its
@@ -1872,8 +1872,8 @@ fn column_menu(clicked: Option<ClickedColumn>) -> Element<'static, Message> {
         // Each move goes past the neighbour the header shows, so it always
         // changes what is seen; a narrow pallet hides some columns.
         let step = |label: Cow<'static, str>, past: Option<LayerSortCol>| match past {
-            Some(past) => Item::new(label, Message::LayerColumnMove(col, past)),
-            None => Item::new(label, Message::LayerColumnMove(col, col)).enabled(false),
+            Some(past) => Item::new(label, Message::Layer(LayerMsg::ColumnMove(col, past))),
+            None => Item::new(label, Message::Layer(LayerMsg::ColumnMove(col, col))).enabled(false),
         };
         items.push(step(t!("Move Left"), left));
         items.push(step(t!("Move Right"), right));
@@ -1882,10 +1882,10 @@ fn column_menu(clicked: Option<ClickedColumn>) -> Element<'static, Message> {
     let all_shown = layout.iter().all(|(_, shown)| *shown);
     for (col, shown) in layout {
         items
-            .push(Item::new(col.label(), Message::LayerColumnToggle(col)).mark(Mark::Check(shown)));
+            .push(Item::new(col.label(), Message::Layer(LayerMsg::ColumnToggle(col))).mark(Mark::Check(shown)));
     }
     items.push(Item::Separator);
-    items.push(Item::new(t!("Show All"), Message::LayerColumnsShowAll).enabled(!all_shown));
+    items.push(Item::new(t!("Show All"), Message::Layer(LayerMsg::ColumnsShowAll)).enabled(!all_shown));
     menu::view(items)
 }
 
@@ -1920,7 +1920,7 @@ fn sortable_header<'a>(
     }
     // Cut at the column: a long translated label ran into the next one.
     button(container(content).clip(true))
-        .on_press(Message::LayerSort(col))
+        .on_press(Message::Layer(LayerMsg::Sort(col)))
         .style(|theme: &Theme, status| button::Style {
             background: matches!(status, button::Status::Hovered | button::Status::Pressed)
                 .then(|| Background::Color(chrome::hover(theme))),
@@ -2120,7 +2120,7 @@ fn layer_row<'a>(
     };
 
     let plot_btn: Element<'_, Message> = button(plot_icon)
-        .on_press(Message::LayerTogglePlot(lname.clone()))
+        .on_press(Message::Layer(LayerMsg::TogglePlot(lname.clone())))
         .style(kit::cell_button_style)
         .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
         .height(Length::Fixed(ROW_H))
@@ -2155,8 +2155,8 @@ fn layer_row<'a>(
     let name_cell: Element<'_, Message> = if is_editing {
         text_input("", edit_buf)
             .id(rename_input_id())
-            .on_input(Message::LayerRenameEdit)
-            .on_submit(Message::LayerRenameCommit)
+            .on_input(|v0| Message::Layer(LayerMsg::RenameEdit(v0)))
+            .on_submit(Message::Layer(LayerMsg::RenameCommit))
             .size(ui_text::UI)
             .line_height(ui_line())
             .padding(kit::FIELD_PAD)
@@ -2183,8 +2183,8 @@ fn layer_row<'a>(
             .height(Length::Fixed(ROW_H))
             .width(Length::Fixed(name_col_w)),
         )
-        .on_press(Message::LayerSelect(lname.clone()))
-        .on_double_click(Message::LayerRenameStart(lname.clone()));
+        .on_press(Message::Layer(LayerMsg::Select(lname.clone())))
+        .on_double_click(Message::Layer(LayerMsg::RenameStart(lname.clone())));
         // When the name is truncated, reveal the full text on hover so the
         // user can still read it without widening the column.
         if layer.name.chars().count() > name_budget {
@@ -2212,8 +2212,8 @@ fn layer_row<'a>(
                 flat: true,
                 ..Default::default()
             },
-            Message::LayerColorSet,
-            Message::LayerColorPickerToggle(lname.clone()),
+            |v0| Message::Layer(LayerMsg::ColorSet(v0)),
+            Message::Layer(LayerMsg::ColorPickerToggle(lname.clone())),
             Message::OpenColorWindow(
                 crate::ui::messages::ColorPickTarget::Layer(lname.clone()),
                 layer.color,
@@ -2233,7 +2233,7 @@ fn layer_row<'a>(
                 state,
                 t!("linetype").as_ref(),
                 Some(&cur_lt_item),
-                |item: LinetypeItem| Message::LayerLinetypeSet(item.name),
+                |item: LinetypeItem| Message::Layer(LayerMsg::LinetypeSet(item.name)),
             )
             .size(ui_text::UI)
             .line_height(ui_line())
@@ -2259,7 +2259,7 @@ fn layer_row<'a>(
             state,
             t!("lineweight").as_ref(),
             Some(&cur_lw_item),
-            |item: LwItem| Message::LayerLineweightSet(item.0),
+            |item: LwItem| Message::Layer(LayerMsg::LineweightSet(item.0)),
         )
         .size(ui_text::UI)
         .line_height(ui_line())
@@ -2282,8 +2282,8 @@ fn layer_row<'a>(
     let trans_str = trans_buf.map_or_else(|| layer.transparency.to_string(), str::to_owned);
     let lname_trans = lname.clone();
     let mut trans_cell = text_input("0", &trans_str)
-        .on_input(move |s| Message::LayerTransparencyEdit(lname_trans.clone(), s))
-        .on_submit(Message::LayerTransparencyCommit)
+        .on_input(move |s| Message::Layer(LayerMsg::TransparencyEdit(lname_trans.clone(), s)))
+        .on_submit(Message::Layer(LayerMsg::TransparencyCommit))
         .size(ui_text::UI)
         .line_height(ui_line())
         .padding(kit::FIELD_PAD)
@@ -2297,8 +2297,8 @@ fn layer_row<'a>(
     let desc_str = desc_buf.unwrap_or(layer.description.as_str());
     let lname_desc = lname.clone();
     let mut desc_cell = text_input("—", desc_str)
-        .on_input(move |s| Message::LayerDescriptionEdit(lname_desc.clone(), s))
-        .on_submit(Message::LayerDescriptionCommit)
+        .on_input(move |s| Message::Layer(LayerMsg::DescriptionEdit(lname_desc.clone(), s)))
+        .on_submit(Message::Layer(LayerMsg::DescriptionCommit))
         .size(ui_text::UI)
         .line_height(ui_line())
         .padding(kit::FIELD_PAD)
@@ -2333,7 +2333,7 @@ fn layer_row<'a>(
                 .align_x(iced::Center)
                 .align_y(iced::Center),
         )
-        .on_double_click(Message::LayerSetCurrent),
+        .on_double_click(Message::Layer(LayerMsg::SetCurrent)),
         name_cell,
     ]
     .spacing(km::TOOL_GAP)
@@ -2343,21 +2343,21 @@ fn layer_row<'a>(
     let mut cells: Vec<(LayerSortCol, Element<'a, Message>)> = vec![
         (
             LayerSortCol::On,
-            container(svg_btn(vis_svg, Message::LayerToggleVisible(lname.clone())))
+            container(svg_btn(vis_svg, Message::Layer(LayerMsg::ToggleVisible(lname.clone()))))
                 .width(w(LayerSortCol::On))
                 .align_x(iced::Center)
                 .into(),
         ),
         (
             LayerSortCol::Freeze,
-            container(svg_btn(frz_svg, Message::LayerToggleFreeze(lname.clone())))
+            container(svg_btn(frz_svg, Message::Layer(LayerMsg::ToggleFreeze(lname.clone()))))
                 .width(w(LayerSortCol::Freeze))
                 .align_x(iced::Center)
                 .into(),
         ),
         (
             LayerSortCol::Lock,
-            container(svg_btn(lck_svg, Message::LayerToggleLock(lname.clone())))
+            container(svg_btn(lck_svg, Message::Layer(LayerMsg::ToggleLock(lname.clone()))))
                 .width(w(LayerSortCol::Lock))
                 .align_x(iced::Center)
                 .into(),
@@ -2406,7 +2406,7 @@ fn layer_row<'a>(
             row![
                 container(svg_btn(
                     vp_frz_svg,
-                    Message::LayerToggleVpFreeze(lname.clone(), vp_idx),
+                    Message::Layer(LayerMsg::ToggleVpFreeze(lname.clone(), vp_idx)),
                 ))
                 .width(Length::Fixed(COL_ICON))
                 .align_x(iced::Center),
@@ -2424,7 +2424,7 @@ fn layer_row<'a>(
     } else {
         crate::ui::icons::themed_disabled(crate::ui::icons::EYE, km::BAR_ICON)
     })
-    .on_press(Message::LayerEye(lname.clone()))
+    .on_press(Message::Layer(LayerMsg::Eye(lname.clone())))
     .width(km::BAR_BUTTON)
     .height(km::BAR_BUTTON)
     .padding((km::BAR_BUTTON - km::BAR_ICON) / 2.0)
@@ -2443,8 +2443,8 @@ fn layer_row<'a>(
             .height(Length::Fixed(ROW_H))
             .width(Fill),
     )
-    .on_press(Message::LayerSelect(lname))
-    .on_release(Message::LayerDragEnd)
+    .on_press(Message::Layer(LayerMsg::Select(lname)))
+    .on_release(Message::Layer(LayerMsg::DragEnd))
     .into()
 }
 
@@ -2487,7 +2487,7 @@ fn tree_line_style(theme: &Theme, status: button::Status, chosen: bool) -> butto
 /// A filter tree node's right-click menu: one level (#2610).
 fn tree_menu(node: &TreeNode) -> Element<'static, Message> {
     let entry = |label: Cow<'static, str>, action: TreeAction| {
-        Item::new(label, Message::LayerTreeAction(node.clone(), action))
+        Item::new(label, Message::Layer(LayerMsg::TreeAction(node.clone(), action)))
     };
     let mut items: Vec<Item> = Vec::new();
     match node {
@@ -2527,7 +2527,7 @@ fn tree_menu(node: &TreeNode) -> Element<'static, Message> {
 /// one; "New group" closes that list.
 fn row_menu(name: &str, groups: &[(String, bool)], in_group: bool) -> Element<'static, Message> {
     let entry = |label: Cow<'static, str>, action: LayerMenuAction| {
-        Item::new(label, Message::LayerMenu(name.to_string(), action))
+        Item::new(label, Message::Layer(LayerMsg::Menu(name.to_string(), action)))
     };
     let mut items: Vec<Item> = vec![
         entry(t!("Set Current"), LayerMenuAction::SetCurrent),
@@ -2773,4 +2773,112 @@ mod table_scroll_tests {
             + COL_EYE;
         assert_eq!(w, expected);
     }
+}
+
+/// The Layer Properties Manager and the layer controls: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum LayerMsg {
+    /// The end of a read of LAYERSTATE IMPORT's or LAYTRANS's files.
+    FileRead(Box<crate::app::commands::layer_file_reads::LayerFileRead>),
+    /// Start dragging the Layer Manager's Name-column divider.
+    NameColGrab,
+    /// Start dragging the divider after a Layer Manager column.
+    ColGrab(LayerSortCol),
+    /// Show every Layer Manager column again (the header's right-click menu).
+    ColumnsShowAll,
+    /// Show or hide a Layer Manager column.
+    ColumnToggle(LayerSortCol),
+    /// Move a Layer Manager column past the column the header shows next to
+    /// it (the second).
+    ColumnMove(
+        LayerSortCol,
+        LayerSortCol,
+    ),
+    ToggleVisible(String),
+    ToggleLock(String),
+    ToggleFreeze(String),
+    TogglePlot(String),
+    /// Sort the Layer Manager table by a clicked column header.
+    Sort(LayerSortCol),
+    /// Toggle per-viewport freeze: (layer_name, vp_col_index)
+    ToggleVpFreeze(String, usize),
+    New,
+    /// Show a node of the Layer manager's filter tree.
+    Show(TreeNode),
+    /// The Layer manager tree's rename field: typed, Enter, Esc.
+    TreeRenameEdit(String),
+    TreeRenameCommit,
+    TreeRenameCancel,
+    /// A tree node's eye: all its layers lit, or none of them.
+    NodeEye(TreeNode),
+    /// The search text as a new property filter (#2610 LM-22a).
+    SaveSearch,
+    /// The ribbon's layer list follows the chosen node, or lists them all.
+    RibbonFollows(bool),
+    /// The compact Layer manager toolbar's "…" menu open or closed.
+    MoreMenu(bool),
+    /// An item of that menu: close it, then do this.
+    MoreRun(Box<Message>),
+    /// The compact toolbar's search field open or closed.
+    SearchOpen(bool),
+    /// Pressed rows released somewhere that takes no drop.
+    DragEnd,
+    /// The dragged rows are over this group (`None`: off it).
+    DragOver(Option<String>),
+    /// The dragged rows dropped onto this group.
+    Drop(String),
+    /// Open or close a section of the Layer manager's filter tree.
+    TreeSection(TreeSection),
+    /// Show the layers the node leaves out instead.
+    Invert(bool),
+    /// Turn a layer's eye on or off: its objects highlighted in the drawing.
+    Eye(String),
+    /// Open FILTER over the layers: a new filter from the search text
+    /// (`None`), or the LAYERFILTER filter named.
+    FilterEdit(Option<String>),
+    /// A filter tree node's right-click menu.
+    TreeAction(
+        TreeNode,
+        TreeAction,
+    ),
+    /// A new layer, frozen in every layout viewport.
+    NewVpFrozen,
+    /// A layer row's right-click menu: (the row's layer, what to do).
+    Menu(String, LayerMenuAction),
+    Delete,
+    /// Confirm deleting a non-empty layer (erases its objects too).
+    DeleteConfirm,
+    SetCurrent,
+    Select(String),
+    RenameStart(String),
+    RenameEdit(String),
+    ColorPickerToggle(String),
+    ColorMorePalette,
+    ColorSet(document::types::Color),
+    LinetypeSet(String),
+    LineweightSet(LineWeight),
+    /// Typing in a layer's transparency field: (layer name, text).
+    TransparencyEdit(String, String),
+    /// Enter in the transparency field applies the typed value.
+    TransparencyCommit,
+    /// Typing in a layer's description: (layer name, text).
+    DescriptionEdit(String, String),
+    DescriptionCommit,
+    /// The widget focused after a click while a description is being typed.
+    DescriptionFocus(Option<iced::advanced::widget::Id>),
+    /// The widget focused after a click while a transparency is being typed.
+    TransparencyFocus(Option<iced::advanced::widget::Id>),
+    RenameCommit,
+    /// The widget focused after a click while a layer rename is open.
+    RenameFocus(Option<iced::advanced::widget::Id>),
+    /// Live text of the Layer Manager's search box (#343).
+    ManagerFilterChanged(String),
+    /// A new layer group from the selected layers.
+    GroupNew,
+    /// Add the selected layers to this group.
+    GroupAdd(String),
+    /// Take the selected layers out of the shown group.
+    GroupRemove,
+    /// Delete the shown group (its layers stay).
+    GroupDelete,
 }

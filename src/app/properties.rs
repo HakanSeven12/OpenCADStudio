@@ -6041,6 +6041,8 @@ fn dim_lineweight_label(dimlwd: i16) -> String {
 
 pub(crate) use crate::entities::units::{insunits_name, insunits_to_mm};
 pub(crate) use crate::modules::insert::insert_block::insert_unit_scale;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::properties::PropMsg;
 
 pub(in crate::app) fn format_unit_factor(factor: f64) -> String {
     let magnitude = factor.abs();
@@ -6484,6 +6486,8 @@ mod apply_property_op_tests {
 
 #[cfg(test)]
 mod chprop_integration_tests {
+    use crate::ui::properties::PropMsg;
+    use crate::ui::ribbon::RibbonMsg;
     use crate::app::{Message, OpenCADStudio};
     use document::entities::Line;
     use document::types::{Color, LineWeight, Vector3};
@@ -6497,7 +6501,7 @@ mod chprop_integration_tests {
     }
 
     /// Full-handler integration: a colour change on a multi-entity
-    /// selection flows through `Message::PropColorChanged` -> the
+    /// selection flows through `|v0| Message::Prop(PropMsg::ColorChanged(v0))` -> the
     /// property-op handler -> `apply_property_op`, and is reversible
     /// via undo / redo. Asserts the entity mutation, the dirty bit
     /// set by the helper, and the document-state round-trip.
@@ -6526,7 +6530,7 @@ mod chprop_integration_tests {
         // `property_target_handles` falls back to `source_handles`,
         // which is what makes the converted non-empty branch run.
         app.tabs[i].properties.source_handles = vec![h1, h2];
-        let _ = app.update(Message::PropColorChanged(Color::Index(5)));
+        let _ = app.update(Message::Prop(PropMsg::ColorChanged(Color::Index(5))));
 
         assert_eq!(
             app.tabs[i]
@@ -6614,9 +6618,9 @@ mod chprop_integration_tests {
         let undo_before = app.tabs[i].history.undo_stack.len();
         let color_before = app.tabs[i].scene.document.header.current_entity_color;
         app.tabs[i].dirty = false;
-        let _ = app.update(crate::app::Message::PropColorChanged(
+        let _ = app.update(crate::app::Message::Prop(PropMsg::ColorChanged(
             document::types::Color::Index(9),
-        ));
+        )));
         app.finish_pending_history(i);
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_before);
         assert_eq!(
@@ -6710,7 +6714,7 @@ mod chprop_integration_tests {
         );
 
         let _ = app.automation_op(r#"{"op":"select","type":"Line"}"#);
-        let _ = app.update(Message::PropColorChanged(Color::Index(9)));
+        let _ = app.update(Message::Prop(PropMsg::ColorChanged(Color::Index(9))));
 
         assert_ne!(
             app.tabs[i]
@@ -6737,7 +6741,7 @@ mod chprop_integration_tests {
         let _ = app.automation_op(r#"{"op":"select","type":"Line"}"#);
 
         let new_lw = LineWeight::from_value(50);
-        let _ = app.update(Message::RibbonLineweightChanged(new_lw));
+        let _ = app.update(Message::Ribbon(RibbonMsg::LineweightChanged(new_lw)));
         assert_eq!(app.ribbon.active_lineweight, new_lw);
     }
 }

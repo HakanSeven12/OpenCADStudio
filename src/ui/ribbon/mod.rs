@@ -74,6 +74,8 @@ pub(crate) use qat::{list_source as qat_list_source, QAT_SWITCH_ID};
 pub use qat::{QatMsg, QatOutcome, QAT_PICKER_INPUT};
 pub use ribbon_menu::{MenuTarget, RibbonMenuMsg, Submenu};
 pub use search::{results_scroll_id, SearchMsg, SearchOutcome, SEARCH_INPUT_ID};
+use crate::ui::window::layer_state_manager::LayerStateMsg;
+use crate::ui::window::layers::LayerMsg;
 
 /// A line over the items of a split button whose face names the chosen item.
 fn dropdown_header(id: &str) -> Option<&'static str> {
@@ -1551,7 +1553,7 @@ impl Ribbon {
                         ..Padding::ZERO
                     }),
                 )
-                .on_press(Message::RibbonSelectTab(i))
+                .on_press(Message::Ribbon(RibbonMsg::SelectTab(i)))
                 .style(move |theme: &Theme, status| {
                     let hovered =
                         matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -1998,16 +2000,16 @@ impl Ribbon {
                 metrics::THIN_STRIP_H
             };
             let collapse = CollapsePanels::new(panels, self.panel_h())
-                .draggable(strip, move |titles| Message::RibbonReorderPanels {
+                .draggable(strip, move |titles| Message::Ribbon(RibbonMsg::ReorderPanels {
                     module,
                     titles,
-                })
-                .on_float(move |title, at| Message::RibbonFloatPanel {
+                }))
+                .on_float(move |title, at| Message::Ribbon(RibbonMsg::FloatPanel {
                     module,
                     title,
                     x: at.x,
                     y: at.y,
-                })
+                }))
                 .measure_key(measure_key)
                 .report_height(self.tool_bar_h.clone())
                 .report_tight(self.collapse_tight.clone())
@@ -2214,7 +2216,7 @@ impl Ribbon {
             return Some(self.annotation_layer_overlay(
                 open_id,
                 &self.dim_layer,
-                Message::RibbonDimLayer,
+                |v0| Message::Ribbon(RibbonMsg::DimLayer(v0)),
                 win,
             ));
         }
@@ -2222,7 +2224,7 @@ impl Ribbon {
             return Some(self.annotation_layer_overlay(
                 open_id,
                 &self.center_layer,
-                Message::RibbonCenterLayer,
+                |v0| Message::Ribbon(RibbonMsg::CenterLayer(v0)),
                 win,
             ));
         }
@@ -2230,7 +2232,7 @@ impl Ribbon {
             return Some(self.annotation_layer_overlay(
                 open_id,
                 &self.mleader_layer,
-                Message::RibbonMLeaderLayer,
+                |v0| Message::Ribbon(RibbonMsg::MLeaderLayer(v0)),
                 win,
             ));
         }
@@ -2460,21 +2462,21 @@ impl Ribbon {
 
             let vis = icon_btn(
                 crate::ui::icons::layer_visible(lv),
-                Message::LayerToggleVisible(info.name.clone()),
+                Message::Layer(LayerMsg::ToggleVisible(info.name.clone())),
             );
             let freeze = icon_btn(
                 crate::ui::icons::layer_freeze(lf),
-                Message::LayerToggleFreeze(info.name.clone()),
+                Message::Layer(LayerMsg::ToggleFreeze(info.name.clone())),
             );
             let lock = icon_btn(
                 crate::ui::icons::layer_lock(ll),
-                Message::LayerToggleLock(info.name.clone()),
+                Message::Layer(LayerMsg::ToggleLock(info.name.clone())),
             );
             // Freeze in the current viewport only (#1466).
             let vp_freeze = info.vp_frozen.map(|(column, frozen)| {
                 icon_btn(
                     crate::ui::icons::layer_vp_freeze(frozen),
-                    Message::LayerToggleVpFreeze(info.name.clone(), column),
+                    Message::Layer(LayerMsg::ToggleVpFreeze(info.name.clone(), column)),
                 )
             });
             // The tick marks the drawing's current layer; the list opens on
@@ -2485,7 +2487,7 @@ impl Ribbon {
 
             // The label area selects the layer as active; the
             // icon buttons above handle their own toggles.
-            let select_msg = Message::RibbonLayerChanged(name.clone());
+            let select_msg = Message::Ribbon(RibbonMsg::LayerChanged(name.clone()));
             let select = button(label)
                 .on_press(select_msg.clone())
                 .style(crate::ui::kit::dropdown_row_style)
@@ -2516,7 +2518,7 @@ impl Ribbon {
         // the highlighted layer (defaulting to the first match when filtering).
         let search = iced::widget::text_input(t!("Search layers…").as_ref(), &self.layer_filter)
             .id(iced::widget::Id::new(widgets::LAYER_SEARCH_ID))
-            .on_input(Message::RibbonLayerFilterChanged)
+            .on_input(|v0| Message::Ribbon(RibbonMsg::LayerFilterChanged(v0)))
             .size(ui_text::UI)
             .padding([4, 6]);
         let list = DropdownList::with_options(rows, Length::Fixed(list_h), Length::Fill, 0.0, 0.0)
@@ -2531,7 +2533,7 @@ impl Ribbon {
             .spacing(7)
             .align_y(iced::Center),
         )
-        .on_press(Message::LayerStateManagerOpen)
+        .on_press(Message::LayerState(LayerStateMsg::ManagerOpen))
         .style(crate::ui::kit::dropdown_row_style)
         .width(Fill)
         .padding([6, 10]);
@@ -2539,7 +2541,7 @@ impl Ribbon {
         // Restore does.
         let states = column(self.layer_states.iter().map(|name| {
             button(text(name).size(ui_text::UI))
-                .on_press(Message::RibbonLayerStateRestore(name.clone()))
+                .on_press(Message::Ribbon(RibbonMsg::LayerStateRestore(name.clone())))
                 .style(crate::ui::kit::dropdown_row_style)
                 .width(Fill)
                 .padding([4, 26])
@@ -2650,10 +2652,10 @@ impl Ribbon {
                     initial_selected = Some(idx);
                 }
                 let n = name.clone();
-                let msg = Message::RibbonStyleChanged {
+                let msg = Message::Ribbon(RibbonMsg::StyleChanged {
                     key: style_key,
                     name: n,
-                };
+                });
                 let checkmark: Element<Message> = crate::ui::icons::themed_check_cell(is_sel);
                 let btn = button(
                     row![checkmark, text(name.clone()).size(ui_text::UI),]
@@ -2754,7 +2756,7 @@ impl Ribbon {
                     .size(ui_text::UI)
                     .width(Length::Fixed(90.0));
                 let art_col = text(lt.art.clone()).size(9).style(muted_text_style);
-                let msg = Message::RibbonLinetypeChanged(lt.name);
+                let msg = Message::Ribbon(RibbonMsg::LinetypeChanged(lt.name));
                 let btn = button(
                     row![check, name_col, art_col]
                         .spacing(4)
@@ -2799,7 +2801,7 @@ impl Ribbon {
                 }
                 let label = item.to_string();
                 let check: Element<'_, Message> = crate::ui::icons::themed_check_cell(is_cur);
-                let msg = Message::RibbonLineweightChanged(item.0);
+                let msg = Message::Ribbon(RibbonMsg::LineweightChanged(item.0));
                 let btn = button(
                     row![check, text(label.clone()).size(ui_text::UI)]
                         .spacing(5)
@@ -3197,8 +3199,91 @@ impl Default for Ribbon {
     }
 }
 
+
+/// The ribbon: its tabs, panels, quick access toolbar and controls: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum RibbonMsg {
+    /// Options: show the ribbon (RIBBON / RIBBONCLOSE).
+    VisibleChanged(bool),
+    /// Options: center the ribbon's tabs and panels.
+    CenteredChanged(bool),
+    /// Options: the mouse wheel over the ribbon steps through its tabs.
+    WheelTabsChanged(bool),
+    /// Select a ribbon module tab by index.
+    SelectTab(usize),
+    /// The mouse wheel turned over the ribbon: step through its tabs.
+    Wheel(iced::mouse::ScrollDelta),
+    /// The ribbon's layout changed what its last view was built on (the
+    /// room for the search box): view it anew.
+    Refit,
+    /// Time for a ribbon popup or slide-out to open or close.
+    Tick,
+    /// Panels of a ribbon tab dropped in a new order: the shown panels'
+    /// titles, in that order.
+    ReorderPanels {
+        module: &'static str,
+        titles: Vec<String>,
+    },
+    /// A ribbon panel dropped off the ribbon: it floats with its top-left
+    /// corner at (`x`, `y`).
+    FloatPanel {
+        module: &'static str,
+        title: String,
+        x: f32,
+        y: f32,
+    },
+    /// A ribbon tool button was clicked — highlights the tool and dispatches its event.
+    ToolClick {
+        tool_id: String,
+        event: crate::modules::ModuleEvent,
+    },
+    /// Restore a saved layer state picked in the ribbon's layer dropdown.
+    LayerStateRestore(String),
+    // ── Ribbon ────────────────────────────────────────────────────────────
+    /// User selected a layer from the layer combobox in the ribbon.
+    LayerChanged(String),
+    /// Live text of the ribbon layer dropdown's search box (#343).
+    LayerFilterChanged(String),
+    /// User changed the active color in the Properties toolbar.
+    ColorChanged(AcadColor),
+    LayerColorChanged {
+        layer: String,
+        color: AcadColor,
+    },
+    /// Toggle the full ACI palette inside the ribbon color picker.
+    ColorPaletteToggle,
+    /// User changed the active linetype in the Properties toolbar.
+    LinetypeChanged(String),
+    /// User changed the active lineweight in the Properties toolbar.
+    LineweightChanged(LineWeight),
+    /// User selected a style from a style combobox in the ribbon.
+    StyleChanged {
+        key: crate::modules::StyleKey,
+        name: String,
+    },
+    /// Open Customize User Interface (CUI).
+    CustomizeOpen,
+    /// Annotate > Text: the find box changed / was submitted.
+    TextFind(String),
+    TextFindSubmit,
+    /// Annotate > Text: the text height box changed / was submitted / is
+    /// focused by its key tip.
+    TextHeight(String),
+    TextHeightSubmit,
+    TextHeightFocus,
+    /// Annotate > Text slide-out: TEXTLAYER picked (empty: Use Current).
+    TextLayer(String),
+    /// Annotate > Dimensions: DIMLAYER picked (empty: Use Current).
+    DimLayer(String),
+    /// Annotate > Leaders: MLEADERLAYER picked (empty: Use Current).
+    MLeaderLayer(String),
+    /// Annotate > Centerlines: CENTERLAYER picked (empty: Use Current).
+    CenterLayer(String),
+}
+
 #[cfg(test)]
 mod tests {
+    use crate::ui::ribbon::RibbonMsg;
     use super::widgets::is_active_tool;
     use super::{
         panel_measure_key_at, CollapseMode, QatPosition, Ribbon, RibbonLayout, StyleContext,
@@ -3263,7 +3348,7 @@ mod tests {
             ui.click("Walls").unwrap();
             assert!(ui.into_messages().any(|message| matches!(
                 message,
-                Message::RibbonLayerChanged(name) if name == "Walls"
+                Message::Ribbon(RibbonMsg::LayerChanged(name)) if name == "Walls"
             )));
         }
     }

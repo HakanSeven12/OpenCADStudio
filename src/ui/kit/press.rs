@@ -8,6 +8,7 @@ use crate::app::Message;
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{layout, mouse, overlay, renderer, Layout, Shell, Widget};
 use iced::{Element, Event, Length, Rectangle, Size, Theme, Vector};
+use crate::ui::properties::PropMsg;
 
 struct PressFirst<'a> {
     content: Element<'a, Message>,
@@ -149,6 +150,7 @@ impl Widget<Message, Theme, iced::Renderer> for PressFirst<'_> {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::properties::PropMsg;
     use crate::app::Message;
     use crate::ui::style::kit_metrics as km;
 
@@ -160,7 +162,7 @@ mod tests {
             crate::ui::kit::name_text("Hyperlink"),
             crate::ui::kit::read_only_field("https://example.org"),
             false,
-            Some(Message::PropRowSelect("Misc/Hyperlink".into())),
+            Some(Message::Prop(PropMsg::RowSelect("Misc/Hyperlink".into()))),
         );
         let mut ui = iced_test::simulator(row);
         let name = ui.find("Hyperlink").expect("name cell present");
@@ -174,7 +176,7 @@ mod tests {
         ))]);
         let selected = ui
             .into_messages()
-            .any(|m| matches!(m, Message::PropRowSelect(ref key) if key == "Misc/Hyperlink"));
+            .any(|m| matches!(m, Message::Prop(PropMsg::RowSelect(ref key)) if key == "Misc/Hyperlink"));
         assert!(selected, "the row is selected");
     }
 }

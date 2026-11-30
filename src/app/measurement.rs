@@ -1,6 +1,7 @@
 //! Per-drawing, transient inquiry UI; never serialized into document entities.
 use super::OpenCADStudio;
 use iced::Point;
+use crate::ui::ribbon::RibbonMsg;
 
 #[derive(Clone, Debug)]
 pub(super) struct MeasurementReadout {
@@ -127,10 +128,10 @@ mod measurement_tests {
                 app.tabs[app.active_tab].active_cmd.as_ref().unwrap().name(),
                 name
             );
-            let _ = app.update(Message::RibbonToolClick {
+            let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
                 tool_id: name.into(),
                 event: ModuleEvent::Command(name.into()),
-            });
+            }));
             assert_eq!(
                 app.tabs[app.active_tab].active_cmd.as_ref().unwrap().name(),
                 name

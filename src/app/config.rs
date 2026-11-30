@@ -14,6 +14,7 @@ use crate::ui::statusbar::statusbar_config::StatusBarConfig;
 use crate::ui::window::plot::PlotDialogState;
 pub use crate::ui::prefs::{DockSide, ModelSpaceMode, ModelSpaceThemeConfig, UiThemeConfig, UiThemePalette, all_themes, rgb_to_hex};
 pub use crate::ui::prefs::{builtin_theme, parse_hex, resolve_system_theme};
+use crate::ui::ribbon::RibbonMsg;
 
 /// The whole persisted config, grouped into top-level sections.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -617,8 +618,8 @@ mod tests {
     fn the_ribbon_options_reach_the_ribbon_and_the_saved_config() {
         use crate::app::{Message, OpenCADStudio};
         let mut app = OpenCADStudio::new_for_test();
-        let _ = app.update(Message::RibbonCenteredChanged(true));
-        let _ = app.update(Message::RibbonWheelTabsChanged(false));
+        let _ = app.update(Message::Ribbon(RibbonMsg::CenteredChanged(true)));
+        let _ = app.update(Message::Ribbon(RibbonMsg::WheelTabsChanged(false)));
         assert!(app.ribbon.layout().centered);
         assert!(!app.ribbon.layout().wheel_switches_tabs);
         let saved = app.current_config();

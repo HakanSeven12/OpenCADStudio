@@ -84,10 +84,10 @@ automation:run -BEDIT
 AnnoObjectScaleToggle
 DispSilhChanged
 IsolinesChanged
-LayerMenu
+Layer(Menu)
 Options(CloseDiscard)
 Plot(Dlg)
-RibbonToolClick
+Ribbon(ToolClick)
 SetRenderMode(FlatShaded)
 SetRenderMode(GouraudShaded)
 Shortcut(Pressed)

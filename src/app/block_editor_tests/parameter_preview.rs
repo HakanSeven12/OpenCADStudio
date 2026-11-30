@@ -5,6 +5,7 @@ use crate::scene::{
     block_orientation_parameter as orientation, block_point_parameter as point,
 };
 use glam::DVec3;
+use crate::ui::properties::PropMsg;
 
 fn points(wires: &[WireModel]) -> Vec<[f64; 3]> {
     let mut points = Vec::new();
@@ -643,7 +644,7 @@ fn block_move_point_chain_properties_refresh_existing_references_and_preserve_un
                 crate::scene::model::object::PropValue::BoolToggle { value: false, .. }
             )));
     let depth = app.tabs[i].history.undo_stack.len();
-    let _ = app.update(Message::PropBoolToggle("authoring_chain_actions"));
+    let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_chain_actions")));
     app.finish_pending_history(i);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     assert!(read_line(&app.tabs[i].scene.document).distance(original + offset) < 1e-8);
@@ -653,11 +654,11 @@ fn block_move_point_chain_properties_refresh_existing_references_and_preserve_un
     assert!(read_line(&app.tabs[i].scene.document).distance(original + offset) < 1e-8);
     app.tabs[i].selected_authoring = Some(action);
     app.refresh_properties();
-    let _ = app.update(Message::PropGeomInput {
+    let _ = app.update(Message::Prop(PropMsg::GeomInput {
         field: "authoring_action_multiplier",
         value: "2".into(),
-    });
-    let _ = app.update(Message::PropGeomCommit("authoring_action_multiplier"));
+    }));
+    let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_action_multiplier")));
     app.finish_pending_history(i);
     assert!(read_line(&app.tabs[i].scene.document).distance(original + offset * 2.) < 1e-8);
     app.undo_steps(1);

@@ -312,6 +312,8 @@ use overlay::{
 use viewcube::{viewcube_nav_controls, viewcube_ucs_picker, UCS_PICKER_W};
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::options::OptionsMsg;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::properties::PropMsg;
 
 // Re-export the text-input element ids so sibling modules can address them at
 // the `view::` path as before the split.
@@ -459,7 +461,7 @@ pub(crate) fn window_event_with_context(
         }
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
             crate::ui::ribbon::keytip_pointer_pressed();
-            Some(Message::PropPointerPressed)
+            Some(Message::Prop(PropMsg::PointerPressed))
         }
         // A popup (a tab's right-click menu) that the press closed still
         // takes the release of that press, so the viewport never hears it.
@@ -735,16 +737,16 @@ fn hatch_pattern_key_event(
     };
     match key {
         keyboard::Key::Named(keyboard::key::Named::ArrowLeft) => {
-            Some(Message::PropHatchPatternNavigate(-1))
+            Some(Message::Prop(PropMsg::HatchPatternNavigate(-1)))
         }
         keyboard::Key::Named(keyboard::key::Named::ArrowRight) => {
-            Some(Message::PropHatchPatternNavigate(1))
+            Some(Message::Prop(PropMsg::HatchPatternNavigate(1)))
         }
         keyboard::Key::Named(keyboard::key::Named::ArrowUp) => {
-            Some(Message::PropHatchPatternNavigate(-2))
+            Some(Message::Prop(PropMsg::HatchPatternNavigate(-2)))
         }
         keyboard::Key::Named(keyboard::key::Named::ArrowDown) => {
-            Some(Message::PropHatchPatternNavigate(2))
+            Some(Message::Prop(PropMsg::HatchPatternNavigate(2)))
         }
         _ => None,
     }
@@ -4502,7 +4504,7 @@ impl OpenCADStudio {
         // Expire the QuickCalc status message ("Copied 870").
         // Open or close a ribbon popup or slide-out after its delay.
         let ribbon_minimize = if self.ribbon.wants_tick() {
-            iced::time::every(std::time::Duration::from_millis(50)).map(|_| Message::RibbonTick)
+            iced::time::every(std::time::Duration::from_millis(50)).map(|_| Message::Ribbon(RibbonMsg::Tick))
         } else {
             Subscription::none()
         };
@@ -5329,10 +5331,10 @@ fn start_page_content<'a>(
             .spacing(5)
             .align_y(iced::Center),
         )
-        .on_press(Message::RibbonToolClick {
+        .on_press(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: "DONATE".to_string(),
             event: crate::modules::ModuleEvent::Command("DONATE".to_string()),
-        })
+        }))
         .padding(crate::ui::style::start_metrics::ACTION_PAD)
         .style(|theme: &Theme, status| start_action_shape(button::danger(theme, status)))
     };
@@ -5364,10 +5366,10 @@ fn start_page_content<'a>(
                     }
                     list = list.push(
                         button(text(crate::t!("Browse...")).size(crate::ui::style::text::UI_TITLE))
-                            .on_press(Message::RibbonToolClick {
+                            .on_press(Message::Ribbon(RibbonMsg::ToolClick {
                                 tool_id: "NEW".to_string(),
                                 event: crate::modules::ModuleEvent::Command("NEW".to_string()),
-                            })
+                            }))
                             .style(crate::ui::kit::dropdown_row_style)
                             .padding(crate::ui::style::start_metrics::ROW_PAD)
                             .width(Fill),
@@ -5402,10 +5404,10 @@ fn start_page_content<'a>(
     let mut secondary_items: Vec<Element<'a, Message>> = vec![
         outline_btn(
             crate::tr!("start", "send-feedback"),
-            Message::RibbonToolClick {
+            Message::Ribbon(RibbonMsg::ToolClick {
                 tool_id: "REPORT".to_string(),
                 event: crate::modules::ModuleEvent::Command("REPORT".to_string()),
-            },
+            }),
         )
         .into(),
         outline_btn(crate::tr!("action", "options"), Message::Options(OptionsMsg::Open)).into(),
@@ -5419,10 +5421,10 @@ fn start_page_content<'a>(
         // Filled with the active theme's primary colour.
         secondary_items.push(
             button(text(crate::t!("OCS Web")).size(crate::ui::style::start_metrics::ACTION_TEXT))
-                .on_press(Message::RibbonToolClick {
+                .on_press(Message::Ribbon(RibbonMsg::ToolClick {
                     tool_id: "WEBVERSION".to_string(),
                     event: crate::modules::ModuleEvent::Command("WEBVERSION".to_string()),
-                })
+                }))
                 .padding(crate::ui::style::start_metrics::ACTION_PAD)
                 .style(|theme: &Theme, status| start_action_shape(button::primary(theme, status)))
                 .into(),

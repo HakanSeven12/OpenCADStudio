@@ -12,6 +12,7 @@ use document::types::{Color as AcadColor, LineWeight, Transparency};
 use document::{EntityType, Handle};
 use iced::Task;
 use rustc_hash::{FxHashMap, FxHashSet};
+use crate::ui::properties::PropMsg;
 
 /// Which objects of the selection a palette control edits.
 #[derive(Clone, Copy)]
@@ -1766,12 +1767,12 @@ mod tests {
     fn clicking_the_linetype_scale_field_selects_it_once() {
         let mut app = fresh();
         let field = iced::widget::Id::new(palette::LINETYPE_SCALE_FIELD);
-        let _ = app.update(Message::PropSyncActive(Some(field.clone())));
+        let _ = app.update(Message::Prop(PropMsg::SyncActive(Some(field.clone()))));
         assert!(app.graphic_attributes.linetype_scale_focused);
 
         // Focus elsewhere drops unsubmitted text.
         app.graphic_attributes.linetype_scale_input = Some("3".into());
-        let _ = app.update(Message::PropSyncActive(None));
+        let _ = app.update(Message::Prop(PropMsg::SyncActive(None)));
         assert!(!app.graphic_attributes.linetype_scale_focused);
         assert!(app.graphic_attributes.linetype_scale_input.is_none());
     }

@@ -195,7 +195,7 @@ pub fn view_window<'a>(
     let tab_button = |tab: DraftingSettingsTab, label: Cow<'a, str>| {
         let is_active = state.active_tab == tab;
         button(text(label).size(11))
-            .on_press(Message::DraftingSettingsTabChanged(tab))
+            .on_press(Message::Drafting(DraftingMsg::SettingsTabChanged(tab)))
             .style(move |theme: &Theme, status| {
                 let palette = theme.palette();
                 let pair = match (is_active, status) {
@@ -268,7 +268,7 @@ pub fn view_window<'a>(
         let snap_on_toggle = toggle(
             state.snap_on,
             crate::t!("Snap On (F9)"),
-            Message::DraftingSettingsToggleSnap,
+            Message::Drafting(DraftingMsg::SettingsToggleSnap),
         );
 
         let snap_spacing_group = group(
@@ -277,7 +277,7 @@ pub fn view_window<'a>(
                 row![
                     text(crate::t!("Snap X spacing:")).size(11).width(120),
                     text_input("10", &state.snap_x_input)
-                        .on_input(Message::DraftingSettingsSnapXChanged)
+                        .on_input(|v0| Message::Drafting(DraftingMsg::SettingsSnapXChanged(v0)))
                         .size(11)
                         .padding([4, 7])
                         .width(100),
@@ -287,7 +287,7 @@ pub fn view_window<'a>(
                 row![
                     text(crate::t!("Snap Y spacing:")).size(11).width(120),
                     text_input("10", &state.snap_y_input)
-                        .on_input(Message::DraftingSettingsSnapYChanged)
+                        .on_input(|v0| Message::Drafting(DraftingMsg::SettingsSnapYChanged(v0)))
                         .size(11)
                         .padding([4, 7])
                         .width(100),
@@ -296,7 +296,7 @@ pub fn view_window<'a>(
                 .align_y(iced::Center),
                 row![
                     checkbox(state.snap_equal)
-                        .on_toggle(|_| Message::DraftingSettingsToggleEqualSnap)
+                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleEqualSnap))
                         .size(14),
                     text(crate::t!("Equal X and Y spacing")).size(11),
                 ]
@@ -310,7 +310,7 @@ pub fn view_window<'a>(
         for plane in IsoPlane::ALL {
             iso_planes = iso_planes.push(
                 button(text(crate::t!(plane.label())).size(11))
-                    .on_press(Message::DraftingSettingsSetIsoPlane(plane))
+                    .on_press(Message::Drafting(DraftingMsg::SettingsSetIsoPlane(plane)))
                     .style(if state.isometric && state.iso_plane == plane {
                         button::primary
                     } else {
@@ -326,7 +326,7 @@ pub fn view_window<'a>(
                 toggle(
                     state.isometric,
                     crate::t!("Enable isometric drafting"),
-                    Message::DraftingSettingsToggleIsometric,
+                    Message::Drafting(DraftingMsg::SettingsToggleIsometric),
                 ),
                 iso_planes,
                 text(crate::t!("F5 cycles Left, Top, and Right."))
@@ -339,7 +339,7 @@ pub fn view_window<'a>(
                     ))
                     .size(11),
                     button(text(crate::t!("Reset rotation")).size(10))
-                        .on_press(Message::DraftingSettingsResetRotation)
+                        .on_press(Message::Drafting(DraftingMsg::SettingsResetRotation))
                         .style(button::secondary)
                         .padding([3, 8]),
                 ]
@@ -357,7 +357,7 @@ pub fn view_window<'a>(
         let grid_on_toggle = toggle(
             state.grid_on,
             crate::t!("Grid On (F7)"),
-            Message::DraftingSettingsToggleGrid,
+            Message::Drafting(DraftingMsg::SettingsToggleGrid),
         );
 
         let grid_spacing_group = group(
@@ -366,7 +366,7 @@ pub fn view_window<'a>(
                 row![
                     text(crate::t!("Grid X spacing:")).size(11).width(120),
                     text_input("10", &state.grid_x_input)
-                        .on_input(Message::DraftingSettingsGridXChanged)
+                        .on_input(|v0| Message::Drafting(DraftingMsg::SettingsGridXChanged(v0)))
                         .size(11)
                         .padding([4, 7])
                         .width(100),
@@ -376,7 +376,7 @@ pub fn view_window<'a>(
                 row![
                     text(crate::t!("Grid Y spacing:")).size(11).width(120),
                     text_input("10", &state.grid_y_input)
-                        .on_input(Message::DraftingSettingsGridYChanged)
+                        .on_input(|v0| Message::Drafting(DraftingMsg::SettingsGridYChanged(v0)))
                         .size(11)
                         .padding([4, 7])
                         .width(100),
@@ -386,7 +386,7 @@ pub fn view_window<'a>(
                 row![
                     text(crate::t!("Major line every:")).size(11).width(120),
                     text_input("5", &state.grid_major_input)
-                        .on_input(Message::DraftingSettingsGridMajorChanged)
+                        .on_input(|v0| Message::Drafting(DraftingMsg::SettingsGridMajorChanged(v0)))
                         .size(11)
                         .padding([4, 7])
                         .width(100),
@@ -402,7 +402,7 @@ pub fn view_window<'a>(
             column![
                 row![
                     checkbox(state.grid_adaptive)
-                        .on_toggle(|_| Message::DraftingSettingsToggleAdaptiveGrid)
+                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleAdaptiveGrid))
                         .size(14),
                     text(crate::t!("Adaptive grid")).size(11),
                 ]
@@ -410,7 +410,7 @@ pub fn view_window<'a>(
                 .align_y(iced::Center),
                 row![
                     checkbox(state.grid_beyond_limits)
-                        .on_toggle(|_| Message::DraftingSettingsToggleBeyondLimits)
+                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleBeyondLimits))
                         .size(14),
                     text(crate::t!("Display grid beyond Limits")).size(11),
                 ]
@@ -418,7 +418,7 @@ pub fn view_window<'a>(
                 .align_y(iced::Center),
                 row![
                     checkbox(state.grid_axes)
-                        .on_toggle(|_| Message::DraftingSettingsToggleGridAxes)
+                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsToggleGridAxes))
                         .size(14),
                     text(crate::t!("Display grid axis lines")).size(11),
                 ]
@@ -440,13 +440,13 @@ pub fn view_window<'a>(
         let polar_on_toggle = toggle(
             state.polar_on,
             crate::t!("Polar Tracking On (F10)"),
-            Message::DraftingSettingsTogglePolar,
+            Message::Drafting(DraftingMsg::SettingsTogglePolar),
         );
 
         let ortho_on_toggle = toggle(
             state.ortho_on,
             crate::t!("Ortho mode (F8)"),
-            Message::DraftingSettingsToggleOrtho,
+            Message::Drafting(DraftingMsg::SettingsToggleOrtho),
         );
 
         let polar_angle_group = group(
@@ -484,22 +484,22 @@ pub fn view_window<'a>(
         let osnap_on_toggle = toggle(
             state.osnap_on,
             crate::t!("Object Snap On (F3)"),
-            Message::DraftingSettingsToggleOsnap,
+            Message::Drafting(DraftingMsg::SettingsToggleOsnap),
         );
 
         let otrack_on_toggle = toggle(
             state.otrack_on,
             crate::t!("Object Snap Tracking On (F11)"),
-            Message::DraftingSettingsToggleOtrack,
+            Message::Drafting(DraftingMsg::SettingsToggleOtrack),
         );
 
         let action_buttons = row![
             button(text(crate::t!("Select All")).size(crate::ui::style::text::UI_SMALL))
-                .on_press(Message::DraftingSettingsSnapSelectAll)
+                .on_press(Message::Drafting(DraftingMsg::SettingsSnapSelectAll))
                 .style(button::secondary)
                 .padding([4, 10]),
             button(text(crate::t!("Clear All")).size(crate::ui::style::text::UI_SMALL))
-                .on_press(Message::DraftingSettingsSnapClearAll)
+                .on_press(Message::Drafting(DraftingMsg::SettingsSnapClearAll))
                 .style(button::secondary)
                 .padding([4, 10]),
         ]
@@ -509,7 +509,7 @@ pub fn view_window<'a>(
         let snap_mode_row = |snap_type: SnapType, label: &'static str| {
             row![
                 checkbox(state.snap_modes.contains(&snap_type))
-                    .on_toggle(move |_| Message::DraftingSettingsToggleSnapMode(snap_type))
+                    .on_toggle(move |_| Message::Drafting(DraftingMsg::SettingsToggleSnapMode(snap_type)))
                     .size(14),
                 container(crate::ui::icons::themed_success::<Message>(
                     crate::ui::icons::osnap(snap_type),
@@ -548,7 +548,7 @@ pub fn view_window<'a>(
             row![
                 text("OSNAP capture radius (pixels)").size(11),
                 text_input("25", &state.osnap_aperture_input)
-                    .on_input(Message::DraftingSettingsOsnapApertureChanged)
+                    .on_input(|v0| Message::Drafting(DraftingMsg::SettingsOsnapApertureChanged(v0)))
                     .width(70),
                 // The accepted range, so a refused value is not a surprise (#2167).
                 text(format!(
@@ -573,7 +573,7 @@ pub fn view_window<'a>(
         let osnap3d_toggle = toggle(
             state.osnap3d_on,
             crate::t!("3D Object Snap On (F4)"),
-            Message::DraftingSettingsToggle3dOsnap,
+            Message::Drafting(DraftingMsg::SettingsToggle3dOsnap),
         );
 
         // Implemented 3D modes follow the same checkbox pattern as the
@@ -584,7 +584,7 @@ pub fn view_window<'a>(
             modes_col = modes_col.push(
                 row![
                     checkbox(is_checked)
-                        .on_toggle(move |_| Message::DraftingSettingsToggleSnapMode3d(snap_type))
+                        .on_toggle(move |_| Message::Drafting(DraftingMsg::SettingsToggleSnapMode3d(snap_type)))
                         .size(14),
                     text(crate::t!(label)).size(11),
                 ]
@@ -605,7 +605,7 @@ pub fn view_window<'a>(
         let dyn_input_toggle = toggle(
             state.dyn_input_on,
             crate::t!("Dynamic Input (F12)"),
-            Message::DraftingSettingsToggleDynInput,
+            Message::Drafting(DraftingMsg::SettingsToggleDynInput),
         );
 
         let prefs = state.dyn_prefs;
@@ -613,7 +613,7 @@ pub fn view_window<'a>(
             row![
                 checkbox(on)
                     .size(14)
-                    .on_toggle(move |_| Message::DraftingSettingsDynPrefs(next)),
+                    .on_toggle(move |_| Message::Drafting(DraftingMsg::SettingsDynPrefs(next))),
                 text(crate::t!(label)).size(11),
             ]
             .spacing(7)
@@ -729,7 +729,7 @@ pub fn view_window<'a>(
         let quick_props_toggle = toggle(
             state.quick_props_on,
             crate::t!("Display Quick Properties palette on selection"),
-            Message::DraftingSettingsToggleQuickProps,
+            Message::Drafting(DraftingMsg::SettingsToggleQuickProps),
         );
 
         let palette_group = group(
@@ -738,7 +738,7 @@ pub fn view_window<'a>(
                 row![
                     checkbox(!state.quick_props_float)
                         .size(14)
-                        .on_toggle(|_| Message::DraftingSettingsQuickPropsFloat(false)),
+                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsQuickPropsFloat(false))),
                     text(crate::t!("Cursor-dependent position")).size(11),
                 ]
                 .spacing(7)
@@ -746,7 +746,7 @@ pub fn view_window<'a>(
                 row![
                     checkbox(state.quick_props_float)
                         .size(14)
-                        .on_toggle(|_| Message::DraftingSettingsQuickPropsFloat(true)),
+                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsQuickPropsFloat(true))),
                     text(crate::t!("Static quadrant location")).size(11),
                 ]
                 .spacing(7)
@@ -765,7 +765,7 @@ pub fn view_window<'a>(
         let sel_cycling_toggle = toggle(
             state.selection_cycling_on,
             crate::t!("Allow selection cycling"),
-            Message::DraftingSettingsToggleSelCycling,
+            Message::Drafting(DraftingMsg::SettingsToggleSelCycling),
         );
 
         let cycling_group = group(
@@ -804,12 +804,12 @@ pub fn view_window<'a>(
     };
 
     // ── Bottom Action Buttons ────────────────────────────────────────────
-    let ok_button = dialog_button(crate::t!("OK"), Message::DraftingSettingsOk, true);
+    let ok_button = dialog_button(crate::t!("OK"), Message::Drafting(DraftingMsg::SettingsOk), true);
 
     let apply_button = dialog_button_styled_opt(
         crate::t!("Apply"),
         if dirty {
-            Some(Message::DraftingSettingsApply)
+            Some(Message::Drafting(DraftingMsg::SettingsApply))
         } else {
             None
         },
@@ -820,7 +820,7 @@ pub fn view_window<'a>(
         },
     );
 
-    let close_button = dialog_button(crate::t!("Close"), Message::DraftingSettingsClose, false);
+    let close_button = dialog_button(crate::t!("Close"), Message::Drafting(DraftingMsg::SettingsClose), false);
 
     let action_row = row![
         Space::new().width(Fill),
@@ -854,7 +854,49 @@ pub fn view_window<'a>(
     }
     crate::ui::modal::discard_guard(
         main_content,
-        Message::DraftingSettingsCloseDiscard,
-        Message::DraftingSettingsCloseKeep,
+        Message::Drafting(DraftingMsg::SettingsCloseDiscard),
+        Message::Drafting(DraftingMsg::SettingsCloseKeep),
     )
+}
+
+/// The Drafting Settings dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum DraftingMsg {
+    // ── Drafting Settings Dialog ──────────────────────────────────────────
+    SettingsTabChanged(DraftingSettingsTab),
+    SettingsToggleGrid,
+    SettingsToggleSnap,
+    SettingsSnapXChanged(String),
+    SettingsSnapYChanged(String),
+    SettingsGridXChanged(String),
+    SettingsGridYChanged(String),
+    SettingsGridMajorChanged(String),
+    SettingsToggleAdaptiveGrid,
+    SettingsToggleBeyondLimits,
+    SettingsToggleGridAxes,
+    SettingsToggleEqualSnap,
+    SettingsToggleIsometric,
+    SettingsSetIsoPlane(crate::app::settings::IsoPlane),
+    SettingsResetRotation,
+    SettingsTogglePolar,
+    SettingsToggleOrtho,
+    SettingsToggleOsnap,
+    SettingsOsnapApertureChanged(String),
+    SettingsToggleOtrack,
+    SettingsToggleSnapMode(crate::snap::SnapType),
+    SettingsToggleSnapMode3d(crate::snap::SnapType),
+    SettingsSnapSelectAll,
+    SettingsSnapClearAll,
+    SettingsToggle3dOsnap,
+    SettingsToggleDynInput,
+    SettingsDynPrefs(DynInputPrefs),
+    SettingsToggleQuickProps,
+    /// Quick Properties palette location: floating (true) or by the cursor.
+    SettingsQuickPropsFloat(bool),
+    SettingsToggleSelCycling,
+    SettingsApply,
+    SettingsOk,
+    SettingsClose,
+    SettingsCloseDiscard,
+    SettingsCloseKeep,
 }

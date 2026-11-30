@@ -4,6 +4,7 @@ use crate::scene::{
     block_orientation_parameter as orientation,
 };
 use glam::DVec3;
+use crate::ui::properties::PropMsg;
 
 #[test]
 fn transported_flip_grip_uses_reference_frame_in_drawing_and_test_block() {
@@ -279,11 +280,11 @@ fn flipped_linear_grip_and_properties_follow_the_reflected_axis_with_history() {
             })
             .expect("Linear distance in reference Properties");
         let set_distance = |app: &mut OpenCADStudio| {
-            let _ = app.update(Message::PropBlockInput {
+            let _ = app.update(Message::Prop(PropMsg::BlockInput {
                 key,
                 value: "20".into(),
-            });
-            let _ = app.update(Message::PropBlockCommit(key));
+            }));
+            let _ = app.update(Message::Prop(PropMsg::BlockCommit(key)));
         };
         let depth = app.tabs[i].history.undo_stack.len();
         set_distance(&mut app);

@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::window::print_all::PrintMsg;
 use crate::ui::window::plot::PlotMsg;
+use crate::ui::window::drafting_settings::DraftingMsg;
 
 impl OpenCADStudio {
     pub(super) fn dispatch_display(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
@@ -626,9 +627,9 @@ impl OpenCADStudio {
             // OSNAP opens it on the Object Snap tab.
             "OSNAP" => {
                 return Some(Task::done(Message::ToggleSnapPopup).chain(Task::done(
-                    Message::DraftingSettingsTabChanged(
+                    Message::Drafting(DraftingMsg::SettingsTabChanged(
                         crate::ui::window::drafting_settings::DraftingSettingsTab::ObjectSnap,
-                    ),
+                    )),
                 )));
             }
             // UNITS — length and angle formats, plus the insertion unit. The

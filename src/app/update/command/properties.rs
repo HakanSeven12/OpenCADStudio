@@ -1,5 +1,6 @@
 use super::*;
 use super::super::util::*;
+use crate::ui::properties::PropMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_ribbon_layer_changed(&mut self, layer: String) -> Task<Message> {
@@ -456,7 +457,7 @@ impl OpenCADStudio {
                 None => return Task::none(),
             };
             if wanted != current {
-                return self.update(Message::PropBoolToggle(toggle));
+                return self.update(Message::Prop(PropMsg::BoolToggle(toggle)));
             }
             return Task::none();
         }

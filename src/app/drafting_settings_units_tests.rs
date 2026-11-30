@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::ui::window::drafting_settings::{DraftingSettingsState, DraftingSettingsTab};
+use crate::ui::window::drafting_settings::DraftingMsg;
 
 /// A new drawing with the given LUNITS (2 decimal, 4 architectural) and
 /// LUPREC.
@@ -53,10 +54,10 @@ fn an_architectural_drawing_shows_the_spacings_in_feet_and_inches() {
 fn feet_and_inches_typed_in_the_dialog_set_the_spacings() {
     let mut app = app_with_units(4, 4);
     open_dialog(&mut app);
-    let _ = app.update(Message::DraftingSettingsSnapXChanged("1'-6\"".into()));
-    let _ = app.update(Message::DraftingSettingsGridXChanged("6\"".into()));
-    let _ = app.update(Message::DraftingSettingsGridYChanged("1/2\"".into()));
-    let _ = app.update(Message::DraftingSettingsOk);
+    let _ = app.update(Message::Drafting(DraftingMsg::SettingsSnapXChanged("1'-6\"".into())));
+    let _ = app.update(Message::Drafting(DraftingMsg::SettingsGridXChanged("6\"".into())));
+    let _ = app.update(Message::Drafting(DraftingMsg::SettingsGridYChanged("1/2\"".into())));
+    let _ = app.update(Message::Drafting(DraftingMsg::SettingsOk));
     assert!(app.active_modal.is_none(), "OK closes the dialog");
     assert_eq!(
         (app.snapper.snap_spacing_x, app.snapper.snap_spacing_y),
@@ -88,7 +89,7 @@ fn an_unchanged_spacing_keeps_the_value_that_its_text_rounds() {
         ("0.0313", "0.1563")
     );
     assert_eq!(state.grid_y_input, "0.0469");
-    let _ = app.update(Message::DraftingSettingsOk);
+    let _ = app.update(Message::Drafting(DraftingMsg::SettingsOk));
     assert_eq!(app.snapper.snap_spacing_x, 0.03125);
     assert_eq!(app.snapper.snap_spacing_y, 0.03125);
     assert_eq!(app.grid_spacing_x, 0.15625);
@@ -100,8 +101,8 @@ fn a_spacing_that_is_not_a_positive_length_is_refused() {
     let mut app = app_with_units(4, 4);
     set_spacings(&mut app, 10.0, (10.0, 10.0));
     open_dialog(&mut app);
-    let _ = app.update(Message::DraftingSettingsGridXChanged("-6\"".into()));
-    let _ = app.update(Message::DraftingSettingsOk);
+    let _ = app.update(Message::Drafting(DraftingMsg::SettingsGridXChanged("-6\"".into())));
+    let _ = app.update(Message::Drafting(DraftingMsg::SettingsOk));
     assert!(app.active_modal.is_some(), "the dialog stays open");
     assert_eq!(app.grid_spacing_x, 10.0);
 }

@@ -10,6 +10,9 @@ use document::entities::{Arc, Circle, Insert, Line, LwPolyline, Text};
 use document::types::{Vector2, Vector3};
 use document::EntityType;
 use std::collections::HashMap;
+use crate::ui::window::layers::LayerMsg;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::properties::PropMsg;
 
 /// The drawing every command starts from: lines (one crossing another, one
 /// continuing another), a circle, an arc, a polyline, a text and an insert
@@ -224,18 +227,18 @@ fn palette_cases(d: &Drawing) -> Vec<Case> {
         case(
             "layer",
             d.circle,
-            Message::PropLayerChanged("Walls".to_string()),
+            Message::Prop(PropMsg::LayerChanged("Walls".to_string())),
         ),
-        case("color", d.line, Message::PropColorChanged(Color::Index(1))),
+        case("color", d.line, Message::Prop(PropMsg::ColorChanged(Color::Index(1)))),
         case(
             "lineweight",
             d.arc,
-            Message::PropLwChanged(LineWeight::W0_50),
+            Message::Prop(PropMsg::LwChanged(LineWeight::W0_50)),
         ),
         case(
             "linetype",
             d.polyline,
-            Message::PropLinetypeChanged("Continuous".to_string()),
+            Message::Prop(PropMsg::LinetypeChanged("Continuous".to_string())),
         ),
     ]
 }
@@ -253,23 +256,23 @@ fn current_value_cases() -> Vec<Case> {
     };
     let (layer, linetype) = ("Walls".to_string(), "Continuous".to_string());
     vec![
-        case("palette layer", Message::PropLayerChanged(layer.clone())),
-        case("palette color", Message::PropColorChanged(Color::Index(1))),
+        case("palette layer", Message::Prop(PropMsg::LayerChanged(layer.clone()))),
+        case("palette color", Message::Prop(PropMsg::ColorChanged(Color::Index(1)))),
         case(
             "palette lineweight",
-            Message::PropLwChanged(LineWeight::W0_50),
+            Message::Prop(PropMsg::LwChanged(LineWeight::W0_50)),
         ),
         case(
             "palette linetype",
-            Message::PropLinetypeChanged(linetype.clone()),
+            Message::Prop(PropMsg::LinetypeChanged(linetype.clone())),
         ),
-        case("ribbon layer", Message::RibbonLayerChanged(layer)),
-        case("ribbon color", Message::RibbonColorChanged(Color::Index(1))),
+        case("ribbon layer", Message::Ribbon(RibbonMsg::LayerChanged(layer))),
+        case("ribbon color", Message::Ribbon(RibbonMsg::ColorChanged(Color::Index(1)))),
         case(
             "ribbon lineweight",
-            Message::RibbonLineweightChanged(LineWeight::W0_50),
+            Message::Ribbon(RibbonMsg::LineweightChanged(LineWeight::W0_50)),
         ),
-        case("ribbon linetype", Message::RibbonLinetypeChanged(linetype)),
+        case("ribbon linetype", Message::Ribbon(RibbonMsg::LinetypeChanged(linetype))),
     ]
 }
 
@@ -308,11 +311,11 @@ fn window_cases(d: &Drawing) -> Vec<Case> {
     };
     let walls = || "Walls".to_string();
     vec![
-        layer("visible", Message::LayerToggleVisible(walls())),
-        layer("lock", Message::LayerToggleLock(walls())),
-        layer("freeze", Message::LayerToggleFreeze(walls())),
-        layer("plot", Message::LayerTogglePlot(walls())),
-        layer("new layer", Message::LayerNew),
+        layer("visible", Message::Layer(LayerMsg::ToggleVisible(walls()))),
+        layer("lock", Message::Layer(LayerMsg::ToggleLock(walls()))),
+        layer("freeze", Message::Layer(LayerMsg::ToggleFreeze(walls()))),
+        layer("plot", Message::Layer(LayerMsg::TogglePlot(walls()))),
+        layer("new layer", Message::Layer(LayerMsg::New)),
         Case {
             name: "Block Definition window".to_string(),
             steps: vec![

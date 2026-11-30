@@ -75,10 +75,10 @@ fn ribbon_style_picks_dirty_tab_and_are_undoable() {
         .clone();
     let prev_ts_handle = app.tabs[i].scene.document.header.current_text_style_handle;
     app.tabs[i].dirty = false;
-    let _ = app.update(Message::RibbonStyleChanged {
+    let _ = app.update(Message::Ribbon(crate::ui::ribbon::RibbonMsg::StyleChanged {
         key: StyleKey::TextStyle,
         name: "Notes".to_string(),
-    });
+    }));
     assert!(app.tabs[i].dirty);
     assert_eq!(
         app.tabs[i].scene.document.header.current_text_style_name,
@@ -116,10 +116,10 @@ fn ribbon_style_picks_dirty_tab_and_are_undoable() {
         .clone();
     let prev_ds_handle = app.tabs[i].scene.document.header.current_dimstyle_handle;
     app.tabs[i].dirty = false;
-    let _ = app.update(Message::RibbonStyleChanged {
+    let _ = app.update(Message::Ribbon(crate::ui::ribbon::RibbonMsg::StyleChanged {
         key: StyleKey::DimStyle,
         name: "MetricDim".to_string(),
-    });
+    }));
     assert!(app.tabs[i].dirty);
     assert_eq!(
         app.tabs[i].scene.document.header.current_dimstyle_name,
@@ -153,10 +153,10 @@ fn ribbon_style_picks_dirty_tab_and_are_undoable() {
         .current_table_style_name
         .clone();
     app.tabs[i].dirty = false;
-    let _ = app.update(Message::RibbonStyleChanged {
+    let _ = app.update(Message::Ribbon(crate::ui::ribbon::RibbonMsg::StyleChanged {
         key: StyleKey::TableStyle,
         name: "EXTRA".to_string(),
-    });
+    }));
     assert!(app.tabs[i].dirty);
     assert_eq!(
         app.tabs[i].scene.document.header.current_table_style_name,

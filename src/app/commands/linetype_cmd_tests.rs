@@ -1107,9 +1107,9 @@ fn deferred_catalog_linetype_loads_and_undoes_cleanly_for_ribbon_and_layer() {
     let prev_celtype = doc(&app).header.current_linetype_name.clone();
     let prev_celtype_handle = doc(&app).header.current_linetype_handle;
 
-    let _ = app.update(crate::app::Message::RibbonLinetypeChanged(
+    let _ = app.update(crate::app::Message::Ribbon(crate::ui::ribbon::RibbonMsg::LinetypeChanged(
         "ZZ-UNDO-CAT".to_string(),
-    ));
+    )));
     assert!(
         doc(&app).line_types.get("ZZ-UNDO-CAT").is_some(),
         "ribbon pick must load catalog linetype into the document"
@@ -1139,9 +1139,9 @@ fn deferred_catalog_linetype_loads_and_undoes_cleanly_for_ribbon_and_layer() {
     let prev_layer_lt = doc(&app).layers.get("0").unwrap().line_type.clone();
 
     let prev_layerp_len = app.tabs[i].layer_previous.len();
-    let _ = app.update(crate::app::Message::LayerLinetypeSet(
+    let _ = app.update(crate::app::Message::Layer(crate::ui::window::layers::LayerMsg::LinetypeSet(
         "ZZ-UNDO-CAT".to_string(),
-    ));
+    )));
     assert!(
         doc(&app).line_types.get("ZZ-UNDO-CAT").is_some(),
         "layer linetype pick must load catalog linetype into the document"

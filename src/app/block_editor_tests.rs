@@ -3,6 +3,7 @@ use super::{Message, ModalKind, OpenCADStudio};
 use document::entities::{Insert, Line};
 use document::types::Vector3;
 use document::{EntityType, Handle};
+use crate::ui::properties::PropMsg;
 
 mod construction_visibility;
 mod dxf_reference_integrity;
@@ -2097,7 +2098,7 @@ fn block_action_base_properties_edit_native_pivot_with_local_undo() {
     let _ = app.update(Message::BlockActionBarSelect(action));
     let initial = app.tabs[i].scene.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
-    let _ = app.update(Message::PropBoolToggle("authoring_action_base_dependent"));
+    let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_action_base_dependent")));
     let base = actions::options::base(&app.tabs[i].scene.document, action).unwrap();
     assert!(!base.dependent);
     assert_eq!(base.base_point, document::types::Vector3::new(2., 3., 0.));
@@ -2107,11 +2108,11 @@ fn block_action_base_properties_edit_native_pivot_with_local_undo() {
         .iter()
         .flat_map(|s| &s.props)
         .any(|p| p.field == "authoring_action_base_x"));
-    let _ = app.update(Message::PropGeomInput {
+    let _ = app.update(Message::Prop(PropMsg::GeomInput {
         field: "authoring_action_base_x",
         value: "9/2".into(),
-    });
-    let _ = app.update(Message::PropGeomCommit("authoring_action_base_x"));
+    }));
+    let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_action_base_x")));
     assert_eq!(
         actions::options::base(&app.tabs[i].scene.document, action)
             .unwrap()
@@ -2122,11 +2123,11 @@ fn block_action_base_properties_edit_native_pivot_with_local_undo() {
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
     let changed = app.tabs[i].scene.document.clone();
     for input in ["NaN", "inf", "unknown_name"] {
-        let _ = app.update(Message::PropGeomInput {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field: "authoring_action_base_y",
             value: input.into(),
-        });
-        let _ = app.update(Message::PropGeomCommit("authoring_action_base_y"));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_action_base_y")));
         assert_eq!(app.tabs[i].scene.document, changed);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
     }
@@ -2142,8 +2143,8 @@ fn block_action_base_properties_edit_native_pivot_with_local_undo() {
     );
     let _ = app.dispatch_command("BEDIT_DISCARD");
     let before = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropBoolToggle("authoring_action_base_dependent"));
-    let _ = app.update(Message::PropGeomCommit("authoring_action_base_x"));
+    let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_action_base_dependent")));
+    let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_action_base_x")));
     assert_eq!(app.tabs[i].scene.document, before);
 }
 
@@ -2185,11 +2186,11 @@ fn block_action_base_offset_properties_refresh_references_and_keep_history() {
             ("authoring_action_base_offset_x", "6/2"),
             ("authoring_action_base_offset_y", "2"),
         ] {
-            let _ = app.update(Message::PropGeomInput {
+            let _ = app.update(Message::Prop(PropMsg::GeomInput {
                 field,
                 value: input.into(),
-            });
-            let _ = app.update(Message::PropGeomCommit(field));
+            }));
+            let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
         }
         let offset = Vector3::new(3., 2., 0.);
         assert_eq!(
@@ -2201,11 +2202,11 @@ fn block_action_base_offset_properties_refresh_references_and_keep_history() {
         let changed = app.tabs[i].scene.document.clone();
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
         for input in ["NaN", "inf", "unknown_name", "2"] {
-            let _ = app.update(Message::PropGeomInput {
+            let _ = app.update(Message::Prop(PropMsg::GeomInput {
                 field: "authoring_action_base_offset_y",
                 value: input.into(),
-            });
-            let _ = app.update(Message::PropGeomCommit("authoring_action_base_offset_y"));
+            }));
+            let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_action_base_offset_y")));
             assert_eq!(app.tabs[i].scene.document, changed);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
         }
@@ -2220,16 +2221,16 @@ fn block_action_base_offset_properties_refresh_references_and_keep_history() {
             changed.objects[&action]
         );
         let _ = app.update(Message::BlockActionBarSelect(action));
-        let _ = app.update(Message::PropBoolToggle("authoring_action_base_dependent"));
+        let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_action_base_dependent")));
         let base = actions::options::base(&app.tabs[i].scene.document, action).unwrap();
         assert_eq!(base.base_point, offset);
         assert_eq!(base.offset, offset);
         let independent = app.tabs[i].scene.document.clone();
-        let _ = app.update(Message::PropGeomInput {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field: "authoring_action_base_offset_x",
             value: "20".into(),
-        });
-        let _ = app.update(Message::PropGeomCommit("authoring_action_base_offset_x"));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_action_base_offset_x")));
         assert_eq!(app.tabs[i].scene.document, independent);
         app.undo_steps(1);
         let _ = app.dispatch_command("BSAVE");
@@ -2247,11 +2248,11 @@ fn block_action_base_offset_properties_refresh_references_and_keep_history() {
         begin(&mut app, reference);
         let _ = app.update(Message::BlockActionBarSelect(action));
         // Editing the offset also rebuilds the previously evaluated reference.
-        let _ = app.update(Message::PropGeomInput {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field: "authoring_action_base_offset_x",
             value: "4".into(),
-        });
-        let _ = app.update(Message::PropGeomCommit("authoring_action_base_offset_x"));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_action_base_offset_x")));
         let doc = &app.tabs[i].scene.document;
         let EntityType::Insert(native) = doc.get_entity(reference).unwrap() else {
             panic!()
@@ -2279,7 +2280,7 @@ fn block_action_base_offset_properties_refresh_references_and_keep_history() {
         );
         let _ = app.dispatch_command("BEDIT_DISCARD");
         let before = app.tabs[i].scene.document.clone();
-        let _ = app.update(Message::PropGeomCommit("authoring_action_base_offset_x"));
+        let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_action_base_offset_x")));
         assert_eq!(app.tabs[i].scene.document, before);
     }
 }
@@ -2994,10 +2995,10 @@ fn block_alignment_type_placement_properties_history_and_native_roundtrips() {
         .any(|property| property.field == "authoring_alignment_type"));
     let original = app.tabs[i].scene.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "authoring_alignment_type",
         value: "Tangent".into(),
-    });
+    }));
     assert!(!perpendicular(&app.tabs[i].scene.document));
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     for (handle, object) in &original.objects {
@@ -3020,20 +3021,20 @@ fn block_alignment_type_placement_properties_history_and_native_roundtrips() {
     assert!(!perpendicular(&app.tabs[i].scene.document));
     app.tabs[i].selected_authoring = Some(parameter);
     let unchanged = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "authoring_alignment_type",
         value: "Tangent".into(),
-    });
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    }));
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "authoring_alignment_type",
         value: "Diagonal".into(),
-    });
+    }));
     assert_eq!(app.tabs[i].scene.document, unchanged);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "authoring_alignment_type",
         value: "Perpendicular".into(),
-    });
+    }));
     let doc = &app.tabs[i].scene.document;
     for saved in [
         document::DwgReader::from_stream(Cursor::new(
@@ -3066,10 +3067,10 @@ fn block_alignment_type_placement_properties_history_and_native_roundtrips() {
     let _ = app.dispatch_command("BCLOSE");
     assert!(perpendicular(&app.tabs[i].scene.document));
     let before = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "authoring_alignment_type",
         value: "Tangent".into(),
-    });
+    }));
     assert_eq!(app.tabs[i].scene.document, before);
 }
 
@@ -3127,10 +3128,10 @@ fn a_linear_parameter_lists_and_writes_its_base_location() {
     );
     let original = app.tabs[i].scene.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "authoring_base_location",
         value: "Startpoint".into(),
-    });
+    }));
     assert_eq!(base_location(&app.tabs[i].scene.document), 0);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     for (handle, object) in &original.objects {
@@ -3144,25 +3145,25 @@ fn a_linear_parameter_lists_and_writes_its_base_location() {
     assert_eq!(base_location(&app.tabs[i].scene.document), 0);
     app.tabs[i].selected_authoring = Some(parameter);
     let unchanged = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "authoring_base_location",
         value: "Startpoint".into(),
-    });
+    }));
     app.command_line.last_error = None;
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "authoring_base_location",
         value: "Diagonal".into(),
-    });
+    }));
     assert_eq!(app.tabs[i].scene.document, unchanged);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     assert_eq!(
         app.command_line.last_error.as_deref(),
         Some("Choose Startpoint or Midpoint.")
     );
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "authoring_base_location",
         value: "Midpoint".into(),
-    });
+    }));
     let doc = &app.tabs[i].scene.document;
     for saved in [
         document::DwgReader::from_stream(Cursor::new(
@@ -3197,10 +3198,10 @@ fn a_linear_parameter_lists_and_writes_its_base_location() {
     let _ = app.dispatch_command("BSAVE");
     let _ = app.dispatch_command("BCLOSE");
     let before = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "authoring_base_location",
         value: "Startpoint".into(),
-    });
+    }));
     assert_eq!(app.tabs[i].scene.document, before);
 }
 
@@ -3249,11 +3250,11 @@ fn block_parameter_metadata_properties_history_save_and_discard() {
             ("authoring_name", " "),
             ("authoring_secondary_name", primary.as_str()),
         ] {
-            let _ = app.update(Message::PropGeomInput {
+            let _ = app.update(Message::Prop(PropMsg::GeomInput {
                 field,
                 value: value.into(),
-            });
-            let _ = app.update(Message::PropGeomCommit(field));
+            }));
+            let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
             assert_eq!(app.tabs[i].scene.document, original);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
         }
@@ -3263,11 +3264,11 @@ fn block_parameter_metadata_properties_history_save_and_discard() {
             ("authoring_description", "  1 + 2 / literal text  "),
             ("authoring_secondary_description", "Second description"),
         ] {
-            let _ = app.update(Message::PropGeomInput {
+            let _ = app.update(Message::Prop(PropMsg::GeomInput {
                 field,
                 value: value.into(),
-            });
-            let _ = app.update(Message::PropGeomCommit(field));
+            }));
+            let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
             assert_eq!(
                 metadata::read(&app.tabs[i].scene.document, def, handle)
                     .unwrap()
@@ -3287,11 +3288,11 @@ fn block_parameter_metadata_properties_history_save_and_discard() {
         assert_eq!(app.tabs[i].scene.document, saved);
         let _ = app.dispatch_command("BSAVE");
         app.tabs[i].selected_authoring = Some(handle);
-        let _ = app.update(Message::PropGeomInput {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field: "authoring_description",
             value: "".into(),
-        });
-        let _ = app.update(Message::PropGeomCommit("authoring_description"));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_description")));
         assert_eq!(
             metadata::read(&app.tabs[i].scene.document, def, handle)
                 .unwrap()
@@ -3359,7 +3360,7 @@ fn block_visibility_metadata_flag_hides_property_preserving_native_grips_and_sta
         .states
         .clone();
     let depth = app.tabs[i].history.undo_stack.len();
-    let _ = app.update(Message::PropBoolToggle("authoring_show_properties"));
+    let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_show_properties")));
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     assert!(OpenCADStudio::visibility_property(&app.tabs[i].scene.document, reference).is_none());
     assert_eq!(
@@ -3471,19 +3472,19 @@ fn block_reference_numeric_properties_history_scratch_expression_and_stale_guard
                 "20",
             ),
         ] {
-            let _ = app.update(Message::PropBlockInput {
+            let _ = app.update(Message::Prop(PropMsg::BlockInput {
                 key,
                 value: raw.into(),
-            });
-            let _ = app.update(Message::PropBlockCommit(key));
+            }));
+            let _ = app.update(Message::Prop(PropMsg::BlockCommit(key)));
             assert_eq!(app.tabs[i].scene.document, before);
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
         }
-        let _ = app.update(Message::PropBlockInput {
+        let _ = app.update(Message::Prop(PropMsg::BlockInput {
             key: field,
             value: "10+5".into(),
-        });
-        let _ = app.update(Message::PropBlockCommit(field));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::BlockCommit(field)));
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         assert!(!app.tabs[i]
             .properties
@@ -3523,11 +3524,11 @@ fn block_reference_numeric_properties_history_scratch_expression_and_stale_guard
         assert_eq!(app.tabs[i].scene.document, expected_undo);
         app.redo_steps(1);
         assert_eq!(app.tabs[i].scene.document, changed);
-        let _ = app.update(Message::PropBlockInput {
+        let _ = app.update(Message::Prop(PropMsg::BlockInput {
             key: field,
             value: "15".into(),
-        });
-        let _ = app.update(Message::PropBlockCommit(field));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::BlockCommit(field)));
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         app.tabs[i]
             .scene
@@ -3537,11 +3538,11 @@ fn block_reference_numeric_properties_history_scratch_expression_and_stale_guard
             .unwrap()
             .lock();
         let locked = app.tabs[i].scene.document.clone();
-        let _ = app.update(Message::PropBlockInput {
+        let _ = app.update(Message::Prop(PropMsg::BlockInput {
             key: field,
             value: "30".into(),
-        });
-        let _ = app.update(Message::PropBlockCommit(field));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::BlockCommit(field)));
         assert_eq!(app.tabs[i].scene.document, locked);
         if testing {
             assert_eq!(app.tabs[source].scene.document, source_before);
@@ -3598,10 +3599,10 @@ fn escape_reverts_a_pending_block_parameter_edit_and_keeps_the_selection() {
         .unwrap();
     let key = FieldKey::BlockParameter(field);
     app.tabs[i].properties.active_field = Some(key.clone());
-    let _ = app.update(Message::PropBlockInput {
+    let _ = app.update(Message::Prop(PropMsg::BlockInput {
         key: field,
         value: "40".into(),
-    });
+    }));
     assert_eq!(
         app.tabs[i].properties.edit_buf.get(&key),
         Some(&"40".to_string())
@@ -3674,11 +3675,11 @@ fn a_written_parameter_value_moves_the_reference_geometry() {
             .collect::<Vec<_>>()
     };
     let before = starts(&app.tabs[i].scene.document);
-    let _ = app.update(Message::PropBlockInput {
+    let _ = app.update(Message::Prop(PropMsg::BlockInput {
         key: field,
         value: "40".into(),
-    });
-    let _ = app.update(Message::PropBlockCommit(field));
+    }));
+    let _ = app.update(Message::Prop(PropMsg::BlockCommit(field)));
     let after = starts(&app.tabs[i].scene.document);
     let moved = |points: &[Vector3]| {
         points
@@ -3749,16 +3750,16 @@ fn block_reference_properties_keys_do_not_retarget_other_selections() {
         crate::ui::properties::FieldKey::BlockParameter(keys[0]).widget_id(),
         crate::ui::properties::FieldKey::BlockParameter(keys[1]).widget_id()
     );
-    let _ = app.update(Message::PropBlockInput {
+    let _ = app.update(Message::Prop(PropMsg::BlockInput {
         key: keys[0],
         value: "20".into(),
-    });
+    }));
     app.tabs[i].scene.deselect_all();
     app.tabs[i].scene.select_entity(other, true);
     app.tabs[i].selected_handle = Some(other);
     app.refresh_properties();
     let before = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropBlockCommit(keys[0]));
+    let _ = app.update(Message::Prop(PropMsg::BlockCommit(keys[0])));
     assert_eq!(app.tabs[i].scene.document, before);
     assert_eq!(actions::all_parameters(&before, def).len(), 1);
 }

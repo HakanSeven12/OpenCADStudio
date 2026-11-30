@@ -3,7 +3,7 @@
 //! A single centred column of icon buttons floated over the right edge of the
 //! canvas — a lightweight, context-specific alternative to a contextual ribbon
 //! tab. It is built from a flat list of [`ToolDef`]s and dispatches each tool's
-//! command through the existing [`Message::RibbonToolClick`] path, so any
+//! command through the existing [`Message::Ribbon(RibbonMsg::ToolClick)`] path, so any
 //! module's tools can drive it. First used for paper-space viewport / plot
 //! actions; reusable for any future context action set.
 
@@ -12,6 +12,7 @@ use iced::{Background, Border, Element, Length, Theme};
 
 use crate::app::Message;
 use crate::modules::{IconKind, ToolDef};
+use crate::ui::ribbon::RibbonMsg;
 
 const ICON_SIZE: f32 = 22.0;
 const BTN_SIZE: f32 = 38.0;
@@ -120,10 +121,10 @@ fn sized_button(
     tip: tooltip::Position,
 ) -> Element<'static, Message> {
     let btn = button(icon_el(t.icon, icon_size))
-        .on_press(Message::RibbonToolClick {
+        .on_press(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: t.id.to_string(),
             event: t.event.clone(),
-        })
+        }))
         .width(Length::Fixed(btn_size))
         .height(Length::Fixed(btn_size))
         .style(move |theme: &Theme, status| {
@@ -164,10 +165,10 @@ fn panel_button(t: &ToolDef, labelled: bool) -> Element<'static, Message> {
             .into()
     };
     let btn = button(face)
-        .on_press(Message::RibbonToolClick {
+        .on_press(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: t.id.to_string(),
             event: t.event.clone(),
-        })
+        }))
         .width(Length::Fill)
         .padding([3, 6])
         .style(|theme: &Theme, status| {

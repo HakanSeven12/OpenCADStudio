@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::style::mlstyle::MlMsg;
 
 impl OpenCADStudio {
     pub(super) fn dispatch_layerprops(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
@@ -1253,7 +1254,7 @@ impl OpenCADStudio {
                 let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
                 match sub.as_str() {
                     "" | "DIALOG" | "UI" => {
-                        return Some(Task::done(Message::MlStyleDialogOpen));
+                        return Some(Task::done(Message::Ml(MlMsg::StyleDialogOpen)));
                     }
                     "LIST" | "?" => {
                         let doc = &self.tabs[i].scene.document;

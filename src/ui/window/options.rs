@@ -11,6 +11,7 @@ use iced::{Background, Border, Element, Fill, Theme};
 use std::fmt;
 use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::plot::PlotMsg;
+use crate::ui::ribbon::RibbonMsg;
 
 /// Width of the vertical tab rail. Wide enough for the longest translated
 /// page name; German and Russian are the ones that set it.
@@ -1060,7 +1061,7 @@ pub fn view_window<'a>(
         .push(
             row![
                 iced::widget::checkbox(prefs.show_ribbon)
-                    .on_toggle(Message::RibbonVisibleChanged)
+                    .on_toggle(|v0| Message::Ribbon(RibbonMsg::VisibleChanged(v0)))
                     .size(15),
                 text(crate::t!("Show the ribbon (RIBBON / RIBBONCLOSE)")).size(12),
             ]
@@ -1099,7 +1100,7 @@ pub fn view_window<'a>(
         .push(
             row![
                 iced::widget::checkbox(prefs.ribbon_centered)
-                    .on_toggle(Message::RibbonCenteredChanged)
+                    .on_toggle(|v0| Message::Ribbon(RibbonMsg::CenteredChanged(v0)))
                     .size(15),
                 text(crate::tr!("ribbon-menu", "center-ribbon")).size(12),
             ]
@@ -1110,7 +1111,7 @@ pub fn view_window<'a>(
         .push(
             row![
                 iced::widget::checkbox(prefs.ribbon_wheel_tabs)
-                    .on_toggle(Message::RibbonWheelTabsChanged)
+                    .on_toggle(|v0| Message::Ribbon(RibbonMsg::WheelTabsChanged(v0)))
                     .size(15),
                 text(crate::tr!("ribbon-menu", "wheel-switches-tabs")).size(12),
             ]

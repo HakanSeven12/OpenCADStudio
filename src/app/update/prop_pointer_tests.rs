@@ -1,4 +1,6 @@
 
+use crate::ui::properties::PropMsg;
+
     use super::Message;
     use crate::app::OpenCADStudio;
     use crate::ui::dock::PanelId;
@@ -18,7 +20,7 @@
         app.show_properties = false;
         assert!(!app.dock_panel_visible(PanelId::Properties));
 
-        let task = app.update(Message::PropPointerPressed);
+        let task = app.update(Message::Prop(PropMsg::PointerPressed));
         assert_eq!(task.units(), 0);
     }
 
@@ -30,6 +32,6 @@
         app.show_properties = true;
         assert!(app.dock_panel_visible(PanelId::Properties));
 
-        let task = app.update(Message::PropPointerPressed);
+        let task = app.update(Message::Prop(PropMsg::PointerPressed));
         assert!(task.units() > 0);
     }

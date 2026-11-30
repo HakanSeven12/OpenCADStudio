@@ -14,6 +14,7 @@ use crate::app::Message;
 use crate::t;
 use crate::ui::font_picker::{FontChoice, FontPickerEvent};
 use crate::ui::style::text as ui_text;
+use crate::ui::ribbon::RibbonMsg;
 
 /// What the tab shows of the open editor.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -254,11 +255,11 @@ fn format_lists<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
     };
     let layer = crate::ui::dropdown_list::pick_list(Some(shown), layers, |value| value.to_string())
         .on_select(move |name| {
-            Message::RibbonTextLayer(if name == use_current {
+            Message::Ribbon(RibbonMsg::TextLayer(if name == use_current {
                 String::new()
             } else {
                 name
-            })
+            }))
         })
         .text_size(ui_text::UI)
         .width(LIST_W);

@@ -35,6 +35,7 @@ use sha2::{Digest, Sha256};
 
 use super::OpenCADStudio;
 use super::control::{layout_listing, page_setup_read};
+use crate::ui::ribbon::RibbonMsg;
 
 /// Run the headless JSON server. Default transport is stdin/stdout; with
 /// `--port <N>` it instead listens on `127.0.0.1:<N>` and serves one client at
@@ -2628,6 +2629,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::ribbon::RibbonMsg;
     #[test]
     fn opening_a_dxf_draws_at_its_saved_annotation_scale() {
         let mut document = document::Document::new();
@@ -6357,10 +6359,10 @@ DEAD
 
         // ABOUT schedules its modal; it must pass the welcome-page gate.
         let start = app.command_line.history.len();
-        let _ = app.update(Message::RibbonToolClick {
+        let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: "ABOUT".to_string(),
             event: ModuleEvent::Command("ABOUT".to_string()),
-        });
+        }));
         assert_eq!(
             app.command_line.history.len(),
             start,
@@ -6369,10 +6371,10 @@ DEAD
 
         // …but a tool that does need a drawing is still turned away (#299).
         let start = app.command_line.history.len();
-        let _ = app.update(Message::RibbonToolClick {
+        let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: "LINE".to_string(),
             event: ModuleEvent::Command("LINE".to_string()),
-        });
+        }));
         let refusal = &app.command_line.history[start..];
         assert_eq!(refusal.len(), 1, "LINE must emit one refusal");
         assert_eq!(refusal[0].kind, EntryKind::Info);
@@ -6383,10 +6385,10 @@ DEAD
 
         // A non-command tool event touches the scene, so it stays inert too.
         let start = app.command_line.history.len();
-        let _ = app.update(Message::RibbonToolClick {
+        let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: "LAYERS".to_string(),
             event: ModuleEvent::ToggleLayers,
-        });
+        }));
         let refusal = &app.command_line.history[start..];
         assert_eq!(refusal.len(), 1, "scene tools must emit one refusal");
         assert_eq!(refusal[0].kind, EntryKind::Info);

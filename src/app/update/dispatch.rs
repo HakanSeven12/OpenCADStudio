@@ -8,6 +8,13 @@ use crate::ui::window::print_all::PrintMsg;
 use crate::ui::window::parameters_manager::ParametersMsg;
 use crate::ui::window::options::OptionsMsg;
 use crate::ui::window::plot::PlotMsg;
+use crate::ui::window::layer_state_manager::LayerStateMsg;
+use crate::ui::window::layer_translator::LayerTranslatorMsg;
+use crate::ui::window::layers::LayerMsg;
+use crate::ui::window::drafting_settings::DraftingMsg;
+use crate::ui::style::mlstyle::MlMsg;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::properties::PropMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -2000,17 +2007,17 @@ impl OpenCADStudio {
             Message::Assistant(message) => self.on_assistant(message),
             Message::SheetSet(message) => self.on_sheet_set(message),
             Message::KeyTip(input) => self.on_keytip(input),
-            Message::RibbonSelectTab(idx) => {
+            Message::Ribbon(RibbonMsg::SelectTab(idx)) => {
                 if self.ribbon.click_tab(idx, iced::time::Instant::now()) {
                     self.save_config();
                 }
                 Task::none()
             }
-            Message::RibbonWheel(delta) => {
+            Message::Ribbon(RibbonMsg::Wheel(delta)) => {
                 self.ribbon.on_wheel(delta, iced::time::Instant::now());
                 Task::none()
             }
-            Message::RibbonRefit => {
+            Message::Ribbon(RibbonMsg::Refit) => {
                 self.ribbon.refit();
                 Task::none()
             }
@@ -2041,7 +2048,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::RibbonTick => {
+            Message::Ribbon(RibbonMsg::Tick) => {
                 self.ribbon.tick(iced::time::Instant::now());
                 Task::none()
             }
@@ -2086,12 +2093,12 @@ impl OpenCADStudio {
                 };
                 Task::batch([sweep, run])
             }
-            Message::RibbonFloatPanel {
+            Message::Ribbon(RibbonMsg::FloatPanel {
                 module,
                 title,
                 x,
                 y,
-            } => {
+            }) => {
                 if self.ribbon.float_panel(module, &title, x, y) {
                     self.save_config();
                 }
@@ -2104,7 +2111,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::RibbonReorderPanels { module, titles } => {
+            Message::Ribbon(RibbonMsg::ReorderPanels { module, titles }) => {
                 self.ribbon.reorder_panels(module, &titles);
                 self.save_config();
                 Task::none()
@@ -2113,7 +2120,7 @@ impl OpenCADStudio {
                 use crate::ui::ribbon::RibbonMenuMsg;
                 let follow = match &msg {
                     RibbonMenuMsg::ShowMenuBar(shown) => Some(Message::MenuBarChanged(*shown)),
-                    RibbonMenuMsg::ShowRibbon(shown) => Some(Message::RibbonVisibleChanged(*shown)),
+                    RibbonMenuMsg::ShowRibbon(shown) => Some(Message::Ribbon(RibbonMsg::VisibleChanged(*shown))),
                     _ => None,
                 };
                 if self.ribbon.on_menu(msg) {
@@ -2126,7 +2133,7 @@ impl OpenCADStudio {
                 self.points_menu.update(msg);
                 Task::none()
             }
-            Message::RibbonToolClick { tool_id, event } => {
+            Message::Ribbon(RibbonMsg::ToolClick { tool_id, event }) => {
                 // A tool clicked in a minimized ribbon's popup closes it.
                 self.ribbon.close_popup();
                 let sweep = self.sync_active_field_if_any();
@@ -3453,7 +3460,7 @@ impl OpenCADStudio {
                     .hatch_pattern_picker_open
                     || self.graphic_attributes.hatch_editor.is_some()
                 {
-                    return self.update(Message::PropHatchPatternNavigate(-2));
+                    return self.update(Message::Prop(PropMsg::HatchPatternNavigate(-2)));
                 }
                 // Grip popup wins first — arrow keys walk its items.
                 if let Some(popup) = self.grip_popup.as_mut() {
@@ -3487,7 +3494,7 @@ impl OpenCADStudio {
                     .hatch_pattern_picker_open
                     || self.graphic_attributes.hatch_editor.is_some()
                 {
-                    return self.update(Message::PropHatchPatternNavigate(2));
+                    return self.update(Message::Prop(PropMsg::HatchPatternNavigate(2)));
                 }
                 if let Some(popup) = self.grip_popup.as_mut() {
                     if !popup.items.is_empty() {
@@ -4257,7 +4264,7 @@ impl OpenCADStudio {
                 self.focus_cmd_input()
             }
 
-            Message::LayerStateManagerOpen => {
+            Message::LayerState(LayerStateMsg::ManagerOpen) => {
                 let i = self.active_tab;
                 self.ribbon.close_dropdown();
                 if self.tabs[i].is_start {
@@ -4279,11 +4286,11 @@ impl OpenCADStudio {
                 Task::none()
             }
             // ── Layer Translator (#624) ──────────────────────────────────
-            Message::LayerTranslatorLoad => {
+            Message::LayerTranslator(LayerTranslatorMsg::Load) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     Task::perform(crate::io::pick_layer_standard_path(), |path| match path {
-                        Some(path) => Message::LayerTranslatorLoaded(path),
+                        Some(path) => Message::LayerTranslator(LayerTranslatorMsg::Loaded(path)),
                         None => Message::Noop,
                     })
                 }
@@ -4309,12 +4316,12 @@ impl OpenCADStudio {
                                 })
                             })
                         },
-                        |loaded| Message::LayerTranslatorLoadedWeb(loaded),
+                        |loaded| Message::LayerTranslator(LayerTranslatorMsg::LoadedWeb(loaded)),
                     )
                 }
             }
             #[cfg(target_arch = "wasm32")]
-            Message::LayerTranslatorLoadedWeb(loaded) => {
+            Message::LayerTranslator(LayerTranslatorMsg::LoadedWeb(loaded)) => {
                 match loaded {
                     Ok(Some((source_file, targets))) => {
                         let state = self.layer_translator.get_or_insert_with(Default::default);
@@ -4340,7 +4347,7 @@ impl OpenCADStudio {
                 self.finish_shortcuts_import(&path, rows);
                 Task::none()
             }
-            Message::LayerTranslatorLoaded(path) => {
+            Message::LayerTranslator(LayerTranslatorMsg::Loaded(path)) => {
                 use crate::app::commands::layer_file_reads::{LayerFileJob, LayerFiles};
                 let files = LayerFiles {
                     standards: Some(path),
@@ -4348,19 +4355,19 @@ impl OpenCADStudio {
                 };
                 self.read_layer_files(self.active_tab, LayerFileJob::WindowStandards, files)
             }
-            Message::LayerTranslatorSelectFrom(name) => {
+            Message::LayerTranslator(LayerTranslatorMsg::SelectFrom(name)) => {
                 if let Some(state) = self.layer_translator.as_mut() {
                     state.selected_from = Some(name);
                 }
                 Task::none()
             }
-            Message::LayerTranslatorSelectTo(name) => {
+            Message::LayerTranslator(LayerTranslatorMsg::SelectTo(name)) => {
                 if let Some(state) = self.layer_translator.as_mut() {
                     state.selected_to = Some(name);
                 }
                 Task::none()
             }
-            Message::LayerTranslatorMap => {
+            Message::LayerTranslator(LayerTranslatorMsg::Map) => {
                 use crate::modules::draw::layers::laytrans::Mapping;
                 if let Some(state) = self.layer_translator.as_mut() {
                     if let (Some(from), Some(to)) =
@@ -4374,7 +4381,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerTranslatorMapSame => {
+            Message::LayerTranslator(LayerTranslatorMsg::MapSame) => {
                 use crate::modules::draw::layers::laytrans;
                 let i = self.active_tab;
                 let current = self.tabs[i].active_layer.clone();
@@ -4392,43 +4399,43 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerTranslatorUnmap(from) => {
+            Message::LayerTranslator(LayerTranslatorMsg::Unmap(from)) => {
                 if let Some(state) = self.layer_translator.as_mut() {
                     state.mappings.retain(|m| m.from != from);
                 }
                 Task::none()
             }
-            Message::LayerTranslatorForceByLayer(value) => {
+            Message::LayerTranslator(LayerTranslatorMsg::ForceByLayer(value)) => {
                 if let Some(state) = self.layer_translator.as_mut() {
                     state.force_bylayer = value;
                 }
                 Task::none()
             }
-            Message::LayerTranslatorWriteLog(value) => {
+            Message::LayerTranslator(LayerTranslatorMsg::WriteLog(value)) => {
                 if let Some(state) = self.layer_translator.as_mut() {
                     state.write_log = value;
                 }
                 Task::none()
             }
-            Message::LayerTranslatorSaveMappings => Task::perform(
+            Message::LayerTranslator(LayerTranslatorMsg::SaveMappings) => Task::perform(
                 crate::io::pick_layer_mapping_path(true),
                 |path| match path {
-                    Some(path) => Message::LayerTranslatorMappingsPath(path, true),
+                    Some(path) => Message::LayerTranslator(LayerTranslatorMsg::MappingsPath(path, true)),
                     None => Message::Noop,
                 },
             ),
-            Message::LayerTranslatorLoadMappings => Task::perform(
+            Message::LayerTranslator(LayerTranslatorMsg::LoadMappings) => Task::perform(
                 crate::io::pick_layer_mapping_path(false),
                 |path| match path {
-                    Some(path) => Message::LayerTranslatorMappingsPath(path, false),
+                    Some(path) => Message::LayerTranslator(LayerTranslatorMsg::MappingsPath(path, false)),
                     None => Message::Noop,
                 },
             ),
-            Message::LayerTranslatorMappingsPath(path, save) => {
+            Message::LayerTranslator(LayerTranslatorMsg::MappingsPath(path, save)) => {
                 self.layer_translator_mappings_file(&path, save)
             }
-            Message::LayerFileRead(done) => self.finish_layer_file_read(*done),
-            Message::LayerTranslatorTranslate => {
+            Message::Layer(LayerMsg::FileRead(done)) => self.finish_layer_file_read(*done),
+            Message::LayerTranslator(LayerTranslatorMsg::Translate) => {
                 use crate::modules::draw::layers::laytrans;
                 let Some(state) = self.layer_translator.take() else {
                     return Task::none();
@@ -4453,27 +4460,27 @@ impl OpenCADStudio {
                 }
                 task
             }
-            Message::LayerStateManagerSelect(name) => {
+            Message::LayerState(LayerStateMsg::ManagerSelect(name)) => {
                 self.load_layer_state_editor(Some(name));
                 Task::none()
             }
-            Message::LayerStateManagerNew => {
+            Message::LayerState(LayerStateMsg::ManagerNew) => {
                 self.load_layer_state_editor(None);
                 Task::none()
             }
-            Message::LayerStateManagerFilter(value) => {
+            Message::LayerState(LayerStateMsg::ManagerFilter(value)) => {
                 self.layer_state_filter = value;
                 Task::none()
             }
-            Message::LayerStateManagerName(value) => {
+            Message::LayerState(LayerStateMsg::ManagerName(value)) => {
                 self.layer_state_name_buf = value;
                 Task::none()
             }
-            Message::LayerStateManagerDescription(value) => {
+            Message::LayerState(LayerStateMsg::ManagerDescription(value)) => {
                 self.layer_state_description_buf = value;
                 Task::none()
             }
-            Message::LayerStateManagerSave => {
+            Message::LayerState(LayerStateMsg::ManagerSave) => {
                 let i = self.active_tab;
                 let name = self.layer_state_name_buf.trim().to_string();
                 if name.is_empty() {
@@ -4521,12 +4528,12 @@ impl OpenCADStudio {
                 );
                 Task::none()
             }
-            Message::RibbonLayerStateRestore(name) => {
+            Message::Ribbon(RibbonMsg::LayerStateRestore(name)) => {
                 self.ribbon.close_dropdown();
                 self.layer_state_selected = Some(name);
-                self.update(Message::LayerStateManagerRestore)
+                self.update(Message::LayerState(LayerStateMsg::ManagerRestore))
             }
-            Message::LayerStateManagerRestore => {
+            Message::LayerState(LayerStateMsg::ManagerRestore) => {
                 let i = self.active_tab;
                 let Some(name) = self.layer_state_selected.clone() else {
                     return Task::none();
@@ -4557,7 +4564,7 @@ impl OpenCADStudio {
                 );
                 Task::none()
             }
-            Message::LayerStateManagerDelete => {
+            Message::LayerState(LayerStateMsg::ManagerDelete) => {
                 let i = self.active_tab;
                 let Some(name) = self.layer_state_selected.clone() else {
                     return Task::none();
@@ -4579,7 +4586,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerStateManagerEdit => {
+            Message::LayerState(LayerStateMsg::ManagerEdit) => {
                 let i = self.active_tab;
                 let Some(name) = self.layer_state_selected.clone() else {
                     return Task::none();
@@ -4595,7 +4602,7 @@ impl OpenCADStudio {
                 self.active_modal = Some(super::super::ModalKind::LayerStateEditor);
                 Task::none()
             }
-            Message::LayerStateEditorMaskToggle(property) => {
+            Message::LayerState(LayerStateMsg::EditorMaskToggle(property)) => {
                 let flag = match property {
                     super::super::LayerStateProperty::On => document::LayerStateMask::ON,
                     super::super::LayerStateProperty::Frozen => document::LayerStateMask::FROZEN,
@@ -4618,7 +4625,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerStateEditorLayerFlagToggle(index, flag) => {
+            Message::LayerState(LayerStateMsg::EditorLayerFlagToggle(index, flag)) => {
                 let Some(layer) = self
                     .layer_state_edit_draft
                     .as_mut()
@@ -4637,7 +4644,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerStateEditorLayerColorToggle(index) => {
+            Message::LayerState(LayerStateMsg::EditorLayerColorToggle(index)) => {
                 self.layer_state_edit_color_open =
                     if self.layer_state_edit_color_open == Some(index) {
                         None
@@ -4646,7 +4653,7 @@ impl OpenCADStudio {
                     };
                 Task::none()
             }
-            Message::LayerStateEditorLayerColor(index, color) => {
+            Message::LayerState(LayerStateMsg::EditorLayerColor(index, color)) => {
                 if let Some(layer) = self
                     .layer_state_edit_draft
                     .as_mut()
@@ -4657,7 +4664,7 @@ impl OpenCADStudio {
                 self.layer_state_edit_color_open = None;
                 Task::none()
             }
-            Message::LayerStateEditorLayerLinetype(index, value) => {
+            Message::LayerState(LayerStateMsg::EditorLayerLinetype(index, value)) => {
                 if let Some(layer) = self
                     .layer_state_edit_draft
                     .as_mut()
@@ -4667,7 +4674,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerStateEditorLayerLineweight(index, value) => {
+            Message::LayerState(LayerStateMsg::EditorLayerLineweight(index, value)) => {
                 if let Some(layer) = self
                     .layer_state_edit_draft
                     .as_mut()
@@ -4677,7 +4684,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerStateEditorLayerPlotStyle(index, value) => {
+            Message::LayerState(LayerStateMsg::EditorLayerPlotStyle(index, value)) => {
                 if let Some(layer) = self
                     .layer_state_edit_draft
                     .as_mut()
@@ -4687,7 +4694,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerStateEditorLayerTransparency(index, value) => {
+            Message::LayerState(LayerStateMsg::EditorLayerTransparency(index, value)) => {
                 if let Some(layer) = self
                     .layer_state_edit_draft
                     .as_mut()
@@ -4697,29 +4704,29 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerStateEditorName(value) => {
+            Message::LayerState(LayerStateMsg::EditorName(value)) => {
                 if let Some(state) = self.layer_state_edit_draft.as_mut() {
                     state.name = value;
                 }
                 Task::none()
             }
-            Message::LayerStateEditorDescription(value) => {
+            Message::LayerState(LayerStateMsg::EditorDescription(value)) => {
                 if let Some(state) = self.layer_state_edit_draft.as_mut() {
                     state.description = value;
                 }
                 Task::none()
             }
-            Message::LayerStateEditorCurrentLayer(value) => {
+            Message::LayerState(LayerStateMsg::EditorCurrentLayer(value)) => {
                 if let Some(state) = self.layer_state_edit_draft.as_mut() {
                     state.current_layer = value;
                 }
                 Task::none()
             }
-            Message::LayerStateEditorFilter(value) => {
+            Message::LayerState(LayerStateMsg::EditorFilter(value)) => {
                 self.layer_state_edit_filter = value;
                 Task::none()
             }
-            Message::LayerStateEditorSave => {
+            Message::LayerState(LayerStateMsg::EditorSave) => {
                 let i = self.active_tab;
                 let Some(draft) = self.layer_state_edit_draft.as_ref() else {
                     return Task::none();
@@ -4784,7 +4791,7 @@ impl OpenCADStudio {
                     .push_output(crate::tf!("LAYERSTATE: updated \"{name}\".").as_ref());
                 Task::none()
             }
-            Message::LayerStateEditorCancel => {
+            Message::LayerState(LayerStateMsg::EditorCancel) => {
                 self.layer_state_edit_draft = None;
                 self.layer_state_edit_filter.clear();
                 self.layer_state_edit_color_open = None;
@@ -4817,7 +4824,7 @@ impl OpenCADStudio {
             }
 
             // ── Layer panel messages ───────────────────────────────────────
-            Message::LayerToggleVisible(name) => {
+            Message::Layer(LayerMsg::ToggleVisible(name)) => {
                 let i = self.active_tab;
                 let Some(idx) = self.layer_panel_index(i, &name) else {
                     return Task::none();
@@ -4859,7 +4866,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayerSort(col) => {
+            Message::Layer(LayerMsg::Sort(col)) => {
                 let i = self.active_tab;
                 self.tabs[i].layers.sort_by(col);
                 // Keep the ribbon dropdown's order (and its toggle indices) in
@@ -4868,7 +4875,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayerToggleLock(name) => {
+            Message::Layer(LayerMsg::ToggleLock(name)) => {
                 let i = self.active_tab;
                 let Some(idx) = self.layer_panel_index(i, &name) else {
                     return Task::none();
@@ -4912,7 +4919,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayerToggleFreeze(name) => {
+            Message::Layer(LayerMsg::ToggleFreeze(name)) => {
                 let i = self.active_tab;
                 let Some(idx) = self.layer_panel_index(i, &name) else {
                     return Task::none();
@@ -4971,7 +4978,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerTogglePlot(name) => {
+            Message::Layer(LayerMsg::TogglePlot(name)) => {
                 let i = self.active_tab;
                 let Some(idx) = self.layer_panel_index(i, &name) else {
                     return Task::none();
@@ -5025,34 +5032,34 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayerToggleVpFreeze(name, vp_col_idx) => {
+            Message::Layer(LayerMsg::ToggleVpFreeze(name, vp_col_idx)) => {
                 let Some(idx) = self.layer_panel_index(self.active_tab, &name) else {
                     return Task::none();
                 };
                 self.on_layer_toggle_vp_freeze(idx, vp_col_idx)
             }
 
-            Message::LayerNew => self.on_layer_new(),
+            Message::Layer(LayerMsg::New) => self.on_layer_new(),
 
             Message::LayerImport(msg) => self.on_layer_import(msg),
 
-            Message::LayerNewVpFrozen => self.on_layer_new_with(true),
+            Message::Layer(LayerMsg::NewVpFrozen) => self.on_layer_new_with(true),
 
-            Message::LayerMenu(name, action) => self.on_layer_menu(name, action),
+            Message::Layer(LayerMsg::Menu(name, action)) => self.on_layer_menu(name, action),
 
-            Message::LayerDelete => self.on_layer_delete(),
+            Message::Layer(LayerMsg::Delete) => self.on_layer_delete(),
 
-            Message::LayerDeleteConfirm => self.on_layer_delete_confirm(),
+            Message::Layer(LayerMsg::DeleteConfirm) => self.on_layer_delete_confirm(),
 
-            Message::LayerSetCurrent => self.on_layer_set_current(),
+            Message::Layer(LayerMsg::SetCurrent) => self.on_layer_set_current(),
 
-            Message::LayerSelect(name) => {
+            Message::Layer(LayerMsg::Select(name)) => {
                 let i = self.active_tab;
                 let Some(idx) = self.layer_panel_index(i, &name) else {
                     return Task::none();
                 };
                 if self.tabs[i].layers.editing.is_some() {
-                    return Task::done(Message::LayerRenameCommit);
+                    return Task::done(Message::Layer(LayerMsg::RenameCommit));
                 }
                 let (shift, ctrl) = (self.shift_down, self.ctrl_down);
                 let panel = &mut self.tabs[i].layers;
@@ -5088,11 +5095,11 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayerRenameStart(name) => {
+            Message::Layer(LayerMsg::RenameStart(name)) => {
                 // Ctrl/Shift on a name extends the selection, as on the rest
                 // of the row; it does not start a rename (#2610).
                 if self.ctrl_down || self.shift_down {
-                    return self.update(Message::LayerSelect(name));
+                    return self.update(Message::Layer(LayerMsg::Select(name)));
                 }
                 let i = self.active_tab;
                 let Some(idx) = self.layer_panel_index(i, &name) else {
@@ -5105,18 +5112,18 @@ impl OpenCADStudio {
                 focus_layer_name_field()
             }
 
-            Message::LayerRenameEdit(s) => {
+            Message::Layer(LayerMsg::RenameEdit(s)) => {
                 let i = self.active_tab;
                 self.tabs[i].layers.edit_buf = s;
                 Task::none()
             }
 
-            Message::LayerRenameCommit => self.on_layer_rename_commit(),
+            Message::Layer(LayerMsg::RenameCommit) => self.on_layer_rename_commit(),
 
             // A click moved focus off the name field: keep what was typed, as
             // Enter would. An untouched name stays open (the field may not have
             // taken focus yet on the click that opened it).
-            Message::LayerRenameFocus(focused) => {
+            Message::Layer(LayerMsg::RenameFocus(focused)) => {
                 let layers = &self.tabs[self.active_tab].layers;
                 let typed = layers
                     .editing
@@ -5128,7 +5135,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayerColorPickerToggle(name) => {
+            Message::Layer(LayerMsg::ColorPickerToggle(name)) => {
                 let i = self.active_tab;
                 let Some(idx) = self.layer_panel_index(i, &name) else {
                     return Task::none();
@@ -5151,15 +5158,15 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayerColorMorePalette => {
+            Message::Layer(LayerMsg::ColorMorePalette) => {
                 let i = self.active_tab;
                 self.tabs[i].layers.color_full_palette = !self.tabs[i].layers.color_full_palette;
                 Task::none()
             }
 
-            Message::LayerColorSet(color) => self.set_layer_color(color, None),
+            Message::Layer(LayerMsg::ColorSet(color)) => self.set_layer_color(color, None),
 
-            Message::LayerLinetypeSet(lt) => {
+            Message::Layer(LayerMsg::LinetypeSet(lt)) => {
                 let i = self.active_tab;
                 let names = self.selected_layer_names(i);
                 if !names.is_empty() {
@@ -5192,7 +5199,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayerLineweightSet(lw) => {
+            Message::Layer(LayerMsg::LineweightSet(lw)) => {
                 let i = self.active_tab;
                 let names = self.selected_layer_names(i);
                 if !names.is_empty() {
@@ -5215,7 +5222,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::LayerTransparencyEdit(name, s) => {
+            Message::Layer(LayerMsg::TransparencyEdit(name, s)) => {
                 let i = self.active_tab;
                 if self.layer_panel_index(i, &name).is_none() {
                     return Task::none();
@@ -5235,9 +5242,9 @@ impl OpenCADStudio {
                 task
             }
 
-            Message::LayerTransparencyCommit => self.on_layer_transparency_commit(),
+            Message::Layer(LayerMsg::TransparencyCommit) => self.on_layer_transparency_commit(),
 
-            Message::LayerDescriptionEdit(name, s) => {
+            Message::Layer(LayerMsg::DescriptionEdit(name, s)) => {
                 let i = self.active_tab;
                 if self.layer_panel_index(i, &name).is_none() {
                     return Task::none();
@@ -5256,9 +5263,9 @@ impl OpenCADStudio {
                 task
             }
 
-            Message::LayerDescriptionCommit => self.on_layer_description_commit(),
+            Message::Layer(LayerMsg::DescriptionCommit) => self.on_layer_description_commit(),
 
-            Message::LayerDescriptionFocus(focused) => {
+            Message::Layer(LayerMsg::DescriptionFocus(focused)) => {
                 if focused != Some(crate::ui::window::layers::description_input_id()) {
                     return self.on_layer_description_commit();
                 }
@@ -5267,7 +5274,7 @@ impl OpenCADStudio {
 
             // A click moved focus off the transparency field: apply what was
             // typed, as Enter would.
-            Message::LayerTransparencyFocus(focused) => {
+            Message::Layer(LayerMsg::TransparencyFocus(focused)) => {
                 if focused != Some(crate::ui::window::layers::transparency_input_id()) {
                     return self.on_layer_transparency_commit();
                 }
@@ -6437,7 +6444,7 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 Task::none()
             }
-            Message::PropHyperlinkOpen => {
+            Message::Prop(PropMsg::HyperlinkOpen) => {
                 let i = self.active_tab;
                 self.hyperlink_editor_block = None;
                 let handles = self.property_target_handles(i);
@@ -7756,25 +7763,25 @@ impl OpenCADStudio {
                 }
                 task
             }
-            Message::DraftingSettingsTabChanged(tab) => {
+            Message::Drafting(DraftingMsg::SettingsTabChanged(tab)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.active_tab = tab;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleGrid => {
+            Message::Drafting(DraftingMsg::SettingsToggleGrid) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.grid_on = !state.grid_on;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleSnap => {
+            Message::Drafting(DraftingMsg::SettingsToggleSnap) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.snap_on = !state.snap_on;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsSnapXChanged(value) => {
+            Message::Drafting(DraftingMsg::SettingsSnapXChanged(value)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.snap_x_input = value.clone();
                     if state.snap_equal {
@@ -7783,7 +7790,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::DraftingSettingsSnapYChanged(value) => {
+            Message::Drafting(DraftingMsg::SettingsSnapYChanged(value)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.snap_y_input = value.clone();
                     if state.snap_equal {
@@ -7792,43 +7799,43 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::DraftingSettingsGridXChanged(value) => {
+            Message::Drafting(DraftingMsg::SettingsGridXChanged(value)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.grid_x_input = value;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsGridYChanged(value) => {
+            Message::Drafting(DraftingMsg::SettingsGridYChanged(value)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.grid_y_input = value;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsGridMajorChanged(value) => {
+            Message::Drafting(DraftingMsg::SettingsGridMajorChanged(value)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.grid_major_input = value;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleAdaptiveGrid => {
+            Message::Drafting(DraftingMsg::SettingsToggleAdaptiveGrid) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.grid_adaptive = !state.grid_adaptive;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleBeyondLimits => {
+            Message::Drafting(DraftingMsg::SettingsToggleBeyondLimits) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.grid_beyond_limits = !state.grid_beyond_limits;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleGridAxes => {
+            Message::Drafting(DraftingMsg::SettingsToggleGridAxes) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.grid_axes = !state.grid_axes;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleEqualSnap => {
+            Message::Drafting(DraftingMsg::SettingsToggleEqualSnap) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.snap_equal = !state.snap_equal;
                     if state.snap_equal {
@@ -7837,56 +7844,56 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleIsometric => {
+            Message::Drafting(DraftingMsg::SettingsToggleIsometric) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.isometric = !state.isometric;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsSetIsoPlane(plane) => {
+            Message::Drafting(DraftingMsg::SettingsSetIsoPlane(plane)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.isometric = true;
                     state.iso_plane = plane;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsResetRotation => {
+            Message::Drafting(DraftingMsg::SettingsResetRotation) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.snap_angle_deg = 0.0;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsTogglePolar => {
+            Message::Drafting(DraftingMsg::SettingsTogglePolar) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.polar_on = !state.polar_on;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleOrtho => {
+            Message::Drafting(DraftingMsg::SettingsToggleOrtho) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.ortho_on = !state.ortho_on;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsOsnapApertureChanged(value) => {
+            Message::Drafting(DraftingMsg::SettingsOsnapApertureChanged(value)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.osnap_aperture_input = value;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleOsnap => {
+            Message::Drafting(DraftingMsg::SettingsToggleOsnap) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.osnap_on = !state.osnap_on;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleOtrack => {
+            Message::Drafting(DraftingMsg::SettingsToggleOtrack) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.otrack_on = !state.otrack_on;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleSnapMode(snap_type) => {
+            Message::Drafting(DraftingMsg::SettingsToggleSnapMode(snap_type)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     if !state.snap_modes.remove(&snap_type) {
                         state.snap_modes.insert(snap_type);
@@ -7894,7 +7901,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleSnapMode3d(snap_type) => {
+            Message::Drafting(DraftingMsg::SettingsToggleSnapMode3d(snap_type)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     if !state.snap3d_modes.remove(&snap_type) {
                         state.snap3d_modes.insert(snap_type);
@@ -7902,7 +7909,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::DraftingSettingsSnapSelectAll => {
+            Message::Drafting(DraftingMsg::SettingsSnapSelectAll) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     for &(snap_type, _, _) in crate::snap::ALL_SNAP_MODES {
                         state.snap_modes.insert(snap_type);
@@ -7910,37 +7917,37 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::DraftingSettingsSnapClearAll => {
+            Message::Drafting(DraftingMsg::SettingsSnapClearAll) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.snap_modes.clear();
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggle3dOsnap => {
+            Message::Drafting(DraftingMsg::SettingsToggle3dOsnap) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.osnap3d_on = !state.osnap3d_on;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsDynPrefs(prefs) => {
+            Message::Drafting(DraftingMsg::SettingsDynPrefs(prefs)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.dyn_prefs = prefs;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleDynInput => {
+            Message::Drafting(DraftingMsg::SettingsToggleDynInput) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.dyn_input_on = !state.dyn_input_on;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsToggleQuickProps => {
+            Message::Drafting(DraftingMsg::SettingsToggleQuickProps) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.quick_props_on = !state.quick_props_on;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsQuickPropsFloat(float) => {
+            Message::Drafting(DraftingMsg::SettingsQuickPropsFloat(float)) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.quick_props_float = float;
                 }
@@ -7957,20 +7964,20 @@ impl OpenCADStudio {
                 self.dock_drag_last = None;
                 Task::none()
             }
-            Message::DraftingSettingsToggleSelCycling => {
+            Message::Drafting(DraftingMsg::SettingsToggleSelCycling) => {
                 if let Some(state) = &mut self.drafting_settings_state {
                     state.selection_cycling_on = !state.selection_cycling_on;
                 }
                 Task::none()
             }
-            Message::DraftingSettingsApply => {
+            Message::Drafting(DraftingMsg::SettingsApply) => {
                 if self.apply_drafting_settings() {
                     self.drafting_settings_saved = self.drafting_settings_state.clone();
                     self.persist_settings_if_changed();
                 }
                 Task::none()
             }
-            Message::DraftingSettingsOk => {
+            Message::Drafting(DraftingMsg::SettingsOk) => {
                 if self.apply_drafting_settings() {
                     self.drafting_settings_saved = self.drafting_settings_state.clone();
                     self.drafting_settings_close_confirm = false;
@@ -7979,7 +7986,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::DraftingSettingsClose => {
+            Message::Drafting(DraftingMsg::SettingsClose) => {
                 if !self.drafting_settings_close_confirm && self.drafting_settings_dirty() {
                     self.drafting_settings_close_confirm = true;
                     return Task::none();
@@ -7988,12 +7995,12 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 Task::none()
             }
-            Message::DraftingSettingsCloseDiscard => {
+            Message::Drafting(DraftingMsg::SettingsCloseDiscard) => {
                 self.drafting_settings_close_confirm = false;
                 self.close_active_modal();
                 Task::none()
             }
-            Message::DraftingSettingsCloseKeep => {
+            Message::Drafting(DraftingMsg::SettingsCloseKeep) => {
                 self.drafting_settings_close_confirm = false;
                 Task::none()
             }
@@ -8167,24 +8174,24 @@ impl OpenCADStudio {
                 self.set_xref_fade(self.ribbon.xref_fade);
                 Task::none()
             }
-            Message::RibbonTextFind(value) => {
+            Message::Ribbon(RibbonMsg::TextFind(value)) => {
                 self.ribbon.text_find = value;
                 Task::none()
             }
             // The text goes to Find and Replace, which lists where it occurs.
-            Message::RibbonTextFindSubmit => {
+            Message::Ribbon(RibbonMsg::TextFindSubmit) => {
                 let search = self.ribbon.text_find.trim().to_string();
                 if search.is_empty() {
                     return Task::none();
                 }
                 self.find_text_from_ribbon(search)
             }
-            Message::RibbonTextHeight(value) => {
+            Message::Ribbon(RibbonMsg::TextHeight(value)) => {
                 self.ribbon.text_height = value;
                 self.ribbon.text_height_editing = true;
                 Task::none()
             }
-            Message::RibbonTextHeightSubmit => {
+            Message::Ribbon(RibbonMsg::TextHeightSubmit) => {
                 self.ribbon.text_height_editing = false;
                 let i = self.active_tab;
                 let typed = self.ribbon.text_height.trim().replace(',', ".");
@@ -8202,10 +8209,10 @@ impl OpenCADStudio {
                 self.sync_frame_dropdown();
                 Task::none()
             }
-            Message::RibbonTextHeightFocus => iced::widget::operation::focus(
+            Message::Ribbon(RibbonMsg::TextHeightFocus) => iced::widget::operation::focus(
                 iced::widget::Id::new(crate::ui::ribbon::widgets::TEXT_HEIGHT_ID),
             ),
-            Message::RibbonDimLayer(layer) => {
+            Message::Ribbon(RibbonMsg::DimLayer(layer)) => {
                 self.ribbon.close_dropdown();
                 let value = if layer.is_empty() {
                     ".".to_string()
@@ -8214,7 +8221,7 @@ impl OpenCADStudio {
                 };
                 self.dispatch_command(&format!("DIMLAYER {value}"))
             }
-            Message::RibbonMLeaderLayer(layer) => {
+            Message::Ribbon(RibbonMsg::MLeaderLayer(layer)) => {
                 self.ribbon.close_dropdown();
                 let value = if layer.is_empty() {
                     ".".to_string()
@@ -8223,7 +8230,7 @@ impl OpenCADStudio {
                 };
                 self.dispatch_command(&format!("MLEADERLAYER {value}"))
             }
-            Message::RibbonCenterLayer(layer) => {
+            Message::Ribbon(RibbonMsg::CenterLayer(layer)) => {
                 self.ribbon.close_dropdown();
                 let value = if layer.is_empty() {
                     ".".to_string()
@@ -8232,7 +8239,7 @@ impl OpenCADStudio {
                 };
                 self.dispatch_command(&format!("CENTERLAYER {value}"))
             }
-            Message::RibbonTextLayer(layer) => {
+            Message::Ribbon(RibbonMsg::TextLayer(layer)) => {
                 self.ribbon.close_dropdown();
                 let value = if layer.is_empty() {
                     ".".to_string()
@@ -8802,7 +8809,7 @@ impl OpenCADStudio {
                     .hatch_pattern_picker_open
                     || self.graphic_attributes.hatch_editor.is_some()
                 {
-                    return self.update(Message::PropHatchPatternNavigate(d as i8));
+                    return self.update(Message::Prop(PropMsg::HatchPatternNavigate(d as i8)));
                 }
                 self.mtext_caret_move(d, false);
                 Task::none()
@@ -9382,28 +9389,28 @@ impl OpenCADStudio {
             }
 
             // ── Properties panel messages ─────────────────────────────────
-            Message::PropSelectionGroupChanged(group) => {
+            Message::Prop(PropMsg::SelectionGroupChanged(group)) => {
                 self.tabs[self.active_tab].properties.selected_group = Some(group);
                 self.refresh_properties();
                 Task::none()
             }
 
-            Message::RibbonLayerChanged(layer) => self.on_ribbon_layer_changed(layer),
+            Message::Ribbon(RibbonMsg::LayerChanged(layer)) => self.on_ribbon_layer_changed(layer),
 
-            Message::RibbonColorChanged(color) => self.on_ribbon_color_changed(color),
-            Message::RibbonLayerColorChanged { layer, color } => {
+            Message::Ribbon(RibbonMsg::ColorChanged(color)) => self.on_ribbon_color_changed(color),
+            Message::Ribbon(RibbonMsg::LayerColorChanged { layer, color }) => {
                 self.set_ribbon_layer_color(&layer, color, None)
             }
-            Message::RibbonColorPaletteToggle => {
+            Message::Ribbon(RibbonMsg::ColorPaletteToggle) => {
                 self.ribbon.prop_color_palette_open ^= true;
                 Task::none()
             }
-            Message::RibbonLinetypeChanged(lt) => self.on_ribbon_linetype_changed(lt),
-            Message::RibbonLineweightChanged(lw) => self.on_ribbon_lineweight_changed(lw),
+            Message::Ribbon(RibbonMsg::LinetypeChanged(lt)) => self.on_ribbon_linetype_changed(lt),
+            Message::Ribbon(RibbonMsg::LineweightChanged(lw)) => self.on_ribbon_lineweight_changed(lw),
 
-            Message::RibbonStyleChanged { key, name } => self.on_ribbon_style_changed(key, name),
+            Message::Ribbon(RibbonMsg::StyleChanged { key, name }) => self.on_ribbon_style_changed(key, name),
 
-            Message::PropLayerChanged(layer) => {
+            Message::Prop(PropMsg::LayerChanged(layer)) => {
                 let i = self.active_tab;
                 let handles = self.property_target_handles(i);
                 if handles.is_empty() {
@@ -9428,9 +9435,9 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropColorChanged(color) => self.set_property_color(color, None),
+            Message::Prop(PropMsg::ColorChanged(color)) => self.set_property_color(color, None),
 
-            Message::PropLwChanged(lw) => {
+            Message::Prop(PropMsg::LwChanged(lw)) => {
                 let i = self.active_tab;
                 let handles = self.property_target_handles(i);
                 if handles.is_empty() {
@@ -9446,7 +9453,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropFieldLwChanged { field, value } => {
+            Message::Prop(PropMsg::FieldLwChanged { field, value }) => {
                 let i = self.active_tab;
                 let handles = self.property_target_handles(i);
                 if field == "tbl_cell_border_lw" {
@@ -9490,7 +9497,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropLinetypeChanged(lt) => {
+            Message::Prop(PropMsg::LinetypeChanged(lt)) => {
                 let i = self.active_tab;
                 let handles = self.property_target_handles(i);
                 if handles.is_empty() {
@@ -9511,14 +9518,14 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropHatchPatternChanged(name) => {
+            Message::Prop(PropMsg::HatchPatternChanged(name)) => {
                 let panel = &mut self.tabs[self.active_tab].properties;
                 panel.hatch_pattern_picker_open = false;
                 panel.hatch_pattern_search.clear();
                 self.on_prop_hatch_pattern_changed(name)
             }
 
-            Message::PropHatchPatternPickerToggle(current) => {
+            Message::Prop(PropMsg::HatchPatternPickerToggle(current)) => {
                 let panel = &mut self.tabs[self.active_tab].properties;
                 let opening = !panel.hatch_pattern_picker_open;
                 if opening {
@@ -9540,14 +9547,14 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropHatchPatternSearchChanged(search) => {
+            Message::Prop(PropMsg::HatchPatternSearchChanged(search)) => {
                 let panel = &mut self.tabs[self.active_tab].properties;
                 panel.hatch_pattern_search = search;
                 panel.hatch_pattern_focus = 0;
                 Task::none()
             }
 
-            Message::PropHatchPatternFocus(index) => {
+            Message::Prop(PropMsg::HatchPatternFocus(index)) => {
                 let panel = &mut self.tabs[self.active_tab].properties;
                 let len =
                     crate::ui::properties::filtered_hatch_patterns(&panel.hatch_pattern_search)
@@ -9558,7 +9565,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropHatchPatternNavigate(delta) => {
+            Message::Prop(PropMsg::HatchPatternNavigate(delta)) => {
                 if let Some(editor) = self.graphic_attributes.hatch_editor.as_mut() {
                     let len = crate::ui::properties::filtered_hatch_patterns(&editor.search).len();
                     if len > 0 {
@@ -9580,20 +9587,20 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropHatchPatternConfirm => {
+            Message::Prop(PropMsg::HatchPatternConfirm) => {
                 let panel = &self.tabs[self.active_tab].properties;
                 let name =
                     crate::ui::properties::filtered_hatch_patterns(&panel.hatch_pattern_search)
                         .get(panel.hatch_pattern_focus)
                         .map(|entry| entry.name.clone());
                 if let Some(name) = name {
-                    self.update(Message::PropHatchPatternChanged(name))
+                    self.update(Message::Prop(PropMsg::HatchPatternChanged(name)))
                 } else {
                     Task::none()
                 }
             }
 
-            Message::PropBoolToggle(field) => {
+            Message::Prop(PropMsg::BoolToggle(field)) => {
                 if field == "authoring_show_properties" {
                     return self.commit_authoring_metadata(field);
                 }
@@ -9755,7 +9762,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropVertexStep(delta) => {
+            Message::Prop(PropMsg::VertexStep(delta)) => {
                 let i = self.active_tab;
                 let handles = self.property_target_handles(i);
                 // Navigate the active vertex or table cell.
@@ -9796,7 +9803,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropGeomChoiceChanged { field, value } => {
+            Message::Prop(PropMsg::GeomChoiceChanged { field, value }) => {
                 // Picking a row closes the list it came from, whichever panel
                 // rendered it.
                 for tab in &mut self.tabs {
@@ -9811,7 +9818,7 @@ impl OpenCADStudio {
                 self.on_prop_geom_choice_changed(field, value)
             }
 
-            Message::PropChoiceToggle { field, quick } => {
+            Message::Prop(PropMsg::ChoiceToggle { field, quick }) => {
                 let panel = &mut self.tabs[self.active_tab].properties;
                 let opening = panel.open_choice != Some((field, quick));
                 if opening {
@@ -9824,7 +9831,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropChoiceDismiss { field, quick } => {
+            Message::Prop(PropMsg::ChoiceDismiss { field, quick }) => {
                 for tab in &mut self.tabs {
                     if tab
                         .properties
@@ -9838,7 +9845,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropGeomInput { field, value } => {
+            Message::Prop(PropMsg::GeomInput { field, value }) => {
                 self.tabs[self.active_tab]
                     .properties
                     .edit_buf
@@ -9846,8 +9853,8 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropGeomCommit(field) => self.on_prop_geom_commit(field),
-            Message::PropBlockInput { key, value } => {
+            Message::Prop(PropMsg::GeomCommit(field)) => self.on_prop_geom_commit(field),
+            Message::Prop(PropMsg::BlockInput { key, value }) => {
                 if self.block_property_target_is_current(key) {
                     self.tabs[self.active_tab]
                         .properties
@@ -9856,8 +9863,8 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PropBlockCommit(key) => self.commit_block_parameter_property(key, None),
-            Message::PropBlockChoice { key, index } => {
+            Message::Prop(PropMsg::BlockCommit(key)) => self.commit_block_parameter_property(key, None),
+            Message::Prop(PropMsg::BlockChoice { key, index }) => {
                 for tab in &mut self.tabs {
                     if tab
                         .properties
@@ -9869,7 +9876,7 @@ impl OpenCADStudio {
                 }
                 self.commit_block_parameter_property(key, Some(index))
             }
-            Message::PropBlockPickerToggle { key, quick } => {
+            Message::Prop(PropMsg::BlockPickerToggle { key, quick }) => {
                 let panel = &mut self.tabs[self.active_tab].properties;
                 if panel.open_block_picker == Some((key, quick)) {
                     panel.open_block_picker = None;
@@ -9880,7 +9887,7 @@ impl OpenCADStudio {
                 self.block_picker_dismissed = false;
                 Task::none()
             }
-            Message::PropBlockPickerDismiss { key, quick } => {
+            Message::Prop(PropMsg::BlockPickerDismiss { key, quick }) => {
                 for tab in &mut self.tabs {
                     if tab
                         .properties
@@ -9894,7 +9901,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropGroupToggle(key) => {
+            Message::Prop(PropMsg::GroupToggle(key)) => {
                 let panel = &mut self.tabs[self.active_tab].properties;
                 // A collapsed group can take the open list's row off screen.
                 panel.open_block_picker = None;
@@ -9905,13 +9912,13 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropRowSelect(key) => {
+            Message::Prop(PropMsg::RowSelect(key)) => {
                 let i = self.active_tab;
                 self.tabs[i].properties.selected_row = Some(key);
                 Task::none()
             }
 
-            Message::PropSectionToggle(title) => {
+            Message::Prop(PropMsg::SectionToggle(title)) => {
                 let sections = &mut self.collapsed_property_sections;
                 if !sections.remove(&title) {
                     sections.insert(title);
@@ -9927,7 +9934,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropEditChoiceToggle(field) => {
+            Message::Prop(PropMsg::EditChoiceToggle(field)) => {
                 let panel = &mut self.tabs[self.active_tab].properties;
                 let opening = panel.edit_choice_open != Some(field);
                 if opening {
@@ -9943,7 +9950,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropAttrInput { tag, value } => {
+            Message::Prop(PropMsg::AttrInput { tag, value }) => {
                 self.tabs[self.active_tab]
                     .properties
                     .edit_buf
@@ -9951,9 +9958,9 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropAttrCommit(tag) => self.on_prop_attr_commit(tag),
+            Message::Prop(PropMsg::AttrCommit(tag)) => self.on_prop_attr_commit(tag),
 
-            Message::PropPluginParamInput { name, value } => {
+            Message::Prop(PropMsg::PluginParamInput { name, value }) => {
                 self.tabs[self.active_tab]
                     .properties
                     .edit_buf
@@ -9961,14 +9968,14 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropPluginParamCommit(name) => self.on_prop_plugin_param_commit(name),
+            Message::Prop(PropMsg::PluginParamCommit(name)) => self.on_prop_plugin_param_commit(name),
 
-            Message::PropPointerPressed => {
+            Message::Prop(PropMsg::PointerPressed) => {
                 // A press anywhere ends typing in QuickCalc; its own
                 // buttons set it again after their release.
                 self.quick_calc.typing = false;
                 let mut rename_blur = if self.tabs[self.active_tab].layers.editing.is_some() {
-                    crate::ui::properties::focused_widget_task(Message::LayerRenameFocus)
+                    crate::ui::properties::focused_widget_task(|v0| Message::Layer(LayerMsg::RenameFocus(v0)))
                 } else {
                     Task::none()
                 };
@@ -9979,13 +9986,13 @@ impl OpenCADStudio {
                 {
                     rename_blur = Task::batch([
                         rename_blur,
-                        crate::ui::properties::focused_widget_task(Message::LayerTransparencyFocus),
+                        crate::ui::properties::focused_widget_task(|v0| Message::Layer(LayerMsg::TransparencyFocus(v0))),
                     ]);
                 }
                 if self.tabs[self.active_tab].layers.description_edit.is_some() {
                     rename_blur = Task::batch([
                         rename_blur,
-                        crate::ui::properties::focused_widget_task(Message::LayerDescriptionFocus),
+                        crate::ui::properties::focused_widget_task(|v0| Message::Layer(LayerMsg::DescriptionFocus(v0))),
                     ]);
                 }
                 if self.style_rename.is_some() {
@@ -10012,7 +10019,7 @@ impl OpenCADStudio {
                 Task::batch([crate::ui::properties::sync_active_field_task(), rename_blur])
             }
 
-            Message::PropSyncActive(focused) => {
+            Message::Prop(PropMsg::SyncActive(focused)) => {
                 // The field the focus left keeps what was typed into it.
                 let left = self.tabs[self.active_tab]
                     .properties
@@ -10069,14 +10076,14 @@ impl OpenCADStudio {
                 commit
             }
 
-            Message::PropPickerSurface(quick, message) => {
+            Message::Prop(PropMsg::PickerSurface(quick, message)) => {
                 let task = self.update(*message);
                 let i = self.active_tab;
                 self.tabs[i].properties.picker_in_quick = quick;
                 task
             }
 
-            Message::PropColorPickerToggle => {
+            Message::Prop(PropMsg::ColorPickerToggle) => {
                 let panel = &mut self.tabs[self.active_tab].properties;
                 let opening = !panel.color_picker_open;
                 if opening {
@@ -10089,7 +10096,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropBgColorPickerToggle => {
+            Message::Prop(PropMsg::BgColorPickerToggle) => {
                 let panel = &mut self.tabs[self.active_tab].properties;
                 let opening = !panel.bg_color_picker_open;
                 if opening {
@@ -10102,7 +10109,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropBgColorChanged(color) => {
+            Message::Prop(PropMsg::BgColorChanged(color)) => {
                 let i = self.active_tab;
                 let handles = self.property_target_handles(i);
                 if !handles.is_empty() {
@@ -10135,7 +10142,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropColorFieldToggle(field) => {
+            Message::Prop(PropMsg::ColorFieldToggle(field)) => {
                 let i = self.active_tab;
                 let p = &mut self.tabs[i].properties;
                 if p.open_color_field.as_deref() == Some(field.as_str()) {
@@ -10148,7 +10155,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropColorFieldChanged { field, color } => {
+            Message::Prop(PropMsg::ColorFieldChanged { field, color }) => {
                 let i = self.active_tab;
                 let handles = self.property_target_handles(i);
                 if field == "indicator_fill_color" {
@@ -10348,7 +10355,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PropColorPickerClose => {
+            Message::Prop(PropMsg::ColorPickerClose) => {
                 let i = self.active_tab;
                 self.tabs[i].properties.color_picker_open = false;
                 self.tabs[i].properties.hatch_pattern_picker_open = false;
@@ -10897,7 +10904,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::HatchPanel(msg) => self.on_hatch_panel(msg),
-            Message::RibbonCustomizeOpen => {
+            Message::Ribbon(RibbonMsg::CustomizeOpen) => {
                 let selected = (!self.ribbon.custom_panels().is_empty()).then_some(0);
                 self.ribbon_customize = Some(crate::ui::window::ribbon_customize::State {
                     selected,
@@ -11251,25 +11258,25 @@ impl OpenCADStudio {
 
             // ── Parameters / Constraints sections embedded in the
             // Properties panel ──────────────────────────────────────────────
-            Message::PropParamInput {
+            Message::Prop(PropMsg::ParamInput {
                 index,
                 field,
                 value,
-            } => {
+            }) => {
                 self.tabs[self.active_tab]
                     .properties
                     .edit_buf
                     .insert(crate::ui::properties::FieldKey::Param(index, field), value);
                 Task::none()
             }
-            Message::PropParamCommit { index, field } => self.on_prop_param_commit(index, field),
-            Message::PropParamDelete(index) => self.on_prop_param_delete(index),
-            Message::PropParamAddNew => self.on_prop_param_add_new(),
-            Message::PropConstraintDelete(id) => {
+            Message::Prop(PropMsg::ParamCommit { index, field }) => self.on_prop_param_commit(index, field),
+            Message::Prop(PropMsg::ParamDelete(index)) => self.on_prop_param_delete(index),
+            Message::Prop(PropMsg::ParamAddNew) => self.on_prop_param_add_new(),
+            Message::Prop(PropMsg::ConstraintDelete(id)) => {
                 self.delete_parametric_constraint(id);
                 Task::none()
             }
-            Message::PropConstraintLinkClick(handles) => {
+            Message::Prop(PropMsg::ConstraintLinkClick(handles)) => {
                 let i = self.active_tab;
                 self.tabs[i].scene.deselect_all();
                 for h in handles {
@@ -11835,19 +11842,19 @@ impl OpenCADStudio {
                 crate::ui::interface_settings::InterfaceMsg::StatusBarShown(shown),
             ),
 
-            Message::RibbonVisibleChanged(shown) => {
+            Message::Ribbon(RibbonMsg::VisibleChanged(shown)) => {
                 self.ribbon_closed = !shown;
                 self.persist_settings_if_changed();
                 Task::none()
             }
 
-            Message::RibbonCenteredChanged(centered) => {
+            Message::Ribbon(RibbonMsg::CenteredChanged(centered)) => {
                 self.ribbon.set_centered(centered);
                 self.save_config();
                 Task::none()
             }
 
-            Message::RibbonWheelTabsChanged(on) => {
+            Message::Ribbon(RibbonMsg::WheelTabsChanged(on)) => {
                 self.ribbon.set_wheel_switches_tabs(on);
                 self.save_config();
                 Task::none()
@@ -12809,11 +12816,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::RibbonLayerFilterChanged(f) => {
+            Message::Ribbon(RibbonMsg::LayerFilterChanged(f)) => {
                 self.ribbon.layer_filter = f;
                 Task::none()
             }
-            Message::LayerShow(node) => {
+            Message::Layer(LayerMsg::Show(node)) => {
                 let i = self.active_tab;
                 let panel = &mut self.tabs[i].layers;
                 // A press on the tree is never the end of a row drag: one
@@ -12832,20 +12839,20 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerTreeRenameEdit(typed) => {
+            Message::Layer(LayerMsg::TreeRenameEdit(typed)) => {
                 let i = self.active_tab;
                 if let Some((_, name)) = self.tabs[i].layers.tree_rename.as_mut() {
                     *name = typed;
                 }
                 Task::none()
             }
-            Message::LayerTreeRenameCommit => self.on_layer_tree_rename_commit(),
-            Message::LayerTreeRenameCancel => {
+            Message::Layer(LayerMsg::TreeRenameCommit) => self.on_layer_tree_rename_commit(),
+            Message::Layer(LayerMsg::TreeRenameCancel) => {
                 let i = self.active_tab;
                 self.tabs[i].layers.tree_rename = None;
                 Task::none()
             }
-            Message::LayerNodeEye(node) => {
+            Message::Layer(LayerMsg::NodeEye(node)) => {
                 let i = self.active_tab;
                 let panel = &mut self.tabs[i].layers;
                 let members = panel.node_layers(&node);
@@ -12864,8 +12871,8 @@ impl OpenCADStudio {
                 self.refresh_layer_counts();
                 Task::none()
             }
-            Message::LayerSaveSearch => self.on_layer_save_search(),
-            Message::LayerRibbonFollows(on) => {
+            Message::Layer(LayerMsg::SaveSearch) => self.on_layer_save_search(),
+            Message::Layer(LayerMsg::RibbonFollows(on)) => {
                 self.ribbon_layers_follow_filter = on;
                 let i = self.active_tab;
                 self.tabs[i].layers.ribbon_follows = on;
@@ -12873,29 +12880,29 @@ impl OpenCADStudio {
                 self.save_config();
                 Task::none()
             }
-            Message::LayerMoreMenu(open) => {
+            Message::Layer(LayerMsg::MoreMenu(open)) => {
                 let i = self.active_tab;
                 self.tabs[i].layers.more_menu = open;
                 Task::none()
             }
-            Message::LayerMoreRun(msg) => {
+            Message::Layer(LayerMsg::MoreRun(msg)) => {
                 let i = self.active_tab;
                 self.tabs[i].layers.more_menu = false;
                 self.update(*msg)
             }
-            Message::LayerSearchOpen(open) => {
+            Message::Layer(LayerMsg::SearchOpen(open)) => {
                 let i = self.active_tab;
                 self.tabs[i].layers.search_open = open;
                 Task::none()
             }
-            Message::LayerDragEnd => {
+            Message::Layer(LayerMsg::DragEnd) => {
                 let i = self.active_tab;
                 let panel = &mut self.tabs[i].layers;
                 panel.dragging = false;
                 panel.drag_over = None;
                 Task::none()
             }
-            Message::LayerDragOver(group) => {
+            Message::Layer(LayerMsg::DragOver(group)) => {
                 let i = self.active_tab;
                 let panel = &mut self.tabs[i].layers;
                 if panel.dragging {
@@ -12903,7 +12910,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerDrop(group) => {
+            Message::Layer(LayerMsg::Drop(group)) => {
                 let i = self.active_tab;
                 let panel = &mut self.tabs[i].layers;
                 let dropped = panel.dragging;
@@ -12917,17 +12924,17 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerTreeSection(section) => {
+            Message::Layer(LayerMsg::TreeSection(section)) => {
                 let i = self.active_tab;
                 self.tabs[i].layers.toggle_section(section);
                 Task::none()
             }
-            Message::LayerInvert(on) => {
+            Message::Layer(LayerMsg::Invert(on)) => {
                 let i = self.active_tab;
                 self.tabs[i].layers.invert = on;
                 Task::none()
             }
-            Message::LayerEye(name) => {
+            Message::Layer(LayerMsg::Eye(name)) => {
                 let i = self.active_tab;
                 let panel = &mut self.tabs[i].layers;
                 if panel.eye_on(&name) {
@@ -12943,9 +12950,9 @@ impl OpenCADStudio {
                 self.refresh_layer_counts();
                 Task::none()
             }
-            Message::LayerFilterEdit(name) => self.on_layer_filter_edit(name),
-            Message::LayerTreeAction(node, action) => self.on_layer_tree_action(node, action),
-            Message::LayerGroupNew => {
+            Message::Layer(LayerMsg::FilterEdit(name)) => self.on_layer_filter_edit(name),
+            Message::Layer(LayerMsg::TreeAction(node, action)) => self.on_layer_tree_action(node, action),
+            Message::Layer(LayerMsg::GroupNew) => {
                 let i = self.active_tab;
                 let name = self.next_layer_group_name(i);
                 let layers = self.tabs[i].layers.selected_names();
@@ -12953,13 +12960,13 @@ impl OpenCADStudio {
                 self.tabs[i].layers.set_group(Some(name));
                 Task::none()
             }
-            Message::LayerGroupAdd(name) => {
+            Message::Layer(LayerMsg::GroupAdd(name)) => {
                 let i = self.active_tab;
                 let layers = self.tabs[i].layers.selected_names();
                 self.set_layer_group(i, &name, &layers, true);
                 Task::none()
             }
-            Message::LayerGroupRemove => {
+            Message::Layer(LayerMsg::GroupRemove) => {
                 let i = self.active_tab;
                 if let Some(name) = self.tabs[i].layers.shown_group().cloned() {
                     let layers = self.tabs[i].layers.selected_names();
@@ -12967,7 +12974,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerGroupDelete => {
+            Message::Layer(LayerMsg::GroupDelete) => {
                 let i = self.active_tab;
                 if let Some(name) = self.tabs[i].layers.shown_group().cloned() {
                     self.tabs[i].layers.set_group(None);
@@ -12975,34 +12982,34 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayerManagerFilterChanged(f) => {
+            Message::Layer(LayerMsg::ManagerFilterChanged(f)) => {
                 let i = self.active_tab;
                 self.tabs[i].layers.filter = f;
                 Task::none()
             }
-            Message::LayerColumnsShowAll => {
+            Message::Layer(LayerMsg::ColumnsShowAll) => {
                 crate::ui::window::layers::show_all_columns();
                 self.save_config();
                 Task::none()
             }
-            Message::LayerColumnToggle(col) => {
+            Message::Layer(LayerMsg::ColumnToggle(col)) => {
                 crate::ui::window::layers::toggle_column(col);
                 self.save_config();
                 Task::none()
             }
-            Message::LayerColumnMove(col, past) => {
+            Message::Layer(LayerMsg::ColumnMove(col, past)) => {
                 crate::ui::window::layers::move_column(col, past);
                 self.save_config();
                 Task::none()
             }
-            Message::LayerNameColGrab => {
+            Message::Layer(LayerMsg::NameColGrab) => {
                 // Start a Name-column divider drag; the dock's pointer capture
                 // feeds it (see `on_dock`).
                 self.dock_drag = Some(crate::ui::dock::DockDrag::LayerColumn(None));
                 self.dock_drag_last = None;
                 Task::none()
             }
-            Message::LayerColGrab(col) => {
+            Message::Layer(LayerMsg::ColGrab(col)) => {
                 // Another column's divider: the same capture sizes it.
                 self.dock_drag = Some(crate::ui::dock::DockDrag::LayerColumn(Some(col)));
                 self.dock_drag_last = None;
@@ -15156,27 +15163,27 @@ impl OpenCADStudio {
 
             // ── MLineStyle Dialog ─────────────────────────────────────────────
             Message::Linetype(message) => self.on_linetype_message(message),
-            Message::MlStyleDialogOpen => self.on_ml_style_dialog_open(),
-            Message::MlStyleDialogClose => {
+            Message::Ml(MlMsg::StyleDialogOpen) => self.on_ml_style_dialog_open(),
+            Message::Ml(MlMsg::StyleDialogClose) => {
                 self.close_active_modal();
                 Task::none()
             }
-            Message::MlStyleDialogSelect(name) => {
+            Message::Ml(MlMsg::StyleDialogSelect(name)) => {
                 self.stage_mlstyle_bufs();
                 self.mlstyle_selected = name;
                 let i = self.active_tab;
                 self.load_mlstyle_bufs(i);
                 Task::none()
             }
-            Message::MlStyleDialogTab(tab) => {
+            Message::Ml(MlMsg::StyleDialogTab(tab)) => {
                 self.mlstyle_tab = tab;
                 Task::none()
             }
-            Message::MlStyleDialogCompare(name) => {
+            Message::Ml(MlMsg::StyleDialogCompare(name)) => {
                 self.mlstyle_compare = name;
                 Task::none()
             }
-            Message::MlStyleDialogSetCurrent => {
+            Message::Ml(MlMsg::StyleDialogSetCurrent) => {
                 use document::objects::ObjectType;
                 let i = self.active_tab;
                 let name = self.mlstyle_selected.clone();
@@ -15194,18 +15201,18 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::MlStyleApply => {
+            Message::Ml(MlMsg::StyleApply) => {
                 self.stage_mlstyle_bufs();
                 self.style_stage_commit();
                 Task::none()
             }
-            Message::MlStyleDialogNew => self.style_new(crate::app::StyleKind::MLine),
-            Message::MlStyleDialogCopy => self.style_copy(crate::app::StyleKind::MLine),
-            Message::MlStyleDialogDelete => {
+            Message::Ml(MlMsg::StyleDialogNew) => self.style_new(crate::app::StyleKind::MLine),
+            Message::Ml(MlMsg::StyleDialogCopy) => self.style_copy(crate::app::StyleKind::MLine),
+            Message::Ml(MlMsg::StyleDialogDelete) => {
                 self.style_delete(crate::app::StyleKind::MLine);
                 Task::none()
             }
-            Message::MlStyleEdit { field, value } => {
+            Message::Ml(MlMsg::StyleEdit { field, value }) => {
                 match field {
                     "description" => self.mln_description = value,
                     "start_angle" => self.mln_start_angle = value,
@@ -15216,7 +15223,7 @@ impl OpenCADStudio {
                 self.stage_mlstyle_bufs();
                 Task::none()
             }
-            Message::MlStyleToggle(field) => {
+            Message::Ml(MlMsg::StyleToggle(field)) => {
                 let i = self.active_tab;
                 if let Some(style) = self.mlstyle_mut(i) {
                     match field {
@@ -15239,11 +15246,11 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::MlStyleElementEdit {
+            Message::Ml(MlMsg::StyleElementEdit {
                 index,
                 field,
                 value,
-            } => {
+            }) => {
                 if let Some(element) = self.mln_elements.get_mut(index) {
                     match field {
                         "offset" => element[0] = value,
@@ -15255,7 +15262,7 @@ impl OpenCADStudio {
                 self.stage_mlstyle_bufs();
                 Task::none()
             }
-            Message::MlStyleElementAdd => {
+            Message::Ml(MlMsg::StyleElementAdd) => {
                 let i = self.active_tab;
                 if let Some(style) = self.mlstyle_mut(i) {
                     style
@@ -15265,7 +15272,7 @@ impl OpenCADStudio {
                 self.load_mlstyle_bufs(i);
                 Task::none()
             }
-            Message::MlStyleElementDelete(index) => {
+            Message::Ml(MlMsg::StyleElementDelete(index)) => {
                 let i = self.active_tab;
                 if let Some(style) = self.mlstyle_mut(i) {
                     if style.elements.len() > 1 && index < style.elements.len() {

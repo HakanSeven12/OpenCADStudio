@@ -1,6 +1,7 @@
 use super::*;
 use super::super::util::*;
 use crate::ui::window::xref_manager::XrefMsg;
+use crate::ui::window::layers::LayerMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_layer_toggle_vp_freeze(
@@ -394,7 +395,7 @@ impl OpenCADStudio {
         match action {
             A::SetCurrent => self.on_layer_set_current(),
             A::New => self.on_layer_new(),
-            A::Rename => self.update(Message::LayerRenameStart(name)),
+            A::Rename => self.update(Message::Layer(LayerMsg::RenameStart(name))),
             A::Delete => self.on_layer_delete(),
             A::SelectObjects => {
                 let layers = self.tabs[i].layers.selected_names();
@@ -405,7 +406,7 @@ impl OpenCADStudio {
                 self.refresh_properties();
                 Task::none()
             }
-            A::NewGroup => self.update(Message::LayerGroupNew),
+            A::NewGroup => self.update(Message::Layer(LayerMsg::GroupNew)),
             // A ticked group: the selected layers are all in it, so the
             // item takes them out.
             A::AddToGroup(group) => {
@@ -420,7 +421,7 @@ impl OpenCADStudio {
                 self.set_layer_group(i, &group, &selected, !all_in);
                 Task::none()
             }
-            A::RemoveFromGroup => self.update(Message::LayerGroupRemove),
+            A::RemoveFromGroup => self.update(Message::Layer(LayerMsg::GroupRemove)),
             A::FilterObjects => {
                 let layers = self.tabs[i].layers.selected_names().join(",");
                 self.filter_open_for_layers(layers);
@@ -509,14 +510,14 @@ impl OpenCADStudio {
                     && matches!(panel.view, TreeNode::Group(_) | TreeNode::Filter(_)) =>
             {
                 let node = panel.view.clone();
-                Some(self.update(Message::LayerTreeAction(node, TreeAction::Delete)))
+                Some(self.update(Message::Layer(LayerMsg::TreeAction(node, TreeAction::Delete))))
             }
             "DELETE" => Some(self.on_layer_delete()),
             "F2" if panel.tree_focus
                 && matches!(panel.view, TreeNode::Group(_) | TreeNode::Filter(_)) =>
             {
                 let node = panel.view.clone();
-                Some(self.update(Message::LayerTreeAction(node, TreeAction::Rename)))
+                Some(self.update(Message::Layer(LayerMsg::TreeAction(node, TreeAction::Rename))))
             }
             "F2" => {
                 let name = panel
@@ -524,7 +525,7 @@ impl OpenCADStudio {
                     .and_then(|row| panel.layers.get(row))?
                     .name
                     .clone();
-                Some(self.update(Message::LayerRenameStart(name)))
+                Some(self.update(Message::Layer(LayerMsg::RenameStart(name))))
             }
             "ESCAPE" => {
                 let panel = &mut self.tabs[i].layers;

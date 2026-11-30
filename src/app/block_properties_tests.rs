@@ -5,6 +5,7 @@ use document::types::Vector3;
 use document::{Document, EntityType};
 use std::io::Cursor;
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::properties::PropMsg;
 
 fn fixture() -> OpenCADStudio {
     fixture_with_entities(vec![EntityType::Line(Line::from_points(
@@ -281,10 +282,10 @@ fn block_properties_extend_the_existing_panel_only_for_empty_editor_selection() 
             .any(|property| property.field.starts_with("bedit_")))
     );
     let before = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "bedit_allow_exploding",
         value: "No".into(),
-    });
+    }));
     assert_eq!(app.tabs[i].scene.document, before);
     app.tabs[i].scene.deselect_all();
     let _ = app.dispatch_command("BEDIT_DISCARD");
@@ -467,7 +468,7 @@ fn block_properties_hyperlink_editor_targets_definition_without_selecting_it() {
         .get("PROPERTIES")
         .unwrap()
         .handle;
-    let _ = app.update(Message::PropHyperlinkOpen);
+    let _ = app.update(Message::Prop(PropMsg::HyperlinkOpen));
     assert!(app.hyperlink_editor_handles.is_empty());
     assert_eq!(
         app.hyperlink_editor_block,
@@ -487,7 +488,7 @@ fn block_properties_hyperlink_editor_targets_definition_without_selecting_it() {
         ("https://example.com/link".into(), "Definition link".into())
     );
     assert!(app.hyperlink_editor_block.is_none());
-    let _ = app.update(Message::PropHyperlinkOpen);
+    let _ = app.update(Message::Prop(PropMsg::HyperlinkOpen));
     let _ = app.update(Message::HyperlinkRemove);
     app.finish_pending_history(i);
     assert_eq!(
@@ -633,14 +634,14 @@ fn block_properties_hyperlink_cancel_and_stale_context_do_not_modify_a_definitio
     let i = app.active_tab;
     let before = app.tabs[i].scene.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
-    let _ = app.update(Message::PropHyperlinkOpen);
+    let _ = app.update(Message::Prop(PropMsg::HyperlinkOpen));
     let _ = app.update(Message::HyperlinkUrlChanged(
         "https://example.com/cancelled".into(),
     ));
     let _ = app.update(Message::HyperlinkCancel);
     assert_eq!(app.tabs[i].scene.document, before);
     assert!(app.hyperlink_editor_block.is_none());
-    let _ = app.update(Message::PropHyperlinkOpen);
+    let _ = app.update(Message::Prop(PropMsg::HyperlinkOpen));
     let _ = app.update(Message::HyperlinkUrlChanged(
         "https://example.com/stale".into(),
     ));
@@ -753,7 +754,7 @@ fn open_dynamic_value_list(
     app: &mut OpenCADStudio,
 ) -> crate::scene::model::object::BlockParameterKey {
     let key = block_parameter_key();
-    let _ = app.update(Message::PropBlockPickerToggle { key, quick: false });
+    let _ = app.update(Message::Prop(PropMsg::BlockPickerToggle { key, quick: false }));
     assert_eq!(
         app.tabs[app.active_tab].properties.open_block_picker,
         Some((key, false))
@@ -765,7 +766,7 @@ fn open_dynamic_value_list(
 fn dynamic_value_list_toggles_open_and_closed() {
     let mut app = fixture();
     let key = open_dynamic_value_list(&mut app);
-    let _ = app.update(Message::PropBlockPickerToggle { key, quick: false });
+    let _ = app.update(Message::Prop(PropMsg::BlockPickerToggle { key, quick: false }));
     assert_eq!(app.tabs[app.active_tab].properties.open_block_picker, None);
 }
 
@@ -776,17 +777,17 @@ fn dynamic_value_list_toggles_open_and_closed() {
 fn each_surface_toggles_its_own_copy_of_the_list() {
     let mut app = fixture();
     let key = open_dynamic_value_list(&mut app);
-    let _ = app.update(Message::PropBlockPickerToggle { key, quick: true });
+    let _ = app.update(Message::Prop(PropMsg::BlockPickerToggle { key, quick: true }));
     assert_eq!(
         app.tabs[app.active_tab].properties.open_block_picker,
         Some((key, true))
     );
-    let _ = app.update(Message::PropBlockPickerToggle { key, quick: false });
+    let _ = app.update(Message::Prop(PropMsg::BlockPickerToggle { key, quick: false }));
     assert_eq!(
         app.tabs[app.active_tab].properties.open_block_picker,
         Some((key, false))
     );
-    let _ = app.update(Message::PropBlockPickerToggle { key, quick: false });
+    let _ = app.update(Message::Prop(PropMsg::BlockPickerToggle { key, quick: false }));
     assert_eq!(app.tabs[app.active_tab].properties.open_block_picker, None);
 }
 
@@ -802,7 +803,7 @@ fn a_generic_choice_list_is_panel_state_and_closes_on_escape_or_a_value() {
     ]);
     let i = app.active_tab;
     let toggle = |app: &mut OpenCADStudio, field, quick: bool| {
-        let _ = app.update(Message::PropChoiceToggle { field, quick });
+        let _ = app.update(Message::Prop(PropMsg::ChoiceToggle { field, quick }));
     };
     let open = |app: &OpenCADStudio| app.tabs[app.active_tab].properties.open_choice;
 
@@ -822,17 +823,17 @@ fn a_generic_choice_list_is_panel_state_and_closes_on_escape_or_a_value() {
     assert_eq!(open(&app), None);
 
     toggle(&mut app, field, false);
-    let _ = app.update(Message::PropChoiceDismiss {
+    let _ = app.update(Message::Prop(PropMsg::ChoiceDismiss {
         field,
         quick: false,
-    });
+    }));
     assert_eq!(open(&app), None, "the overlay's own dismissal closes it");
 
     toggle(&mut app, field, false);
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field,
         value: "Meters".into(),
-    });
+    }));
     assert_eq!(open(&app), None, "picking a value closes the list");
     assert_eq!(
         app.tabs[i]
@@ -880,10 +881,10 @@ fn a_generic_choice_list_is_panel_state_and_closes_on_escape_or_a_value() {
     // same keypress a moment later, with the list already closed. The repeat
     // must not clear the selection the list was opened for.
     toggle(&mut app, field, false);
-    let _ = app.update(Message::PropChoiceDismiss {
+    let _ = app.update(Message::Prop(PropMsg::ChoiceDismiss {
         field,
         quick: false,
-    });
+    }));
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(
         app.tabs[app.active_tab].scene.selected.contains(&second),
@@ -926,10 +927,10 @@ fn open_dynamic_value_list_swallows_escape_enter_and_the_arrows() {
         .open_block_picker
         .is_some());
     assert!(app
-        .intercept_property_list_key(&Message::PropBlockPickerToggle {
+        .intercept_property_list_key(&Message::Prop(PropMsg::BlockPickerToggle {
             key: block_parameter_key(),
             quick: false,
-        })
+        }))
         .is_none());
 }
 
@@ -971,10 +972,10 @@ fn a_printable_key_belongs_to_the_open_list() {
             let _ = open_dynamic_value_list(app);
         },
         |app: &mut OpenCADStudio| {
-            let _ = app.update(Message::PropChoiceToggle {
+            let _ = app.update(Message::Prop(PropMsg::ChoiceToggle {
                 field: "bedit_units",
                 quick: false,
-            });
+            }));
             assert!(app.tabs[app.active_tab].properties.open_choice.is_some());
         },
     ] {

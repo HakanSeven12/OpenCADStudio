@@ -9,6 +9,8 @@
 use super::*;
 use crate::modules::draw::layers::laytrans::{self, Mapping, TargetLayer};
 use std::path::PathBuf;
+use crate::ui::window::layer_translator::LayerTranslatorMsg;
+use crate::ui::window::layers::LayerMsg;
 
 /// What goes on when the files are read.
 #[derive(Clone, Debug)]
@@ -119,13 +121,13 @@ impl OpenCADStudio {
                 (files, read)
             },
             move |(files, read)| {
-                Message::LayerFileRead(Box::new(LayerFileRead {
+                Message::Layer(LayerMsg::FileRead(Box::new(LayerFileRead {
                     tab_id,
                     generation,
                     job,
                     files,
                     read,
-                }))
+                })))
             },
         )
     }
@@ -384,7 +386,7 @@ mod tests {
         let mut app = new_app();
         let _ = app.open_layer_translator(None);
         assert!(app.dialog_open(ModalKind::LayerTranslator));
-        let task = app.update(Message::LayerTranslatorLoaded(path.clone()));
+        let task = app.update(Message::LayerTranslator(LayerTranslatorMsg::Loaded(path.clone())));
         assert!(
             app.layer_translator.as_ref().unwrap().targets.is_empty(),
             "nothing during the read"
@@ -395,16 +397,16 @@ mod tests {
             2,
             "0 and WALLS"
         );
-        let task = app.update(Message::LayerTranslatorMappingsPath(
+        let task = app.update(Message::LayerTranslator(LayerTranslatorMsg::MappingsPath(
             mappings.clone(),
             false,
-        ));
+        )));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(app.layer_translator.as_ref().unwrap().mappings.len(), 1);
 
         app.layer_translator = Some(Default::default());
-        let task = app.update(Message::LayerTranslatorLoaded(path));
-        let mappings_task = app.update(Message::LayerTranslatorMappingsPath(mappings, false));
+        let task = app.update(Message::LayerTranslator(LayerTranslatorMsg::Loaded(path)));
+        let mappings_task = app.update(Message::LayerTranslator(LayerTranslatorMsg::MappingsPath(mappings, false)));
         app.close_active_modal();
         assert!(!app.dialog_open(ModalKind::LayerTranslator));
         app.drive_headless_task(task).expect("the read task");

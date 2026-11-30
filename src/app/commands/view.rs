@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::options::OptionsMsg;
+use crate::ui::ribbon::RibbonMsg;
 
 const WIKI_URL: &str = "https://github.com/HakanSeven12/OpenCADStudio/wiki";
 
@@ -441,7 +442,7 @@ impl OpenCADStudio {
 
             // ── CUI — keyboard shortcut / key-binding editor ───────────────
             "CUI" => {
-                return Some(Task::done(Message::RibbonCustomizeOpen));
+                return Some(Task::done(Message::Ribbon(RibbonMsg::CustomizeOpen)));
             }
 
             // ── OPTIONS / OP — the preferences dialog ──────────────────────
@@ -4110,6 +4111,7 @@ mod vports_dropdown_tests {
 
 #[cfg(test)]
 mod viewport_highlight_tests {
+    use crate::ui::ribbon::RibbonMsg;
     use crate::app::{Message, OpenCADStudio};
 
     fn tool() -> crate::modules::ToolDef {
@@ -4234,10 +4236,10 @@ mod viewport_highlight_tests {
             "soft by default"
         );
         let t = tool();
-        let _ = app.update(Message::RibbonToolClick {
+        let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: t.id.to_string(),
             event: t.event.clone(),
-        });
+        }));
         assert!(
             !app.model_space.viewport_hover_highlight,
             "the switch turns it off"
@@ -4246,10 +4248,10 @@ mod viewport_highlight_tests {
             !app.ribbon.show_viewport_highlight,
             "and its light goes out"
         );
-        let _ = app.update(Message::RibbonToolClick {
+        let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: t.id.to_string(),
             event: t.event.clone(),
-        });
+        }));
         assert!(app.model_space.viewport_hover_highlight, "and on again");
         assert!(app.ribbon.show_viewport_highlight);
 

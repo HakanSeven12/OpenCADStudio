@@ -7,6 +7,7 @@ use crate::entities::traits::RenderConvertible;
 use document::entities::{Line, Point};
 use document::xdata::XDataValue;
 use ocs_plugin_api::host::DocumentReader;
+use crate::ui::properties::PropMsg;
 
 /// Plugins get the service's rules: an attribute counts as a use, and a
 /// rename reaches it, as they do on the command line.
@@ -4699,13 +4700,13 @@ fn plugin_class_parameters_panel_binds_and_commits() {
     }
 
     // The commit route: typing + Enter === the record row writes.
-    let _ = app.update(crate::app::Message::PropPluginParamInput {
+    let _ = app.update(crate::app::Message::Prop(PropMsg::PluginParamInput {
         name: "peak_gradient".to_string(),
         value: "0.09".to_string(),
-    });
-    let _ = app.update(crate::app::Message::PropPluginParamCommit(
+    }));
+    let _ = app.update(crate::app::Message::Prop(PropMsg::PluginParamCommit(
         "peak_gradient".to_string(),
-    ));
+    )));
     {
         let host = HostSession::new(&mut app, 0);
         let rows = host

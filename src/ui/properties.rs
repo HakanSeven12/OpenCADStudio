@@ -565,12 +565,12 @@ fn prop_field_keys(prop: &crate::scene::model::object::Property) -> Vec<FieldKey
 }
 
 /// Returns a task that sweeps the widget tree for the currently-focused widget
-/// and reports its `Id` via [`Message::PropSyncActive`], which the update
+/// and reports its `Id` via [`|v0| Message::Prop(PropMsg::SyncActive(v0))`], which the update
 /// handler uses to reconcile the active-row marker against real focus. Mirrors
 /// the `WebFieldCopy` operation idiom: `focusable` fires for every focusable
 /// widget, and we record the one that `is_focused()`.
 pub fn sync_active_field_task() -> iced::Task<Message> {
-    focused_widget_task(Message::PropSyncActive)
+    focused_widget_task(|v0| Message::Prop(PropMsg::SyncActive(v0)))
 }
 
 /// Ask the widget tree which field holds keyboard focus.
@@ -854,7 +854,7 @@ impl PropertiesPanel {
                 &self.selection_group_combo,
                 "",
                 self.selected_group.as_ref(),
-                Message::PropSelectionGroupChanged,
+                |v0| Message::Prop(PropMsg::SelectionGroupChanged(v0)),
             )
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line())
@@ -862,7 +862,7 @@ impl PropertiesPanel {
             .input_style(combo_input_style)
             .menu_style(crate::ui::kit::pick_menu_style)
             .menu_style(crate::ui::kit::pick_menu_style)
-            .on_open(Message::PropColorPickerClose)
+            .on_open(Message::Prop(PropMsg::ColorPickerClose))
             .width(Length::Fill)
             .into()
         };
@@ -980,7 +980,7 @@ impl PropertiesPanel {
         let hdr = crate::ui::kit::category_bar(
             section.title.clone(),
             collapsed,
-            Message::PropSectionToggle(section.title.clone()),
+            Message::Prop(PropMsg::SectionToggle(section.title.clone())),
         );
         let mut col = column![hdr].spacing(0);
         if collapsed {
@@ -1031,7 +1031,7 @@ impl PropertiesPanel {
     fn building_row(&self, section: &str, name: &str) {
         let key = format!("{section}/{name}");
         let selected = self.selected_row.as_deref() == Some(key.as_str());
-        crate::ui::kit::building_row(Some(Message::PropRowSelect(key)), selected);
+        crate::ui::kit::building_row(Some(Message::Prop(PropMsg::RowSelect(key))), selected);
     }
 
     /// Render one property row with an explicit display label (the grouped
@@ -1058,8 +1058,8 @@ impl PropertiesPanel {
                 let key = *key;
                 let input = text_input(if mixed { &varies } else { "" }, display)
                     .id(field.widget_id())
-                    .on_input(move |value| Message::PropBlockInput { key, value })
-                    .on_submit(Message::PropBlockCommit(key))
+                    .on_input(move |value| Message::Prop(PropMsg::BlockInput { key, value }))
+                    .on_submit(Message::Prop(PropMsg::BlockCommit(key)))
                     .size(ui_text::UI)
                     .line_height(crate::ui::style::text::line())
                     .style(text_input_style)
@@ -1094,7 +1094,7 @@ impl PropertiesPanel {
                     shown,
                     false,
                     open,
-                    Message::PropBlockPickerToggle { key, quick },
+                    Message::Prop(PropMsg::BlockPickerToggle { key, quick }),
                 );
                 // A drawing can hold thousands of blocks: the rows and their
                 // width are built only while the list is open, not per frame.
@@ -1106,7 +1106,7 @@ impl PropertiesPanel {
                             crate::ui::kit::dropdown_option(
                                 option.as_str(),
                                 option.as_str(),
-                                Message::PropBlockChoice { key, index },
+                                Message::Prop(PropMsg::BlockChoice { key, index }),
                                 index == *selected,
                             )
                         })
@@ -1117,7 +1117,7 @@ impl PropertiesPanel {
                 };
                 let list = crate::ui::dropdown_list::DropdownList::new(rows)
                     .selected((open && *selected < options.len()).then_some(*selected))
-                    .on_escape(Message::PropBlockPickerDismiss { key, quick });
+                    .on_escape(Message::Prop(PropMsg::BlockPickerDismiss { key, quick }));
                 // The overlay reports its own Escape before the global shortcut
                 // repeats it; a distinct dismiss message lets the later repeat
                 // be swallowed with the list already closed.
@@ -1125,7 +1125,7 @@ impl PropertiesPanel {
                     head,
                     list,
                     width,
-                    Message::PropBlockPickerDismiss { key, quick },
+                    Message::Prop(PropMsg::BlockPickerDismiss { key, quick }),
                     open,
                 );
                 let row = prop_row_widget(label, value);
@@ -1228,7 +1228,7 @@ impl PropertiesPanel {
             &self.layer_combo,
             VARIES_LABEL,
             selected.as_ref(),
-            Message::PropLayerChanged,
+            |v0| Message::Prop(PropMsg::LayerChanged(v0)),
         )
         .size(ui_text::UI)
         .line_height(crate::ui::style::text::line())
@@ -1240,7 +1240,7 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::PropColorPickerClose)
+        .on_open(Message::Prop(PropMsg::ColorPickerClose))
         .width(Length::Fill);
 
         prop_row_widget(label, combo.into())
@@ -1267,8 +1267,8 @@ impl PropertiesPanel {
                     by_block: true,
                     ..Default::default()
                 },
-                Message::PropBgColorChanged,
-                Message::PropBgColorPickerToggle,
+                |v0| Message::Prop(PropMsg::BgColorChanged(v0)),
+                Message::Prop(PropMsg::BgColorPickerToggle),
                 // "More Colors…" opens the full palette window targeting the
                 // background colour — this used to just close the picker
                 // (#415).
@@ -1322,11 +1322,11 @@ impl PropertiesPanel {
                 color,
                 open,
                 extras,
-                move |c| Message::PropColorFieldChanged {
+                move |c| Message::Prop(PropMsg::ColorFieldChanged {
                     field: fsel.clone(),
                     color: c,
-                },
-                Message::PropColorFieldToggle(field.to_string()),
+                }),
+                Message::Prop(PropMsg::ColorFieldToggle(field.to_string())),
                 Message::OpenColorWindow(
                     crate::ui::messages::ColorPickTarget::PropertiesField(full_palette_field),
                     color,
@@ -1343,8 +1343,8 @@ impl PropertiesPanel {
                 by_block: true,
                 ..Default::default()
             },
-            Message::PropColorChanged,
-            Message::PropColorPickerToggle,
+            |v0| Message::Prop(PropMsg::ColorChanged(v0)),
+            Message::Prop(PropMsg::ColorPickerToggle),
             Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Properties, color),
         );
         prop_row_widget(label, selector)
@@ -1358,8 +1358,8 @@ impl PropertiesPanel {
                 by_block: true,
                 ..Default::default()
             },
-            Message::PropColorChanged,
-            Message::PropColorPickerToggle,
+            |v0| Message::Prop(PropMsg::ColorChanged(v0)),
+            Message::Prop(PropMsg::ColorPickerToggle),
             Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Properties, AcadColor::ByLayer),
         );
         prop_row_widget(label, selector)
@@ -1380,7 +1380,7 @@ impl PropertiesPanel {
             &self.lineweight_combo,
             "",
             Some(&selected),
-            |item: LwItem| Message::PropLwChanged(item.0),
+            |item: LwItem| Message::Prop(PropMsg::LwChanged(item.0)),
         )
         .size(ui_text::UI)
         .line_height(crate::ui::style::text::line())
@@ -1392,7 +1392,7 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::PropColorPickerClose)
+        .on_open(Message::Prop(PropMsg::ColorPickerClose))
         .width(Length::Fill);
 
         prop_row_widget(label, self.lw_menu(combo))
@@ -1409,10 +1409,10 @@ impl PropertiesPanel {
             &self.lineweight_combo,
             "",
             Some(&selected),
-            move |item: LwItem| Message::PropFieldLwChanged {
+            move |item: LwItem| Message::Prop(PropMsg::FieldLwChanged {
                 field,
                 value: item.0,
-            },
+            }),
         )
         .size(ui_text::UI)
         .line_height(crate::ui::style::text::line())
@@ -1424,7 +1424,7 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::PropColorPickerClose)
+        .on_open(Message::Prop(PropMsg::ColorPickerClose))
         .width(Length::Fill);
 
         prop_row_widget(label, self.lw_menu(combo))
@@ -1435,7 +1435,7 @@ impl PropertiesPanel {
             &self.lineweight_combo,
             VARIES_LABEL,
             None,
-            |item: LwItem| Message::PropLwChanged(item.0),
+            |item: LwItem| Message::Prop(PropMsg::LwChanged(item.0)),
         )
         .size(ui_text::UI)
         .line_height(crate::ui::style::text::line())
@@ -1447,7 +1447,7 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::PropColorPickerClose)
+        .on_open(Message::Prop(PropMsg::ColorPickerClose))
         .width(Length::Fill);
 
         prop_row_widget(label, self.lw_menu(combo))
@@ -1462,10 +1462,10 @@ impl PropertiesPanel {
             &self.lineweight_combo,
             VARIES_LABEL,
             None,
-            move |item: LwItem| Message::PropFieldLwChanged {
+            move |item: LwItem| Message::Prop(PropMsg::FieldLwChanged {
                 field,
                 value: item.0,
-            },
+            }),
         )
         .size(ui_text::UI)
         .line_height(crate::ui::style::text::line())
@@ -1477,7 +1477,7 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::PropColorPickerClose)
+        .on_open(Message::Prop(PropMsg::ColorPickerClose))
         .width(Length::Fill);
 
         prop_row_widget(label, self.lw_menu(combo))
@@ -1501,7 +1501,7 @@ impl PropertiesPanel {
             &self.linetype_combo,
             VARIES_LABEL,
             selected.as_ref(),
-            |item: LinetypeItem| Message::PropLinetypeChanged(item.name),
+            |item: LinetypeItem| Message::Prop(PropMsg::LinetypeChanged(item.name)),
         )
         .size(ui_text::UI)
         .line_height(crate::ui::style::text::line())
@@ -1513,7 +1513,7 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::PropColorPickerClose)
+        .on_open(Message::Prop(PropMsg::ColorPickerClose))
         .width(Length::Fill);
 
         prop_row_widget(
@@ -1555,7 +1555,7 @@ impl PropertiesPanel {
             shown,
             varies,
             open,
-            Message::PropChoiceToggle { field, quick },
+            Message::Prop(PropMsg::ChoiceToggle { field, quick }),
         );
         // The shared list owns the highlight, the arrows, Enter and type-ahead;
         // a picked row still publishes the message a click sends.
@@ -1569,10 +1569,10 @@ impl PropertiesPanel {
                 selected = Some(index);
             }
             let label = LocalizedChoice::new(option.clone()).to_string();
-            let msg = Message::PropGeomChoiceChanged {
+            let msg = Message::Prop(PropMsg::GeomChoiceChanged {
                 field,
                 value: option.clone(),
-            };
+            });
             rows.push(crate::ui::kit::dropdown_option(
                 label.clone(),
                 label.clone(),
@@ -1589,12 +1589,12 @@ impl PropertiesPanel {
         let list = crate::ui::dropdown_list::DropdownList::new(rows)
             .selected(selected)
             .select_first_by_default(selected.is_some())
-            .on_escape(Message::PropChoiceDismiss { field, quick });
+            .on_escape(Message::Prop(PropMsg::ChoiceDismiss { field, quick }));
         let value = crate::ui::kit::dropdown(
             head,
             list,
             list_w,
-            Message::PropChoiceDismiss { field, quick },
+            Message::Prop(PropMsg::ChoiceDismiss { field, quick }),
             open,
         );
         prop_row_widget(label, value)
@@ -1624,8 +1624,8 @@ impl PropertiesPanel {
         };
         let ti = text_input(&placeholder, display)
             .id(prop_geom_field_id(field))
-            .on_input(move |v| Message::PropGeomInput { field, value: v })
-            .on_submit(Message::PropGeomCommit(field))
+            .on_input(move |v| Message::Prop(PropMsg::GeomInput { field, value: v }))
+            .on_submit(Message::Prop(PropMsg::GeomCommit(field)))
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line())
             .style(text_input_style)
@@ -1654,8 +1654,8 @@ impl PropertiesPanel {
 
         let input = text_input("", display)
             .id(prop_geom_field_id(field))
-            .on_input(move |v| Message::PropGeomInput { field, value: v })
-            .on_submit(Message::PropGeomCommit(field))
+            .on_input(move |v| Message::Prop(PropMsg::GeomInput { field, value: v }))
+            .on_submit(Message::Prop(PropMsg::GeomCommit(field)))
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line())
             .style(|theme: &Theme, status| text_input::Style {
@@ -1686,7 +1686,7 @@ impl PropertiesPanel {
             })
             .align_y(iced::Center),
         )
-        .on_press(Message::PropEditChoiceToggle(field))
+        .on_press(Message::Prop(PropMsg::EditChoiceToggle(field)))
         .style(|theme: &Theme, status| {
             let bg = match status {
                 button::Status::Hovered | button::Status::Pressed => Some(Background::Color(
@@ -1755,10 +1755,10 @@ impl PropertiesPanel {
                 }
             }
             let value = opt.clone();
-            let msg = Message::PropGeomChoiceChanged {
+            let msg = Message::Prop(PropMsg::GeomChoiceChanged {
                 field,
                 value: value.clone(),
-            };
+            });
             if typed.is_some_and(|t| t.eq_ignore_ascii_case(opt.as_str())) {
                 initial_selected = Some(rows.len());
             }
@@ -1774,7 +1774,7 @@ impl PropertiesPanel {
             .selected(initial_selected)
             .select_first_by_default(select_first)
             .query(filter.unwrap_or_default())
-            .on_escape(Message::PropEditChoiceToggle(field));
+            .on_escape(Message::Prop(PropMsg::EditChoiceToggle(field)));
         prop_row_with_active(
             label,
             crate::ui::kit::dropdown(
@@ -1785,7 +1785,7 @@ impl PropertiesPanel {
                 } else {
                     0.0
                 },
-                Message::PropEditChoiceToggle(field),
+                Message::Prop(PropMsg::EditChoiceToggle(field)),
                 open,
             ),
             active,
@@ -1808,11 +1808,11 @@ impl PropertiesPanel {
         let name_for_input = name.to_string();
         let ti = text_input("", display)
             .id(prop_plugin_param_field_id(name))
-            .on_input(move |v| Message::PropPluginParamInput {
+            .on_input(move |v| Message::Prop(PropMsg::PluginParamInput {
                 name: name_for_input.clone(),
                 value: v,
-            })
-            .on_submit(Message::PropPluginParamCommit(name.to_string()))
+            }))
+            .on_submit(Message::Prop(PropMsg::PluginParamCommit(name.to_string())))
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line())
             .style(text_input_style)
@@ -1834,11 +1834,11 @@ impl PropertiesPanel {
         let tag_for_input = tag.to_string();
         let ti = text_input("", display)
             .id(prop_attr_field_id(tag))
-            .on_input(move |v| Message::PropAttrInput {
+            .on_input(move |v| Message::Prop(PropMsg::AttrInput {
                 tag: tag_for_input.clone(),
                 value: v,
-            })
-            .on_submit(Message::PropAttrCommit(tag.to_string()))
+            }))
+            .on_submit(Message::Prop(PropMsg::AttrCommit(tag.to_string())))
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line())
             .style(text_input_style)
@@ -1873,15 +1873,15 @@ impl PropertiesPanel {
         let name_active = self.active_field.as_ref() == Some(&name_key);
         let name_input = text_input("name", name_display)
             .id(name_key.widget_id())
-            .on_input(move |v| Message::PropParamInput {
+            .on_input(move |v| Message::Prop(PropMsg::ParamInput {
                 index,
                 field: ParamField::Name,
                 value: v,
-            })
-            .on_submit(Message::PropParamCommit {
+            }))
+            .on_submit(Message::Prop(PropMsg::ParamCommit {
                 index,
                 field: ParamField::Name,
-            })
+            }))
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line())
             .style(text_input_style)
@@ -1897,15 +1897,15 @@ impl PropertiesPanel {
         let formula_active = self.active_field.as_ref() == Some(&formula_key);
         let formula_input = text_input("formula", formula_display)
             .id(formula_key.widget_id())
-            .on_input(move |v| Message::PropParamInput {
+            .on_input(move |v| Message::Prop(PropMsg::ParamInput {
                 index,
                 field: ParamField::Formula,
                 value: v,
-            })
-            .on_submit(Message::PropParamCommit {
+            }))
+            .on_submit(Message::Prop(PropMsg::ParamCommit {
                 index,
                 field: ParamField::Formula,
-            })
+            }))
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line())
             .style(text_input_style)
@@ -1932,7 +1932,7 @@ impl PropertiesPanel {
                 .size(ui_text::UI)
                 .line_height(crate::ui::style::text::line()),
         )
-        .on_press(Message::PropParamDelete(index))
+        .on_press(Message::Prop(PropMsg::ParamDelete(index)))
         .style(button::text)
         .padding([2, 6]);
 
@@ -2004,7 +2004,7 @@ impl PropertiesPanel {
             ]
             .align_y(iced::Center),
         )
-        .on_press(Message::PropHatchPatternPickerToggle(current.to_string()))
+        .on_press(Message::Prop(PropMsg::HatchPatternPickerToggle(current.to_string())))
         .style(move |theme: &Theme, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
@@ -2039,10 +2039,10 @@ impl PropertiesPanel {
             current,
             PatternPickerMessages {
                 search_id: "hatch-pattern-search",
-                on_search: Message::PropHatchPatternSearchChanged,
-                on_confirm: Message::PropHatchPatternConfirm,
-                on_focus: Message::PropHatchPatternFocus,
-                on_changed: Message::PropHatchPatternChanged,
+                on_search: |v0| Message::Prop(PropMsg::HatchPatternSearchChanged(v0)),
+                on_confirm: Message::Prop(PropMsg::HatchPatternConfirm),
+                on_focus: |v0| Message::Prop(PropMsg::HatchPatternFocus(v0)),
+                on_changed: |v0| Message::Prop(PropMsg::HatchPatternChanged(v0)),
             },
         );
 
@@ -2053,7 +2053,7 @@ impl PropertiesPanel {
                 popup,
                 Some(Length::Fixed(PATTERN_PICKER_W)),
                 Length::Fixed(PATTERN_PICKER_H),
-                Message::PropHatchPatternPickerToggle(current.to_string()),
+                Message::Prop(PropMsg::HatchPatternPickerToggle(current.to_string())),
             ),
         )
     }
@@ -2069,7 +2069,7 @@ fn render_stepper_row<'a>(label: &'a str, display: &'a str) -> Element<'a, Messa
                 .size(ui_text::UI)
                 .line_height(crate::ui::style::text::line()),
         )
-        .on_press(Message::PropVertexStep(delta))
+        .on_press(Message::Prop(PropMsg::VertexStep(delta)))
         .padding([0, 6])
         .style(|theme: &Theme, status| {
             let pair = crate::ui::kit::cell_field_pair(theme, status);
@@ -2113,7 +2113,7 @@ fn render_bool_row<'a>(label: &'a str, field: &'static str, value: bool) -> Elem
                 color: value.then_some(theme.palette().warning.base.color),
             }),
     )
-    .on_press(Message::PropBoolToggle(field))
+    .on_press(Message::Prop(PropMsg::BoolToggle(field)))
     .style(move |theme: &Theme, status| {
         let palette = theme.palette();
         let pair = crate::ui::kit::cell_field_pair(theme, status);
@@ -2225,7 +2225,7 @@ fn render_group_row(
     expanded: bool,
     joined: String,
 ) -> Element<'_, Message> {
-    let toggle = Message::PropGroupToggle(key);
+    let toggle = Message::Prop(PropMsg::GroupToggle(key));
     let name = button(
         row![
             if expanded {
@@ -2278,7 +2278,7 @@ fn render_hyperlink_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Messa
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line()),
     )
-    .on_press(Message::PropHyperlinkOpen)
+    .on_press(Message::Prop(PropMsg::HyperlinkOpen))
     .style(crate::ui::kit::cell_button_style)
     .padding([0.0, crate::ui::style::kit_metrics::CELL_PAD_X]);
     let manage = crate::ui::kit::on_selected_row(manage);
@@ -2326,7 +2326,7 @@ fn render_entity_link_row<'a>(
             .line_height(crate::ui::style::text::line())
             .width(Length::Fill),
     )
-    .on_press(Message::PropConstraintLinkClick(handles))
+    .on_press(Message::Prop(PropMsg::ConstraintLinkClick(handles)))
     .style(move |theme: &Theme, status| {
         let palette = theme.palette();
         let pair = if conflicting {
@@ -2352,7 +2352,7 @@ fn render_entity_link_row<'a>(
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line()),
     )
-    .on_press(Message::PropConstraintDelete(id))
+    .on_press(Message::Prop(PropMsg::ConstraintDelete(id)))
     .style(button::text)
     .padding([2, 6]);
     container(row![link, delete].spacing(2).align_y(iced::Center))
@@ -2379,7 +2379,7 @@ fn render_param_add_row<'a>() -> Element<'a, Message> {
         .spacing(6)
         .align_y(iced::Center),
     )
-    .on_press(Message::PropParamAddNew)
+    .on_press(Message::Prop(PropMsg::ParamAddNew))
     .style(button::text)
     .padding([4, 8])
     .width(Length::Fill);
@@ -2579,8 +2579,176 @@ fn hint_text_style(theme: &Theme) -> iced::widget::text::Style {
     }
 }
 
+
+/// The Properties palette: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PropMsg {
+    /// Open and edit the selected objects' PE_URL hyperlink collection.
+    HyperlinkOpen,
+    // ── Properties panel ──────────────────────────────────────────────────
+    /// User selected a layer from the layer pick_list in the Properties panel.
+    LayerChanged(String),
+    SelectionGroupChanged(SelectionGroup),
+    /// User picked a color from the Properties color picker.
+    ColorChanged(AcadColor),
+    /// User selected a lineweight from the Properties pick_list.
+    LwChanged(LineWeight),
+    /// User selected an object-specific lineweight override.
+    FieldLwChanged {
+        field: &'static str,
+        value: LineWeight,
+    },
+    /// User selected a linetype from the linetype pick_list.
+    LinetypeChanged(String),
+    /// User toggled a boolean property (e.g. Invisible).
+    BoolToggle(&'static str),
+    /// User stepped the Current Vertex selector by ±1 (polyline vertex nav).
+    VertexStep(i8),
+    /// User selected a hatch pattern from the pattern pick_list in Properties.
+    HatchPatternChanged(String),
+    /// Open or close the visual hatch-pattern picker.
+    HatchPatternPickerToggle(String),
+    /// Filter the visual hatch-pattern picker.
+    HatchPatternSearchChanged(String),
+    /// Move the visual pattern grid focus to a hovered card.
+    HatchPatternFocus(usize),
+    /// Move keyboard focus by one card or one two-column row.
+    HatchPatternNavigate(i8),
+    /// Select the keyboard-focused visual pattern card.
+    HatchPatternConfirm,
+    /// User selected a generic choice field in the Properties panel.
+    GeomChoiceChanged {
+        field: &'static str,
+        value: String,
+    },
+    /// Open or close one generic choice row's list. It carries the surface it
+    /// was clicked on, so the docked panel and Quick Properties each keep
+    /// their own open state.
+    ChoiceToggle {
+        field: &'static str,
+        quick: bool,
+    },
+    /// The list dismissed itself: the overlay's Escape or a click outside; the
+    /// global shortcut repeats the same Escape a moment later.
+    ChoiceDismiss {
+        field: &'static str,
+        quick: bool,
+    },
+    /// User is typing in an editable geometry field (live buffer update).
+    GeomInput {
+        field: &'static str,
+        value: String,
+    },
+    /// User committed a geometry/common field edit (Enter pressed).
+    GeomCommit(&'static str),
+    BlockInput {
+        key: crate::scene::model::object::BlockParameterKey,
+        value: String,
+    },
+    BlockCommit(crate::scene::model::object::BlockParameterKey),
+    BlockChoice {
+        key: crate::scene::model::object::BlockParameterKey,
+        index: usize,
+    },
+    /// Open or close the dynamic-value list of one row. It carries the surface
+    /// it was clicked on, so the same row's two copies toggle independently.
+    BlockPickerToggle {
+        key: crate::scene::model::object::BlockParameterKey,
+        quick: bool,
+    },
+    /// The list's overlay dismissed itself: a click outside it, or the same
+    /// Escape whose global shortcut arrives a moment later.
+    BlockPickerDismiss {
+        key: crate::scene::model::object::BlockParameterKey,
+        quick: bool,
+    },
+    /// Toggle a collapsed coordinate group ("Position", "Scale", …) open or
+    /// closed in the Properties panel, keyed `section:base`.
+    GroupToggle(String),
+    /// Toggle an entire Properties-panel section, keyed by its title.
+    SectionToggle(String),
+    /// Select a Properties row by pressing its name, keyed `section/name`.
+    RowSelect(String),
+    /// Toggle an editable-dropdown row's option list open/closed, by field.
+    EditChoiceToggle(&'static str),
+    /// User is typing in a block-attribute value field (live buffer update),
+    /// keyed by the attribute tag.
+    AttrInput {
+        tag: String,
+        value: String,
+    },
+    /// User committed a block-attribute value edit (Enter pressed).
+    AttrCommit(String),
+    /// User is typing in a plugin class parameter value field (API v14,
+    /// live buffer update), keyed by the declared parameter name.
+    PluginParamInput {
+        name: String,
+        value: String,
+    },
+    /// User committed a plugin class parameter value edit (Enter pressed).
+    PluginParamCommit(String),
+    /// Reports the currently keyboard-focused widget (if any) after a
+    /// [`sync_active_field_task`](sync_active_field_task)
+    /// sweep, so the update handler can keep the active-row marker reconciled
+    /// against real focus instead of pointer hover.
+    SyncActive(Option<iced::widget::Id>),
+    /// A left mouse button was pressed anywhere. The clicked widget has already
+    /// been given focus by the time this arrives (the widget tree processes the
+    /// event before the runtime broadcasts it to subscriptions), so a focus
+    /// sweep — which resolves as `PropSyncActive` — reveals whether a property
+    /// value field was clicked and can select its whole value.
+    PointerPressed,
+    /// Toggle the inline color picker dropdown open/closed.
+    ColorPickerToggle,
+    /// A Properties dropdown toggle and whether Quick Properties sent it.
+    PickerSurface(bool, Box<Message>),
+    /// Toggle the MTEXT background-colour picker dropdown open/closed.
+    BgColorPickerToggle,
+    /// User picked an MTEXT background fill colour — sets `background_color`
+    /// and switches the background mode to Fill so it shows immediately.
+    BgColorChanged(AcadColor),
+    /// Toggle the generic per-field colour picker (e.g. a hatch gradient colour)
+    /// identified by its property field name.
+    ColorFieldToggle(String),
+    /// User picked a colour for a generic per-field colour row (hatch gradient
+    /// `Color 1` / `Color 2`), routed by the field name.
+    ColorFieldChanged {
+        field: String,
+        color: AcadColor,
+    },
+    /// Collapse the inline color picker dropdown. Fired when another
+    /// properties-panel dropdown (a combo_box) opens, so at most one panel
+    /// dropdown is open at a time and they can't overlap. (#235)
+    ColorPickerClose,
+    // ── Parameters / Constraints sections embedded in Properties ──────────
+    /// Live text of one column of parameter row `index`, keyed by its
+    /// `ParameterTable::iter()` position — see `PropValue::ParamRow`.
+    ParamInput {
+        index: usize,
+        field: crate::ui::window::named_parameters::ParamField,
+        value: String,
+    },
+    /// Commit row `index`'s buffered edit for `field` to `Scene::
+    /// named_parameters` (Enter / losing focus) and re-solve whatever it
+    /// drives.
+    ParamCommit {
+        index: usize,
+        field: crate::ui::window::named_parameters::ParamField,
+    },
+    /// Remove parameter row `index` immediately.
+    ParamDelete(usize),
+    /// Append a fresh, uniquely-named parameter to `Scene::named_parameters`.
+    ParamAddNew,
+    /// A Constraints-section row was clicked: select every entity in the
+    /// list (replacing the current selection) in the viewport.
+    ConstraintLinkClick(Vec<document::Handle>),
+    /// Remove one parametric constraint selected from Properties or the viewport.
+    ConstraintDelete(crate::scene::parametric_constraints::ConstraintId),
+}
+
 #[cfg(test)]
 mod tests {
+    use crate::ui::properties::PropMsg;
     use super::{
         active_key_focused, attr_edit_key, build_field_key_map, choice_cell_text,
         hatch_pattern_matches, hatch_preview_scale, prop_attr_field_id, prop_geom_field_id,
@@ -2735,10 +2903,10 @@ mod tests {
             "ANSI31",
             super::PatternPickerMessages {
                 search_id: "test-hatch-pattern-search",
-                on_search: crate::app::Message::PropHatchPatternSearchChanged,
-                on_confirm: crate::app::Message::PropHatchPatternConfirm,
-                on_focus: crate::app::Message::PropHatchPatternFocus,
-                on_changed: crate::app::Message::PropHatchPatternChanged,
+                on_search: |v0| crate::app::Message::Prop(PropMsg::HatchPatternSearchChanged(v0)),
+                on_confirm: crate::app::Message::Prop(PropMsg::HatchPatternConfirm),
+                on_focus: |v0| crate::app::Message::Prop(PropMsg::HatchPatternFocus(v0)),
+                on_changed: |v0| crate::app::Message::Prop(PropMsg::HatchPatternChanged(v0)),
             },
         );
         let mut ui = UserInterface::build(
@@ -2773,7 +2941,7 @@ mod tests {
         messages
             .iter()
             .filter_map(|msg| match msg {
-                crate::app::Message::PropGeomChoiceChanged { field, value } => {
+                crate::app::Message::Prop(PropMsg::GeomChoiceChanged { field, value }) => {
                     Some((*field, value.as_str()))
                 }
                 _ => None,
@@ -2939,7 +3107,7 @@ mod tests {
         messages
             .iter()
             .filter_map(|msg| match msg {
-                crate::app::Message::PropBlockChoice { index, .. } => Some(*index),
+                crate::app::Message::Prop(PropMsg::BlockChoice { index, .. }) => Some(*index),
                 _ => None,
             })
             .collect()
@@ -3071,12 +3239,12 @@ mod tests {
 /// `PropertiesPanel::picker_in_quick`).
 fn tag_picker(quick: bool, message: Message) -> Message {
     match message {
-        Message::PropColorPickerToggle
-        | Message::PropBgColorPickerToggle
-        | Message::PropColorFieldToggle(_)
-        | Message::PropEditChoiceToggle(_)
-        | Message::PropHatchPatternPickerToggle(_) => {
-            Message::PropPickerSurface(quick, Box::new(message))
+        Message::Prop(PropMsg::ColorPickerToggle)
+        | Message::Prop(PropMsg::BgColorPickerToggle)
+        | Message::Prop(PropMsg::ColorFieldToggle(_))
+        | Message::Prop(PropMsg::EditChoiceToggle(_))
+        | Message::Prop(PropMsg::HatchPatternPickerToggle(_)) => {
+            Message::Prop(PropMsg::PickerSurface(quick, Box::new(message)))
         }
         other => other,
     }

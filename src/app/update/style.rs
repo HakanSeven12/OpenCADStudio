@@ -19,6 +19,9 @@ use iced::time::Instant;
 use iced::{mouse, Point, Task};
 use crate::ui::window::attribute_editor::AttrMsg;
 use crate::ui::window::options::OptionsMsg;
+use crate::ui::window::layer_state_manager::LayerStateMsg;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::properties::PropMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn mlstyle_mut(
@@ -1019,10 +1022,10 @@ impl OpenCADStudio {
                 return self.set_property_color(color, name);
             }
             Some(crate::app::ColorPickTarget::PropertiesBg) => {
-                Some(Message::PropBgColorChanged(color))
+                Some(Message::Prop(PropMsg::BgColorChanged(color)))
             }
             Some(crate::app::ColorPickTarget::PropertiesField(field)) => {
-                Some(Message::PropColorFieldChanged { field, color })
+                Some(Message::Prop(PropMsg::ColorFieldChanged { field, color }))
             }
             Some(crate::app::ColorPickTarget::GraphPort(port)) => Some(Message::Graph(
                 crate::ui::node_graph::GraphMsg::Set(port, crate::app::control::color_value(color)),
@@ -1043,7 +1046,7 @@ impl OpenCADStudio {
                 }
             }
             Some(crate::app::ColorPickTarget::Ribbon) => {
-                let task = self.update(Message::RibbonColorChanged(color));
+                let task = self.update(Message::Ribbon(RibbonMsg::ColorChanged(color)));
                 self.ribbon.active_color_book = name.map(|name| (color, name));
                 return task;
             }
@@ -1065,7 +1068,7 @@ impl OpenCADStudio {
                 None
             }
             Some(crate::app::ColorPickTarget::LayerState(idx)) => {
-                Some(Message::LayerStateEditorLayerColor(idx, color))
+                Some(Message::LayerState(LayerStateMsg::EditorLayerColor(idx, color)))
             }
             // Handled before this match.
             Some(

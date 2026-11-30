@@ -22,6 +22,7 @@ use iced::widget::{
     scrollable, text, text_input,
 };
 use iced::{Background, Border, Color, Element, Fill, Length, Theme};
+use crate::ui::ribbon::RibbonMsg;
 
 /// Widths of the Details view's icon and flags columns.
 const DETAILS_ICON_W: f32 = 40.0;
@@ -1384,10 +1385,10 @@ fn gallery_list_h(blocks: usize) -> f32 {
 /// The ribbon Insert gallery: the drawing's blocks (a click inserts one),
 /// then the ways into the palette's other tabs.
 pub fn gallery(palette: &BlockPalette) -> Element<'_, Message> {
-    let ribbon_command = |cmd: String| Message::RibbonToolClick {
+    let ribbon_command = |cmd: String| Message::Ribbon(RibbonMsg::ToolClick {
         tool_id: "INSERT".to_string(),
         event: crate::modules::ModuleEvent::Command(cmd),
-    };
+    });
     // Like the palette's lists, only the rows in view (and a few spare) are
     // built; spaces stand in for the others.
     let mut grid = column![].spacing(GALLERY_SPACING);

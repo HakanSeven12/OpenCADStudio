@@ -350,12 +350,8 @@ pub enum Message {
     QatPositionChanged(crate::ui::ribbon::QatPosition),
     /// Options: show the status bar (STATUSBAR).
     StatusBarChanged(bool),
-    /// Options: show the ribbon (RIBBON / RIBBONCLOSE).
-    RibbonVisibleChanged(bool),
-    /// Options: center the ribbon's tabs and panels.
-    RibbonCenteredChanged(bool),
-    /// Options: the mouse wheel over the ribbon steps through its tabs.
-    RibbonWheelTabsChanged(bool),
+    /// The ribbon: its tabs, panels, quick access toolbar and controls.
+    Ribbon(crate::ui::ribbon::RibbonMsg),
     /// Options: new hatches are associative (HPASSOC).
     HatchAssociativeChanged(bool),
     /// Interface scale in percent (Options > Display).
@@ -431,45 +427,13 @@ pub enum Message {
     LanguageChanged(crate::i18n::Language),
     /// Drop every entity from the active drawing.
     ClearScene,
-    // ── Layer Translator (#624) ──────────────────────────────────────────
-    /// Pick the drawing whose layers become the translation targets.
-    LayerTranslatorLoad,
-    /// A target set was read from `path`.
-    LayerTranslatorLoaded(std::path::PathBuf),
-    /// The end of a read of LAYERSTATE IMPORT's or LAYTRANS's files.
-    LayerFileRead(Box<crate::app::commands::layer_file_reads::LayerFileRead>),
+    /// The Layer Translator.
+    LayerTranslator(crate::ui::window::layer_translator::LayerTranslatorMsg),
+    /// The Layer Properties Manager and the layer controls.
+    Layer(crate::ui::window::layers::LayerMsg),
     /// The end of a CUIIMPORT read: the file, and its shortcuts or why it
     /// cannot be read.
     ShortcutsFileRead(String, Result<Vec<(String, String)>, String>),
-    /// Web: a standards drawing picked and parsed in the browser, with the
-    /// target layers already extracted — a name-only path has nothing behind
-    /// it for `load_targets` to read. `Ok(None)` = cancelled.
-    #[cfg(target_arch = "wasm32")]
-    LayerTranslatorLoadedWeb(
-        Result<
-            Option<(
-                String,
-                Vec<crate::modules::draw::layers::laytrans::TargetLayer>,
-            )>,
-            String,
-        >,
-    ),
-    LayerTranslatorSelectFrom(String),
-    LayerTranslatorSelectTo(String),
-    /// Pair the two selected layers.
-    LayerTranslatorMap,
-    /// Pair every layer the two drawings name alike.
-    LayerTranslatorMapSame,
-    /// Drop the mapping that starts at this layer.
-    LayerTranslatorUnmap(String),
-    LayerTranslatorForceByLayer(bool),
-    LayerTranslatorWriteLog(bool),
-    LayerTranslatorSaveMappings,
-    LayerTranslatorLoadMappings,
-    /// Path chosen for saving or loading mappings.
-    LayerTranslatorMappingsPath(std::path::PathBuf, bool),
-    /// Apply every mapping.
-    LayerTranslatorTranslate,
     /// Set the active tab's render mode — one of the seven visual styles, and
     /// the only way a style is ever set.
     SetRenderMode(document::entities::ViewportRenderMode),
@@ -481,13 +445,6 @@ pub enum Message {
     PreviewRenderMode(document::entities::ViewportRenderMode),
     /// Switch camera projection: true = Orthographic, false = Perspective.
     SetProjection(bool),
-    /// Select a ribbon module tab by index.
-    RibbonSelectTab(usize),
-    /// The mouse wheel turned over the ribbon: step through its tabs.
-    RibbonWheel(iced::mouse::ScrollDelta),
-    /// The ribbon's layout changed what its last view was built on (the
-    /// room for the search box): view it anew.
-    RibbonRefit,
     /// The ribbon's right-click menu.
     RibbonMenu(crate::ui::ribbon::RibbonMenuMsg),
     /// A menu-bar entry: its command line, run like a ribbon button's. A
@@ -500,33 +457,12 @@ pub enum Message {
     RibbonMinimize(crate::ui::ribbon::MinimizeMsg),
     /// The pointer and pins of the ribbon's slide-outs.
     RibbonSlideOut(crate::ui::ribbon::SlideOutMsg),
-    /// Time for a ribbon popup or slide-out to open or close.
-    RibbonTick,
     /// The command search box and its results.
     RibbonSearch(crate::ui::ribbon::SearchMsg),
-    /// Panels of a ribbon tab dropped in a new order: the shown panels'
-    /// titles, in that order.
-    RibbonReorderPanels {
-        module: &'static str,
-        titles: Vec<String>,
-    },
-    /// A ribbon panel dropped off the ribbon: it floats with its top-left
-    /// corner at (`x`, `y`).
-    RibbonFloatPanel {
-        module: &'static str,
-        title: String,
-        x: f32,
-        y: f32,
-    },
     /// A floating ribbon panel: pressed, moved, released.
     RibbonFloat(crate::ui::ribbon::FloatMsg),
     /// Ribbon key tips: Alt, typed codes and Esc.
     KeyTip(crate::ui::ribbon::KeyTipInput),
-    /// A ribbon tool button was clicked — highlights the tool and dispatches its event.
-    RibbonToolClick {
-        tool_id: String,
-        event: ModuleEvent,
-    },
     /// Result of a plugin-requested file or folder picker
     /// (`ModuleEvent::PluginFileDialog` / `PluginFolderDialog`).
     /// `path` is `None` when the user cancels. On `Some`, the host dispatches
@@ -933,20 +869,6 @@ pub enum Message {
     CommandHistoryResizeRelease,
     /// Restore the expanded history panel to its default height.
     CommandHistoryHeightReset,
-    /// Start dragging the Layer Manager's Name-column divider.
-    LayerNameColGrab,
-    /// Start dragging the divider after a Layer Manager column.
-    LayerColGrab(crate::ui::window::layers::LayerSortCol),
-    /// Show every Layer Manager column again (the header's right-click menu).
-    LayerColumnsShowAll,
-    /// Show or hide a Layer Manager column.
-    LayerColumnToggle(crate::ui::window::layers::LayerSortCol),
-    /// Move a Layer Manager column past the column the header shows next to
-    /// it (the second).
-    LayerColumnMove(
-        crate::ui::window::layers::LayerSortCol,
-        crate::ui::window::layers::LayerSortCol,
-    ),
     /// Toggle the persistent literal-space mode (the `>` button): while on,
     /// every command line behaves as if it started with `>` — Space stays in
     /// the input instead of submitting. Saved in the user config.
@@ -983,114 +905,12 @@ pub enum Message {
     ToggleXrefManager,
     /// The External References palette and the attach dialog.
     Xref(crate::ui::window::xref_manager::XrefMsg),
-    LayerToggleVisible(String),
-    LayerToggleLock(String),
-    LayerToggleFreeze(String),
-    LayerTogglePlot(String),
-    /// Sort the Layer Manager table by a clicked column header.
-    LayerSort(crate::ui::window::layers::LayerSortCol),
-    /// Toggle per-viewport freeze: (layer_name, vp_col_index)
-    LayerToggleVpFreeze(String, usize),
-    LayerNew,
-    /// Show a node of the Layer manager's filter tree.
-    LayerShow(crate::ui::window::layers::TreeNode),
-    /// The Layer manager tree's rename field: typed, Enter, Esc.
-    LayerTreeRenameEdit(String),
-    LayerTreeRenameCommit,
-    LayerTreeRenameCancel,
-    /// A tree node's eye: all its layers lit, or none of them.
-    LayerNodeEye(crate::ui::window::layers::TreeNode),
-    /// The search text as a new property filter (#2610 LM-22a).
-    LayerSaveSearch,
-    /// The ribbon's layer list follows the chosen node, or lists them all.
-    LayerRibbonFollows(bool),
-    /// The compact Layer manager toolbar's "…" menu open or closed.
-    LayerMoreMenu(bool),
-    /// An item of that menu: close it, then do this.
-    LayerMoreRun(Box<Message>),
-    /// The compact toolbar's search field open or closed.
-    LayerSearchOpen(bool),
-    /// Pressed rows released somewhere that takes no drop.
-    LayerDragEnd,
-    /// The dragged rows are over this group (`None`: off it).
-    LayerDragOver(Option<String>),
-    /// The dragged rows dropped onto this group.
-    LayerDrop(String),
-    /// Open or close a section of the Layer manager's filter tree.
-    LayerTreeSection(crate::ui::window::layers::TreeSection),
-    /// Show the layers the node leaves out instead.
-    LayerInvert(bool),
-    /// Turn a layer's eye on or off: its objects highlighted in the drawing.
-    LayerEye(String),
-    /// Open FILTER over the layers: a new filter from the search text
-    /// (`None`), or the LAYERFILTER filter named.
-    LayerFilterEdit(Option<String>),
-    /// A filter tree node's right-click menu.
-    LayerTreeAction(
-        crate::ui::window::layers::TreeNode,
-        crate::ui::window::layers::TreeAction,
-    ),
     /// Import layers from another drawing.
     LayerImport(layer_import::LayerImportMsg),
-    /// A new layer, frozen in every layout viewport.
-    LayerNewVpFrozen,
-    /// A layer row's right-click menu: (the row's layer, what to do).
-    LayerMenu(String, crate::ui::window::layers::LayerMenuAction),
-    LayerDelete,
-    /// Confirm deleting a non-empty layer (erases its objects too).
-    LayerDeleteConfirm,
-    LayerSetCurrent,
-    LayerSelect(String),
-    LayerRenameStart(String),
-    LayerRenameEdit(String),
-    LayerColorPickerToggle(String),
-    LayerColorMorePalette,
-    LayerColorSet(document::types::Color),
-    LayerLinetypeSet(String),
-    LayerLineweightSet(LineWeight),
-    /// Typing in a layer's transparency field: (layer name, text).
-    LayerTransparencyEdit(String, String),
-    /// Enter in the transparency field applies the typed value.
-    LayerTransparencyCommit,
-    /// Typing in a layer's description: (layer name, text).
-    LayerDescriptionEdit(String, String),
-    LayerDescriptionCommit,
-    /// The widget focused after a click while a description is being typed.
-    LayerDescriptionFocus(Option<iced::advanced::widget::Id>),
-    /// The widget focused after a click while a transparency is being typed.
-    LayerTransparencyFocus(Option<iced::advanced::widget::Id>),
-    LayerRenameCommit,
-    /// The widget focused after a click while a layer rename is open.
-    LayerRenameFocus(Option<iced::advanced::widget::Id>),
     /// The widget focused after a click while a style rename is open.
     StyleRenameFocus(Option<iced::advanced::widget::Id>),
-    // ── Layer State Manager ─────────────────────────────────────────────
-    LayerStateManagerOpen,
-    LayerStateManagerSelect(String),
-    LayerStateManagerNew,
-    LayerStateManagerFilter(String),
-    LayerStateManagerName(String),
-    LayerStateManagerDescription(String),
-    LayerStateManagerSave,
-    LayerStateManagerRestore,
-    /// Restore a saved layer state picked in the ribbon's layer dropdown.
-    RibbonLayerStateRestore(String),
-    LayerStateManagerDelete,
-    LayerStateManagerEdit,
-    LayerStateEditorMaskToggle(LayerStateProperty),
-    LayerStateEditorLayerFlagToggle(usize, LayerStateLayerFlag),
-    LayerStateEditorLayerColorToggle(usize),
-    LayerStateEditorLayerColor(usize, document::types::Color),
-    LayerStateEditorLayerLinetype(usize, String),
-    LayerStateEditorLayerLineweight(usize, LineWeight),
-    LayerStateEditorLayerPlotStyle(usize, String),
-    LayerStateEditorLayerTransparency(usize, Option<document::types::Transparency>),
-    LayerStateEditorName(String),
-    LayerStateEditorDescription(String),
-    LayerStateEditorCurrentLayer(String),
-    LayerStateEditorFilter(String),
-    LayerStateEditorSave,
-    LayerStateEditorCancel,
+    /// The Layer States Manager.
+    LayerState(crate::ui::window::layer_state_manager::LayerStateMsg),
     /// ViewCube-local cursor movement, tagged with the floating viewport that
     /// owned the overlay when the event was produced (`None` = Model layout).
     CursorMoved(Point, Option<document::Handle>),
@@ -1272,8 +1092,8 @@ pub enum Message {
     ScaleManagerOpen,
     /// Open the Annotation Object Scale dialog for the current single selection.
     AnnoObjectScaleOpen,
-    /// Open and edit the selected objects' PE_URL hyperlink collection.
-    PropHyperlinkOpen,
+    /// The Properties palette.
+    Prop(crate::ui::properties::PropMsg),
     HyperlinkUrlChanged(String),
     HyperlinkDescriptionChanged(String),
     HyperlinkApply,
@@ -1445,48 +1265,13 @@ pub enum Message {
     SnapSelectAll,
     /// Disable all snap modes.
     SnapClearAll,
-    // ── Drafting Settings Dialog ──────────────────────────────────────────
-    DraftingSettingsTabChanged(crate::ui::window::drafting_settings::DraftingSettingsTab),
+    /// The Drafting Settings dialog.
+    Drafting(crate::ui::window::drafting_settings::DraftingMsg),
     /// Open Drafting Settings (or bring it up) on `tab`: a status pill's
     /// "… Settings..." entry.
     OpenDraftingSettings(crate::ui::window::drafting_settings::DraftingSettingsTab),
-    DraftingSettingsToggleGrid,
-    DraftingSettingsToggleSnap,
-    DraftingSettingsSnapXChanged(String),
-    DraftingSettingsSnapYChanged(String),
-    DraftingSettingsGridXChanged(String),
-    DraftingSettingsGridYChanged(String),
-    DraftingSettingsGridMajorChanged(String),
-    DraftingSettingsToggleAdaptiveGrid,
-    DraftingSettingsToggleBeyondLimits,
-    DraftingSettingsToggleGridAxes,
-    DraftingSettingsToggleEqualSnap,
-    DraftingSettingsToggleIsometric,
-    DraftingSettingsSetIsoPlane(crate::app::settings::IsoPlane),
-    DraftingSettingsResetRotation,
-    DraftingSettingsTogglePolar,
-    DraftingSettingsToggleOrtho,
-    DraftingSettingsToggleOsnap,
-    DraftingSettingsOsnapApertureChanged(String),
-    DraftingSettingsToggleOtrack,
-    DraftingSettingsToggleSnapMode(crate::snap::SnapType),
-    DraftingSettingsToggleSnapMode3d(crate::snap::SnapType),
-    DraftingSettingsSnapSelectAll,
-    DraftingSettingsSnapClearAll,
-    DraftingSettingsToggle3dOsnap,
-    DraftingSettingsToggleDynInput,
-    DraftingSettingsDynPrefs(crate::ui::window::drafting_settings::DynInputPrefs),
-    DraftingSettingsToggleQuickProps,
-    /// Quick Properties palette location: floating (true) or by the cursor.
-    DraftingSettingsQuickPropsFloat(bool),
     /// The Quick Properties title bar was pressed: start moving the panel.
     QuickPropertiesGrab,
-    DraftingSettingsToggleSelCycling,
-    DraftingSettingsApply,
-    DraftingSettingsOk,
-    DraftingSettingsClose,
-    DraftingSettingsCloseDiscard,
-    DraftingSettingsCloseKeep,
     AutoConstrainSelectRow(usize),
     AutoConstrainToggleKind(settings::AutoConstraintKind),
     AutoConstrainMoveUp,
@@ -1518,175 +1303,8 @@ pub enum Message {
     Redo,
     UndoMany(usize),
     RedoMany(usize),
-    // ── Ribbon ────────────────────────────────────────────────────────────
-    /// User selected a layer from the layer combobox in the ribbon.
-    RibbonLayerChanged(String),
-    /// Live text of the ribbon layer dropdown's search box (#343).
-    RibbonLayerFilterChanged(String),
-    /// Live text of the Layer Manager's search box (#343).
-    LayerManagerFilterChanged(String),
-    /// A new layer group from the selected layers.
-    LayerGroupNew,
-    /// Add the selected layers to this group.
-    LayerGroupAdd(String),
-    /// Take the selected layers out of the shown group.
-    LayerGroupRemove,
-    /// Delete the shown group (its layers stay).
-    LayerGroupDelete,
-    /// User changed the active color in the Properties toolbar.
-    RibbonColorChanged(AcadColor),
-    RibbonLayerColorChanged {
-        layer: String,
-        color: AcadColor,
-    },
-    /// Toggle the full ACI palette inside the ribbon color picker.
-    RibbonColorPaletteToggle,
-    /// User changed the active linetype in the Properties toolbar.
-    RibbonLinetypeChanged(String),
-    /// User changed the active lineweight in the Properties toolbar.
-    RibbonLineweightChanged(LineWeight),
-    /// User selected a style from a style combobox in the ribbon.
-    RibbonStyleChanged {
-        key: crate::modules::StyleKey,
-        name: String,
-    },
 
-    // ── Properties panel ──────────────────────────────────────────────────
-    /// User selected a layer from the layer pick_list in the Properties panel.
-    PropLayerChanged(String),
-    PropSelectionGroupChanged(crate::ui::properties::SelectionGroup),
-    /// User picked a color from the Properties color picker.
-    PropColorChanged(AcadColor),
-    /// User selected a lineweight from the Properties pick_list.
-    PropLwChanged(LineWeight),
-    /// User selected an object-specific lineweight override.
-    PropFieldLwChanged {
-        field: &'static str,
-        value: LineWeight,
-    },
-    /// User selected a linetype from the linetype pick_list.
-    PropLinetypeChanged(String),
-    /// User toggled a boolean property (e.g. Invisible).
-    PropBoolToggle(&'static str),
-    /// User stepped the Current Vertex selector by ±1 (polyline vertex nav).
-    PropVertexStep(i8),
-    /// User selected a hatch pattern from the pattern pick_list in Properties.
-    PropHatchPatternChanged(String),
-    /// Open or close the visual hatch-pattern picker.
-    PropHatchPatternPickerToggle(String),
-    /// Filter the visual hatch-pattern picker.
-    PropHatchPatternSearchChanged(String),
-    /// Move the visual pattern grid focus to a hovered card.
-    PropHatchPatternFocus(usize),
-    /// Move keyboard focus by one card or one two-column row.
-    PropHatchPatternNavigate(i8),
-    /// Select the keyboard-focused visual pattern card.
-    PropHatchPatternConfirm,
-    /// User selected a generic choice field in the Properties panel.
-    PropGeomChoiceChanged {
-        field: &'static str,
-        value: String,
-    },
-    /// Open or close one generic choice row's list. It carries the surface it
-    /// was clicked on, so the docked panel and Quick Properties each keep
-    /// their own open state.
-    PropChoiceToggle {
-        field: &'static str,
-        quick: bool,
-    },
-    /// The list dismissed itself: the overlay's Escape or a click outside; the
-    /// global shortcut repeats the same Escape a moment later.
-    PropChoiceDismiss {
-        field: &'static str,
-        quick: bool,
-    },
-    /// User is typing in an editable geometry field (live buffer update).
-    PropGeomInput {
-        field: &'static str,
-        value: String,
-    },
-    /// User committed a geometry/common field edit (Enter pressed).
-    PropGeomCommit(&'static str),
-    PropBlockInput {
-        key: crate::scene::model::object::BlockParameterKey,
-        value: String,
-    },
-    PropBlockCommit(crate::scene::model::object::BlockParameterKey),
-    PropBlockChoice {
-        key: crate::scene::model::object::BlockParameterKey,
-        index: usize,
-    },
-    /// Open or close the dynamic-value list of one row. It carries the surface
-    /// it was clicked on, so the same row's two copies toggle independently.
-    PropBlockPickerToggle {
-        key: crate::scene::model::object::BlockParameterKey,
-        quick: bool,
-    },
-    /// The list's overlay dismissed itself: a click outside it, or the same
-    /// Escape whose global shortcut arrives a moment later.
-    PropBlockPickerDismiss {
-        key: crate::scene::model::object::BlockParameterKey,
-        quick: bool,
-    },
 
-    /// Toggle a collapsed coordinate group ("Position", "Scale", …) open or
-    /// closed in the Properties panel, keyed `section:base`.
-    PropGroupToggle(String),
-    /// Toggle an entire Properties-panel section, keyed by its title.
-    PropSectionToggle(String),
-    /// Select a Properties row by pressing its name, keyed `section/name`.
-    PropRowSelect(String),
-    /// Toggle an editable-dropdown row's option list open/closed, by field.
-    PropEditChoiceToggle(&'static str),
-    /// User is typing in a block-attribute value field (live buffer update),
-    /// keyed by the attribute tag.
-    PropAttrInput {
-        tag: String,
-        value: String,
-    },
-    /// User committed a block-attribute value edit (Enter pressed).
-    PropAttrCommit(String),
-    /// User is typing in a plugin class parameter value field (API v14,
-    /// live buffer update), keyed by the declared parameter name.
-    PropPluginParamInput {
-        name: String,
-        value: String,
-    },
-    /// User committed a plugin class parameter value edit (Enter pressed).
-    PropPluginParamCommit(String),
-    /// Reports the currently keyboard-focused widget (if any) after a
-    /// [`sync_active_field_task`](crate::ui::properties::sync_active_field_task)
-    /// sweep, so the update handler can keep the active-row marker reconciled
-    /// against real focus instead of pointer hover.
-    PropSyncActive(Option<iced::widget::Id>),
-    /// A left mouse button was pressed anywhere. The clicked widget has already
-    /// been given focus by the time this arrives (the widget tree processes the
-    /// event before the runtime broadcasts it to subscriptions), so a focus
-    /// sweep — which resolves as `PropSyncActive` — reveals whether a property
-    /// value field was clicked and can select its whole value.
-    PropPointerPressed,
-    /// Toggle the inline color picker dropdown open/closed.
-    PropColorPickerToggle,
-    /// A Properties dropdown toggle and whether Quick Properties sent it.
-    PropPickerSurface(bool, Box<Message>),
-    /// Toggle the MTEXT background-colour picker dropdown open/closed.
-    PropBgColorPickerToggle,
-    /// User picked an MTEXT background fill colour — sets `background_color`
-    /// and switches the background mode to Fill so it shows immediately.
-    PropBgColorChanged(AcadColor),
-    /// Toggle the generic per-field colour picker (e.g. a hatch gradient colour)
-    /// identified by its property field name.
-    PropColorFieldToggle(String),
-    /// User picked a colour for a generic per-field colour row (hatch gradient
-    /// `Color 1` / `Color 2`), routed by the field name.
-    PropColorFieldChanged {
-        field: String,
-        color: AcadColor,
-    },
-    /// Collapse the inline color picker dropdown. Fired when another
-    /// properties-panel dropdown (a combo_box) opens, so at most one panel
-    /// dropdown is open at a time and they can't overlap. (#235)
-    PropColorPickerClose,
     /// Enter the model-space editing mode inside the given viewport (MSPACE).
     EnterViewport(document::Handle),
     /// Exit MSPACE and return to paper-space editing (PSPACE).
@@ -1749,8 +1367,6 @@ pub enum Message {
     KeyListExport(bool),
     /// An edit of the right-click menu in its in-place editor.
     ContextMenuEdit(ContextMenuEditMsg),
-    /// Open Customize User Interface (CUI).
-    RibbonCustomizeOpen,
     /// An edit in Customize User Interface.
     RibbonCustomize(crate::ui::window::ribbon_customize::Msg),
     /// An edit in the Hatch panel shown while HATCH runs.
@@ -1793,30 +1409,6 @@ pub enum Message {
     /// and re-solve every constraint that reads a named parameter; stays
     /// open.
     NamedParametersApply,
-    // ── Parameters / Constraints sections embedded in Properties ──────────
-    /// Live text of one column of parameter row `index`, keyed by its
-    /// `ParameterTable::iter()` position — see `PropValue::ParamRow`.
-    PropParamInput {
-        index: usize,
-        field: crate::ui::window::named_parameters::ParamField,
-        value: String,
-    },
-    /// Commit row `index`'s buffered edit for `field` to `Scene::
-    /// named_parameters` (Enter / losing focus) and re-solve whatever it
-    /// drives.
-    PropParamCommit {
-        index: usize,
-        field: crate::ui::window::named_parameters::ParamField,
-    },
-    /// Remove parameter row `index` immediately.
-    PropParamDelete(usize),
-    /// Append a fresh, uniquely-named parameter to `Scene::named_parameters`.
-    PropParamAddNew,
-    /// A Constraints-section row was clicked: select every entity in the
-    /// list (replacing the current selection) in the viewport.
-    PropConstraintLinkClick(Vec<document::Handle>),
-    /// Remove one parametric constraint selected from Properties or the viewport.
-    PropConstraintDelete(crate::scene::parametric_constraints::ConstraintId),
     // ── About window ────────────────────────────────────────────────────
     AboutOpen,
     // ── Graphics warning ────────────────────────────────────────────────
@@ -2334,29 +1926,8 @@ pub enum Message {
     TableStyleTemplateRemove,
     // ── MLineStyle Dialog ─────────────────────────────────────────────────
     Linetype(crate::ui::style::linetype::LinetypeMsg),
-    MlStyleDialogOpen,
-    #[allow(dead_code)]
-    MlStyleDialogClose,
-    MlStyleDialogSelect(String),
-    MlStyleDialogTab(u8),
-    MlStyleDialogCompare(String),
-    MlStyleDialogSetCurrent,
-    MlStyleApply,
-    MlStyleDialogNew,
-    MlStyleDialogCopy,
-    MlStyleDialogDelete,
-    MlStyleEdit {
-        field: &'static str,
-        value: String,
-    },
-    MlStyleToggle(&'static str),
-    MlStyleElementEdit {
-        index: usize,
-        field: &'static str,
-        value: String,
-    },
-    MlStyleElementAdd,
-    MlStyleElementDelete(usize),
+    /// The Multiline Style dialog.
+    Ml(crate::ui::style::mlstyle::MlMsg),
     // ── MLeaderStyle Dialog ───────────────────────────────────────────────
     MLeaderStyleDialogOpen,
     /// The manager's list, faces and choosers.
@@ -2488,22 +2059,6 @@ pub enum Message {
     /// POINTCLOUDATTACH: pick the scan or project (the result goes the
     /// ATTACH way).
     PointCloudAttachPick,
-    /// Annotate > Text: the find box changed / was submitted.
-    RibbonTextFind(String),
-    RibbonTextFindSubmit,
-    /// Annotate > Text: the text height box changed / was submitted / is
-    /// focused by its key tip.
-    RibbonTextHeight(String),
-    RibbonTextHeightSubmit,
-    RibbonTextHeightFocus,
-    /// Annotate > Text slide-out: TEXTLAYER picked (empty: Use Current).
-    RibbonTextLayer(String),
-    /// Annotate > Dimensions: DIMLAYER picked (empty: Use Current).
-    RibbonDimLayer(String),
-    /// Annotate > Leaders: MLEADERLAYER picked (empty: Use Current).
-    RibbonMLeaderLayer(String),
-    /// Annotate > Centerlines: CENTERLAYER picked (empty: Use Current).
-    RibbonCenterLayer(String),
     /// Result of the ATTACH file picker.
     AttachPickResult(Result<std::path::PathBuf, String>),
     // ── DATAEXTRACTION ────────────────────────────────────────────────────

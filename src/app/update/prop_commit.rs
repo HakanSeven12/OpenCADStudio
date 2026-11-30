@@ -7,6 +7,7 @@ use iced::Task;
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::properties::FieldKey;
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::properties::PropMsg;
 
 impl OpenCADStudio {
     /// Apply what was typed into `key`, as Enter on that field would. A field
@@ -67,6 +68,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::properties::PropMsg;
     use crate::ui::window::shortcuts::ShortcutMsg;
     use crate::app::{Message, OpenCADStudio};
     use crate::ui::properties::FieldKey;
@@ -100,12 +102,12 @@ mod tests {
     /// Focus lands on `field` and `value` is typed into it.
     fn type_into(app: &mut OpenCADStudio, field: &'static str, value: &str) {
         let key = FieldKey::Geom(field);
-        let _ = app.update(Message::PropSyncActive(Some(key.widget_id())));
+        let _ = app.update(Message::Prop(PropMsg::SyncActive(Some(key.widget_id()))));
         assert_eq!(app.tabs[app.active_tab].properties.active_field, Some(key));
-        let _ = app.update(Message::PropGeomInput {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field,
             value: value.to_string(),
-        });
+        }));
     }
 
     #[test]
@@ -114,7 +116,7 @@ mod tests {
         type_into(&mut app, "start_x", "3");
         let undo_before = undo_len(&mut app);
         // A click on a widget outside the panel.
-        let _ = app.update(Message::PropSyncActive(None));
+        let _ = app.update(Message::Prop(PropMsg::SyncActive(None)));
         assert_eq!(start_x(&mut app), 3.0);
         assert_eq!(undo_len(&mut app), undo_before + 1);
         assert!(app.tabs[app.active_tab].properties.edit_buf.is_empty());
@@ -126,7 +128,7 @@ mod tests {
         let mut app = line_selected();
         type_into(&mut app, "start_x", "4");
         let next = FieldKey::Geom("start_y");
-        let _ = app.update(Message::PropSyncActive(Some(next.widget_id())));
+        let _ = app.update(Message::Prop(PropMsg::SyncActive(Some(next.widget_id()))));
         assert_eq!(start_x(&mut app), 4.0);
         assert_eq!(app.tabs[app.active_tab].properties.active_field, Some(next));
     }
@@ -167,7 +169,7 @@ mod tests {
         let mut app = line_selected();
         type_into(&mut app, "start_x", "6");
         let _ = app.update(Message::CommandEscape);
-        let _ = app.update(Message::PropSyncActive(None));
+        let _ = app.update(Message::Prop(PropMsg::SyncActive(None)));
         assert_eq!(start_x(&mut app), 0.0);
     }
 
@@ -175,7 +177,7 @@ mod tests {
     fn an_invalid_value_left_by_a_click_is_handled_as_enter_handles_it() {
         let mut app = line_selected();
         type_into(&mut app, "start_x", "abc");
-        let _ = app.update(Message::PropSyncActive(None));
+        let _ = app.update(Message::Prop(PropMsg::SyncActive(None)));
         assert_eq!(start_x(&mut app), 0.0);
         assert!(app.tabs[app.active_tab].properties.edit_buf.is_empty());
     }

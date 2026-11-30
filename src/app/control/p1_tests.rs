@@ -7,6 +7,7 @@
 use crate::app::OpenCADStudio;
 use serde_json::{json, Value};
 use crate::ui::window::wblock::WblockMsg;
+use crate::ui::properties::PropMsg;
 
 /// Envelope mutation against the active document: fills `{doc}` with the
 /// document_id read from state, like every external client must.
@@ -2224,11 +2225,11 @@ fn a_fixed_entity_resists_a_move() {
     app.automation_op(&format!(r#"{{"op":"select","handles":["{handle}"]}}"#));
     app.refresh_properties();
     let before = app.command_line.history.len();
-    let _ = app.update(crate::app::Message::PropGeomInput {
+    let _ = app.update(crate::app::Message::Prop(PropMsg::GeomInput {
         field: "start_x",
         value: "5".to_owned(),
-    });
-    let _ = app.update(crate::app::Message::PropGeomCommit("start_x"));
+    }));
+    let _ = app.update(crate::app::Message::Prop(PropMsg::GeomCommit("start_x")));
     let refusal: Vec<_> = app.command_line.history[before..]
         .iter()
         .map(|entry| entry.text.as_str())
@@ -2392,7 +2393,7 @@ fn a_fixed_curve_resists_a_boolean_and_a_choice() {
     ));
     app.refresh_properties();
     let before = app.command_line.history.len();
-    let _ = app.update(crate::app::Message::PropBoolToggle("pl2_closed"));
+    let _ = app.update(crate::app::Message::Prop(PropMsg::BoolToggle("pl2_closed")));
     let said: Vec<_> = app.command_line.history[before..]
         .iter()
         .map(|entry| entry.text.as_str())
@@ -2418,10 +2419,10 @@ fn a_fixed_curve_resists_a_boolean_and_a_choice() {
     ));
     app.refresh_properties();
     let before = app.command_line.history.len();
-    let _ = app.update(crate::app::Message::PropGeomChoiceChanged {
+    let _ = app.update(crate::app::Message::Prop(PropMsg::GeomChoiceChanged {
         field: "spline_method",
         value: "Control Vertices".to_owned(),
-    });
+    }));
     let said: Vec<_> = app.command_line.history[before..]
         .iter()
         .map(|entry| entry.text.as_str())

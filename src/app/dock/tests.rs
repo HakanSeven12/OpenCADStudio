@@ -378,7 +378,7 @@ fn dock_auto_hide_waits_for_an_open_layer_color_dropdown() {
     assert_eq!(app.dock_peek, Some(PanelId::Layers));
     // Opening a row's colour swatch, then moving onto its dropdown, reads
     // as the pointer leaving the edge: the panel must stay out.
-    let _ = app.update(Message::LayerColorPickerToggle("0".to_string()));
+    let _ = app.update(Message::Layer(LayerMsg::ColorPickerToggle("0".to_string())));
     assert!(app.tabs[app.active_tab].layers.color_picker_row.is_some());
     let _ = app.on_dock(DockMsg::HoverExit);
     let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
@@ -386,7 +386,7 @@ fn dock_auto_hide_waits_for_an_open_layer_color_dropdown() {
     let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
     assert_eq!(app.dock_peek, Some(PanelId::Layers));
     // Once the dropdown closes with the pointer still away, it hides.
-    let _ = app.update(Message::LayerColorPickerToggle("0".to_string()));
+    let _ = app.update(Message::Layer(LayerMsg::ColorPickerToggle("0".to_string())));
     let _ = app.on_dock(DockMsg::HoverSettled(app.dock_hover_gen));
     assert_eq!(app.dock_peek, None);
 }
@@ -1030,7 +1030,7 @@ fn drop_down_below_in_an_offset_scrollable() -> (iced::Rectangle, iced::Rectangl
             list.into(),
             None,
             iced::Length::Shrink,
-            Message::PropEditChoiceToggle("transparency"),
+            Message::Prop(PropMsg::EditChoiceToggle("transparency")),
         );
         let pallet = scrollable(column![Space::new().height(300), dd]).height(500);
         row![
@@ -1197,10 +1197,10 @@ fn hovering_a_strip_icon_reveals_an_auto_hiding_edge_in_the_real_view() {
 fn layers_ribbon_button_opens_the_pallet_without_staying_highlighted() {
     let mut app = dock_app();
     // The ribbon's LAYERS button runs the LAYERS command.
-    let click = || Message::RibbonToolClick {
+    let click = || Message::Ribbon(RibbonMsg::ToolClick {
         tool_id: "LAYERS".to_string(),
         event: crate::modules::ModuleEvent::Command("LAYERS".to_string()),
-    };
+    });
     let _ = app.update(click());
     assert!(app.show_layers);
     assert_eq!(app.ribbon.active_tool(), None);
@@ -2111,10 +2111,10 @@ fn authoring_palettes_ribbon_toggle_and_dock_close_leave_document_and_history_un
     let i = app.active_tab;
     let before = app.tabs[i].scene.document.clone();
     let history = app.tabs[i].history.undo_stack.len();
-    let click = || Message::RibbonToolClick {
+    let click = || Message::Ribbon(RibbonMsg::ToolClick {
         tool_id: "BAUTHORPALETTE".into(),
         event: crate::modules::ModuleEvent::Command("BAUTHORPALETTE".into()),
-    };
+    });
     let _ = app.update(click());
     assert!(app.dock_panel_visible(PanelId::AuthoringPalettes));
     assert!(app.ribbon.show_authoring_palettes);
@@ -2193,10 +2193,10 @@ fn authoring_palettes_toggle_keeps_the_running_drawing_command() {
     let mut app = authoring_app();
     let _ = app.dispatch_command("LINE");
     assert!(app.tabs[app.active_tab].active_cmd.is_some());
-    let _ = app.update(Message::RibbonToolClick {
+    let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
         tool_id: "BAUTHORPALETTE".into(),
         event: crate::modules::ModuleEvent::Command("BAUTHORPALETTE".into()),
-    });
+    }));
     assert!(app.tabs[app.active_tab].active_cmd.is_some());
     let _ = app.dispatch_command("BAUTHORPALETTECLOSE");
     assert!(app.tabs[app.active_tab].active_cmd.is_some());
@@ -3275,6 +3275,9 @@ type Task = iced::Task<Message>;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::app::tool_windows::tests::focus_targets;
+use crate::ui::window::layers::LayerMsg;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::properties::PropMsg;
 
 /// A dock app whose main window stands at the screen's origin, with Quick
 /// Calc in a window of its own on a second screen to the right (physical

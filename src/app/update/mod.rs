@@ -10,6 +10,10 @@ use crate::ui::window::wblock::WblockMsg;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::attribute_editor::AttrMsg;
+use crate::ui::window::layer_state_manager::LayerStateMsg;
+use crate::ui::window::layers::LayerMsg;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::properties::PropMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit

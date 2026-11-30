@@ -8,6 +8,7 @@ use crate::ui::kit;
 use crate::ui::style::kit_metrics as km;
 use iced::widget::{Space, button, column, container, row, stack, text};
 use iced::{Element, Fill};
+use crate::ui::ribbon::RibbonMsg;
 
 /// Size of a tool's icon in the catalog, and the height of its row.
 const TOOL_ICON: f32 = 24.0;
@@ -261,10 +262,10 @@ fn catalog(
         } else {
             base
         };
-        let message = enabled.then(|| Message::RibbonToolClick {
+        let message = enabled.then(|| Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: if parameter_set.is_some() { format!("BPARAMETERSET_{}", label.to_ascii_uppercase().replace(' ', "_")) } else if geometry_action || lookup_action {format!("BACTION_{}",label.to_ascii_uppercase())}else if properties_table_action {"BPROPERTIESTABLE".into()}else{format!("BPARAMETER_{}", label.to_ascii_uppercase())},
             event: crate::modules::ModuleEvent::Command(if parameter_set.is_some() { format!("BPARAMETERSET {label}") } else if geometry_action || lookup_action {format!("BACTION {}",label.to_ascii_uppercase())}else if properties_table_action {"BPROPERTIESTABLE".into()}else{format!("BPARAMETER {}", label.to_ascii_uppercase())}),
-        });
+        }));
         let description = if visibility {
             crate::t!(visibility_error
                 .unwrap_or("Place a visibility parameter, then use BVSTATE to manage its states."))
@@ -358,10 +359,10 @@ fn constraint_row(tool: ToolDef) -> Element<'static, Message> {
     container(tool_row(
         label,
         icon,
-        Some(Message::RibbonToolClick {
+        Some(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: tool.id.into(),
             event: tool.event,
-        }),
+        })),
         &description,
     ))
     .id(format!("authoring-tool-{}", tool.id))

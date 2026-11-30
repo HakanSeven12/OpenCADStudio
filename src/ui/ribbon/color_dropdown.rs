@@ -15,6 +15,7 @@ use crate::ui::style::{chrome, text as ui_text};
 use document::types::Color as AcadColor;
 use iced::widget::{button, column, container, row, text, Space};
 use iced::{Background, Border, Element, Length, Padding, Theme};
+use crate::ui::ribbon::RibbonMsg;
 
 pub const PANEL_W: f32 = 202.0;
 const SWATCH_SIZE: f32 = 18.0;
@@ -96,7 +97,7 @@ fn swatch_btn<'a>(color: AcadColor, cur_color: AcadColor) -> Element<'a, Message
             .width(Length::Fixed(SWATCH_SIZE))
             .height(Length::Fixed(SWATCH_SIZE)),
     )
-    .on_press(Message::RibbonColorChanged(color))
+    .on_press(Message::Ribbon(RibbonMsg::ColorChanged(color)))
     .style(move |theme: &Theme, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
@@ -186,7 +187,7 @@ fn logical_row<'a>(
             .spacing(8)
             .align_y(iced::Center),
     )
-    .on_press(Message::RibbonColorChanged(color))
+    .on_press(Message::Ribbon(RibbonMsg::ColorChanged(color)))
     .style(crate::ui::kit::dropdown_row_style)
     .padding([3, 4])
     .width(Length::Fill)
@@ -221,10 +222,10 @@ pub fn layer_color_dropdown_panel<'a>(
     layer: String,
 ) -> Element<'a, Message> {
     color_panel(active_color, recent_colors, None, false).map(move |message| match message {
-        Message::RibbonColorChanged(color) => Message::RibbonLayerColorChanged {
+        Message::Ribbon(RibbonMsg::ColorChanged(color)) => Message::Ribbon(RibbonMsg::LayerColorChanged {
             layer: layer.clone(),
             color,
-        },
+        }),
         Message::OpenColorWindow(_, color) => Message::OpenColorWindow(
             crate::ui::messages::ColorPickTarget::RibbonLayer(layer.clone()),
             color,

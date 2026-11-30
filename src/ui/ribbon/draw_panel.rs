@@ -19,6 +19,7 @@ use crate::ui::icons;
 use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
 use crate::ui::wrap_bar::{dropdown_bounds, recent_bounds, PosReport};
 use crate::ui::window::xref_manager::XrefMsg;
+use crate::ui::ribbon::RibbonMsg;
 
 /// The title strip at the bottom of a panel and the line over it, which an
 /// open slide-out covers.
@@ -72,10 +73,10 @@ pub(super) fn slide_out_id(key: &str) -> Option<&'static str> {
 /// The message the dialog launcher of a panel sends: its command, run like a
 /// ribbon button's.
 pub(super) fn launcher_message(command: &'static str) -> Message {
-    Message::RibbonToolClick {
+    Message::Ribbon(RibbonMsg::ToolClick {
         tool_id: command.to_string(),
         event: crate::modules::ModuleEvent::Command(command.to_string()),
-    }
+    })
 }
 
 /// What the open slide-out or tool submenu `id` offers, as (dropdown id,
@@ -586,7 +587,7 @@ fn text_layers<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
                 .into(),
             None => Space::new().width(SWATCH).height(SWATCH).into(),
         };
-        let msg = Message::RibbonTextLayer(value);
+        let msg = Message::Ribbon(RibbonMsg::TextLayer(value));
         let item: Element<'a, Message> = button(
             row![swatch, text(label.clone()).size(ui_text::UI)]
                 .spacing(6)

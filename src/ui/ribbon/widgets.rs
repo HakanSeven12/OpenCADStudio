@@ -26,6 +26,7 @@ use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
 use crate::ui::wrap_bar::PosReport;
 
 use super::LayerInfo;
+use crate::ui::ribbon::RibbonMsg;
 
 /// Live on/off state of every ribbon toggle button. Passed as a single value
 /// through the render path so adding a new toggle only touches `is_active_tool`
@@ -770,7 +771,7 @@ fn labeled_tool<'a>(
     .spacing(metrics::LABEL_GAP)
     .align_y(iced::Center);
     let btn = button(content)
-        .on_press(Message::RibbonToolClick { tool_id, event })
+        .on_press(Message::Ribbon(RibbonMsg::ToolClick { tool_id, event }))
         .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
         .width(width)
         .height(ROW_H)
@@ -840,7 +841,7 @@ fn small_button<'a>(
             let tool_id = t.id.to_string();
             let tip_text = tool_tip_text(&t!(t.label), t.id);
             let btn = button(make_icon(t.icon, SMALL_ICON))
-                .on_press(Message::RibbonToolClick { tool_id, event })
+                .on_press(Message::Ribbon(RibbonMsg::ToolClick { tool_id, event }))
                 .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
                 .width(Fill)
                 .height(ROW_H)
@@ -904,10 +905,10 @@ fn small_button<'a>(
             let tip_text = tool_tip_text(&t!(cur_label), last);
 
             let icon_btn = button(make_icon(cur_icon, SMALL_ICON))
-                .on_press(Message::RibbonToolClick {
+                .on_press(Message::Ribbon(RibbonMsg::ToolClick {
                     tool_id: last.to_string(),
                     event: ModuleEvent::Command(last.to_string()),
-                })
+                }))
                 .style(move |theme: &Theme, status| split_part_style(theme, active, status))
                 .width(Fill)
                 .height(ROW_H)
@@ -1002,10 +1003,10 @@ fn small_button<'a>(
                 .on_press(if is_disabled_item(last) {
                     Message::ToggleRibbonDropdown(id.to_string())
                 } else {
-                    Message::RibbonToolClick {
+                    Message::Ribbon(RibbonMsg::ToolClick {
                         tool_id: last.to_string(),
                         event: ModuleEvent::Command(last.to_string()),
-                    }
+                    })
                 })
                 .style(move |theme: &Theme, status| split_part_style(theme, active, status))
                 .width(Fill)
@@ -1139,10 +1140,10 @@ pub(super) fn render_large_dropdown<'a>(
             .align_x(iced::Center)
             .align_y(iced::Bottom),
     )
-    .on_press(Message::RibbonToolClick {
+    .on_press(Message::Ribbon(RibbonMsg::ToolClick {
         tool_id: last.to_string(),
         event: ModuleEvent::Command(last.to_string()),
-    })
+    }))
     .style(move |theme: &Theme, status| split_part_style(theme, active, status))
     .width(Fill)
     // The face lights to a pixel above the arrow part.
@@ -1332,7 +1333,7 @@ fn large_item<'a>(
                 .spacing(2)
                 .width(Fill),
             )
-            .on_press(Message::RibbonToolClick { tool_id, event })
+            .on_press(Message::Ribbon(RibbonMsg::ToolClick { tool_id, event }))
             .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
             .width(Fill)
             .height(Length::Fixed(LARGE_H))
@@ -1768,8 +1769,8 @@ pub(crate) const TEXT_HEIGHT_ID: &str = "ribbon_text_height";
 fn text_find_box<'a>(value: &str) -> Element<'a, Message> {
     let input = iced::widget::text_input(&t!("Find text"), value)
         .id(iced::widget::Id::new(TEXT_FIND_ID))
-        .on_input(Message::RibbonTextFind)
-        .on_submit(Message::RibbonTextFindSubmit)
+        .on_input(|v0| Message::Ribbon(RibbonMsg::TextFind(v0)))
+        .on_submit(Message::Ribbon(RibbonMsg::TextFindSubmit))
         .size(ui_text::UI)
         .padding([3, 6])
         .width(Fill);
@@ -1777,7 +1778,7 @@ fn text_find_box<'a>(value: &str) -> Element<'a, Message> {
         IconKind::Svg(include_bytes!("../../../assets/icons/find.svg")),
         14.0,
     ))
-    .on_press(Message::RibbonTextFindSubmit)
+    .on_press(Message::Ribbon(RibbonMsg::TextFindSubmit))
     .style(move |theme: &Theme, status| tool_btn_style(theme, false, status))
     .padding(3);
     let search = crate::ui::kit::tooltip(search, t!("Find text").into_owned(), TipPos::Bottom);
@@ -1792,8 +1793,8 @@ fn text_find_box<'a>(value: &str) -> Element<'a, Message> {
 fn text_height_box<'a>(value: &str) -> Element<'a, Message> {
     let input = iced::widget::text_input("", value)
         .id(iced::widget::Id::new(TEXT_HEIGHT_ID))
-        .on_input(Message::RibbonTextHeight)
-        .on_submit(Message::RibbonTextHeightSubmit)
+        .on_input(|v0| Message::Ribbon(RibbonMsg::TextHeight(v0)))
+        .on_submit(Message::Ribbon(RibbonMsg::TextHeightSubmit))
         .size(ui_text::UI)
         .padding([3, 6])
         .width(Fill);
@@ -1825,10 +1826,10 @@ pub fn module_event_to_message(event: ModuleEvent) -> Message {
         // Needs the tool context + async picker — route through the normal
         // ribbon-click handler rather than a direct 1:1 message.
         e @ (ModuleEvent::PluginFileDialog { .. } | ModuleEvent::PluginFolderDialog { .. }) => {
-            Message::RibbonToolClick {
+            Message::Ribbon(RibbonMsg::ToolClick {
                 tool_id: String::new(),
                 event: e,
-            }
+            })
         }
     }
 }

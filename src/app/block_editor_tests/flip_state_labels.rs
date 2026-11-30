@@ -7,6 +7,7 @@ use crate::scene::{
     block_orientation_parameter as orientation, block_parameter_properties as native,
 };
 use crate::ui::properties::FieldKey;
+use crate::ui::properties::PropMsg;
 
 const BASE: &str = "  Ouvert — مفتوح — 1 + 2  ";
 const FLIPPED: &str = "Fermé — 關閉 \\ literal";
@@ -44,11 +45,11 @@ fn setup() -> (OpenCADStudio, Handle, Handle, Handle) {
 }
 
 fn edit(app: &mut OpenCADStudio, field: &'static str, value: &str) {
-    let _ = app.update(Message::PropGeomInput {
+    let _ = app.update(Message::Prop(PropMsg::GeomInput {
         field,
         value: value.into(),
-    });
-    let _ = app.update(Message::PropGeomCommit(field));
+    }));
+    let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
 }
 
 fn labels(doc: &document::Document, def: Handle, parameter: Handle) -> Vec<String> {
@@ -159,11 +160,11 @@ fn batch_reference_properties_edit_common_numeric_and_state_rows() {
     let before = app.tabs[i].scene.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let submit = |app: &mut OpenCADStudio, key, value: &str| {
-        let _ = app.update(Message::PropBlockInput {
+        let _ = app.update(Message::Prop(PropMsg::BlockInput {
             key,
             value: value.into(),
-        });
-        let _ = app.update(Message::PropBlockCommit(key));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::BlockCommit(key)));
     };
     submit(&mut app, key, "-3");
     assert!(app.tabs[i].scene.document == before);
@@ -205,24 +206,24 @@ fn batch_reference_properties_edit_common_numeric_and_state_rows() {
     assert_eq!(number(&app).0, key);
 
     select(&mut app, other, false);
-    let _ = app.update(Message::PropBlockChoice {
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice {
         key: flip_key,
         index: 1,
-    });
+    }));
     assert!(app.tabs[i].scene.document == changed);
     select(&mut app, other, true);
     assert_ne!(choice(&app).0, flip_key);
     select(&mut app, second, true);
     let (current, _, _) = choice(&app);
-    let _ = app.update(Message::PropBlockChoice {
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice {
         key: flip_key,
         index: 1,
-    });
+    }));
     assert!(app.tabs[i].scene.document == changed);
-    let _ = app.update(Message::PropBlockChoice {
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice {
         key: current,
         index: 1,
-    });
+    }));
     for (reference, flipped) in [(first, true), (second, true), (other, false)] {
         assert_eq!(
             actions::instance::value(&app.tabs[i].scene.document, reference, flip).unwrap(),
@@ -230,10 +231,10 @@ fn batch_reference_properties_edit_common_numeric_and_state_rows() {
         );
     }
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
-    let _ = app.update(Message::PropBlockChoice {
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice {
         key: current,
         index: 1,
-    });
+    }));
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
 }
 
@@ -415,7 +416,7 @@ fn block_flip_authored_labels_drive_reference_choices_and_grip_summaries_in_both
             .id;
         assert!(app.dynamic_grip_tip(insert, id).unwrap().contains(BASE));
         let depth = app.tabs[i].history.undo_stack.len();
-        let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
         assert_eq!(choice(&app).1, 1);
         assert!(app.dynamic_grip_tip(insert, id).unwrap().contains(FLIPPED));
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);

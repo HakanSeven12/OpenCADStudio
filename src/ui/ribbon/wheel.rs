@@ -3,7 +3,7 @@
 //! first and the last. Tabs that do not show are passed over.
 //!
 //! The ribbon is wrapped in [`WheelTabs`], which turns a wheel turn that no
-//! widget inside took (a scrolling list, say) into `Message::RibbonWheel`;
+//! widget inside took (a scrolling list, say) into `|v0| Message::Ribbon(RibbonMsg::Wheel(v0))`;
 //! [`Ribbon::on_wheel`] then decides whether, and where, to step.
 
 use iced::advanced::layout::{self, Layout};
@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use super::{Opener, Ribbon, RibbonMinimize};
 use crate::app::Message;
+use crate::ui::ribbon::RibbonMsg;
 
 /// Pixels of touchpad scrolling that make one step.
 const PIXELS_PER_STEP: f32 = 50.0;
@@ -129,10 +130,10 @@ impl Ribbon {
     }
 }
 
-/// The ribbon, sending `Message::RibbonWheel` for a wheel turn over it that
+/// The ribbon, sending `|v0| Message::Ribbon(RibbonMsg::Wheel(v0))` for a wheel turn over it that
 /// nothing inside took and that no modifier key changes. On each redraw it
 /// also asks `stale` whether the view was built on measurements the layout
-/// has since replaced, and if so sends `Message::RibbonRefit` for a fresh
+/// has since replaced, and if so sends `Message::Ribbon(RibbonMsg::Refit)` for a fresh
 /// view.
 pub(super) struct WheelTabs<'a> {
     content: Element<'a, Message>,
@@ -149,7 +150,7 @@ impl<'a> WheelTabs<'a> {
         }
     }
 
-    /// Ask for a fresh view (`Message::RibbonRefit`) on a redraw while
+    /// Ask for a fresh view (`Message::Ribbon(RibbonMsg::Refit)`) on a redraw while
     /// `stale` holds.
     pub(super) fn refit_when(mut self, stale: impl Fn() -> bool + 'a) -> Self {
         self.stale = Some(Box::new(stale));
@@ -205,7 +206,7 @@ impl<'a> Widget<Message, Theme, Renderer> for WheelTabs<'a> {
         // the last layout's measurements may no longer hold.
         if let Event::Window(iced::window::Event::RedrawRequested(_)) = event {
             if self.stale.as_ref().is_some_and(|stale| stale()) {
-                shell.publish(Message::RibbonRefit);
+                shell.publish(Message::Ribbon(RibbonMsg::Refit));
             }
         }
         self.content.as_widget_mut().update(
@@ -224,7 +225,7 @@ impl<'a> Widget<Message, Theme, Renderer> for WheelTabs<'a> {
                 && !shell.is_event_captured()
                 && cursor.is_over(layout.bounds())
             {
-                shell.publish(Message::RibbonWheel(*delta));
+                shell.publish(Message::Ribbon(RibbonMsg::Wheel(*delta)));
                 shell.capture_event();
             }
         }
@@ -536,7 +537,7 @@ mod tests {
         ui.simulate(events);
         ui.into_messages()
             .filter_map(|message| match message {
-                Message::RibbonWheel(delta) => Some(delta),
+                Message::Ribbon(RibbonMsg::Wheel(delta)) => Some(delta),
                 _ => None,
             })
             .collect()
@@ -746,7 +747,7 @@ mod view_tests {
             })]);
             assert!(ui
                 .into_messages()
-                .any(|message| matches!(message, Message::RibbonWheel(_))));
+                .any(|message| matches!(message, Message::Ribbon(RibbonMsg::Wheel(_)))));
         });
     }
 }

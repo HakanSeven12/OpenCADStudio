@@ -9,6 +9,9 @@ use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::attribute_editor::AttrMsg;
 use crate::ui::window::print_all::PrintMsg;
 use crate::ui::window::plot::PlotMsg;
+use crate::ui::window::layers::LayerMsg;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::properties::PropMsg;
 
 pub(crate) fn control_color(value: &Value) -> Result<document::types::Color, Value> {
     crate::entities::common::color_from_json(value).map_err(|error| failure("invalid_color", error))
@@ -1789,11 +1792,11 @@ impl OpenCADStudio {
             | PropValue::PlainText(_)
             | PropValue::Hyperlink(_)
             | PropValue::EditChoice { .. } => {
-                let input = self.update(Message::PropGeomInput {
+                let input = self.update(Message::Prop(PropMsg::GeomInput {
                     field: p.field,
                     value,
-                });
-                let commit = self.update(Message::PropGeomCommit(p.field));
+                }));
+                let commit = self.update(Message::Prop(PropMsg::GeomCommit(p.field)));
                 Task::batch([input, commit])
             }
             PropValue::Choice { options, .. } | PropValue::ChoiceWithTooltip { options, .. } => {
@@ -1803,32 +1806,32 @@ impl OpenCADStudio {
                         "Value is not an available option",
                     ));
                 }
-                self.update(Message::PropGeomChoiceChanged {
+                self.update(Message::Prop(PropMsg::GeomChoiceChanged {
                     field: p.field,
                     value,
-                })
+                }))
             }
-            PropValue::LayerChoice(_) => self.update(Message::PropLayerChanged(value)),
-            PropValue::LinetypeChoice(_) => self.update(Message::PropLinetypeChanged(value)),
+            PropValue::LayerChoice(_) => self.update(Message::Prop(PropMsg::LayerChanged(value))),
+            PropValue::LinetypeChoice(_) => self.update(Message::Prop(PropMsg::LinetypeChanged(value))),
             PropValue::HatchPatternChoice(_) => {
-                self.update(Message::PropHatchPatternChanged(value))
+                self.update(Message::Prop(PropMsg::HatchPatternChanged(value)))
             }
             PropValue::BoolToggle { field, value: old } => {
                 let v = raw
                     .as_bool()
                     .ok_or_else(|| failure("invalid_value", "Expected boolean"))?;
                 if old != v {
-                    self.update(Message::PropBoolToggle(field))
+                    self.update(Message::Prop(PropMsg::BoolToggle(field)))
                 } else {
                     Task::none()
                 }
             }
             PropValue::AttrText { tag, .. } => {
-                let input = self.update(Message::PropAttrInput {
+                let input = self.update(Message::Prop(PropMsg::AttrInput {
                     tag: tag.clone(),
                     value,
-                });
-                let commit = self.update(Message::PropAttrCommit(tag));
+                }));
+                let commit = self.update(Message::Prop(PropMsg::AttrCommit(tag)));
                 Task::batch([input, commit])
             }
             PropValue::ColorChoice(_)
@@ -1836,7 +1839,7 @@ impl OpenCADStudio {
             | PropValue::ColorVaries => {
                 let color = control_color(raw)?;
                 if p.field == "background_color" {
-                    self.update(Message::PropBgColorChanged(color))
+                    self.update(Message::Prop(PropMsg::BgColorChanged(color)))
                 } else if matches!(
                     p.field,
                     "gradient_color_1"
@@ -1851,25 +1854,25 @@ impl OpenCADStudio {
                         | "background_fill_color"
                         | "indicator_fill_color"
                 ) {
-                    self.update(Message::PropColorFieldChanged {
+                    self.update(Message::Prop(PropMsg::ColorFieldChanged {
                         field: p.field.into(),
                         color,
-                    })
+                    }))
                 } else {
-                    self.update(Message::PropColorChanged(color))
+                    self.update(Message::Prop(PropMsg::ColorChanged(color)))
                 }
             }
             PropValue::LwChoice(_) | PropValue::LwVaries => {
-                self.update(Message::PropLwChanged(control_lineweight(raw)?))
+                self.update(Message::Prop(PropMsg::LwChanged(control_lineweight(raw)?)))
             }
             PropValue::FieldLwChoice { field, .. } | PropValue::FieldLwVaries { field } => self
-                .update(Message::PropFieldLwChanged {
+                .update(Message::Prop(PropMsg::FieldLwChanged {
                     field,
                     value: control_lineweight(raw)?,
-                }),
+                })),
             PropValue::BlockNumber { key, .. } => {
-                let input = self.update(Message::PropBlockInput { key, value });
-                let commit = self.update(Message::PropBlockCommit(key));
+                let input = self.update(Message::Prop(PropMsg::BlockInput { key, value }));
+                let commit = self.update(Message::Prop(PropMsg::BlockCommit(key)));
                 Task::batch([input, commit])
             }
             PropValue::BlockChoice { key, options, .. } => {
@@ -1881,7 +1884,7 @@ impl OpenCADStudio {
                         (index < options.len()).then_some(index)
                     })
                     .ok_or_else(|| failure("invalid_choice", "Value is not an available option"))?;
-                self.update(Message::PropBlockChoice { key, index })
+                self.update(Message::Prop(PropMsg::BlockChoice { key, index }))
             }
             PropValue::ReadOnly(_) | PropValue::ReadOnlyWithTooltip { .. } => {
                 return Err(failure("readonly_property", "Property cannot be edited"))
@@ -3232,7 +3235,7 @@ impl OpenCADStudio {
                 // the window itself.
                 if let Some(text) = string(req, "value")?.strip_prefix("ribbon=") {
                     self.ribbon.text_find = text.to_string();
-                    return Ok(iced::Task::done(Message::RibbonTextFindSubmit));
+                    return Ok(iced::Task::done(Message::Ribbon(RibbonMsg::TextFindSubmit)));
                 }
                 if !self.focus_dialog(crate::app::ModalKind::FindReplace) {
                     return Err(failure("no_dialog", "The Find and Replace window is not open"));
@@ -5457,12 +5460,12 @@ impl OpenCADStudio {
                     return Err(failure("unknown_layer", "Layer does not exist"));
                 }
                 match name {
-                    "layer_visible" => Message::LayerToggleVisible(layer),
-                    "layer_locked" => Message::LayerToggleLock(layer),
-                    "layer_frozen" => Message::LayerToggleFreeze(layer),
+                    "layer_visible" => Message::Layer(LayerMsg::ToggleVisible(layer)),
+                    "layer_locked" => Message::Layer(LayerMsg::ToggleLock(layer)),
+                    "layer_frozen" => Message::Layer(LayerMsg::ToggleFreeze(layer)),
                     _ => {
-                        let select = self.update(Message::LayerSelect(layer));
-                        let current = self.update(Message::LayerSetCurrent);
+                        let select = self.update(Message::Layer(LayerMsg::Select(layer)));
+                        let current = self.update(Message::Layer(LayerMsg::SetCurrent));
                         return Ok(Task::batch([select, current]));
                     }
                 }

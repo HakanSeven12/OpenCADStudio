@@ -8,6 +8,7 @@ use crate::app::{Message, OpenCADStudio};
 use crate::ui::interface_settings::{InterfaceMsg, Snapshot, INTERFACE_SETTINGS_ID};
 use crate::ui::ribbon::RibbonLayout;
 use crate::ui::window::options::OptionsMsg;
+use crate::ui::ribbon::RibbonMsg;
 
 /// The theme names the popover offers: every built-in theme, then Custom.
 /// Built once; the list does not change while the app runs.
@@ -86,9 +87,9 @@ impl OpenCADStudio {
             InterfaceMsg::PanelTitles(on) => self.edit_ribbon_layout(|layout| {
                 layout.show_panel_titles = on;
             }),
-            InterfaceMsg::Centered(on) => return self.update(Message::RibbonCenteredChanged(on)),
+            InterfaceMsg::Centered(on) => return self.update(Message::Ribbon(RibbonMsg::CenteredChanged(on))),
             InterfaceMsg::WheelTabs(on) => {
-                return self.update(Message::RibbonWheelTabsChanged(on));
+                return self.update(Message::Ribbon(RibbonMsg::WheelTabsChanged(on)));
             }
             InterfaceMsg::Toolbar {
                 module,

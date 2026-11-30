@@ -101,7 +101,7 @@ pub fn view_window<'a>(
             list_row(
                 name.clone(),
                 state.selected_from.as_deref() == Some(name.as_str()),
-                Message::LayerTranslatorSelectFrom(name.clone()),
+                Message::LayerTranslator(LayerTranslatorMsg::SelectFrom(name.clone())),
             )
         })
         .collect();
@@ -112,7 +112,7 @@ pub fn view_window<'a>(
             list_row(
                 target.name.clone(),
                 state.selected_to.as_deref() == Some(target.name.as_str()),
-                Message::LayerTranslatorSelectTo(target.name.clone()),
+                Message::LayerTranslator(LayerTranslatorMsg::SelectTo(target.name.clone())),
             )
         })
         .collect();
@@ -125,7 +125,7 @@ pub fn view_window<'a>(
                     .size(12)
                     .width(Fill),
                 button(text(t!("Remove")).size(11))
-                    .on_press(Message::LayerTranslatorUnmap(mapping.from.clone()))
+                    .on_press(Message::LayerTranslator(LayerTranslatorMsg::Unmap(mapping.from.clone())))
                     .style(button::text)
                     .padding([2, 6]),
             ]
@@ -144,13 +144,13 @@ pub fn view_window<'a>(
     let can_map = state.selected_from.is_some() && state.selected_to.is_some();
     let controls = row![
         button(text(t!("Load…")).size(12))
-            .on_press(Message::LayerTranslatorLoad)
+            .on_press(Message::LayerTranslator(LayerTranslatorMsg::Load))
             .padding([4, 10]),
         button(text(t!("Map")).size(12))
-            .on_press_maybe(can_map.then_some(Message::LayerTranslatorMap))
+            .on_press_maybe(can_map.then_some(Message::LayerTranslator(LayerTranslatorMsg::Map)))
             .padding([4, 10]),
         button(text(t!("Map same")).size(12))
-            .on_press_maybe((!state.targets.is_empty()).then_some(Message::LayerTranslatorMapSame))
+            .on_press_maybe((!state.targets.is_empty()).then_some(Message::LayerTranslator(LayerTranslatorMsg::MapSame)))
             .padding([4, 10]),
         Space::new().width(Fill),
         loaded,
@@ -160,12 +160,12 @@ pub fn view_window<'a>(
 
     let options = row![
         checkbox(state.force_bylayer)
-            .on_toggle(Message::LayerTranslatorForceByLayer)
+            .on_toggle(|v0| Message::LayerTranslator(LayerTranslatorMsg::ForceByLayer(v0)))
             .size(14),
         text(t!("Force objects to ByLayer")).size(11),
         Space::new().width(Length::Fixed(10.0)),
         checkbox(state.write_log)
-            .on_toggle(Message::LayerTranslatorWriteLog)
+            .on_toggle(|v0| Message::LayerTranslator(LayerTranslatorMsg::WriteLog(v0)))
             .size(14),
         text(t!("Write translation log")).size(11),
     ]
@@ -175,17 +175,17 @@ pub fn view_window<'a>(
     let actions = row![
         button(text(t!("Save mappings…")).size(12))
             .on_press_maybe(
-                (!state.mappings.is_empty()).then_some(Message::LayerTranslatorSaveMappings)
+                (!state.mappings.is_empty()).then_some(Message::LayerTranslator(LayerTranslatorMsg::SaveMappings))
             )
             .padding([4, 10]),
         button(text(t!("Load mappings…")).size(12))
-            .on_press(Message::LayerTranslatorLoadMappings)
+            .on_press(Message::LayerTranslator(LayerTranslatorMsg::LoadMappings))
             .padding([4, 10]),
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
         dialog_button_styled_opt(
             t!("Translate"),
-            (!state.mappings.is_empty()).then_some(Message::LayerTranslatorTranslate),
+            (!state.mappings.is_empty()).then_some(Message::LayerTranslator(LayerTranslatorMsg::Translate)),
             button::primary,
         ),
     ]
@@ -214,4 +214,43 @@ pub fn view_window<'a>(
     .padding(10)
     .width(sizing.width)
     .into()
+}
+
+/// The Layer Translator: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum LayerTranslatorMsg {
+    // ── Layer Translator (#624) ──────────────────────────────────────────
+    /// Pick the drawing whose layers become the translation targets.
+    Load,
+    /// A target set was read from `path`.
+    Loaded(std::path::PathBuf),
+    /// Web: a standards drawing picked and parsed in the browser, with the
+    /// target layers already extracted — a name-only path has nothing behind
+    /// it for `load_targets` to read. `Ok(None)` = cancelled.
+    #[cfg(target_arch = "wasm32")]
+    LoadedWeb(
+        Result<
+            Option<(
+                String,
+                Vec<crate::modules::draw::layers::laytrans::TargetLayer>,
+            )>,
+            String,
+        >,
+    ),
+    SelectFrom(String),
+    SelectTo(String),
+    /// Pair the two selected layers.
+    Map,
+    /// Pair every layer the two drawings name alike.
+    MapSame,
+    /// Drop the mapping that starts at this layer.
+    Unmap(String),
+    ForceByLayer(bool),
+    WriteLog(bool),
+    SaveMappings,
+    LoadMappings,
+    /// Path chosen for saving or loading mappings.
+    MappingsPath(std::path::PathBuf, bool),
+    /// Apply every mapping.
+    Translate,
 }

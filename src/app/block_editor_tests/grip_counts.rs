@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::properties::PropMsg;
 
 #[test]
 fn block_grip_count_command_and_properties_are_atomic_and_undoable() {
@@ -28,18 +29,18 @@ fn block_grip_count_command_and_properties_are_atomic_and_undoable() {
     );
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     let changed = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropGeomInput {
+    let _ = app.update(Message::Prop(PropMsg::GeomInput {
         field: "authoring_grip_count",
         value: "3".into(),
-    });
-    let _ = app.update(Message::PropGeomCommit("authoring_grip_count"));
+    }));
+    let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_grip_count")));
     assert_eq!(app.tabs[i].scene.document, changed);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
-    let _ = app.update(Message::PropGeomInput {
+    let _ = app.update(Message::Prop(PropMsg::GeomInput {
         field: "authoring_grip_count",
         value: "0".into(),
-    });
-    let _ = app.update(Message::PropGeomCommit("authoring_grip_count"));
+    }));
+    let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_grip_count")));
     assert_eq!(
         config::count(&app.tabs[i].scene.document, definition, parameter),
         Some(0)
@@ -167,11 +168,11 @@ fn block_grip_locations_edit_undo_and_drag_in_transformed_references_and_test_bl
             ("authoring_display_grip_end_x", "20+5"),
             ("authoring_display_grip_end_y", "7"),
         ] {
-            let _ = app.update(Message::PropGeomInput {
+            let _ = app.update(Message::Prop(PropMsg::GeomInput {
                 field,
                 value: value.into(),
-            });
-            let _ = app.update(Message::PropGeomCommit(field));
+            }));
+            let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
         }
         assert_eq!(
             app.tabs[source].scene.document.objects[&parameter],
@@ -184,11 +185,11 @@ fn block_grip_locations_edit_undo_and_drag_in_transformed_references_and_test_bl
         );
         assert_eq!(app.tabs[source].history.undo_stack.len(), depth + 2);
         let before = app.tabs[source].scene.document.clone();
-        let _ = app.update(Message::PropGeomInput {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field: "authoring_display_grip_end_y",
             value: "NaN".into(),
-        });
-        let _ = app.update(Message::PropGeomCommit("authoring_display_grip_end_y"));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_display_grip_end_y")));
         assert_eq!(app.tabs[source].scene.document, before);
         app.undo_steps(2);
         assert_eq!(

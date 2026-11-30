@@ -6,6 +6,7 @@ use crate::scene::{
     block_actions as actions, block_distance_parameter as distance,
     block_properties_table as tables,
 };
+use crate::ui::properties::PropMsg;
 
 fn table_fixture(testing: bool) -> (OpenCADStudio, usize, Handle, Handle, Handle, Handle) {
     table_fixture_with_limits(testing, false)
@@ -138,10 +139,10 @@ fn block_table_properties_rows_are_independent_undoable_and_persistent() {
         assert!(labels[2].starts_with("3:"));
         let before = app.tabs[i].scene.document.clone();
         let depth = app.tabs[i].history.undo_stack.len();
-        let _ = app.update(Message::PropBlockChoice { key, index: 0 });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 0 }));
         assert_eq!(app.tabs[i].scene.document, before);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
-        let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
         assert_eq!(row(&app).1, 1);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         let changed = app.tabs[i].scene.document.clone();
@@ -175,10 +176,10 @@ fn block_table_properties_rows_are_independent_undoable_and_persistent() {
                     .collect::<Vec<_>>()
             );
         }
-        let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         // Equal values in a distinct authored row retain their row identity.
-        let _ = app.update(Message::PropBlockChoice { key, index: 2 });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 2 }));
         assert_eq!(row(&app).1, 2);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
         app.undo_steps(1);
@@ -231,7 +232,7 @@ fn block_table_properties_reject_stale_hidden_locked_and_invalid_choices() {
             1,
         ),
     ] {
-        let _ = app.update(Message::PropBlockChoice { key, index });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index }));
         assert_eq!(app.tabs[i].scene.document, before);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     }
@@ -243,7 +244,7 @@ fn block_table_properties_reject_stale_hidden_locked_and_invalid_choices() {
         .unwrap()
         .lock();
     let locked = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
     assert_eq!(app.tabs[i].scene.document, locked);
     app.tabs[i]
         .scene
@@ -264,7 +265,7 @@ fn block_table_properties_reject_stale_hidden_locked_and_invalid_choices() {
     )
     .unwrap();
     let edited = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
     assert_eq!(app.tabs[i].scene.document, edited);
     app.refresh_properties();
     let key = row(&app).0;
@@ -278,7 +279,7 @@ fn block_table_properties_reject_stale_hidden_locked_and_invalid_choices() {
     };
     table.parameter.parameter.show_properties = false;
     let hidden = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
     assert_eq!(app.tabs[i].scene.document, hidden);
     app.refresh_properties();
     assert!(!app.tabs[i]
@@ -296,7 +297,7 @@ fn block_table_properties_show_custom_after_an_independent_parameter_edit() {
     let (mut app, _, _, _, _, _) = table_fixture(false);
     let i = app.active_tab;
     let key = row(&app).0;
-    let _ = app.update(Message::PropBlockChoice { key, index: 2 });
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 2 }));
     assert_eq!(row(&app).1, 2);
     let field = app.tabs[i]
         .properties
@@ -311,14 +312,14 @@ fn block_table_properties_show_custom_after_an_independent_parameter_edit() {
             }
         })
         .unwrap();
-    let _ = app.update(Message::PropBlockInput {
+    let _ = app.update(Message::Prop(PropMsg::BlockInput {
         key: field,
         value: "12".into(),
-    });
-    let _ = app.update(Message::PropBlockCommit(field));
+    }));
+    let _ = app.update(Message::Prop(PropMsg::BlockCommit(field)));
     assert_eq!(row(&app).1, usize::MAX);
     let key = row(&app).0;
-    let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
     assert_eq!(row(&app).1, 1);
 }
 
@@ -370,11 +371,11 @@ fn blocks_reports_an_unmatched_table_row_as_present_and_unmatched() {
             _ => None,
         })
         .unwrap();
-    let _ = app.update(Message::PropBlockInput {
+    let _ = app.update(Message::Prop(PropMsg::BlockInput {
         key: field,
         value: "12".into(),
-    });
-    let _ = app.update(Message::PropBlockCommit(field));
+    }));
+    let _ = app.update(Message::Prop(PropMsg::BlockCommit(field)));
     assert_eq!(row(&app).1, usize::MAX);
     let (unmatched, _) = app.control_request(serde_json::json!({
         "op": "blocks",
@@ -428,7 +429,7 @@ fn block_table_properties_wrap_angles_and_display_degrees_without_actions() {
         .parse()
         .unwrap();
     assert!((displayed - 450.).abs() < 1e-9);
-    let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
     assert_eq!(row(&app).1, 1);
     let p = actions::all_parameters(&app.tabs[i].scene.document, def)
         .into_iter()
@@ -456,7 +457,7 @@ fn block_table_properties_reject_shared_scratch_references_and_edit_nested_rows(
         .unwrap();
     let before = app.tabs[i].scene.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
-    let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
     assert_eq!(app.tabs[i].scene.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
 
@@ -488,7 +489,7 @@ fn block_table_properties_reject_shared_scratch_references_and_edit_nested_rows(
     assert_eq!(key.insert, nested);
     assert!(key.editor_session.is_some());
     assert_eq!(selected, 0);
-    let _ = app.update(Message::PropBlockChoice { key, index: 2 });
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 2 }));
     assert_eq!(row(&app).1, 2);
     assert_eq!(
         crate::scene::block_parameter_properties::current_table_row(
@@ -510,7 +511,7 @@ fn block_table_properties_reject_rows_that_conflict_with_parameter_value_sets() 
         let before = app.tabs[i].scene.document.clone();
         let depth = app.tabs[i].history.undo_stack.len();
         let key = row(&app).0;
-        let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
         assert!(
             app.tabs[i].scene.document == before,
             "testing={testing}: {:?}",
@@ -593,7 +594,7 @@ fn block_table_properties_preserve_both_polar_components_in_either_column_order(
             app.tabs[i].selected_handle = Some(insert);
             app.refresh_properties();
             let key = row(&app).0;
-            let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+            let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
             assert_eq!(
                 row(&app).1,
                 1,
@@ -903,7 +904,7 @@ fn an_open_value_list_marks_the_row_selected_after_it_opened() {
         "the list opens on the lone selected reference"
     );
     let key = row(&app).0;
-    let _ = app.update(Message::PropBlockChoice { key, index: 2 });
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 2 }));
     assert!(
         app.table_popup.is_some(),
         "choosing a row on the panel does not close the list belonging to that reference"
@@ -949,7 +950,7 @@ fn block_table_properties_and_grip_popup_refresh_the_same_indexed_row() {
         .unwrap();
         app.refresh_properties();
         let key = row(&app).0;
-        let _ = app.update(Message::PropBlockChoice { key, index: 2 });
+        let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 2 }));
         assert_eq!(row(&app).1, 2);
         assert_eq!(app.tabs[i].table_grip.as_ref().unwrap().current, Some(2));
         app.open_table_popup();
@@ -1087,7 +1088,7 @@ fn block_table_row_history_preserves_transported_linear_frames() {
                 }
             };
             check(&app, 0, 0.);
-            let _ = app.update(Message::PropBlockChoice { key, index: 1 });
+            let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
             assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
             check(&app, 1, 10.);
             app.undo_steps(1);

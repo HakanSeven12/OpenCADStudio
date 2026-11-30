@@ -3,6 +3,7 @@ use crate::scene::model::object::PropValue;
 use document::entities::{Insert, Line};
 use document::types::Vector3;
 use document::{EntityType, Handle};
+use crate::ui::properties::PropMsg;
 
 /// The fixture reference is given its own evaluated `*U` copy, the way a
 /// visibility state change isolates an instance, and the definition carries a
@@ -124,10 +125,10 @@ fn block_reference_name_row_stays_editable_through_its_definition() {
         _ => panic!("the reference vanished"),
     };
     assert!(evaluated.starts_with("*U"), "{evaluated}");
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "block",
         value: "EDIT_ME".into(),
-    });
+    }));
     let doc = &app.tabs[i].scene.document;
     let Some(EntityType::Insert(insert)) = doc.get_entity(reference) else {
         panic!("the reference vanished");
@@ -154,7 +155,7 @@ fn block_reference_name_typing_renames_the_authored_definition() {
         crate::ui::properties::FieldKey::Geom("block"),
         "RENAMED".into(),
     );
-    let _ = app.update(Message::PropGeomCommit("block"));
+    let _ = app.update(Message::Prop(PropMsg::GeomCommit("block")));
     let doc = &app.tabs[i].scene.document;
     assert!(
         doc.block_records.get("RENAMED").is_some(),
@@ -224,10 +225,10 @@ fn block_reference_name_choice_drops_the_evaluated_link() {
         Some(EntityType::Insert(insert)) => insert.block_name.clone(),
         _ => panic!("the reference vanished"),
     };
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "block",
         value: "OTHER".into(),
-    });
+    }));
     app.refresh_properties();
     let doc = &app.tabs[i].scene.document;
     let Some(EntityType::Insert(insert)) = doc.get_entity(reference) else {
@@ -309,7 +310,7 @@ fn block_reference_name_typing_an_existing_block_repoints_the_reference() {
         crate::ui::properties::FieldKey::Geom("block"),
         "OTHER".into(),
     );
-    let _ = app.update(Message::PropGeomCommit("block"));
+    let _ = app.update(Message::Prop(PropMsg::GeomCommit("block")));
     let doc = &app.tabs[i].scene.document;
     let Some(EntityType::Insert(insert)) = doc.get_entity(reference) else {
         panic!("the reference vanished");
@@ -372,10 +373,10 @@ fn block_reference_name_pick_survives_a_save_and_reopen() {
     app.tabs[i].scene.select_entity(reference, true);
     app.tabs[i].selected_handle = Some(reference);
     app.refresh_properties();
-    let _ = app.update(Message::PropGeomChoiceChanged {
+    let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
         field: "block",
         value: "OTHER".into(),
-    });
+    }));
     let live = &app.tabs[i].scene.document;
     assert_eq!(
         live.dynamic_definition_for_insert(reference),

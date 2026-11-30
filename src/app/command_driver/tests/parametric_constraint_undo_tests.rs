@@ -1,5 +1,8 @@
+use crate::ui::properties::PropMsg;
+
 #[cfg(test)]
 mod parametric_constraint_undo_tests {
+    use crate::ui::properties::PropMsg;
     use super::super::*;
     use crate::scene::parametric_constraints::{ConstraintKind, ParametricRef, ParametricScope};
 
@@ -887,7 +890,7 @@ mod parametric_constraint_undo_tests {
         });
 
         // Add: the first row is auto-named "param1".
-        let _ = app.update(Message::PropParamAddNew);
+        let _ = app.update(Message::Prop(PropMsg::ParamAddNew));
         assert!(app.tabs[app.active_tab]
             .scene
             .named_parameters()
@@ -901,11 +904,11 @@ mod parametric_constraint_undo_tests {
 
         // Rename param1 -> len (commit-on-submit, not per keystroke: input
         // alone must not touch the table yet).
-        let _ = app.update(Message::PropParamInput {
+        let _ = app.update(Message::Prop(PropMsg::ParamInput {
             index,
             field: ParamField::Name,
             value: "len".to_string(),
-        });
+        }));
         assert!(
             app.tabs[app.active_tab]
                 .scene
@@ -913,10 +916,10 @@ mod parametric_constraint_undo_tests {
                 .contains("param1"),
             "typing alone must not commit"
         );
-        let _ = app.update(Message::PropParamCommit {
+        let _ = app.update(Message::Prop(PropMsg::ParamCommit {
             index,
             field: ParamField::Name,
-        });
+        }));
         assert!(!app.tabs[app.active_tab]
             .scene
             .named_parameters()
@@ -928,15 +931,15 @@ mod parametric_constraint_undo_tests {
 
         // Redefine its formula to 8 and confirm the Distance constraint
         // (already referencing "len" by name, defined before this) re-solves.
-        let _ = app.update(Message::PropParamInput {
+        let _ = app.update(Message::Prop(PropMsg::ParamInput {
             index,
             field: ParamField::Formula,
             value: "8".to_string(),
-        });
-        let _ = app.update(Message::PropParamCommit {
+        }));
+        let _ = app.update(Message::Prop(PropMsg::ParamCommit {
             index,
             field: ParamField::Formula,
-        });
+        }));
         assert_eq!(
             app.tabs[app.active_tab]
                 .scene
@@ -955,7 +958,7 @@ mod parametric_constraint_undo_tests {
         );
 
         // Delete: the row is gone from the table.
-        let _ = app.update(Message::PropParamDelete(index));
+        let _ = app.update(Message::Prop(PropMsg::ParamDelete(index)));
         assert!(!app.tabs[app.active_tab]
             .scene
             .named_parameters()
@@ -981,7 +984,7 @@ mod parametric_constraint_undo_tests {
             .scene
             .select_entity(unrelated, true);
 
-        let _ = app.update(Message::PropConstraintLinkClick(vec![a, b]));
+        let _ = app.update(Message::Prop(PropMsg::ConstraintLinkClick(vec![a, b])));
 
         let selected: std::collections::HashSet<Handle> = app.tabs[app.active_tab]
             .scene

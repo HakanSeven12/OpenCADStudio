@@ -20,6 +20,9 @@ use iced::{Element, Fill, Point, Size, Task, Vector};
 pub use crate::ui::dock::WindowPlacement;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::plot::PlotMsg;
+use crate::ui::window::layer_state_manager::LayerStateMsg;
+use crate::ui::window::layers::LayerMsg;
+use crate::ui::ribbon::RibbonMsg;
 
 /// Where a tool dialog's state lives, which decides what a tab switch does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -540,7 +543,7 @@ impl OpenCADStudio {
                 | Message::PanePressAt(..)
                 | Message::PaneRightPress(_)
                 | Message::PaneMiddlePress(_)
-                | Message::RibbonToolClick { .. }
+                | Message::Ribbon(RibbonMsg::ToolClick { .. })
                 | Message::CommandInput(_)
         ) {
             self.keyboard_tool = None;
@@ -2155,9 +2158,9 @@ pub(in crate::app) mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn open_layer_states_from_manager(app: &mut OpenCADStudio) -> Vec<iced::window::Id> {
-        let (mut targets, messages) = drain(app.update_root(Message::LayerMoreRun(Box::new(
+        let (mut targets, messages) = drain(app.update_root(Message::Layer(LayerMsg::MoreRun(Box::new(
             Message::Command("LAYERSTATE".into()),
-        ))));
+        )))));
         for message in messages {
             targets.extend(focus_targets(app.update_root(message)));
         }
@@ -2204,7 +2207,7 @@ pub(in crate::app) mod tests {
         let _ = dialog_window(&mut app, ModalKind::LayerStateManager);
         let _ = app.update_root(Message::ToolWindow(
             ModalKind::LayerStateManager,
-            Box::new(Message::LayerStateManagerEdit),
+            Box::new(Message::LayerState(LayerStateMsg::ManagerEdit)),
         ));
         let editor = dialog_window(&mut app, ModalKind::LayerStateEditor);
         assert_eq!(editor.opener, Some(manager));
@@ -2219,7 +2222,7 @@ pub(in crate::app) mod tests {
         use crate::ui::dock::DockMsg;
         let (mut app, manager) = app_with_layer_manager_window();
         let start = app.layer_name_col_w;
-        let _ = app.update_root(Message::LayerNameColGrab);
+        let _ = app.update_root(Message::Layer(LayerMsg::NameColGrab));
         let messages = {
             let mut ui = iced_test::simulator(
                 app.os_window_view(manager)

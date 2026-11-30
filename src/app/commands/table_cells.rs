@@ -8,6 +8,7 @@ use crate::app::{Message, OpenCADStudio};
 use document::entities::table::{CellRange, CellStateFlags, TableCell, TableRow};
 use document::entities::Table;
 use iced::Task;
+use crate::ui::ribbon::RibbonMsg;
 
 /// A blank cell carrying `cell`'s own style and state, not its content.
 /// A text or field cell's format stays (its text height among it), as
@@ -1969,10 +1970,10 @@ mod table_cell_ribbon_tests {
     fn the_palette_alignment_buttons_align_the_picked_cells() {
         let (mut app, i, handle) = app_with_cells_picked();
         let tl = crate::ui::ribbon::table_cell_alignments().remove(0);
-        let _ = app.update(Message::RibbonToolClick {
+        let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: tl.id.to_string(),
             event: tl.event.clone(),
-        });
+        }));
         let Some(document::EntityType::Table(t)) = app.tabs[i].scene.document.get_entity(handle)
         else {
             panic!("table")

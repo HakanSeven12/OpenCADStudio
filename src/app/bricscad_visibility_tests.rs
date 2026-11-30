@@ -6,6 +6,7 @@
 use super::*;
 use crate::scene::model::object::{BlockParameterComponent, BlockParameterKey, PropValue};
 use document::Handle;
+use crate::ui::properties::PropMsg;
 
 /// The BricsCAD drawing in `tests/fixtures/bricscad` (see its README), opened
 /// the way the application opens a file.
@@ -102,7 +103,7 @@ fn pick(app: &mut OpenCADStudio, parameter: &str, state: &str) {
         .find(|(label, ..)| label == parameter)
         .unwrap_or_else(|| panic!("no {parameter} row"));
     let index = options.iter().position(|option| option == state).unwrap();
-    let _ = app.update(Message::PropBlockChoice { key, index });
+    let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index }));
 }
 
 #[test]

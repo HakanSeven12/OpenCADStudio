@@ -393,7 +393,7 @@ impl OpenCADStudio {
             // The `-LAYERSTATE` spelling is the scriptable one and never opens
             // the manager dialog.
             "LAYERSTATE" | "LAS" | "LMAN" => {
-                return Some(Task::done(Message::LayerStateManagerOpen));
+                return Some(Task::done(Message::LayerState(LayerStateMsg::ManagerOpen)));
             }
             cmd if cmd.eq_ignore_ascii_case("-LAYERSTATE")
                 || cmd.to_ascii_uppercase().starts_with("-LAYERSTATE ")
@@ -2000,7 +2000,7 @@ impl OpenCADStudio {
         self.layer_translator.get_or_insert_with(Default::default);
         self.active_modal = Some(crate::app::ModalKind::LayerTranslator);
         match preload {
-            Some(path) => Task::done(Message::LayerTranslatorLoaded(path)),
+            Some(path) => Task::done(Message::LayerTranslator(LayerTranslatorMsg::Loaded(path))),
             None => Task::none(),
         }
     }
@@ -2743,6 +2743,8 @@ impl OpenCADStudio {
 mod laymrg_tests;
 
 use crate::command::CmdResult;
+use crate::ui::window::layer_state_manager::LayerStateMsg;
+use crate::ui::window::layer_translator::LayerTranslatorMsg;
 
 /// DWGUNITS' second step: scale the objects to the new unit, or only
 /// change the unit. Dispatches `DWGUNITS <unit> Yes|No`; Enter is Yes.

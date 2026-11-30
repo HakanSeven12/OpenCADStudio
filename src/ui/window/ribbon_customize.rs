@@ -12,6 +12,7 @@ use crate::ui::style::form::{dialog_button, hdivider};
 use crate::ui::style::{chrome, kit_metrics as km};
 use iced::widget::{Space, column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length, Theme};
+use crate::ui::ribbon::RibbonMsg;
 
 #[derive(Debug, Clone, Default)]
 pub struct State {
@@ -491,7 +492,7 @@ mod file_tests {
     fn an_import_replaces_the_panels_and_a_bad_one_changes_nothing() {
         use crate::app::{Message, OpenCADStudio};
         let mut app = OpenCADStudio::new_for_test();
-        let _ = app.update(Message::RibbonCustomizeOpen);
+        let _ = app.update(Message::Ribbon(RibbonMsg::CustomizeOpen));
         let _ = app.update(Message::RibbonCustomize(Msg::NewPanel));
         let before = app.ribbon.custom_panels().to_vec();
         assert_eq!(before.len(), 1);
@@ -517,6 +518,7 @@ mod file_tests {
 /// can have (finding 173: "Apply & Exit" wrapped onto two lines).
 #[cfg(test)]
 mod footer_tests {
+    use crate::ui::ribbon::RibbonMsg;
     use crate::app::{Message, OpenCADStudio};
 
     fn text_bounds(app: &OpenCADStudio, size: iced::Size, label: &str) -> iced::Rectangle {
@@ -573,7 +575,7 @@ mod footer_tests {
     #[test]
     fn the_customize_footer_is_one_row_at_the_default_and_the_smallest_size() {
         let mut app = OpenCADStudio::new_for_test();
-        let _ = app.update(Message::RibbonCustomizeOpen);
+        let _ = app.update(Message::Ribbon(RibbonMsg::CustomizeOpen));
         for size in SIZES {
             assert_one_row(&app, size, "Close", &["Keyboard Shortcuts…", "Export…", "Import…"]);
         }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::properties::PropMsg;
 
 #[test]
 fn block_action_overrides_properties_are_atomic_and_locally_undoable() {
@@ -35,11 +36,11 @@ fn block_action_overrides_properties_are_atomic_and_locally_undoable() {
         ("authoring_action_multiplier", "1/2"),
         ("authoring_action_angle", "90"),
     ] {
-        let _ = app.update(Message::PropGeomInput {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field,
             value: value.into(),
-        });
-        let _ = app.update(Message::PropGeomCommit(field));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
     }
     let offsets = actions::options::offsets(&app.tabs[i].scene.document, action).unwrap();
     assert_eq!(offsets.distance_multiplier, 0.5);
@@ -47,11 +48,11 @@ fn block_action_overrides_properties_are_atomic_and_locally_undoable() {
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
     let changed = app.tabs[i].scene.document.clone();
     for value in ["NaN", "inf", "unresolved_name"] {
-        let _ = app.update(Message::PropGeomInput {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field: "authoring_action_multiplier",
             value: value.into(),
-        });
-        let _ = app.update(Message::PropGeomCommit("authoring_action_multiplier"));
+        }));
+        let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_action_multiplier")));
         assert_eq!(app.tabs[i].scene.document, changed);
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 2);
     }
@@ -67,7 +68,7 @@ fn block_action_overrides_properties_are_atomic_and_locally_undoable() {
     );
     let _ = app.dispatch_command("BEDIT_DISCARD");
     let before = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropGeomCommit("authoring_action_multiplier"));
+    let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_action_multiplier")));
     assert_eq!(app.tabs[i].scene.document, before);
 }
 
@@ -110,7 +111,7 @@ fn the_chain_actions_row_is_offered_only_where_the_actions_run() {
         "a parameter whose actions never run has no order to declare"
     );
     let before = app.tabs[i].scene.document.clone();
-    let _ = app.update(Message::PropBoolToggle("authoring_chain_actions"));
+    let _ = app.update(Message::Prop(PropMsg::BoolToggle("authoring_chain_actions")));
     assert_eq!(
         app.tabs[i].scene.document, before,
         "the same click on that parameter writes nothing"
@@ -196,11 +197,11 @@ fn the_chain_row_records_the_action_whose_effect_runs_next() {
         (line.start.x, line.end.x)
     };
     let type_name = |app: &mut OpenCADStudio, value: &str| {
-        let _ = app.update(Message::PropGeomInput {
+        let _ = app.update(Message::Prop(PropMsg::GeomInput {
             field: "authoring_action_chain",
             value: value.into(),
-        });
-        app.update(Message::PropGeomCommit("authoring_action_chain"))
+        }));
+        app.update(Message::Prop(PropMsg::GeomCommit("authoring_action_chain")))
     };
     let _ = type_name(&mut app, "NoSuchAction");
     assert_eq!(

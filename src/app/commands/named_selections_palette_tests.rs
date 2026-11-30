@@ -133,10 +133,10 @@ fn the_rows_follow_a_set_change_an_undo_and_a_tab_switch() {
     let first = app.active_tab;
     app.push_test_document();
     let second = app.tabs.len() - 1;
-    let _ = app.update(Message::TabSwitch(second));
+    let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::Switch(second)));
     assert_ne!(app.active_tab, first);
     assert!(rows(&app).is_empty(), "the other drawing has no sets");
-    let _ = app.update(Message::TabSwitch(first));
+    let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::Switch(first)));
     assert_eq!(
         rows(&app),
         vec![("A".to_string(), 2, 0)],
@@ -613,11 +613,11 @@ fn a_tab_switch_drops_the_pick_and_the_boxes() {
     send(&mut app, Msg::SaveStart);
     app.push_test_document();
     let second = app.tabs.len() - 1;
-    let _ = app.update(Message::TabSwitch(second));
+    let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::Switch(second)));
     assert_eq!(app.named_selections.picked, None);
     assert_eq!(app.named_selections.rename, None);
     assert_eq!(app.named_selections.save_name, None);
-    let _ = app.update(Message::TabSwitch(first));
+    let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::Switch(first)));
     assert_eq!(
         app.named_selections.picked, None,
         "a pick is not carried back"

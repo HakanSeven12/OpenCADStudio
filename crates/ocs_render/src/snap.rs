@@ -1684,16 +1684,29 @@ impl Snapper {
                 d2,
             ));
         };
+        // Curved wires take their exact curve, as the settled pass does (#3700).
         if let Some(segments) = indexed_segments(wires) {
+            let mut exact: HashMap<u32, bool> = HashMap::default();
             for seg in segments {
-                try_pt(
-                    nearest_on_segment(cursor_world, seg.a, seg.b),
-                    wires.source_wire(seg.wire).and_then(wire_source),
-                );
+                let wire = wires.source_wire(seg.wire);
+                let handled = *exact.entry(seg.wire).or_insert_with(|| {
+                    let Some(point) = wire.and_then(|w| exact_nearest(w, cursor_world)) else {
+                        return false;
+                    };
+                    try_pt(point, wire.and_then(wire_source));
+                    true
+                });
+                if !handled {
+                    try_pt(nearest_on_segment(cursor_world, seg.a, seg.b), wire.and_then(wire_source));
+                }
             }
         } else {
             for wire in wires.iter() {
                 let src = wire_source(wire);
+                if let Some(point) = exact_nearest(wire, cursor_world) {
+                    try_pt(point, src);
+                    continue;
+                }
                 for i in 0..wire.points.len().saturating_sub(1) {
                     try_pt(nearest_on_segment(cursor_world, wp_f64(wire, i), wp_f64(wire, i + 1)), src);
                 }

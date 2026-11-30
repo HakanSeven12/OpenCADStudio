@@ -973,7 +973,7 @@ fn drawing_preview_takes_the_current_lineweight() {
     let want = crate::scene::view::render::lineweight_to_px(&LineWeight::from_value(50));
     assert!(want > 1.5, "0.50 mm is wider than a hairline: {want}");
     let at = screen(&app, glam::DVec3::new(40.0, 30.0, 0.0));
-    let _ = app.update(Message::ViewportLeftPressAt(at));
+    let _ = app.update(Message::Viewport(crate::ui::messages::ViewportMsg::LeftPressAt(at)));
     for x in [70.0, 80.0] {
         let at = screen(&app, glam::DVec3::new(x, 50.0, 0.0));
         move_to(&mut app, at);

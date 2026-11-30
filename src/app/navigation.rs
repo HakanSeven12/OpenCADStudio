@@ -289,7 +289,7 @@ impl OpenCADStudio {
                         async move {
                             let _ = std::process::Command::new(path).spawn();
                         },
-                        |_| Message::SpaceMouse(SpaceMouseMsg::Wake),
+                        |_| Message::SpaceMouse(crate::ui::messages::SpaceMouseMsg::Wake),
                     );
                 }
             }

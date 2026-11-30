@@ -6232,6 +6232,27 @@ pub fn commit_fill_fields(
         else {
             continue;
         };
+        // A formula holding a field of its own (`(B7*%<\AcVar CustomDP.X>%)/1000`)
+        // is copied with its cell references moved.
+        if let Some(code) = moved_nested_formula_code(
+            document,
+            table,
+            container,
+            (row as isize - source_row as isize, column as isize - source_column as isize),
+        ) {
+            let shown = crate::entities::field::evaluate(document, &code, &[], Some(handle))
+                .unwrap_or_default();
+            changed |= document
+                .set_table_cell_field(
+                    handle,
+                    row,
+                    column,
+                    "%<\\_FldIdx 0>%",
+                    vec![document::fields::NewField::new(code, shown)],
+                )
+                .is_some();
+            continue;
+        }
         let field = |handle| match document.objects.get(&handle) {
             Some(ObjectType::Field(field)) => Some(field),
             _ => None,
@@ -6271,6 +6292,77 @@ pub fn commit_fill_fields(
             .is_some();
     }
     changed
+}
+
+/// The code of a formula cell whose expression holds fields of its own
+/// (`\AcExpr ((B7*%<\AcVar CustomDP.Name>%)/1000)`, the fields stored as
+/// operands of the expression), written with them inline and every cell
+/// reference outside the fields moved by `(rows, columns)`. `None` for any
+/// other field, or when a reference would leave the table's top left.
+fn moved_nested_formula_code(
+    document: &document::Document,
+    table: &Table,
+    container: document::Handle,
+    (rows, columns): (isize, isize),
+) -> Option<String> {
+    use document::objects::ObjectType;
+    let _ = table;
+    let field = |h| match document.objects.get(&h) {
+        Some(ObjectType::Field(f)) => Some(f),
+        _ => None,
+    };
+    let container = field(container)?;
+    if container.evaluator_id != "_text" || container.code.trim() != "%<\\_FldIdx 0>%" {
+        return None;
+    }
+    let [child] = container.child_fields.as_slice() else {
+        return None;
+    };
+    let expression = field(*child)?;
+    if expression.child_fields.is_empty() {
+        return None;
+    }
+    // The operands go back inline where the expression names them.
+    let mut inline = String::new();
+    let mut rest = expression.code.as_str();
+    while let Some(start) = rest.find("%<") {
+        inline.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let end = after.find(">%")?;
+        let inner = after[..end].trim();
+        match inner.strip_prefix("\\_FldIdx ") {
+            Some(index) => {
+                let operand = field(*expression.child_fields.get(index.trim().parse::<usize>().ok()?)?)?;
+                if !operand.child_fields.is_empty() {
+                    return None;
+                }
+                inline.push_str(&format!("%<{}>%", operand.code.trim()));
+            }
+            None => inline.push_str(&rest[start..start + 2 + end + 2]),
+        }
+        rest = &after[end + 2..];
+    }
+    inline.push_str(rest);
+    let (body, tail) = split_expression_code(&inline)?;
+    if !(tail.is_empty() || tail.starts_with("\\f")) {
+        return None;
+    }
+    // Move the references between the fields, leave the fields alone.
+    let mut moved = String::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("%<") {
+        let after = &rest[start + 2..];
+        let end = after.find(">%")?;
+        moved.push_str(&shift_formula_references(&format!("={}", &rest[..start]), rows, columns)?[1..]);
+        moved.push_str(&rest[start..start + 2 + end + 2]);
+        rest = &after[end + 2..];
+    }
+    moved.push_str(&shift_formula_references(&format!("={rest}"), rows, columns)?[1..]);
+    Some(if tail.is_empty() {
+        format!("\\AcExpr ({moved})")
+    } else {
+        format!("\\AcExpr ({moved}) {tail}")
+    })
 }
 
 /// A formula filled `rows` down and `columns` right: each cell reference
@@ -7806,5 +7898,87 @@ mod sum_over_formula_cells_tests {
             shown_total(r"(A1*%<\AcVar CustomDP.Panou_Putere>%)/1000", Some("455"), Some(1)),
             "136.5"
         );
+    }
+}
+
+#[cfg(test)]
+mod fill_nested_field_formula_tests {
+    use super::*;
+    use document::entities::EntityType;
+
+    /// A formula whose body holds a field (`(B1*%<\AcVar CustomDP.Name>%)/1000`,
+    /// as a saved drawing stores it) filled to the right moves its
+    /// cell references like any formula and keeps the field, each target
+    /// showing its own result.
+    #[test]
+    fn a_filled_formula_with_a_custom_property_field_moves_its_references() {
+        let mut document = document::Document::new();
+        document.summary_info.custom_properties = vec![("Panou_Putere".into(), "455".into())];
+        let mut table = Table::new(document::types::Vector3::new(0.0, 0.0, 0.0), 3, 4);
+        for (column, value) in ["100", "200", "300"].iter().enumerate() {
+            table.set_cell_text(0, column + 1, value);
+        }
+        let centre = {
+            let (origin, horizontal, down) = grip_frame(&table);
+            let x: f64 = table.columns.iter().take(3).map(|c| c.width).sum::<f64>()
+                + table.columns[3].width / 2.0;
+            let y: f64 = table.rows[0].height + table.rows[1].height / 2.0;
+            origin + horizontal * x + down * y
+        };
+        let handle = document
+            .add_entity(EntityType::Table(Box::new(table)))
+            .expect("table");
+        document
+            .set_table_cell_field(
+                handle,
+                1,
+                1,
+                r"%<\_FldIdx 0>%",
+                vec![document::fields::NewField::new(
+                    r#"\AcExpr ((B1*%<\AcVar CustomDP.Panou_Putere>%)/1000) \f "%lu2%pr1""#,
+                    "45.5",
+                )],
+            )
+            .expect("formula cell");
+        set_prop_cell_range(Some((1, 1, 1, 1)));
+        let pairs = apply_fill_grip(&mut document, handle, GripApply::Absolute(centre));
+        set_prop_cell_range(None);
+        let pairs = pairs.expect("fill pairs");
+        assert!(commit_fill_fields(&mut document, handle, &pairs));
+        let shown = |document: &document::Document, column: usize| {
+            let Some(EntityType::Table(table)) = document.get_entity(handle) else {
+                panic!("table");
+            };
+            shown_cell_text(document, table, 1, column)
+        };
+        assert_eq!(shown(&document, 1), "45.5");
+        assert_eq!(shown(&document, 2), "91.0");
+        assert_eq!(shown(&document, 3), "136.5");
+        let Some(EntityType::Table(table)) = document.get_entity(handle) else {
+            panic!("table");
+        };
+        let code = |column: usize| {
+            let content = &table.cell(1, column).unwrap().contents[0];
+            let Some(document::objects::ObjectType::Field(container)) =
+                document.objects.get(&content.field_handle?)
+            else {
+                return None;
+            };
+            let Some(document::objects::ObjectType::Field(child)) =
+                document.objects.get(container.child_fields.first()?)
+            else {
+                return None;
+            };
+            Some(child.code.clone())
+        };
+        assert!(code(3).unwrap().starts_with(r"\AcExpr ((D1*"), "{:?}", code(3));
+        // A source cell keeps its own references.
+        assert!(code(1).unwrap().starts_with(r"\AcExpr ((B1*"), "{:?}", code(1));
+        // The target follows the cell it refers to.
+        let Some(EntityType::Table(table)) = document.get_entity_mut(handle) else {
+            panic!("table");
+        };
+        table.set_cell_text(0, 3, "1000");
+        assert_eq!(shown(&document, 3), "455.0");
     }
 }

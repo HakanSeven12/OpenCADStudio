@@ -1,6 +1,6 @@
 ---
 summary: Selects objects by type and property values, through the Quick Select panel or a one-line condition.
-related: FILTER, SELECTSIMILAR, PROPERTIES
+related: FILTER, SELECTSIMILAR, PROPERTIES, NAMEDSEL
 ---
 
 ## Usage
@@ -8,7 +8,7 @@ related: FILTER, SELECTSIMILAR, PROPERTIES
 2. Under **Search in**, choose the current space or the current selection. **Window…** lets you pick the objects to search in.
 3. Choose an **Object type**, a **Property**, an operator and a **Value**. Click **Add** to add the condition.
 4. Add more conditions if needed. The panel shows how many objects match.
-5. Choose the **Result**, then click **Select**.
+5. Choose the **Result** and the **Target**, then click **Select**.
 
 ## Options
 | Option | What it does |
@@ -20,6 +20,7 @@ related: FILTER, SELECTSIMILAR, PROPERTIES
 | **Conditions** | The conditions added so far. Each one can be edited or removed; **Clear** removes them all. |
 | **Select the objects that do not match** | Turns the result around. |
 | **Result** | **New selection** replaces the selection, **Add** adds to it, **Remove** takes the matches out of it. |
+| **Target** | **Selection** sends the matches to the selection. **Selection set** sends them to a selection set saved in the drawing (see [`NAMEDSEL`](NAMEDSEL-Command)): type the set's name, or click one of the saved names that the panel suggests. With a set, **New selection** saves the matches as the set (it replaces a set of that name), **Add** adds them to the set, and **Remove** takes them out of it. The selection does not change. |
 | **Show** | Highlights the matching objects in the drawing. |
 | **Advanced…** | Opens the conditions in [`FILTER`](FILTER-Command), which has groups and NOT. |
 
@@ -34,4 +35,5 @@ For example `QSELECT LAYER Walls`, `QSELECT TYPE Circle` or `QSELECT NOT LINETYP
 - Values accept wildcards (`*`, `?`, `#`, `~`) and comma-separated lists.
 - Numbers compare as numbers, so `3` also finds `3.0000`.
 - Conditions on different object types are combined so that an object matches when all conditions for its type match.
-- Typed as `'QSELECT` while another command asks you to select objects, it finds the objects and hands them to that command.
+- Typed as `'QSELECT` while another command asks you to select objects, it finds the objects and hands them to that command. The **Target** row is not shown then, nor when the panel serves the Block Definition or Write Block dialog.
+- A set keeps the objects that matched when you clicked **Select**, not the conditions. Each change of a set is one undo step.

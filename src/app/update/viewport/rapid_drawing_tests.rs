@@ -172,6 +172,103 @@ fn otrack_rapid_moves_defer_and_stationary_ticks_acquire_once() {
     assert!((app.last_point.unwrap() - glam::DVec3::new(40.0, 30.0, 0.0)).length() < 0.001);
 }
 
+fn crossing_line_app() -> OpenCADStudio {
+    use crate::snap::SnapType;
+    use document::{entities::Line, types::Vector3, EntityType};
+
+    let mut app = drawing_app("LINE");
+    let tab = app.active_tab;
+    for (a, b) in [
+        (Vector3::new(-20.0, 0.0, 0.0), Vector3::new(20.0, 0.0, 0.0)),
+        (Vector3::new(0.0, -20.0, 0.0), Vector3::new(0.0, 20.0, 0.0)),
+    ] {
+        app.tabs[tab].scene.add_entity(EntityType::Line(Line::from_points(a, b)));
+    }
+    app.snapper.snap_enabled = true;
+    app.snapper.enabled = [SnapType::Endpoint, SnapType::Intersection]
+        .into_iter()
+        .collect();
+    app
+}
+
+#[test]
+fn moving_line_previews_intersection_without_waiting_for_dwell() {
+    use crate::snap::SnapType;
+
+    let mut app = crossing_line_app();
+    let tab = app.active_tab;
+    let crossing = screen(&app, glam::DVec3::ZERO);
+    let clear = app.snapper.osnap_radius_px * 2.0;
+    let outside = Point::new(crossing.x + clear, crossing.y + clear);
+    let sampled_move = |app: &mut OpenCADStudio, at| {
+        app.snap_dwell.as_mut().unwrap().last_preview_snap_at =
+            Instant::now() - std::time::Duration::from_millis(20);
+        move_to(app, at);
+        assert!(!app.snap_dwell.as_ref().unwrap().snap_resolved);
+        app.tabs[tab].snap_result
+    };
+
+    move_to(&mut app, outside);
+    assert!(app.tabs[tab].snap_result.is_none());
+    for dx in [3.0, 4.0, 3.0] {
+        let hit = sampled_move(&mut app, Point::new(crossing.x + dx, crossing.y + 3.0))
+            .expect("the moving preview must acquire and keep the crossing");
+        assert_eq!(hit.snap_type, SnapType::Intersection);
+        assert!(hit.world.length() < 1e-6);
+    }
+    assert!(sampled_move(&mut app, outside).is_none());
+}
+
+#[test]
+fn intersection_preview_keeps_canvas_position_between_split_pane_samples() {
+    use crate::snap::SnapType;
+    use iced::widget::pane_grid::{Axis, Configuration};
+
+    let mut app = crossing_line_app();
+    let tab = app.active_tab;
+    let scene = &mut app.tabs[tab].scene;
+    scene.set_model_panes(Configuration::Split {
+        axis: Axis::Vertical,
+        ratio: 0.5,
+        a: Box::new(Configuration::Pane(0)),
+        b: Box::new(Configuration::Pane(1)),
+    });
+    scene.sync_tiles_from_panes(800.0, 600.0);
+    let right = scene.view_state.model_tiles.borrow().iter()
+        .position(|tile| tile.rect.x > 0.0).unwrap();
+    app.focus_model_pane(right);
+    let scene = &app.tabs[tab].scene;
+    let tile = scene.active_model_tile_bounds(800.0, 600.0);
+    let local = scene.view_state.camera.borrow()
+        .project(glam::DVec3::ZERO, iced::Rectangle::with_size(tile.size()))
+        .unwrap();
+    let crossing = Point::new(local.x + tile.x, local.y + tile.y);
+
+    move_to(&mut app, Point::new(crossing.x + 3.0, crossing.y + 3.0));
+    let full = app.tabs[tab].snap_result.unwrap();
+    assert_eq!(full.snap_type, SnapType::Intersection);
+    assert!((full.screen.x - crossing.x).abs() < 0.01);
+    assert!((full.screen.y - crossing.y).abs() < 0.01);
+
+    let dwell = app.snap_dwell.as_mut().unwrap();
+    dwell.last_preview_snap_at = Instant::now() + std::time::Duration::from_secs(1);
+    move_to(&mut app, Point::new(crossing.x + 4.0, crossing.y + 3.0));
+    let held = app.tabs[tab].snap_result.unwrap();
+    assert_eq!(held.screen, full.screen);
+    assert_eq!(held.world, full.world);
+
+    let outside = Point::new(crossing.x + app.snapper.osnap_radius_px * 2.0, crossing.y);
+    move_to(&mut app, outside);
+    assert!(app.tabs[tab].snap_result.is_none());
+
+    app.snap_dwell = None;
+    move_to(&mut app, crossing);
+    assert!(app.tabs[tab].snap_result.is_some());
+    app.focus_model_pane(1 - right);
+    assert!(app.tabs[tab].snap_result.is_none());
+    assert!(app.snap_dwell.is_none());
+}
+
 #[test]
 fn dynamic_ucs_point_command_uses_the_exact_button_position() {
     let mut app = drawing_app("LINE");

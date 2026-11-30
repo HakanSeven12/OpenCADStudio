@@ -1629,12 +1629,53 @@ impl Snapper {
         self.snap_discrete_preview_stable(cursor_screen, wires, view_rot, eye, bounds, None)
     }
 
-    /// Whether the live rubber-band pass has anything to resolve: a discrete
-    /// mode, or Nearest. Nearest left only to the settled pass made the point
-    /// jump between the cursor (moving) and the object (paused) on every slow
-    /// move along it.
+    pub fn has_live_intersection_enabled(&self) -> bool {
+        self.snap_enabled && self.is_on(SnapType::Intersection)
+    }
+
+    /// Whether the moving pointer has a supported snap to preview.
     pub fn has_live_preview_enabled(&self) -> bool {
-        self.has_discrete_preview_enabled() || (self.snap_enabled && self.is_on(SnapType::Nearest))
+        self.has_discrete_preview_enabled()
+            || (self.snap_enabled && self.is_on(SnapType::Nearest))
+            || self.has_live_intersection_enabled()
+    }
+
+    /// Run the same geometric intersection pass as a settled pick, with a
+    /// smaller input envelope that bounds the pairwise work during motion.
+    /// Drawings without a spatial index get the same budget on their wire set.
+    pub fn snap_intersection_preview<W: WireSource + ?Sized>(
+        &self,
+        cursor_world: DVec3,
+        cursor_screen: Point,
+        wires: &W,
+        view_rot: Mat4,
+        eye: DVec3,
+        bounds: Rectangle,
+        previous: Option<SnapResult>,
+    ) -> Option<SnapResult> {
+        // Bound the fallback scan separately. In a small drawing without a
+        // resident index, distant wires do not count against the local budget.
+        const MAX_UNINDEXED_WIRES: usize = 512;
+        if !self.has_live_intersection_enabled()
+            || (wires.segments().is_none() && wires.len() > MAX_UNINDEXED_WIRES)
+        {
+            return None;
+        }
+
+        self.evaluate_snap(
+            cursor_world,
+            cursor_screen,
+            wires,
+            view_rot,
+            eye,
+            bounds,
+            Vec3::ZERO,
+            (Vec3::X, Vec3::Y, Vec3::Z),
+            None,
+            &[],
+            previous,
+            true,
+        )
     }
 
     /// Live Nearest: the closest point on the segments of `wires` (the
@@ -2083,6 +2124,38 @@ impl Snapper {
         additional_construction_rays: &[(glam::DVec3, glam::DVec3)],
         previous: Option<SnapResult>,
     ) -> Option<SnapResult> {
+        self.evaluate_snap(
+            cursor_world,
+            cursor_screen,
+            wires,
+            view_rot,
+            eye,
+            bounds,
+            grid_origin,
+            grid_axes,
+            construction_ray,
+            additional_construction_rays,
+            previous,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn evaluate_snap<W: WireSource + ?Sized>(
+        &self,
+        cursor_world: DVec3,
+        cursor_screen: Point,
+        wires: &W,
+        view_rot: Mat4,
+        eye: DVec3,
+        bounds: Rectangle,
+        grid_origin: Vec3,
+        grid_axes: (Vec3, Vec3, Vec3),
+        construction_ray: Option<(DVec3, DVec3)>,
+        additional_construction_rays: &[(DVec3, DVec3)],
+        previous: Option<SnapResult>,
+        intersection_only: bool,
+    ) -> Option<SnapResult> {
         // Object-snap selection is priority-then-distance, NOT nearest-wins.
         // "Continuous" snaps (Nearest, Perpendicular, …) sit on the geometry
         // and are therefore almost always closer to the cursor than a discrete
@@ -2116,7 +2189,7 @@ impl Snapper {
         // rounds to the grid — it is not gated by the aperture. (Gating it
         // would break as soon as the fixed SNAPUNIT spacing differs from the
         // adaptive visible-grid step on screen.)
-        if self.grid_snap_on {
+        if !intersection_only && self.grid_snap_on {
             let sx = self.snap_spacing_x as f64;
             let sy = self.snap_spacing_y as f64;
             // Z has no independent spacing in the dialog; follow X.
@@ -2184,12 +2257,16 @@ impl Snapper {
         // World-space snap radius — derived from the view scale so wires whose
         // entire extent is clearly outside the snap circle can be skipped cheaply
         // before projecting any of their vertices to screen space.
-        // view_proj col-0 x = 2*zoom / viewport_width for an orthographic camera,
-        // so scale_x * (width/2) = pixels per world unit.
+        // Each XY column gives the screen-space length of one world axis.
+        // Use both screen components so twisted plan views keep the same aperture.
         let world_snap_r = {
-            let s = view_rot.col(0).x.abs() * bounds.width * 0.5;
-            if s > 1e-6 {
-                self.osnap_radius_px / s
+            let x_scale = (view_rot.x_axis.x * bounds.width)
+                .hypot(view_rot.x_axis.y * bounds.height) * 0.5;
+            let y_scale = (view_rot.y_axis.x * bounds.width)
+                .hypot(view_rot.y_axis.y * bounds.height) * 0.5;
+            let scale = x_scale.min(y_scale);
+            if scale > 1e-6 {
+                self.osnap_radius_px / scale
             } else {
                 f32::MAX
             }
@@ -2309,6 +2386,18 @@ impl Snapper {
                 }
             }
         }
+        if intersection_only {
+            let within_budget = if let Some(segments) = wires.segments() {
+                wires.len() <= LIVE_INTERSECTION_MAX_WIRES
+                    && live_intersection_fits(wires.iter(), Some(segments.len()))
+            } else {
+                pairwise_wires.len() <= LIVE_INTERSECTION_MAX_WIRES
+                    && live_intersection_fits(pairwise_wires.iter().copied(), None)
+            };
+            if !within_budget {
+                return None;
+            }
+        }
         let allow_unindexed_pairwise = in_range_pts <= MAX_PAIRWISE_POINTS;
         let local_segments = indexed_segments(wires);
 
@@ -2412,16 +2501,18 @@ impl Snapper {
         };
 
         // ── Pre-baked hints, Endpoint, Midpoint ────────────────────────────
-        self.for_each_discrete_feature(
-            wires,
-            || in_range_wires.iter().chain(in_range_nodes.iter().copied()),
-            |world, snap_type, src| try_pt(world, snap_type, src, None),
-        );
+        if !intersection_only {
+            self.for_each_discrete_feature(
+                wires,
+                || in_range_wires.iter().chain(in_range_nodes.iter().copied()),
+                |world, snap_type, src| try_pt(world, snap_type, src, None),
+            );
+        }
 
         // ── Nearest — closest point on any segment (clamped) ──────────────
         // A curved wire's point comes from its exact geometry, not from the
         // chord under the cursor, which sits inside a wide arc (#3700).
-        if self.is_on(SnapType::Nearest) {
+        if !intersection_only && self.is_on(SnapType::Nearest) {
             if let Some(segments) = &local_segments {
                 let mut exact: HashMap<u32, bool> = HashMap::default();
                 for seg in segments {
@@ -2462,7 +2553,7 @@ impl Snapper {
 
         // ── Perpendicular — foot of perpendicular from the drawing base ──
         // Perpendicular requires a drawing base: no base, no feet. (#716)
-        if self.is_on(SnapType::Perpendicular) {
+        if !intersection_only && self.is_on(SnapType::Perpendicular) {
             if let Some(q) = self.from_point {
                 if let Some(segments) = &local_segments {
                     // A curved wire's feet come from its exact geometry once,
@@ -2557,7 +2648,7 @@ impl Snapper {
         // OTRACK can align the cursor to an acquired segment extension even when
         // Extension OSNAP itself is not the current snap result. Allow Intersection
         // to stop that active extension ray where it crosses drawing geometry.
-        if self.is_on(SnapType::Intersection) && self.otrack_enabled {
+        if !intersection_only && self.is_on(SnapType::Intersection) && self.otrack_enabled {
             for (&origin, dirs) in self.tracking_points.iter().zip(&self.tracking_dirs) {
                 for &dir in dirs {
                     // Only test the extension ray while the cursor is actually
@@ -2578,7 +2669,7 @@ impl Snapper {
                 }
             }
         }
-        if self.is_on(SnapType::Intersection) {
+        if !intersection_only && self.is_on(SnapType::Intersection) {
             if let Some((origin, through)) = construction_ray {
                 try_ray_intersections(origin, through);
             }
@@ -2588,7 +2679,8 @@ impl Snapper {
         }
 
         // Check engaged perpendicular tracking rays against nearby geometry.
-        if self.is_on(SnapType::Intersection)
+        if !intersection_only
+            && self.is_on(SnapType::Intersection)
             && self.otrack_enabled
             && self.is_on(SnapType::Perpendicular)
         {
@@ -2849,6 +2941,10 @@ impl Snapper {
                     }
                 }
             }
+        }
+
+        if intersection_only {
+            return keep_stable_snap(best, retained.get(), cursor_screen);
         }
 
         // ── Extension — persistent full support lines captured at endpoint acquisition ──
@@ -3905,6 +4001,25 @@ pub fn pulling_snap(
     })
 }
 
+/// Merge two live feature passes while retaining a snap confirmed by either
+/// pass under the same hysteresis rule used by a full pick.
+pub fn merge_stable_preview(
+    a: Option<SnapResult>,
+    b: Option<SnapResult>,
+    cursor: Point,
+    previous: Option<SnapResult>,
+) -> Option<SnapResult> {
+    let best = merge_snap(a, b, cursor);
+    let retained = previous.and_then(|old| {
+        [a, b]
+            .into_iter()
+            .flatten()
+            .find(|hit| same_discrete_snap(old, hit.world, hit.snap_type))
+            .map(|hit| (hit, dist2(hit.screen, cursor)))
+    });
+    keep_stable_snap(best, retained, cursor)
+}
+
 /// Merge paper and viewport snaps using the engine's ordering.
 /// Both screen positions must use canvas pixels.
 pub fn merge_snap(
@@ -4106,6 +4221,34 @@ impl IndexedSegment {
     fn max_y(self) -> f64 {
         self.a.y.max(self.b.y)
     }
+}
+
+pub(crate) const LIVE_INTERSECTION_MAX_WIRES: usize = 48;
+
+fn live_intersection_fits<'a>(
+    wires: impl Iterator<Item = &'a WireModel>,
+    indexed_segments: Option<usize>,
+) -> bool {
+    const MAX_SEGMENTS: usize = 64;
+    const MAX_TANGENT_GEOMETRIES: usize = 48;
+    const MAX_KEY_VERTICES: usize = 256;
+    let mut segments = indexed_segments.unwrap_or(0);
+    let mut tangent_geometries = 0;
+    let mut key_vertices = 0;
+    for wire in wires {
+        if indexed_segments.is_none() {
+            segments += wire.points.len().saturating_sub(1);
+        }
+        tangent_geometries += wire.tangent_geoms.len();
+        key_vertices += wire.key_vertices.len();
+        if segments > MAX_SEGMENTS
+            || tangent_geometries > MAX_TANGENT_GEOMETRIES
+            || key_vertices > MAX_KEY_VERTICES
+        {
+            return false;
+        }
+    }
+    segments <= MAX_SEGMENTS
 }
 
 const MAX_INDEXED_PAIRWISE_WORK: usize = 500_000;
@@ -5910,6 +6053,63 @@ mod ext_tests {
             "z should be the true height, got {}",
             hi.z
         );
+    }
+
+    #[test]
+    fn live_intersection_defers_over_budget_to_the_full_solver() {
+        let horizontal = WireModel {
+            aabb: [-10.0, 0.0, 10.0, 0.0],
+            ..plain_line([-10.0, 0.0, 0.0], [10.0, 0.0, 0.0])
+        };
+        let vertical = WireModel {
+            aabb: [0.0, -10.0, 0.0, 10.0],
+            ..plain_line([0.0, -10.0, 0.0], [0.0, 10.0, 0.0])
+        };
+        let snapper = Snapper {
+            enabled: [SnapType::Intersection].into_iter().collect(),
+            ..Snapper::default()
+        };
+        let bounds = Rectangle::with_size(iced::Size::new(800.0, 600.0));
+        let cursor = Point::new(400.0, 300.0);
+        let mut wires = vec![horizontal, vertical];
+        let preview = |wires: &[WireModel], view| {
+            snapper.snap_intersection_preview(
+                DVec3::ZERO, cursor, wires, view, DVec3::ZERO, bounds, None,
+            )
+        };
+        assert_eq!(preview(&wires, Mat4::IDENTITY).unwrap().world, DVec3::ZERO);
+        let distant = WireModel {
+            aabb: [50.0, 50.0, 60.0, 50.0],
+            ..plain_line([50.0, 50.0, 0.0], [60.0, 50.0, 0.0])
+        };
+        wires.extend(std::iter::repeat_n(distant, 100));
+        for view in [Mat4::IDENTITY, Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2)] {
+            assert_eq!(preview(&wires, view).unwrap().world, DVec3::ZERO);
+        }
+        let local = wires[0].clone();
+        wires.extend(std::iter::repeat_n(local, 48));
+        assert!(preview(&wires, Mat4::IDENTITY).is_none());
+        let full = snapper.snap_with_additional_construction_rays_stable(
+            DVec3::ZERO, cursor, &wires, Mat4::IDENTITY, DVec3::ZERO, bounds,
+            Vec3::ZERO, (Vec3::X, Vec3::Y, Vec3::Z), None, &[], None,
+        );
+        let crossing = full.unwrap();
+        assert_eq!(crossing.world, DVec3::ZERO);
+        let endpoint = SnapResult {
+            world: DVec3::X,
+            screen: Point::new(cursor.x + 4.0, cursor.y),
+            snap_type: SnapType::Endpoint,
+            ..crossing
+        };
+        let between = Point::new(cursor.x + 3.0, cursor.y);
+        assert_eq!(
+            merge_snap(Some(endpoint), Some(crossing), between).unwrap().snap_type,
+            SnapType::Endpoint,
+        );
+        let stable = merge_stable_preview(
+            Some(endpoint), Some(crossing), between, Some(crossing),
+        );
+        assert_eq!(stable.unwrap().snap_type, SnapType::Intersection);
     }
 
     #[test]

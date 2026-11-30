@@ -10312,9 +10312,9 @@ impl Scene {
         )
     }
 
-    /// Fast cursor preview query. If the resident index is still being built,
-    /// return an empty indexed result instead of scanning the entire drawing;
-    /// the settled/click snap path continues to use the complete fallback.
+    /// Return moving-pointer candidates and whether they cover Intersection.
+    /// Start with the discrete query so a dense aperture can skip fetching
+    /// general wires and tessellated segments that would exceed the budget.
     pub fn interaction_snap_preview_candidates_near(
         &self,
         wires: Arc<Vec<WireModel>>,
@@ -10323,18 +10323,35 @@ impl Scene {
         eye: glam::DVec3,
         bounds: iced::Rectangle,
         radius_px: f32,
-    ) -> crate::scene::pick::interaction_index::InteractionCandidates {
-        self.interaction_candidates_near_impl(
-            wires,
-            cursor,
-            view_rot,
-            eye,
-            bounds,
-            radius_px,
-            false,
-            true,
-            Some(SnapQueryCategory::DiscretePreview),
-        )
+        include_intersections: bool,
+    ) -> (InteractionCandidates, bool) {
+        let query = |wires, category| {
+            self.interaction_candidates_near_impl(
+                wires,
+                cursor,
+                view_rot,
+                eye,
+                bounds,
+                radius_px,
+                false,
+                true,
+                Some(category),
+            )
+        };
+        let discrete = query(Arc::clone(&wires), SnapQueryCategory::DiscretePreview);
+        if !include_intersections {
+            return (discrete, false);
+        }
+        if !discrete.is_indexed() {
+            // The unindexed solver budgets only wires near the cursor.
+            return (discrete, true);
+        }
+        if discrete.len() > crate::snap::LIVE_INTERSECTION_MAX_WIRES
+            || (discrete.query_aabb().is_none() && discrete.screen_query().is_none())
+        {
+            return (discrete, false);
+        }
+        (query(wires, SnapQueryCategory::Full), true)
     }
 
     pub fn interaction_pick_candidates_near(

@@ -547,7 +547,7 @@ impl OpenCADStudio {
     }
 
     /// Snap again at `pointer` (canvas pixels) with the full pass: the
-    /// throttled pass leaves out intersections.
+    /// throttled pass can defer some modes and dense intersections.
     fn resnap_at(&mut self, pointer: Point) -> iced::Task<crate::app::Message> {
         self.snap_dwell = None;
         self.on_viewport_move(pointer)

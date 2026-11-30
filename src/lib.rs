@@ -15,6 +15,8 @@ pub use ocs_model::{impl_entity_basics, impl_entity_basics_with_text_styles};
 pub const BUILD_INFO: ocs_base::BuildInfo = ocs_base::BuildInfo {
     full_version: env!("OCS_FULL_VERSION"),
     revision: env!("OCS_GIT_REV"),
+    commit_date: env!("OCS_COMMIT_DATE"),
+    metadata: env!("OCS_BUILD_METADATA"),
     profile: env!("OCS_BUILD_PROFILE"),
     features: env!("OCS_BUILD_FEATURES"),
 };
@@ -41,7 +43,7 @@ pub use ocs_render::gpu_backend;
 pub use ocs_base::i18n;
 pub use ocs_base::icon_assets;
 pub use ocs_io::ifc_plan;
-pub(crate) mod input;
+pub use ocs_ui::input;
 pub use ocs_io::io;
 pub use ocs_commands::loader;
 #[cfg(not(target_arch = "wasm32"))]
@@ -76,7 +78,7 @@ pub use ocs_base::sys;
 pub use ocs_base::sysinfo;
 pub use ocs_base::text_match;
 pub use ocs_model::text;
-pub mod ui;
+pub use ocs_ui::ui;
 pub mod videos;
 pub use ocs_base::wildcard;
 pub use ocs_base::xml_depth;

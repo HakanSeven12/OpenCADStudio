@@ -20,6 +20,7 @@ use crate::ui::style::style_manager::StyleImportMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::command_line::CommandHistoryMsg;
 use crate::app::update::qselect::QSelectMsg;
+use crate::app::control::ReplySend;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -5288,7 +5289,7 @@ impl OpenCADStudio {
                     self.snap_popup_open = false;
                 } else {
                     let st =
-                        crate::ui::window::drafting_settings::DraftingSettingsState::from_app(self);
+                        crate::app::drafting_settings::drafting_settings_from_app(self);
                     self.drafting_settings_saved = Some(st.clone());
                     self.drafting_settings_state = Some(st);
                     self.drafting_settings_close_confirm = false;
@@ -8198,7 +8199,7 @@ impl OpenCADStudio {
             }
 
             Message::AboutCopyInfo => {
-                let info = crate::ui::window::about::report();
+                let info = crate::ui::window::about::report(&crate::BUILD_INFO);
                 crate::sys::clipboard_write(info)
             }
 

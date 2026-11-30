@@ -23,88 +23,7 @@ use crate::ui::window::plot::PlotMsg;
 use crate::ui::window::layer_state_manager::LayerStateMsg;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::ribbon::RibbonMsg;
-
-/// Where a tool dialog's state lives, which decides what a tab switch does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ToolScope {
-    /// Settings of the program: open whatever drawing is current.
-    App,
-    /// Works on the current drawing: closes when another drawing comes up.
-    Document,
-}
-
-impl ModalKind {
-    /// Where this dialog's state lives. Every dialog is a tool: program
-    /// settings, notices and the flows that hold a file or a tab operation
-    /// half done stay open on a drawing switch; the rest work on the current
-    /// drawing and close with it.
-    pub(crate) fn tool_scope(self) -> ToolScope {
-        use ModalKind as K;
-        match self {
-            K::About
-            | K::Shortcuts
-            | K::Aliases
-            | K::PluginManager
-            | K::PluginConsent
-            | K::Options
-            | K::XrefHelp
-            | K::UpdateNotice
-            | K::DonationPrompt
-            | K::GpuWarning
-            | K::AssocPrompt
-            | K::Unsaved
-            | K::BlockEditChanges
-            | K::SaveDialog
-            | K::Recovery
-            | K::RecoveryPrompt
-            | K::ConversionLoss
-            | K::AecDropWarning
-            | K::ImportFile
-            | K::DgnImport
-            | K::IfcPlan
-            | K::TdsImport
-            | K::TdsMaterial
-            | K::TdsMissingMap
-            | K::PdfImportFile
-            | K::PdfPassword
-            | K::SheetSet
-            | K::PluginDialog
-            | K::ExtractionOutdated
-            | K::DataExtractionUnsaved => ToolScope::App,
-            #[cfg(not(target_arch = "wasm32"))]
-            K::FileInUse | K::ExternalChange => ToolScope::App,
-            #[cfg(target_arch = "wasm32")]
-            K::AutosaveRestore => ToolScope::App,
-            _ => ToolScope::Document,
-        }
-    }
-
-    /// A question or a notice: its window opens at the size of its content,
-    /// whatever size was remembered, and cannot be made smaller (#3241):
-    /// shrinking it clips the buttons.
-    pub(crate) fn fixed_size(self) -> bool {
-        use ModalKind as K;
-        match self {
-            K::Unsaved
-            | K::BlockEditChanges
-            | K::SaveDialog
-            | K::AssocPrompt
-            | K::RecoveryPrompt
-            | K::ConversionLoss
-            | K::AecDropWarning
-            | K::IfccadAlphaWarning
-            | K::LayerDeleteWarning
-            | K::TableCellWarning
-            | K::TableCellEntry
-            | K::PdfPassword
-            | K::PluginConsent
-            | K::DataExtractionUnsaved => true,
-            #[cfg(not(target_arch = "wasm32"))]
-            K::FileInUse | K::ExternalChange => true,
-            _ => false,
-        }
-    }
-}
+pub use crate::ui::messages::ToolScope;
 
 /// One open tool dialog.
 #[derive(Debug, Clone)]
@@ -148,23 +67,6 @@ pub(crate) struct ToolDrag {
     pub kind: ModalKind,
     pub resizing: bool,
     pub last: Option<Point>,
-}
-
-impl WindowPlacement {
-    /// The smallest window of its own (see `open_window`): a minimized
-    /// window reports exactly this size.
-    pub(crate) const MIN_W: f32 = 240.0;
-    pub(crate) const MIN_H: f32 = 160.0;
-
-    /// Whether this is where a window really was. A minimized window is
-    /// parked far off screen (-32000 on Windows) and shrunk to the smallest
-    /// size; remembering that brought every later window back as a speck
-    /// nobody could find.
-    pub fn is_usable(&self) -> bool {
-        let parked = |v: f32| v.is_finite() && v <= -10000.0;
-        let shrunk = self.w <= Self::MIN_W + 0.5 && self.h <= Self::MIN_H + 0.5;
-        self.w.is_finite() && self.h.is_finite() && !parked(self.x) && !parked(self.y) && !shrunk
-    }
 }
 
 /// What a window of its own shows.

@@ -47,13 +47,6 @@ pub(crate) fn set_auto_lists_allowed(on: bool) {
     ALLOW_AUTO.store(on, Ordering::Relaxed);
 }
 
-impl ListKind {
-    /// Items of the kind count up (1., a., A.).
-    fn counted(self) -> bool {
-        self != ListKind::Bullet
-    }
-}
-
 /// The letters of item `number` (1 = a), past z as aa, ab, ….
 fn letters(number: usize, upper: bool) -> String {
     let mut n = number.max(1);

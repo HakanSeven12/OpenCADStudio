@@ -13,7 +13,7 @@
 //! ([`rest::api_token`]): loopback is shared by every process and user on
 //! the machine, so reaching the port proves nothing.
 
-use super::{Envelope, Reply};
+use super::{Envelope, Reply, ReplySend};
 use crate::rest::{self, HttpRequest, Plan, RETRYABLE};
 use iced::futures::{channel::mpsc, Stream};
 use serde_json::{json, Value};

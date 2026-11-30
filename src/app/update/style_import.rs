@@ -26,20 +26,6 @@ fn style_names(kind: StyleKind, doc: &Document) -> Vec<(String, bool)> {
     }
 }
 
-impl StyleImportDraft {
-    /// Stop at the next collision, recording non-conflicting styles on the way.
-    fn next_conflict(&mut self, target: &Document) -> bool {
-        while let Some(name) = self.remaining.pop_front() {
-            if style_exists(target, self.kind, &name) {
-                self.conflict = Some(name);
-                return true;
-            }
-            self.approved.push((name, false));
-        }
-        false
-    }
-}
-
 fn import_one(
     doc: &mut Document,
     source: &Document,

@@ -4,13 +4,17 @@
 /// The application's display version (2026.47, 2026.47.1).
 pub const APP_VERSION: &str = env!("OCS_APP_VERSION");
 
-/// What the application binary was built from, for its reports: the full
-/// version with build metadata, the source revision, the build profile and
-/// the enabled features. The application fills it from its build script.
+/// What the application binary was built from, for its reports and its
+/// About window: the full version with build metadata, the source revision,
+/// the commit date, the build metadata alone, the build profile and the
+/// enabled features. The application fills it from its build script.
 #[derive(Clone, Copy, Debug)]
 pub struct BuildInfo {
     pub full_version: &'static str,
     pub revision: &'static str,
+    pub commit_date: &'static str,
+    /// `+N.g<hash>` past the release tag, empty on the tag itself.
+    pub metadata: &'static str,
     pub profile: &'static str,
     pub features: &'static str,
 }

@@ -1,0 +1,2397 @@
+//! OpenCADStudio-style command line — bottom panel with input and history
+
+use iced::time::Instant;
+
+use crate::ui::message::Message;
+use crate::command::CmdOption;
+use crate::t;
+use iced::widget::{
+    button, column, container, opaque, row, rule, scrollable, stack, text, text_editor, text_input,
+    Space,
+};
+use iced::{Background, Border, Color, Element, Length, Padding, Theme};
+use std::ops::Range;
+
+use crate::ui::style::common::accessible_accent_threshold;
+use crate::ui::style::{kit_metrics as km, text as ui_text};
+pub use crate::command::prompt::{value_prompt, value_prompt_bare, value_prompt_or_none};
+
+/// Maximum entries kept for the context menu's "Recent Input" list.
+pub const RECENT_INPUT_CAP: usize = 10;
+
+pub const CMD_INPUT_ID: &str = "cmd_input";
+pub const HISTORY_SCROLL_ID: &str = "command_history_scroll";
+
+/// How long a history entry stays visible on the overlay before fading
+/// out. Picking the full archive happens through the dropdown button.
+/// Default for `COMMANDLINEFADETIME` (ms); the live value lives on
+/// [`CommandLine::fade_ms`] so it can be changed via SETVAR.
+pub const DEFAULT_COMMANDLINE_FADE_MS: u32 = 3000;
+/// COMMANDLINEFADETIME bounds in milliseconds: 0 means never fade,
+/// 60000 keeps lines for a full minute.
+pub const COMMANDLINE_FADE_MIN_MS: u32 = 0;
+pub const COMMANDLINE_FADE_MAX_MS: u32 = 60000;
+
+/// Resizable full-history editor bounds. The live upper bound also follows the
+/// window height so the command input and a useful drawing area remain visible.
+pub const HISTORY_HEIGHT_MIN: f32 = 72.0;
+pub const HISTORY_HEIGHT_DEFAULT: f32 = 180.0;
+pub const HISTORY_HEIGHT_MAX: f32 = 560.0;
+
+pub fn history_max_height(window_height: f32) -> f32 {
+    if window_height.is_finite() {
+        (window_height * 0.60).clamp(HISTORY_HEIGHT_MIN, HISTORY_HEIGHT_MAX)
+    } else {
+        HISTORY_HEIGHT_DEFAULT
+    }
+}
+
+/// How many autocomplete matches the suggestion popup shows at once.
+const AUTOCOMPLETE_LIMIT: usize = 8;
+/// How many drawing names the suggestion popup shows under the commands.
+const CONTENT_LIMIT: usize = 4;
+
+/// The kind of a drawing name that the command line suggests while no
+/// command runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ContentKind {
+    Layer,
+    Block,
+    HatchPattern,
+    View,
+    TextStyle,
+    DimStyle,
+    VisualStyle,
+}
+
+impl ContentKind {
+    /// The command whose icon the suggestion row shows.
+    fn icon_command(self) -> &'static str {
+        match self {
+            Self::Layer => "LAYER",
+            Self::Block => "INSERT",
+            Self::HatchPattern => "HATCH",
+            Self::View => "VIEW",
+            Self::TextStyle => "STYLE",
+            Self::DimStyle => "DIMSTYLE",
+            Self::VisualStyle => "VISUALSTYLES",
+        }
+    }
+
+    fn label(self) -> std::borrow::Cow<'static, str> {
+        match self {
+            Self::Layer => t!("Layer"),
+            Self::Block => t!("Block"),
+            Self::HatchPattern => t!("Hatch"),
+            Self::View => t!("View"),
+            Self::TextStyle => t!("Text Style"),
+            Self::DimStyle => t!("Dimension Style"),
+            Self::VisualStyle => t!("Visual Style"),
+        }
+    }
+}
+
+/// A drawing name that contains the text typed at the command line.
+#[derive(Clone, Debug)]
+pub struct ContentMatch {
+    pub kind: ContentKind,
+    pub name: String,
+    /// A layer's colour, for the swatch.
+    pub color: Option<document::types::Color>,
+}
+
+// ── The bar's sizes ────────────────────────────────────────────────────────
+/// A history line's padding, and a suggestion row's.
+const LINE_PAD: [f32; 2] = [km::LINE, km::GRID_INSET_L];
+const ROW_PAD: [f32; 2] = [2.0 * km::LINE, km::GRID_INSET_L];
+/// An option pill's padding, and a small button's.
+const PILL_PAD: [f32; 2] = [km::LINE, crate::ui::style::kit_metrics::DROPDOWN_ITEM_PAD_X];
+const BUTTON_PAD: [f32; 2] = [
+    2.0 * km::LINE,
+    crate::ui::style::kit_metrics::DROPDOWN_ITEM_PAD_X,
+];
+/// Around the autocomplete list.
+const LIST_PAD: [f32; 2] = [km::TOOL_GAP, km::GRID_INSET_L];
+/// Between a row's parts, and between the bar's buttons.
+const ITEM_GAP: f32 = km::TAB_INNER_GAP;
+const BUTTON_GAP: f32 = 2.0 * km::LINE;
+/// A colour swatch in a suggestion row, and the slot its icon takes.
+const SWATCH: f32 = 12.0;
+const ICON_SLOT: f32 = km::CHECK;
+/// The input row: the drawing tab bar's and status bar's height.
+const BAR_H: f32 = 30.0;
+
+fn cmd_input_id() -> iced::widget::Id {
+    iced::widget::Id::new(CMD_INPUT_ID)
+}
+
+/// Footer pill state for the automation channel. `waiting` — a client
+/// `user_select` / `getpoint` is parked and the person at the screen must
+/// answer — outranks `busy`: the screen has to say "act now", not just
+/// "something is running".
+fn mcp_status(enabled: bool, busy: bool, waiting: bool) -> (&'static str, fn(&Theme) -> Color) {
+    if !enabled {
+        ("MCP control is off", crate::ui::style::chrome::danger)
+    } else if waiting {
+        (
+            "MCP is waiting for you to pick — Enter confirms, Esc cancels",
+            crate::ui::style::chrome::accent,
+        )
+    } else if busy {
+        ("MCP is handling a request", |theme: &Theme| {
+            theme.palette().warning.base.color
+        })
+    } else {
+        ("MCP control is ready", crate::ui::style::chrome::success)
+    }
+}
+
+/// Drop a prompt's "[A / B / …]" option listing — used for the pinned line
+/// when the same options render as clickable buttons beside it. Only a
+/// bracket group that reads as a listing goes (several choices, or a single
+/// choice that is one of `options`); an informational group such as
+/// "[3 objects]" or "[base 1.0,2.0]" stays. Collapses the leftover double
+/// spaces and the orphaned " :" the removal leaves behind.
+fn strip_option_listing(s: &str, options: &[CmdOption]) -> String {
+    let Some(a) = s.find('[') else {
+        return s.to_string();
+    };
+    let Some(off) = s[a..].find(']') else {
+        return s.to_string();
+    };
+    let inner = s[a + 1..a + off].trim();
+    let is_listing = inner.contains('/')
+        || inner.contains('|')
+        || inner.contains('=')
+        || options
+            .iter()
+            .any(|o| o.label.eq_ignore_ascii_case(inner) || o.keyword.eq_ignore_ascii_case(inner));
+    if !is_listing {
+        return s.to_string();
+    }
+    let mut out = format!("{}{}", &s[..a], &s[a + off + 1..]);
+    while out.contains("  ") {
+        out = out.replace("  ", " ");
+    }
+    out.replace(" :", ":").trim().to_string()
+}
+
+/// Whether pasted command-line text holds SVG markup, which the copy commands
+/// put on the system clipboard beside their own copy.
+fn is_svg_markup(text: &str) -> bool {
+    text.contains("<svg")
+}
+
+/// An option label split around the letters typed to pick it: the capitals
+/// (`T` in `Ttr`, `RE` in `REpeat`, `X` in `eXit`), or the whole label when
+/// it has no lower case (`3P`).
+fn option_shortcut(label: &str) -> (&str, &str, &str) {
+    if !label.chars().any(char::is_lowercase) {
+        return ("", label, "");
+    }
+    let Some(start) = label.find(|c: char| c.is_uppercase() || c.is_ascii_digit()) else {
+        return (label, "", "");
+    };
+    let len = label[start..]
+        .find(|c: char| c.is_lowercase() || c.is_whitespace())
+        .unwrap_or(label.len() - start);
+    (
+        &label[..start],
+        &label[start..start + len],
+        &label[start + len..],
+    )
+}
+
+#[cfg(test)]
+mod option_shortcut_tests {
+    #[test]
+    fn the_capitals_are_the_shortcut() {
+        use super::option_shortcut as split;
+        assert_eq!(split("Ttr"), ("", "T", "tr"));
+        assert_eq!(split("REpeat"), ("", "RE", "peat"));
+        assert_eq!(split("eXit"), ("e", "X", "it"));
+        assert_eq!(split("3P"), ("", "3P", ""));
+        assert_eq!(split("2Point"), ("", "2P", "oint"));
+        assert_eq!(split("by line"), ("by line", "", ""));
+    }
+}
+
+// Font swaps must preserve U+276F, U+24D8, and U+2715.
+const COMMAND_PREFIX: &str = "❯ ";
+const INFO_PREFIX: &str = "ⓘ ";
+const ERROR_PREFIX: &str = "✕ ";
+
+fn format_info(msg: &str) -> String {
+    if msg.starts_with(INFO_PREFIX) {
+        msg.to_string()
+    } else {
+        format!("{INFO_PREFIX}{msg}")
+    }
+}
+
+fn format_error(msg: &str) -> String {
+    format!("{ERROR_PREFIX}{}: {msg}", t!("Invalid").to_uppercase())
+}
+
+const MAX_HISTORY: usize = 64;
+
+/// Opacity of the accent behind selected history text.
+const HISTORY_SELECTION_ALPHA: f32 = 0.5;
+
+#[derive(Clone)]
+pub struct CommandLine {
+    pub input: String,
+    /// Depth of active QUIET MACHINE REPLAYS (`CommandRequest::RunQuiet`,
+    /// API v13): while > 0, `push` suppresses Command/Output/Info echo so a
+    /// plugin's constraint/SETVAR replays leave no machinery noise in the
+    /// user-visible history. Errors always surface.
+    pub quiet_replay: usize,
+    /// Persistent literal-space mode (the `>` toggle button): while on, every
+    /// line behaves as if it started with `>` — Space stays in the input
+    /// instead of submitting. Saved in the user config.
+    pub literal_spaces: bool,
+    pub history: Vec<HistoryEntry>,
+    pub error_revision: u64,
+    pub last_error: Option<String>,
+    /// Tokens from the last multi-token command line that no prompt ever
+    /// consumed — e.g. a trailing word after an in-place text step, or a typo'd
+    /// extra argument (`CIRCLE 0,0 5 9`). The headless automation feeder reports
+    /// them so a caller can tell "part of my line was silently dropped" from
+    /// "the command ran exactly as typed". Cleared at the start of every
+    /// `run_command_line`, not persisted.
+    pub unconsumed: Vec<String>,
+    /// Successfully dispatched commands used for ↑/↓ recall, newest last.
+    /// Stored separately because recall also maintains its own cursor and draft.
+    pub cmd_recall: Vec<String>,
+    /// Commands actually dispatched, from any source (command line, ribbon,
+    /// context menu, shortcuts), newest last. Drives the right-click "Repeat"
+    /// menu so it reflects every command source, not only typed ones.
+    pub recent_commands: Vec<String>,
+    /// Tokens typed into a running command (points, distances, keywords),
+    /// newest first, de-duplicated. Drives the context menu's "Recent Input"
+    /// submenu so a value can be re-fed with one click. Not persisted.
+    pub recent_inputs: Vec<String>,
+    /// Current position in `cmd_recall` while navigating (None = not navigating).
+    recall_cursor: Option<usize>,
+    /// Saved draft input before the user started navigating history.
+    recall_draft: String,
+    /// When `true`, the dropdown showing the full backlog is open.
+    pub history_open: bool,
+    /// Persisted height of the full-history editor in logical pixels.
+    pub history_height: f32,
+    /// Offset of the floating command line from its docked spot (bottom
+    /// centre of the drawing area), in logical pixels. Zero is docked.
+    pub float_offset: iced::Vector,
+    /// Index of the currently-highlighted autocomplete suggestion. `None`
+    /// means the first match is pre-selected (highlighted) before keyboard
+    /// navigation begins. Reset when input changes.
+    pub autocomplete_cursor: Option<usize>,
+    /// Suggestions supplied by the active CAD command. When non-empty these
+    /// replace normal command-name autocomplete, allowing commands to offer
+    /// drawing-specific values such as layers, blocks or styles.
+    pub contextual_suggestions: Vec<crate::command::CommandSuggestion>,
+    /// Layers, blocks, hatch patterns, named views and styles that contain
+    /// `content_input`, shown under the command names while no command runs.
+    content_matches: Vec<ContentMatch>,
+    /// The typed text that `content_matches` were found for. When the input
+    /// changes, the popup does not show them until they are found again.
+    content_input: String,
+    /// Command names contributed by loaded plugins, refreshed whenever the
+    /// enabled-plugin set changes. Merged into autocomplete alongside the
+    /// compile-time command registry, so runtime plugin commands are typeable
+    /// and discoverable — not only reachable via ribbon buttons (#272).
+    pub dynamic_commands: Vec<String>,
+    /// Command aliases (uppercase `alias → command`), a copy of the app's alias
+    /// table kept here for autocomplete. Aliases are hidden from suggestions
+    /// (a terse `CC` never appears) while their target command (`COPYCLIP`)
+    /// still does; and when the whole input is an alias, its target is surfaced
+    /// as the top suggestion so the highlight matches what Enter runs. (#288)
+    pub command_aliases: rustc_hash::FxHashMap<String, String>,
+    /// The active command step's prompt, mirrored here so a step change
+    /// can be detected and the pinned (non-fading) history line updated.
+    step_prompt: Option<String>,
+    /// The active command step's clickable options, mirrored here so they
+    /// render as buttons above the input row. Empty when no command is
+    /// active or the current step offers no options. (#304)
+    step_options: Vec<CmdOption>,
+    /// CLIPROMPTLINES: how many temporary prompt lines for a single command
+    /// are displayed above the command window (0–50, default 3).
+    cliprompt_lines: u8,
+    /// COMMANDLINEFADETIME: how long overlay history lines stay visible,
+    /// in milliseconds (0–60000, default 3000). 0 means history never fades;
+    /// the pinned step prompt still shows.
+    fade_ms: u32,
+    /// COMMANDLINEOPACITY: how opaque the command line's panels are, in
+    /// percent (20–100, default 80), so the drawing shows through.
+    opacity_percent: u8,
+    /// The family and size the history, prompt and input are written in.
+    font_family: String,
+    font: iced::Font,
+    font_size: f32,
+    /// Since when the pointer rests on the overlay history: lines still
+    /// showing then stay until it leaves, and fade from that moment.
+    hover_since: Option<Instant>,
+}
+
+impl Default for CommandLine {
+    fn default() -> Self {
+        Self {
+            quiet_replay: 0,
+            input: String::new(),
+            literal_spaces: false,
+            history: Vec::new(),
+            error_revision: 0,
+            last_error: None,
+            unconsumed: Vec::new(),
+            cmd_recall: Vec::new(),
+            recent_commands: Vec::new(),
+            recent_inputs: Vec::new(),
+            recall_cursor: None,
+            recall_draft: String::new(),
+            history_open: false,
+            history_height: 0.0,
+            float_offset: iced::Vector::ZERO,
+            autocomplete_cursor: None,
+            contextual_suggestions: Vec::new(),
+            content_matches: Vec::new(),
+            content_input: String::new(),
+            dynamic_commands: Vec::new(),
+            command_aliases: rustc_hash::FxHashMap::default(),
+            step_prompt: None,
+            step_options: Vec::new(),
+            cliprompt_lines: 3,
+            fade_ms: DEFAULT_COMMANDLINE_FADE_MS,
+            opacity_percent: 80,
+            font_family: String::new(),
+            font: iced::Font::DEFAULT,
+            font_size: 11.0,
+            hover_since: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct HistoryEntry {
+    pub kind: EntryKind,
+    pub text: String,
+    /// When this entry was pushed. Used by the overlay to fade entries
+    /// out after `fade_ms` (`COMMANDLINEFADETIME`). The dropdown popup
+    /// ignores it and always shows the whole list.
+    pub created_at: Instant,
+    /// The active command step's prompt is pinned so it does not fade
+    /// while the user is still working on that step. When the step
+    /// completes the pin is cleared and the normal cooldown resumes.
+    pub pinned: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EntryKind {
+    Command,
+    Output,
+    Error,
+    Warning,
+    Info,
+    /// A row of a listing (`?` tables): drawn in a fixed-width font so its
+    /// space-padded columns line up.
+    Table,
+}
+
+/// Per-logical-line entry kinds for the selectable full-history editor.
+/// Keeping this metadata beside the editor's plain text preserves drag
+/// selection and copy while allowing the renderer to restore each entry's
+/// original color.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HistoryHighlightSettings {
+    line_kinds: Vec<EntryKind>,
+}
+
+#[derive(Debug)]
+struct HistoryHighlighter {
+    settings: HistoryHighlightSettings,
+    current_line: usize,
+}
+
+impl iced::advanced::text::Highlighter for HistoryHighlighter {
+    type Settings = HistoryHighlightSettings;
+    type Highlight = EntryKind;
+    type Iterator<'a> = std::option::IntoIter<(Range<usize>, EntryKind)>;
+
+    fn new(settings: &Self::Settings) -> Self {
+        Self {
+            settings: settings.clone(),
+            current_line: 0,
+        }
+    }
+
+    fn update(&mut self, settings: &Self::Settings) {
+        self.settings = settings.clone();
+        self.current_line = 0;
+    }
+
+    fn change_line(&mut self, line: usize) {
+        self.current_line = line;
+    }
+
+    fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
+        let kind = self
+            .settings
+            .line_kinds
+            .get(self.current_line)
+            .cloned()
+            .unwrap_or(EntryKind::Output);
+        self.current_line += 1;
+        Some((0..line.len(), kind)).into_iter()
+    }
+
+    fn current_line(&self) -> usize {
+        self.current_line
+    }
+}
+
+impl CommandLine {
+    pub fn new() -> Self {
+        let mut cl = Self::default();
+        cl.history_height = HISTORY_HEIGHT_DEFAULT;
+        cl.push_info(&crate::tr!("command-line", "ready"));
+        cl.push_info(&crate::tr!("command-line", "hint"));
+        cl
+    }
+
+    pub fn submit(&mut self) -> Option<String> {
+        let raw = self.input.trim().to_string();
+        if raw.is_empty() {
+            return None;
+        }
+        // Uppercase only the command verb (the first token); keep arguments
+        // verbatim so case-sensitive values survive — file paths on
+        // case-sensitive filesystems, identifiers, plugin command arguments.
+        // Dispatch matches verbs in uppercase and each sub-command handler
+        // re-uppercases its own keywords, so only free-form args are affected.
+        let cmd = match raw.split_once(char::is_whitespace) {
+            Some((verb, rest)) => format!("{} {}", verb.to_uppercase(), rest),
+            None => raw.to_uppercase(),
+        };
+        self.push_command(&self.input.clone());
+        self.input.clear();
+        Some(cmd)
+    }
+
+    /// Record a successfully dispatched command for both the right-click
+    /// "Repeat" menu and ↑/↓ recall. Consecutive duplicates are skipped and
+    /// both lists are capped. Called from the dispatch choke point so commands
+    /// from every source are captured.
+    pub fn record_recent(&mut self, cmd: &str) {
+        let cmd = cmd.trim();
+        if cmd.is_empty() {
+            return;
+        }
+        if self.recent_commands.last().map(|s| s.as_str()) != Some(cmd) {
+            self.recent_commands.push(cmd.to_string());
+            if self.recent_commands.len() > 50 {
+                self.recent_commands.remove(0);
+            }
+        }
+        if self.cmd_recall.last().map(String::as_str) != Some(cmd) {
+            self.cmd_recall.push(cmd.to_string());
+            if self.cmd_recall.len() > 50 {
+                self.cmd_recall.remove(0);
+            }
+        }
+        self.cancel_history_navigation();
+    }
+
+    /// Remember a token fed to a running command for the "Recent Input"
+    /// submenu: newest first, case-insensitive move-to-front de-duplication,
+    /// capped at `RECENT_INPUT_CAP`. Empty, overly long and entity-handle
+    /// tokens are skipped (a handle is meaningless outside the pick it
+    /// answered).
+    pub fn record_recent_input(&mut self, token: &str) {
+        let token = token.trim();
+        if token.is_empty() || token.chars().count() > 40 {
+            return;
+        }
+        let upper = token.to_uppercase();
+        self.recent_inputs.retain(|t| t.to_uppercase() != upper);
+        self.recent_inputs.insert(0, token.to_string());
+        self.recent_inputs.truncate(RECENT_INPUT_CAP);
+    }
+
+    pub fn history_navigation_active(&self) -> bool {
+        self.recall_cursor.is_some()
+    }
+
+    pub fn cancel_history_navigation(&mut self) {
+        self.recall_cursor = None;
+        self.recall_draft.clear();
+    }
+
+    /// Navigate to the previous command in recall history (↑).
+    pub fn history_prev(&mut self) {
+        if self.cmd_recall.is_empty() {
+            return;
+        }
+        let cursor = match self.recall_cursor {
+            None => {
+                self.recall_draft = self.input.clone();
+                self.cmd_recall.len() - 1
+            }
+            Some(c) if c > 0 => c - 1,
+            Some(c) => c,
+        };
+        self.recall_cursor = Some(cursor);
+        self.input = self.cmd_recall[cursor].clone();
+    }
+
+    /// Navigate to the next command in recall history (↓).
+    pub fn history_next(&mut self) {
+        match self.recall_cursor {
+            None => {}
+            Some(c) if c + 1 < self.cmd_recall.len() => {
+                let next = c + 1;
+                self.recall_cursor = Some(next);
+                self.input = self.cmd_recall[next].clone();
+            }
+            Some(_) => {
+                self.recall_cursor = None;
+                self.input = self.recall_draft.clone();
+            }
+        }
+    }
+
+    pub fn push_command(&mut self, cmd: &str) {
+        self.push(
+            EntryKind::Command,
+            format!("{COMMAND_PREFIX}{} {cmd}", t!("Command:")),
+        );
+    }
+    /// The latest command echo shows only `cmd`: a value typed on the same
+    /// line as a variable belongs to its prompt, not to the command line.
+    pub fn restate_last_command(&mut self, cmd: &str) {
+        if let Some(entry) = self
+            .history
+            .iter_mut()
+            .rev()
+            .find(|e| e.kind == EntryKind::Command)
+        {
+            entry.text = format!("{COMMAND_PREFIX}{} {cmd}", t!("Command:"));
+        }
+    }
+    /// An answer given to the prompt just shown is written after it on the
+    /// same line (`Enter new value for X <1>: 0`), as the reference echoes it.
+    pub fn answer_last_prompt(&mut self, answer: &str) {
+        if let Some(entry) = self
+            .history
+            .last_mut()
+            .filter(|e| e.text.trim_end().ends_with(':'))
+        {
+            entry.text = format!("{} {answer}", entry.text.trim_end());
+        }
+    }
+    pub fn push_output(&mut self, msg: &str) {
+        self.push(EntryKind::Output, msg.to_string());
+    }
+    /// One row of a space-aligned listing (`?` tables); see [`EntryKind::Table`].
+    pub fn push_table(&mut self, row: &str) {
+        self.push(EntryKind::Table, row.to_string());
+    }
+    pub fn push_error(&mut self, msg: &str) {
+        self.error_revision = self.error_revision.wrapping_add(1);
+        self.last_error = Some(msg.to_owned());
+        self.push(EntryKind::Error, format_error(msg));
+    }
+    /// A typed value or keyword the prompt refused (`Requires 0 or 1 only.`,
+    /// `Invalid option keyword.`): a plain line, as the reference prints it
+    /// before asking again. It still counts as a failed input for automation
+    /// (`last_error` / `error_revision`).
+    pub fn push_rejection(&mut self, msg: &str) {
+        self.error_revision = self.error_revision.wrapping_add(1);
+        self.last_error = Some(msg.to_owned());
+        self.push(EntryKind::Output, msg.to_string());
+    }
+    /// Append an error unless it is already the latest history line. Repeated
+    /// retry failures should refresh the concise message, not flood history
+    /// with identical copies (#498).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn push_error_once(&mut self, msg: &str) {
+        self.error_revision = self.error_revision.wrapping_add(1);
+        self.last_error = Some(msg.to_owned());
+        let text = format_error(msg);
+        if let Some(last) = self
+            .history
+            .last_mut()
+            .filter(|entry| entry.kind == EntryKind::Error && entry.text == text)
+        {
+            last.created_at = Instant::now();
+            return;
+        }
+        self.push(EntryKind::Error, text);
+    }
+    /// Append a warning without marking the command as failed. Automation
+    /// reads `last_error` / `error_revision`, which warnings never touch.
+    pub fn push_warning(&mut self, msg: &str) {
+        self.push(EntryKind::Warning, format!("*{}*  {msg}", t!("Warning")));
+    }
+    pub fn push_info(&mut self, msg: &str) {
+        self.push(EntryKind::Info, format_info(msg));
+    }
+
+    /// Enter a quiet machine replay scope (API v13): command-line echo is
+    /// suppressed until the matching [`Self::end_quiet_replay`]. Depth-
+    /// counted so nested quiet replays unwind correctly; errors always
+    /// surface through `push_error`.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn begin_quiet_replay(&mut self) {
+        self.quiet_replay = self.quiet_replay.saturating_add(1);
+    }
+
+    /// Leave one quiet machine replay scope (API v13).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub fn end_quiet_replay(&mut self) {
+        self.quiet_replay = self.quiet_replay.saturating_sub(1);
+    }
+    fn push(&mut self, kind: EntryKind, text: String) {
+        if self.quiet_replay > 0 && !matches!(kind, EntryKind::Error | EntryKind::Warning) {
+            // A quiet machine replay (API v13) leaves no echo; errors pass.
+            return;
+        }
+        crate::ui::log_file::write_line(&text);
+        self.history.push(HistoryEntry {
+            kind,
+            text,
+            created_at: Instant::now(),
+            pinned: false,
+        });
+        if self.history.len() > MAX_HISTORY {
+            self.history.remove(0);
+        }
+    }
+
+    /// Mirror the active command step's prompt. While the step is current
+    /// its history line is pinned so it does not fade; when the step
+    /// changes (or the command ends, `prompt == None`) the previous line's
+    /// cooldown restarts so it fades normally from now. The dispatch /
+    /// step-transition code already pushes the prompt as an `Info` line, so
+    /// the matching tail entry is pinned in place rather than duplicated.
+    pub fn set_step_prompt(&mut self, prompt: Option<String>) {
+        if prompt == self.step_prompt {
+            return;
+        }
+        // Release the previous pin and let its cooldown start now.
+        for e in self.history.iter_mut().filter(|e| e.pinned) {
+            e.pinned = false;
+            e.created_at = Instant::now();
+        }
+        if let Some(p) = &prompt {
+            let formatted = format_info(p);
+            // Reuse the prompt line dispatch/step-transition just pushed;
+            // otherwise add it.
+            if self.history.last().map(|e| &e.text) != Some(&formatted) {
+                self.push(EntryKind::Info, formatted);
+            }
+            if let Some(last) = self.history.last_mut() {
+                last.pinned = true;
+            }
+        }
+        self.step_prompt = prompt;
+    }
+
+    /// Mirror the active command step's clickable options so `view` can render
+    /// them as buttons. Called each frame alongside [`Self::set_step_prompt`].
+    pub fn set_step_options(&mut self, opts: Vec<CmdOption>) {
+        self.step_options = opts;
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn step_options(&self) -> &[CmdOption] {
+        &self.step_options
+    }
+
+    pub fn set_cliprompt_lines(&mut self, n: u8) {
+        self.cliprompt_lines = n.min(50);
+    }
+
+    /// COMMANDLINEFADETIME mirror (ms, 0–60000). `0` means overlay history
+    /// lines never fade; the pinned step prompt still shows.
+    pub fn set_commandline_fade_ms(&mut self, ms: u32) {
+        self.fade_ms = ms.min(COMMANDLINE_FADE_MAX_MS);
+    }
+
+    pub fn commandline_fade_ms(&self) -> u32 {
+        self.fade_ms
+    }
+
+    /// COMMANDLINEOPACITY mirror (percent, 20–100).
+    pub fn set_opacity_percent(&mut self, percent: u8) {
+        self.opacity_percent = percent.clamp(20, 100);
+    }
+
+    pub fn opacity_percent(&self) -> u8 {
+        self.opacity_percent
+    }
+
+    /// The command line font: a family name (empty for the interface font)
+    /// and a size in pixels, clamped to 8–24.
+    pub fn set_font(&mut self, family: &str, size: u16) {
+        if family != self.font_family {
+            self.font_family = family.to_owned();
+            self.font = if family.is_empty() {
+                iced::Font::DEFAULT
+            } else {
+                iced::Font::with_family(iced::font::Family::name(family))
+            };
+        }
+        self.font_size = f32::from(size.clamp(8, 24));
+    }
+
+    pub fn font_family(&self) -> &str {
+        &self.font_family
+    }
+
+    pub fn font_size(&self) -> u16 {
+        self.font_size as u16
+    }
+
+    fn fade_secs(&self) -> f32 {
+        self.fade_ms as f32 / 1000.0
+    }
+
+    fn entry_visible(&self, e: &HistoryEntry) -> bool {
+        let held = self.hover_since.is_some_and(|since| {
+            since.saturating_duration_since(e.created_at).as_secs_f32() < self.fade_secs()
+        });
+        e.pinned
+            || self.fade_ms == 0
+            || held
+            || e.created_at.elapsed().as_secs_f32() < self.fade_secs()
+    }
+
+    /// The pointer entered or left the overlay history. Leaving restarts the
+    /// fade of every line it held.
+    pub fn set_history_hover(&mut self, hovered: bool) {
+        if hovered {
+            self.hover_since.get_or_insert_with(Instant::now);
+            return;
+        }
+        let Some(since) = self.hover_since.take() else {
+            return;
+        };
+        let fade = self.fade_secs();
+        let now = Instant::now();
+        for entry in &mut self.history {
+            if since
+                .saturating_duration_since(entry.created_at)
+                .as_secs_f32()
+                < fade
+            {
+                entry.created_at = now;
+            }
+        }
+    }
+
+    /// Height of the overlaid prompt lines currently shown above the input
+    /// row (CLIPROMPTLINES, minus lines that have faded out), in pixels. Lets
+    /// cursor-anchored panels stay clear of the whole command area, not just
+    /// the input row.
+    pub fn overlay_lines_height(&self) -> f32 {
+        if self.cliprompt_lines == 0 || self.history_open {
+            return 0.0;
+        }
+        let visible = self
+            .history
+            .iter()
+            .filter(|e| self.entry_visible(e))
+            .count()
+            .min(self.cliprompt_lines as usize);
+        // Text size 12 (line height ≈ 15.6) plus the 1 px padding each side.
+        visible as f32 * 18.0
+    }
+
+    /// Visible overlay count respecting CLIPROMPTLINES (0–50). Used in tests.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn visible_history_count(&self) -> usize {
+        if self.cliprompt_lines == 0 {
+            return 0;
+        }
+        let visible: Vec<&HistoryEntry> = self
+            .history
+            .iter()
+            .filter(|e| self.entry_visible(e))
+            .collect();
+        visible.len().min(self.cliprompt_lines as usize)
+    }
+
+    /// `true` while at least one history entry is currently visible in the
+    /// overlay area (subject to CLIPROMPTLINES).
+    pub fn has_visible_history(&self) -> bool {
+        if self.cliprompt_lines == 0 {
+            return false;
+        }
+        self.history.iter().any(|e| self.entry_visible(e))
+    }
+
+    /// `true` while at least one visible history entry is waiting to fade out.
+    /// Used by the host app to drive an animation frame subscription only when
+    /// an entry actually needs to be removed after its visible window expires.
+    /// When `fade_ms == 0` (never fade) or entries are pinned, no tick is needed.
+    pub fn has_expiring_history(&self) -> bool {
+        if self.cliprompt_lines == 0 || self.fade_ms == 0 {
+            return false;
+        }
+        self.history
+            .iter()
+            .any(|e| !e.pinned && e.created_at.elapsed().as_secs_f32() < self.fade_secs())
+    }
+
+    pub fn toggle_history(&mut self) {
+        self.history_open = !self.history_open;
+    }
+
+    pub fn close_history(&mut self) {
+        self.history_open = false;
+    }
+
+    /// The whole history flattened to plain text, one entry per line, for the
+    /// clipboard-copy button (issue #232). Entries carry no per-line prefix
+    /// beyond what `push_*` already baked into `text` (e.g. "Command: "), so
+    /// the pasted block reads the same as the on-screen log.
+    pub fn history_plain_text(&self) -> String {
+        self.history
+            .iter()
+            .map(|e| e.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn history_highlight_settings(&self) -> HistoryHighlightSettings {
+        let line_kinds = self
+            .history
+            .iter()
+            .flat_map(|entry| {
+                std::iter::repeat_n(entry.kind.clone(), entry.text.split('\n').count())
+            })
+            .collect();
+        HistoryHighlightSettings { line_kinds }
+    }
+
+    /// Drop every history line. The step-prompt mirror is reset too so a
+    /// later step still repins correctly.
+    pub fn clear_history(&mut self) {
+        self.history.clear();
+        self.step_prompt = None;
+    }
+
+    /// Replace the active command's context-sensitive suggestions.
+    /// A new result set always resets keyboard navigation to the first item.
+    pub fn set_contextual_suggestions(
+        &mut self,
+        suggestions: Vec<crate::command::CommandSuggestion>,
+    ) {
+        let changed = self
+            .contextual_suggestions
+            .iter()
+            .map(|entry| entry.value.as_str())
+            .ne(suggestions.iter().map(|entry| entry.value.as_str()));
+
+        self.contextual_suggestions = suggestions;
+
+        if changed {
+            self.autocomplete_cursor = None;
+        }
+    }
+
+    pub fn clear_contextual_suggestions(&mut self) {
+        self.contextual_suggestions.clear();
+        self.autocomplete_cursor = None;
+    }
+
+    pub fn has_contextual_suggestions(&self) -> bool {
+        !self.contextual_suggestions.is_empty()
+    }
+
+    /// Replace the drawing names found for `input`.
+    pub fn set_content_matches(&mut self, input: &str, matches: Vec<ContentMatch>) {
+        self.content_input = input.trim().to_string();
+        self.content_matches = matches;
+    }
+
+    /// The drawing names the popup shows under the command names: none
+    /// while a command offers its own suggestions, or when they were found
+    /// for other text than the input has now.
+    pub fn content_rows(&self) -> &[ContentMatch] {
+        if !self.contextual_suggestions.is_empty() || self.content_input != self.input.trim() {
+            return &[];
+        }
+        &self.content_matches
+    }
+
+    /// The highlighted drawing name, when the highlight is on one.
+    pub fn selected_content(&self) -> Option<ContentMatch> {
+        let commands = self.autocomplete_matches().len();
+        let rows = self.content_rows();
+        let index = self.autocomplete_cursor.unwrap_or(0);
+        index
+            .checked_sub(commands)
+            .and_then(|index| rows.get(index))
+            .cloned()
+    }
+
+    /// Command rows and drawing-name rows together.
+    fn row_count(&self) -> usize {
+        self.autocomplete_matches().len() + self.content_rows().len()
+    }
+
+    /// Move the autocomplete highlight up one entry. Wraps to the last match.
+    pub fn autocomplete_prev(&mut self) -> bool {
+        let len = self.row_count();
+        if len == 0 {
+            return false;
+        }
+        let current = self.autocomplete_cursor.unwrap_or(0).min(len - 1);
+        self.autocomplete_cursor = Some(if current == 0 { len - 1 } else { current - 1 });
+        true
+    }
+
+    /// Move the autocomplete highlight down one entry. Wraps to the first match.
+    pub fn autocomplete_next(&mut self) -> bool {
+        let len = self.row_count();
+        if len == 0 {
+            return false;
+        }
+        let current = self.autocomplete_cursor.unwrap_or(0).min(len - 1);
+        self.autocomplete_cursor = Some(if current + 1 < len { current + 1 } else { 0 });
+        true
+    }
+
+    /// The command name highlighted in the autocomplete popup. Before any
+    /// arrow-key navigation the first match is pre-selected (the popup renders
+    /// `autocomplete_cursor.unwrap_or(0)` as highlighted), so Enter runs that
+    /// entry — never a different command resolved through another path.
+    pub fn selected_suggestion(&self) -> Option<String> {
+        let matches = self.autocomplete_matches();
+        if matches.is_empty() {
+            return None;
+        }
+        let index = self.autocomplete_cursor.unwrap_or(0);
+        if index >= matches.len() && !self.content_rows().is_empty() {
+            return None;
+        }
+        matches.get(index.min(matches.len() - 1)).cloned()
+    }
+
+    /// Autocomplete suggestions for the current input — see
+    /// [`ranked_matches`]. Includes loaded plugins' commands (#272).
+    pub fn autocomplete_matches(&self) -> Vec<String> {
+        if !self.contextual_suggestions.is_empty() {
+            return self
+                .contextual_suggestions
+                .iter()
+                .map(|entry| entry.value.clone())
+                .collect();
+        }
+
+        ranked_matches(
+            self.input.trim(),
+            &self.dynamic_commands,
+            &self.command_aliases,
+        )
+    }
+
+    /// The Command History pallet: the whole log in one read-only editor
+    /// (select across lines, Ctrl+C), with Copy and Clear, filling the
+    /// pallet. It stays open beside the drawing or in a window of its own.
+    /// The Command History palette: a toolbar (copy, clear) over the log.
+    pub fn history_panel<'a>(
+        &'a self,
+        history_content: &'a text_editor::Content,
+        width: f32,
+        chrome: crate::ui::dock::Chrome,
+    ) -> Element<'a, Message> {
+        let title_bar = crate::ui::dock::title_bar(
+            crate::ui::dock::PanelId::CommandHistory,
+            t!("Command History").into_owned(),
+            chrome,
+        );
+        use crate::ui::kit;
+        use crate::ui::style::{chrome, kit_metrics as km};
+        let log = text_editor(history_content)
+            .on_action(|v0| Message::CommandHistory(CommandHistoryMsg::Edit(v0)))
+            .size(crate::ui::style::text::UI)
+            .line_height(crate::ui::style::text::line())
+            .padding(0)
+            .height(Length::Shrink)
+            .highlight_with::<HistoryHighlighter>(
+                self.history_highlight_settings(),
+                history_highlight_format,
+            )
+            .style(|theme: &Theme, _status| text_editor::Style {
+                background: Background::Color(chrome::surface(theme)),
+                border: Border::default(),
+                placeholder: chrome::muted(theme),
+                value: chrome::text(theme),
+                selection: chrome::accent(theme).scale_alpha(HISTORY_SELECTION_ALPHA),
+            });
+        // The log scrolls like a palette's grid, kept at its newest line.
+        let log = scrollable(container(log).padding(iced::Padding {
+            left: km::GRID_INSET_L,
+            right: km::GRID_INSET_R,
+            ..iced::Padding::ZERO
+        }))
+        .height(Length::Fill)
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new()
+                .width(km::SCROLLBAR_W)
+                .scroller_width(km::SCROLL_THUMB_W)
+                .margin(0),
+        ))
+        .style(kit::scroll_style)
+        .anchor_bottom();
+        let tools = kit::toolbar(vec![
+            kit::tool_button(
+                kit::tool_icon(crate::ui::icons::COPY),
+                t!("Copy").into_owned(),
+                Some(Message::CommandHistory(CommandHistoryMsg::Copy)),
+                false,
+            ),
+            kit::tool_button(
+                kit::tool_icon(crate::ui::icons::TRASH),
+                t!("Clear").into_owned(),
+                Some(Message::CommandHistory(CommandHistoryMsg::Clear)),
+                false,
+            ),
+        ]);
+        kit::palette(
+            title_bar,
+            column![tools, Space::new().height(km::TOOL_GAP), log],
+            width,
+        )
+    }
+
+    pub fn view<'a>(
+        &'a self,
+        show_autocomplete: bool,
+        dyn_capturing: bool,
+        history_content: &'a text_editor::Content,
+        window_height: f32,
+        control_enabled: bool,
+        control_busy: bool,
+        pick_pending: bool,
+        graph_open: bool,
+    ) -> Element<'a, Message> {
+        // Only the most recent entries pushed within COMMANDLINEFADETIME
+        // show on the overlay (0 means never fade). The dropdown button
+        // keeps the full backlog reachable when the user actually wants it.
+        let mut visible: Vec<&HistoryEntry> = self
+            .history
+            .iter()
+            .filter(|e| self.entry_visible(e))
+            .collect();
+        // Keep the active prompt/options immediately above the input. Commands
+        // may emit informational lines while waiting for the next option; those
+        // lines belong above the pinned interaction row, not below it.
+        if let Some(index) = visible.iter().position(|entry| entry.pinned) {
+            let pinned = visible.remove(index);
+            visible.push(pinned);
+        }
+        let clip = self.cliprompt_lines as usize;
+        // CLIPROMPTLINES == 0 means no temporary prompt lines above command window.
+        if clip == 0 {
+            visible.clear();
+        }
+        let start = visible.len().saturating_sub(clip);
+        let has_recent_history = start < visible.len();
+        let history_rows = visible[start..]
+            .iter()
+            .fold(column![].spacing(0), |col, entry| {
+                let kind = entry.kind.clone();
+                let is_emphasized = matches!(kind, EntryKind::Error | EntryKind::Warning);
+                let entry_text = |value: String| {
+                    let mut txt = text(value).size(self.font_size).font(self.font).style({
+                        let kind = kind.clone();
+                        move |theme: &Theme| iced::widget::text::Style {
+                            color: Some(history_color(theme, &kind)),
+                        }
+                    });
+                    if is_emphasized {
+                        txt = txt.font(iced::Font {
+                            weight: iced::font::Weight::Bold,
+                            ..self.font
+                        });
+                    } else if kind == EntryKind::Table {
+                        txt = txt.font(iced::Font::MONOSPACE);
+                    }
+                    txt
+                };
+                // The current step's prompt is the single pinned line. When the
+                // step offers options, render them as clickable buttons inline
+                // beside the prompt text — so options need never be typed and
+                // don't clutter the prompt string itself. (#304) The buttons
+                // already name every choice, so the prompt's own "[A / B / …]"
+                // listing is dropped here (the history log keeps the full text).
+                if entry.pinned && !self.step_options.is_empty() {
+                    let shown = strip_option_listing(&entry.text, &self.step_options);
+                    let mut r = row![entry_text(shown)]
+                        .spacing(ITEM_GAP)
+                        .align_y(iced::Center);
+                    for opt in &self.step_options {
+                        // The letters to type are drawn in the accent colour,
+                        // so the short form of each option can be seen.
+                        let (before, short, after) = option_shortcut(&opt.label);
+                        let part = |s: &str| {
+                            text(s.to_string())
+                                .size(ui_text::UI)
+                                .wrapping(iced::widget::text::Wrapping::None)
+                        };
+                        let accent = |theme: &Theme| iced::widget::text::Style {
+                            color: Some(crate::ui::style::chrome::accent(theme)),
+                        };
+                        // A translated label whose capitals are not what is
+                        // typed shows the keyword itself instead.
+                        let keyword = opt.keyword.to_uppercase();
+                        let short_upper = short.to_uppercase();
+                        // A finishing button (Enter) has nothing to type,
+                        // so no letters are marked.
+                        let label = if keyword.is_empty() {
+                            row![part(&opt.label)]
+                        } else if !short.is_empty()
+                            && (keyword.starts_with(&short_upper)
+                                || short_upper.starts_with(&keyword))
+                        {
+                            row![part(before), part(short).style(accent), part(after)]
+                        } else {
+                            row![
+                                part(&opt.label),
+                                part(&format!(" ({keyword})")).style(accent)
+                            ]
+                        };
+                        let btn = button(label)
+                            .on_press(Message::CommandOptionPick(opt.keyword.clone()))
+                            .padding(PILL_PAD)
+                            .style(|theme: &Theme, status| {
+                                let pair = if matches!(
+                                    status,
+                                    button::Status::Hovered | button::Status::Pressed
+                                ) {
+                                    iced::theme::palette::Pair::new(
+                                        crate::ui::style::chrome::lit(theme),
+                                        crate::ui::style::chrome::strong(theme),
+                                    )
+                                } else {
+                                    iced::theme::palette::Pair::new(
+                                        crate::ui::style::chrome::surface_raised(theme),
+                                        crate::ui::style::chrome::text(theme),
+                                    )
+                                };
+                                button::Style {
+                                    background: Some(Background::Color(pair.color)),
+                                    text_color: pair.text,
+                                    border: Border {
+                                        color: crate::ui::style::chrome::border(theme),
+                                        width: km::line(),
+                                        radius: 3.0.into(),
+                                    },
+                                    ..Default::default()
+                                }
+                            });
+                        r = r.push(btn);
+                    }
+                    // Labels stay on one line and the row wraps instead, so a
+                    // long option ("Select Multiple Text") moves to the next
+                    // line rather than being squeezed until its text spills
+                    // out of its border.
+                    col.push(container(r.wrap().vertical_spacing(BUTTON_GAP)).padding(LINE_PAD))
+                } else {
+                    col.push(container(entry_text(entry.text.clone())).padding(LINE_PAD))
+                }
+            });
+        // Literal-space toggle: while active, every line behaves as if it
+        // started with `>` — Space stays in the line instead of submitting, so
+        // arguments with spaces (text strings, paths, `UCS Z 90` as one line)
+        // can be typed. Lasts until toggled off or the app closes (a lit
+        // toggle carried across sessions left Space "broken", #3646); a
+        // hand-typed leading `>` lights the button too (one line only).
+        let literal_active = self.literal_spaces || self.input.starts_with('>');
+        let literal_btn = button(text(">").size(ui_text::UI))
+            .on_press(Message::CommandLiteralToggle)
+            .padding(BUTTON_PAD)
+            .style(move |theme: &Theme, status| {
+                let pair = if literal_active {
+                    iced::theme::palette::Pair::new(
+                        crate::ui::style::chrome::lit(theme),
+                        crate::ui::style::chrome::strong(theme),
+                    )
+                } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+                    iced::theme::palette::Pair::new(
+                        crate::ui::style::chrome::hover(theme),
+                        crate::ui::style::chrome::strong(theme),
+                    )
+                } else {
+                    iced::theme::palette::Pair::new(
+                        crate::ui::style::chrome::surface_raised(theme),
+                        crate::ui::style::chrome::text(theme),
+                    )
+                };
+                button::Style {
+                    background: Some(Background::Color(pair.color)),
+                    text_color: pair.text,
+                    border: Border {
+                        color: crate::ui::style::chrome::border(theme),
+                        width: km::line(),
+                        radius: 3.0.into(),
+                    },
+                    ..Default::default()
+                }
+            });
+        let literal_btn = crate::ui::kit::tooltip(
+            literal_btn,
+            crate::tr!("command-line", "literal-spaces"),
+            crate::ui::kit::TipPosition::Top,
+        );
+        // While dynamic input is capturing keystrokes, the command-line
+        // text field is left without an `on_input` handler so it can't
+        // grab focus or swallow numeric keys — those flow through the
+        // global key subscription into the dynamic-input fields instead.
+        // No fixed "Command:" label beside the field: idle, the empty field says
+        // what it is for; in a command, the step prompt sits above it (#3768).
+        let placeholder = if self.step_prompt.is_none() {
+            crate::tr!("ribbon-menu", "search-placeholder")
+        } else {
+            Default::default()
+        };
+        let mut input = text_input(&placeholder, &self.input).id(cmd_input_id());
+        if !dyn_capturing {
+            input = input
+                .on_input(Message::CommandInput)
+                .on_paste(|buffer| {
+                    if is_svg_markup(&buffer) {
+                        Message::CommandPasteMarkup
+                    } else {
+                        Message::CommandInput(buffer)
+                    }
+                })
+                .on_submit(Message::CommandSubmit);
+        }
+        let input = input
+            .size(self.font_size)
+            .font(self.font)
+            .padding(Padding {
+                top: 4.0,
+                right: 30.0,
+                bottom: 4.0,
+                left: 6.0,
+            })
+            .style(|theme: &Theme, status| text_input::Style {
+                value: text_color(theme),
+                ..text_input::default(theme, status)
+            });
+        // Autocomplete suggestions panel, shown above the input row
+        // when the user has typed a prefix that matches at least one
+        // command or drawing name. Each row is a button — clicking it
+        // dispatches the command directly.
+        let autocomplete: Element<'_, Message> = if show_autocomplete {
+            let matches = self.autocomplete_matches();
+            let content = self.content_rows();
+            if matches.is_empty() && content.is_empty() {
+                container(column![]).height(0).into()
+            } else {
+                let cursor = self.autocomplete_cursor.unwrap_or(0);
+                let mut col = column![].spacing(0).width(Length::Fill);
+                for (idx, cmd) in matches.iter().enumerate() {
+                    let is_selected = idx == cursor;
+                    let details = self.contextual_suggestions.get(idx);
+
+                    let mut label = row![].spacing(ITEM_GAP).align_y(iced::Center);
+
+                    if let Some(details) = details {
+                        if let Some(visible) = details.visible {
+                            label = label.push(crate::ui::icons::semantic(
+                                crate::ui::icons::layer_visible(visible),
+                                14.0,
+                            ));
+                        }
+
+                        if let Some(frozen) = details.frozen {
+                            label = label.push(crate::ui::icons::semantic(
+                                crate::ui::icons::layer_freeze(frozen),
+                                14.0,
+                            ));
+                        }
+
+                        if let Some(locked) = details.locked {
+                            label = label.push(crate::ui::icons::semantic(
+                                crate::ui::icons::layer_lock(locked),
+                                14.0,
+                            ));
+                        }
+
+                        if let Some(color) = details.color {
+                            label = label.push(suggestion_swatch(&color));
+                        }
+                    } else {
+                        // Normal command autocomplete keeps its existing command icon,
+                        // falling back to the target command's icon for aliases.
+                        let icon_bytes =
+                            crate::modules::registry::command_icon(cmd).or_else(|| {
+                                self.command_aliases.get(cmd.as_str()).and_then(|target| {
+                                    crate::modules::registry::command_icon(target)
+                                })
+                            });
+                        let icon: Element<'_, Message> = match icon_bytes {
+                            Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
+                            None => Space::new().width(ICON_SLOT).into(),
+                        };
+
+                        label = label.push(icon);
+                    }
+
+                    label = label.push(text(cmd.clone()).size(ui_text::UI));
+                    if details.is_none() {
+                        let target = self.command_aliases.get(cmd.as_str()).map(String::as_str);
+                        if let Some(summary) =
+                            crate::command::command_summary(target.unwrap_or(cmd))
+                        {
+                            label = label
+                                .align_y(iced::Top)
+                                .push(suggestion_summary(summary, is_selected));
+                        }
+                    }
+
+                    let row = button(label)
+                        .on_press(Message::CommandSuggestionPick(cmd.clone()))
+                        .width(Length::Fill)
+                        .clip(true)
+                        .padding(ROW_PAD)
+                        .style(move |theme: &Theme, status| {
+                            suggestion_row_style(theme, status, is_selected)
+                        });
+                    col = col.push(row);
+                }
+                // Drawing names, under the commands: the icon of the command
+                // that uses the name, a layer's colour, the name and its kind.
+                for (offset, item) in content.iter().enumerate() {
+                    let is_selected = matches.len() + offset == cursor;
+                    let icon: Element<'_, Message> =
+                        match crate::modules::registry::command_icon(item.kind.icon_command()) {
+                            Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
+                            None => Space::new().width(ICON_SLOT).into(),
+                        };
+                    let mut label = row![icon].spacing(ITEM_GAP).align_y(iced::Center);
+                    if let Some(color) = &item.color {
+                        label = label.push(suggestion_swatch(color));
+                    }
+                    label = label
+                        .push(text(item.name.clone()).size(ui_text::UI))
+                        .push(suggestion_summary(item.kind.label(), is_selected));
+                    let row = button(label)
+                        .on_press(Message::ContentSuggestionPick(item.clone()))
+                        .width(Length::Fill)
+                        .padding(ROW_PAD)
+                        .style(move |theme: &Theme, status| {
+                            suggestion_row_style(theme, status, is_selected)
+                        });
+                    col = col.push(row);
+                }
+                container(col)
+                    .style(container::bordered_box)
+                    .width(Length::Fill)
+                    .into()
+            }
+        } else {
+            container(column![]).height(0).into()
+        };
+
+        // Dropdown trigger next to the input. Clicking it pops up the
+        // full backlog (everything pushed since the app started) so the
+        // user can recover anything that has already faded off the
+        // overlay.
+        let dropdown_icon = if self.history_open {
+            crate::ui::icons::themed_arrow_down(11.0)
+        } else {
+            crate::ui::icons::themed_arrow_right(11.0)
+        };
+        let dropdown_btn = button(dropdown_icon)
+            .on_press(Message::CommandHistory(CommandHistoryMsg::Toggle))
+            .style(button::text)
+            .padding(LIST_PAD);
+        let input_with_history = stack![
+            input,
+            container(dropdown_btn)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(iced::alignment::Horizontal::Right)
+                .align_y(iced::alignment::Vertical::Center),
+        ]
+        .width(Length::Fill);
+        let (mcp_tooltip, mcp_color) = mcp_status(control_enabled, control_busy, pick_pending);
+        let mcp_btn = button(text("MCP").size(ui_text::UI))
+            .on_press(Message::ControlToggle)
+            .style(move |theme: &Theme, status| {
+                let mcp_color = mcp_color(theme);
+                let mut style = button::subtle(theme, status);
+                style.background = Some(Background::Color(mcp_color));
+                style.text_color = Color::from_rgb(0.08, 0.08, 0.10);
+                style.border.color = mcp_color;
+                style.border.width = km::line();
+                style
+            })
+            .padding(BUTTON_PAD);
+        let mcp_btn =
+            crate::ui::kit::tooltip(mcp_btn, t!(mcp_tooltip), crate::ui::kit::TipPosition::Top);
+        let mcp_copy_btn = button(crate::ui::icons::themed(
+            crate::ui::icons::COPY,
+            km::BAR_ICON,
+        ))
+        .on_press(Message::ControlCopySetup)
+        .style(crate::ui::kit::flat_button_style(false))
+        .padding([km::LINE * 2.0, km::TOOL_GAP]);
+        let mcp_copy_btn = crate::ui::kit::tooltip(
+            mcp_copy_btn,
+            t!("Copy MCP client setup"),
+            crate::ui::kit::TipPosition::Top,
+        );
+        let mcp_btn = container(
+            row![mcp_btn, mcp_copy_btn]
+                .spacing(BUTTON_GAP)
+                .align_y(iced::Center),
+        )
+        .padding(Padding {
+            top: 0.0,
+            right: 6.0,
+            bottom: 0.0,
+            left: 0.0,
+        });
+        let graph_btn = button(crate::ui::icons::themed(
+            crate::ui::icons::NODE_GRAPH,
+            km::BAR_ICON,
+        ))
+        .on_press(Message::Graph(crate::ui::node_graph::GraphMsg::Toggle))
+        .style(crate::ui::kit::flat_button_style(graph_open))
+        .padding([km::LINE * 2.0, km::TOOL_GAP]);
+        let graph_btn = crate::ui::kit::tooltip(
+            graph_btn,
+            t!("Node graph"),
+            crate::ui::kit::TipPosition::Top,
+        );
+        // Enter without a keyboard (touch screens): the same as the context
+        // menu's Enter.
+        let enter_btn = button(crate::ui::icons::themed(
+            crate::ui::icons::CHECK,
+            km::BAR_ICON,
+        ))
+        .on_press(Message::CommandFinalize)
+        .style(crate::ui::kit::flat_button_style(false))
+        .padding([km::LINE * 2.0, km::TOOL_GAP]);
+        let enter_btn =
+            crate::ui::kit::tooltip(enter_btn, t!("Enter"), crate::ui::kit::TipPosition::Top);
+        // Drag to float the command line elsewhere; double-click docks it.
+        let move_grip = crate::ui::kit::tooltip(
+            iced::widget::mouse_area(
+                container(crate::ui::icons::themed(crate::ui::icons::MOVE, km::BAR_ICON))
+                    .padding([km::LINE * 2.0, km::TOOL_GAP]),
+            )
+            .on_press(Message::CommandLine(CommandLineMsg::MoveGrab))
+            .on_double_click(Message::CommandLine(CommandLineMsg::Dock))
+            .interaction(iced::mouse::Interaction::Grab),
+            t!("Drag to move; double-click to dock"),
+            crate::ui::kit::TipPosition::Top,
+        );
+        let input_row = row![
+            move_grip,
+            literal_btn,
+            input_with_history,
+            enter_btn,
+            graph_btn,
+            mcp_btn
+        ]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center);
+
+        // Full backlog dropdown — appears ABOVE the input pill when open. The
+        // whole log is rendered in ONE read-only `text_editor` (backed by
+        // `history_content`) rather than per-line labels, so a single mouse
+        // drag selects across lines and Ctrl+C copies the lot — issue #232.
+        // Edits are dropped in the update handler, keeping it read-only. A
+        // surrounding scrollable supplies the visible scrollbar while
+        // `opaque` stops its mouse-wheel events reaching the drawing behind it.
+        let dropdown: Element<'a, Message> = if self.history_open {
+            let history_height = self
+                .history_height
+                .clamp(HISTORY_HEIGHT_MIN, history_max_height(window_height));
+            let log = text_editor(history_content)
+                .on_action(|v0| Message::CommandHistory(CommandHistoryMsg::Edit(v0)))
+                .size(ui_text::UI)
+                .padding(ROW_PAD)
+                .height(Length::Shrink)
+                .highlight_with::<HistoryHighlighter>(
+                    self.history_highlight_settings(),
+                    history_highlight_format,
+                )
+                .style(|theme: &Theme, _status| text_editor::Style {
+                    background: Background::Color(crate::ui::style::chrome::surface(theme)),
+                    border: Border::default(),
+                    placeholder: crate::ui::style::readable::hint_text(theme),
+                    value: crate::ui::style::chrome::text(theme),
+                    selection: crate::ui::style::chrome::accent(theme).scale_alpha(0.5),
+                });
+            let log = scrollable(log)
+                .id(iced::widget::Id::new(HISTORY_SCROLL_ID))
+                .height(Length::Fixed(history_height))
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::new()
+                        .width(km::SCROLL_THUMB_W + 2.0 * km::LINE)
+                        .scroller_width(km::SCROLL_THUMB_W),
+                ))
+                .anchor_bottom();
+            // Header strip: a Copy-all and a Clear button pinned above the log.
+            let copy_btn = button(
+                row![
+                    crate::ui::icons::themed_success(crate::ui::icons::COPY, 11.0),
+                    text(t!("Copy")).size(ui_text::UI),
+                ]
+                .spacing(km::TOOL_GAP)
+                .align_y(iced::Center),
+            )
+            .on_press(Message::CommandHistory(CommandHistoryMsg::Copy))
+            .style(header_btn_style)
+            .padding(BUTTON_PAD);
+            let clear_btn = button(
+                row![
+                    crate::ui::icons::themed_warning(crate::ui::icons::TRASH, 11.0),
+                    text(t!("Clear")).size(ui_text::UI),
+                ]
+                .spacing(km::TOOL_GAP)
+                .align_y(iced::Center),
+            )
+            .on_press(Message::CommandHistory(CommandHistoryMsg::Clear))
+            .style(header_btn_style)
+            .padding(BUTTON_PAD);
+            // Collapses the console back to the single input line (#1094).
+            let collapse_btn = button(crate::ui::icons::themed_arrow_down(11.0))
+                .on_press(Message::CommandHistory(CommandHistoryMsg::Toggle))
+                .style(header_btn_style)
+                .padding(BUTTON_PAD);
+            let header = container(
+                row![
+                    Space::new().width(Length::Fill),
+                    copy_btn,
+                    clear_btn,
+                    collapse_btn
+                ]
+                .spacing(ITEM_GAP)
+                .align_y(iced::Center),
+            )
+            .width(Length::Fill)
+            .padding(ROW_PAD);
+            let panel = container(column![header, log])
+                .width(Length::Fill)
+                .padding(Padding {
+                    top: 2.0,
+                    right: 8.0,
+                    bottom: 4.0,
+                    left: 8.0,
+                });
+            let resize = iced::widget::mouse_area(
+                container(crate::ui::icons::themed_primary(
+                    crate::ui::icons::RESIZE,
+                    15.0,
+                ))
+                .padding([0, 2]),
+            )
+            .on_press(Message::CommandHistory(CommandHistoryMsg::ResizeGrab))
+            .on_double_click(Message::CommandHistory(CommandHistoryMsg::HeightReset))
+            .interaction(iced::mouse::Interaction::ResizingVertically);
+            let panel = stack![
+                panel,
+                container(resize)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(iced::alignment::Horizontal::Left)
+                    .align_y(iced::alignment::Vertical::Top),
+            ];
+            opaque(panel)
+        } else {
+            container(column![]).height(0).into()
+        };
+
+        // The transient recent lines and the full archive are two views of the
+        // same history. Showing both while the archive is open creates a fake
+        // second history region and visually disconnects the input row (#555).
+        let opacity = f32::from(self.opacity_percent) / 100.0;
+        let recent_history: Element<'a, Message> = if self.history_open || !has_recent_history {
+            container(column![]).height(0).into()
+        } else {
+            iced::widget::mouse_area(
+                container(history_rows)
+                    .style(move |theme: &Theme| container::Style {
+                        background: Some(Background::Color(
+                            crate::ui::style::chrome::surface(theme).scale_alpha(opacity),
+                        )),
+                        ..Default::default()
+                    })
+                    .width(Length::Fill)
+                    .padding([2.0 * km::LINE, 0.0]),
+            )
+            .on_enter(Message::CommandHistory(CommandHistoryMsg::Hover(true)))
+            .on_exit(Message::CommandHistory(CommandHistoryMsg::Hover(false)))
+            .into()
+        };
+        let history_divider: Element<'a, Message> = if self.history_open {
+            rule::horizontal(1).into()
+        } else {
+            container(column![]).height(0).into()
+        };
+
+        let history_open = self.history_open;
+        container(
+            column![
+                autocomplete,
+                dropdown,
+                recent_history,
+                history_divider,
+                container(input_row)
+                    .style(move |theme: &Theme| {
+                        let color =
+                            crate::ui::style::chrome::surface_raised(theme).scale_alpha(opacity);
+                        container::Style {
+                            background: Some(Background::Color(color)),
+                            ..Default::default()
+                        }
+                    })
+                    .width(Length::Fill)
+                    // Match the drawing tab bar / status bar height, and vertically
+                    // centre the prompt/input/dropdown within it (issue #216).
+                    .center_y(Length::Fixed(BAR_H)),
+            ]
+            .width(Length::Fill),
+        )
+        .style(move |theme: &Theme| container::Style {
+            background: Some(Background::Color(
+                crate::ui::style::chrome::surface(theme).scale_alpha(opacity),
+            )),
+            border: Border {
+                color: crate::ui::style::chrome::border(theme),
+                width: if history_open { km::line() } else { 0.0 },
+                radius: 4.0.into(),
+            },
+            ..Default::default()
+        })
+        .width(Length::Fill.max(720.0))
+        .into()
+    }
+}
+
+/// Command names matching `needle`, ranked for autocomplete: case-insensitive
+/// substring match (typing `LEADER` surfaces `LEADER`, `MLEADER`, `QLEADER`),
+/// prefix matches first, then alphabetical, capped at [`AUTOCOMPLETE_LIMIT`].
+/// Shared by the suggestion popup and the Enter-key closest-match fallback so
+/// both agree on the top suggestion.
+///
+/// Names come from `crate::command::all_registered_command_names()` — the
+/// compile-time `inventory` registry — merged with `dynamic`, the command names
+/// contributed by loaded plugins (runtime, so they can't be `&'static`; see
+/// #272). Returns owned strings to carry both sources.
+///
+/// `aliases` is the `alias → command` table. Aliases themselves are dropped from
+/// the results, so a terse `CC` is typeable and dispatches (via the alias table)
+/// but never clutters the suggestions — only its target `COPYCLIP` is offered.
+/// And when the whole input is an alias, its target command is forced to the top
+/// so the highlighted suggestion matches what pressing Enter actually runs
+/// (typing `AA` highlights `AREA`, `L` highlights `LINE`). (#288)
+pub fn ranked_matches(
+    needle: &str,
+    dynamic: &[String],
+    aliases: &rustc_hash::FxHashMap<String, String>,
+) -> Vec<String> {
+    let needle = needle.trim().to_uppercase();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let mut matches: Vec<String> = crate::command::all_registered_command_names()
+        .into_iter()
+        .map(|cmd| cmd.to_string())
+        // Plugin names are uppercased to match the built-ins and the needle,
+        // so ranking and display stay consistent across both sources.
+        .chain(dynamic.iter().map(|cmd| cmd.to_uppercase()))
+        // Hide aliases (keys of the table); their target command still shows.
+        .filter(|cmd| cmd.contains(&needle) && !aliases.contains_key(cmd))
+        .collect();
+    matches.sort();
+    matches.dedup();
+    // Prefix matches rank above mid-string ones, then alphabetical so the
+    // order is stable as the user keeps typing.
+    matches.sort_by(|a, b| {
+        (!a.starts_with(&needle))
+            .cmp(&!b.starts_with(&needle))
+            .then_with(|| a.cmp(b))
+    });
+    // If the entire input is an alias, its target is what Enter runs, so make it
+    // the first (highlighted) suggestion — even when the target has no substring
+    // overlap with the alias (`AA` → `AREA`) and so wouldn't otherwise appear.
+    if let Some(target) = aliases.get(&needle) {
+        matches.retain(|m| m != target);
+        matches.insert(0, target.clone());
+    }
+    matches.truncate(AUTOCOMPLETE_LIMIT);
+    matches
+}
+
+/// A layer colour's square in a suggestion row.
+fn suggestion_swatch<'a>(color: &document::types::Color) -> Element<'a, Message> {
+    let swatch_color = crate::ui::window::layers::iced_color_from_acad(color);
+    container(text(""))
+        .style(move |theme: &Theme| container::Style {
+            background: Some(Background::Color(swatch_color)),
+            border: Border {
+                color: crate::ui::style::chrome::border(theme),
+                width: km::line(),
+                radius: 1.0.into(),
+            },
+            ..Default::default()
+        })
+        .width(SWATCH)
+        .height(SWATCH)
+        .into()
+}
+
+/// The dimmed text after a suggestion's name: a command's summary, or the
+/// kind of a drawing name.
+fn suggestion_summary<'a>(
+    summary: impl iced::widget::text::IntoFragment<'a>,
+    is_selected: bool,
+) -> Element<'a, Message> {
+    text(summary)
+        .size(ui_text::UI)
+        .width(Length::Fill)
+        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+        .style(move |theme: &Theme| {
+            let base = if is_selected {
+                crate::ui::style::chrome::strong(theme)
+            } else {
+                crate::ui::style::chrome::text(theme)
+            };
+            iced::widget::text::Style {
+                color: Some(Color { a: 0.7, ..base }),
+            }
+        })
+        .into()
+}
+
+/// A suggestion row: lit when highlighted, a hover colour under the pointer.
+fn suggestion_row_style(theme: &Theme, status: button::Status, is_selected: bool) -> button::Style {
+    let pair = if is_selected {
+        iced::theme::palette::Pair::new(
+            crate::ui::style::chrome::lit(theme),
+            crate::ui::style::chrome::strong(theme),
+        )
+    } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+        iced::theme::palette::Pair::new(
+            crate::ui::style::chrome::hover(theme),
+            crate::ui::style::chrome::strong(theme),
+        )
+    } else {
+        iced::theme::palette::Pair::new(
+            crate::ui::style::chrome::surface(theme),
+            crate::ui::style::chrome::text(theme),
+        )
+    };
+    button::Style {
+        background: Some(Background::Color(pair.color)),
+        text_color: pair.text,
+        border: Border::default(),
+        ..Default::default()
+    }
+}
+
+/// The drawing names that contain `needle`, ignoring case, for the
+/// suggestion popup: names that start with it first, then by kind (layers,
+/// blocks, hatch patterns, views, text, dimension and visual styles) and name; at most [`CONTENT_LIMIT`]. An
+/// AutoLISP line (`(`...) finds none.
+pub fn ranked_content<'a>(
+    needle: &str,
+    names: impl IntoIterator<Item = (ContentKind, &'a str, Option<document::types::Color>)>,
+) -> Vec<ContentMatch> {
+    let needle = needle.trim().to_uppercase();
+    if needle.is_empty() || needle.starts_with('(') {
+        return Vec::new();
+    }
+    let mut found: Vec<(bool, ContentKind, String, ContentMatch)> = names
+        .into_iter()
+        .filter_map(|(kind, name, color)| {
+            let upper = name.to_uppercase();
+            upper.contains(&needle).then(|| {
+                let item = ContentMatch {
+                    kind,
+                    name: name.to_string(),
+                    color,
+                };
+                (!upper.starts_with(&needle), kind, upper, item)
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
+    found.truncate(CONTENT_LIMIT);
+    found.into_iter().map(|(_, _, _, item)| item).collect()
+}
+
+/// Flat button style for the history dropdown's Copy / Clear strip: a subtle
+/// filled pill that brightens on hover.
+fn header_btn_style(theme: &Theme, status: button::Status) -> button::Style {
+    let pair = if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+        iced::theme::palette::Pair::new(
+            crate::ui::style::chrome::hover(theme),
+            crate::ui::style::chrome::strong(theme),
+        )
+    } else {
+        iced::theme::palette::Pair::new(
+            crate::ui::style::chrome::surface_raised(theme),
+            crate::ui::style::chrome::text(theme),
+        )
+    };
+    button::Style {
+        background: Some(Background::Color(pair.color)),
+        text_color: pair.text,
+        border: Border {
+            color: crate::ui::style::chrome::border(theme),
+            width: km::line(),
+            radius: 3.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+/// The user's command-line text colour, packed `0x01RRGGBB`; 0 keeps the
+/// theme's. Global because the history highlighter takes a plain `fn`.
+static TEXT_COLOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_text_color(rgb: Option<[u8; 3]>) {
+    let packed = rgb.map_or(0, |[r, g, b]| 1 << 24 | u32::from_be_bytes([0, r, g, b]));
+    TEXT_COLOR.store(packed, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn user_text_color() -> Option<Color> {
+    match TEXT_COLOR.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => None,
+        packed => {
+            let [_, r, g, b] = packed.to_be_bytes();
+            Some(Color::from_rgb8(r, g, b))
+        }
+    }
+}
+
+fn text_color(theme: &Theme) -> Color {
+    user_text_color().unwrap_or(crate::ui::style::chrome::text(theme))
+}
+
+fn history_color(theme: &Theme, kind: &EntryKind) -> Color {
+    let palette = theme.palette();
+    match kind {
+        EntryKind::Command => text_color(theme),
+        EntryKind::Output | EntryKind::Table => text_color(theme).scale_alpha(0.72),
+        EntryKind::Error => palette.danger.base.color,
+        EntryKind::Warning => palette.warning.base.color,
+        EntryKind::Info => user_text_color().unwrap_or_else(|| {
+            accessible_accent_threshold(
+                crate::ui::style::chrome::accent(theme),
+                crate::ui::style::chrome::surface(theme),
+                crate::ui::style::chrome::text(theme),
+                4.5,
+            )
+        }),
+    }
+}
+
+fn history_highlight_format(
+    kind: &EntryKind,
+    theme: &Theme,
+) -> iced::advanced::text::highlighter::Format<iced::Font> {
+    iced::advanced::text::highlighter::Format {
+        color: Some(history_color(theme, kind)),
+        font: match kind {
+            EntryKind::Error | EntryKind::Warning => {
+                Some(iced::Font::DEFAULT.weight(iced::font::Weight::Bold))
+            }
+            EntryKind::Table => Some(iced::Font::MONOSPACE),
+            _ => None,
+        },
+    }
+}
+
+/// The command line's display options: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum CommandLineMsg {
+    /// Change how long command-line history lines stay visible (COMMANDLINEFADETIME).
+    FadeChanged(i32),
+    /// Change the command line's panel opacity (COMMANDLINEOPACITY).
+    OpacityChanged(u8),
+    /// Options › Display: the command line font family ("" = interface font).
+    FontChanged(String),
+    FontSizeChanged(u16),
+    /// A text field captured SPACE while it is rebound away from
+    /// COMMANDSPACE; run the binding only if the command input has focus.
+    SpaceProbe,
+    /// The command input has focus: drop the space it just typed and run the
+    /// SPACE binding.
+    SpaceResolved,
+    /// A widget captured Up/Down; resolve it only if the command input owns
+    /// keyboard focus.
+    ArrowProbe {
+        direction: crate::ui::messages::ArrowKey,
+        extend_selection: bool,
+    },
+    /// Result of the command-input focus query for a captured Up/Down key.
+    ArrowResolved {
+        direction: crate::ui::messages::ArrowKey,
+        focused: bool,
+        extend_selection: bool,
+    },
+    /// Drag the command line by its grip (floating mode).
+    MoveGrab,
+    MoveMove(iced::Point),
+    MoveRelease,
+    /// Put a floating command line back at the bottom of the drawing area.
+    Dock,
+}
+
+/// The command line's history: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum CommandHistoryMsg {
+    /// Recall previous command in history (↑ arrow key).
+    Prev,
+    /// Recall next command in history (↓ arrow key).
+    Next,
+    /// Toggle the dropdown listing the full command-line history.
+    Toggle,
+    /// Grab/move/release the expanded history panel's top resize edge.
+    ResizeGrab,
+    ResizeMove(iced::Point),
+    ResizeRelease,
+    /// Restore the expanded history panel to its default height.
+    HeightReset,
+    /// Copy the full command-line history (every line) to the system
+    /// clipboard as plain text — issue #232, so output can be pasted for
+    /// debugging instead of screenshotted.
+    Copy,
+    #[cfg(target_arch = "wasm32")]
+    Copied(bool),
+    /// Clear every line from the command-line history.
+    Clear,
+    /// Text-editor action from the read-only history dropdown. Only
+    /// non-editing actions (cursor moves, selection, scroll) are applied so
+    /// the log stays read-only while remaining drag-selectable and copyable.
+    Edit(iced::widget::text_editor::Action),
+    /// The pointer entered (true) or left the command line's overlay history.
+    Hover(bool),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        format_error, history_highlight_format, mcp_status, ranked_matches, CommandLine, EntryKind,
+        ERROR_PREFIX, INFO_PREFIX,
+    };
+    use crate::t;
+    use rustc_hash::FxHashMap;
+
+    fn aliases(pairs: &[(&str, &str)]) -> FxHashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(a, c)| (a.to_string(), c.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_warning_is_shown_without_counting_as_a_failed_command() {
+        let mut line = CommandLine::new();
+        let revision = line.error_revision;
+        line.push_warning("GPU unavailable");
+        let last = line.history.last().expect("warning must be appended");
+        assert_eq!(last.kind, super::EntryKind::Warning);
+        assert!(last.text.ends_with("GPU unavailable"), "{}", last.text);
+        assert_eq!(line.error_revision, revision);
+        assert!(line.last_error.is_none());
+    }
+
+    #[test]
+    fn mcp_status_distinguishes_off_ready_and_busy() {
+        assert_eq!(mcp_status(false, false, false).0, "MCP control is off");
+        assert_eq!(mcp_status(true, false, false).0, "MCP control is ready");
+        assert_eq!(mcp_status(true, true, false).0, "MCP is handling a request");
+        // A parked pick outranks the plain busy state: the person must act.
+        assert_eq!(
+            mcp_status(true, true, true).0,
+            "MCP is waiting for you to pick — Enter confirms, Esc cancels"
+        );
+    }
+
+    #[test]
+    fn dynamic_plugin_commands_surface_in_autocomplete() {
+        let none = FxHashMap::default();
+        // No built-in command contains the plugin prefix, so an empty pool
+        // yields nothing — reproducing the #272 bug's blind autocomplete.
+        assert!(ranked_matches("LS_", &[], &none).is_empty());
+        // A loaded plugin's commands become typeable, case-insensitively, and
+        // the prefix substring surfaces every one of them.
+        let pool = vec!["LS_LABEL".to_string(), "ls_autolabel".to_string()];
+        let m = ranked_matches("LS_", &pool, &none);
+        assert!(m.contains(&"LS_LABEL".to_string()), "got {m:?}");
+        assert!(m.contains(&"LS_AUTOLABEL".to_string()), "got {m:?}");
+    }
+
+    #[test]
+    fn builtin_commands_still_match_with_an_empty_pool() {
+        let m = ranked_matches("LINE", &[], &FxHashMap::default());
+        assert!(m.iter().any(|c| c == "LINE"), "got {m:?}");
+    }
+
+    #[test]
+    fn submit_uppercases_only_the_command_verb() {
+        let mut line = CommandLine::new();
+        line.input = "open /home/u/My.dwg --PluginArg".to_string();
+        assert_eq!(
+            line.submit().as_deref(),
+            Some("OPEN /home/u/My.dwg --PluginArg")
+        );
+    }
+
+    #[test]
+    fn aliases_are_hidden_but_their_command_survives() {
+        // The alias `L` is dropped from suggestions while `LINE` (its target)
+        // still appears. (#288)
+        let a = aliases(&[("L", "LINE")]);
+        let m = ranked_matches("L", &[], &a);
+        assert!(
+            !m.iter().any(|c| c == "L"),
+            "alias L should be hidden: {m:?}"
+        );
+        assert!(m.iter().any(|c| c == "LINE"), "LINE should remain: {m:?}");
+    }
+
+    #[test]
+    fn exact_alias_forces_its_target_to_the_top() {
+        // Typing a full alias highlights the command Enter will run, even when
+        // the target shares no substring with the alias (`AA` → `AREA`). (#288)
+        let a = aliases(&[("AA", "AREA"), ("L", "LINE")]);
+        let m = ranked_matches("AA", &[], &a);
+        assert_eq!(m.first().map(String::as_str), Some("AREA"), "got {m:?}");
+        let m = ranked_matches("L", &[], &a);
+        assert_eq!(m.first().map(String::as_str), Some("LINE"), "got {m:?}");
+    }
+
+    #[test]
+    fn preselected_alias_target_is_returned_without_navigation() {
+        // With the `LT` → `LINETYPE` alias, the forced top entry is `LINETYPE`
+        // and Enter must run it without requiring arrow-key navigation.
+        let mut line = CommandLine::new();
+        line.clear_history();
+        line.command_aliases = aliases(&[("LT", "LINETYPE"), ("LTS", "LTSCALE")]);
+        line.input = "LT".to_string();
+        line.autocomplete_cursor = None;
+        assert_eq!(
+            line.selected_suggestion().as_deref(),
+            Some("LINETYPE"),
+            "got {:?}",
+            line.autocomplete_matches()
+        );
+    }
+
+    #[test]
+    fn no_preselection_without_matches_or_input() {
+        let mut line = CommandLine::new();
+        line.clear_history();
+        line.input = String::new();
+        line.autocomplete_cursor = None;
+        assert_eq!(line.selected_suggestion(), None);
+        line.input = "ZZZ_NO_SUCH_COMMAND".to_string();
+        assert_eq!(line.selected_suggestion(), None);
+    }
+
+    #[test]
+    fn history_markers_and_copy_text_are_clean() {
+        let mut line = CommandLine::new();
+        line.clear_history();
+        let command = "LINE";
+        let info = "Object selected.";
+        let error = "Unable to save: file is in use.";
+        let output = "12.5, 7.0\nraw output";
+
+        line.push_command(command);
+        line.push_info(info);
+        line.push_error(error);
+        line.push_output(output);
+
+        let expected = vec![
+            format!("❯ {} {command}", t!("Command:")),
+            format!("{INFO_PREFIX}{info}"),
+            format!("{ERROR_PREFIX}{}: {error}", t!("Invalid").to_uppercase()),
+            output.to_string(),
+        ];
+        let actual = line
+            .history
+            .iter()
+            .map(|entry| entry.text.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actual,
+            expected.iter().map(String::as_str).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            line.history
+                .iter()
+                .map(|entry| entry.kind.clone())
+                .collect::<Vec<_>>(),
+            vec![
+                EntryKind::Command,
+                EntryKind::Info,
+                EntryKind::Error,
+                EntryKind::Output,
+            ]
+        );
+
+        let plain = line.history_plain_text();
+        assert!(!plain.contains('*'));
+        assert_eq!(plain, expected.join("\n"));
+        assert_eq!(line.history[3].text.as_bytes(), output.as_bytes());
+    }
+
+    #[test]
+    fn error_and_warning_history_use_bold_highlight_format() {
+        let theme = iced::Theme::Light;
+        let bold = iced::Font::DEFAULT.weight(iced::font::Weight::Bold);
+        for kind in [EntryKind::Error, EntryKind::Warning] {
+            assert_eq!(history_highlight_format(&kind, &theme).font, Some(bold));
+        }
+        assert_eq!(
+            history_highlight_format(&EntryKind::Warning, &theme).color,
+            Some(theme.palette().warning.base.color)
+        );
+        for kind in [EntryKind::Command, EntryKind::Info, EntryKind::Output] {
+            assert_eq!(history_highlight_format(&kind, &theme).font, None);
+        }
+    }
+
+    #[test]
+    fn issue_498_repeated_save_error_is_not_duplicated() {
+        let mut line = CommandLine::new();
+        let initial_len = line.history.len();
+        let message = t!("Unable to save: file is in use.");
+        let expected_error = format_error(message.as_ref());
+        line.push_error_once(message.as_ref());
+        line.push_error_once(message.as_ref());
+        assert_eq!(line.history.len(), initial_len + 1);
+        assert_eq!(
+            line.history.last().map(|entry| entry.text.as_str()),
+            Some(expected_error.as_str())
+        );
+        assert!(!line.history_plain_text().contains('*'));
+    }
+
+    #[test]
+    fn command_recall_walks_both_directions_and_restores_the_draft() {
+        let mut line = CommandLine::new();
+        for command in ["LINE", "LINE", "CIRCLE"] {
+            line.record_recent(command);
+        }
+        line.input = "PARTIAL".to_string();
+
+        line.history_prev();
+        assert_eq!(line.input, "CIRCLE");
+        line.history_prev();
+        assert_eq!(line.input, "LINE");
+        line.history_prev();
+        assert_eq!(line.input, "LINE");
+        line.history_next();
+        assert_eq!(line.input, "CIRCLE");
+        line.history_next();
+        assert_eq!(line.input, "PARTIAL");
+        assert_eq!(
+            line.cmd_recall,
+            vec!["LINE".to_string(), "CIRCLE".to_string()]
+        );
+    }
+
+    #[test]
+    fn recalled_command_can_be_edited_before_submit() {
+        let mut line = CommandLine::new();
+        line.record_recent("MOVE");
+        line.history_prev();
+        line.input.push_str(" 0,0 10,0");
+        let submitted = line.submit().expect("edited command");
+        assert_eq!(submitted, "MOVE 0,0 10,0");
+        line.record_recent(&submitted);
+        assert_eq!(
+            line.cmd_recall.last().map(String::as_str),
+            Some("MOVE 0,0 10,0")
+        );
+    }
+
+    #[test]
+    fn commandline_fade_defaults_to_3000ms() {
+        let line = CommandLine::new();
+        assert_eq!(line.commandline_fade_ms(), 3000);
+    }
+
+    #[test]
+    fn commandline_fade_zero_never_fades() {
+        let mut line = CommandLine::new();
+        line.push_info("transient");
+        assert!(line.has_visible_history());
+        assert!(line.has_expiring_history());
+        line.set_commandline_fade_ms(0);
+        // At 0, entries never fade so history stays visible, but no timer tick is needed.
+        assert!(line.has_visible_history());
+        assert_eq!(line.visible_history_count(), 3);
+        assert!(!line.has_expiring_history());
+        // Pinned step prompt still shows at 0.
+        line.set_step_prompt(Some("Specify point:".to_string()));
+        assert!(line.has_visible_history());
+        assert!(!line.has_expiring_history());
+    }
+
+    #[test]
+    fn info_entries_carry_prefix_marker() {
+        let mut line = CommandLine::new();
+        line.push_info("Object selected.");
+        assert_eq!(
+            line.history.last().map(|entry| entry.text.as_str()),
+            Some("ⓘ Object selected.")
+        );
+        assert_eq!(
+            line.history.last().map(|entry| &entry.kind),
+            Some(&EntryKind::Info)
+        );
+    }
+
+    #[test]
+    fn set_step_prompt_reuses_push_info_entry() {
+        let mut line = CommandLine::new();
+        let initial_len = line.history.len();
+        line.push_info("Specify first point:");
+        assert_eq!(line.history.len(), initial_len + 1);
+        line.set_step_prompt(Some("Specify first point:".to_string()));
+        assert_eq!(
+            line.history.len(),
+            initial_len + 1,
+            "prompt must reuse push_info entry without duplicating"
+        );
+        let last = line.history.last().unwrap();
+        assert!(last.pinned);
+        assert_eq!(last.text, "ⓘ Specify first point:");
+    }
+
+    fn names(found: &[super::ContentMatch]) -> Vec<(super::ContentKind, &str)> {
+        found
+            .iter()
+            .map(|item| (item.kind, item.name.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn drawing_names_that_start_with_the_text_rank_first_then_by_kind() {
+        use super::ContentKind::{Block, HatchPattern, Layer, View};
+        let found = super::ranked_content(
+            "door",
+            [
+                (View, "Front door", None),
+                (Block, "DOOR-36", None),
+                (Layer, "A-DOOR", None),
+                (Layer, "Doors", None),
+                (HatchPattern, "ANSI31", None),
+            ],
+        );
+        assert_eq!(
+            names(&found),
+            [
+                (Layer, "Doors"),
+                (Block, "DOOR-36"),
+                (Layer, "A-DOOR"),
+                (View, "Front door"),
+            ]
+        );
+    }
+
+    #[test]
+    fn at_most_four_drawing_names_and_none_for_lisp_or_no_text() {
+        use super::ContentKind::Layer;
+        let many = ["A1", "A2", "A3", "A4", "A5"].map(|name| (Layer, name, None));
+        assert_eq!(super::ranked_content("a", many).len(), 4);
+        assert!(super::ranked_content("(a", many).is_empty());
+        assert!(super::ranked_content("  ", many).is_empty());
+    }
+
+    fn line_with_content(input: &str) -> CommandLine {
+        let mut line = CommandLine::new();
+        line.clear_history();
+        line.command_aliases = FxHashMap::default();
+        line.input = input.to_string();
+        let found =
+            super::ranked_content(input, [(super::ContentKind::Layer, "LTGRAY walls", None)]);
+        line.set_content_matches(input, found);
+        line
+    }
+
+    #[test]
+    fn the_highlight_moves_from_the_commands_onto_the_drawing_names() {
+        // `LTGRAY` is no command, so the layer is the only row: Enter takes it.
+        let line = line_with_content("LTGRAY");
+        assert_eq!(line.selected_suggestion(), None);
+        assert_eq!(
+            line.selected_content().map(|item| item.name),
+            Some("LTGRAY walls".to_string())
+        );
+
+        // `LT` matches commands: the first command keeps the highlight, and
+        // the arrow keys reach the layer after the last command and wrap.
+        let mut line = line_with_content("LT");
+        let commands = line.autocomplete_matches().len();
+        assert!(commands > 0);
+        assert!(line.selected_content().is_none());
+        assert!(line.selected_suggestion().is_some());
+        for _ in 0..commands {
+            line.autocomplete_next();
+        }
+        assert_eq!(line.selected_suggestion(), None);
+        assert!(line.selected_content().is_some());
+        line.autocomplete_next();
+        assert_eq!(line.autocomplete_cursor, Some(0));
+        line.autocomplete_prev();
+        assert!(line.selected_content().is_some());
+    }
+
+    #[test]
+    fn each_kind_of_drawing_name_has_the_icon_of_its_command() {
+        use super::ContentKind::*;
+        for kind in [
+            Layer,
+            Block,
+            HatchPattern,
+            View,
+            TextStyle,
+            DimStyle,
+            VisualStyle,
+        ] {
+            assert!(
+                crate::modules::registry::command_icon(kind.icon_command()).is_some(),
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn drawing_names_found_for_other_text_are_not_shown() {
+        let mut line = line_with_content("LTGRAY");
+        line.input = "LTGRAYX".to_string();
+        assert!(line.content_rows().is_empty());
+        assert!(line.selected_content().is_none());
+    }
+}
+
+#[cfg(test)]
+mod svg_paste_tests {
+    #[test]
+    fn copied_svg_is_markup_and_commands_are_not() {
+        assert!(super::is_svg_markup(
+            r#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"></svg>"#
+        ));
+        assert!(!super::is_svg_markup("LINE"));
+        assert!(!super::is_svg_markup("TEXT <value>"));
+    }
+}

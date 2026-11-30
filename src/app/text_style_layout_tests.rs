@@ -82,7 +82,7 @@ fn the_counts_come_from_one_walk_and_cover_every_kind() {
     assert_eq!(app.textstyle_counts.get("notes"), Some(&4));
     assert_eq!(app.textstyle_counts.get("spare"), None);
     assert_eq!(
-        Usage::of(app.selected_textstyle_users()),
+        crate::app::text_style_users::usage_of(app.selected_textstyle_users()),
         Usage {
             kinds: vec![
                 (TextKind::Text, 2),

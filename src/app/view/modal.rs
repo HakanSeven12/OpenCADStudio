@@ -241,7 +241,9 @@ impl OpenCADStudio {
                 )
             }),
             super::super::ModalKind::About => {
-                automatic_flow(ex, crate::ui::window::about::view_window)
+                automatic_flow(ex, |sizing| {
+                    crate::ui::window::about::view_window(sizing, &crate::BUILD_INFO)
+                })
             }
             super::super::ModalKind::XrefHelp => {
                 automatic_flow(ex, crate::ui::window::xref_help::view_window)
@@ -1257,7 +1259,7 @@ impl OpenCADStudio {
                 let (listed, rows) = self.textstyle_list();
                 let preview = self.textstyle_preview(&edited);
                 let usage =
-                    crate::app::text_style_users::Usage::of(self.selected_textstyle_users());
+                    crate::app::text_style_users::usage_of(self.selected_textstyle_users());
                 let compare_opts: Vec<String> = styles
                     .iter()
                     .filter(|name| !name.eq_ignore_ascii_case(&self.textstyle_selected))

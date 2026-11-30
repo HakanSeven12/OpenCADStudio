@@ -1,55 +1,54 @@
 use super::OpenCADStudio;
 use crate::ui::window::drafting_settings::{DraftingSettingsState, DraftingSettingsTab};
 
-impl DraftingSettingsState {
-    pub(crate) fn from_app(app: &OpenCADStudio) -> Self {
-        let snap_x = app.snapper.snap_spacing_x;
-        let snap_y = app.snapper.snap_spacing_y;
-        // The dialog has no stored "equal" flag, so infer it: equal when
-        // X and Y match. This keeps the checkbox checked for the common
-        // case (including fresh defaults of 10/10).
-        let snap_equal = (snap_x - snap_y).abs() < 1e-6;
-        Self {
-            active_tab: DraftingSettingsTab::SnapAndGrid,
-            snap_on: app.snapper.grid_snap(),
-            grid_on: app.show_grid,
-            snap_x_input: crate::ui::window::drafting_settings::format_snap_spacing(snap_x),
-            snap_y_input: crate::ui::window::drafting_settings::format_snap_spacing(snap_y),
-            snap_equal,
-            grid_x_input: crate::ui::window::drafting_settings::format_snap_spacing(
-                app.grid_spacing_x,
-            ),
-            grid_y_input: crate::ui::window::drafting_settings::format_snap_spacing(
-                app.grid_spacing_y,
-            ),
-            grid_major_input: format!("{}", app.grid_major_every),
-            grid_adaptive: app.grid_adaptive,
-            grid_beyond_limits: app.grid_beyond_limits,
-            grid_axes: app.grid_axes,
-            isometric: app.isometric_drafting,
-            iso_plane: app.iso_plane,
-            snap_angle_deg: app.snap_angle_deg,
-            polar_on: app.polar_mode,
-            ortho_on: app.ortho_mode,
-            polar_increment_deg: app.polar_increment_deg,
-            osnap_on: app.snapper.snap_enabled,
-            osnap_aperture_input: format!("{}", app.snapper.osnap_radius_px),
-            otrack_on: app.snapper.otrack_enabled,
-            snap_modes: app.snapper.enabled.clone(),
-            osnap3d_on: app.snapper.snap3d_enabled,
-            snap3d_modes: app.snapper.enabled3d.clone(),
-            dyn_input_on: app.dyn_input,
-            dyn_prefs: crate::ui::window::drafting_settings::DynInputPrefs {
-                pointer: app.dyn_pointer_input(),
-                dimension: app.dyn_dimension_input(),
-                cartesian: app.dyn_pointer_cartesian,
-                absolute: app.dyn_pointer_absolute,
-                on_type: app.dyn_pointer_on_type,
-            },
-            quick_props_on: app.quick_properties,
-            quick_props_float: app.quick_properties_float,
-            selection_cycling_on: app.selection_cycling > 0,
-        }
+/// The Drafting Settings dialog's state, read from the application.
+pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSettingsState {
+    let snap_x = app.snapper.snap_spacing_x;
+    let snap_y = app.snapper.snap_spacing_y;
+    // The dialog has no stored "equal" flag, so infer it: equal when
+    // X and Y match. This keeps the checkbox checked for the common
+    // case (including fresh defaults of 10/10).
+    let snap_equal = (snap_x - snap_y).abs() < 1e-6;
+    DraftingSettingsState {
+        active_tab: DraftingSettingsTab::SnapAndGrid,
+        snap_on: app.snapper.grid_snap(),
+        grid_on: app.show_grid,
+        snap_x_input: crate::ui::window::drafting_settings::format_snap_spacing(snap_x),
+        snap_y_input: crate::ui::window::drafting_settings::format_snap_spacing(snap_y),
+        snap_equal,
+        grid_x_input: crate::ui::window::drafting_settings::format_snap_spacing(
+            app.grid_spacing_x,
+        ),
+        grid_y_input: crate::ui::window::drafting_settings::format_snap_spacing(
+            app.grid_spacing_y,
+        ),
+        grid_major_input: format!("{}", app.grid_major_every),
+        grid_adaptive: app.grid_adaptive,
+        grid_beyond_limits: app.grid_beyond_limits,
+        grid_axes: app.grid_axes,
+        isometric: app.isometric_drafting,
+        iso_plane: app.iso_plane,
+        snap_angle_deg: app.snap_angle_deg,
+        polar_on: app.polar_mode,
+        ortho_on: app.ortho_mode,
+        polar_increment_deg: app.polar_increment_deg,
+        osnap_on: app.snapper.snap_enabled,
+        osnap_aperture_input: format!("{}", app.snapper.osnap_radius_px),
+        otrack_on: app.snapper.otrack_enabled,
+        snap_modes: app.snapper.enabled.clone(),
+        osnap3d_on: app.snapper.snap3d_enabled,
+        snap3d_modes: app.snapper.enabled3d.clone(),
+        dyn_input_on: app.dyn_input,
+        dyn_prefs: crate::ui::window::drafting_settings::DynInputPrefs {
+            pointer: app.dyn_pointer_input(),
+            dimension: app.dyn_dimension_input(),
+            cartesian: app.dyn_pointer_cartesian,
+            absolute: app.dyn_pointer_absolute,
+            on_type: app.dyn_pointer_on_type,
+        },
+        quick_props_on: app.quick_properties,
+        quick_props_float: app.quick_properties_float,
+        selection_cycling_on: app.selection_cycling > 0,
     }
 }
 

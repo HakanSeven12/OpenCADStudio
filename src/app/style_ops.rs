@@ -120,13 +120,6 @@ pub(crate) fn ensure_standard_styles(doc: &mut document::Document) {
     }
 }
 
-impl StyleKind {
-    /// True when this style feeds the ribbon's quick-set dropdown.
-    fn in_ribbon(self) -> bool {
-        !matches!(self, StyleKind::MLine | StyleKind::Linetype)
-    }
-}
-
 impl OpenCADStudio {
     // ── Queries ────────────────────────────────────────────────────────────
 

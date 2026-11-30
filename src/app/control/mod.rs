@@ -32,8 +32,14 @@ pub(super) fn session_id() -> &'static str {
     })
 }
 
-impl Reply {
-    pub(super) fn send(self, value: Value) {
+/// Answering a control request: a native caller's channel, or the web
+/// page's result queue (`web_store`).
+pub(crate) trait ReplySend {
+    fn send(self, value: Value);
+}
+
+impl ReplySend for Reply {
+    fn send(self, value: Value) {
         match self {
             Self::Native(sender) => {
                 let _ = sender.send(value);

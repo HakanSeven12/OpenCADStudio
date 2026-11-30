@@ -18,17 +18,6 @@ use std::time::SystemTime;
 pub use crate::ui::messages::{FileContent, FileKind, FileRead};
 pub use crate::ui::messages::Stamp;
 
-impl Stamp {
-    /// The stamp of the file at `path` now; `None` when it does not exist.
-    fn of(path: &std::path::Path) -> Option<Self> {
-        let metadata = std::fs::metadata(path).ok()?;
-        Some(Self {
-            modified: metadata.modified().ok(),
-            len: metadata.len(),
-        })
-    }
-}
-
 #[derive(Clone, Debug)]
 enum Entry {
     Reading(Stamp),

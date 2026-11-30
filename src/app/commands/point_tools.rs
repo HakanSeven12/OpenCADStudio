@@ -596,30 +596,6 @@ impl OpenCADStudio {
     }
 }
 
-impl PointGroupWindow {
-    /// The query statement, or the rules' text when they do not read.
-    pub fn query_text(&self) -> String {
-        match self.query() {
-            Ok(q) => q.statement(),
-            Err(_) => {
-                let mut copy = self.clone();
-                for rules in [&mut copy.include, &mut copy.exclude] {
-                    for (attr, rule) in pq::Rules::ORDER.iter().zip(rules.0.iter_mut()) {
-                        if pq::rule_terms(*attr, &rule.text).is_err() {
-                            rule.on = false;
-                        }
-                    }
-                }
-                let bad: Vec<String> = [&self.include, &self.exclude]
-                    .iter()
-                    .flat_map(|r| pq::Rules::ORDER.iter().zip(r.0.iter()).filter(|(a, rule)| rule.on && pq::rule_terms(**a, &rule.text).is_err()).map(|(a, rule)| format!("( {} = {} )", a.label(), rule.text)))
-                    .collect();
-                bad.join(" ")
-            }
-        }
-    }
-}
-
 /// The layer a tool's COGO points go on: the point creation layer of the
 /// drawing's settings, else the current layer (as CREATEPOINTMANUAL).
 fn point_layer(doc: &document::Document, current: String) -> String {

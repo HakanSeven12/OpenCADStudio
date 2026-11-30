@@ -60,24 +60,22 @@ pub(super) struct TextUser {
     oblique: Held,
 }
 
-impl Usage {
-    pub(super) fn of(users: &[TextUser]) -> Self {
-        let kinds = [
-            TextKind::Text,
-            TextKind::MText,
-            TextKind::AttributeDefinition,
-            TextKind::Attribute,
-        ]
-        .into_iter()
-        .map(|kind| (kind, users.iter().filter(|u| u.kind == kind).count()))
-        .filter(|(_, count)| *count > 0)
-        .collect();
-        let blocks: FxHashSet<Handle> = users.iter().filter_map(|u| u.block).collect();
-        Usage {
-            kinds,
-            in_blocks: users.iter().filter(|u| u.in_block).count(),
-            blocks: blocks.len(),
-        }
+pub(super) fn usage_of(users: &[TextUser]) -> Usage {
+    let kinds = [
+        TextKind::Text,
+        TextKind::MText,
+        TextKind::AttributeDefinition,
+        TextKind::Attribute,
+    ]
+    .into_iter()
+    .map(|kind| (kind, users.iter().filter(|u| u.kind == kind).count()))
+    .filter(|(_, count)| *count > 0)
+    .collect();
+    let blocks: FxHashSet<Handle> = users.iter().filter_map(|u| u.block).collect();
+    Usage {
+        kinds,
+        in_blocks: users.iter().filter(|u| u.in_block).count(),
+        blocks: blocks.len(),
     }
 }
 

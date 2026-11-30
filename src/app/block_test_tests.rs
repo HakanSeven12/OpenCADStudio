@@ -1263,7 +1263,7 @@ fn drafting_settings_drops_a_quick_properties_list_with_the_panel() {
         Some((key, true))
     );
 
-    let mut state = DraftingSettingsState::from_app(&app);
+    let mut state = crate::app::drafting_settings::drafting_settings_from_app(&app);
     state.quick_props_on = false;
     app.drafting_settings_state = Some(state);
     assert!(app.apply_drafting_settings());
@@ -1272,7 +1272,7 @@ fn drafting_settings_drops_a_quick_properties_list_with_the_panel() {
         "the list goes with the panel that showed it"
     );
 
-    let mut state = DraftingSettingsState::from_app(&app);
+    let mut state = crate::app::drafting_settings::drafting_settings_from_app(&app);
     state.quick_props_on = true;
     app.drafting_settings_state = Some(state);
     assert!(app.apply_drafting_settings());
@@ -1299,7 +1299,7 @@ fn drafting_settings_drops_a_quick_choice_list_with_the_panel() {
         Some(("bedit_units", true))
     );
 
-    let mut state = DraftingSettingsState::from_app(&app);
+    let mut state = crate::app::drafting_settings::drafting_settings_from_app(&app);
     state.quick_props_on = false;
     app.drafting_settings_state = Some(state);
     assert!(app.apply_drafting_settings());
@@ -1319,7 +1319,7 @@ fn drafting_settings_keeps_the_docked_list_when_quick_properties_goes_off() {
     let key = open_lookup_list(&mut app, test);
     app.quick_properties = true;
 
-    let mut state = DraftingSettingsState::from_app(&app);
+    let mut state = crate::app::drafting_settings::drafting_settings_from_app(&app);
     state.quick_props_on = false;
     app.drafting_settings_state = Some(state);
     assert!(app.apply_drafting_settings());

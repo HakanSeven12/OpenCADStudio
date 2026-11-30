@@ -748,7 +748,9 @@ fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
     assert_eq!(eval_str("(vl-string-position (ascii \"a\") \"abracadabra\")", &mut env).unwrap(), Value::Int(0));
     assert_eq!(eval_str("(vl-string-position (ascii \"a\") \"abracadabra\" 1)", &mut env).unwrap(), Value::Int(3));
     assert_eq!(eval_str("(vl-string-position (ascii \"a\") \"abracadabra\" nil T)", &mut env).unwrap(), Value::Int(10));
-    assert_eq!(eval_str("(vl-string-position (ascii \"a\") \"abracadabra\" 4 T)", &mut env).unwrap(), Value::Int(3));
+    // Standard CAD LISP: start-pos is the lower bound even when from-end-p is T
+    assert_eq!(eval_str("(vl-string-position (ascii \"a\") \"abracadabra\" 4 T)", &mut env).unwrap(), Value::Int(10));
+    assert_eq!(eval_str("(vl-string-position (ascii \"b\") \"abracadabra\" 9 T)", &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str("(vl-string-position (ascii \"z\") \"abracadabra\")", &mut env).unwrap(), Value::Nil);
 
     assert_eq!(eval_str("(vl-string-elt \"ABC\" 0)", &mut env).unwrap(), Value::Int(65));
@@ -765,6 +767,7 @@ fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
     assert_eq!(eval_str("(snvalid \"Xref|Layer\")", &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str("(snvalid \"Xref|Layer\" 1)", &mut env).unwrap(), Value::T);
     assert_eq!(eval_str("(snvalid \"|LeadingBar\" 1)", &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str("(snvalid \"A|B|C\" 1)", &mut env).unwrap(), Value::Nil);
 
     assert_eq!(
         eval_str("(acad_strlsort '(\"c\" \"a\" \"b\"))", &mut env).unwrap(),
@@ -791,6 +794,14 @@ fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
     };
     assert!(tb_w > 5.0 && tb_w < 10.0, "unexpected textbox width {tb_w}");
     assert!((tb_h - 2.0).abs() < 1e-9);
+    // Empty text returns zero-area bounding box
+    assert_eq!(
+        eval_str("(textbox '((1 . \"\")))", &mut env).unwrap(),
+        Value::from_slice(&[
+            Value::from_slice(&[Value::Real(0.0), Value::Real(0.0), Value::Real(0.0)]),
+            Value::from_slice(&[Value::Real(0.0), Value::Real(0.0), Value::Real(0.0)]),
+        ])
+    );
 
     // ── Group 2: Files / system / safety net ───────────────────────────────────
     assert_eq!(eval_str("(terpri)", &mut env).unwrap(), Value::Nil);
@@ -919,6 +930,21 @@ fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
     assert_eq!(eval_str("(vlax-variant-type :vlax-true)", &mut env).unwrap(), Value::Int(11));
     eval_str("(setq tm (vlax-tmatrix '((1 0 0 5) (0 1 0 6) (0 0 1 0) (0 0 0 1))))", &mut env).unwrap();
     assert_eq!(eval_str("(nth 3 (car tm))", &mut env).unwrap(), Value::Real(5.0));
+    assert_eq!(eval_str("vlax-vbArray", &mut env).unwrap(), Value::Int(8192));
+    assert_eq!(eval_str("(= (vlax-variant-type '(1.0 2.0)) (+ vlax-vbArray vlax-vbDouble))", &mut env).unwrap(), Value::T);
+    // vla-transformby with vlax-tmatrix translates entity in place
+    eval_str("(setq ln_xf (vla-addline ms '(0 0 0) '(10 0 0)))", &mut env).unwrap();
+    assert_eq!(eval_str("(vlax-method-applicable-p ln_xf 'TransformBy)", &mut env).unwrap(), Value::T);
+    eval_str("(vla-transformby ln_xf tm)", &mut env).unwrap();
+    assert_eq!(
+        eval_str("(vla-get-startpoint ln_xf)", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(5.0), Value::Real(6.0), Value::Real(0.0)])
+    );
+    assert_eq!(
+        eval_str("(vla-get-endpoint ln_xf)", &mut env).unwrap(),
+        Value::from_slice(&[Value::Real(15.0), Value::Real(6.0), Value::Real(0.0)])
+    );
+    eval_str("(vla-delete ln_xf)", &mut env).unwrap();
 
     // ── Group 4: Symbol-table objects & Dictionaries ───────────────────────────
     eval_str("(setq l0obj (tblobjname \"LAYER\" \"0\"))", &mut env).unwrap();
@@ -941,6 +967,8 @@ fn test_issue_16_followup_builtins_strings_sys_activex_dicts() {
     eval_str("(setq xr2 (entmakex '((0 . \"XRECORD\") (100 . \"AcDbXrecord\") (1 . \"Beta\") (40 . 2.5))))", &mut env).unwrap();
     eval_str("(dictadd sub \"FIRST\" xr1)", &mut env).unwrap();
     eval_str("(dictadd sub \"SECOND\" xr2)", &mut env).unwrap();
+    // Standard CAD LISP: dictadd refuses duplicate keys and returns nil
+    assert_eq!(eval_str("(dictadd sub \"first\" xr2)", &mut env).unwrap(), Value::Nil);
 
     assert_eq!(
         eval_str("(cdr (assoc 1 (dictsearch sub \"FIRST\")))", &mut env).unwrap(),

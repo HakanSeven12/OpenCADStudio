@@ -250,7 +250,7 @@ pub trait CadBridge: Send + Sync {
         _dict_handle: u64,
         _key: &str,
         _new_obj: u64,
-    ) -> Result<u64, String> {
+    ) -> Result<Option<u64>, String> {
         Err("Dictionaries not supported by this CAD host".to_string())
     }
 

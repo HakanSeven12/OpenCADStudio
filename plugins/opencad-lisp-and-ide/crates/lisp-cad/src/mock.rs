@@ -843,7 +843,7 @@ impl CadBridge for MockCadBridge {
         dict_handle: u64,
         key: &str,
         new_obj: u64,
-    ) -> Result<u64, String> {
+    ) -> Result<Option<u64>, String> {
         if dict_handle != crate::activex::DICT_ROOT_HANDLE
             && !self.dictionaries.contains_key(&dict_handle)
         {
@@ -853,12 +853,10 @@ impl CadBridge for MockCadBridge {
             return Err(format!("Object handle {:X} not found", new_obj));
         }
         let entries = self.dictionaries.entry(dict_handle).or_default();
-        if let Some(existing) = entries.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
-            existing.0 = key.to_string();
-            existing.1 = new_obj;
-        } else {
-            entries.push((key.to_string(), new_obj));
+        if entries.iter().any(|(k, _)| k.eq_ignore_ascii_case(key)) {
+            return Ok(None);
         }
+        entries.push((key.to_string(), new_obj));
         if let Some(obj_recs) = self.dict_objects.get_mut(&new_obj) {
             if let Some(slot) = obj_recs.iter_mut().find(|(c, _)| *c == 330) {
                 slot.1 = DxfValue::Handle(dict_handle);
@@ -866,7 +864,7 @@ impl CadBridge for MockCadBridge {
                 obj_recs.push((330, DxfValue::Handle(dict_handle)));
             }
         }
-        Ok(new_obj)
+        Ok(Some(new_obj))
     }
 
     fn dict_next(

@@ -1321,6 +1321,87 @@ fn invoke_entity_method(
             let new_h = br.ent_make(&mirrored).map_err(LispError::Cad)?;
             Ok(Value::VlaObject(new_h))
         }
+        "TRANSFORMBY" => {
+            if extra.len() != 1 {
+                return Err(LispError::WrongArgCount {
+                    expected: "1 (4x4-tmatrix)",
+                    actual: extra.len(),
+                });
+            }
+            let mat = parse_tmatrix(&extra[0])?;
+            let xform_pt = |pt: [f64; 3]| -> [f64; 3] {
+                let x = mat[0][0] * pt[0] + mat[0][1] * pt[1] + mat[0][2] * pt[2] + mat[0][3];
+                let y = mat[1][0] * pt[0] + mat[1][1] * pt[1] + mat[1][2] * pt[2] + mat[1][3];
+                let z = mat[2][0] * pt[0] + mat[2][1] * pt[1] + mat[2][2] * pt[2] + mat[2][3];
+                let w = mat[3][0] * pt[0] + mat[3][1] * pt[1] + mat[3][2] * pt[2] + mat[3][3];
+                if w.abs() > 1e-12 && (w - 1.0).abs() > 1e-12 {
+                    [x / w, y / w, z / w]
+                } else {
+                    [x, y, z]
+                }
+            };
+            let scale_x = mat[0][0].hypot(mat[1][0]);
+            let rot_ang = mat[1][0].atan2(mat[0][0]);
+            let det2d = mat[0][0] * mat[1][1] - mat[0][1] * mat[1][0];
+            let is_reflected = det2d < 0.0;
+
+            let mut transformed = records;
+            let mut old_sa = None;
+            let mut old_ea = None;
+            for (code, val) in &mut transformed {
+                if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
+                    if let DxfValue::Point(pt) = val {
+                        *pt = xform_pt(*pt);
+                    }
+                } else if *code == 40 && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT") {
+                    if let DxfValue::Real(r) = val {
+                        if scale_x > 1e-12 {
+                            *r *= scale_x;
+                        }
+                    }
+                } else if matches!(*code, 41 | 42 | 43) && etype == "INSERT" {
+                    if let DxfValue::Real(r) = val {
+                        if scale_x > 1e-12 {
+                            *r *= scale_x;
+                        }
+                    }
+                } else if *code == 42 && etype == "LWPOLYLINE" && is_reflected {
+                    if let DxfValue::Real(b) = val {
+                        *b = -*b;
+                    }
+                } else if *code == 50 {
+                    if let DxfValue::Real(a) = val {
+                        if etype == "ARC" {
+                            old_sa = Some(*a);
+                        } else {
+                            *a = (*a + rot_ang).rem_euclid(TAU);
+                        }
+                    }
+                } else if *code == 51 && etype == "ARC" {
+                    if let DxfValue::Real(a) = val {
+                        old_ea = Some(*a);
+                    }
+                }
+            }
+            if etype == "ARC" {
+                if let (Some(sa), Some(ea)) = (old_sa, old_ea) {
+                    let xform_ang = |ang: f64| -> f64 {
+                        let vx = mat[0][0] * ang.cos() + mat[0][1] * ang.sin();
+                        let vy = mat[1][0] * ang.cos() + mat[1][1] * ang.sin();
+                        vy.atan2(vx).rem_euclid(TAU)
+                    };
+                    let (new_sa, new_ea) = if is_reflected {
+                        (xform_ang(ea), xform_ang(sa))
+                    } else {
+                        (xform_ang(sa), xform_ang(ea))
+                    };
+                    set_dxf_code(&mut transformed, 50, DxfValue::Real(new_sa));
+                    set_dxf_code(&mut transformed, 51, DxfValue::Real(new_ea));
+                }
+            }
+            br.ent_mod(&transformed).map_err(LispError::Cad)?;
+            Ok(Value::Nil)
+        }
         "GETBOUNDINGBOX" => {
             let (min_pt, max_pt) = compute_entity_bbox(&records);
             let min_val = pt_to_lisp(min_pt);
@@ -1638,10 +1719,41 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                     | "ROTATE"
                     | "SCALEENTITY"
                     | "MIRROR"
+                    | "TRANSFORMBY"
                     | "GETBOUNDINGBOX"
                     | "UPDATE"
                     | "HIGHLIGHT"
             )
         }
     }
+}
+
+fn parse_tmatrix(val: &Value) -> Result<[[f64; 4]; 4], LispError> {
+    let rows = val.to_vec().ok_or_else(|| LispError::TypeError {
+        expected: "4x4 transformation matrix",
+        actual: val.to_string(),
+    })?;
+    if rows.len() != 4 {
+        return Err(LispError::TypeError {
+            expected: "4x4 transformation matrix",
+            actual: val.to_string(),
+        });
+    }
+    let mut mat = [[0.0f64; 4]; 4];
+    for (r, row_val) in rows.iter().enumerate() {
+        let cols = row_val.to_vec().ok_or_else(|| LispError::TypeError {
+            expected: "4-element matrix row",
+            actual: row_val.to_string(),
+        })?;
+        if cols.len() != 4 {
+            return Err(LispError::TypeError {
+                expected: "4-element matrix row",
+                actual: row_val.to_string(),
+            });
+        }
+        for (c, cell) in cols.iter().enumerate() {
+            mat[r][c] = val_to_f64(cell)?;
+        }
+    }
+    Ok(mat)
 }

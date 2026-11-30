@@ -4339,7 +4339,7 @@ impl CadBridge for OpenCadRustBridge {
         dict_handle: u64,
         key: &str,
         new_obj: u64,
-    ) -> Result<u64, String> {
+    ) -> Result<Option<u64>, String> {
         if dict_handle != lisp_cad::activex::DICT_ROOT_HANDLE
             && !self.dictionaries.contains_key(&dict_handle)
         {
@@ -4348,13 +4348,12 @@ impl CadBridge for OpenCadRustBridge {
         if !self.dict_objects.contains_key(&new_obj) && !self.dictionaries.contains_key(&new_obj) {
             return Err(format!("Object handle {:X} not found", new_obj));
         }
+        self.hydrate_host_dict(dict_handle);
         let entries = self.dictionaries.entry(dict_handle).or_default();
-        if let Some(existing) = entries.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
-            existing.0 = key.to_string();
-            existing.1 = new_obj;
-        } else {
-            entries.push((key.to_string(), new_obj));
+        if entries.iter().any(|(k, _)| k.eq_ignore_ascii_case(key)) {
+            return Ok(None);
         }
+        entries.push((key.to_string(), new_obj));
         self.dict_parents
             .insert(new_obj, (dict_handle, key.to_string()));
         let mut xrecord_snapshot = None;
@@ -4376,12 +4375,10 @@ impl CadBridge for OpenCadRustBridge {
             let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
             let xr_entries = dxf_to_xrecord_entries(&recs);
             let _ = with_host(|h| {
-                if h.create_xrecord(&path_refs, key, xr_entries.clone()).is_err() {
-                    let _ = h.update_xrecord(&path_refs, key, xr_entries);
-                }
+                let _ = h.create_xrecord(&path_refs, key, xr_entries);
             });
         }
-        Ok(new_obj)
+        Ok(Some(new_obj))
     }
 
     fn dict_next(

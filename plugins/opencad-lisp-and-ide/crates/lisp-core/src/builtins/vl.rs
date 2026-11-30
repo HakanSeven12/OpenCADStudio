@@ -70,36 +70,28 @@ pub fn register(env: &mut Env) {
         let Some(ch) = target_ch else {
             return Ok(Value::Nil);
         };
+        let start = match args.get(2) {
+            None | Some(Value::Nil) => 0usize,
+            Some(Value::Int(n)) if *n >= 0 => *n as usize,
+            Some(Value::Int(_)) => 0usize,
+            Some(other) => {
+                return Err(LispError::TypeError {
+                    expected: "integer start position or nil",
+                    actual: other.to_string(),
+                })
+            }
+        };
+        if start >= chars.len() {
+            return Ok(Value::Nil);
+        }
         if from_end {
-            let end_limit = match args.get(2) {
-                None | Some(Value::Nil) => chars.len(),
-                Some(Value::Int(n)) if *n >= 0 => ((*n as usize) + 1).min(chars.len()),
-                Some(Value::Int(_)) => return Ok(Value::Nil),
-                Some(other) => {
-                    return Err(LispError::TypeError {
-                        expected: "integer start position or nil",
-                        actual: other.to_string(),
-                    })
-                }
-            };
-            for idx in (0..end_limit).rev() {
+            for idx in (start..chars.len()).rev() {
                 if chars[idx] == ch {
                     return Ok(Value::Int(idx as i64));
                 }
             }
             Ok(Value::Nil)
         } else {
-            let start = match args.get(2) {
-                None | Some(Value::Nil) => 0usize,
-                Some(Value::Int(n)) if *n >= 0 => *n as usize,
-                Some(Value::Int(_)) => 0usize,
-                Some(other) => {
-                    return Err(LispError::TypeError {
-                        expected: "integer start position or nil",
-                        actual: other.to_string(),
-                    })
-                }
-            };
             for (idx, &c) in chars.iter().enumerate().skip(start) {
                 if c == ch {
                     return Ok(Value::Int(idx as i64));
@@ -234,7 +226,7 @@ pub fn register(env: &mut Env) {
         if name.is_empty() || name.len() > 255 || name.starts_with(' ') || name.ends_with(' ') {
             return Ok(Value::Nil);
         }
-        if allow_bar && (name.starts_with('|') || name.ends_with('|')) {
+        if allow_bar && (name.starts_with('|') || name.ends_with('|') || name.matches('|').count() > 1) {
             return Ok(Value::Nil);
         }
         for ch in name.chars() {

@@ -1370,13 +1370,18 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     env.set_local(lisp_core::Symbol::new(":VLAX-FALSE"), Value::Sym(lisp_core::Symbol::new(":VLAX-FALSE")));
     env.set_local(lisp_core::Symbol::new("VLAX-TRUE"), Value::Sym(lisp_core::Symbol::new(":VLAX-TRUE")));
     env.set_local(lisp_core::Symbol::new("VLAX-FALSE"), Value::Sym(lisp_core::Symbol::new(":VLAX-FALSE")));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBEMPTY"), Value::Int(0));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBNULL"), Value::Int(1));
     env.set_local(lisp_core::Symbol::new("VLAX-VBINTEGER"), Value::Int(2));
     env.set_local(lisp_core::Symbol::new("VLAX-VBLONG"), Value::Int(3));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBSINGLE"), Value::Int(4));
     env.set_local(lisp_core::Symbol::new("VLAX-VBDOUBLE"), Value::Int(5));
     env.set_local(lisp_core::Symbol::new("VLAX-VBSTRING"), Value::Int(8));
     env.set_local(lisp_core::Symbol::new("VLAX-VBOBJECT"), Value::Int(9));
     env.set_local(lisp_core::Symbol::new("VLAX-VBBOOLEAN"), Value::Int(11));
     env.set_local(lisp_core::Symbol::new("VLAX-VBVARIANT"), Value::Int(12));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBDATAOBJECT"), Value::Int(13));
+    env.set_local(lisp_core::Symbol::new("VLAX-VBARRAY"), Value::Int(8192));
 
     // Explicitly bind standard VLA-* / VLA-GET-* / VLA-PUT-* subrs so `(type vla-mirror)`,
     // `(boundp 'vla-copy)`, and `(vl-catch-all-apply 'vla-move ...)` all resolve as SUBRs.
@@ -1477,6 +1482,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         ("ROTATE", "VLA-ROTATE"),
         ("SCALEENTITY", "VLA-SCALEENTITY"),
         ("MIRROR", "VLA-MIRROR"),
+        ("TRANSFORMBY", "VLA-TRANSFORMBY"),
         ("GETBOUNDINGBOX", "VLA-GETBOUNDINGBOX"),
         ("UPDATE", "VLA-UPDATE"),
         ("HIGHLIGHT", "VLA-HIGHLIGHT"),
@@ -2221,8 +2227,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             .unwrap_or(1.0);
         let char_count = text.chars().count() as f64;
         let width = char_count * height * 0.65 * width_factor;
+        let box_height = if text.is_empty() { 0.0 } else { height };
         let min_pt = Value::from_slice(&[Value::Real(0.0), Value::Real(0.0), Value::Real(0.0)]);
-        let max_pt = Value::from_slice(&[Value::Real(width), Value::Real(height), Value::Real(0.0)]);
+        let max_pt = Value::from_slice(&[Value::Real(width), Value::Real(box_height), Value::Real(0.0)]);
         Ok(Value::from_slice(&[min_pt, max_pt]))
     });
 
@@ -2478,8 +2485,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             other => return Err(LispError::TypeError { expected: "object ename", actual: other.to_string() }),
         };
         let mut br = b.lock().unwrap();
-        let added = br.dict_add(dict_h, key, new_obj).map_err(LispError::Cad)?;
-        Ok(Value::Ename(added))
+        match br.dict_add(dict_h, key, new_obj).map_err(LispError::Cad)? {
+            Some(added) => Ok(Value::Ename(added)),
+            None => Ok(Value::Nil),
+        }
     });
 
     let b = bridge.clone();

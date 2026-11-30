@@ -142,7 +142,7 @@ impl Scene {
         if matches!(entity, EntityType::Wipeout(_)) {
             bits |= CACHE_CATEGORY_WIPEOUT;
         }
-        if self.models.images.contains_key(&handle) {
+        if self.affects_image_cache(handle) {
             bits |= CACHE_CATEGORY_IMAGE;
         }
         let is_insert = matches!(entity, EntityType::Insert(_));
@@ -187,6 +187,16 @@ impl Scene {
                     EntityType::RasterImage(_) | EntityType::Ole2Frame(_) | EntityType::Underlay(_)
                 )
             )
+    }
+
+    pub(super) fn affects_image_cache(&self, handle: Handle) -> bool {
+        // An INSERT can change the placement of a raster in its definition.
+        self.is_image_entity(handle)
+            || (!self.models.images.is_empty()
+                && matches!(
+                    self.session.document.get_entity(handle),
+                    Some(EntityType::Insert(_))
+                ))
     }
 
     pub fn category_cache_valid(

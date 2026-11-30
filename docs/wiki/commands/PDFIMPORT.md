@@ -36,6 +36,8 @@ The import settings choose:
 - Which layers to use: the PDF's own layers, one layer per kind of object, or the current layer.
 - Whether to import as a block, join line and arc segments, turn solid fills into hatches, apply lineweights, and infer linetypes.
 
+When importing from a PDF file with **Import as block**, select the placed block and drag its upper-right corner grip to scale it proportionally about the lower-left corner. Undo restores the previous size in one step.
+
 ## Command-line form
 `-PDFIMPORT` works the same way, but the **File** option asks on the command line instead of opening dialogs:
 

@@ -2330,6 +2330,7 @@ pub enum JobKind {
 pub struct PdfConverted {
     /// Where the page goes.
     pub(crate) underlay: document::entities::Underlay,
+    pub(crate) page_size: Option<[f64; 2]>,
     /// The notice of a password supplied earlier (a file import only).
     pub(crate) notice: Option<String>,
     /// The objects; `None` when the page could not be read.

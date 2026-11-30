@@ -1175,7 +1175,7 @@ impl OpenCADStudio {
         let panel = &self.tabs[self.active_tab].properties;
         let shown = |quick: bool| {
             if quick {
-                self.quick_properties
+                self.prefs.quick_properties
             } else {
                 let id = crate::ui::dock::PanelId::Properties;
                 self.dock_panel_visible(id) && self.dock_panel_on_screen(id)
@@ -1318,7 +1318,7 @@ impl OpenCADStudio {
         // the bar has no other path to the app's settings, and one message
         // arriving is one chance too many to render a stale pill.
         self.status_bar.quad = crate::ui::popup::quad_status::QuadStatusFlags {
-            on: self.quad,
+            on: self.prefs.quad,
             on_hover: self.quad_menu.quad_on_hover,
             on_select: self.quad_menu.quad_on_select,
             on_right_click: self.quad_menu.quad_on_right_click,

@@ -120,15 +120,15 @@ impl OpenCADStudio {
                 cursor,
                 base,
                 &xf,
-                self.isometric_drafting,
-                self.iso_plane,
+                self.prefs.isometric_drafting,
+                self.prefs.iso_plane,
                 self.snap_angle_deg,
             ))
         } else {
             polar_constrain_if_near(
                 cursor,
                 base,
-                self.polar_increment_deg,
+                self.prefs.polar_increment_deg,
                 view_rot,
                 eye,
                 bounds,
@@ -163,8 +163,8 @@ impl OpenCADStudio {
                 ux,
                 uy,
                 uz,
-                self.isometric_drafting,
-                self.iso_plane,
+                self.prefs.isometric_drafting,
+                self.prefs.iso_plane,
                 self.snap_angle_deg,
             );
             [a, b]
@@ -217,10 +217,10 @@ impl OpenCADStudio {
                     cursor,
                     base,
                     self.polar_mode,
-                    self.polar_increment_deg,
+                    self.prefs.polar_increment_deg,
                     &ucs,
-                    self.isometric_drafting,
-                    self.iso_plane,
+                    self.prefs.isometric_drafting,
+                    self.prefs.iso_plane,
                     self.snap_angle_deg,
                 );
             }
@@ -265,7 +265,7 @@ impl OpenCADStudio {
         // exact intersection rather than at the free cursor position.
         let track_cursor = intersection.map(|hit| hit.world).unwrap_or(cursor);
 
-        let step = (self.polar_mode && drafting).then_some(self.polar_increment_deg);
+        let step = (self.polar_mode && drafting).then_some(self.prefs.polar_increment_deg);
         let (_, (ucs_x, ucs_y, _)) = self.drafting_grid_basis(tab);
 
         let mut hit = self.snapper.otrack_snap_stable(
@@ -427,8 +427,8 @@ impl OpenCADStudio {
             x,
             y,
             z,
-            self.isometric_drafting,
-            self.iso_plane,
+            self.prefs.isometric_drafting,
+            self.prefs.iso_plane,
             self.snap_angle_deg,
         );
         (origin, (x.as_vec3(), y.as_vec3(), z.as_vec3()))
@@ -448,7 +448,7 @@ impl OpenCADStudio {
         if let Some((on, at_origin)) = self.tabs[i].scene.active_vport_ucs_icon() {
             self.show_ucs_icon = on;
             self.ribbon.set_ucs_icon(on);
-            self.ucs_icon_at_origin = at_origin;
+            self.prefs.ucs_icon_at_origin = at_origin;
         }
         let ortho =
             self.tabs[i].scene.active_camera_projection() == crate::scene::Projection::Orthographic;

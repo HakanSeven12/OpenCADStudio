@@ -734,7 +734,7 @@ impl OpenCADStudio {
             None,
             crate::app::command_driver::clipboard::PasteSpace::Model,
         );
-        if self.backup_on_save {
+        if self.prefs.backup_on_save {
             crate::io::write_backup(&path);
         }
         crate::io::save(&source, &path)?;

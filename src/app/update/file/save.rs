@@ -1326,7 +1326,7 @@ impl OpenCADStudio {
         }
         let previous_autosave =
             (purpose != crate::app::SavePurpose::Autosave).then(|| self.autosave_target(i));
-        let backup = purpose != crate::app::SavePurpose::Autosave && self.backup_on_save;
+        let backup = purpose != crate::app::SavePurpose::Autosave && self.prefs.backup_on_save;
         let verification = if check_external_change && purpose != crate::app::SavePurpose::Autosave
         {
             let expected = if destination_is_current {

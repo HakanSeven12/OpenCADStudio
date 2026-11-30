@@ -78,7 +78,7 @@ impl Rig {
             let sections = self.app.graph_all_sections(self.i);
             let view = self.app.tabs[self.i]
                 .graph
-                .view(sections, self.app.node_graph_links);
+                .view(sections, self.app.prefs.node_graph_links);
             let cache = self.cache.take().expect("cache");
             let mut ui =
                 UserInterface::build(view, Size::new(1200.0, 800.0), cache, &mut self.renderer);
@@ -106,7 +106,7 @@ impl Rig {
         let sections = self.app.graph_all_sections(self.i);
         let view = self.app.tabs[self.i]
             .graph
-            .view(sections, self.app.node_graph_links);
+            .view(sections, self.app.prefs.node_graph_links);
         let cache = self.cache.take().expect("cache");
         let mut ui =
             UserInterface::build(view, Size::new(1200.0, 800.0), cache, &mut self.renderer);

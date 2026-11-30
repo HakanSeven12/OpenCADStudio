@@ -39,7 +39,7 @@ fn two_lines_app(modes: &[SnapType]) -> OpenCADStudio {
     app.snapper.osnap_radius_px = APERTURE_PX;
     app.ortho_mode = false;
     app.polar_mode = false;
-    app.dynamic_ucs = false;
+    app.prefs.dynamic_ucs = false;
     app.dyn_input = true;
     let _ = app.run_command_line("ZOOM EXTENTS");
     let _ = app.run_command_line("LINE");

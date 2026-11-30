@@ -1163,7 +1163,7 @@ fn a_hidden_quick_properties_copy_does_not_swallow_escape() {
         app.tabs[test].properties.open_block_picker,
         Some((key, true))
     );
-    assert!(!app.quick_properties);
+    assert!(!app.prefs.quick_properties);
     let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
     assert!(app.tabs[test].scene.session.selection_set.selected.is_empty());
 }
@@ -1259,7 +1259,7 @@ fn drafting_settings_drops_a_quick_properties_list_with_the_panel() {
     use crate::ui::window::drafting_settings::DraftingSettingsState;
 
     let (mut app, test) = lookup_choice_tab();
-    app.quick_properties = true;
+    app.prefs.quick_properties = true;
     let key = lookup_choice_key(&app, test);
     let _ = app.update(Message::Prop(PropMsg::BlockPickerToggle { key, quick: true }));
     assert_eq!(
@@ -1293,7 +1293,7 @@ fn drafting_settings_drops_a_quick_choice_list_with_the_panel() {
     use crate::ui::window::drafting_settings::DraftingSettingsState;
 
     let (mut app, test) = lookup_choice_tab();
-    app.quick_properties = true;
+    app.prefs.quick_properties = true;
     let _ = app.update(Message::Prop(PropMsg::ChoiceToggle {
         field: "bedit_units",
         quick: true,
@@ -1321,7 +1321,7 @@ fn drafting_settings_keeps_the_docked_list_when_quick_properties_goes_off() {
 
     let (mut app, test) = lookup_choice_tab();
     let key = open_lookup_list(&mut app, test);
-    app.quick_properties = true;
+    app.prefs.quick_properties = true;
 
     let mut state = crate::app::drafting_settings::drafting_settings_from_app(&app);
     state.quick_props_on = false;

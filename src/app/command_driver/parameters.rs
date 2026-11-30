@@ -410,7 +410,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.bump_entities_with_parametric_policy(
                 &changes,
                 &anchors,
-                self.constraint_solve_mode,
+                self.prefs.constraint_solve_mode,
             );
         } else {
             self.tabs[i].scene.sync_native_parametric_graph();
@@ -465,7 +465,7 @@ impl OpenCADStudio {
         // so it is only safe when all this parameter drives is a two-side
         // corner: a radius would be pinned to its current size, and the
         // three-point form needs the solver free to resize.
-        let retain_sizes = self.constraint_solve_mode
+        let retain_sizes = self.prefs.constraint_solve_mode
             && readers
                 .iter()
                 .all(|c| c.kind == crate::scene::parametric_constraints::ConstraintKind::Angle);
@@ -921,7 +921,7 @@ impl OpenCADStudio {
         i: usize,
         changed_handles: &[document::Handle],
     ) {
-        if !self.constraint_infer || changed_handles.is_empty() {
+        if !self.prefs.constraint_infer || changed_handles.is_empty() {
             return;
         }
         let scope = self.tabs[i].current_parametric_scope();
@@ -981,7 +981,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.bump_entities_with_parametric_policy(
             &changes,
             &[],
-            self.constraint_solve_mode,
+            self.prefs.constraint_solve_mode,
         );
     }
 }

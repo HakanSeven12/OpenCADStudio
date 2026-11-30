@@ -162,7 +162,7 @@ impl OpenCADStudio {
             Some(AcadEntityType::Insert(ins)) if !ins.attributes.is_empty()
         );
         if insert_has_attrs
-            && self.double_click_block_attedit
+            && self.prefs.double_click_block_attedit
             && self.tabs[i].active_block_edit.is_none()
         {
             return Some(Task::done(Message::Attr(AttrMsg::EditorOpen(handle))));
@@ -172,14 +172,14 @@ impl OpenCADStudio {
             Some(AcadEntityType::Insert(_))
         );
         if is_insert && self.tabs[i].refedit_session.is_none() {
-            if self.block_editor_preferences.locked && !self.double_click_block_refedit {
+            if self.block_editor_preferences.locked && !self.prefs.double_click_block_refedit {
                 self.tabs[i].scene.deselect_all();
                 self.tabs[i].scene.select_entity(handle, true);
                 self.tabs[i].selected_handle = Some(handle);
                 self.refresh_properties();
                 return Some(self.dock_set_open(crate::ui::dock::PanelId::Properties, true));
             }
-            let command = if self.double_click_block_refedit {
+            let command = if self.prefs.double_click_block_refedit {
                 "REFEDIT_BEGIN"
             } else {
                 "BEDIT_BEGIN"

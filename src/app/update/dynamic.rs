@@ -240,7 +240,7 @@ impl OpenCADStudio {
             // A second point: dimension input when it is on, else pointer
             // input in its format for second points.
             crate::command::DynField::Point
-                if has_base && (self.dyn_dimension_input() || !self.dyn_pointer_cartesian) =>
+                if has_base && (self.dyn_dimension_input() || !self.prefs.dyn_pointer_cartesian) =>
             {
                 if self.dyn_dimension_input() || self.dyn_pointer_input() {
                     vec![DynComponent::Distance, DynComponent::Angle]
@@ -615,7 +615,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn dyn_pointer_tooltip_hidden(&self, i: usize) -> bool {
         use crate::app::tab_document::DynComponent;
         let fields = &self.tabs[i].dyn_fields;
-        if !self.dyn_pointer_on_type
+        if !self.prefs.dyn_pointer_on_type
             || fields.is_empty()
             || fields.iter().any(|field| field.buffer.is_some())
         {
@@ -757,7 +757,7 @@ impl OpenCADStudio {
                         }
                         self.tabs[i].dyn_active = 0;
                         self.dyn_user_reshaped = false;
-                        self.dyn_coord_absolute = self.dyn_pointer_absolute;
+                        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
                         self.dyn_coord_wcs = false;
                         self.sync_dyn_fields();
                         self.reset_tracking_after_point();
@@ -833,7 +833,7 @@ impl OpenCADStudio {
         }
         self.last_point = Some(pt);
         self.dyn_user_reshaped = false;
-        self.dyn_coord_absolute = self.dyn_pointer_absolute;
+        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
         self.dyn_coord_wcs = false;
         self.sync_dyn_fields();
         self.reset_tracking_after_point();
@@ -999,7 +999,7 @@ impl OpenCADStudio {
                 let effective = cur.as_vec3();
                 let dx = effective.x - base.x;
                 let dy = effective.y - base.y;
-                let step = self.polar_increment_deg.to_radians();
+                let step = self.prefs.polar_increment_deg.to_radians();
                 let angle = dy.atan2(dx);
                 let snapped = step > 1e-6 && ((angle / step).round() * step - angle).abs() < 1e-3;
                 if snapped && (dx * dx + dy * dy).sqrt() > 1e-4 {

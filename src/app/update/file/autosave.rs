@@ -7,7 +7,7 @@ impl OpenCADStudio {
     /// settings folder unless one was set.
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn save_file_folder(&self) -> std::path::PathBuf {
-        let set = self.save_file_path.trim();
+        let set = self.prefs.save_file_path.trim();
         if !set.is_empty() {
             return std::path::PathBuf::from(set);
         }

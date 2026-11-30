@@ -296,13 +296,13 @@ fn setvar_dynmode(
     match &value {
         Some(v) => match v.parse::<i16>() {
             Ok(mode) if (-3..=3).contains(&mode) => {
-                app.dyn_mode = mode;
+                app.prefs.dyn_mode = mode;
                 app.dyn_input = mode > 0;
                 Ok((format!("DYNMODE = {mode}"), true))
             }
             _ => Err("SETVAR: integer from -3 to 3 required.".into()),
         },
-        None => Ok((format!("DYNMODE = {}", app.dyn_mode), false)),
+        None => Ok((format!("DYNMODE = {}", app.prefs.dyn_mode), false)),
     }
 }
 
@@ -317,9 +317,9 @@ fn setvar_dynpiformat(
 ) -> Outcome {
     {
         let flag = match name.as_str() {
-            "DYNPIFORMAT" => &mut app.dyn_pointer_cartesian,
-            "DYNPICOORDS" => &mut app.dyn_pointer_absolute,
-            _ => &mut app.dyn_pointer_on_type,
+            "DYNPIFORMAT" => &mut app.prefs.dyn_pointer_cartesian,
+            "DYNPICOORDS" => &mut app.prefs.dyn_pointer_absolute,
+            _ => &mut app.prefs.dyn_pointer_on_type,
         };
         // DYNPIVIS is 1 by default, so its flag reads inverted.
         let inverted = name == "DYNPIVIS";
@@ -327,7 +327,7 @@ fn setvar_dynpiformat(
             Some(v) => match v.trim() {
                 "0" | "1" => {
                     *flag = (v.trim() == "1") != inverted;
-                    app.dyn_coord_absolute = app.dyn_pointer_absolute;
+                    app.dyn_coord_absolute = app.prefs.dyn_pointer_absolute;
                     app.dyn_coord_wcs = false;
                     Ok((format!("{name} = {}", v.trim()), true))
                 }
@@ -350,13 +350,13 @@ fn setvar_zoomwheel(
     match &value {
         Some(v) => match parse_bool(v) {
             Some(reversed) => {
-                app.zoom_wheel_reversed = reversed;
+                app.prefs.zoom_wheel_reversed = reversed;
                 Ok((format!("ZOOMWHEEL = {}", reversed as i32), true))
             }
             None => Err("SETVAR: 0 or 1 required.".into()),
         },
         None => Ok((
-            format!("ZOOMWHEEL = {}", app.zoom_wheel_reversed as i32),
+            format!("ZOOMWHEEL = {}", app.prefs.zoom_wheel_reversed as i32),
             false,
         )),
     }
@@ -415,7 +415,7 @@ fn setvar_shortcutmenu(
         match &value {
             Some(v) => match v.parse::<i32>() {
                 Ok(bits) if (0..=31).contains(&bits) => {
-                    app.right_click_mode = if bits == 0 {
+                    app.prefs.right_click_mode = if bits == 0 {
                         RightClickMode::EnterFirst
                     } else if bits & 16 != 0 {
                         RightClickMode::TimeSensitive
@@ -425,7 +425,7 @@ fn setvar_shortcutmenu(
                     Ok((
                         format!(
                             "SHORTCUTMENU = {}",
-                            code(app.right_click_mode)
+                            code(app.prefs.right_click_mode)
                         ),
                         true,
                     ))
@@ -433,7 +433,7 @@ fn setvar_shortcutmenu(
                 _ => Err("SETVAR: integer from 0 to 31 required.".into()),
             },
             None => Ok((
-                format!("SHORTCUTMENU = {}", code(app.right_click_mode)),
+                format!("SHORTCUTMENU = {}", code(app.prefs.right_click_mode)),
                 false,
             )),
         }
@@ -475,12 +475,12 @@ fn setvar_quad(
     match &value {
         Some(v) => match parse_bool(v) {
             Some(on) => {
-                app.quad = on;
+                app.prefs.quad = on;
                 Ok((format!("QUAD = {}", on as i32), true))
             }
             None => Err("SETVAR: 0 or 1 required.".into()),
         },
-        None => Ok((format!("QUAD = {}", app.quad as i32), false)),
+        None => Ok((format!("QUAD = {}", app.prefs.quad as i32), false)),
     }
 }
 
@@ -577,7 +577,7 @@ fn setvar_pickadd(
             ),
             "PICKAUTO" => (app.pick_auto, 7),
             "PICKDRAG" => (app.pick_drag_mode, 2),
-            _ => (u8::from(app.pick_first), 1),
+            _ => (u8::from(app.prefs.pick_first), 1),
         };
         match &value {
             None => Ok((format!("{name} = {current}"), false)),
@@ -683,12 +683,12 @@ fn setvar_menubar(
 ) -> Outcome {
     match value.as_deref() {
         Some(v @ ("0" | "1")) => {
-            app.show_menu_bar = v == "1";
+            app.prefs.show_menu_bar = v == "1";
             Ok((format!("MENUBAR = {v}"), true))
         }
         Some(_) => Err("SETVAR: 0 or 1 required.".into()),
         None => Ok((
-            format!("MENUBAR = {}", u8::from(app.show_menu_bar)),
+            format!("MENUBAR = {}", u8::from(app.prefs.show_menu_bar)),
             false,
         )),
     }
@@ -703,12 +703,12 @@ fn setvar_statusbar(
 ) -> Outcome {
     match value.as_deref() {
         Some(v @ ("0" | "1")) => {
-            app.status_bar_hidden = v == "0";
+            app.prefs.status_bar_hidden = v == "0";
             Ok((format!("STATUSBAR = {v}"), true))
         }
         Some(_) => Err("SETVAR: 0 or 1 required.".into()),
         None => Ok((
-            format!("STATUSBAR = {}", u8::from(!app.status_bar_hidden)),
+            format!("STATUSBAR = {}", u8::from(!app.prefs.status_bar_hidden)),
             false,
         )),
     }
@@ -723,12 +723,12 @@ fn setvar_hpassoc(
 ) -> Outcome {
     match value.as_deref() {
         Some(v @ ("0" | "1")) => {
-            app.hatch_associative = v == "1";
+            app.prefs.hatch_associative = v == "1";
             Ok((format!("HPASSOC = {v}"), true))
         }
         Some(_) => Err("SETVAR: 0 or 1 required.".into()),
         None => Ok((
-            format!("HPASSOC = {}", u8::from(app.hatch_associative)),
+            format!("HPASSOC = {}", u8::from(app.prefs.hatch_associative)),
             false,
         )),
     }
@@ -769,12 +769,12 @@ fn setvar_cursortype(
     match &value {
         Some(v) => match v.as_str() {
             "0" => {
-                app.cursor_type =
+                app.prefs.cursor_type =
                     crate::app::settings::CursorType::Crosshair;
                 Ok(("CURSORTYPE = 0".to_string(), true))
             }
             "1" => {
-                app.cursor_type =
+                app.prefs.cursor_type =
                     crate::app::settings::CursorType::Pointer;
                 Ok(("CURSORTYPE = 1".to_string(), true))
             }
@@ -784,7 +784,7 @@ fn setvar_cursortype(
             format!(
                 "CURSORTYPE = {}",
                 i32::from(
-                    app.cursor_type
+                    app.prefs.cursor_type
                         == crate::app::settings::CursorType::Pointer
                 )
             ),
@@ -2353,14 +2353,14 @@ fn setvar_ucsdetect(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = i16::from(app.dynamic_ucs);
+    let current = i16::from(app.prefs.dynamic_ucs);
     let prompt = crate::ui::command_line::value_prompt("UCSDETECT", &current);
     match value
         .as_deref()
         .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
     {
         Some(Some(mode)) => {
-            app.dynamic_ucs = mode == 1;
+            app.prefs.dynamic_ucs = mode == 1;
             app.persist_settings_if_changed();
         }
         Some(None) => {
@@ -2422,15 +2422,15 @@ fn setvar_osnapz(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = i16::from(app.osnap_z);
+    let current = i16::from(app.prefs.osnap_z);
     let prompt = crate::ui::command_line::value_prompt("OSNAPZ", &current);
     match value
         .as_deref()
         .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
     {
         Some(Some(mode)) => {
-            if app.osnap_z != (mode != 0) {
-                app.osnap_z = mode != 0;
+            if app.prefs.osnap_z != (mode != 0) {
+                app.prefs.osnap_z = mode != 0;
                 app.persist_settings_if_changed();
             }
         }
@@ -2495,14 +2495,14 @@ fn setvar_vpcontrol(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = i16::from(app.show_viewport_controls);
+    let current = i16::from(app.prefs.show_viewport_controls);
     let prompt = crate::ui::command_line::value_prompt("VPCONTROL", &current);
     match value
         .as_deref()
         .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
     {
         Some(Some(mode)) => {
-            app.show_viewport_controls = mode == 1;
+            app.prefs.show_viewport_controls = mode == 1;
             app.persist_settings_if_changed();
         }
         Some(None) => {
@@ -2730,8 +2730,8 @@ fn setvar_constraintsolvemode(
     cmd: &str,
 ) -> Option<Task<Message>> {
     let current = match name.as_str() {
-        "CONSTRAINTSOLVEMODE" => i16::from(app.constraint_solve_mode),
-        "CONSTRAINTINFER" => i16::from(app.constraint_infer),
+        "CONSTRAINTSOLVEMODE" => i16::from(app.prefs.constraint_solve_mode),
+        "CONSTRAINTINFER" => i16::from(app.prefs.constraint_infer),
         "CONSTRAINTBARDISPLAY" => app.constraint_bar_display,
         "CONSTRAINTBARMODE" => app.constraint_bar_mode,
         "CONSTRAINTNAMEFORMAT" => {
@@ -2758,9 +2758,9 @@ fn setvar_constraintsolvemode(
             Some(mode) => {
                 match name.as_str() {
                     "CONSTRAINTSOLVEMODE" => {
-                        app.constraint_solve_mode = mode != 0
+                        app.prefs.constraint_solve_mode = mode != 0
                     }
-                    "CONSTRAINTINFER" => app.constraint_infer = mode != 0,
+                    "CONSTRAINTINFER" => app.prefs.constraint_infer = mode != 0,
                     "CONSTRAINTBARDISPLAY" => {
                         app.constraint_bar_display = mode
                     }
@@ -3796,8 +3796,8 @@ fn setvar_view_grid(
             (persp as i32).to_string()
         }
         "GRIDMODE" => (app.show_grid as i32).to_string(),
-        "QPMODE" => (app.quick_properties as i32).to_string(),
-        "QPLOCATION" => (app.quick_properties_float as i32).to_string(),
+        "QPMODE" => (app.prefs.quick_properties as i32).to_string(),
+        "QPLOCATION" => (app.prefs.quick_properties_float as i32).to_string(),
         _ => format!(
             "{},{}",
             crate::ui::window::drafting_settings::format_snap_spacing(
@@ -3826,13 +3826,13 @@ fn setvar_view_grid(
         // 2 (only objects with configured properties) shows the
         // panel for every object, as no per-type list exists.
         ("QPMODE", "0" | "1" | "2") => {
-            if (value != "0") != app.quick_properties {
+            if (value != "0") != app.prefs.quick_properties {
                 return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleQuickProperties)));
             }
         }
         ("QPLOCATION", "0" | "1") => {
-            if (value == "1") != app.quick_properties_float {
-                app.quick_properties_float = value == "1";
+            if (value == "1") != app.prefs.quick_properties_float {
+                app.prefs.quick_properties_float = value == "1";
                 app.persist_settings_if_changed();
             }
         }

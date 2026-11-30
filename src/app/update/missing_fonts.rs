@@ -46,7 +46,7 @@ impl OpenCADStudio {
                 self.close_active_modal();
                 // Later drawings list their missing fonts on the command line.
                 if std::mem::take(&mut self.missing_fonts_silence) {
-                    self.check_missing_fonts = false;
+                    self.prefs.check_missing_fonts = false;
                     self.persist_settings_if_changed();
                 }
                 Task::none()

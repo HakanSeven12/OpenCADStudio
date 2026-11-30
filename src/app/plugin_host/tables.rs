@@ -247,7 +247,7 @@ impl<'a> HostSession<'a> {
     /// The user's SCRIPTCOMMANDS switch. Every route a script can take to the
     /// command line goes through this, not only `run_command`.
     pub(super) fn script_commands_allowed(&self) -> Result<(), String> {
-        if self.app.script_commands {
+        if self.app.prefs.script_commands {
             Ok(())
         } else {
             Err("running commands from a script is turned off (SCRIPTCOMMANDS = 0); turn it on at the command line with SCRIPTCOMMANDS 1".to_owned())

@@ -61,7 +61,7 @@ impl OpenCADStudio {
         let id = self.tabs[i].scene.constraint_glyph_hit(
             scope,
             vp_size,
-            self.show_constraint_values,
+            self.prefs.show_constraint_values,
             self.constraint_bar_display,
             self.constraint_bar_mode,
             cursor,

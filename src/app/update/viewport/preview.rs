@@ -94,7 +94,7 @@ impl OpenCADStudio {
         held: crate::app::settings::NavButtons,
         dragging: bool,
     ) -> Option<crate::app::settings::NavAction> {
-        self.navigation_style.action(
+        self.prefs.navigation_style.action(
             held,
             self.shift_down,
             self.ctrl_down,
@@ -137,7 +137,7 @@ impl OpenCADStudio {
             }
             return;
         }
-        if self.navigation_style != NavigationStyle::Touchpad
+        if self.prefs.navigation_style != NavigationStyle::Touchpad
             || self.nav_input.nav_held != NavButtons::default()
         {
             return;
@@ -296,7 +296,7 @@ impl OpenCADStudio {
         // a zoom.
         if let (false, Some(from), Some(at)) = (left, self.nav_input.nav_right_press.take(), at) {
             let (dx, dy) = (at.x - from.x, at.y - from.y);
-            if self.navigation_style == NavigationStyle::Catia
+            if self.prefs.navigation_style == NavigationStyle::Catia
                 && self.nav_input.nav_held.middle
                 && dx * dx + dy * dy < 9.0
             {

@@ -17,7 +17,7 @@ impl OpenCADStudio {
                 if self.tabs[i].is_start
                     || self.active_modal.is_some()
                     || self.clean_screen
-                    || self.ribbon_closed
+                    || self.prefs.ribbon_closed
                     || self.tabs[i].active_cmd.is_some()
                     || self.tabs[i].suspended_cmd.is_some()
                     || self.control.get_point.is_some()

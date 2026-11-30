@@ -83,7 +83,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .record_undo_parametric_constraints_before(scope, constraints_before);
-        let retain_size = self.constraint_solve_mode && driving_param.is_none();
+        let retain_size = self.prefs.constraint_solve_mode && driving_param.is_none();
         // The prompt names the first object as the reference, so it is held
         // through this first solve and only the second one gives way.
         let anchor = (kind == ConstraintKind::Parallel)
@@ -374,7 +374,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.bump_entities_after_constraint_added(
             &changes,
             &[],
-            self.constraint_solve_mode,
+            self.prefs.constraint_solve_mode,
             &pre_move,
         );
         self.tabs[i].dirty = true;
@@ -1039,7 +1039,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.bump_entities_after_constraint_added(
             &changes,
             &anchors,
-            self.constraint_solve_mode && kind == ConstraintKind::Angle,
+            self.prefs.constraint_solve_mode && kind == ConstraintKind::Angle,
             &[],
         );
         self.tabs[i].scene.refresh_hidden_dynamic_dimensions();
@@ -1132,7 +1132,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.bump_entities_after_constraint_added(
                 &[(second_line.entity, crate::scene::ChangeKind::Modified)],
                 &pins,
-                self.constraint_solve_mode,
+                self.prefs.constraint_solve_mode,
                 &[],
             );
             self.tabs[i].dirty = true;
@@ -1495,7 +1495,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.bump_entities_after_constraint_added(
             &changes,
             &initial_fixed,
-            self.constraint_solve_mode,
+            self.prefs.constraint_solve_mode,
             &pre_move,
         );
         self.tabs[i].dirty = true;
@@ -2044,7 +2044,7 @@ impl OpenCADStudio {
             .bump_entities_with_initial_parametric_policy(
                 &changes,
                 &[first_ref],
-                self.constraint_solve_mode,
+                self.prefs.constraint_solve_mode,
                 &[],
             );
         self.tabs[i].dirty = true;

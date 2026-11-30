@@ -105,53 +105,27 @@ impl OpenCADStudio {
         crate::app::settings::UserSettings {
             spacemouse: self.space_mouse.spacemouse_preferences,
             dyn_input: self.dyn_input,
-            dyn_mode: self.dyn_mode,
-            dyn_pointer_cartesian: self.dyn_pointer_cartesian,
-            dyn_pointer_absolute: self.dyn_pointer_absolute,
-            dyn_pointer_on_type: self.dyn_pointer_on_type,
             polar: self.polar_mode,
-            polar_increment_deg: self.polar_increment_deg,
-            zoom_wheel_reversed: self.zoom_wheel_reversed,
-            navigation_style: self.navigation_style,
-            dynamic_ucs: self.dynamic_ucs,
-            touchpad_pan: self.touchpad_pan,
             keypad_decimal_point: crate::app::view::keypad_decimal_point(),
             ui_scale_percent: self.ui_scale_percent,
             zoom_factor: self.zoom_factor,
             cursor_size: self.cursor_size,
             pick_box: self.pick_box,
             aperture: self.snapper.osnap_radius_px,
-            autosnap_magnet: self.autosnap_magnet,
-            hatch_associative: self.hatch_associative,
             hatch_gap_tolerance: self.hatch_gap_tolerance,
             hatch_start_method: self.hatch_prefs.method,
             hatch_draw_path: self.hatch_prefs.path,
             hatch_path_width: self.hatch_prefs.width,
             hatch_path_alignment: self.hatch_prefs.alignment,
-            hatch_boundary_warning_off: self.hatch_boundary_warning_off,
-            show_menu_bar: self.show_menu_bar,
-            menu_bar_position: self.menu_bar_position,
-            status_bar_hidden: self.status_bar_hidden,
-            ribbon_closed: self.ribbon_closed,
-            command_line_hidden: self.command_line_hidden,
             layer_columns: crate::ui::window::layers::column_layout_names(),
-            ribbon_layers_follow_filter: self.ribbon_layers_follow_filter,
-            node_graph_links: self.node_graph_links,
             options_tab: self.options_dialog.options_tab,
             show_viewcube: self.show_viewcube,
             navvcube_opacity: self.navvcube_opacity,
             show_ucs_icon: self.show_ucs_icon,
-            show_viewport_controls: self.show_viewport_controls,
-            ucs_icon_at_origin: self.ucs_icon_at_origin,
             selection_cycling: self.selection_cycling > 0,
             selection_cycling_mode: Some(self.selection_cycling),
-            osnap_z: self.osnap_z,
             select_similar_mode: self.select_similar_mode,
-            double_click_block_refedit: self.double_click_block_refedit,
-            double_click_block_attedit: self.double_click_block_attedit,
-            right_click_mode: self.right_click_mode,
             right_click_hold_ms: self.right_click_hold_ms,
-            quad: self.quad,
             quad_on_hover: self.quad_menu.quad_on_hover,
             quad_on_select: self.quad_menu.quad_on_select,
             quad_on_right_click: self.quad_menu.quad_on_right_click,
@@ -190,7 +164,6 @@ impl OpenCADStudio {
             anno_monitor: self.anno_monitor,
             log_file_mode: crate::app::commands::log_file_mode(),
             log_file_path: crate::app::commands::log_file_folder_setting(),
-            save_file_path: self.save_file_path.clone(),
             offset_gap_type: crate::modules::draw::modify::offset::gap_type(),
             trim_extend_quick: crate::modules::draw::modify::trim::quick_mode(),
             match_mode: crate::entities::match_props::match_mode(),
@@ -216,23 +189,13 @@ impl OpenCADStudio {
             pick_locked: self.pick_locked,
             pdf_shx_text: crate::modules::insert::pdf_shx_text::settings(),
             dgn_import: crate::modules::insert::dgn_import::settings(),
-            ncopy_bind: self.ncopy_bind,
-            cursor_type: self.cursor_type,
             crosshair_color: self.crosshair_color,
             snap_marker_color: self.snap_marker_color,
             command_text_color: self.command_text_color,
             lineweight_display_scale: self.lineweight_display_scale,
-            isometric_drafting: self.isometric_drafting,
-            iso_plane: self.iso_plane,
             snap_angle_deg: self.snap_angle_deg,
             otrack: self.snapper.otrack_enabled,
-            default_assoc_prompted: self.default_assoc_prompted,
-            check_missing_fonts: self.check_missing_fonts,
             font_source_url: self.font_source_url.clone(),
-            qnew_template: self.qnew_template.clone(),
-            transmittal_layout: self.transmittal_layout,
-            donation_prompt_version: self.donation_prompt_version.clone(),
-            gpu_warning_silenced: self.gpu_warning_silenced.clone(),
             disabled_plugins: {
                 let mut v: Vec<String> = self.disabled_plugins.iter().cloned().collect();
                 v.sort();
@@ -244,34 +207,23 @@ impl OpenCADStudio {
                 self.snapper.enabled.iter(),
                 self.snapper.snap_enabled,
             ),
-            texteditmode: self.texteditmode,
             quick_dimension_snap_priority: self.quick_dimension_snap_priority,
             dimension_continue_mode: self.dimension_continue_mode,
             delete_objects: self.delete_objects,
             textfill: crate::scene::text::sdf_atlas::textfill(),
-            backup_on_save: self.backup_on_save,
-            file_assoc_enabled: self.file_assoc_enabled,
-            show_constraint_values: self.show_constraint_values,
             auto_constrain: self.auto_constrain_settings.clone(),
             txt2mtxt: self.txt2mtxt_settings,
             spell: self.spell_prefs.clone(),
             dim_inspect: self.dim_inspect_settings.clone(),
-            constraint_solve_mode: self.constraint_solve_mode,
-            constraint_infer: self.constraint_infer,
             constraint_bar_display: self.constraint_bar_display,
             constraint_bar_mode: self.constraint_bar_mode,
-            savetime_min: self.savetime_min,
-            script_commands: self.script_commands,
             default_save_format: self.default_save_format.clone(),
             pick_add: self.pick_add,
             pick_add_retains: self.pick_add_retains,
             pick_drag_rect: self.pick_drag_mode != 0 && self.pick_auto & 4 == 0,
             pick_drag_mode: Some(self.pick_drag_mode),
             pick_auto: self.pick_auto,
-            pick_first: self.pick_first,
             scale_pick_mode: crate::modules::draw::defaults::get_scale_pick_mode(),
-            quick_properties: self.quick_properties,
-            quick_properties_float: self.quick_properties_float,
             quick_properties_pos: [self.quick_properties_pos.x, self.quick_properties_pos.y],
             language: self.language,
             cliprompt_lines: crate::app::settings::clamp_clipromptlines(self.cliprompt_lines),
@@ -286,9 +238,6 @@ impl OpenCADStudio {
             grid_spacing_x: self.grid_spacing_x,
             grid_spacing_y: self.grid_spacing_y,
             grid_major_every: self.grid_major_every,
-            grid_adaptive: self.grid_adaptive,
-            grid_beyond_limits: self.grid_beyond_limits,
-            grid_axes: self.grid_axes,
             block_mru: self.block_mru.clone(),
             block_freq: self.block_freq.clone(),
             block_recent: self.block_palette.recent.clone(),
@@ -313,7 +262,6 @@ impl OpenCADStudio {
             block_insert: self.block_palette.options.clone(),
             block_mru_list: self.block_mru_list,
             block_redefine_mode: self.block_redefine_mode,
-            block_navigate: self.block_navigate.clone(),
             block_editor: self.block_editor_preferences.clone(),
             refedit: self.refedit_options.clone(),
             xfadectl: self.fades.refedit as u8,
@@ -325,22 +273,15 @@ impl OpenCADStudio {
             sheet_set: self.sheet_set.settings,
             quick_calc: self.quick_calc.settings(),
             tool_palettes: self.tool_palettes.to_persisted(),
+            ..self.prefs.clone()
         }
     }
 
     /// Apply restored preferences to live state.
     pub(in crate::app) fn apply_settings(&mut self, s: &crate::app::settings::UserSettings) {
-        self.dyn_mode = s.dyn_mode;
-        self.dyn_pointer_cartesian = s.dyn_pointer_cartesian;
-        self.dyn_pointer_absolute = s.dyn_pointer_absolute;
-        self.dyn_pointer_on_type = s.dyn_pointer_on_type;
+        self.prefs = s.clone();
         self.set_dyn_input(s.dyn_input);
         self.polar_mode = s.polar;
-        self.polar_increment_deg = s.polar_increment_deg;
-        self.zoom_wheel_reversed = s.zoom_wheel_reversed;
-        self.navigation_style = s.navigation_style;
-        self.dynamic_ucs = s.dynamic_ucs;
-        self.touchpad_pan = s.touchpad_pan;
         crate::app::view::set_keypad_decimal_point(s.keypad_decimal_point);
         self.ui_scale_percent = crate::app::settings::clamp_ui_scale(s.ui_scale_percent);
         self.zoom_factor = crate::app::settings::clamp_zoom_factor(s.zoom_factor);
@@ -351,7 +292,6 @@ impl OpenCADStudio {
         self.zoom_factor_input = self.zoom_factor.to_string();
         self.cursor_size = s.cursor_size.clamp(1, 100);
         self.pick_box = s.pick_box.clamp(0, 50);
-        self.autosnap_magnet = s.autosnap_magnet;
         self.snapper.osnap_radius_px = if s.aperture.is_finite() {
             s.aperture.clamp(
                 crate::snap::MIN_OSNAP_RADIUS_PX,
@@ -360,7 +300,6 @@ impl OpenCADStudio {
         } else {
             crate::snap::DEFAULT_OSNAP_RADIUS_PX
         };
-        self.hatch_associative = s.hatch_associative;
         let max_gap = crate::modules::draw::draw::hatch::MAX_GAP_TOLERANCE;
         self.hatch_gap_tolerance = s.hatch_gap_tolerance;
         if !(0.0..=max_gap).contains(&self.hatch_gap_tolerance) {
@@ -376,15 +315,7 @@ impl OpenCADStudio {
             },
             alignment: s.hatch_path_alignment.min(2),
         };
-        self.hatch_boundary_warning_off = s.hatch_boundary_warning_off;
-        self.show_menu_bar = s.show_menu_bar;
-        self.menu_bar_position = s.menu_bar_position;
-        self.status_bar_hidden = s.status_bar_hidden;
-        self.ribbon_closed = s.ribbon_closed;
-        self.command_line_hidden = s.command_line_hidden;
         crate::ui::window::layers::set_column_layout_names(&s.layer_columns);
-        self.ribbon_layers_follow_filter = s.ribbon_layers_follow_filter;
-        self.node_graph_links = s.node_graph_links;
         self.options_dialog.options_tab = s.options_tab;
         self.space_mouse.spacemouse_preferences = s.spacemouse;
         // These four drive real features with commands and status-bar pills,
@@ -393,23 +324,16 @@ impl OpenCADStudio {
         self.show_viewcube = s.show_viewcube;
         self.navvcube_opacity = s.navvcube_opacity.min(100);
         self.show_ucs_icon = s.show_ucs_icon;
-        self.show_viewport_controls = s.show_viewport_controls;
         // The ribbon's toggles keep their own copy of both.
         self.ribbon.set_viewcube(self.show_viewcube);
         self.ribbon.set_ucs_icon(self.show_ucs_icon);
-        self.ucs_icon_at_origin = s.ucs_icon_at_origin;
         self.selection_cycling = s
             .selection_cycling_mode
             .filter(|mode| (-2..=2).contains(mode))
             .unwrap_or(if s.selection_cycling { 2 } else { 0 });
-        self.osnap_z = s.osnap_z;
         self.select_similar_mode = s.select_similar_mode & 255;
-        self.double_click_block_refedit = s.double_click_block_refedit;
-        self.double_click_block_attedit = s.double_click_block_attedit;
-        self.right_click_mode = s.right_click_mode;
         self.right_click_hold_ms =
             crate::app::settings::clamp_right_click_hold_ms(s.right_click_hold_ms);
-        self.quad = s.quad;
         self.quad_menu.quad_on_hover = s.quad_on_hover;
         self.quad_menu.quad_on_select = s.quad_on_select;
         self.quad_menu.quad_on_right_click = s.quad_on_right_click;
@@ -476,8 +400,6 @@ impl OpenCADStudio {
         self.set_pick_locked(s.pick_locked);
         crate::modules::insert::pdf_shx_text::set_settings(s.pdf_shx_text.clone());
         crate::modules::insert::dgn_import::set_settings(s.dgn_import);
-        self.ncopy_bind = s.ncopy_bind;
-        self.cursor_type = s.cursor_type;
         self.crosshair_color = s.crosshair_color;
         self.crosshair_color_input = s
             .crosshair_color
@@ -495,8 +417,6 @@ impl OpenCADStudio {
             .unwrap_or_default();
         crate::ui::command_line::set_text_color(s.command_text_color);
         self.lineweight_display_scale = s.lineweight_display_scale.clamp(25, 200);
-        self.isometric_drafting = s.isometric_drafting;
-        self.iso_plane = s.iso_plane;
         self.snap_angle_deg = if s.snap_angle_deg.is_finite() {
             s.snap_angle_deg.rem_euclid(360.0)
         } else {
@@ -508,14 +428,8 @@ impl OpenCADStudio {
         // Ortho + running OSNAP are per-drawing (adopted from the header on
         // open / tab switch), not app-global, so they are not applied here.
         self.snapper.otrack_enabled = s.otrack;
-        self.default_assoc_prompted = s.default_assoc_prompted;
-        self.check_missing_fonts = s.check_missing_fonts;
         self.font_source_url = s.font_source_url.clone();
-        self.qnew_template = s.qnew_template.clone();
-        self.transmittal_layout = s.transmittal_layout;
         self.font_source_input = s.font_source_url.clone();
-        self.donation_prompt_version = s.donation_prompt_version.clone();
-        self.gpu_warning_silenced = s.gpu_warning_silenced.clone();
         self.disabled_plugins = s.disabled_plugins.iter().cloned().collect();
         self.plugins.plugin_repos = s.plugin_repos.clone();
         self.command_line.history_height = if s.command_history_height.is_finite() {
@@ -529,14 +443,10 @@ impl OpenCADStudio {
         let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode(s.osmode);
         self.snapper.enabled = modes.into_iter().collect();
         self.snapper.snap_enabled = snap_enabled;
-        self.texteditmode = s.texteditmode;
         self.quick_dimension_snap_priority = s.quick_dimension_snap_priority.min(1);
         self.dimension_continue_mode = s.dimension_continue_mode.clamp(0, 1);
         self.delete_objects = s.delete_objects.clamp(0, 3);
         crate::scene::text::sdf_atlas::set_textfill(s.textfill);
-        self.backup_on_save = s.backup_on_save;
-        self.file_assoc_enabled = s.file_assoc_enabled;
-        self.show_constraint_values = s.show_constraint_values;
         self.auto_constrain_settings = s.auto_constrain.clone();
         self.txt2mtxt_settings = s.txt2mtxt;
         self.spell_prefs = s.spell.clone();
@@ -546,13 +456,8 @@ impl OpenCADStudio {
             format!("{}", self.auto_constrain_settings.distance_tolerance);
         self.auto_constrain_angle_input =
             format!("{}", self.auto_constrain_settings.angle_tolerance_deg);
-        self.constraint_solve_mode = s.constraint_solve_mode;
-        self.constraint_infer = s.constraint_infer;
         self.constraint_bar_display = s.constraint_bar_display.clamp(0, 3);
         self.constraint_bar_mode = s.constraint_bar_mode.clamp(0, 4095);
-        self.savetime_min = s.savetime_min;
-        self.save_file_path = s.save_file_path.clone();
-        self.script_commands = s.script_commands;
         self.default_save_format =
             crate::io::canonical_save_format(&s.default_save_format).to_string();
         self.pick_add = s.pick_add;
@@ -565,10 +470,7 @@ impl OpenCADStudio {
         } else {
             s.pick_auto & 7
         };
-        self.pick_first = s.pick_first;
         crate::modules::draw::defaults::set_scale_pick_mode(s.scale_pick_mode);
-        self.quick_properties = s.quick_properties;
-        self.quick_properties_float = s.quick_properties_float;
         self.quick_properties_pos = iced::Point::new(
             s.quick_properties_pos[0].max(0.0),
             s.quick_properties_pos[1].max(0.0),
@@ -592,9 +494,6 @@ impl OpenCADStudio {
         self.grid_spacing_x = crate::app::settings::sanitize_snap_spacing(s.grid_spacing_x);
         self.grid_spacing_y = crate::app::settings::sanitize_snap_spacing(s.grid_spacing_y);
         self.grid_major_every = crate::app::settings::sanitize_grid_major(s.grid_major_every);
-        self.grid_adaptive = s.grid_adaptive;
-        self.grid_beyond_limits = s.grid_beyond_limits;
-        self.grid_axes = s.grid_axes;
         // Block usage: clone but cap to sane sizes (MRU 20, freq map 200)
         self.block_mru = s.block_mru.iter().take(20).cloned().collect();
         self.block_freq = s
@@ -605,7 +504,6 @@ impl OpenCADStudio {
             .collect();
         self.block_mru_list = s.block_mru_list.min(100);
         self.block_redefine_mode = s.block_redefine_mode.min(2);
-        self.block_navigate = s.block_navigate.clone();
         self.block_editor_preferences = s.block_editor.clone();
         self.fades.refedit = i32::from(s.xfadectl.min(90));
         self.sync_fades();
@@ -1254,7 +1152,7 @@ impl OpenCADStudio {
     /// Record that the one-time default-association prompt has been answered and
     /// flush it to disk, so the dialog never reappears on later launches.
     pub(in crate::app) fn mark_assoc_prompted(&mut self) {
-        self.default_assoc_prompted = true;
+        self.prefs.default_assoc_prompted = true;
         self.persist_settings_if_changed();
     }
 

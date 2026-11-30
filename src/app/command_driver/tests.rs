@@ -675,9 +675,9 @@ mod dynamic_options_tests {
         }
         .to_string();
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(key.clone())));
-        assert!(app.command_line_hidden);
+        assert!(app.prefs.command_line_hidden);
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(key)));
-        assert!(!app.command_line_hidden);
+        assert!(!app.prefs.command_line_hidden);
     }
 }
 
@@ -715,7 +715,7 @@ mod menu_keyboard_tests {
     fn alt_letter_opens_the_menu_bar_menu() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
-        app.show_menu_bar = true;
+        app.prefs.show_menu_bar = true;
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ALT+F".into())));
         assert!(app.context_menu_open());
         let menu = app.current_context_menu();

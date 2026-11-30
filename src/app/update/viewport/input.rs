@@ -101,11 +101,11 @@ impl OpenCADStudio {
 
     /// Apply the user's scroll navigation preference to either delta unit.
     pub(in crate::app) fn on_viewport_scroll(&mut self, delta: mouse::ScrollDelta) -> Task<Message> {
-        match scroll_intent(delta, self.touchpad_pan, self.ctrl_down, self.shift_down) {
+        match scroll_intent(delta, self.prefs.touchpad_pan, self.ctrl_down, self.shift_down) {
             ScrollIntent::Zoom { notches } => {
                 crate::perf::note_scroll_zoom();
                 let mut s = notches * crate::app::settings::zoom_notch_steps(self.zoom_factor);
-                if self.zoom_wheel_reversed {
+                if self.prefs.zoom_wheel_reversed {
                     s = -s;
                 }
                 self.zoom_view_at_cursor(s)
@@ -705,7 +705,7 @@ impl OpenCADStudio {
         let over_candidate_cap = candidate_count > crate::app::HOVER_CANDIDATE_CAP;
         self.cycle_badge = if self.selection_cycling > 0
             && !over_candidate_cap
-            && (is_gathering || (self.tabs[i].active_cmd.is_none() && self.pick_first))
+            && (is_gathering || (self.tabs[i].active_cmd.is_none() && self.prefs.pick_first))
         {
             let scene = &self.tabs[i].scene;
             let mut hits = scene::pick::hit_test::click_hits_all(

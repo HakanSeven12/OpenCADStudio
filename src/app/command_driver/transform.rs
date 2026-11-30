@@ -501,7 +501,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.bump_entities_with_parametric_policy(
                 &changes,
                 &driven_refs,
-                self.constraint_solve_mode && !driven_refs.is_empty(),
+                self.prefs.constraint_solve_mode && !driven_refs.is_empty(),
             );
             self.apply_inferred_constraints(i, &changed_handles);
         }

@@ -503,7 +503,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn set_pick_first(&mut self, enabled: bool) {
-        self.pick_first = enabled;
+        self.prefs.pick_first = enabled;
         if !enabled {
             for tab in self.tabs.iter_mut().filter(|tab| tab.active_cmd.is_none()) {
                 tab.scene
@@ -617,7 +617,7 @@ impl OpenCADStudio {
         let implied_window = self.pick_auto & 1 != 0;
         let command_drag = active_cmd.is_some_and(|cmd| cmd.drag_selection().is_some_and(|c| c.accepts_drag_selection()));
         let enabled = if idle {
-            self.pick_first
+            self.prefs.pick_first
         } else {
             command_drag || active_cmd.is_some_and(|cmd| cmd.is_selection_gathering())
         };

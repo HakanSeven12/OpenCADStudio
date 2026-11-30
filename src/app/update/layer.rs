@@ -444,7 +444,7 @@ impl OpenCADStudio {
                 panel.view = node;
                 panel.tree_focus = true;
                 panel.keys_active = true;
-                if self.ribbon_layers_follow_filter {
+                if self.prefs.ribbon_layers_follow_filter {
                     self.sync_ribbon_layers();
                 }
                 Task::none()
@@ -483,7 +483,7 @@ impl OpenCADStudio {
             }
             LayerMsg::SaveSearch => self.on_layer_save_search(),
             LayerMsg::RibbonFollows(on) => {
-                self.ribbon_layers_follow_filter = on;
+                self.prefs.ribbon_layers_follow_filter = on;
                 let i = self.active_tab;
                 self.tabs[i].layers.ribbon_follows = on;
                 self.sync_ribbon_layers();

@@ -37,7 +37,7 @@ impl Drop for Scratch {
 /// copies in the `recovery` folder of `scratch`.
 fn app_with_saved_drawing(scratch: &Scratch) -> (OpenCADStudio, PathBuf) {
     let mut app = OpenCADStudio::new_for_test();
-    app.save_file_path = scratch.0.join("recovery").to_string_lossy().into_owned();
+    app.prefs.save_file_path = scratch.0.join("recovery").to_string_lossy().into_owned();
     app.tabs
         .push(crate::app::tab_document::DocumentTab::new_drawing(1));
     app.active_tab = app.tabs.len() - 1;
@@ -118,11 +118,11 @@ fn a_failed_autosave_is_reported_and_the_next_one_writes_the_copy() {
     let (mut app, drawing) = app_with_saved_drawing(&scratch);
     let i = app.active_tab;
     let before = std::fs::read(&drawing).unwrap();
-    let folder = std::mem::take(&mut app.save_file_path);
+    let folder = std::mem::take(&mut app.prefs.save_file_path);
     // The recovery folder is a file: no copy can be written.
     let blocked = scratch.0.join("blocked");
     std::fs::write(&blocked, b"not a folder").unwrap();
-    app.save_file_path = blocked.to_string_lossy().into_owned();
+    app.prefs.save_file_path = blocked.to_string_lossy().into_owned();
 
     let failed = autosave(&mut app);
     assert!(failed.result.is_err());
@@ -133,7 +133,7 @@ fn a_failed_autosave_is_reported_and_the_next_one_writes_the_copy() {
     assert!(app.tabs[i].dirty, "the drawing is still edited");
     assert_eq!(std::fs::read(&drawing).unwrap(), before);
 
-    app.save_file_path = folder;
+    app.prefs.save_file_path = folder;
     let autosaved = autosave(&mut app);
     assert!(autosaved.result.is_ok(), "{:?}", autosaved.result);
     let _ = app.on_save_finished(autosaved);
@@ -146,7 +146,7 @@ fn the_copy_of_an_ended_session_is_moved_aside_and_reported() {
     let folder = scratch.0.join("recovery");
     std::fs::create_dir_all(&folder).unwrap();
     let mut app = OpenCADStudio::new_for_test();
-    app.save_file_path = folder.to_string_lossy().into_owned();
+    app.prefs.save_file_path = folder.to_string_lossy().into_owned();
     // The copy of the ended session is empty: the move does not read it.
     let ended = "OpenCADStudio_Drawing1_ended_3.sv$";
     let running = format!("OpenCADStudio_Drawing1_{}_3.sv$", super::autosave_session());
@@ -179,7 +179,7 @@ fn the_copy_of_an_ended_session_is_moved_aside_and_reported() {
 /// An app with one edited drawing that has no file yet.
 fn app_with_untitled_drawing(scratch: &Scratch) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
-    app.save_file_path = scratch.0.join("recovery").to_string_lossy().into_owned();
+    app.prefs.save_file_path = scratch.0.join("recovery").to_string_lossy().into_owned();
     app.tabs
         .push(crate::app::tab_document::DocumentTab::new_drawing(1));
     app.active_tab = app.tabs.len() - 1;

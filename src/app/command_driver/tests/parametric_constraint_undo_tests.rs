@@ -852,16 +852,16 @@ mod parametric_constraint_undo_tests {
                 .expect("no-selection page has the On/Off row")
         };
         let start = shown(&app);
-        assert_eq!(start, app.show_constraint_values);
+        assert_eq!(start, app.prefs.show_constraint_values);
 
         // What a click on the button sends: the opposite of what it shows.
         let _ = app.update(Message::Options(crate::ui::window::options::OptionsMsg::ShowConstraintValuesChanged(!shown(&app))));
-        assert_eq!(app.show_constraint_values, !start);
+        assert_eq!(app.prefs.show_constraint_values, !start);
         assert_eq!(shown(&app), !start, "button must show the new state");
 
         let _ = app.update(Message::Options(crate::ui::window::options::OptionsMsg::ShowConstraintValuesChanged(!shown(&app))));
         assert_eq!(
-            app.show_constraint_values, start,
+            app.prefs.show_constraint_values, start,
             "second press turns it back"
         );
         assert_eq!(shown(&app), start);

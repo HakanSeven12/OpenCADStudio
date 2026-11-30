@@ -1682,7 +1682,7 @@ impl OpenCADStudio {
                                 })
                                 .map(|viewport| viewport.ucsicon_origin)
                         })
-                        .unwrap_or(self.ucs_icon_at_origin);
+                        .unwrap_or(self.prefs.ucs_icon_at_origin);
                     if current != next {
                         self.push_undo_snapshot(i, "UCSICON");
                         if let Some(handle) = active_viewport {
@@ -1705,7 +1705,7 @@ impl OpenCADStudio {
                         {
                             viewport.ucsicon_origin = next;
                         }
-                        self.ucs_icon_at_origin = next;
+                        self.prefs.ucs_icon_at_origin = next;
                         self.persist_settings_if_changed();
                         self.tabs[i].dirty = true;
                     }
@@ -1900,7 +1900,7 @@ impl OpenCADStudio {
                 | "ratio" => Some(None),
                 _ => None,
             };
-            let retain_size = self.constraint_solve_mode
+            let retain_size = self.prefs.constraint_solve_mode
                 && driven_reference.is_some_and(|marker| marker.is_some());
             let retained_originals: Vec<_> = if retain_size {
                 handles

@@ -1253,8 +1253,8 @@ impl OpenCADStudio {
                     ux,
                     uy,
                     uz,
-                    self.isometric_drafting,
-                    self.iso_plane,
+                    self.prefs.isometric_drafting,
+                    self.prefs.iso_plane,
                     self.snap_angle_deg,
                 );
                 (o, (ux.as_vec3(), uy.as_vec3(), uz.as_vec3()))
@@ -1289,8 +1289,8 @@ impl OpenCADStudio {
                             axes.0.as_dvec3(),
                             axes.1.as_dvec3(),
                             axes.2.as_dvec3(),
-                            self.isometric_drafting,
-                            self.iso_plane,
+                            self.prefs.isometric_drafting,
+                            self.prefs.iso_plane,
                             self.snap_angle_deg,
                         );
                         axes = (ux.as_vec3(), uy.as_vec3(), uz.as_vec3());
@@ -1304,9 +1304,9 @@ impl OpenCADStudio {
                         cam.distance,
                         cam.fov_y,
                         bounds,
-                        self.grid_adaptive,
+                        self.prefs.grid_adaptive,
                     );
-                    let limits = if self.grid_beyond_limits {
+                    let limits = if self.prefs.grid_beyond_limits {
                         None
                     } else {
                         tab.scene.grid_limits_for_viewport(handle)
@@ -1348,7 +1348,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 } else {
                     [0.80, 0.80, 0.80]
                 },
-                axes: self.grid_axes,
+                axes: self.prefs.grid_axes,
             };
             // Wipeouts hide the model-space grid (the grid is an
             // overlay above the GPU scene, so it is cut around them instead).
@@ -1721,7 +1721,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 } else if let Some((vp_cam, full)) = tab.scene.viewport_edit_frame((vw, vh)) {
                     let (_, ux, uy, uz) = tab.ucs_xform().axes();
                     let origin_screen = self
-                        .ucs_icon_at_origin
+                        .prefs.ucs_icon_at_origin
                         .then(|| {
                             vp_cam
                                 .project(tab.ucs_origin_world(), full)
@@ -1763,7 +1763,7 @@ bg={bg_ms:.1}ms n={view_count}"
                                 t.camera.clone()
                             };
                             let origin_screen = self
-                                .ucs_icon_at_origin
+                                .prefs.ucs_icon_at_origin
                                 .then(|| {
                                     cam.project(origin_w, b)
                                         .map(|p| iced::Point::new(b.x + p.x, b.y + p.y))
@@ -2027,7 +2027,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 tab.scene.cached_glyph_placements(
                     scope,
                     sel_ref.view.vp_size,
-                    self.show_constraint_values,
+                    self.prefs.show_constraint_values,
                     self.constraint_bar_display,
                     self.constraint_bar_mode,
                 )
@@ -2326,11 +2326,11 @@ bg={bg_ms:.1}ms n={view_count}"
                 crate::ui::overlay::CrosshairOptions {
                     size_percent: self.cursor_size,
                     pick_box: self.pick_box,
-                    cursor_type: self.cursor_type,
+                    cursor_type: self.prefs.cursor_type,
                     point_mode: point_cursor,
                     color: self.crosshair_color,
-                    isometric: self.isometric_drafting,
-                    iso_plane: self.iso_plane,
+                    isometric: self.prefs.isometric_drafting,
+                    iso_plane: self.prefs.iso_plane,
                     snap_angle_deg: self.snap_angle_deg,
                     pick_pending: self.pending_pick_label().is_some(),
                     matchprop_source_pick: tab
@@ -2356,7 +2356,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         .is_some_and(|c| matches!(c.name(), "XLINE" | "RAY")),
                     snap_color: self.snap_marker_color,
                     snap_size: self.model_space.snap_marker_size as f32,
-                    magnet: self.autosnap_magnet,
+                    magnet: self.prefs.autosnap_magnet,
                 },
                 // MATCHPROP paints properties onto destinations; it gets the
                 // paintbrush cursor instead of the crosshair.
@@ -2670,7 +2670,7 @@ bg={bg_ms:.1}ms n={view_count}"
             prompt = prompt.lines().rev().find(|line| !line.trim().is_empty())
                 .unwrap_or("").trim().to_owned();
             // The command line is hidden: what is typed shows here.
-            if self.command_line_hidden && !self.command_line.input.is_empty() {
+            if self.prefs.command_line_hidden && !self.command_line.input.is_empty() {
                 prompt = format!("{prompt} {}", self.command_line.input);
             }
 
@@ -2779,7 +2779,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // further. Outside the chip the Fill container is transparent so
             // viewport drawing / selection is unaffected. In a paper layout
             // the active viewport gets its own picker (below) instead.
-            if !is_paper && !tab.is_start && self.show_viewport_controls {
+            if !is_paper && !tab.is_start && self.prefs.show_viewport_controls {
                 let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
                 let rect = tab.scene.active_model_tile_bounds(vw, vh);
                 // Unified control chip: split buttons + render-mode picker +
@@ -2881,7 +2881,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 let border_layer = iced::widget::pin(border_frame).position(iced::Point::new(x, y));
                 viewport_stack = viewport_stack.push(border_layer);
 
-                if self.show_viewport_controls {
+                if self.prefs.show_viewport_controls {
                     let vp_mode = tab
                         .scene
                         .active_viewport_render_mode()
@@ -3369,13 +3369,13 @@ bg={bg_ms:.1}ms n={view_count}"
             // it as needed to remain inside the visible drawing area.
             // Floating (QPLOCATION 1): where it was last dragged.
             // It steps aside once a command runs or something is typed (#2458).
-            if self.quick_properties
+            if self.prefs.quick_properties
                 && !tab.is_start
                 && tab.active_cmd.is_none()
                 && self.command_line.input.is_empty()
             {
                 if let Some(panel) = tab.properties.quick_view() {
-                    viewport_stack = viewport_stack.push(if self.quick_properties_float {
+                    viewport_stack = viewport_stack.push(if self.prefs.quick_properties_float {
                         overlay::position_canvas_overlay_clamped(
                             self.quick_properties_pos,
                             command_line_inset,
@@ -3722,7 +3722,7 @@ bg={bg_ms:.1}ms n={view_count}"
 
         if self.show_node_graph && !tab.is_start {
             let sections = self.graph_all_sections(self.active_tab);
-            viewport_stack = viewport_stack.push(tab.graph.view(sections, self.node_graph_links));
+            viewport_stack = viewport_stack.push(tab.graph.view(sections, self.prefs.node_graph_links));
         }
 
         // Docked pallets: each edge's icon strip and shown group (see
@@ -3795,7 +3795,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // Hidden (COMMANDLINEHIDE / Ctrl+9), the field stays in the tree,
             // collapsed, so it keeps the keyboard; Dynamic Input shows the
             // prompt and the typing at the cursor.
-            let command_line_overlay = if self.command_line_hidden {
+            let command_line_overlay = if self.prefs.command_line_hidden {
                 iced::widget::container(command_line)
                     .width(Fill)
                     .height(iced::Length::Fixed(0.0))
@@ -3857,10 +3857,10 @@ bg={bg_ms:.1}ms n={view_count}"
             let mut col = column![];
             // The pull-down menus go in the title bar when the user put them
             // there and they fit; otherwise they keep a row of their own.
-            let menus_in_title = self.show_menu_bar
-                && self.menu_bar_position == crate::app::settings::MenuBarPosition::TitleBar
+            let menus_in_title = self.prefs.show_menu_bar
+                && self.prefs.menu_bar_position == crate::app::settings::MenuBarPosition::TitleBar
                 && self.ribbon.menus_fit_title_bar(
-                    self.ribbon_closed || self.clean_screen,
+                    self.prefs.ribbon_closed || self.clean_screen,
                     self.tabs[self.active_tab].is_start,
                 );
             // The app's own title bar heads the window, also on a clean
@@ -3869,7 +3869,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 let tab = &self.tabs[self.active_tab];
                 col = col.push(crate::ui::title_bar::view(
                     self.ribbon.title_bar_start(
-                        self.ribbon_closed || self.clean_screen,
+                        self.prefs.ribbon_closed || self.clean_screen,
                         tab.is_start,
                         tab.history.undo_stack.len(),
                         tab.history.redo_stack.len(),
@@ -3890,9 +3890,9 @@ bg={bg_ms:.1}ms n={view_count}"
                 // under the app's title bar, which holds both, it is alone.
                 if menus_in_title {
                     // They went in the title bar.
-                } else if self.show_menu_bar && self.draws_title_bar() {
+                } else if self.prefs.show_menu_bar && self.draws_title_bar() {
                     col = col.push(crate::ui::menu_bar::view(self.menu_context()));
-                } else if self.show_menu_bar {
+                } else if self.prefs.show_menu_bar {
                     col = col.push(
                         row![
                             container(self.ribbon.logo_button(false)).padding([0, 6]),
@@ -3905,9 +3905,9 @@ bg={bg_ms:.1}ms n={view_count}"
             } else {
                 col = col.push(
                     self.ribbon.view(
-                        (self.show_menu_bar && !menus_in_title)
+                        (self.prefs.show_menu_bar && !menus_in_title)
                             .then(|| crate::ui::menu_bar::view(self.menu_context())),
-                        self.ribbon_closed,
+                        self.prefs.ribbon_closed,
                         is_paper,
                         self.tabs[self.active_tab].is_start,
                         self.tabs[self.active_tab].history.undo_stack.len(),
@@ -3933,7 +3933,7 @@ bg={bg_ms:.1}ms n={view_count}"
             }
             let col = col.push(center_stack);
             // STATUSBAR 0 hides the status bar.
-            let col = if self.status_bar_hidden {
+            let col = if self.prefs.status_bar_hidden {
                 col
             } else {
                 col.push({
@@ -4034,17 +4034,17 @@ bg={bg_ms:.1}ms n={view_count}"
                             grid_snap: self.snapper.grid_snap(),
                             ortho_mode: self.ortho_mode,
                             polar_mode: self.polar_mode,
-                            polar_increment_deg: self.polar_increment_deg,
+                            polar_increment_deg: self.prefs.polar_increment_deg,
                             dyn_input: self.dyn_input,
                             otrack: self.snapper.otrack_enabled,
-                            dynamic_ucs: self.dynamic_ucs,
-                            isometric_drafting: self.isometric_drafting,
-                            iso_plane: self.iso_plane,
+                            dynamic_ucs: self.prefs.dynamic_ucs,
+                            isometric_drafting: self.prefs.isometric_drafting,
+                            iso_plane: self.prefs.iso_plane,
                             clean_screen: self.clean_screen,
                             linear_format: tab.scene.session.document.header.linear_unit_format,
                             isolation_active: tab.scene.has_hidden_objects(),
                             transparency_display: tab.scene.display_settings.transparency_display,
-                            quick_properties: self.quick_properties,
+                            quick_properties: self.prefs.quick_properties,
                             selection_filter_active: tab.scene.selection_filter_active(),
                             selection_cycling: self.selection_cycling > 0,
                         },
@@ -4144,8 +4144,8 @@ bg={bg_ms:.1}ms n={view_count}"
                     }
                     self.ribbon.qat_customize_overlay(
                         self.win_size,
-                        self.show_menu_bar,
-                        self.ribbon_closed,
+                        self.prefs.show_menu_bar,
+                        self.prefs.ribbon_closed,
                     )
                 })
                 .unwrap_or_else(|| iced::widget::Space::new().width(0).height(0).into())
@@ -4181,7 +4181,7 @@ bg={bg_ms:.1}ms n={view_count}"
         };
 
         // A minimized ribbon's popup lies over the drawing, under dropdowns.
-        let ribbon_popup_layer: Element<'_, Message> = if self.clean_screen || self.ribbon_closed {
+        let ribbon_popup_layer: Element<'_, Message> = if self.clean_screen || self.prefs.ribbon_closed {
             None
         } else {
             self.ribbon.minimized_popup(
@@ -4206,7 +4206,7 @@ bg={bg_ms:.1}ms n={view_count}"
             .unwrap_or_else(|| iced::widget::Space::new().width(0).height(0).into());
 
         // Pinned slide-outs hang under their panels, over the drawing.
-        let pinned_layer: Element<'_, Message> = if self.clean_screen || self.ribbon_closed {
+        let pinned_layer: Element<'_, Message> = if self.clean_screen || self.prefs.ribbon_closed {
             None
         } else {
             self.ribbon
@@ -4221,7 +4221,7 @@ bg={bg_ms:.1}ms n={view_count}"
 
         let ribbon_menu_layer: Element<'_, Message> = self
             .ribbon
-            .menu_overlay(self.win_size, self.show_menu_bar, self.ribbon_closed)
+            .menu_overlay(self.win_size, self.prefs.show_menu_bar, self.prefs.ribbon_closed)
             .unwrap_or_else(|| iced::widget::Space::new().width(0).height(0).into());
 
         // Key tips: the hint bar under the dropdowns, the codes above all.
@@ -4648,9 +4648,9 @@ impl OpenCADStudio {
         // minutes; 0 disables it. The web build checks the deadline from the
         // `PollWebFonts` tick instead: a long `time::every` there stalls every
         // other timer for its whole period (#1775).
-        let autosave = if self.savetime_min > 0 && cfg!(not(target_arch = "wasm32")) {
+        let autosave = if self.prefs.savetime_min > 0 && cfg!(not(target_arch = "wasm32")) {
             every(std::time::Duration::from_secs(
-                self.savetime_min as u64 * 60,
+                self.prefs.savetime_min as u64 * 60,
             ))
             .map(|_| Message::AutoSave)
         } else {

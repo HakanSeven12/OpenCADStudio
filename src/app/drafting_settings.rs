@@ -23,15 +23,15 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
             app.grid_spacing_y,
         ),
         grid_major_input: format!("{}", app.grid_major_every),
-        grid_adaptive: app.grid_adaptive,
-        grid_beyond_limits: app.grid_beyond_limits,
-        grid_axes: app.grid_axes,
-        isometric: app.isometric_drafting,
-        iso_plane: app.iso_plane,
+        grid_adaptive: app.prefs.grid_adaptive,
+        grid_beyond_limits: app.prefs.grid_beyond_limits,
+        grid_axes: app.prefs.grid_axes,
+        isometric: app.prefs.isometric_drafting,
+        iso_plane: app.prefs.iso_plane,
         snap_angle_deg: app.snap_angle_deg,
         polar_on: app.polar_mode,
         ortho_on: app.ortho_mode,
-        polar_increment_deg: app.polar_increment_deg,
+        polar_increment_deg: app.prefs.polar_increment_deg,
         osnap_on: app.snapper.snap_enabled,
         osnap_aperture_input: format!("{}", app.snapper.osnap_radius_px),
         otrack_on: app.snapper.otrack_enabled,
@@ -42,12 +42,12 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
         dyn_prefs: crate::ui::window::drafting_settings::DynInputPrefs {
             pointer: app.dyn_pointer_input(),
             dimension: app.dyn_dimension_input(),
-            cartesian: app.dyn_pointer_cartesian,
-            absolute: app.dyn_pointer_absolute,
-            on_type: app.dyn_pointer_on_type,
+            cartesian: app.prefs.dyn_pointer_cartesian,
+            absolute: app.prefs.dyn_pointer_absolute,
+            on_type: app.prefs.dyn_pointer_on_type,
         },
-        quick_props_on: app.quick_properties,
-        quick_props_float: app.quick_properties_float,
+        quick_props_on: app.prefs.quick_properties,
+        quick_props_float: app.prefs.quick_properties_float,
         selection_cycling_on: app.selection_cycling > 0,
     }
 }
@@ -57,8 +57,8 @@ impl OpenCADStudio {
     /// negative (temporarily off), on restores it, or 3 when there was none.
     pub(in crate::app) fn set_dyn_input(&mut self, on: bool) {
         self.dyn_input = on;
-        let mode = self.dyn_mode.abs();
-        self.dyn_mode = match (on, mode) {
+        let mode = self.prefs.dyn_mode.abs();
+        self.prefs.dyn_mode = match (on, mode) {
             (true, 0) => 3,
             (true, mode) => mode,
             (false, mode) => -mode,
@@ -67,12 +67,12 @@ impl OpenCADStudio {
 
     /// DYNMODE bit 1: pointer input, regardless of F12.
     pub(in crate::app) fn dyn_pointer_input(&self) -> bool {
-        self.dyn_mode.abs() & 1 != 0
+        self.prefs.dyn_mode.abs() & 1 != 0
     }
 
     /// DYNMODE bit 2: dimension input, regardless of F12.
     pub(in crate::app) fn dyn_dimension_input(&self) -> bool {
-        self.dyn_mode.abs() & 2 != 0
+        self.prefs.dyn_mode.abs() & 2 != 0
     }
 
     /// Show a toggle made outside the open Drafting Settings dialog (the
@@ -135,18 +135,18 @@ impl OpenCADStudio {
         self.grid_spacing_x = gx;
         self.grid_spacing_y = gy;
         self.grid_major_every = gm;
-        self.grid_adaptive = state.grid_adaptive;
-        self.grid_beyond_limits = state.grid_beyond_limits;
-        self.grid_axes = state.grid_axes;
+        self.prefs.grid_adaptive = state.grid_adaptive;
+        self.prefs.grid_beyond_limits = state.grid_beyond_limits;
+        self.prefs.grid_axes = state.grid_axes;
         self.snapper.grid_snap_on = state.snap_on;
         self.snapper.snap_spacing_x = sx;
         self.snapper.snap_spacing_y = sy;
-        self.isometric_drafting = state.isometric;
-        self.iso_plane = state.iso_plane;
+        self.prefs.isometric_drafting = state.isometric;
+        self.prefs.iso_plane = state.iso_plane;
         self.snap_angle_deg = state.snap_angle_deg;
         self.polar_mode = state.polar_on;
         self.ortho_mode = state.ortho_on;
-        self.polar_increment_deg = state.polar_increment_deg;
+        self.prefs.polar_increment_deg = state.polar_increment_deg;
         let aperture = state
             .osnap_aperture_input
             .trim()
@@ -168,17 +168,17 @@ impl OpenCADStudio {
         self.snapper.enabled3d = state.snap3d_modes.clone();
         let prefs = state.dyn_prefs;
         let mode = i16::from(prefs.pointer) | i16::from(prefs.dimension) << 1;
-        self.dyn_mode = mode;
-        self.dyn_pointer_cartesian = prefs.cartesian;
-        self.dyn_pointer_absolute = prefs.absolute;
-        self.dyn_pointer_on_type = prefs.on_type;
+        self.prefs.dyn_mode = mode;
+        self.prefs.dyn_pointer_cartesian = prefs.cartesian;
+        self.prefs.dyn_pointer_absolute = prefs.absolute;
+        self.prefs.dyn_pointer_on_type = prefs.on_type;
         // Both inputs off is DYNMODE 0: Dynamic Input is off.
         self.set_dyn_input(state.dyn_input_on && mode != 0);
         // A quick-properties list belongs to that panel; switching the panel
         // off here takes the list with it, so switching it back on cannot
         // revive it. Lists are per-tab and a tab switch closes them, so only
         // the active tab can hold one. A docked-panel list stays open.
-        if self.quick_properties && !state.quick_props_on {
+        if self.prefs.quick_properties && !state.quick_props_on {
             let panel = &mut self.tabs[self.active_tab].properties;
             if panel.open_block_picker.is_some_and(|(_, quick)| quick) {
                 panel.open_block_picker = None;
@@ -187,8 +187,8 @@ impl OpenCADStudio {
                 panel.open_choice = None;
             }
         }
-        self.quick_properties = state.quick_props_on;
-        self.quick_properties_float = state.quick_props_float;
+        self.prefs.quick_properties = state.quick_props_on;
+        self.prefs.quick_properties_float = state.quick_props_float;
         self.toggle_selection_cycling(state.selection_cycling_on);
         self.sync_vport_display(self.active_tab);
         true

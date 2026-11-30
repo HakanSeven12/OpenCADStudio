@@ -1163,10 +1163,10 @@ mod tests {
         let dyn_before = app.dyn_input;
         let _ = app.run_shortcut("F12");
         assert_eq!(app.dyn_input, !dyn_before, "bare F12 toggles dynamic input");
-        assert!(!app.quad, "bare F12 must not touch the quad");
+        assert!(!app.prefs.quad, "bare F12 must not touch the quad");
 
         let _ = app.run_shortcut("SHIFT+F12");
-        assert!(app.quad, "SHIFT+F12 toggles the quad via QUADTOGGLE");
+        assert!(app.prefs.quad, "SHIFT+F12 toggles the quad via QUADTOGGLE");
     }
 
     /// #3154: a settings file saved before `known_defaults` existed has no

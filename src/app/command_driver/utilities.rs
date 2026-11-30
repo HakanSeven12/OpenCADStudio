@@ -145,7 +145,7 @@ impl OpenCADStudio {
         self.axis_lock_dir = None;
         self.angle_override = None;
         self.dyn_user_reshaped = false;
-        self.dyn_coord_absolute = self.dyn_pointer_absolute;
+        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
         self.dyn_coord_wcs = false;
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
@@ -229,7 +229,7 @@ impl OpenCADStudio {
                     .unwrap_or_default()
             })
             .collect();
-        let retain_size = self.constraint_solve_mode
+        let retain_size = self.prefs.constraint_solve_mode
             && !driven_refs.is_empty()
             && driven_refs
                 .iter()
@@ -874,7 +874,7 @@ impl OpenCADStudio {
         let ucs_face_pick = command.is_some_and(|command| {
             command.name() == "UCS" && command.entity_pick_uses_surface_point()
         });
-        let dynamic = self.dynamic_ucs
+        let dynamic = self.prefs.dynamic_ucs
             && self.dynamic_ucs_restore.is_none()
             && self.last_point.is_none()
             && command.is_some_and(|command| dynamic_ucs_applies(command.name()));
@@ -896,7 +896,7 @@ impl OpenCADStudio {
         snapped: Option<glam::DVec3>,
     ) -> Option<glam::DVec3> {
         let i = self.active_tab;
-        if !self.dynamic_ucs
+        if !self.prefs.dynamic_ucs
             || self.dynamic_ucs_restore.is_some()
             || self.last_point.is_some()
             || !self.tabs[i].editing_model_space()
@@ -1027,7 +1027,7 @@ impl OpenCADStudio {
             };
             self.last_point = Some(*point);
             self.dyn_user_reshaped = false;
-            self.dyn_coord_absolute = self.dyn_pointer_absolute;
+            self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
             self.dyn_coord_wcs = false;
             self.sync_dyn_fields();
             self.reset_tracking_after_point();
@@ -1358,7 +1358,7 @@ impl OpenCADStudio {
         script_restricted: bool,
     ) -> Task<Message> {
         if script_restricted {
-            if !self.script_commands {
+            if !self.prefs.script_commands {
                 let err = "running commands from a script is turned off (SCRIPTCOMMANDS = 0); turn it on at the command line with SCRIPTCOMMANDS 1".to_owned();
                 self.script_command_rejected = Some(err.clone());
                 self.command_line.push_error(&err);

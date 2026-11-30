@@ -393,7 +393,7 @@ impl OpenCADStudio {
 
         self.last_point = Some(pt);
         self.dyn_user_reshaped = false;
-        self.dyn_coord_absolute = self.dyn_pointer_absolute;
+        self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
         self.dyn_coord_wcs = false;
         self.sync_dyn_fields();
         self.reset_tracking_after_point();

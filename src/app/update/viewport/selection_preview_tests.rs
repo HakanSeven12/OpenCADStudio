@@ -192,7 +192,7 @@ fn lower_endpoint_drag_previews_connected_tangent_profile_and_keeps_top_fixed() 
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
     app.polar_mode = false;
-    app.constraint_solve_mode = true;
+    app.prefs.constraint_solve_mode = true;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     let scene = &mut app.tabs[i].scene;
     let [outer, inner, upper, lower] = [
@@ -474,7 +474,7 @@ fn constrained_rectangle_grips_distinguish_perpendicular_corner_and_free_ends() 
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
     app.polar_mode = false;
-    app.constraint_solve_mode = true;
+    app.prefs.constraint_solve_mode = true;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     let mut rectangle = LwPolyline::from_points(vec![
         Vector2::new(0.0, 0.0),
@@ -635,7 +635,7 @@ fn axis_constrained_line_grip_changes_length_and_translates_normal_to_axis() {
         app.snapper.otrack_enabled = false;
         app.ortho_mode = false;
         app.polar_mode = false;
-        app.constraint_solve_mode = true;
+        app.prefs.constraint_solve_mode = true;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
         let end = if vertical {
             Vector3::new(0.0, 4.0, 0.0)
@@ -1014,7 +1014,7 @@ fn quad_hover_poll_skips_the_settled_pick_while_resting() {
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     let _ = app.run_command_line("LINE 0,0 10,10");
     let _ = app.run_command_line("ZOOM EXTENTS");
-    app.quad = true;
+    app.prefs.quad = true;
     app.quad_menu.quad_hover_delay_ms = 700; // past HOVER_DWELL_MS: the poll continues
     app.hover_dwell = Some(HoverDwell {
         last_move_at: Instant::now() - std::time::Duration::from_millis(HOVER_DWELL_MS as u64 + 1),

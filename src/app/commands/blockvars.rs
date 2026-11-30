@@ -56,7 +56,7 @@ impl OpenCADStudio {
                 let current = if name == "INSNAME" {
                     self.tabs[i].insname.clone()
                 } else {
-                    self.block_navigate.clone()
+                    self.prefs.block_navigate.clone()
                 };
                 match value {
                     Some(v) => {
@@ -68,7 +68,7 @@ impl OpenCADStudio {
                         if name == "INSNAME" {
                             self.tabs[i].insname = v;
                         } else {
-                            self.block_navigate = if v.is_empty() { ".".to_string() } else { v };
+                            self.prefs.block_navigate = if v.is_empty() { ".".to_string() } else { v };
                             self.persist_settings_if_changed();
                         }
                     }

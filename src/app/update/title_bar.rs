@@ -77,15 +77,15 @@ mod tests {
             let _ = app.update_root(Message::Options(OptionsMsg::CloseDiscard));
         }
         // The toolbar below the ribbon and the menus in the title bar.
-        app.show_menu_bar = true;
-        app.menu_bar_position = crate::app::settings::MenuBarPosition::TitleBar;
+        app.prefs.show_menu_bar = true;
+        app.prefs.menu_bar_position = crate::app::settings::MenuBarPosition::TitleBar;
         let mut layout = app.ribbon.layout().clone();
         layout.qat_position = crate::ui::ribbon::QatPosition::BelowRibbon;
         app.ribbon.set_layout(layout);
         std::hint::black_box(app.view_main());
         // A clean screen with the menu bar keeps the title bar on top.
         app.clean_screen = true;
-        app.show_menu_bar = true;
+        app.prefs.show_menu_bar = true;
         std::hint::black_box(app.view_main());
     }
 

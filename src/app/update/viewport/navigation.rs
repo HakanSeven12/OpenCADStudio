@@ -35,7 +35,7 @@ impl OpenCADStudio {
         // Mirror the draw: anchor at the projected origin only when ORigin mode
         // is on AND the origin is on-screen; otherwise `None` parks it in the
         // corner — still selectable/draggable there.
-        let os = if self.ucs_icon_at_origin {
+        let os = if self.prefs.ucs_icon_at_origin {
             cam.project(tab.ucs_origin_world(), bounds)
                 .map(|q| Point::new(bounds.x + q.x, bounds.y + q.y))
         } else {
@@ -155,7 +155,7 @@ impl OpenCADStudio {
         // Object/grid snap, same path as an entity grip or command drag: the
         // dragged UCS point sticks to endpoints/midpoints/grid under the cursor,
         // and the snap marker is published via `snap_result`.
-        let (dgx, dgy, dadaptive) = (self.grid_spacing_x, self.grid_spacing_y, self.grid_adaptive);
+        let (dgx, dgy, dadaptive) = (self.grid_spacing_x, self.grid_spacing_y, self.prefs.grid_adaptive);
         let dvisible_step = |distance: f32, fov_y: f32| {
             let (sx, sy) = crate::ui::overlay::compute_grid_steps(
                 dgx, dgy, distance, fov_y, bounds, dadaptive,

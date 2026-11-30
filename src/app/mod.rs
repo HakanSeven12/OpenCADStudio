@@ -511,6 +511,9 @@ pub(crate) struct VpMaxState {
 }
 
 pub(super) struct OpenCADStudio {
+    /// The user settings the application uses as the settings file keeps
+    /// them (`UserSettings`): read and written here, saved as they are.
+    pub(crate) prefs: crate::app::settings::UserSettings,
     /// The PDF attach, password, SHX and import dialogs (`PdfDialogs`).
     pub(crate) pdf_dialogs: PdfDialogs,
     /// The style managers' renames, stages and imports (`StyleManager`).
@@ -592,8 +595,6 @@ pub(super) struct OpenCADStudio {
     /// Named layer filters (LAYERFILTER). A view over the layer table, so it is
     /// kept with the app rather than written to the drawing.
     layer_filters: Vec<layer_filters::LayerFilter>,
-    /// The ribbon's layer list follows the Layer manager's node (LM-25).
-    ribbon_layers_follow_filter: bool,
     /// Which Start-page section is shown when the page is too narrow for all
     /// three side by side and falls back to a tab bar.
     start_section: StartSection,
@@ -646,18 +647,12 @@ pub(super) struct OpenCADStudio {
     /// before the global shortcut repeats it, so the repeat is dropped instead
     /// of clearing the selection the list was opened for.
     block_picker_dismissed: bool,
-    /// Quick Properties: show a compact floating property panel on selection.
-    quick_properties: bool,
     /// Canvas-space cursor position where Quick Properties was last opened.
     quick_properties_anchor: Point,
-    /// QPLOCATION (see `Settings::quick_properties_float`).
-    quick_properties_float: bool,
     quick_properties_pos: Point,
     /// Selection cycling display mode; its negative value keeps the mode disabled.
     selection_cycling: i16,
     cycle_badge: Option<(u64, Point)>,
-    /// OSNAPZ (see `Settings::osnap_z`).
-    osnap_z: bool,
     /// SELECTSIMILARMODE (see `Settings::select_similar_mode`).
     select_similar_mode: u16,
     /// PICKADD (#226): true (default) = clicks accumulate; false = OS-style
@@ -785,7 +780,6 @@ pub(super) struct OpenCADStudio {
     /// PICKDRAG: 0 = two clicks, 1 = drag, 2 = either.
     pick_drag_mode: u8,
     pick_auto: u8,
-    pick_first: bool,
     /// SELECTIONANNODISPLAY and ANNOMONITOR, profile settings each
     /// drawing's scene gets a copy of (`set_selection_anno_display`).
     selection_anno_display: i16,
@@ -835,22 +829,11 @@ pub(super) struct OpenCADStudio {
     ortho_mode: bool,
     /// Polar tracking (F10): constrains picks to configurable angle increments.
     polar_mode: bool,
-    /// Polar tracking angle increment in degrees (15 / 30 / 45 / 90).
-    polar_increment_deg: f32,
-    /// Reverse the mouse-wheel zoom direction when true (ZOOMWHEEL = 1).
-    zoom_wheel_reversed: bool,
-    /// Which mouse gestures pan and orbit the model view.
-    navigation_style: crate::app::settings::NavigationStyle,
     /// True while Alt is held (Maya-Gesture and Touchpad navigation).
     alt_down: bool,
-    /// UCSDETECT: a command's first point on a planar solid face sets the
-    /// UCS to that face until the command ends.
-    dynamic_ucs: bool,
     /// The UCS a dynamic UCS replaced, by tab id, restored when that tab's
     /// command ends.
     dynamic_ucs_restore: Option<(u64, Option<document::tables::Ucs>)>,
-    /// Scroll pans and Ctrl+scroll zooms (touchpads); see `scroll_intent`.
-    touchpad_pan: bool,
     /// Multi-finger gestures on a touch screen.
     touch: crate::input::touch::TouchGestures,
     /// Where the drawing area sits in the window, learned from a lone finger.
@@ -870,10 +853,6 @@ pub(super) struct OpenCADStudio {
     cursor_size: i32,
     /// Selection-box size setting (PICKBOX, 0..=50).
     pick_box: i32,
-    /// The AutoSnap Magnet: the crosshairs lock onto an object snap point.
-    autosnap_magnet: bool,
-    /// HPASSOC: new hatches follow their boundary objects.
-    hatch_associative: bool,
     /// The Hatch panel's numbers as typed.
     hatch_drafts: crate::ui::window::hatch_panel::Drafts,
     /// MODEMACRO, the DIESEL string the status bar shows (session only).
@@ -891,8 +870,6 @@ pub(super) struct OpenCADStudio {
     /// HATCH / GRADIENT start with the boundary method and draw mode used
     /// last.
     hatch_prefs: crate::modules::draw::draw::hatch::HatchPrefs,
-    /// The empty-area pick warning was turned off: print the message instead.
-    hatch_boundary_warning_off: bool,
     /// seTtings showed the Hatch panel for the running HATCH / GRADIENT,
     /// even with HPDLGMODE 0.
     hatch_panel_shown: bool,
@@ -901,44 +878,18 @@ pub(super) struct OpenCADStudio {
     outline_switch_hover: bool,
     /// The Hatch boundary warning window.
     hatch_boundary_warning: Option<crate::ui::window::hatch_dialogs::BoundaryWarningState>,
-    /// MENUBAR: the classic pull-down menus show above the ribbon.
-    show_menu_bar: bool,
-    /// Where the pull-down menus show while MENUBAR is 1.
-    menu_bar_position: settings::MenuBarPosition,
-    /// STATUSBAR 0 hid the status bar.
-    status_bar_hidden: bool,
     /// The Interface Settings popover's own state (its open list).
     interface_settings: crate::ui::interface_settings::State,
     /// The main window is maximized, for the title bar's maximize button.
     main_maximized: bool,
     /// The title bar's empty space is pressed: a move drags the window.
     title_bar_pressed: bool,
-    /// RIBBONCLOSE hid the ribbon; RIBBON brings it back.
-    ribbon_closed: bool,
-    /// COMMANDLINEHIDE (Ctrl+9) hid the command line; COMMANDLINE shows it.
-    pub(super) command_line_hidden: bool,
-    /// Use REFEDIT rather than BEDIT when double-clicking an attribute-free block.
-    double_click_block_refedit: bool,
-    /// Open ATTEDIT when double-clicking a block with attributes.
-    double_click_block_attedit: bool,
-    /// What a right-click in the drawing area does (SHORTCUTMENU).
-    right_click_mode: settings::RightClickMode,
     /// Time-sensitive right-click hold threshold, ms (SHORTCUTMENUDURATION).
     right_click_hold_ms: i32,
-    // ── Quad cursor menu ───────────────────────────────────────────────────
-    // The persisted `UserSettings::quad*` fields are mirrored here like
-    // `right_click_mode` above (startup restore + save-snapshot in
-    // `update/file.rs` write both sides), so the update paths, the Options
-    // window and the status bar read plain `self.quad*` fields.
-    /// Whether the Quad cursor menu exists at all (F12, status-bar field).
-    quad: bool,
     /// Monotonic count of hover-dwell arming moves: any cursor move since
     /// the recorded pick (including moving away and back to the same
     /// point) invalidates the pick-skip above.
     hover_move_seq: u64,
-    ncopy_bind: bool,
-    /// Drawing viewport cursor style (CURSORTYPE).
-    cursor_type: settings::CursorType,
     /// Explicit crosshair colour; `None` retains automatic contrast.
     crosshair_color: Option<[u8; 3]>,
     /// Editable Options buffer for the crosshair colour.
@@ -958,9 +909,6 @@ pub(super) struct OpenCADStudio {
     snap_angle_input: String,
     /// Model-space lineweight preview scale, in percent (25..=200).
     lineweight_display_scale: i32,
-    /// Isometric drafting state and active axis pair.
-    isometric_drafting: bool,
-    iso_plane: settings::IsoPlane,
     /// Drafting-grid/crosshair rotation in degrees (SNAPANG).
     snap_angle_deg: f32,
     /// Show grid lines in the viewport (F7).
@@ -970,44 +918,17 @@ pub(super) struct OpenCADStudio {
     pub grid_spacing_y: f32,
     /// GRIDMAJOR: every Nth line draws as a brighter major line.
     pub grid_major_every: u32,
-    /// Adaptive grid: scale GRIDUNIT up by 5x steps to stay readable.
-    pub grid_adaptive: bool,
-    /// Display the grid beyond LIMITS (infinite) instead of clipping to them.
-    pub grid_beyond_limits: bool,
-    /// Draw the coloured X/Y axis lines through the grid origin.
-    pub grid_axes: bool,
     /// Dynamic input overlay (F12): show coordinate tooltip near cursor.
     dyn_input: bool,
-    /// Dynamic input mode (DYNMODE): 0=off, 1=pointer, 2=dimensional, 3=both.
-    dyn_mode: i16,
-    /// DYNPIFORMAT: second points typed as pointer input are X,Y rather
-    /// than distance<angle.
-    dyn_pointer_cartesian: bool,
-    /// DYNPICOORDS: second points typed as pointer input are absolute.
-    dyn_pointer_absolute: bool,
-    /// DYNPIVIS 0: pointer tooltips show only once coordinates are typed.
-    dyn_pointer_on_type: bool,
     /// Saved graphics options (backend, compat renderer); read at launch, so
     /// edits here only take effect after a restart.
     #[cfg(not(target_arch = "wasm32"))]
     graphics_prefs: crate::gpu_backend::GraphicsPrefs,
     spacemouse: crate::input::spacemouse::Service,
-    /// Controls whether the TEXTEDIT command repeats automatically (0 = Multiple, 1 = Single).
-    pub texteditmode: bool,
     /// QDIM extension-origin priority: 0 = endpoints, 1 = intersections.
     pub quick_dimension_snap_priority: u8,
     /// Creation-style policy used by continuing and baseline dimensions.
     pub dimension_continue_mode: i16,
-    /// When true (default), saving over an existing file first writes a `.bak`
-    /// copy of it for recovery (#205). Toggle with the ISAVEBAK command.
-    pub backup_on_save: bool,
-    /// When true (default), the app registers itself as a .dwg/.dxf/.bak file
-    /// handler on each launch. Toggle with the FILEASSOC command.
-    pub file_assoc_enabled: bool,
-    /// When true (default), a parametric constraint's viewport pill shows its
-    /// glyph plus a driven value or named-parameter name. When false, every
-    /// pill shows only the glyph.
-    pub show_constraint_values: bool,
     pub auto_constrain_settings: settings::AutoConstrainSettings,
     /// TXT2MTXT settings (profile).
     pub txt2mtxt_settings: settings::Txt2MtxtSettings,
@@ -1023,8 +944,6 @@ pub(super) struct OpenCADStudio {
     auto_constrain_selected_row: usize,
     auto_constrain_distance_input: String,
     auto_constrain_angle_input: String,
-    pub constraint_solve_mode: bool,
-    pub constraint_infer: bool,
     /// How many `apply_cmd_result` frames are on the stack. A handler that
     /// applies a follow-up result must not clear or drain the report its
     /// caller is still filling.
@@ -1042,13 +961,6 @@ pub(super) struct OpenCADStudio {
     /// skipped for the length of the call.
     pub(crate) suppress_plugin_dispatch: bool,
     pub constraint_bar_mode: i16,
-    /// Minutes between autosaves to a `.sv$` recovery file (SAVETIME command);
-    /// 0 disables autosave.
-    pub savetime_min: i32,
-    /// SAVEFILEPATH: the folder recovery copies go to; empty for the default.
-    pub save_file_path: String,
-    /// SCRIPTCOMMANDS: scripts may run OCS commands (see `UserSettings`).
-    pub script_commands: bool,
     /// Rejection message recorded when a script-restricted command chain fails mid-line.
     pub(in crate::app) script_command_rejected: Option<String>,
     /// Persisted default viewport background, restored from settings and applied
@@ -1102,8 +1014,6 @@ pub(super) struct OpenCADStudio {
     pub(crate) refedit_options: crate::app::settings::RefEditOptions,
     /// BLOCKREDEFINEMODE (0–2).
     pub(crate) block_redefine_mode: u8,
-    /// BLOCKNAVIGATE: the Libraries tab's start folder ("." for none).
-    pub(crate) block_navigate: String,
     /// Last time block-usage was flushed to disk (debounce per 2.4).
     #[cfg(not(target_arch = "wasm32"))]
     block_usage_last_persist: Option<std::time::Instant>,
@@ -1211,11 +1121,6 @@ pub(super) struct OpenCADStudio {
     qselect_settings: Option<QSelectSettings>,
     /// Show the UCS icon in the bottom-left corner of model space (UCSICON).
     show_ucs_icon: bool,
-    /// Show the viewport controls in the drawing's corner (VPCONTROL).
-    show_viewport_controls: bool,
-    /// Anchor the UCS icon to the projected UCS origin when it is on-screen,
-    /// falling back to the corner otherwise (UCSICON ORigin / NOorigin).
-    ucs_icon_at_origin: bool,
     /// Whether the ViewCube 3D gizmo is visible in model space (NAVVCUBE).
     show_viewcube: bool,
     /// NAVVCUBEOPACITY: the cube's opacity in percent while the cursor is
@@ -1254,9 +1159,6 @@ pub(super) struct OpenCADStudio {
     authoring_palette_tab: crate::ui::window::authoring_palettes::Tab,
     /// Node graph overlay over the viewport.
     pub(crate) show_node_graph: bool,
-    /// How the node graph shows links; a view setting, saved with the
-    /// preferences and not in the graph's file.
-    pub(crate) node_graph_links: crate::ui::node_graph::LinkDisplay,
     /// Entity the Properties handlers act on instead of the selection, set
     /// only for the duration of a node-graph property write.
     pub(crate) property_target_override: Option<document::Handle>,
@@ -1455,9 +1357,6 @@ pub(super) struct OpenCADStudio {
     gpu_status: crate::scene::pipeline::GpuStatus,
     /// The pipeline's status generation this app has already looked at.
     gpu_status_generation: u64,
-    /// `GpuStatus::identity()` of the verdict whose popup the user silenced
-    /// with "Don't show again for this device". Persisted in the settings.
-    gpu_warning_silenced: String,
     /// Plot modal geometry preserved while the Plot Style editor is open as
     /// a child dialog. None means Plotstyle was opened directly (e.g. command).
     plotstyle_parent_plot_geometry: Option<(iced::Vector, iced::Vector)>,
@@ -1541,22 +1440,13 @@ pub(super) struct OpenCADStudio {
     /// Tracked separately from the PDSIZE sign so a size of 0 (sign-less) still
     /// remembers which radio is active.
     point_size_relative: bool,
-    /// Whether the default-association prompt has been answered.
-    default_assoc_prompted: bool,
-    /// Offer to download missing `.shx` fonts on open (see `io::font_repo`).
-    check_missing_fonts: bool,
     /// Custom font source base URL; empty selects the community repository.
     font_source_url: String,
-    /// Template a new drawing starts from (QNEW); empty = blank.
-    qnew_template: String,
-    /// Source-relative, type-structured, or flat ETRANSMIT/ARCHIVE package.
-    transmittal_layout: crate::io::transmit::TransmittalLayout,
     /// The start page's template list, while it is open: the drawing
     /// templates beside the default one.
     start_templates: Option<Vec<std::path::PathBuf>>,
     /// Editable copy of `font_source_url` shown in the missing-fonts prompt.
     font_source_input: String,
-    donation_prompt_version: String,
     /// Read-only session (`--read-only`): editing is allowed but every save
     /// path is refused. Set once at boot from the CLI config.
     read_only: bool,
@@ -2630,6 +2520,7 @@ impl OpenCADStudio {
         // explicitly (File → New); we never auto-spawn Drawing1.
         let start_tab = DocumentTab::new_start();
         let mut app = Self {
+            prefs: config.settings.clone(),
             pdf_dialogs: PdfDialogs {
                 pdf_attach: None,
                 pdf_password: None,
@@ -2912,7 +2803,6 @@ impl OpenCADStudio {
             discussions_loading: false,
             collapsed_property_sections: rustc_hash::FxHashSet::default(),
             layer_filters: Vec::new(),
-            ribbon_layers_follow_filter: false,
             start_section: StartSection::default(),
             start_action_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
             history_content: iced::widget::text_editor::Content::new(),
@@ -2948,13 +2838,10 @@ impl OpenCADStudio {
             clean_screen_authoring_palettes: false,
             clean_screen_tool_palettes: false,
             block_picker_dismissed: false,
-            quick_properties: false,
             quick_properties_anchor: Point::new(12.0, 12.0),
-            quick_properties_float: false,
             quick_properties_pos: Point::new(40.0, 40.0),
             selection_cycling: 0,
             cycle_badge: None,
-            osnap_z: false,
             select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
             pick_add: true,
             pick_add_retains: true,
@@ -3021,7 +2908,6 @@ impl OpenCADStudio {
             geometric_tolerance: None,
             pick_drag_mode: 2,
             pick_auto: 5,
-            pick_first: true,
             selection_anno_display: 1,
             anno_monitor: -2,
             pick_locked: true,
@@ -3035,14 +2921,8 @@ impl OpenCADStudio {
             rect_suppressed_ortho: false,
             ortho_mode: false,
             polar_mode: false,
-            polar_increment_deg: 45.0,
-            zoom_wheel_reversed: false,
-            navigation_style: Default::default(),
             alt_down: false,
-            dynamic_ucs: true,
             dynamic_ucs_restore: None,
-            // A Mac's built-in trackpad is the common case there.
-            touchpad_pan: cfg!(target_os = "macos"),
             touch: Default::default(),
             touch_offset: None,
             ui_scale_percent: 100,
@@ -3050,8 +2930,6 @@ impl OpenCADStudio {
             zoom_factor_input: 60.to_string(),
             cursor_size: 5,
             pick_box: 5,
-            autosnap_magnet: true,
-            hatch_associative: true,
             hatch_drafts: Default::default(),
             modemacro: String::new(),
             context_menu_custom: Default::default(),
@@ -3059,28 +2937,14 @@ impl OpenCADStudio {
             context_menu_editing: None,
             hatch_gap_tolerance: 0.0,
             hatch_prefs: Default::default(),
-            hatch_boundary_warning_off: false,
             hatch_panel_shown: false,
             outline_switch_hover: false,
             hatch_boundary_warning: None,
-            show_menu_bar: false,
-            menu_bar_position: settings::MenuBarPosition::OwnRow,
-            status_bar_hidden: false,
             interface_settings: Default::default(),
             main_maximized: true,
             title_bar_pressed: false,
-            ribbon_closed: false,
-            command_line_hidden: false,
-            double_click_block_refedit: false,
-            double_click_block_attedit: true,
-            right_click_mode: settings::RightClickMode::ShortcutMenu,
             right_click_hold_ms: 250,
-            // Quad cursor menu defaults mirror `UserSettings::default()`; a
-            // restored config overwrites these in `apply_settings`.
-            quad: false,
             hover_move_seq: 0,
-            ncopy_bind: false,
-            cursor_type: settings::CursorType::Crosshair,
             crosshair_color: None,
             crosshair_color_input: String::new(),
             snap_marker_color: None,
@@ -3090,21 +2954,12 @@ impl OpenCADStudio {
             isolines_awaiting_regen: false,
             snap_angle_input: "0".to_string(),
             lineweight_display_scale: 100,
-            isometric_drafting: false,
-            iso_plane: settings::IsoPlane::Left,
             snap_angle_deg: 0.0,
             show_grid: false,
             grid_spacing_x: 10.0,
             grid_spacing_y: 10.0,
             grid_major_every: 5,
-            grid_adaptive: true,
-            grid_beyond_limits: true,
-            grid_axes: true,
             dyn_input: true,
-            dyn_mode: 3,
-            dyn_pointer_cartesian: false,
-            dyn_pointer_absolute: false,
-            dyn_pointer_on_type: false,
             #[cfg(not(target_arch = "wasm32"))]
             graphics_prefs: crate::gpu_backend::load_prefs(),
             spacemouse: {
@@ -3112,12 +2967,8 @@ impl OpenCADStudio {
                 service.set_actions(navigation::actions());
                 service
             },
-            texteditmode: false,
             quick_dimension_snap_priority: 0,
             dimension_continue_mode: 1,
-            backup_on_save: true,
-            file_assoc_enabled: true,
-            show_constraint_values: true,
             auto_constrain_settings: settings::AutoConstrainSettings::default(),
             txt2mtxt_settings: settings::Txt2MtxtSettings::default(),
             spell_prefs: settings::SpellPrefs::default(),
@@ -3129,8 +2980,6 @@ impl OpenCADStudio {
             auto_constrain_selected_row: 0,
             auto_constrain_distance_input: "0.05".to_string(),
             auto_constrain_angle_input: "1".to_string(),
-            constraint_solve_mode: true,
-            constraint_infer: false,
             result_depth: 0,
             constraint_bar_display: 3,
             constraint_form_annotational: false,
@@ -3138,9 +2987,6 @@ impl OpenCADStudio {
             geom_constraint_last: "Coincident",
             suppress_plugin_dispatch: false,
             constraint_bar_mode: 4095,
-            savetime_min: 10,
-            save_file_path: String::new(),
-            script_commands: true,
             script_command_rejected: None,
             default_bg_color: None,
             default_paper_bg_color: None,
@@ -3162,7 +3008,6 @@ impl OpenCADStudio {
             typed_window_corner: None,
             refedit_options: Default::default(),
             block_redefine_mode: 1,
-            block_navigate: ".".to_string(),
             #[cfg(not(target_arch = "wasm32"))]
             block_usage_last_persist: None,
             awaiting_vports: false,
@@ -3199,8 +3044,6 @@ impl OpenCADStudio {
             transparent_select: None,
             qselect_settings: None,
             show_ucs_icon: true,
-            show_viewport_controls: true,
-            ucs_icon_at_origin: true,
             show_viewcube: true,
             navvcube_opacity: 50,
             render_bar_w: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -3219,7 +3062,6 @@ impl OpenCADStudio {
             show_parameters_manager: false,
             authoring_palette_tab: Default::default(),
             show_node_graph: false,
-            node_graph_links: Default::default(),
             property_target_override: None,
             graph_undo_open: false,
             show_external_references: false,
@@ -3301,7 +3143,6 @@ impl OpenCADStudio {
             pending_startup_modals: std::collections::VecDeque::new(),
             gpu_status: crate::scene::pipeline::GpuStatus::Unknown,
             gpu_status_generation: 0,
-            gpu_warning_silenced: String::new(),
             plotstyle_parent_plot_geometry: None,
             find_replace: FindReplaceState::default(),
             mtext_find_prefs: None,
@@ -3335,14 +3176,9 @@ impl OpenCADStudio {
             point_style_tab_id: None,
             point_mode_buf: None,
             point_size_relative: true,
-            default_assoc_prompted: false,
-            check_missing_fonts: true,
             font_source_url: String::new(),
-            qnew_template: String::new(),
-            transmittal_layout: crate::io::transmit::TransmittalLayout::Structured,
             start_templates: None,
             font_source_input: String::new(),
-            donation_prompt_version: String::new(),
             read_only: false,
             update_notice_version: None,
             update_notice_body: None,
@@ -4125,7 +3961,7 @@ impl OpenCADStudio {
         let mut s = Self::new();
         let embed_mode = crate::io::host_bridge::is_embed_mode();
         if embed_mode {
-            s.donation_prompt_version = env!("OCS_APP_VERSION").to_string();
+            s.prefs.donation_prompt_version = env!("OCS_APP_VERSION").to_string();
             s.control.automation_seen = true;
             s.control.enabled = crate::io::host_bridge::is_automation_allowed();
             crate::io::host_bridge::install();

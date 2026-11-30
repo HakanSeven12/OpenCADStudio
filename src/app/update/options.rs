@@ -118,17 +118,17 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::DoubleClickBlockRefeditChanged(enabled) => {
-                self.double_click_block_refedit = enabled;
+                self.prefs.double_click_block_refedit = enabled;
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::DoubleClickBlockAtteditChanged(enabled) => {
-                self.double_click_block_attedit = enabled;
+                self.prefs.double_click_block_attedit = enabled;
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::CursorTypeChanged(value) => {
-                self.cursor_type = value;
+                self.prefs.cursor_type = value;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -153,12 +153,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::QnewTemplateChanged(path) => {
-                self.qnew_template = path;
+                self.prefs.qnew_template = path;
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::TransmittalLayoutChanged(layout) => {
-                self.transmittal_layout = layout;
+                self.prefs.transmittal_layout = layout;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -251,7 +251,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::AutoSnapMagnetChanged(on) => {
-                self.autosnap_magnet = on;
+                self.prefs.autosnap_magnet = on;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -280,12 +280,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::BackupOnSaveChanged(enabled) => {
-                self.backup_on_save = enabled;
+                self.prefs.backup_on_save = enabled;
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::CheckMissingFontsChanged(enabled) => {
-                self.check_missing_fonts = enabled;
+                self.prefs.check_missing_fonts = enabled;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -304,17 +304,17 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::ZoomWheelReversedChanged(reversed) => {
-                self.zoom_wheel_reversed = reversed;
+                self.prefs.zoom_wheel_reversed = reversed;
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::NavigationStyleChanged(style) => {
-                self.navigation_style = style;
+                self.prefs.navigation_style = style;
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::MenuBarChanged(shown) => {
-                self.show_menu_bar = shown;
+                self.prefs.show_menu_bar = shown;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -328,12 +328,12 @@ impl OpenCADStudio {
                 crate::ui::interface_settings::InterfaceMsg::StatusBarShown(shown),
             ),
             OptionsMsg::HatchAssociativeChanged(associative) => {
-                self.hatch_associative = associative;
+                self.prefs.hatch_associative = associative;
                 self.persist_settings_if_changed();
                 Task::none()
             }
             OptionsMsg::TouchpadPanChanged(enabled) => {
-                self.touchpad_pan = enabled;
+                self.prefs.touchpad_pan = enabled;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -364,7 +364,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::RightClickModeChanged(mode) => {
-                self.right_click_mode = mode;
+                self.prefs.right_click_mode = mode;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -374,7 +374,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::TextEditModeChanged(single) => {
-                self.texteditmode = single;
+                self.prefs.texteditmode = single;
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -399,13 +399,13 @@ impl OpenCADStudio {
             }
             OptionsMsg::PolarIncrementChanged(deg) => {
                 if deg.is_finite() && deg > 0.0 {
-                    self.polar_increment_deg = deg;
+                    self.prefs.polar_increment_deg = deg;
                     self.persist_settings_if_changed();
                 }
                 Task::none()
             }
             OptionsMsg::UcsIconAtOriginChanged(at_origin) => {
-                self.ucs_icon_at_origin = at_origin;
+                self.prefs.ucs_icon_at_origin = at_origin;
                 let i = self.active_tab;
                 self.tabs[i]
                     .scene
@@ -524,7 +524,7 @@ impl OpenCADStudio {
                 // The same two calls FILEASSOC makes, so the checkbox and the
                 // command cannot leave the setting and the registration
                 // disagreeing.
-                self.file_assoc_enabled = enabled;
+                self.prefs.file_assoc_enabled = enabled;
                 self.persist_settings_if_changed();
                 let outcome = if enabled {
                     crate::io::file_association::register_as_handler()
@@ -545,7 +545,7 @@ impl OpenCADStudio {
                         // registration is what the system allowed. Put the
                         // checkbox back rather than showing a state that is not
                         // true.
-                        self.file_assoc_enabled = !enabled;
+                        self.prefs.file_assoc_enabled = !enabled;
                         self.persist_settings_if_changed();
                         self.command_line
                             .push_error(crate::tf!("File association failed: {why}").as_ref());
@@ -554,7 +554,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             OptionsMsg::ShowConstraintValuesChanged(enabled) => {
-                self.show_constraint_values = enabled;
+                self.prefs.show_constraint_values = enabled;
                 self.persist_settings_if_changed();
                 // The no-selection Properties page caches this flag in its
                 // On/Off row; rebuild it so the button shows the new state

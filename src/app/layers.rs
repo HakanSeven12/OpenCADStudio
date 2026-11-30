@@ -134,7 +134,7 @@ impl OpenCADStudio {
             // With the option on, only the Layer manager's chosen node's
             // layers, and always the current one (#2610 LM-25).
             .filter(|l| {
-                !self.ribbon_layers_follow_filter
+                !self.prefs.ribbon_layers_follow_filter
                     || l.name.eq_ignore_ascii_case(&active)
                     || self.tabs[i].layers.in_chosen_node(l)
             })

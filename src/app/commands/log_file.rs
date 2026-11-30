@@ -75,11 +75,11 @@ impl OpenCADStudio {
                 self.pending_setvar = Some("SAVEFILEPATH".to_string());
             }
             Some(".") => {
-                self.save_file_path.clear();
+                self.prefs.save_file_path.clear();
                 self.save_config();
             }
             Some(folder) => {
-                self.save_file_path = folder.trim_matches('"').to_string();
+                self.prefs.save_file_path = folder.trim_matches('"').to_string();
                 self.save_config();
             }
         }

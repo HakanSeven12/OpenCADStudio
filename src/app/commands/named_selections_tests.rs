@@ -355,7 +355,7 @@ fn a_name_typed_at_the_command_line_keeps_its_case() {
     }
     app.shortcut_editor.shortcut_bindings
         .insert("SHIFT+F".to_string(), "QUADTOGGLE".to_string());
-    let before = app.quad;
+    let before = app.prefs.quad;
 
     type_line(&mut app, "NAMEDSEL");
     assert_eq!(
@@ -374,7 +374,7 @@ fn a_name_typed_at_the_command_line_keeps_its_case() {
     }
     let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
 
-    assert_eq!(app.quad, before, "SHIFT+F must not run its shortcut");
+    assert_eq!(app.prefs.quad, before, "SHIFT+F must not run its shortcut");
     assert_eq!(
         set(&app, "frame"),
         Some(("Frame".to_string(), lines)),

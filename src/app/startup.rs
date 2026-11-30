@@ -7,7 +7,7 @@ impl OpenCADStudio {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if !self.default_assoc_prompted {
+        if !self.prefs.default_assoc_prompted {
             self.pending_startup_modals
                 .push_back(ModalKind::AssocPrompt);
         }
@@ -15,7 +15,7 @@ impl OpenCADStudio {
         // web host opted in at boot) while control is enabled, the donation
         // prompt is suppressed — a modal would block every automated
         // operation until a client closed it by hand.
-        if self.donation_prompt_version != env!("OCS_APP_VERSION")
+        if self.prefs.donation_prompt_version != env!("OCS_APP_VERSION")
             && !(self.control.enabled && self.control.automation_seen)
         {
             self.pending_startup_modals
@@ -118,7 +118,7 @@ impl OpenCADStudio {
         // The popup: once per verdict, unless the user silenced this one.
         let already_queued = self.dialog_open(ModalKind::GpuWarning)
             || self.pending_startup_modals.contains(&ModalKind::GpuWarning);
-        if self.gpu_warning_silenced != identity && !already_queued && !crate::config::managed() {
+        if self.prefs.gpu_warning_silenced != identity && !already_queued && !crate::config::managed() {
             self.pending_startup_modals.push_back(ModalKind::GpuWarning);
             self.show_next_startup_modal();
         }
@@ -131,9 +131,9 @@ impl OpenCADStudio {
             self.pending_startup_modals.pop_front();
         }
         if self.active_modal == Some(ModalKind::DonationPrompt)
-            && self.donation_prompt_version != env!("OCS_APP_VERSION")
+            && self.prefs.donation_prompt_version != env!("OCS_APP_VERSION")
         {
-            self.donation_prompt_version = env!("OCS_APP_VERSION").to_string();
+            self.prefs.donation_prompt_version = env!("OCS_APP_VERSION").to_string();
             self.save_config();
         }
     }
@@ -203,20 +203,20 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.gpu_status = GpuStatus::NoRenderer;
         let _ = app.update(Message::About(crate::ui::window::about::AboutMsg::GpuWarningSilence));
-        assert_eq!(app.gpu_warning_silenced, "no-renderer");
+        assert_eq!(app.prefs.gpu_warning_silenced, "no-renderer");
         assert!(app.active_modal.is_none());
 
         let saved = serde_json::to_string(&app.current_config()).unwrap();
         let mut restarted = OpenCADStudio::new_for_test();
         restarted.apply_config(serde_json::from_str(&saved).unwrap());
-        assert_eq!(restarted.gpu_warning_silenced, "no-renderer");
+        assert_eq!(restarted.prefs.gpu_warning_silenced, "no-renderer");
         // A different verdict is not covered by that choice.
         let software = GpuStatus::Software(GpuAdapter {
             name: "llvmpipe".to_string(),
             backend: wgpu::Backend::Vulkan,
             device_type: wgpu::DeviceType::Cpu,
         });
-        assert_ne!(software.identity().unwrap(), restarted.gpu_warning_silenced);
+        assert_ne!(software.identity().unwrap(), restarted.prefs.gpu_warning_silenced);
     }
 
     #[test]
@@ -226,10 +226,10 @@ mod tests {
         app.apply_config(serde_json::from_str::<AppConfig>("{}").unwrap());
         assert!(app.active_modal.is_none());
         assert!(app.pending_startup_modals.is_empty());
-        app.default_assoc_prompted = true;
+        app.prefs.default_assoc_prompted = true;
         app.queue_startup_prompts();
         assert_eq!(app.active_modal, Some(ModalKind::DonationPrompt));
-        assert!(app.donation_prompt_version.is_empty());
+        assert!(app.prefs.donation_prompt_version.is_empty());
 
         let _ = app.update(Message::Modal(ModalMsg::ContentResized(iced::Size::new(540.0, 280.0))));
         let saved = serde_json::to_string(&app.current_config()).unwrap();
@@ -239,15 +239,15 @@ mod tests {
         let mut restarted = OpenCADStudio::new_for_test();
         restarted.apply_config(serde_json::from_str(&saved).unwrap());
         restarted.queue_startup_prompts();
-        assert_eq!(restarted.donation_prompt_version, env!("OCS_APP_VERSION"));
+        assert_eq!(restarted.prefs.donation_prompt_version, env!("OCS_APP_VERSION"));
         assert!(restarted.active_modal.is_none());
 
-        restarted.donation_prompt_version = "previous-release".to_string();
+        restarted.prefs.donation_prompt_version = "previous-release".to_string();
         restarted.queue_startup_prompts();
         assert_eq!(restarted.active_modal, Some(ModalKind::DonationPrompt));
         let _ = restarted.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
         assert!(restarted.active_modal.is_none());
-        assert_eq!(restarted.donation_prompt_version, env!("OCS_APP_VERSION"));
+        assert_eq!(restarted.prefs.donation_prompt_version, env!("OCS_APP_VERSION"));
         let _ = restarted.update(Message::Noop);
         assert!(restarted.active_modal.is_none());
     }
@@ -257,11 +257,11 @@ mod tests {
         // First control contact drops a still-queued donation prompt and
         // stops later queueing while control stays enabled (#1349).
         let mut app = OpenCADStudio::new_for_test();
-        app.default_assoc_prompted = true;
+        app.prefs.default_assoc_prompted = true;
         app.queue_startup_prompts();
         assert_eq!(app.active_modal, Some(ModalKind::DonationPrompt));
         let _ = app.update(Message::CloseModal);
-        app.donation_prompt_version = "previous-release".to_string();
+        app.prefs.donation_prompt_version = "previous-release".to_string();
         app.pending_startup_modals
             .push_back(ModalKind::DonationPrompt);
         let _ = app.control_request(serde_json::json!({"op":"state"}));
@@ -271,8 +271,8 @@ mod tests {
 
         // A still-queued (not yet shown) prompt is dropped on first contact.
         let mut queued = OpenCADStudio::new_for_test();
-        queued.default_assoc_prompted = true;
-        queued.donation_prompt_version = "previous-release".to_string();
+        queued.prefs.default_assoc_prompted = true;
+        queued.prefs.donation_prompt_version = "previous-release".to_string();
         queued
             .pending_startup_modals
             .push_back(ModalKind::DonationPrompt);
@@ -283,7 +283,7 @@ mod tests {
         // A prompt already on screen is left for its reader; clients close
         // it themselves, and a session with no control traffic still prompts.
         let mut human = OpenCADStudio::new_for_test();
-        human.default_assoc_prompted = true;
+        human.prefs.default_assoc_prompted = true;
         human.queue_startup_prompts();
         assert_eq!(human.active_modal, Some(ModalKind::DonationPrompt));
     }
@@ -308,9 +308,9 @@ mod tests {
         app.active_modal = Some(ModalKind::Recovery);
         let _ = app.update(Message::CloseModal);
         assert_eq!(app.active_modal, Some(ModalKind::DonationPrompt));
-        assert!(app.donation_prompt_version.is_empty());
+        assert!(app.prefs.donation_prompt_version.is_empty());
         let _ = app.update(Message::Modal(ModalMsg::ContentResized(iced::Size::new(540.0, 280.0))));
-        assert_eq!(app.donation_prompt_version, env!("OCS_APP_VERSION"));
+        assert_eq!(app.prefs.donation_prompt_version, env!("OCS_APP_VERSION"));
         let _ = app.update(Message::CloseModal);
         assert_eq!(app.active_modal, Some(ModalKind::UpdateNotice));
         let _ = app.update(Message::Update(UpdateMsg::NoticeClose));

@@ -372,7 +372,7 @@ impl OpenCADStudio {
             Message::Platform(PlatformMsg::PollWebFonts) => {
                 #[cfg(target_arch = "wasm32")]
                 let autosave =
-                    if !crate::io::host_bridge::is_embed_mode() && web_autosave_due(self.savetime_min) {
+                    if !crate::io::host_bridge::is_embed_mode() && web_autosave_due(self.prefs.savetime_min) {
                         self.on_autosave()
                     } else {
                         Task::none()
@@ -1939,7 +1939,7 @@ impl OpenCADStudio {
                 Task::batch([sweep, run])
             }
             Message::RibbonFloat(msg) => {
-                self.ribbon.closed = self.ribbon_closed;
+                self.ribbon.closed = self.prefs.ribbon_closed;
                 if self.ribbon.on_float(msg, iced::time::Instant::now()) {
                     self.save_config();
                 }
@@ -2148,7 +2148,7 @@ impl OpenCADStudio {
                 // A fresh drawing starts with grid/snap off (its tile defaults).
                 self.adopt_view_display(self.active_tab);
                 // QNEW: start from the default template when one is set (#1113).
-                let template = self.qnew_template.trim().to_string();
+                let template = self.prefs.qnew_template.trim().to_string();
                 if !template.is_empty() {
                     match self.apply_template(&template) {
                         Ok(_) => {
@@ -3723,7 +3723,7 @@ impl OpenCADStudio {
                 // answers everything else (a command running keeps it
                 // entirely).
                 drop(sel);
-                if self.quad && self.tabs[i].active_cmd.is_none() {
+                if self.prefs.quad && self.tabs[i].active_cmd.is_none() {
                     // The takeover needs the press duration the time-sensitive
                     // modes use below: a quick click launches, a hold opens
                     // the No Selection quad (docs/quad-menu.md §3.4).
@@ -3745,7 +3745,7 @@ impl OpenCADStudio {
                 //    interaction — a left-click pick or a new command — resets
                 //    that cycle so the next right-click is Enter again.
                 let has_cmd = self.tabs[i].active_cmd.is_some();
-                let open_menu = match self.right_click_mode {
+                let open_menu = match self.prefs.right_click_mode {
                     super::super::settings::RightClickMode::ShortcutMenu => true,
                     super::super::settings::RightClickMode::TimeSensitive => {
                         held_ms >= self.right_click_hold_ms
@@ -3793,7 +3793,7 @@ impl OpenCADStudio {
                 // on without the middle one.
                 if self.nav_input.nav_claimed.right
                     && self
-                        .navigation_style
+                        .prefs.navigation_style
                         .action(
                             self.nav_input.nav_held,
                             self.shift_down,
@@ -3811,7 +3811,7 @@ impl OpenCADStudio {
                     (self.nav_input.nav_middle_press.take(), at),
                     (Some(from), Some(at)) if (at.x - from.x).hypot(at.y - from.y) < 3.0
                 );
-                if click && self.navigation_style.middle_click_recenters() {
+                if click && self.prefs.navigation_style.middle_click_recenters() {
                     if let Some(at) = at {
                         self.nav_recenter_at(i, at);
                     }
@@ -4146,24 +4146,24 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting) => {
-                self.isometric_drafting = !self.isometric_drafting;
+                self.prefs.isometric_drafting = !self.prefs.isometric_drafting;
                 self.persist_settings_if_changed();
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::SetIsoPlane(plane)) => {
-                self.isometric_drafting = true;
-                self.iso_plane = plane;
+                self.prefs.isometric_drafting = true;
+                self.prefs.iso_plane = plane;
                 self.persist_settings_if_changed();
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::CycleIsoPlane) => {
-                if self.isometric_drafting {
-                    self.iso_plane = self.iso_plane.next();
+                if self.prefs.isometric_drafting {
+                    self.prefs.iso_plane = self.prefs.iso_plane.next();
                 } else {
-                    self.isometric_drafting = true;
+                    self.prefs.isometric_drafting = true;
                 }
                 self.command_line.push_output(
-                    crate::tf!("Isometric plane: {}.", self.iso_plane.label()).as_ref(),
+                    crate::tf!("Isometric plane: {}.", self.prefs.iso_plane.label()).as_ref(),
                 );
                 self.persist_settings_if_changed();
                 Task::none()
@@ -4303,7 +4303,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::SetPolarAngle(deg)) => {
-                self.polar_increment_deg = deg;
+                self.prefs.polar_increment_deg = deg;
                 self.polar_mode = true;
                 self.ortho_mode = false;
                 self.polar_popup_open = false;
@@ -4327,7 +4327,7 @@ impl OpenCADStudio {
                 // Accept any positive angle up to a full turn; ignore garbage.
                 if let Ok(v) = self.polar_custom_input.trim().parse::<f32>() {
                     if v > 0.0 && v <= 360.0 {
-                        self.polar_increment_deg = v;
+                        self.prefs.polar_increment_deg = v;
                         self.polar_mode = true;
                         self.ortho_mode = false;
                     }
@@ -4603,12 +4603,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::StatusBar(StatusBarMsg::ToggleQuickProperties) => {
-                self.quick_properties ^= true;
+                self.prefs.quick_properties ^= true;
                 // The Quick Properties copy of the row, and its list, go with
                 // the panel.
                 self.tabs[self.active_tab].properties.open_block_picker = None;
                 self.tabs[self.active_tab].properties.open_choice = None;
-                if self.quick_properties {
+                if self.prefs.quick_properties {
                     self.quick_properties_anchor = self.tabs[self.active_tab].last_cursor_screen;
                 }
                 self.save_config();
@@ -5166,9 +5166,9 @@ impl OpenCADStudio {
             }
             Message::Drafting(msg) => self.update_drafting(msg),
             Message::QuickPropertiesGrab => {
-                if !self.quick_properties_float {
+                if !self.prefs.quick_properties_float {
                     // Lift the panel from the cursor where it was drawn.
-                    self.quick_properties_float = true;
+                    self.prefs.quick_properties_float = true;
                     self.quick_properties_pos =
                         self.quick_properties_anchor + iced::Vector::new(12.0, 12.0);
                 }
@@ -6735,7 +6735,7 @@ impl OpenCADStudio {
             // "Use Shift to add" is the inverse of PICKADD.
 
             Message::Save(SaveMsg::TimeChanged(minutes)) => {
-                self.savetime_min = minutes.max(0);
+                self.prefs.savetime_min = minutes.max(0);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -6746,9 +6746,9 @@ impl OpenCADStudio {
 
 
             Message::StatusBar(StatusBarMsg::ToggleDynamicUcs) => {
-                self.dynamic_ucs = !self.dynamic_ucs;
+                self.prefs.dynamic_ucs = !self.prefs.dynamic_ucs;
                 self.command_line.push_output(
-                    if self.dynamic_ucs {
+                    if self.prefs.dynamic_ucs {
                         crate::t!("Dynamic UCS: on")
                     } else {
                         crate::t!("Dynamic UCS: off")
@@ -6814,7 +6814,7 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.tabs[i]
                     .scene
-                    .set_active_vport_ucs_icon(show, self.ucs_icon_at_origin);
+                    .set_active_vport_ucs_icon(show, self.prefs.ucs_icon_at_origin);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -6871,7 +6871,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::About(AboutMsg::GpuWarningSilence) => {
-                self.gpu_warning_silenced = self.gpu_status.identity().unwrap_or_default();
+                self.prefs.gpu_warning_silenced = self.gpu_status.identity().unwrap_or_default();
                 self.close_active_modal();
                 Task::none()
             }
@@ -8498,7 +8498,7 @@ impl OpenCADStudio {
                 open
             }
             Message::FileAssociation(FileAssociationMsg::Yes) => {
-                self.file_assoc_enabled = true;
+                self.prefs.file_assoc_enabled = true;
                 self.mark_assoc_prompted();
                 self.close_active_modal();
                 // set_default_app registers the handler first, then makes us the
@@ -8509,7 +8509,7 @@ impl OpenCADStudio {
                 )
             }
             Message::FileAssociation(FileAssociationMsg::No) => {
-                self.file_assoc_enabled = false;
+                self.prefs.file_assoc_enabled = false;
                 self.mark_assoc_prompted();
                 self.close_active_modal();
                 Task::none()

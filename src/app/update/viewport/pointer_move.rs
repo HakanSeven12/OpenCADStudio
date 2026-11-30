@@ -143,7 +143,7 @@ impl OpenCADStudio {
                 let constrained_from = sel.input.middle_pan_from.filter(|_| {
                     self.shift_down
                         && !self.tabs[i].orbit_mode
-                        && self.navigation_style == crate::app::settings::NavigationStyle::Cad
+                        && self.prefs.navigation_style == crate::app::settings::NavigationStyle::Cad
                 });
                 if let Some(from) = constrained_from {
                     if (p.x - from.x).abs() >= (p.y - from.y).abs() {
@@ -237,7 +237,7 @@ impl OpenCADStudio {
                             .middle_last_pos = Some(p);
                         return Task::none();
                     } else if self.tabs[i].scene.session.current_layout == "Model"
-                        && self.navigation_style == crate::app::settings::NavigationStyle::Catia
+                        && self.prefs.navigation_style == crate::app::settings::NavigationStyle::Catia
                         && !self.tabs[i].orbit_mode
                     {
                         // CATIA turns the view about the screen centre: an
@@ -1417,7 +1417,7 @@ impl OpenCADStudio {
                 height: vp_size.1,
             };
             let cursor_world = self.cursor_model_point(i, &edit_cam, p, bounds);
-            let (gx, gy, adaptive) = (self.grid_spacing_x, self.grid_spacing_y, self.grid_adaptive);
+            let (gx, gy, adaptive) = (self.grid_spacing_x, self.grid_spacing_y, self.prefs.grid_adaptive);
             let visible_step = |distance: f32, fov_y: f32| {
                 let (sx, sy) = crate::ui::overlay::compute_grid_steps(
                     gx, gy, distance, fov_y, bounds, adaptive,
@@ -1856,7 +1856,7 @@ impl OpenCADStudio {
             // content), so snap / hit-test / preview run exactly like the
             // main model view — no paper projection, tracks pan/zoom/twist.
             let cursor_world = self.cursor_model_point(i, &edit_cam, p, bounds);
-            let (gx, gy, adaptive) = (self.grid_spacing_x, self.grid_spacing_y, self.grid_adaptive);
+            let (gx, gy, adaptive) = (self.grid_spacing_x, self.grid_spacing_y, self.prefs.grid_adaptive);
             let visible_step = |distance: f32, fov_y: f32| {
                 let (sx, sy) = crate::ui::overlay::compute_grid_steps(
                     gx, gy, distance, fov_y, bounds, adaptive,
@@ -2762,7 +2762,7 @@ impl OpenCADStudio {
                     // Only show the guide while POLAR is actually engaged
                     // — i.e. the point is snapped onto a polar ray, not
                     // floating free near no angle (issue #70).
-                    let step = self.polar_increment_deg.to_radians();
+                    let step = self.prefs.polar_increment_deg.to_radians();
                     let angle = dy.atan2(dx);
                     let snapped =
                         step > 1e-6 && ((angle / step).round() * step - angle).abs() < 1e-3;

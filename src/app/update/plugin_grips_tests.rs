@@ -947,7 +947,7 @@ fn custom_grip_drag_uses_native_polar_and_grid_constraints() {
     app.snapper.snap_enabled = false;
     app.snapper.grid_snap_on = false;
     app.polar_mode = true;
-    app.polar_increment_deg = 45.0;
+    app.prefs.polar_increment_deg = 45.0;
     let start = screen_of(&app, [0.0, 0.0, 0.0]);
     let end = canvas_screen_of(&app, [20.0, 0.1, 0.0]);
     let candidate = app

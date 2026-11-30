@@ -349,7 +349,7 @@ fn editing_the_corner_turns_the_side_without_resizing_it() {
 #[test]
 fn a_solve_mode_of_zero_creates_the_corner_by_resizing_it() {
     let (mut app, i, first, second) = two_lines();
-    app.constraint_solve_mode = false;
+    app.prefs.constraint_solve_mode = false;
     walk_to_the_angular_prompt(&mut app, first, second);
     let drawn = length(&app, i, second);
     let _ = app.feed_command(StepInput::Text("90".into()));
@@ -375,7 +375,7 @@ fn a_solve_mode_of_zero_edits_the_corner_by_resizing_it() {
         solved(drawn, 30.0 * std::f64::consts::SQRT_2),
         "applying the corner kept the side it turns, found {drawn}"
     );
-    app.constraint_solve_mode = false;
+    app.prefs.constraint_solve_mode = false;
     let _ = app.dispatch_command("DCVALUE ang1 45");
     let turned = signed_angle(line_ends(&app, i, first), line_ends(&app, i, second));
     assert!(

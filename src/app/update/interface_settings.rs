@@ -57,11 +57,11 @@ impl OpenCADStudio {
                 layout.qat_position = position;
             }),
             InterfaceMsg::MenuBarShown(shown) => {
-                self.show_menu_bar = shown;
+                self.prefs.show_menu_bar = shown;
                 self.persist_settings_if_changed();
             }
             InterfaceMsg::MenuBarPosition(position) => {
-                self.menu_bar_position = position;
+                self.prefs.menu_bar_position = position;
                 self.persist_settings_if_changed();
             }
             InterfaceMsg::FileTabsShown(shown) => {
@@ -74,11 +74,11 @@ impl OpenCADStudio {
                 self.save_config();
             }
             InterfaceMsg::CommandLineShown(shown) => {
-                self.command_line_hidden = !shown;
+                self.prefs.command_line_hidden = !shown;
                 self.persist_settings_if_changed();
             }
             InterfaceMsg::StatusBarShown(shown) => {
-                self.status_bar_hidden = !shown;
+                self.prefs.status_bar_hidden = !shown;
                 self.persist_settings_if_changed();
             }
             InterfaceMsg::MinimizeTo(pref) => {
@@ -141,14 +141,14 @@ impl OpenCADStudio {
     /// toolbars, and the first time Toolbar shows the default ones. RIBBON
     /// and RIBBONCLOSE only open or close the ribbon.
     pub(in crate::app) fn set_interface_layout(&mut self, toolbar: bool) {
-        self.ribbon_closed = toolbar;
+        self.prefs.ribbon_closed = toolbar;
         self.ribbon.closed = toolbar;
         // Also when the ribbon was already closed (RIBBONCLOSE): the sets
         // follow the layout, and Toolbar the first time gets its defaults.
         let origin = self.toolbar_origin();
         self.ribbon.switch_toolbar_set(toolbar, origin);
         if toolbar {
-            self.show_menu_bar = true;
+            self.prefs.show_menu_bar = true;
         }
         self.persist_settings_if_changed();
     }
@@ -156,13 +156,13 @@ impl OpenCADStudio {
     /// What the popover shows.
     pub(in crate::app) fn interface_snapshot(&self) -> Snapshot {
         let layout = self.ribbon.layout();
-        let toolbar_layout = self.ribbon_closed;
+        let toolbar_layout = self.prefs.ribbon_closed;
         let is_start = self.tabs[self.active_tab].is_start;
-        let menus_fall_back = self.menu_bar_position == MenuBarPosition::TitleBar
+        let menus_fall_back = self.prefs.menu_bar_position == MenuBarPosition::TitleBar
             && self.draws_title_bar()
             && !self
                 .ribbon
-                .menus_fit_title_bar(self.ribbon_closed || self.clean_screen, is_start);
+                .menus_fit_title_bar(self.prefs.ribbon_closed || self.clean_screen, is_start);
         // The Home tab's panels, then any other toolbar shown.
         let toolbars = self
             .ribbon
@@ -177,13 +177,13 @@ impl OpenCADStudio {
             theme: self.ui_theme.name.clone(),
             qat_shown: !layout.qat_hidden,
             qat_position: layout.qat_position,
-            menu_bar_shown: self.show_menu_bar,
-            menu_bar_position: self.menu_bar_position,
+            menu_bar_shown: self.prefs.show_menu_bar,
+            menu_bar_position: self.prefs.menu_bar_position,
             menus_fall_back,
             file_tabs_shown: self.show_file_tabs,
             file_tabs_above: self.file_tabs_above_docks,
-            command_line_shown: !self.command_line_hidden,
-            status_bar_shown: !self.status_bar_hidden,
+            command_line_shown: !self.prefs.command_line_hidden,
+            status_bar_shown: !self.prefs.status_bar_hidden,
             minimize_pref: layout.minimize_pref,
             panel_titles: layout.show_panel_titles,
             centered: layout.centered,
@@ -249,8 +249,8 @@ mod tests {
         let mut app = app();
         app.ribbon.set_window_size((1600.0, 1000.0));
         let _ = app.update(Message::Interface(M::Layout(true)));
-        assert!(app.ribbon_closed);
-        assert!(app.show_menu_bar);
+        assert!(app.prefs.ribbon_closed);
+        assert!(app.prefs.show_menu_bar);
         assert_eq!(
             shown_toolbars(&app),
             ["Draw", "Modify", "Layers", "Properties"]
@@ -262,7 +262,7 @@ mod tests {
         layout.floating[0].x = 321.0;
         app.ribbon.set_layout(layout);
         let _ = app.update(Message::Interface(M::Layout(false)));
-        assert!(!app.ribbon_closed);
+        assert!(!app.prefs.ribbon_closed);
         assert!(shown_toolbars(&app).is_empty());
         let _ = app.update(Message::Interface(M::Layout(true)));
         assert_eq!(app.ribbon.layout().floating[0].x, 321.0);
@@ -300,7 +300,7 @@ mod tests {
         let origin = app.toolbar_origin();
         assert!(app.ribbon.show_toolbar("draw", "Block", true, origin));
         let _ = app.run_command_line("RIBBONCLOSE");
-        assert!(app.ribbon_closed);
+        assert!(app.prefs.ribbon_closed);
 
         // Toolbar: its own defaults, the Ribbon layout's panel set aside.
         let _ = app.run_command_line("WSCURRENT CLASSIC");
@@ -350,14 +350,14 @@ mod tests {
         let _ = app.update(Message::Interface(M::QatPosition(QatPosition::BelowRibbon)));
         let _ = app.update(Message::Interface(M::Layout(true)));
         assert_eq!(
-            app.ribbon.qat_placement(app.ribbon_closed),
+            app.ribbon.qat_placement(app.prefs.ribbon_closed),
             Some(QatPosition::TitleBar)
         );
         let snap = app.interface_snapshot();
         assert_eq!(snap.qat_position, QatPosition::BelowRibbon);
         let _ = app.update(Message::Interface(M::Layout(false)));
         assert_eq!(
-            app.ribbon.qat_placement(app.ribbon_closed),
+            app.ribbon.qat_placement(app.prefs.ribbon_closed),
             Some(QatPosition::BelowRibbon)
         );
         let _ = app.update(Message::Interface(M::QatShown(false)));
@@ -401,9 +401,9 @@ mod tests {
         // STATUSBAR reads and writes the same switch.
         app.automation_op(r#"{"op":"new"}"#);
         let _ = app.run_command_line("STATUSBAR 1");
-        assert!(!app.status_bar_hidden);
+        assert!(!app.prefs.status_bar_hidden);
         let _ = app.run_command_line("STATUSBAR 0");
-        assert!(app.status_bar_hidden);
+        assert!(app.prefs.status_bar_hidden);
         // The popover builds in both layouts, every list open.
         for toolbar in [false, true] {
             let _ = app.update(Message::Interface(M::Layout(toolbar)));

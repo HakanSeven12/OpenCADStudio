@@ -1264,12 +1264,12 @@ fn a_shift_shortcut_types_its_letter_in_the_cell_editor() {
     let (mut app, handle) = fixture("x");
     app.shortcut_editor.shortcut_bindings
         .insert("SHIFT+D".to_string(), "QUADTOGGLE".to_string());
-    let before = app.quad;
+    let before = app.prefs.quad;
     start(&mut app, handle);
     app.shift_down = true;
     let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("D".into())));
     app.shift_down = false;
-    assert_eq!(app.quad, before, "SHIFT+D must not run its shortcut");
+    assert_eq!(app.prefs.quad, before, "SHIFT+D must not run its shortcut");
     assert_eq!(
         app.mtext_editor
             .as_ref()

@@ -781,7 +781,7 @@ impl OpenCADStudio {
             }
             GraphMsg::RenameCommit => self.graph_rename(i),
             GraphMsg::Links(links) => {
-                self.node_graph_links = links;
+                self.prefs.node_graph_links = links;
                 let graph = &mut self.tabs[i].graph;
                 graph.hovered_label = None;
                 graph.picker = None;
@@ -792,7 +792,7 @@ impl OpenCADStudio {
             // With labels, pressing an unlinked input's port picks its
             // source; a linked one is still dragged off to re-route it.
             GraphMsg::InPress(port)
-                if self.node_graph_links.labels()
+                if self.prefs.node_graph_links.labels()
                     && !matches!(self.tabs[i].graph.drag, Some(Drag::Link(_))) =>
             {
                 return self.on_graph(GraphMsg::Pick(port));

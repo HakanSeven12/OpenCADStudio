@@ -476,7 +476,7 @@ impl OpenCADStudio {
             snapshot,
             &write_path,
             version,
-            self.backup_on_save,
+            self.prefs.backup_on_save,
             expected_fingerprint,
             verify_reader,
             false,
@@ -1035,10 +1035,10 @@ impl OpenCADStudio {
                 // a network/download mutation from a read-only launch.
                 // A running script, or a user who turned the window off, gets
                 // them on the command line instead of a dialog.
-                if !missing.is_empty() && (self.script_running || !self.check_missing_fonts) {
+                if !missing.is_empty() && (self.script_running || !self.prefs.check_missing_fonts) {
                     let list = format!("{}: {}", crate::t!("Missing fonts"), missing.join(", "));
                     self.command_line.push_warning(&list);
-                } else if !missing.is_empty() && self.check_missing_fonts && !self.read_only {
+                } else if !missing.is_empty() && self.prefs.check_missing_fonts && !self.read_only {
                     self.font_source_input = self.font_source_url.clone();
                     self.missing_fonts = Some(missing);
                     self.missing_fonts_path = self.tabs[i].current_path.clone();

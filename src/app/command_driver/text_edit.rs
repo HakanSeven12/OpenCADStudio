@@ -114,7 +114,7 @@ impl OpenCADStudio {
 
     pub(super) fn handle_set_textedit_mode(&mut self, val: bool) {
         let i = self.active_tab;
-        self.texteditmode = val;
+        self.prefs.texteditmode = val;
         let display_val = if val { 1 } else { 0 };
         self.command_line
             .push_output(crate::tf!("TEXTEDITMODE set to {display_val}").as_ref());

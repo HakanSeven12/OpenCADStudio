@@ -147,7 +147,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             RibbonMsg::VisibleChanged(shown) => {
-                self.ribbon_closed = !shown;
+                self.prefs.ribbon_closed = !shown;
                 self.persist_settings_if_changed();
                 Task::none()
             }

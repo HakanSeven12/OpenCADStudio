@@ -14,7 +14,7 @@ inventory::submit!(crate::modules::registry::VariableNames(|| vec!["SHADEMODE", 
 impl OpenCADStudio {
     /// The drawing templates (.dwt) in the default template's folder.
     pub(in crate::app) fn template_folder_files(&self) -> Vec<std::path::PathBuf> {
-        let Some(dir) = std::path::Path::new(self.qnew_template.trim()).parent() else {
+        let Some(dir) = std::path::Path::new(self.prefs.qnew_template.trim()).parent() else {
             return Vec::new();
         };
         let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
@@ -35,7 +35,7 @@ impl OpenCADStudio {
     /// template lives, so its neighbours in a template folder are one click
     /// away (#1836); else the templates folder Options › Files lists.
     pub(in crate::app) fn template_dir(&self) -> Option<std::path::PathBuf> {
-        let dir = std::path::Path::new(self.qnew_template.trim())
+        let dir = std::path::Path::new(self.prefs.qnew_template.trim())
             .parent()
             .filter(|dir| dir.is_dir())
             .map(std::path::Path::to_path_buf);
@@ -1067,7 +1067,7 @@ impl OpenCADStudio {
             &src,
             &drawing_name,
             active_plot_style.as_deref(),
-            self.transmittal_layout,
+            self.prefs.transmittal_layout,
         ) {
             Ok(package) => package,
             Err(error) => {
@@ -1203,7 +1203,7 @@ impl OpenCADStudio {
             &save_document,
             &filename,
             active_plot_style.as_deref(),
-            self.transmittal_layout,
+            self.prefs.transmittal_layout,
         ) {
             Ok(collected) => collected,
             Err(error) => {

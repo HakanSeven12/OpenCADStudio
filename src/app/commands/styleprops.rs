@@ -1371,13 +1371,13 @@ impl OpenCADStudio {
             cmd if cmd.starts_with("TEXTEDITMODE ") => {
                 let val_str = cmd.trim_start_matches("TEXTEDITMODE").trim().to_lowercase();
                 if val_str.is_empty() {
-                    let v = if self.texteditmode { 1 } else { 0 };
+                    let v = if self.prefs.texteditmode { 1 } else { 0 };
                     self.command_line
                         .push_output(crate::tf!("TEXTEDITMODE = {v}").as_ref());
                 } else if let Some(v) =
                     crate::modules::annotate::textedit::parse_texteditmode(&val_str)
                 {
-                    self.texteditmode = v;
+                    self.prefs.texteditmode = v;
                     let n = if v { 1 } else { 0 };
                     self.command_line
                         .push_output(crate::tf!("TEXTEDITMODE set to {n}").as_ref());
@@ -1390,18 +1390,18 @@ impl OpenCADStudio {
             cmd if cmd.starts_with("ISAVEBAK ") => {
                 match cmd.trim_start_matches("ISAVEBAK").trim() {
                     "" => {
-                        let v = if self.backup_on_save { 1 } else { 0 };
+                        let v = if self.prefs.backup_on_save { 1 } else { 0 };
                         self.command_line
                             .push_output(crate::tf!("ISAVEBAK = {v}").as_ref());
                     }
                     "0" => {
-                        self.backup_on_save = false;
+                        self.prefs.backup_on_save = false;
                         self.persist_settings_if_changed();
                         self.command_line
                             .push_output(crate::t!("ISAVEBAK set to 0").as_ref());
                     }
                     "1" => {
-                        self.backup_on_save = true;
+                        self.prefs.backup_on_save = true;
                         self.persist_settings_if_changed();
                         self.command_line
                             .push_output(crate::t!("ISAVEBAK set to 1").as_ref());
@@ -1414,12 +1414,12 @@ impl OpenCADStudio {
             cmd if cmd.starts_with("FILEASSOC ") => {
                 match cmd.trim_start_matches("FILEASSOC").trim() {
                     "" => {
-                        let v = if self.file_assoc_enabled { 1 } else { 0 };
+                        let v = if self.prefs.file_assoc_enabled { 1 } else { 0 };
                         self.command_line
                             .push_output(crate::tf!("FILEASSOC = {v}").as_ref());
                     }
                     "1" => {
-                        self.file_assoc_enabled = true;
+                        self.prefs.file_assoc_enabled = true;
                         self.persist_settings_if_changed();
                         match crate::io::file_association::register_as_handler() {
                             Ok(()) => self.command_line.push_output(
@@ -1434,7 +1434,7 @@ impl OpenCADStudio {
                         }
                     }
                     "0" => {
-                        self.file_assoc_enabled = false;
+                        self.prefs.file_assoc_enabled = false;
                         self.persist_settings_if_changed();
                         match crate::io::file_association::unregister_handler() {
                             Ok(()) => self.command_line.push_output(
@@ -1457,8 +1457,8 @@ impl OpenCADStudio {
                 let arg = cmd.trim_start_matches("SCRIPTCOMMANDS").trim();
                 match arg {
                     "" => {}
-                    "1" | "ON" | "YES" => self.script_commands = true,
-                    "0" | "OFF" | "NO" => self.script_commands = false,
+                    "1" | "ON" | "YES" => self.prefs.script_commands = true,
+                    "0" | "OFF" | "NO" => self.prefs.script_commands = false,
                     _ => {
                         self.command_line.push_error(
                             crate::t!("SCRIPTCOMMANDS takes 1 (scripts may run commands) or 0 (they may not)")
@@ -1470,7 +1470,7 @@ impl OpenCADStudio {
                 if !arg.is_empty() {
                     self.persist_settings_if_changed();
                 }
-                let state = if self.script_commands { 1 } else { 0 };
+                let state = if self.prefs.script_commands { 1 } else { 0 };
                 self.command_line
                     .push_output(crate::tf!("SCRIPTCOMMANDS = {state}").as_ref());
             }
@@ -1478,12 +1478,12 @@ impl OpenCADStudio {
                 let arg = cmd.trim_start_matches("SAVETIME").trim();
                 if arg.is_empty() {
                     self.command_line
-                        .push_output(crate::tf!("SAVETIME = {}", self.savetime_min).as_ref());
+                        .push_output(crate::tf!("SAVETIME = {}", self.prefs.savetime_min).as_ref());
                     return Some(Task::none());
                 }
                 match arg.parse::<i32>() {
                     Ok(v) if v >= 0 => {
-                        self.savetime_min = v;
+                        self.prefs.savetime_min = v;
                         self.persist_settings_if_changed();
                         let msg = if v == 0 {
                             "SAVETIME set to 0 (autosave off)".to_string()
@@ -2394,45 +2394,45 @@ mod tests {
     fn dynmode_direct_and_setvar_toggles_dynamic_input() {
         let mut app = fresh_app();
         assert!(app.dyn_input);
-        assert_eq!(app.dyn_mode, 3);
+        assert_eq!(app.prefs.dyn_mode, 3);
 
         // Turn off via direct command: DYNMODE 0
         let _ = app.run_command_line("DYNMODE 0");
         assert!(!app.dyn_input);
-        assert_eq!(app.dyn_mode, 0);
+        assert_eq!(app.prefs.dyn_mode, 0);
 
         // Turn on via direct command: DYNMODE 3
         let _ = app.run_command_line("DYNMODE 3");
         assert!(app.dyn_input);
-        assert_eq!(app.dyn_mode, 3);
+        assert_eq!(app.prefs.dyn_mode, 3);
 
         // Turn off via SETVAR: SETVAR DYNMODE 0
         let _ = app.run_command_line("SETVAR DYNMODE 0");
         assert!(!app.dyn_input);
-        assert_eq!(app.dyn_mode, 0);
+        assert_eq!(app.prefs.dyn_mode, 0);
 
         // Turn on via SETVAR: SETVAR DYNMODE 1 (pointer input only)
         let _ = app.run_command_line("SETVAR DYNMODE 1");
         assert!(app.dyn_input);
-        assert_eq!(app.dyn_mode, 1);
+        assert_eq!(app.prefs.dyn_mode, 1);
 
         // Out of range rejected
         let _ = app.run_command_line("DYNMODE 5");
-        assert_eq!(app.dyn_mode, 1);
+        assert_eq!(app.prefs.dyn_mode, 1);
         assert!(app.dyn_input);
 
         let _ = app.run_command_line("DYNMODE -5");
-        assert_eq!(app.dyn_mode, 1);
+        assert_eq!(app.prefs.dyn_mode, 1);
         assert!(app.dyn_input);
 
         // F12 turns it off temporarily (negative) and restores the mode.
         let _ = app.update(crate::app::Message::StatusBar(StatusBarMsg::ToggleDynInput));
         assert!(!app.dyn_input);
-        assert_eq!(app.dyn_mode, -1);
+        assert_eq!(app.prefs.dyn_mode, -1);
 
         let _ = app.update(crate::app::Message::StatusBar(StatusBarMsg::ToggleDynInput));
         assert!(app.dyn_input);
-        assert_eq!(app.dyn_mode, 1);
+        assert_eq!(app.prefs.dyn_mode, 1);
     }
 
     /// The quad sysvars mirror the settings the Options window, the
@@ -2444,11 +2444,11 @@ mod tests {
         let mut app = fresh_app();
 
         let _ = app.run_command_line("SETVAR QUAD 1");
-        assert!(app.quad);
+        assert!(app.prefs.quad);
         let _ = app.run_command_line("SETVAR QUAD yes");
-        assert!(app.quad, "a non-boolean is refused");
+        assert!(app.prefs.quad, "a non-boolean is refused");
         let _ = app.run_command_line("QUAD OFF");
-        assert!(!app.quad);
+        assert!(!app.prefs.quad);
 
         let _ = app.run_command_line("SETVAR QUADWIDTH 9");
         assert_eq!(app.quad_menu.quad_width, 9);

@@ -16,7 +16,7 @@ impl OpenCADStudio {
             .as_ref()
             .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_gap_tolerance()))
             .unwrap_or(0.0);
-        if self.hatch_boundary_warning_off {
+        if self.prefs.hatch_boundary_warning_off {
             self.command_line
                 .push_output(&crate::tr!("hatch-cmd", "no-valid-boundary"));
             self.hatch_reprompt();
@@ -50,8 +50,8 @@ impl OpenCADStudio {
     /// and ask the prompt again.
     pub(in crate::app) fn close_hatch_boundary_warning(&mut self) {
         if let Some(state) = self.hatch_boundary_warning.take() {
-            if state.dont_show && !self.hatch_boundary_warning_off {
-                self.hatch_boundary_warning_off = true;
+            if state.dont_show && !self.prefs.hatch_boundary_warning_off {
+                self.prefs.hatch_boundary_warning_off = true;
                 self.save_config();
             }
         }

@@ -215,7 +215,7 @@ impl OpenCADStudio {
                 continue;
             }
             if restricted {
-                if !self.script_commands {
+                if !self.prefs.script_commands {
                     let err = "running commands from a script is turned off (SCRIPTCOMMANDS = 0); turn it on at the command line with SCRIPTCOMMANDS 1";
                     self.script_command_rejected = Some(err.to_owned());
                     self.command_line.push_error(err);

@@ -923,14 +923,14 @@ impl OpenCADStudio {
         // selected objects' layers, the layer table, the filters the drawing
         // keeps and the ribbon setting; folding them into one key keeps an idle
         // message from reloading the filters or walking the layers.
-        let key = layer_tree_key(&self.tabs[i].scene, self.ribbon_layers_follow_filter);
+        let key = layer_tree_key(&self.tabs[i].scene, self.prefs.ribbon_layers_follow_filter);
         if self.tabs[i].layers.tree_key == Some(key) {
             return;
         }
         #[cfg(test)]
         TREE_EXPENSIVE_RUNS.with(|runs| runs.set(runs.get() + 1));
         self.load_layer_filters(i);
-        self.tabs[i].layers.ribbon_follows = self.ribbon_layers_follow_filter;
+        self.tabs[i].layers.ribbon_follows = self.prefs.ribbon_layers_follow_filter;
         self.tabs[i].layers.tree_key = Some(key);
         let scene = &self.tabs[i].scene;
         let mut selected: Vec<String> = scene

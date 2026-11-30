@@ -7,7 +7,7 @@ pub(super) fn fresh() -> OpenCADStudio {
     app.automation_op(r#"{"op":"new"}"#);
     // These tests drive dock controls, not the hardware warning dialog.
     // Software snapshots intentionally have no scene GPU adapter.
-    app.gpu_warning_silenced = crate::scene::pipeline::gpu_status()
+    app.prefs.gpu_warning_silenced = crate::scene::pipeline::gpu_status()
         .identity()
         .or_else(|| crate::scene::pipeline::GpuStatus::NoRenderer.identity())
         .unwrap();

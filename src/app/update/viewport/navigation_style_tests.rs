@@ -9,7 +9,7 @@ fn app(style: NavigationStyle) -> OpenCADStudio {
     app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
-    app.navigation_style = style;
+    app.prefs.navigation_style = style;
     let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(400.0, 300.0))));
     app
 }

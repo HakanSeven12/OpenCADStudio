@@ -720,7 +720,7 @@ impl OpenCADStudio {
                 chrome,
             ),
             crate::ui::dock::PanelId::NodeGraph => {
-                tab.graph.panel(width, chrome, self.node_graph_links)
+                tab.graph.panel(width, chrome, self.prefs.node_graph_links)
             }
             crate::ui::dock::PanelId::BricscadVisibility => crate::ui::window::bricscad_visibility::view(
                 &self.bricscad_visibility,

@@ -999,7 +999,7 @@ impl OpenCADStudio {
                 });
                 let new_cmd = HatchCommand::new(boundary_sources, selected, inherited, plane)
                     .with_origin(self.tabs[i].scene.session.document.hatch_origin())
-                    .with_associative(self.hatch_associative)
+                    .with_associative(self.prefs.hatch_associative)
                     .with_gap_tolerance(self.hatch_gap_tolerance)
                     .with_prefs(self.hatch_prefs);
                 if let Some(message) = new_cmd.start_message() {
@@ -1079,7 +1079,7 @@ impl OpenCADStudio {
                 let new_cmd = HatchCommand::new(boundary_sources, Vec::new(), None, plane)
                     .gradient()
                     .with_origin(self.tabs[i].scene.session.document.hatch_origin())
-                    .with_associative(self.hatch_associative)
+                    .with_associative(self.prefs.hatch_associative)
                     .with_gap_tolerance(self.hatch_gap_tolerance)
                     .with_prefs(self.hatch_prefs);
                 if let Some(message) = new_cmd.start_message() {
@@ -1530,7 +1530,7 @@ impl OpenCADStudio {
                         self.tabs[i].scene.bump_entities_after_constraint_added(
                             &changes,
                             &[],
-                            self.constraint_solve_mode,
+                            self.prefs.constraint_solve_mode,
                             &[],
                         );
                         self.tabs[i].dirty = true;
@@ -3197,21 +3197,21 @@ impl OpenCADStudio {
 
             "TEXTEDIT" | "TEDIT" => {
                 use crate::modules::annotate::textedit::TexteditCommand;
-                let mode_str = if self.texteditmode {
+                let mode_str = if self.prefs.texteditmode {
                     "Single"
                 } else {
                     "Multiple"
                 };
                 self.command_line
                     .push_output(crate::tf!("Current settings: Edit mode = {}", mode_str).as_ref());
-                let new_cmd = TexteditCommand::new(self.texteditmode);
+                let new_cmd = TexteditCommand::new(self.prefs.texteditmode);
                 self.command_line.push_info(&new_cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(new_cmd));
             }
 
             "TEXTEDITMODE" => {
                 use crate::modules::annotate::textedit::TexteditmodeCommand;
-                let cmd = TexteditmodeCommand::new(self.texteditmode);
+                let cmd = TexteditmodeCommand::new(self.prefs.texteditmode);
                 self.command_line.push_info(&cmd.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(cmd));
             }

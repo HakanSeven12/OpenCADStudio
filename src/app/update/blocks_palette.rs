@@ -259,7 +259,7 @@ impl OpenCADStudio {
     fn show_block_palette_tab(&mut self, tab: Tab) {
         self.block_palette.tab = tab;
         if tab == Tab::Libraries && self.block_palette.library_dir.is_none() {
-            let start = Some(self.block_navigate.trim())
+            let start = Some(self.prefs.block_navigate.trim())
                 .filter(|p| !p.is_empty() && *p != "." && Path::new(p).is_dir())
                 .map(PathBuf::from)
                 .or_else(|| self.block_palette.library_resume.take())

@@ -2319,7 +2319,7 @@ fn script_commands_setting_gates_the_runner() {
     use ocs_plugin_api::host::CommandRequest as R;
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
-    assert!(app.script_commands, "scripts may run commands by default");
+    assert!(app.prefs.script_commands, "scripts may run commands by default");
     let run = |app: &mut OpenCADStudio, line: &str| {
         HostSession::new(app, 0).run_command(R::Run { line: line.into() })
     };
@@ -2328,12 +2328,12 @@ fn script_commands_setting_gates_the_runner() {
     // A script cannot touch the setting, on or off.
     let refused = run(&mut app, "SCRIPTCOMMANDS 0").unwrap_err();
     assert!(refused.contains("cannot be run from a script"), "{refused}");
-    assert!(app.script_commands);
+    assert!(app.prefs.script_commands);
 
     // The user turns it off at the command line.
     let reply = app.automation_op(r#"{"op":"run","cmd":"SCRIPTCOMMANDS 0"}"#);
     assert_eq!(reply["ok"], true, "{reply}");
-    assert!(!app.script_commands);
+    assert!(!app.prefs.script_commands);
     let refused = run(&mut app, "LINE 0,0 20,0").unwrap_err();
     assert!(refused.contains("turned off"), "{refused}");
     let refused = HostSession::new(&mut app, 0)
@@ -2354,7 +2354,7 @@ fn script_commands_setting_gates_the_runner() {
 
     // And back on.
     app.automation_op(r#"{"op":"run","cmd":"SCRIPTCOMMANDS 1"}"#);
-    assert!(app.script_commands);
+    assert!(app.prefs.script_commands);
     assert!(run(&mut app, "LINE 0,0 20,0").is_ok());
     assert_eq!(app.tabs[0].scene.session.document.entities().count(), 2);
 }
@@ -5076,7 +5076,7 @@ fn script_command_bypasses_are_blocked() {
         let mut host = HostSession::new(&mut app, 0);
         host.start_interactive(Box::new(DummyInteractive));
     }
-    app.script_commands = false;
+    app.prefs.script_commands = false;
     let before_errors = app.command_line.error_revision;
     let _ = app.handle_script("REGEN".to_owned());
     assert!(

@@ -1894,7 +1894,7 @@ impl OpenCADStudio {
                 // this runs again when it is written.
                 None if !written => {
                     let path = PathBuf::from(&old.file_name);
-                    let (from, to, backup) = (old.name.clone(), new_layout, self.backup_on_save);
+                    let (from, to, backup) = (old.name.clone(), new_layout, self.prefs.backup_on_save);
                     let context = crate::t!("Rename & Renumber Sheet").into_owned();
                     return crate::app::update::background_task(
                         context.clone(),

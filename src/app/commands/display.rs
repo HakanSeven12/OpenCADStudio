@@ -440,11 +440,11 @@ impl OpenCADStudio {
                         self.show_ucs_icon = visible;
                         self.ribbon.set_ucs_icon(visible);
                         if sub == "NOORIGIN" || sub == "ORIGIN" {
-                            self.ucs_icon_at_origin = at_origin;
+                            self.prefs.ucs_icon_at_origin = at_origin;
                         }
                         self.tabs[i]
                             .scene
-                            .set_active_vport_ucs_icon(self.show_ucs_icon, self.ucs_icon_at_origin);
+                            .set_active_vport_ucs_icon(self.show_ucs_icon, self.prefs.ucs_icon_at_origin);
                         let mut count = 0usize;
                         for entity in self.tabs[i].scene.session.document.entities_mut() {
                             if let document::EntityType::Viewport(vp) = entity {
@@ -470,7 +470,7 @@ impl OpenCADStudio {
                         self.ribbon.set_ucs_icon(visible);
                         self.tabs[i]
                             .scene
-                            .set_active_vport_ucs_icon(visible, self.ucs_icon_at_origin);
+                            .set_active_vport_ucs_icon(visible, self.prefs.ucs_icon_at_origin);
                         for entity in self.tabs[i].scene.session.document.entities_mut() {
                             if let document::EntityType::Viewport(vp) = entity {
                                 vp.status.ucs_icon_visible = visible;
@@ -656,7 +656,7 @@ impl OpenCADStudio {
                     _ => None,
                 };
                 match requested {
-                    Some(value) if value != self.isometric_drafting => {
+                    Some(value) if value != self.prefs.isometric_drafting => {
                         return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
                     }
                     Some(_) => {}
@@ -796,7 +796,7 @@ impl OpenCADStudio {
                     "CLASSIC" | "C" => self.set_interface_layout(true),
                     "RIBBON" | "R" => self.set_interface_layout(false),
                     _ => {
-                        let current = if self.ribbon_closed {
+                        let current = if self.prefs.ribbon_closed {
                             "Classic"
                         } else {
                             "Ribbon"
@@ -816,18 +816,18 @@ impl OpenCADStudio {
             }
             // ── RIBBON / RIBBONCLOSE — show or hide the ribbon ───────────────────
             "RIBBON" | "RIBBONCLOSE" => {
-                self.ribbon_closed = cmd == "RIBBONCLOSE";
+                self.prefs.ribbon_closed = cmd == "RIBBONCLOSE";
                 self.persist_settings_if_changed();
             }
             // ── COMMANDLINE / COMMANDLINEHIDE — show or hide the command line ──
             // Hidden, it still takes the typing; Dynamic Input shows the
             // prompt and what is typed at the cursor.
             "COMMANDLINE" | "COMMANDLINEHIDE" | "COMMANDLINETOGGLE" => {
-                self.command_line_hidden = match cmd {
+                self.prefs.command_line_hidden = match cmd {
                     "COMMANDLINE" => false,
                     "COMMANDLINEHIDE" => true,
                     // Ctrl+9: one way or the other, as the command line stands.
-                    _ => !self.command_line_hidden,
+                    _ => !self.prefs.command_line_hidden,
                 };
                 self.persist_settings_if_changed();
             }
@@ -3438,10 +3438,10 @@ mod tests {
                 }
             }
             app.show_ucs_icon = !on;
-            app.ucs_icon_at_origin = !origin;
+            app.prefs.ucs_icon_at_origin = !origin;
             app.adopt_view_display(i);
             assert_eq!(app.show_ucs_icon, on);
-            assert_eq!(app.ucs_icon_at_origin, origin);
+            assert_eq!(app.prefs.ucs_icon_at_origin, origin);
             assert_eq!(app.ribbon.show_ucs_icon, on);
         }
     }

@@ -709,7 +709,7 @@ impl OpenCADStudio {
         let picks_on_press = self.command_picks_on_press();
         // A press on a selected object may become a drag of the selection.
         self.drag_move = (self.tabs[i].active_cmd.is_none()
-            && self.pick_first
+            && self.prefs.pick_first
             && (self.pick_drag_mode == 0 || self.pick_auto & 2 == 0)
             && self.tabs[i].scene.selection.borrow().gesture.box_anchor.is_none()
             && !self.shift_down
@@ -1799,7 +1799,7 @@ impl OpenCADStudio {
                 // restore the running osnap configuration (#337).
                 self.snapper.clear_override();
                 self.dyn_user_reshaped = false;
-                self.dyn_coord_absolute = self.dyn_pointer_absolute;
+                self.dyn_coord_absolute = self.prefs.dyn_pointer_absolute;
                 self.dyn_coord_wcs = false;
                 self.sync_dyn_fields();
                 self.reset_tracking_after_point();
@@ -1897,7 +1897,7 @@ impl OpenCADStudio {
             y: a.y - tile_off.y,
         });
 
-        if is_down2 && !self.pick_first && self.tabs[i].active_cmd.is_none() {
+        if is_down2 && !self.prefs.pick_first && self.tabs[i].active_cmd.is_none() {
             self.tabs[i]
                 .scene
                 .selection
@@ -2171,7 +2171,7 @@ properties={:.1}ms picked={}",
                             self.tabs[i].scene.constraint_glyph_hit(
                                 scope,
                                 canvas_sz,
-                                self.show_constraint_values,
+                                self.prefs.show_constraint_values,
                                 self.constraint_bar_display,
                                 self.constraint_bar_mode,
                                 p_full,
@@ -2551,7 +2551,7 @@ properties={:.1}ms picked={}",
         if is_click
             && is_down
             && box_anchor.is_none()
-            && self.pick_first
+            && self.prefs.pick_first
             && self.tabs[i].active_cmd.is_none()
             && self.tabs[i].scene.session.current_layout == "Model"
         {

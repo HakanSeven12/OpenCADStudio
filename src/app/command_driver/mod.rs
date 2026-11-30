@@ -650,8 +650,8 @@ impl OpenCADStudio {
             .as_ref()
             .and_then(|command| command.nested_copy().and_then(|c| c.nested_copy_bind_setting()))
         {
-            if self.ncopy_bind != bind {
-                self.ncopy_bind = bind;
+            if self.prefs.ncopy_bind != bind {
+                self.prefs.ncopy_bind = bind;
                 self.persist_settings_if_changed();
             }
         }
@@ -2214,7 +2214,7 @@ impl OpenCADStudio {
         self.restore_pre_cmd_tangent();
         let restricted = from_plugin && !Self::is_valid_py_resume_script(&script);
         if restricted {
-            if !self.script_commands {
+            if !self.prefs.script_commands {
                 self.command_line.push_error(
                     "running commands from a script is turned off (SCRIPTCOMMANDS = 0); turn it on at the command line with SCRIPTCOMMANDS 1",
                 );

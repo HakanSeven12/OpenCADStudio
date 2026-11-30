@@ -2656,7 +2656,7 @@ impl OpenCADStudio {
                     let ucs_icon_at_origin = active_entity_viewport
                         .map(|viewport| viewport.status.ucs_icon_at_origin)
                         .or_else(|| active_model_vport.map(|viewport| viewport.ucsicon_origin))
-                        .unwrap_or(self.ucs_icon_at_origin);
+                        .unwrap_or(self.prefs.ucs_icon_at_origin);
                     let ucs_per_viewport = active_entity_viewport
                         .map(|viewport| viewport.ucs_per_viewport)
                         .or_else(|| active_model_vport.map(|viewport| viewport.ucs_per_viewport))
@@ -2900,7 +2900,7 @@ impl OpenCADStudio {
                                     label: String::new(),
                                     field: "show_constraint_values",
                                     value: PropValue::ParamsVisibilityToggle(
-                                        self.show_constraint_values,
+                                        self.prefs.show_constraint_values,
                                     ),
                                 }];
                                 props.extend(scene.named_parameters().iter().enumerate().map(
@@ -4489,7 +4489,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         handles: &[Handle],
         driven_refs: &[crate::scene::parametric_constraints::ParametricRef],
     ) {
-        let retain_size = self.constraint_solve_mode
+        let retain_size = self.prefs.constraint_solve_mode
             && !driven_refs.is_empty()
             && driven_refs
                 .iter()
@@ -6933,7 +6933,7 @@ mod grip_limit_tests {
         let mut app = OpenCADStudio::new_for_test();
         app.show_viewcube = false;
         app.show_ucs_icon = false;
-        app.ucs_icon_at_origin = false;
+        app.prefs.ucs_icon_at_origin = false;
         app.selection_cycling = 2;
 
         let saved = app.current_settings();
@@ -6942,7 +6942,7 @@ mod grip_limit_tests {
 
         assert!(!restored.show_viewcube, "the ViewCube must stay off");
         assert!(!restored.show_ucs_icon);
-        assert!(!restored.ucs_icon_at_origin);
+        assert!(!restored.prefs.ucs_icon_at_origin);
         assert_eq!(restored.selection_cycling, 2);
     }
 

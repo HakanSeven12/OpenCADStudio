@@ -551,7 +551,7 @@ mod esc_keyboard {
         pump(h, ms);
     }
     fn shift_d(h: &mut H) -> (bool, iced::event::Status) {
-        let before = h.app.quad;
+        let before = h.app.prefs.quad;
         let st = key(
             h,
             Key::Character("D".into()),
@@ -559,7 +559,7 @@ mod esc_keyboard {
             Modifiers::SHIFT,
             Code::KeyD,
         );
-        (h.app.quad != before, st)
+        (h.app.prefs.quad != before, st)
     }
     fn new() -> H {
         let mut app = OpenCADStudio::new_for_test();

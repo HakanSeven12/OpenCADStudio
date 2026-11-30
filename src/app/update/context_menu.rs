@@ -225,7 +225,7 @@ impl OpenCADStudio {
     /// as a shortcut menu, driven by arrows, Enter and the row letters.
     pub(in crate::app) fn open_menu_bar_menu(&mut self, letter: char) -> Option<Task<Message>> {
         let i = self.active_tab;
-        if !self.show_menu_bar {
+        if !self.prefs.show_menu_bar {
             return None;
         }
         let (index, x) = crate::ui::menu_bar::menu_for_letter(letter, self.tabs[i].is_start)?;
@@ -884,9 +884,9 @@ impl OpenCADStudio {
                 // Same persistence pattern as the right-click option
                 // switches: flip the mirrored setting, then the settings
                 // diff decides whether the config is rewritten.
-                self.quad = !self.quad;
+                self.prefs.quad = !self.prefs.quad;
                 self.persist_settings_if_changed();
-                if !self.quad && self.quad_open() {
+                if !self.prefs.quad && self.quad_open() {
                     return self.close_quad_refocus();
                 }
                 Task::none()
@@ -921,7 +921,7 @@ impl OpenCADStudio {
     /// neighbouring option switches.
     pub(crate) fn on_quad_option(&mut self, option: QuadOptionMsg) -> Task<Message> {
         match option {
-            QuadOptionMsg::Quad(on) => self.quad = on,
+            QuadOptionMsg::Quad(on) => self.prefs.quad = on,
             QuadOptionMsg::OnHover(on) => self.quad_menu.quad_on_hover = on,
             QuadOptionMsg::OnSelect(on) => self.quad_menu.quad_on_select = on,
             QuadOptionMsg::OnRightClick(on) => self.quad_menu.quad_on_right_click = on,
@@ -937,7 +937,7 @@ impl OpenCADStudio {
             }
         }
         // Turning the quad off must not leave an open quad behind.
-        if !self.quad && self.quad_open() {
+        if !self.prefs.quad && self.quad_open() {
             self.close_quad();
         }
         self.persist_settings_if_changed();
@@ -1158,7 +1158,7 @@ impl OpenCADStudio {
             }
             return;
         }
-        let qualifies = self.quad
+        let qualifies = self.prefs.quad
             && self.quad_menu.quad_on_hover
             && tab.scene.highlights.hover_highlight.is_some()
             && (tab.scene.session.selection_set.selected.is_empty() || !self.quad_menu.quad_suppress_hover_when_selection);
@@ -1534,7 +1534,7 @@ mod tests {
     fn shortcut_menu_mode_single_rmb_opens_menu_during_command() {
         with_stack(|| {
             let mut app = app();
-            assert_eq!(app.right_click_mode, RightClickMode::ShortcutMenu);
+            assert_eq!(app.prefs.right_click_mode, RightClickMode::ShortcutMenu);
             start(&mut app, "LINE", &[(0.0, 0.0), (10.0, 0.0)]);
             right_click(&mut app);
             assert!(menu_open(&app));
@@ -1553,7 +1553,7 @@ mod tests {
     fn enter_first_mode_first_rmb_is_enter_second_opens_menu() {
         with_stack(|| {
             let mut app = app();
-            app.right_click_mode = RightClickMode::EnterFirst;
+            app.prefs.right_click_mode = RightClickMode::EnterFirst;
             start(&mut app, "LINE", &[(0.0, 0.0), (10.0, 0.0)]);
             right_click(&mut app);
             // Enter ends LINE.
@@ -1575,7 +1575,7 @@ mod tests {
     fn time_sensitive_quick_click_is_enter_and_hold_opens_menu() {
         with_stack(|| {
             let mut app = app();
-            app.right_click_mode = RightClickMode::TimeSensitive;
+            app.prefs.right_click_mode = RightClickMode::TimeSensitive;
             app.right_click_hold_ms = 250;
             start(&mut app, "PLINE", &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]);
             // Held: opens the menu, PLINE keeps running.
@@ -1603,7 +1603,7 @@ mod tests {
         with_stack(|| {
             for mode in RightClickMode::ALL {
                 let mut app = app();
-                app.right_click_mode = mode;
+                app.prefs.right_click_mode = mode;
                 start(&mut app, "LINE", &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]);
                 app.command_line.input = "C".into();
                 right_click(&mut app);
@@ -1641,7 +1641,7 @@ mod tests {
     fn context_menu_pick_closes_menu_and_resets_enter_cycle() {
         with_stack(|| {
             let mut app = app();
-            app.right_click_mode = RightClickMode::EnterFirst;
+            app.prefs.right_click_mode = RightClickMode::EnterFirst;
             start(&mut app, "LINE", &[(0.0, 0.0), (10.0, 0.0)]);
             right_click(&mut app); // Enter → LINE ends
             right_click(&mut app); // idle → menu
@@ -2186,7 +2186,7 @@ mod quad_tests {
         app.automation_op(r#"{"op":"new"}"#);
         app.tabs[0].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
         let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(200.0, 150.0))));
-        app.quad = true;
+        app.prefs.quad = true;
         app.snapper.snap_enabled = false;
         app.snapper.grid_snap_on = false;
         app.ortho_mode = false;
@@ -2336,7 +2336,7 @@ mod quad_tests {
     fn quad_off_right_click_is_pure_legacy() {
         with_stack(|| {
             let (mut app, _) = quadded_line_app();
-            app.quad = false;
+            app.prefs.quad = false;
             right_click(&mut app);
             assert!(quad_state(&app).is_none());
             assert!(menu_open(&app), "master off: full legacy behaviour");
@@ -2414,7 +2414,7 @@ mod quad_tests {
             let _ = app.update(Message::Quad(QuadMsg::Toggle));
             assert!(quad_state(&app).is_none());
             assert!(app.quad_menu.quad_panels.is_empty());
-            assert!(!app.quad, "the router flip persisted through the option");
+            assert!(!app.prefs.quad, "the router flip persisted through the option");
         });
     }
 
@@ -2427,7 +2427,7 @@ mod quad_tests {
             let _ = app.update(Message::QuadOption(QuadOptionMsg::HoverDelay(9_999)));
             assert_eq!(app.quad_menu.quad_hover_delay_ms, 2_000);
             let _ = app.update(Message::QuadOption(QuadOptionMsg::Quad(false)));
-            assert!(!app.quad);
+            assert!(!app.prefs.quad);
         });
     }
 

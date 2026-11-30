@@ -37,7 +37,7 @@ fn drawing_app(command: &str) -> OpenCADStudio {
     app.snapper.otrack_enabled = false;
     app.ortho_mode = false;
     app.polar_mode = false;
-    app.dynamic_ucs = false;
+    app.prefs.dynamic_ucs = false;
     let _ = app.run_command_line(command);
     assert!(app.tabs[app.active_tab].active_cmd.is_some(), "{command}");
     app
@@ -273,14 +273,14 @@ fn intersection_preview_keeps_canvas_position_between_split_pane_samples() {
 #[test]
 fn dynamic_ucs_point_command_uses_the_exact_button_position() {
     let mut app = drawing_app("LINE");
-    app.dynamic_ucs = true;
+    app.prefs.dynamic_ucs = true;
     let target = glam::DVec3::new(40.0, 30.0, 0.0);
     let at = screen(&app, target);
 
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
 
     assert!((app.last_point.unwrap() - target).length() < 0.001);
-    assert!(app.dynamic_ucs);
+    assert!(app.prefs.dynamic_ucs);
     assert!(app.tabs[app.active_tab].active_cmd.is_some());
 }
 
@@ -303,7 +303,7 @@ fn dynamic_ucs_aligns_drawing_commands_but_not_move_or_copy() {
                 .map(|c| c.name()),
             Some(command)
         );
-        app.dynamic_ucs = true;
+        app.prefs.dynamic_ucs = true;
         let at = screen(&app, glam::DVec3::new(0.0, 0.0, 10.0));
         app.tabs[app.active_tab]
             .scene
@@ -621,7 +621,7 @@ fn rapid_drafting_polar_matches_authoritative_point() {
             let start = screen(&app, glam::DVec3::ZERO);
             let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(start)));
             app.polar_mode = true;
-            app.polar_increment_deg = 90.0;
+            app.prefs.polar_increment_deg = 90.0;
             let first = screen(&app, glam::DVec3::new(20.0, 0.0, 0.0));
             move_to(&mut app, first);
             assert!(app.snap_dwell.is_some());
@@ -663,7 +663,7 @@ fn rapid_drafting_3d_matches_authoritative_z_axis() {
             let anchor = app.last_point.expect("initial LINE point");
             app.ortho_mode = !polar;
             app.polar_mode = polar;
-            app.polar_increment_deg = 90.0;
+            app.prefs.polar_increment_deg = 90.0;
             let first = screen(&app, glam::DVec3::new(0.0, 0.0, 10.0));
             move_to(&mut app, first);
             assert!(app.snap_dwell.is_some());
@@ -936,9 +936,9 @@ fn dynamic_input_guide_anchor_follows_a_wheel_zoom() {
     move_to(&mut app, at);
     let before = app.tabs[i].last_point_screen.expect("guide anchor");
 
-    app.touchpad_pan = false;
+    app.prefs.touchpad_pan = false;
     app.ctrl_down = false;
-    app.zoom_wheel_reversed = false;
+    app.prefs.zoom_wheel_reversed = false;
     let _ = app.update(Message::Viewport(ViewportMsg::Scroll(iced::mouse::ScrollDelta::Lines {
         x: 0.0,
         y: 3.0,

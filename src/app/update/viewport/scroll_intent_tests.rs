@@ -65,9 +65,9 @@ fn smooth_mouse_scroll_changes_camera_zoom_and_honors_reverse() {
 
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
-    app.touchpad_pan = false;
+    app.prefs.touchpad_pan = false;
     app.ctrl_down = false;
-    app.zoom_wheel_reversed = false;
+    app.prefs.zoom_wheel_reversed = false;
     let i = app.active_tab;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
     let before = app.tabs[i].scene.view_state.camera.borrow().distance;
@@ -77,7 +77,7 @@ fn smooth_mouse_scroll_changes_camera_zoom_and_honors_reverse() {
     let zoomed = app.tabs[i].scene.view_state.camera.borrow().distance;
     assert!(zoomed < before, "scroll must zoom instead of panning");
 
-    app.zoom_wheel_reversed = true;
+    app.prefs.zoom_wheel_reversed = true;
     let _ = app.update(Message::Viewport(ViewportMsg::Scroll(scroll)));
     let reversed = app.tabs[i].scene.view_state.camera.borrow().distance;
     assert!(reversed > zoomed, "ZOOMWHEEL must reverse smooth scrolling");

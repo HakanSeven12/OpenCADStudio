@@ -49,7 +49,7 @@ fn open_drawing(path: &Path, windowed: bool) -> OpenCADStudio {
 
 fn reopen_drawing(path: &Path, windowed: bool) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
-    app.backup_on_save = false;
+    app.prefs.backup_on_save = false;
     let opened = request(&mut app, json!({"op":"open","path":path}));
     assert_eq!(opened["ok"], true, "{opened}");
     let tab = &app.tabs[app.active_tab];

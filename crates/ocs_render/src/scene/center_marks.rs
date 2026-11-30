@@ -2,10 +2,8 @@
 
 use super::*;
 use crate::entities::centermark::*;
-use document::entities::{CenterMarkAssociation, CenterMarkSource, CenterMarkSourceKind};
-use document::types::Vector3;
+use document::entities::CenterMarkAssociation;
 use glam::DVec3;
-use ocs_geom::geom2d::{closest_point, Arc as KernelArc, BulgeArc, Curve};
 
 impl Scene {
     pub fn reassociate_center_mark(

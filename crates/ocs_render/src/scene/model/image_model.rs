@@ -3,7 +3,7 @@
 // Holds decoded RGBA pixel data and the world-space quad geometry derived
 // from the RasterImage entity's insertion point, u/v vectors, and pixel size.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 
 
 /// One textured triangle vertex of an image's visible region: an RTE-split

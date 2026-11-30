@@ -1,8 +1,7 @@
 use super::*;
 use crate::entities::transform::WorkingPlane;
-use document::entities::{CenterLineAssociation, CenterLineSource, CenterLineSourceKind};
+use document::entities::CenterLineAssociation;
 use document::objects::XRecordValue;
-use document::types::Vector3;
 use glam::DVec3;
 use ocs_geom::geom2d::{centerline_between, Line as KernelLine};
 pub use crate::entities::centermark::{center_measure_is_relative, resolve_center_measure};

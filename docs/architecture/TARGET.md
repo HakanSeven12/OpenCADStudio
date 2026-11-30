@@ -31,10 +31,10 @@ Each step builds, passes the tests and lands on `main` on its own. A step that m
 5. **Split the crates bottom up**: `ocs_base` (done: `crates/ocs_base`), `ocs_model` (done: `crates/ocs_model`), `ocs_io` (done: `crates/ocs_io`). The application's tests depend on `ocs_base` with its `test-isolation` feature, which keeps them off the user's settings folder, system language and clipboard the way `cfg(test)` does inside the crate, and on `ocs_model` and `ocs_io` with their `test-hooks` features, which build in the counters, locks, fixtures and test helpers they share. What sits above the file code moved out of it first: the exports that draw through the scene (`output`), opening a drawing into the scene (`loader`), and the dimension blocks a save bakes (a registration the scene submits). The application's build details reach the file code's reports as an `ocs_base::BuildInfo` it passes in. A method on a type of a split-out crate lives in that crate; behaviour that needs a higher layer (a GPU vertex layout, say) is a free function up there. The health report measures the split-out crates' sources with `src/`.
 6. **Split `Scene`** into session, view state (camera, panes), render caches and previews; then `ocs_session` and `ocs_render`.
 7. **The command layer:**
-   - a registry in place of the name match;
+   - a registry in place of the name match. Started: a command started by its name alone registers a `crate::command::CommandStart` next to its type (or, for a fixed prompt, next to the code that handles its answer), and the application starts any registered one in one place;
    - a small `CadCommand` core with optional capability traits in place of one trait with 168 methods;
    - `CmdResult` split into document edits and requests to the GUI.
-8. **Split `app` and `Message` by feature**: each feature owns its state, its messages (`Message::Layers(layers::Msg)`) and its view. Then `ocs_ui`.
+8. **Split `app` and `Message` by feature**: each feature owns its state, its messages (`Message::Layers(layers::Msg)`) and its view. Then `ocs_ui`. Started: about 600 of Message's variants sit in an enum in the view that sends them (`Message::Wblock(WblockMsg::Apply)`), and 25 features handle theirs in `src/app/update/<feature>.rs` (`update_<feature>`) rather than in `update_inner`'s match.
 
 Large files are split by the step that touches them, not in a separate pass.
 

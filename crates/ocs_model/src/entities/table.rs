@@ -1026,8 +1026,11 @@ fn formula_over_formula_cells(
     thread_local! {
         static DEPTH: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
     }
+    // ponytail: every level re-evaluates all field cells of the table, so the
+    // cost is (field cells)^depth; two levels cover a Sum over formula cells.
+    // Cache per-cell values if deeper chains are needed.
     let depth = DEPTH.with(|d| d.get());
-    if depth >= 4 {
+    if depth >= 2 {
         return None;
     }
     let mut def = document.fields.get(&field)?;

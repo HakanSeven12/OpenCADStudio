@@ -93,6 +93,11 @@ CRATES = [
 # Same-layer crates a crate may use: rendering reads a session.
 MAY_USE = {("ocs_render", "ocs_session")}
 
+# Same-layer crates a crate's tests may use, as dev-dependencies that make
+# no cycle: the renderer's tests save and reopen drawings through the file
+# code, which never uses the renderer.
+TEST_MAY_USE = {("ocs_render", "ocs_io")}
+
 # The target of a use of an item defined in src/lib.rs.
 CRATE_ROOT = "crate root"
 
@@ -483,6 +488,8 @@ def readiness(root: Path):
         for kind, hits in (("uses", prod), ("test_uses", uses(full[rel], depth, names) - prod)):
             for target, line in hits:
                 if target == mod or (target != CRATE_ROOT and may_use(crate, home.get(target))):
+                    continue
+                if kind == "test_uses" and (crate, home.get(target)) in TEST_MAY_USE:
                     continue
                 files_of = found[crate][kind][f"{mod} -> {target}"]
                 key = f"src/{rel.as_posix()}"

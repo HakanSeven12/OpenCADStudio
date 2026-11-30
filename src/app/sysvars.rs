@@ -2901,10 +2901,9 @@ pub(crate) fn typed_bare(name: &str) -> bool {
             || command_var(name).is_some())
 }
 
-/// SETVAR's listing of the variables it reads and writes: every table's
-/// names (the dimension and mesh variables' included) in alphabetical
-/// order, then the read-only ones.
-pub(crate) fn listing() -> String {
+/// Every variable name the tables answer: the application's and command
+/// rows', the header variables', the dimension and mesh variables'.
+pub(crate) fn names() -> Vec<&'static str> {
     let header = crate::entities::header_vars::HEADER_VARS.iter().map(|var| var.name);
     let app = APP_VARS.iter().flat_map(|var| var.names.iter().copied());
     let command = COMMAND_VARS.iter().flat_map(|var| var.names.iter().copied());
@@ -2918,7 +2917,15 @@ pub(crate) fn listing() -> String {
         header.chain(app).chain(command).chain(dimension).chain(mesh).collect();
     names.sort_unstable();
     names.dedup();
-    format!("SETVAR: {} | CLAYER CELTYPE TEXTSTYLE (read-only)", names.join(" "))
+    names
+}
+
+inventory::submit!(crate::modules::registry::VariableNames(names));
+
+/// SETVAR's listing of the variables it reads and writes: every table's
+/// names in alphabetical order, then the read-only ones.
+pub(crate) fn listing() -> String {
+    format!("SETVAR: {} | CLAYER CELTYPE TEXTSTYLE (read-only)", names().join(" "))
 }
 
 /// COMPARE's overlay colours: an index, a

@@ -9,11 +9,6 @@ use iced::Task;
 use crate::ui::window::wblock::WblockMsg;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::alias_editor::AliasMsg;
-use crate::ui::window::attribute_editor::AttrMsg;
-use crate::ui::window::layer_state_manager::LayerStateMsg;
-use crate::ui::window::layers::LayerMsg;
-use crate::ui::ribbon::RibbonMsg;
-use crate::ui::properties::PropMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
@@ -1427,6 +1422,25 @@ impl OpenCADStudio {
 }
 
 mod dispatch;
+mod m_leader;
+mod scale_manager;
+mod data_extraction;
+mod plugin_panel;
+mod plugin_dialog;
+mod layout_manager;
+mod table_style;
+mod prop;
+mod ribbon;
+mod ml;
+mod drafting;
+mod layer;
+mod layer_state;
+mod options;
+mod parameters;
+mod print;
+mod alias;
+mod shortcut;
+mod wblock;
 
 impl OpenCADStudio {
 

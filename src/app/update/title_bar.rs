@@ -5,7 +5,6 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::title_bar::{DoubleClick, TitleBarMsg};
-use crate::ui::window::options::OptionsMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_title_bar(&mut self, msg: TitleBarMsg) -> Task<Message> {

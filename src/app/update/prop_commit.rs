@@ -6,8 +6,6 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::properties::FieldKey;
-use crate::ui::window::shortcuts::ShortcutMsg;
-use crate::ui::properties::PropMsg;
 
 impl OpenCADStudio {
     /// Apply what was typed into `key`, as Enter on that field would. A field

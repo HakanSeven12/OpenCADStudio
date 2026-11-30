@@ -1,0 +1,630 @@
+//! How the application handles `LayerMsg`, the messages of `crate::ui::window::layers`.
+
+use super::*;
+use crate::ui::window::layers::LayerMsg;
+
+impl OpenCADStudio {
+    pub(super) fn update_layer(&mut self, msg: LayerMsg) -> Task<Message> {
+        match msg {
+            LayerMsg::FileRead(done) => self.finish_layer_file_read(*done),
+            LayerMsg::ToggleVisible(name) => {
+                let i = self.active_tab;
+                let Some(idx) = self.layer_panel_index(i, &name) else {
+                    return Task::none();
+                };
+                // New state = toggle of the clicked row, applied to every target
+                // (the whole selection when the clicked row is part of it) (#236).
+                let on = self.tabs[i].layers.layers.get(idx).map(|l| !l.visible);
+                let targets = self.layer_row_action_targets(i, idx);
+                if let Some(on) = on {
+                    if !targets.is_empty() {
+                        let undo = self.begin_layer_undo(i, "LAYER OFF/ON", &targets);
+                        for name in &targets {
+                            if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                                dl.flags.off = !on;
+                            }
+                            if let Some(pl) = self.tabs[i]
+                                .layers
+                                .layers
+                                .iter_mut()
+                                .find(|l| &l.name == name)
+                            {
+                                pl.visible = on;
+                            }
+                        }
+                        self.tabs[i].scene.invalidate_layer_visibility(&targets);
+                        self.tabs[i].dirty = true;
+                        self.commit_layer_undo(i, undo);
+                        self.command_line.push_output(
+                            crate::tf!(
+                                "{} layer(s) turned {}",
+                                targets.len(),
+                                if on { "on" } else { "off" }
+                            )
+                            .as_ref(),
+                        );
+                        self.sync_ribbon_layers();
+                    }
+                }
+                Task::none()
+            }
+            LayerMsg::Sort(col) => {
+                let i = self.active_tab;
+                self.tabs[i].layers.sort_by(col);
+                // Keep the ribbon dropdown's order (and its toggle indices) in
+                // step with the re-sorted manager table.
+                self.sync_ribbon_layers();
+                Task::none()
+            }
+            LayerMsg::ToggleLock(name) => {
+                let i = self.active_tab;
+                let Some(idx) = self.layer_panel_index(i, &name) else {
+                    return Task::none();
+                };
+                let locked = self.tabs[i].layers.layers.get(idx).map(|l| !l.locked);
+                let targets = self.layer_row_action_targets(i, idx);
+                if let Some(locked) = locked {
+                    if !targets.is_empty() {
+                        let undo = self.begin_layer_undo(i, "LAYER LOCK/UNLOCK", &targets);
+                        for name in &targets {
+                            if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                                dl.flags.locked = locked;
+                            }
+                            if let Some(pl) = self.tabs[i]
+                                .layers
+                                .layers
+                                .iter_mut()
+                                .find(|l| &l.name == name)
+                            {
+                                pl.locked = locked;
+                            }
+                        }
+                        // Lock state changes the display colour in the Model
+                        // view, so invalidate all render dependencies as well
+                        // as the editability state.
+                        self.tabs[i].scene.invalidate_layer_dependencies(&targets);
+                        self.tabs[i].dirty = true;
+                        self.commit_layer_undo(i, undo);
+                        self.command_line.push_output(
+                            crate::tf!(
+                                "{} layer(s) {}",
+                                targets.len(),
+                                if locked { "locked" } else { "unlocked" }
+                            )
+                            .as_ref(),
+                        );
+                        self.sync_ribbon_layers();
+                        self.refresh_properties();
+                    }
+                }
+                Task::none()
+            }
+            LayerMsg::ToggleFreeze(name) => {
+                let i = self.active_tab;
+                let Some(idx) = self.layer_panel_index(i, &name) else {
+                    return Task::none();
+                };
+                let frozen = self.tabs[i].layers.layers.get(idx).map(|l| !l.frozen);
+                let mut targets = self.layer_row_action_targets(i, idx);
+                // The current layer can't be frozen; thawing it is fine.
+                if frozen == Some(true) {
+                    let current = self.tabs[i]
+                        .scene
+                        .document
+                        .header
+                        .current_layer_name
+                        .clone();
+                    let before = targets.len();
+                    targets.retain(|name| !name.eq_ignore_ascii_case(&current));
+                    if targets.len() < before {
+                        self.command_line.push_info(
+                            crate::t!("The current layer can't be frozen — skipped.").as_ref(),
+                        );
+                    }
+                }
+                if let Some(frozen) = frozen {
+                    if !targets.is_empty() {
+                        let undo = self.begin_layer_undo(i, "LAYER FREEZE", &targets);
+                        for name in &targets {
+                            if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                                if frozen {
+                                    dl.freeze();
+                                } else {
+                                    dl.thaw();
+                                }
+                            }
+                            if let Some(pl) = self.tabs[i]
+                                .layers
+                                .layers
+                                .iter_mut()
+                                .find(|l| &l.name == name)
+                            {
+                                pl.frozen = frozen;
+                            }
+                        }
+                        self.tabs[i].scene.invalidate_layer_visibility(&targets);
+                        self.tabs[i].dirty = true;
+                        self.commit_layer_undo(i, undo);
+                        self.command_line.push_output(
+                            crate::tf!(
+                                "{} layer(s) {}",
+                                targets.len(),
+                                if frozen { "frozen" } else { "thawed" }
+                            )
+                            .as_ref(),
+                        );
+                        self.sync_ribbon_layers();
+                    }
+                }
+                Task::none()
+            }
+            LayerMsg::TogglePlot(name) => {
+                let i = self.active_tab;
+                let Some(idx) = self.layer_panel_index(i, &name) else {
+                    return Task::none();
+                };
+
+                let plottable = self.tabs[i]
+                    .layers
+                    .layers
+                    .get(idx)
+                    .map(|layer| !layer.plottable);
+
+                let targets = self.layer_row_action_targets(i, idx);
+
+                if let Some(plottable) = plottable {
+                    if !targets.is_empty() {
+                        let undo = self.begin_layer_undo(i, "LAYER PLOT/NOPLOT", &targets);
+
+                        for name in &targets {
+                            if let Some(layer) = self.tabs[i].scene.document.layers.get_mut(name) {
+                                layer.is_plottable = plottable;
+                            }
+
+                            if let Some(layer) = self.tabs[i]
+                                .layers
+                                .layers
+                                .iter_mut()
+                                .find(|layer| &layer.name == name)
+                            {
+                                layer.plottable = plottable;
+                            }
+                        }
+
+                        // Like the other toggles, no re-sort: the row stays
+                        // under the pointer.
+                        self.tabs[i].scene.invalidate_layer_dependencies(&targets);
+
+                        self.tabs[i].dirty = true;
+                        self.commit_layer_undo(i, undo);
+
+                        self.command_line.push_output(
+                            crate::tf!(
+                                "{} layer(s) set to {}",
+                                targets.len(),
+                                if plottable { "Plot" } else { "No Plot" }
+                            )
+                            .as_ref(),
+                        );
+                    }
+                }
+
+                Task::none()
+            }
+            LayerMsg::ToggleVpFreeze(name, vp_col_idx) => {
+                let Some(idx) = self.layer_panel_index(self.active_tab, &name) else {
+                    return Task::none();
+                };
+                self.on_layer_toggle_vp_freeze(idx, vp_col_idx)
+            }
+            LayerMsg::New => self.on_layer_new(),
+            LayerMsg::NewVpFrozen => self.on_layer_new_with(true),
+            LayerMsg::Menu(name, action) => self.on_layer_menu(name, action),
+            LayerMsg::Delete => self.on_layer_delete(),
+            LayerMsg::DeleteConfirm => self.on_layer_delete_confirm(),
+            LayerMsg::SetCurrent => self.on_layer_set_current(),
+            LayerMsg::Select(name) => {
+                let i = self.active_tab;
+                let Some(idx) = self.layer_panel_index(i, &name) else {
+                    return Task::none();
+                };
+                if self.tabs[i].layers.editing.is_some() {
+                    return Task::done(Message::Layer(LayerMsg::RenameCommit));
+                }
+                let (shift, ctrl) = (self.shift_down, self.ctrl_down);
+                let panel = &mut self.tabs[i].layers;
+                panel.tree_rename = None;
+                // The press may become a drag onto a group in the tree.
+                panel.dragging = true;
+                panel.tree_focus = false;
+                if ctrl {
+                    // Ctrl/Cmd-click toggles this row in the selection.
+                    if let Some(pos) = panel.selected_multi.iter().position(|&x| x == idx) {
+                        panel.selected_multi.remove(pos);
+                    } else {
+                        panel.selected_multi.push(idx);
+                    }
+                } else if shift {
+                    // Shift-click selects the range from the anchor to here —
+                    // visible rows only, so filtered-out rows between them
+                    // cannot join bulk edits/deletes (#50).
+                    let anchor = panel.selected.unwrap_or(idx);
+                    let (lo, hi) = (anchor.min(idx), anchor.max(idx));
+                    let visible: std::collections::HashSet<usize> =
+                        panel.visible_indices().into_iter().collect();
+                    panel.selected_multi = (lo..=hi).filter(|r| visible.contains(r)).collect();
+                } else if !panel.selected_multi.contains(&idx) {
+                    // Plain click collapses to this row — but NOT when it is
+                    // already part of a multi-selection, so clicking a property
+                    // combo (linetype / lineweight) on one of the selected rows
+                    // keeps the selection and the edit stays bulk (#236).
+                    panel.selected_multi = vec![idx];
+                }
+                panel.selected = Some(idx);
+                panel.keys_active = true;
+                Task::none()
+            }
+            LayerMsg::RenameStart(name) => {
+                // Ctrl/Shift on a name extends the selection, as on the rest
+                // of the row; it does not start a rename (#2610).
+                if self.ctrl_down || self.shift_down {
+                    return self.update(Message::Layer(LayerMsg::Select(name)));
+                }
+                let i = self.active_tab;
+                let Some(idx) = self.layer_panel_index(i, &name) else {
+                    return Task::none();
+                };
+                self.tabs[i].layers.selected = Some(idx);
+                self.tabs[i].layers.selected_multi = vec![idx];
+                self.tabs[i].layers.edit_buf = name.clone();
+                self.tabs[i].layers.editing = Some(name);
+                focus_layer_name_field()
+            }
+            LayerMsg::RenameEdit(s) => {
+                let i = self.active_tab;
+                self.tabs[i].layers.edit_buf = s;
+                Task::none()
+            }
+            LayerMsg::RenameCommit => self.on_layer_rename_commit(),
+            LayerMsg::RenameFocus(focused) => {
+                let layers = &self.tabs[self.active_tab].layers;
+                let typed = layers
+                    .editing
+                    .as_ref()
+                    .is_some_and(|name| *name != layers.edit_buf);
+                if typed && focused != Some(crate::ui::window::layers::rename_input_id()) {
+                    return self.commit_layer_rename(false);
+                }
+                Task::none()
+            }
+            LayerMsg::ColorPickerToggle(name) => {
+                let i = self.active_tab;
+                let Some(idx) = self.layer_panel_index(i, &name) else {
+                    return Task::none();
+                };
+                let panel = &mut self.tabs[i].layers;
+                if panel.color_picker_row.as_deref() == Some(name.as_str()) {
+                    panel.color_picker_row = None;
+                    panel.color_full_palette = false;
+                } else {
+                    panel.color_picker_row = Some(name);
+                    panel.color_full_palette = false;
+                    panel.selected = Some(idx);
+                    // Opening the swatch on a row outside the current
+                    // multi-selection narrows to just that row; on a selected
+                    // row it keeps the multi-selection so the pick applies to all.
+                    if !panel.selected_multi.contains(&idx) {
+                        panel.selected_multi = vec![idx];
+                    }
+                }
+                Task::none()
+            }
+            LayerMsg::ColorMorePalette => {
+                let i = self.active_tab;
+                self.tabs[i].layers.color_full_palette = !self.tabs[i].layers.color_full_palette;
+                Task::none()
+            }
+            LayerMsg::ColorSet(color) => self.set_layer_color(color, None),
+            LayerMsg::LinetypeSet(lt) => {
+                let i = self.active_tab;
+                let names = self.selected_layer_names(i);
+                if !names.is_empty() {
+                    let mut undo = self.begin_layer_undo(i, "LAYER LINETYPE", &names);
+                    if !self.tabs[i]
+                        .scene
+                        .document
+                        .line_types
+                        .iter()
+                        .any(|entry| entry.name.eq_ignore_ascii_case(&lt))
+                    {
+                        undo.capture_structure(&mut self.tabs[i].scene.document);
+                        let _ = self.ensure_tab_catalog_linetype(i, &lt);
+                    }
+                    for name in &names {
+                        if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            dl.line_type = lt.clone();
+                        }
+                    }
+                    for pl in self.tabs[i].layers.layers.iter_mut() {
+                        if names.contains(&pl.name) {
+                            pl.linetype = lt.clone();
+                        }
+                    }
+                    self.tabs[i].dirty = true;
+                    self.commit_layer_undo(i, undo);
+                    // Linetype is baked into the cached wires; repaint.
+                    self.tabs[i].scene.invalidate_layer_dependencies(&names);
+                }
+                Task::none()
+            }
+            LayerMsg::LineweightSet(lw) => {
+                let i = self.active_tab;
+                let names = self.selected_layer_names(i);
+                if !names.is_empty() {
+                    let undo = self.begin_layer_undo(i, "LAYER LINEWEIGHT", &names);
+                    for name in &names {
+                        if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            dl.line_weight = lw;
+                        }
+                    }
+                    for pl in self.tabs[i].layers.layers.iter_mut() {
+                        if names.contains(&pl.name) {
+                            pl.lineweight = lw;
+                        }
+                    }
+                    self.tabs[i].dirty = true;
+                    self.commit_layer_undo(i, undo);
+                    // Lineweight is baked into the cached wires; repaint.
+                    self.tabs[i].scene.invalidate_layer_dependencies(&names);
+                }
+                Task::none()
+            }
+            LayerMsg::TransparencyEdit(name, s) => {
+                let i = self.active_tab;
+                if self.layer_panel_index(i, &name).is_none() {
+                    return Task::none();
+                }
+                // Another row's typed value is applied before this one starts.
+                let other = self.tabs[i]
+                    .layers
+                    .transparency_edit
+                    .as_ref()
+                    .is_some_and(|(editing, _)| *editing != name);
+                let task = if other {
+                    self.on_layer_transparency_commit()
+                } else {
+                    Task::none()
+                };
+                self.tabs[i].layers.transparency_edit = Some((name, s));
+                task
+            }
+            LayerMsg::TransparencyCommit => self.on_layer_transparency_commit(),
+            LayerMsg::DescriptionEdit(name, s) => {
+                let i = self.active_tab;
+                if self.layer_panel_index(i, &name).is_none() {
+                    return Task::none();
+                }
+                let other = self.tabs[i]
+                    .layers
+                    .description_edit
+                    .as_ref()
+                    .is_some_and(|(editing, _)| *editing != name);
+                let task = if other {
+                    self.on_layer_description_commit()
+                } else {
+                    Task::none()
+                };
+                self.tabs[i].layers.description_edit = Some((name, s));
+                task
+            }
+            LayerMsg::DescriptionCommit => self.on_layer_description_commit(),
+            LayerMsg::DescriptionFocus(focused) => {
+                if focused != Some(crate::ui::window::layers::description_input_id()) {
+                    return self.on_layer_description_commit();
+                }
+                Task::none()
+            }
+            LayerMsg::TransparencyFocus(focused) => {
+                if focused != Some(crate::ui::window::layers::transparency_input_id()) {
+                    return self.on_layer_transparency_commit();
+                }
+                Task::none()
+            }
+            LayerMsg::Show(node) => {
+                let i = self.active_tab;
+                let panel = &mut self.tabs[i].layers;
+                // A press on the tree is never the end of a row drag: one
+                // released elsewhere must not file the layers here.
+                panel.dragging = false;
+                panel.drag_over = None;
+                // A rename open on another node ends with the click.
+                if panel.tree_rename.as_ref().is_some_and(|(n, _)| *n != node) {
+                    panel.tree_rename = None;
+                }
+                panel.view = node;
+                panel.tree_focus = true;
+                panel.keys_active = true;
+                if self.ribbon_layers_follow_filter {
+                    self.sync_ribbon_layers();
+                }
+                Task::none()
+            }
+            LayerMsg::TreeRenameEdit(typed) => {
+                let i = self.active_tab;
+                if let Some((_, name)) = self.tabs[i].layers.tree_rename.as_mut() {
+                    *name = typed;
+                }
+                Task::none()
+            }
+            LayerMsg::TreeRenameCommit => self.on_layer_tree_rename_commit(),
+            LayerMsg::TreeRenameCancel => {
+                let i = self.active_tab;
+                self.tabs[i].layers.tree_rename = None;
+                Task::none()
+            }
+            LayerMsg::NodeEye(node) => {
+                let i = self.active_tab;
+                let panel = &mut self.tabs[i].layers;
+                let members = panel.node_layers(&node);
+                let all_on = !members.is_empty() && members.iter().all(|m| panel.eye_on(m));
+                panel
+                    .eye_layers
+                    .retain(|l| !members.iter().any(|m| m.eq_ignore_ascii_case(l)));
+                if !all_on {
+                    panel.eye_layers.extend(members);
+                }
+                panel.highlight_key = None;
+                if panel.eye_layers.is_empty() {
+                    panel.highlighted = 0;
+                    self.tabs[i].scene.set_filter_preview_highlights(&[]);
+                }
+                self.refresh_layer_counts();
+                Task::none()
+            }
+            LayerMsg::SaveSearch => self.on_layer_save_search(),
+            LayerMsg::RibbonFollows(on) => {
+                self.ribbon_layers_follow_filter = on;
+                let i = self.active_tab;
+                self.tabs[i].layers.ribbon_follows = on;
+                self.sync_ribbon_layers();
+                self.save_config();
+                Task::none()
+            }
+            LayerMsg::MoreMenu(open) => {
+                let i = self.active_tab;
+                self.tabs[i].layers.more_menu = open;
+                Task::none()
+            }
+            LayerMsg::MoreRun(msg) => {
+                let i = self.active_tab;
+                self.tabs[i].layers.more_menu = false;
+                self.update(*msg)
+            }
+            LayerMsg::SearchOpen(open) => {
+                let i = self.active_tab;
+                self.tabs[i].layers.search_open = open;
+                Task::none()
+            }
+            LayerMsg::DragEnd => {
+                let i = self.active_tab;
+                let panel = &mut self.tabs[i].layers;
+                panel.dragging = false;
+                panel.drag_over = None;
+                Task::none()
+            }
+            LayerMsg::DragOver(group) => {
+                let i = self.active_tab;
+                let panel = &mut self.tabs[i].layers;
+                if panel.dragging {
+                    panel.drag_over = group;
+                }
+                Task::none()
+            }
+            LayerMsg::Drop(group) => {
+                let i = self.active_tab;
+                let panel = &mut self.tabs[i].layers;
+                let dropped = panel.dragging;
+                panel.dragging = false;
+                panel.drag_over = None;
+                if dropped {
+                    let layers = panel.selected_names();
+                    if !layers.is_empty() {
+                        self.set_layer_group(i, &group, &layers, true);
+                    }
+                }
+                Task::none()
+            }
+            LayerMsg::TreeSection(section) => {
+                let i = self.active_tab;
+                self.tabs[i].layers.toggle_section(section);
+                Task::none()
+            }
+            LayerMsg::Invert(on) => {
+                let i = self.active_tab;
+                self.tabs[i].layers.invert = on;
+                Task::none()
+            }
+            LayerMsg::Eye(name) => {
+                let i = self.active_tab;
+                let panel = &mut self.tabs[i].layers;
+                if panel.eye_on(&name) {
+                    panel.eye_layers.retain(|l| !l.eq_ignore_ascii_case(&name));
+                } else {
+                    panel.eye_layers.push(name);
+                }
+                panel.highlight_key = None;
+                if panel.eye_layers.is_empty() {
+                    panel.highlighted = 0;
+                    self.tabs[i].scene.set_filter_preview_highlights(&[]);
+                }
+                self.refresh_layer_counts();
+                Task::none()
+            }
+            LayerMsg::FilterEdit(name) => self.on_layer_filter_edit(name),
+            LayerMsg::TreeAction(node, action) => self.on_layer_tree_action(node, action),
+            LayerMsg::GroupNew => {
+                let i = self.active_tab;
+                let name = self.next_layer_group_name(i);
+                let layers = self.tabs[i].layers.selected_names();
+                self.set_layer_group(i, &name, &layers, true);
+                self.tabs[i].layers.set_group(Some(name));
+                Task::none()
+            }
+            LayerMsg::GroupAdd(name) => {
+                let i = self.active_tab;
+                let layers = self.tabs[i].layers.selected_names();
+                self.set_layer_group(i, &name, &layers, true);
+                Task::none()
+            }
+            LayerMsg::GroupRemove => {
+                let i = self.active_tab;
+                if let Some(name) = self.tabs[i].layers.shown_group().cloned() {
+                    let layers = self.tabs[i].layers.selected_names();
+                    self.set_layer_group(i, &name, &layers, false);
+                }
+                Task::none()
+            }
+            LayerMsg::GroupDelete => {
+                let i = self.active_tab;
+                if let Some(name) = self.tabs[i].layers.shown_group().cloned() {
+                    self.tabs[i].layers.set_group(None);
+                    self.delete_layer_group_named(i, &name);
+                }
+                Task::none()
+            }
+            LayerMsg::ManagerFilterChanged(f) => {
+                let i = self.active_tab;
+                self.tabs[i].layers.filter = f;
+                Task::none()
+            }
+            LayerMsg::ColumnsShowAll => {
+                crate::ui::window::layers::show_all_columns();
+                self.save_config();
+                Task::none()
+            }
+            LayerMsg::ColumnToggle(col) => {
+                crate::ui::window::layers::toggle_column(col);
+                self.save_config();
+                Task::none()
+            }
+            LayerMsg::ColumnMove(col, past) => {
+                crate::ui::window::layers::move_column(col, past);
+                self.save_config();
+                Task::none()
+            }
+            LayerMsg::NameColGrab => {
+                // Start a Name-column divider drag; the dock's pointer capture
+                // feeds it (see `on_dock`).
+                self.dock_drag = Some(crate::ui::dock::DockDrag::LayerColumn(None));
+                self.dock_drag_last = None;
+                Task::none()
+            }
+            LayerMsg::ColGrab(col) => {
+                // Another column's divider: the same capture sizes it.
+                self.dock_drag = Some(crate::ui::dock::DockDrag::LayerColumn(Some(col)));
+                self.dock_drag_last = None;
+                Task::none()
+            }
+        }
+    }
+}

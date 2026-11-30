@@ -611,14 +611,15 @@ mod tests {
     }
 
     #[test]
-    fn an_existing_text_is_not_emptied_and_a_new_empty_one_is_dropped() {
+    fn save_and_close_erases_an_emptied_text_and_a_new_empty_one_is_dropped() {
         let (mut app, h) = with_text("ab");
         let ed = app.mtext_editor.as_mut().unwrap();
         ed.sel = Some((0, 2));
         app.mtext_delete();
-        assert!(!app.mtext_commit());
-        assert!(app.mtext_editor.is_some());
-        assert_eq!(mt_of(&app, h).value, "ab");
+        assert!(app.mtext_commit());
+        assert!(app.mtext_editor.is_none());
+        let i = app.active_tab;
+        assert!(app.tabs[i].scene.session.document.get_entity(h).is_none());
         let mut app = self::app();
         app.open_mtext_editor(DVec3::ZERO, None, "", 2.5, None);
         assert!(!app.mtext_commit());

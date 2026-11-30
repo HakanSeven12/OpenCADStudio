@@ -253,6 +253,35 @@ impl OpenCADStudio {
             ),
             _ => return None,
         };
+        // What the table's formulas must follow, as in a spreadsheet.
+        use crate::entities::table::TableLineEdit;
+        let line_edit = match cmd {
+            "_TCELLROWABOVE" => Some(TableLineEdit::InsertRows {
+                at: r0,
+                count: r1 - r0 + 1,
+            }),
+            "_TCELLROWBELOW" => Some(TableLineEdit::InsertRows {
+                at: r1 + 1,
+                count: r1 - r0 + 1,
+            }),
+            "_TCELLDELROWS" => Some(TableLineEdit::DeleteRows {
+                first: r0,
+                last: r1,
+            }),
+            "_TCELLCOLLEFT" => Some(TableLineEdit::InsertColumns {
+                at: c0,
+                count: c1 - c0 + 1,
+            }),
+            "_TCELLCOLRIGHT" => Some(TableLineEdit::InsertColumns {
+                at: c1 + 1,
+                count: c1 - c0 + 1,
+            }),
+            "_TCELLDELCOLS" => Some(TableLineEdit::DeleteColumns {
+                first: c0,
+                last: c1,
+            }),
+            _ => None,
+        };
         let handle = cells.table;
         if self.tabs[i].scene.is_layer_locked(handle) {
             self.command_line.push_info("1 was on a locked layer.");
@@ -271,6 +300,13 @@ impl OpenCADStudio {
         {
             **target = table;
             target.block_record_handle = None;
+        }
+        if let Some(edit) = line_edit {
+            crate::entities::table::remap_table_formulas(
+                &mut self.tabs[i].scene.document,
+                handle,
+                edit,
+            );
         }
         self.tabs[i]
             .scene
@@ -2458,5 +2494,110 @@ mod tests {
                 "{cmd} at {pick:?}: row heights {after:?}"
             );
         }
+    }
+
+    /// A row or column inserted or deleted with the cell tools keeps every
+    /// formula on the cells it read, as a spreadsheet does: a formula field
+    /// (in the store it is evaluated from and in the object that is saved)
+    /// and a typed formula alike. A formula whose cell was deleted shows
+    /// #REF!, not "####".
+    #[test]
+    fn inserted_and_deleted_rows_and_columns_keep_the_formulas_on_their_cells() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let mut t = Table::new(Vector3::ZERO, 6, 4);
+        t.set_cell_text(0, 0, "=(D5*515)/1000");
+        t.set_cell_text(0, 1, "=D5+1");
+        t.set_cell_text(4, 3, "1000");
+        let handle = app.tabs[i]
+            .scene
+            .add_entity(document::EntityType::Table(Box::new(t)));
+        assert!(crate::entities::table::typed_formula_to_field(
+            &mut app.tabs[i].scene.document,
+            handle,
+            0,
+            0
+        ));
+        let check =
+            |app: &OpenCADStudio, step: &str, code: &str, shown: (&str, &str), typed: &str| {
+                use document::objects::ObjectType;
+                let document = &app.tabs[app.active_tab].scene.document;
+                let Some(document::EntityType::Table(t)) = document.get_entity(handle) else {
+                    panic!("{step}: table");
+                };
+                let container = t.cell(0, 0).unwrap().contents[0].field_handle.unwrap();
+                let Some(ObjectType::Field(container)) = document.objects.get(&container) else {
+                    panic!("{step}: container field");
+                };
+                let child = container.child_fields[0];
+                let Some(ObjectType::Field(saved)) = document.objects.get(&child) else {
+                    panic!("{step}: formula field");
+                };
+                assert_eq!(saved.code, code, "{step}: saved formula");
+                assert_eq!(
+                    document.fields[&child].code, code,
+                    "{step}: evaluated formula"
+                );
+                let show = |column| {
+                    crate::entities::table::content_display_value(
+                        document,
+                        t,
+                        &t.cell(0, column).unwrap().contents[0],
+                    )
+                };
+                assert_eq!((show(0).as_str(), show(1).as_str()), shown, "{step}: shown");
+                assert_eq!(
+                    t.cell(0, 1).unwrap().text_value(),
+                    typed,
+                    "{step}: typed formula"
+                );
+            };
+        check(
+            &app,
+            "before",
+            r"\AcExpr ((D5*515)/1000)",
+            ("515", "1001"),
+            "=D5+1",
+        );
+        let run = |app: &mut OpenCADStudio, cmd: &str, cell: (usize, usize)| {
+            app.tabs[i]
+                .scene
+                .select_table_cells(crate::scene::TableCellSelection {
+                    table: handle,
+                    anchor: cell,
+                    end: cell,
+                });
+            let _ = app.dispatch_table_cells(cmd, i);
+        };
+        // A row below row 3: the value moves down to D6.
+        run(&mut app, "_TCELLROWBELOW", (2, 0));
+        // A column left of column C: it moves right to E6.
+        run(&mut app, "_TCELLCOLLEFT", (0, 2));
+        check(
+            &app,
+            "inserted",
+            r"\AcExpr ((E6*515)/1000)",
+            ("515", "1001"),
+            "=E6+1",
+        );
+        // A row deleted above it: back up to E5.
+        run(&mut app, "_TCELLDELROWS", (2, 0));
+        check(
+            &app,
+            "deleted above",
+            r"\AcExpr ((E5*515)/1000)",
+            ("515", "1001"),
+            "=E5+1",
+        );
+        // Its own row deleted.
+        run(&mut app, "_TCELLDELROWS", (4, 0));
+        check(
+            &app,
+            "deleted",
+            r"\AcExpr ((#REF!*515)/1000)",
+            ("#REF!", "#REF!"),
+            "=#REF!+1",
+        );
     }
 }

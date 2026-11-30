@@ -351,6 +351,38 @@ impl OpenCADStudio {
                         // The stored picture no longer shows the cells: draw
                         // from them, and redraw the picture.
                         table.block_record_handle = None;
+                        // The table's formulas follow their cells, as in a
+                        // spreadsheet.
+                        use crate::entities::table::TableLineEdit;
+                        let line_edit = match &action {
+                            TableAction::InsertRow(row) => {
+                                Some(TableLineEdit::InsertRows { at: *row, count: 1 })
+                            }
+                            TableAction::DeleteRow(row) => Some(TableLineEdit::DeleteRows {
+                                first: *row,
+                                last: *row,
+                            }),
+                            TableAction::InsertColumn(column) => {
+                                Some(TableLineEdit::InsertColumns {
+                                    at: *column,
+                                    count: 1,
+                                })
+                            }
+                            TableAction::DeleteColumn(column) => {
+                                Some(TableLineEdit::DeleteColumns {
+                                    first: *column,
+                                    last: *column,
+                                })
+                            }
+                            _ => None,
+                        };
+                        if let Some(edit) = line_edit {
+                            crate::entities::table::remap_table_formulas(
+                                &mut self.tabs[i].scene.document,
+                                *handle,
+                                edit,
+                            );
+                        }
                     }
                     changed |= changed_before;
                 }

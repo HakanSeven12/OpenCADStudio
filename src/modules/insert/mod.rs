@@ -44,6 +44,15 @@ const IMPORT_ICON: IconKind = IconKind::Svg(include_bytes!("../../../assets/icon
 const FRAMES_ICON: IconKind =
     IconKind::Svg(include_bytes!("../../../assets/icons/underlay_frames.svg"));
 
+#[cfg(not(target_arch = "wasm32"))]
+fn word_import_label() -> &'static str {
+    if crate::io::office::soffice().is_some() {
+        "Word Import (DOCX)"
+    } else {
+        "Word Import (LibreOffice required)"
+    }
+}
+
 pub struct InsertModule;
 
 impl CadModule for InsertModule {
@@ -181,6 +190,8 @@ impl CadModule for InsertModule {
                             icon: IMPORT_ICON,
                             items: vec![
                                 ("PDFIMPORT;FILE", "PDF Import", underlay_layers::ICON),
+                                #[cfg(not(target_arch = "wasm32"))]
+                                ("DOCXIMPORT", word_import_label(), IMPORT_ICON),
                                 ("DGNIMPORT", "DGN Import", underlay_layers::ICON),
                                 ("IFC2PLAN", "IFC Floor Plan", IMPORT_ICON),
                                 ("IMPORT", "Import…", IMPORT_ICON),

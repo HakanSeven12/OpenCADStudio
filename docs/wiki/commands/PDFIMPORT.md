@@ -1,6 +1,6 @@
 ---
 summary: Turns the vector content of a PDF underlay or PDF file into drawing objects.
-related: PDFATTACH, PDFSHXTEXT, TXT2MTXT, PDFCLIP
+related: DOCXIMPORT, PDFATTACH, PDFSHXTEXT, TXT2MTXT, PDFCLIP
 ribbon: Insert tab › Import panel
 ---
 

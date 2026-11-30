@@ -22,8 +22,18 @@ pub const ATTRIBUTE_GRIP_BASE: usize = 1;
 const PDF_PAGE_APP: &str = "OCS_PDF_PAGE";
 const PDF_CORNER_GRIP: usize = 1 << 24;
 
-pub fn set_pdf_page_size(insert: &mut Insert, [width, height]: [f64; 2]) {
+pub fn set_pdf_page_size(
+    document: &mut Document,
+    insert: &mut Insert,
+    [width, height]: [f64; 2],
+) {
     use document::xdata::{ExtendedDataRecord, XDataValue};
+    // XData names a registered application, or a DWG save drops it.
+    if !document.app_ids.contains(PDF_PAGE_APP) {
+        let mut app = document::tables::AppId::new(PDF_PAGE_APP);
+        app.handle = document.allocate_handle();
+        let _ = document.app_ids.add(app);
+    }
     let mut record = ExtendedDataRecord::new(PDF_PAGE_APP);
     record.add_value(XDataValue::Real(width));
     record.add_value(XDataValue::Real(height));
@@ -532,13 +542,11 @@ mod tests {
         document
     }
 
-    /// #1259: selecting a block showed only the insertion grip, so there was no
-    /// handle to pick an attribute up by and nowhere to drop it.
     #[test]
     fn pdf_resize_grip_scales_a_rotated_insert_around_its_insertion_point() {
         let mut insert = Insert::new("PDF", Vector3::new(10.0, 15.0, 0.0));
         assert_eq!(grips(&insert).len(), 1);
-        set_pdf_page_size(&mut insert, [20.0, 30.0]);
+        set_pdf_page_size(&mut Document::new(), &mut insert, [20.0, 30.0]);
         insert.rotation = 0.8;
         let corner = grips(&insert)[1].clone();
         let anchor = grips(&insert)[0].world;
@@ -550,6 +558,8 @@ mod tests {
         assert!((insert.y_scale() - 1.5).abs() < 1e-9);
     }
 
+    /// #1259: selecting a block showed only the insertion grip, so there was no
+    /// handle to pick an attribute up by and nowhere to drop it.
     #[test]
     fn each_attribute_offers_its_own_grip() {
         let ins = block_with(vec![

@@ -294,7 +294,11 @@ impl OpenCADStudio {
                 if let Some(size) = page_size {
                     insert.insert_point = underlay.insertion_point;
                     insert.rotation = underlay.rotation;
-                    crate::entities::insert::set_pdf_page_size(&mut insert, size);
+                    crate::entities::insert::set_pdf_page_size(
+                        &mut scene.session.document,
+                        &mut insert,
+                        size,
+                    );
                 }
                 insert.common.layer = current_layer;
                 scene.add_entity(document::EntityType::Insert(insert));

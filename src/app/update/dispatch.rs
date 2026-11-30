@@ -645,7 +645,9 @@ impl OpenCADStudio {
                     .map(|e| e.to_string_lossy().to_lowercase())
                     .unwrap_or_default();
                 #[cfg(not(target_arch = "wasm32"))]
-                if ext == "pdf" && self.tabs.get(self.active_tab).is_some_and(|tab| !tab.is_start) {
+                if ext == "pdf"
+                    && self.tabs.get(self.active_tab).is_some_and(|tab| !tab.is_start)
+                {
                     return self.open_pdf_import_file(&path.to_string_lossy());
                 }
                 if ext == "scr" {

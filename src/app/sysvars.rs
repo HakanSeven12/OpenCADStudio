@@ -1375,7 +1375,7 @@ fn setvar_navvcubeopacity(
             Ok(n) if n <= 100 => {
                 app.navvcube_opacity = n;
                 for tab in &app.tabs {
-                    tab.scene.viewcube_opacity.set(f32::from(n) / 100.0);
+                    tab.scene.view_state.viewcube_opacity.set(f32::from(n) / 100.0);
                 }
                 Ok((format!("NAVVCUBEOPACITY = {n}"), true))
             }

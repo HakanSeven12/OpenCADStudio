@@ -798,7 +798,7 @@ impl OpenCADStudio {
                     *text = None;
                 }
                 self.tabs[i].active_cmd = Some(Box::new(MleaderStyleTextCommand));
-                let pos = self.tabs[i].scene.camera.borrow().target;
+                let pos = self.tabs[i].scene.view_state.camera.borrow().target;
                 return self.apply_cmd_result(crate::command::CmdResult::SuspendForMTextInput {
                     pos,
                     initial,

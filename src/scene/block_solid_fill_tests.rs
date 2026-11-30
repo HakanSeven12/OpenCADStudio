@@ -29,7 +29,7 @@ fn arrow(normal: Vector3) -> EntityType {
 
 /// The fills of the planar solids a scene draws in model space.
 fn solid_fills(scene: &mut Scene) -> Vec<WireModel> {
-    let camera = scene.camera.borrow().clone();
+    let camera = scene.view_state.camera.borrow().clone();
     let wires = scene.model_tile_wires_arc(0, &camera, 1.0, 1.0);
     crate::scene::model::instance_model::expand_stubs(&wires)
         .iter()

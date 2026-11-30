@@ -3435,7 +3435,7 @@ impl super::Scene {
         let (view_rot, eye) = if let Some((cam, _)) = &edit_frame {
             (cam.view_proj_rte(bounds), cam.eye())
         } else {
-            let cam = self.camera.borrow();
+            let cam = self.view_state.camera.borrow();
             (cam.view_proj_rte(bounds), cam.eye())
         };
         let mut placements = set
@@ -3964,7 +3964,7 @@ mod tests {
             (scale, from_picture, picture_text)
         };
         let zoom = |scene: &mut super::super::Scene, world_per_pixel: f32| {
-            scene.last_world_per_pixel.set(world_per_pixel);
+            scene.view_state.last_world_per_pixel.set(world_per_pixel);
             scene.camera_generation += 1;
             scene.refresh_dynamic_dimension_scales(false);
         };

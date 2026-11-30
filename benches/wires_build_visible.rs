@@ -42,14 +42,14 @@ fn build_scene() -> Scene {
             Vector3::new(x + 8.0, y + 2.0, 0.0),
         )));
     }
-    let cam = scene.camera.borrow().clone();
+    let cam = scene.view_state.camera.borrow().clone();
     let _ = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);
     scene
 }
 
 fn main() {
     let mut scene = build_scene();
-    let cam = scene.camera.borrow().clone();
+    let cam = scene.view_state.camera.borrow().clone();
     println!("wires_build_visible bench (model_lines={MODEL_LINES}, blocks={BLOCK_DEFS}x{ENTITIES_PER_BLOCK})");
 
     let mut sink = 0usize;

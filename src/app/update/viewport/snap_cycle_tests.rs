@@ -48,7 +48,7 @@ fn two_lines_app(modes: &[SnapType]) -> OpenCADStudio {
 fn screen(app: &OpenCADStudio, point: DVec3) -> Point {
     let p = app.tabs[app.active_tab]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(
             point,

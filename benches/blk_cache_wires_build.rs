@@ -166,7 +166,7 @@ fn build_scene() -> (Scene, Vec<(Handle, Insert)>) {
         )));
     }
 
-    let cam = scene.camera.borrow().clone();
+    let cam = scene.view_state.camera.borrow().clone();
     let _ = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);
     (scene, inserts)
 }
@@ -221,7 +221,7 @@ fn expand_all(doc: &document::Document, cache: &BlockCache, inserts: &[(Handle, 
 fn main() {
     let (mut scene, inserts) = build_scene();
     let depth_map = scene.draw_depth_map();
-    let cam = scene.camera.borrow().clone();
+    let cam = scene.view_state.camera.borrow().clone();
     let bg = [0.0_f32, 0.0, 0.0, 1.0];
     assert_eq!(AcadColor::WHITE, AcadColor::Index(7));
 

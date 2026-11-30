@@ -224,7 +224,7 @@ impl OpenCADStudio {
         };
         let (camera, bounds) = match edit_frame {
             Some((camera, rect)) => (camera, rect),
-            None => (scene.camera.borrow().clone(), bounds),
+            None => (scene.view_state.camera.borrow().clone(), bounds),
         };
         let point = camera.project(grip.world, bounds)?;
         let point = iced::Point::new(bounds.x + point.x, bounds.y + point.y);

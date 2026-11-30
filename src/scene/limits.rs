@@ -136,7 +136,7 @@ impl Scene {
         // drawing placed at survey coordinates) stays on screen (#1829).
         // ponytail: plan means looking down world Z; a rotated UCS plan view
         // counts as 3D and gets Zoom Extents.
-        let eye = self.camera.borrow().rotation * glam::Vec3::Z;
+        let eye = self.view_state.camera.borrow().rotation * glam::Vec3::Z;
         if self.active_viewport.is_none() && eye.z.abs() < 0.999 {
             self.fit_all();
             return;
@@ -162,7 +162,7 @@ impl Scene {
 
         let aspect = self.active_camera_aspect();
         let pixels = self.active_camera_pixels();
-        self.camera
+        self.view_state.camera
             .borrow_mut()
             .fit_to_bounds_bordered_f32(min, max, aspect, pixels);
         self.camera_generation += 1;

@@ -459,7 +459,7 @@ mod tests {
         use super::*;
         let scene = crate::scene::Scene::new();
         let bounds = Rectangle::with_size(iced::Size::new(1000., 800.));
-        let mut camera = scene.camera.borrow_mut();
+        let mut camera = scene.view_state.camera.borrow_mut();
         camera.fit_to_bounds_f64(DVec3::new(-5., -4., 0.), DVec3::new(5., 4., 0.), 1.25);
         let standard = GripDef {
             id: 0,
@@ -521,7 +521,7 @@ mod tests {
         use super::*;
         let scene = crate::scene::Scene::new();
         let bounds = Rectangle::with_size(iced::Size::new(1200.0, 800.0));
-        let mut camera = scene.camera.borrow_mut();
+        let mut camera = scene.view_state.camera.borrow_mut();
         let base = DVec3::new(1_000_000.0, 5_000_000.0, 0.0);
         camera.fit_to_bounds_f64(
             base - DVec3::new(15.0, 10.0, 0.0),

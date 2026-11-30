@@ -783,17 +783,17 @@ impl OpenCADStudio {
         tab.scene.selection_color = self.model_space.resolve_selection_color();
         tab.scene.selection_effect = self.model_space.selection_effect;
         tab.scene.selection_widen = f32::from(self.model_space.selection_highlight_widen.min(6));
-        tab.scene.desk_bg_color = self.model_space.resolve_desk_bg();
+        tab.scene.view_state.desk_bg_color = self.model_space.resolve_desk_bg();
         if bg.is_none() && paper_bg.is_none() {
             return;
         }
         if let Some(c) = bg {
             tab.bg_color = Some(c);
-            tab.scene.bg_color = c;
+            tab.scene.view_state.bg_color = c;
         }
         if let Some(c) = paper_bg {
             tab.paper_bg_color = Some(c);
-            tab.scene.paper_bg_color = c;
+            tab.scene.view_state.paper_bg_color = c;
         }
         tab.scene.recolor_meshes();
         tab.scene.bump_geometry();
@@ -1206,13 +1206,13 @@ impl OpenCADStudio {
         self.default_paper_bg_color = Some(paper_bg);
 
         for tab in &mut self.tabs {
-            let old_bg = tab.scene.bg_color;
-            let old_paper = tab.scene.paper_bg_color;
-            let old_desk = std::mem::replace(&mut tab.scene.desk_bg_color, desk_bg);
+            let old_bg = tab.scene.view_state.bg_color;
+            let old_paper = tab.scene.view_state.paper_bg_color;
+            let old_desk = std::mem::replace(&mut tab.scene.view_state.desk_bg_color, desk_bg);
             let old_sel_color = tab.scene.selection_color;
             let old_sel_effect = tab.scene.selection_effect;
-            tab.scene.bg_color = model_bg;
-            tab.scene.paper_bg_color = paper_bg;
+            tab.scene.view_state.bg_color = model_bg;
+            tab.scene.view_state.paper_bg_color = paper_bg;
             tab.scene.selection_color = sel_color;
             tab.scene.selection_effect = sel_effect;
             let old_sel_widen = std::mem::replace(&mut tab.scene.selection_widen, sel_widen);

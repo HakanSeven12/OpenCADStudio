@@ -692,15 +692,15 @@ mod undo_view_tests {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let made_at = app.tabs[i].scene.camera.borrow().target;
+        let made_at = app.tabs[i].scene.view_state.camera.borrow().target;
         let _ = app.run_command_line("LINE 0,0 10,0 ");
         // Look somewhere far away.
-        app.tabs[i].scene.camera.borrow_mut().target = glam::DVec3::new(1.0e6, 1.0e6, 0.0);
+        app.tabs[i].scene.view_state.camera.borrow_mut().target = glam::DVec3::new(1.0e6, 1.0e6, 0.0);
         let _ = app.update(Message::Undo);
-        assert!(app.tabs[i].scene.camera.borrow().target.distance(made_at) < 1e-9);
-        app.tabs[i].scene.camera.borrow_mut().target = glam::DVec3::new(-5.0e5, 0.0, 0.0);
+        assert!(app.tabs[i].scene.view_state.camera.borrow().target.distance(made_at) < 1e-9);
+        app.tabs[i].scene.view_state.camera.borrow_mut().target = glam::DVec3::new(-5.0e5, 0.0, 0.0);
         let _ = app.update(Message::Redo);
-        assert!(app.tabs[i].scene.camera.borrow().target.distance(made_at) < 1e-9);
+        assert!(app.tabs[i].scene.view_state.camera.borrow().target.distance(made_at) < 1e-9);
     }
 }
 
@@ -785,7 +785,7 @@ mod array_zoom_extents_tests {
         app.tabs[i].scene.fit_all();
         let (min, max) = app.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .fitted_model_bounds()
             .expect("zoom extents fitted the drawing");

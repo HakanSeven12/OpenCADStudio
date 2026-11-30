@@ -132,7 +132,7 @@ fn viewports_freezing_the_same_layers_keep_a_wire_set_each() {
 fn a_frame_reaches_the_wires_of_every_viewport_freezing_the_same_layers() {
     let (scene, _, _) = two_scales_freezing_green();
     // The sheet view holds both viewports.
-    scene.camera.borrow_mut().fit_to_bounds(
+    scene.view_state.camera.borrow_mut().fit_to_bounds(
         glam::Vec3::new(-60.0, -30.0, 0.0),
         glam::Vec3::new(60.0, 30.0, 0.0),
         2.0,

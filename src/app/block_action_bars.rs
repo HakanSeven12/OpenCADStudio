@@ -68,7 +68,7 @@ impl OpenCADStudio {
         let Some(session) = tab.active_block_edit_session() else {
             return vec![];
         };
-        let camera = tab.scene.camera.borrow();
+        let camera = tab.scene.view_state.camera.borrow();
         let width = 360.0_f32.min(bounds.width.max(1.0));
         let mut placed: Vec<Rectangle> = vec![];
         bars::groups(&tab.scene.document, session.br_handle)

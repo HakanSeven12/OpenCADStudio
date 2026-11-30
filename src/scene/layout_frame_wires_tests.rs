@@ -81,7 +81,7 @@ fn layout_of(count: u32, extra: Extra) -> Scene {
 fn frame(scene: &Scene, count: u32) -> Primitive {
     let rows = count.div_ceil(COLUMNS) as f32;
     let (width, height) = (50.0 * COLUMNS as f32 + 20.0, 50.0 * rows + 20.0);
-    scene.camera.borrow_mut().fit_to_bounds(
+    scene.view_state.camera.borrow_mut().fit_to_bounds(
         glam::Vec3::new(-30.0, -30.0, 0.0),
         glam::Vec3::new(width - 30.0, height - 30.0, 0.0),
         width / height,

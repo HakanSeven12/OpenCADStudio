@@ -26,7 +26,7 @@ fn app_with_hatch() -> (OpenCADStudio, document::Handle, iced::Point, iced::Poin
         .add_entity(document::EntityType::Hatch(Box::new(hatch)));
 
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
-    app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+    app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         glam::DVec3::new(-5.0, -5.0, 0.0),
         glam::DVec3::new(15.0, 15.0, 0.0),
         800.0 / 600.0,
@@ -40,7 +40,7 @@ fn app_with_hatch() -> (OpenCADStudio, document::Handle, iced::Point, iced::Poin
     };
     let inside = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(glam::DVec3::new(5.0, 5.0, 0.0), bounds)
         .unwrap();

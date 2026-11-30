@@ -625,7 +625,7 @@ impl OpenCADStudio {
                         }),
                         _ => None,
                     })
-                    .unwrap_or_else(|| self.tabs[i].scene.camera.borrow().target);
+                    .unwrap_or_else(|| self.tabs[i].scene.view_state.camera.borrow().target);
                 self.active_modal = None;
                 if let Ok(mut text) = EDITOR_TEXT.lock() {
                     *text = None;

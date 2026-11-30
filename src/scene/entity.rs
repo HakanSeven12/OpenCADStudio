@@ -2309,9 +2309,9 @@ impl Scene {
         // on camera/frustum culling to separate paper and model coordinates:
         // overlapping coordinates otherwise make foreign fills visible.
         let hatch_bg = if self.current_layout != "Model" {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         } else {
-            self.bg_color
+            self.view_state.bg_color
         };
         let depth_map = self.draw_depth_map();
         let constraint_display = (self.constraint_shading_active()
@@ -2400,9 +2400,9 @@ impl Scene {
         all_visible: bool,
     ) -> Vec<(Handle, HatchModel)> {
         let hatch_bg = if self.current_layout != "Model" {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         } else {
-            self.bg_color
+            self.view_state.bg_color
         };
         self.instanced_hatch_models_hosted_for_document(
             &self.document,
@@ -2507,9 +2507,9 @@ impl Scene {
             return Vec::new();
         }
         let hatch_bg = if self.current_layout != "Model" {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         } else {
-            self.bg_color
+            self.view_state.bg_color
         };
         let frozen: rustc_hash::FxHashSet<Handle> = self
             .interaction_viewport_frozen_layers()
@@ -2836,9 +2836,9 @@ impl Scene {
         viewport: Option<Handle>,
     ) -> Vec<HatchModel> {
         let bg_color = if self.current_layout != "Model" {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         } else {
-            self.bg_color
+            self.view_state.bg_color
         };
         self.wipeout_models_for_block_graph(
             target_block,
@@ -3756,9 +3756,9 @@ impl Scene {
         }
         let owner = u.common.owner_handle;
         let background = if owner.is_null() || owner == self.model_space_block_handle() {
-            self.bg_color
+            self.view_state.bg_color
         } else {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         };
         ImageModel::from_underlay_for_print(u, def, background)
     }
@@ -4210,7 +4210,7 @@ impl Scene {
         self.meshes = HashMap::default();
         self.block_meshes = HashMap::default();
         self.solid_models = HashMap::default();
-        *self.camera.borrow_mut() = Camera::default();
+        *self.view_state.camera.borrow_mut() = Camera::default();
         self.camera_generation += 1;
         // A brand-new/replaced document has none of these yet — without
         // resetting them, a "new"/"open" (e.g. via automation, which reuses

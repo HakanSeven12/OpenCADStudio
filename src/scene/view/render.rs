@@ -2795,12 +2795,12 @@ text_atlas={:.1} wire_arena={:.1} block_geometry={:.1}",
 impl Scene {
     /// The model-space viewport record of the active tile.
     pub(crate) fn active_tile_vport_handle(&self) -> Option<Handle> {
-        self.model_tile_vport(self.active_model_tile.get())
+        self.model_tile_vport(self.view_state.active_model_tile.get())
             .map(|value| value.handle)
     }
 
     fn model_tile_vport(&self, index: usize) -> Option<&document::tables::VPort> {
-        let rect = self.model_tiles.borrow().get(index)?.rect;
+        let rect = self.view_state.model_tiles.borrow().get(index)?.rect;
         let lower_left = [rect.x as f64, (1.0 - rect.y - rect.height) as f64];
         let upper_right = [(rect.x + rect.width) as f64, (1.0 - rect.y) as f64];
         const EPSILON: f64 = 1e-5;
@@ -3285,14 +3285,14 @@ impl Scene {
         // paints no canvas at all; anything else would erase the page beneath
         // it. Only model space clears to the editor background.
         let canvas_background = if viewport.paper_sheet {
-            self.desk_bg_color
+            self.view_state.desk_bg_color
         } else if self.current_layout != "Model" {
             // This viewport paints no canvas of its own (`skip_background`),
             // but shading and fog still blend toward whatever is behind it —
             // and behind a floating viewport is the page.
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         } else {
-            self.bg_color
+            self.view_state.bg_color
         };
         let build = |visual_style_handle: Handle,
                      brightness: f64,
@@ -3339,7 +3339,7 @@ impl Scene {
             let index = viewport.tile_idx.unwrap_or(0);
             if let Some(value) = self.model_tile_vport(index) {
                 // A 2D wireframe view shows no background, as in the reference.
-                let flat = self.model_tiles.borrow().get(index).is_some_and(|tile| {
+                let flat = self.view_state.model_tiles.borrow().get(index).is_some_and(|tile| {
                     tile.render_mode == document::entities::ViewportRenderMode::Wireframe2D
                 });
                 return build(
@@ -3887,9 +3887,9 @@ impl Scene {
     ) -> ([f32; 4], f32, [f32; 8], f32, u8) {
         let (color, pl, pat, lw, aci) = render_style_for(&self.document, e);
         let bg = if self.current_layout == "Model" {
-            self.bg_color
+            self.view_state.bg_color
         } else {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         };
         // Objects on a locked layer are dimmed toward the background so they
         // read as "not editable" (they stay visible and snappable).
@@ -3970,7 +3970,7 @@ impl Scene {
             color[..3].copy_from_slice(&rgb);
         }
         let screening = style.resolve_screening(aci);
-        for (channel, paper) in color[..3].iter_mut().zip(self.paper_bg_color[..3].iter()) {
+        for (channel, paper) in color[..3].iter_mut().zip(self.view_state.paper_bg_color[..3].iter()) {
             *channel = *channel * screening + *paper * (1.0 - screening);
         }
     }
@@ -4838,9 +4838,9 @@ impl Scene {
             rustc_hash::FxHashSet::default()
         };
         let bg = if self.current_layout == "Model" {
-            self.bg_color
+            self.view_state.bg_color
         } else {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         };
         let all_visible = self.annotation_all_visible();
         // The outline of a solid is built for the size its edges show at, so
@@ -5134,7 +5134,7 @@ impl Scene {
         // `CursorMoved` handler — the cube overlay sits above the shader
         // and would otherwise mask the move event from `Program::update`.
         let hover_region = show_interaction
-            .then(|| self.viewcube_hover.get())
+            .then(|| self.view_state.viewcube_hover.get())
             .flatten();
         self.selection.borrow_mut().view.vp_size = (bounds.width, bounds.height);
         if bounds.height > 0.0 {
@@ -5193,9 +5193,9 @@ impl Scene {
     ) -> Primitive {
         let canvas = (bounds.width.max(1.0), bounds.height.max(1.0));
         let instances = if self.current_layout == "Model" {
-            let tiles = self.model_tiles.borrow();
+            let tiles = self.view_state.model_tiles.borrow();
             let active = self
-                .active_model_tile
+                .view_state.active_model_tile
                 .get()
                 .min(tiles.len().saturating_sub(1));
             vec![ViewportInstance {
@@ -5207,7 +5207,7 @@ impl Scene {
                     width: canvas.0,
                     height: canvas.1,
                 },
-                camera: self.camera.borrow().clone(),
+                camera: self.view_state.camera.borrow().clone(),
                 render_mode: model_render_mode,
                 active: true,
                 grid_on: false,
@@ -5415,11 +5415,11 @@ impl Scene {
         viewcube_text_color: [f32; 4],
     ) -> Primitive {
         let hover_region = show_interaction
-            .then(|| self.viewcube_hover.get())
+            .then(|| self.view_state.viewcube_hover.get())
             .flatten();
         let canvas = (bounds.width.max(1.0), bounds.height.max(1.0));
         let bg_color = [0.0, 0.0, 0.0, 0.0];
-        let tiles = self.model_tiles.borrow();
+        let tiles = self.view_state.model_tiles.borrow();
         let Some(tile) = tiles.get(tile_idx) else {
             return Primitive {
                 scene_owner: std::sync::Arc::downgrade(&self.render_lifetime),
@@ -5433,7 +5433,7 @@ impl Scene {
                 nav_perf: None,
             };
         };
-        let active = self.active_model_tile.get();
+        let active = self.view_state.active_model_tile.get();
         let is_active = tile_idx == active;
         if is_active && canvas.1 > 0.0 {
             self.set_render_aspect(canvas.0 / canvas.1);
@@ -5446,7 +5446,7 @@ impl Scene {
             None
         };
         let camera = if is_active {
-            self.camera.borrow().clone()
+            self.view_state.camera.borrow().clone()
         } else {
             tile.camera.clone()
         };
@@ -5853,7 +5853,7 @@ impl Scene {
         if self.current_layout == "Model" {
             uniforms.lineweight_scale = -self.model_lineweight_scale;
         } else {
-            let paper_per_pixel = 2.0 * self.camera.borrow().ortho_size() / canvas.1.max(1.0);
+            let paper_per_pixel = 2.0 * self.view_state.camera.borrow().ortho_size() / canvas.1.max(1.0);
             let paper_units_per_mm = self.paper_space_unit_factor() as f32;
             uniforms.lineweight_scale = paper_units_per_mm / paper_per_pixel / MM_TO_PX;
         }
@@ -6178,7 +6178,7 @@ impl Scene {
             compass_rotation: inst.camera.view_rotation_mat(),
             // Only the active viewport gets the hovered-region highlight.
             hover_region: if inst.active { hover_region } else { None },
-            viewcube_opacity: self.viewcube_opacity.get(),
+            viewcube_opacity: self.view_state.viewcube_opacity.get(),
             // The cube shows only on the active viewport, and only while the
             // caller (the widget) says there is room for it beside the render
             // bar — so it hides adaptively when the viewport gets narrow.
@@ -6250,7 +6250,7 @@ impl Scene {
         cursor: mouse::Cursor,
     ) {
         let pos = cursor.position_in(bounds);
-        let cam_rotation = self.camera.borrow().view_rotation_mat() * self.viewcube_ucs_mat();
+        let cam_rotation = self.view_state.camera.borrow().view_rotation_mat() * self.viewcube_ucs_mat();
         if let Some(p) = pos {
             let tile = self.active_model_tile_bounds(bounds.width, bounds.height);
             state.hover_region = hover_id(

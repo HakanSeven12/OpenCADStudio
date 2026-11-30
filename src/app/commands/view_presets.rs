@@ -87,7 +87,7 @@ impl OpenCADStudio {
             sheet_viewports,
             // PICKBOX pixels in sheet units, at the sheet camera's zoom.
             sheet_pick_tolerance: {
-                let height = scene.camera.borrow().ortho_size() as f64 * 2.0;
+                let height = scene.view_state.camera.borrow().ortho_size() as f64 * 2.0;
                 let (_, pixels) = scene.selection.borrow().view.vp_size;
                 f64::from(self.pick_box) * height / f64::from(pixels).max(1.0)
             },
@@ -492,7 +492,7 @@ impl OpenCADStudio {
         use crate::ui::window::pdf_dialogs::{BgKind, BgPosition, ViewBackgroundState};
         use document::objects::ClassObjectData as D;
         let unpack = |c: u32| [(c >> 16) as u8, (c >> 8) as u8, c as u8];
-        let canvas = self.tabs[i].scene.bg_color;
+        let canvas = self.tabs[i].scene.view_state.bg_color;
         let mut state = ViewBackgroundState {
             view: view.to_string(),
             kind: match kind {

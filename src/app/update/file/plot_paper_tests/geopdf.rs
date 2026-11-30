@@ -139,10 +139,10 @@ fn geopdf_missing_crs_or_units_falls_back_but_unsupported_scenes_are_errors() {
         .unwrap()
         .is_some());
 
-    let original_rotation = app.tabs[app.active_tab].scene.camera.borrow().rotation;
+    let original_rotation = app.tabs[app.active_tab].scene.view_state.camera.borrow().rotation;
     app.tabs[app.active_tab]
         .scene
-        .camera
+        .view_state.camera
         .borrow_mut()
         .projection = crate::scene::view::camera::Projection::Perspective;
     assert!(app
@@ -151,7 +151,7 @@ fn geopdf_missing_crs_or_units_falls_back_but_unsupported_scenes_are_errors() {
         .contains("perspective"));
     {
         let scene = &app.tabs[app.active_tab].scene;
-        let mut camera = scene.camera.borrow_mut();
+        let mut camera = scene.view_state.camera.borrow_mut();
         camera.projection = crate::scene::view::camera::Projection::Orthographic;
         camera.rotation = glam::Quat::from_rotation_x(0.25);
     }
@@ -159,7 +159,7 @@ fn geopdf_missing_crs_or_units_falls_back_but_unsupported_scenes_are_errors() {
         .geopdf_frame_for_window(window)
         .unwrap_err()
         .contains("top-down"));
-    app.tabs[app.active_tab].scene.camera.borrow_mut().rotation = original_rotation;
+    app.tabs[app.active_tab].scene.view_state.camera.borrow_mut().rotation = original_rotation;
 
     app.tabs[app.active_tab].scene.current_layout = "Layout1".into();
     assert!(app

@@ -889,7 +889,7 @@ impl OpenCADStudio {
                     let scene = &self.tabs[i].scene;
                     let roll = match scene.active_viewport {
                         Some(_) => scene.navigation_camera().roll(),
-                        None => scene.camera.borrow().roll(),
+                        None => scene.view_state.camera.borrow().roll(),
                     };
                     -(roll as f64)
                 };

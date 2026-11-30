@@ -1131,7 +1131,7 @@ impl OpenCADStudio {
         self.tabs[i].action_bars = Default::default();
         // Capture the camera before the editor reframes it, so leaving
         // the block editor returns the view exactly where it was (#425).
-        let current_camera = self.tabs[i].scene.camera.borrow().clone();
+        let current_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
         let current_ucs = self.tabs[i].active_ucs.clone();
         let (return_layout, return_block, return_camera) =
             if let Some(parent_index) = self.tabs[i].active_block_edit {
@@ -1192,7 +1192,7 @@ impl OpenCADStudio {
         // it already scopes to the edited block. Without this the view
         // stays wherever model/paper space was. (#261)
         self.tabs[i].scene.fit_all();
-        let editor_camera = self.tabs[i].scene.camera.borrow().clone();
+        let editor_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
         if let Some(session) = self.tabs[i].active_block_edit_session_mut() {
             session.editor_camera = editor_camera;
         }
@@ -1235,7 +1235,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.block_edit_block = Some(br_handle);
             self.reset_block_constraint_display(i);
             self.tabs[i].active_block_edit = Some(parent_index);
-            *self.tabs[i].scene.camera.borrow_mut() = editor_camera;
+            *self.tabs[i].scene.view_state.camera.borrow_mut() = editor_camera;
         } else {
             let return_layout = if self.tabs[i]
                 .scene
@@ -1249,7 +1249,7 @@ impl OpenCADStudio {
             };
             self.tabs[i].active_block_edit = None;
             self.tabs[i].scene.set_current_layout(return_layout);
-            *self.tabs[i].scene.camera.borrow_mut() = return_camera.clone();
+            *self.tabs[i].scene.view_state.camera.borrow_mut() = return_camera.clone();
         }
 
         self.tabs[i].scene.camera_generation += 1;

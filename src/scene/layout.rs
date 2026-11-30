@@ -6,7 +6,7 @@ impl Scene {
 
     pub(crate) fn model_pane_min_px(&self) -> f32 {
         let measured = f32::from_bits(
-            self.model_pane_min_px
+            self.view_state.model_pane_min_px
                 .load(std::sync::atomic::Ordering::Relaxed),
         );
         if measured.is_finite() && measured > 1.0 {
@@ -17,7 +17,7 @@ impl Scene {
     }
 
     pub(crate) fn model_pane_min_reporter(&self) -> std::sync::Arc<std::sync::atomic::AtomicU32> {
-        self.model_pane_min_px.clone()
+        self.view_state.model_pane_min_px.clone()
     }
 
     /// Create a paper-space layout. Wraps `document.add_layout` so the
@@ -303,7 +303,7 @@ impl Scene {
     /// from the VPort table so the panes match the restored tiles.
     pub fn rebuild_panes_from_tiles(&mut self) {
         let items: Vec<(usize, iced::Rectangle)> = self
-            .model_tiles
+            .view_state.model_tiles
             .borrow()
             .iter()
             .enumerate()
@@ -320,18 +320,18 @@ impl Scene {
         } else {
             config_from_rects(&items, full)
         };
-        self.model_panes = iced::widget::pane_grid::State::with_configuration(config);
+        self.view_state.model_panes = iced::widget::pane_grid::State::with_configuration(config);
     }
 
     /// Replace the Model pane layout with a `pane_grid` configuration (VPORTS
     /// presets). Each resulting pane inherits the active tile's camera / style;
     /// pane values are compacted to `0..N` and `model_tiles` rebuilt to match.
     pub fn set_model_panes(&mut self, config: iced::widget::pane_grid::Configuration<usize>) {
-        let cam = self.camera.borrow().clone();
+        let cam = self.view_state.camera.borrow().clone();
         let (mode, grid_on, snap_on) = {
-            let tiles = self.model_tiles.borrow();
+            let tiles = self.view_state.model_tiles.borrow();
             let active = self
-                .active_model_tile
+                .view_state.active_model_tile
                 .get()
                 .min(tiles.len().saturating_sub(1));
             tiles
@@ -343,12 +343,12 @@ impl Scene {
                     false,
                 ))
         };
-        self.model_panes = iced::widget::pane_grid::State::with_configuration(config);
+        self.view_state.model_panes = iced::widget::pane_grid::State::with_configuration(config);
         let order: Vec<iced::widget::pane_grid::Pane> =
-            self.model_panes.iter().map(|(p, _)| *p).collect();
+            self.view_state.model_panes.iter().map(|(p, _)| *p).collect();
         let mut tiles = Vec::with_capacity(order.len());
         for (i, pane) in order.iter().enumerate() {
-            if let Some(v) = self.model_panes.get_mut(*pane) {
+            if let Some(v) = self.view_state.model_panes.get_mut(*pane) {
                 *v = i;
             }
             tiles.push(ModelTile {
@@ -364,8 +364,8 @@ impl Scene {
                 snap_on,
             });
         }
-        *self.model_tiles.borrow_mut() = tiles;
-        self.active_model_tile.set(0);
+        *self.view_state.model_tiles.borrow_mut() = tiles;
+        self.view_state.active_model_tile.set(0);
     }
 
     /// Split the active Model pane through `pane_grid`, adding a new pane that
@@ -374,31 +374,31 @@ impl Scene {
     /// side by side). The active pane stays active.
     pub fn split_active_pane(&mut self, horizontal: bool) {
         use iced::widget::pane_grid::Axis;
-        let active_idx = self.active_model_tile.get();
+        let active_idx = self.view_state.active_model_tile.get();
         // Keep the active tile's stored camera current before cloning it.
-        if let Some(t) = self.model_tiles.borrow_mut().get_mut(active_idx) {
-            t.camera = self.camera.borrow().clone();
+        if let Some(t) = self.view_state.model_tiles.borrow_mut().get_mut(active_idx) {
+            t.camera = self.view_state.camera.borrow().clone();
         }
         let Some(active_pane) = self
-            .model_panes
+            .view_state.model_panes
             .iter()
             .find(|(_, &v)| v == active_idx)
             .map(|(p, _)| *p)
         else {
             return;
         };
-        let Some(clone) = self.model_tiles.borrow().get(active_idx).cloned() else {
+        let Some(clone) = self.view_state.model_tiles.borrow().get(active_idx).cloned() else {
             return;
         };
-        let new_val = self.model_tiles.borrow().len();
-        self.model_tiles.borrow_mut().push(clone);
+        let new_val = self.view_state.model_tiles.borrow().len();
+        self.view_state.model_tiles.borrow_mut().push(clone);
         let axis = if horizontal {
             Axis::Horizontal
         } else {
             Axis::Vertical
         };
-        if self.model_panes.split(axis, active_pane, new_val).is_none() {
-            self.model_tiles.borrow_mut().pop();
+        if self.view_state.model_panes.split(axis, active_pane, new_val).is_none() {
+            self.view_state.model_tiles.borrow_mut().pop();
             return;
         }
         self.compact_panes(active_pane);
@@ -407,30 +407,30 @@ impl Scene {
     /// Close the active Model pane (no-op on the last pane); the sibling that
     /// absorbs the space becomes active and its camera goes live.
     pub fn close_active_pane(&mut self) {
-        if self.model_panes.len() <= 1 {
+        if self.view_state.model_panes.len() <= 1 {
             return;
         }
-        let active_idx = self.active_model_tile.get();
-        if let Some(t) = self.model_tiles.borrow_mut().get_mut(active_idx) {
-            t.camera = self.camera.borrow().clone();
+        let active_idx = self.view_state.active_model_tile.get();
+        if let Some(t) = self.view_state.model_tiles.borrow_mut().get_mut(active_idx) {
+            t.camera = self.view_state.camera.borrow().clone();
         }
         let Some(active_pane) = self
-            .model_panes
+            .view_state.model_panes
             .iter()
             .find(|(_, &v)| v == active_idx)
             .map(|(p, _)| *p)
         else {
             return;
         };
-        if let Some((_, sibling)) = self.model_panes.close(active_pane) {
+        if let Some((_, sibling)) = self.view_state.model_panes.close(active_pane) {
             self.compact_panes(sibling);
             let cam = self
-                .model_tiles
+                .view_state.model_tiles
                 .borrow()
-                .get(self.active_model_tile.get())
+                .get(self.view_state.active_model_tile.get())
                 .map(|t| t.camera.clone());
             if let Some(c) = cam {
-                *self.camera.borrow_mut() = c;
+                *self.view_state.camera.borrow_mut() = c;
                 self.projection_bounds_epoch.set(0);
             }
         }
@@ -443,17 +443,17 @@ impl Scene {
             return;
         }
         let pa = self
-            .model_panes
+            .view_state.model_panes
             .iter()
             .find(|(_, &v)| v == a)
             .map(|(p, _)| *p);
         let pb = self
-            .model_panes
+            .view_state.model_panes
             .iter()
             .find(|(_, &v)| v == b)
             .map(|(p, _)| *p);
         if let (Some(pa), Some(pb)) = (pa, pb) {
-            self.model_panes.swap(pa, pb);
+            self.view_state.model_panes.swap(pa, pb);
         }
     }
 
@@ -462,9 +462,9 @@ impl Scene {
     /// is always a valid `model_tiles` index. `active_pane` becomes the new
     /// active tile.
     fn compact_panes(&mut self, active_pane: iced::widget::pane_grid::Pane) {
-        let old = self.model_tiles.borrow().clone();
+        let old = self.view_state.model_tiles.borrow().clone();
         let order: Vec<iced::widget::pane_grid::Pane> =
-            self.model_panes.iter().map(|(p, _)| *p).collect();
+            self.view_state.model_panes.iter().map(|(p, _)| *p).collect();
         let fallback = old.first().cloned().unwrap_or_else(|| ModelTile {
             rect: iced::Rectangle {
                 x: 0.0,
@@ -472,7 +472,7 @@ impl Scene {
                 width: 1.0,
                 height: 1.0,
             },
-            camera: self.camera.borrow().clone(),
+            camera: self.view_state.camera.borrow().clone(),
             render_mode: document::entities::ViewportRenderMode::Wireframe2D,
             grid_on: false,
             snap_on: false,
@@ -480,21 +480,21 @@ impl Scene {
         let mut new_tiles = Vec::with_capacity(order.len());
         let mut new_active = 0usize;
         for (new_idx, pane) in order.iter().enumerate() {
-            let old_idx = *self.model_panes.get(*pane).unwrap_or(&0);
+            let old_idx = *self.view_state.model_panes.get(*pane).unwrap_or(&0);
             new_tiles.push(
                 old.get(old_idx)
                     .cloned()
                     .unwrap_or_else(|| fallback.clone()),
             );
-            if let Some(v) = self.model_panes.get_mut(*pane) {
+            if let Some(v) = self.view_state.model_panes.get_mut(*pane) {
                 *v = new_idx;
             }
             if *pane == active_pane {
                 new_active = new_idx;
             }
         }
-        *self.model_tiles.borrow_mut() = new_tiles;
-        self.active_model_tile.set(new_active);
+        *self.view_state.model_tiles.borrow_mut() = new_tiles;
+        self.view_state.active_model_tile.set(new_active);
     }
 
     /// Make Model tile `idx` active, stashing the live camera into the outgoing
@@ -504,22 +504,22 @@ impl Scene {
         if self.current_layout != "Model" {
             return false;
         }
-        let old = self.active_model_tile.get();
-        if idx == old || idx >= self.model_tiles.borrow().len() {
+        let old = self.view_state.active_model_tile.get();
+        if idx == old || idx >= self.view_state.model_tiles.borrow().len() {
             return false;
         }
         let incoming = {
-            let mut tiles = self.model_tiles.borrow_mut();
+            let mut tiles = self.view_state.model_tiles.borrow_mut();
             if let Some(t) = tiles.get_mut(old) {
-                t.camera = self.camera.borrow().clone();
+                t.camera = self.view_state.camera.borrow().clone();
             }
             tiles.get(idx).map(|t| t.camera.clone())
         };
         if let Some(cam) = incoming {
-            *self.camera.borrow_mut() = cam;
+            *self.view_state.camera.borrow_mut() = cam;
             self.projection_bounds_epoch.set(0);
         }
-        self.active_model_tile.set(idx);
+        self.view_state.active_model_tile.set(idx);
         true
     }
 
@@ -533,7 +533,7 @@ impl Scene {
             return vec![];
         }
         let half = TILE_DIVIDER_PX * 0.5;
-        self.model_panes
+        self.view_state.model_panes
             .layout()
             .split_regions(
                 TILE_DIVIDER_PX,
@@ -577,7 +577,7 @@ impl Scene {
             return None;
         }
         let cursor = cursor?;
-        let regions = self.model_panes.layout().pane_regions(
+        let regions = self.view_state.model_panes.layout().pane_regions(
             TILE_DIVIDER_PX,
             self.model_pane_min_px(),
             iced::Size::new(vw, vh),
@@ -594,12 +594,12 @@ impl Scene {
         if vw < 1.0 || vh < 1.0 {
             return iced::Point::ORIGIN;
         }
-        let regions = self.model_panes.layout().pane_regions(
+        let regions = self.view_state.model_panes.layout().pane_regions(
             TILE_DIVIDER_PX,
             self.model_pane_min_px(),
             iced::Size::new(vw, vh),
         );
-        self.model_panes
+        self.view_state.model_panes
             .iter()
             .find(|(_, &v)| v == idx)
             .and_then(|(pane, _)| regions.get(pane))
@@ -621,13 +621,13 @@ impl Scene {
         if self.current_layout != "Model" || canvas_w < 1.0 || canvas_h < 1.0 {
             return;
         }
-        let regions = self.model_panes.layout().pane_regions(
+        let regions = self.view_state.model_panes.layout().pane_regions(
             TILE_DIVIDER_PX,
             self.model_pane_min_px(),
             iced::Size::new(canvas_w, canvas_h),
         );
-        let mut tiles = self.model_tiles.borrow_mut();
-        for (pane, &idx) in self.model_panes.iter() {
+        let mut tiles = self.view_state.model_tiles.borrow_mut();
+        for (pane, &idx) in self.view_state.model_panes.iter() {
             if let (Some(r), Some(tile)) = (regions.get(pane), tiles.get_mut(idx)) {
                 tile.rect = iced::Rectangle {
                     x: r.x / canvas_w,
@@ -662,9 +662,9 @@ impl Scene {
                 height: vh,
             };
         }
-        let tiles = self.model_tiles.borrow();
+        let tiles = self.view_state.model_tiles.borrow();
         let active = self
-            .active_model_tile
+            .view_state.active_model_tile
             .get()
             .min(tiles.len().saturating_sub(1));
         match tiles.get(active) {

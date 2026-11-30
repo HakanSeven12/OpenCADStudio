@@ -44,7 +44,7 @@ impl OpenCADStudio {
         let rgba = crate::scene::convert::tess_util::aci_to_rgba(&color);
         Some(crate::scene::view::render::adapt_to_bg(
             rgba,
-            tab.scene.bg_color,
+            tab.scene.view_state.bg_color,
         ))
     }
 
@@ -327,7 +327,7 @@ impl OpenCADStudio {
             height: bounds.height,
         };
         {
-            let mut camera = scene.camera.borrow_mut();
+            let mut camera = scene.view_state.camera.borrow_mut();
             let target = camera.pick_on_target_plane(local, local_bounds);
             if target.is_finite() {
                 camera.target = target;

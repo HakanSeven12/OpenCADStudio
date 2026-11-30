@@ -419,11 +419,11 @@ impl Scene {
                     })
                     .collect();
 
-                let adapted = view::render::adapt_to_bg(wire.color, self.paper_bg_color);
+                let adapted = view::render::adapt_to_bg(wire.color, self.view_state.paper_bg_color);
                 // Glyphs carry their own colour: use the same screen-only
                 // dimming as wires, preserving source RGBA when plotting.
                 for v in &mut projected_text {
-                    let [tr, tg, tb, ta] = view::render::adapt_to_bg(v.color, self.paper_bg_color);
+                    let [tr, tg, tb, ta] = view::render::adapt_to_bg(v.color, self.view_state.paper_bg_color);
                     v.color = super::viewport_color::projected_color([tr, tg, tb, ta], plot);
                 }
                 let mut out = wire.clone();

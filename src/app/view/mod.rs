@@ -353,9 +353,9 @@ fn terminate_requests() -> Subscription<Message> {
 /// block editor draws on the model background too (#2216).
 fn crosshair_background(tab: &DocumentTab, is_paper: bool) -> [f32; 4] {
     if !is_paper {
-        return tab.scene.bg_color;
+        return tab.scene.view_state.bg_color;
     }
-    tab.scene.paper_bg_color
+    tab.scene.view_state.paper_bg_color
 }
 
 /// Which navigation tool the viewport cursor should advertise. The three flags
@@ -1112,7 +1112,7 @@ impl OpenCADStudio {
             })
             .into();
             let shaders =
-                pane_grid::PaneGrid::new(&scene.model_panes, move |_pane, &idx, _maximized| {
+                pane_grid::PaneGrid::new(&scene.view_state.model_panes, move |_pane, &idx, _maximized| {
                     pane_grid::Content::new(
                         shader(ViewportPane::for_pane(
                             scene,
@@ -1144,7 +1144,7 @@ impl OpenCADStudio {
             } else {
                 let scene = &tab.scene;
                 Some(
-                    pane_grid::PaneGrid::new(&scene.model_panes, |_pane, &idx, _maximized| {
+                    pane_grid::PaneGrid::new(&scene.view_state.model_panes, |_pane, &idx, _maximized| {
                         pane_grid::Content::new(pane_mouse_area(idx))
                     })
                     .width(Fill)
@@ -1340,7 +1340,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         if let Some((cam, _)) = &edit_frame {
                             grips_to_screen_rte(list, cam.view_proj_rte(bounds), cam.eye(), bounds)
                         } else if is_paper {
-                            let cam = tab.scene.camera.borrow();
+                            let cam = tab.scene.view_state.camera.borrow();
                             let aspect = if vh > 0.0 { vw / vh } else { 1.0 };
                             let half_h = cam.ortho_size();
                             let half_w = half_h * aspect;
@@ -1349,7 +1349,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             drop(cam);
                             grips_to_screen_paper(list, tx, ty, half_w, half_h, bounds)
                         } else {
-                            let cam = tab.scene.camera.borrow();
+                            let cam = tab.scene.view_state.camera.borrow();
                             grips_to_screen(list, &cam, bounds)
                         }
                     };
@@ -1654,10 +1654,10 @@ bg={bg_ms:.1}ms n={view_count}"
                     // pane carries the interactive hover / selected grips.
                     let (_, ux, uy, uz) = tab.ucs_xform().axes();
                     let origin_w = tab.ucs_origin_world();
-                    let active = tab.scene.active_model_tile.get();
-                    let live = tab.scene.camera.borrow().clone();
+                    let active = tab.scene.view_state.active_model_tile.get();
+                    let live = tab.scene.view_state.camera.borrow().clone();
                     tab.scene
-                        .model_tiles
+                        .view_state.model_tiles
                         .borrow()
                         .iter()
                         .enumerate()
@@ -1713,7 +1713,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         if let Some((vp_cam, full)) = tab.scene.viewport_edit_frame((vw, vh)) {
                             (vp_cam.view_proj_rte(full), vp_cam.eye(), full)
                         } else {
-                            let cam = tab.scene.camera.borrow();
+                            let cam = tab.scene.view_state.camera.borrow();
                             (cam.view_proj_rte(vp_bounds), cam.eye(), vp_bounds)
                         },
                     )
@@ -1868,7 +1868,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 Some(from) if !is_paper => {
                     let (vw, vh) = sel_ref.view.vp_size;
                     let cursor = sel_ref.input.last_move_pos;
-                    let tiles = tab.scene.model_tiles.borrow();
+                    let tiles = tab.scene.view_state.model_tiles.borrow();
                     let px = |t: &crate::scene::ModelTile| iced::Rectangle {
                         x: t.rect.x * vw,
                         y: t.rect.y * vh,
@@ -1964,7 +1964,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 .map(|grip| grip.point)
                 .unwrap_or(parameter.def_point);
                 let location = glam::DVec3::new(native_point.x, native_point.y, native_point.z);
-                let point = tab.scene.camera.borrow().project(location, vp_bounds)?;
+                let point = tab.scene.view_state.camera.borrow().project(location, vp_bounds)?;
                 let point = iced::Point::new(vp_bounds.x + point.x, vp_bounds.y + point.y);
                 (point.x.is_finite() && point.y.is_finite()).then(|| {
                     (
@@ -1985,7 +1985,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         .into_iter()
                         .filter_map(|(handle, parameter)| {
                             let project = |point: document::types::Vector3| {
-                                let point = tab.scene.camera.borrow().project(
+                                let point = tab.scene.view_state.camera.borrow().project(
                                     glam::DVec3::new(point.x, point.y, point.z),
                                     vp_bounds,
                                 )?;
@@ -2135,7 +2135,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         let project = |p: document::types::Vector3| {
                             let p = tab
                                 .scene
-                                .camera
+                                .view_state.camera
                                 .borrow()
                                 .project(glam::DVec3::new(p.x, p.y, p.z), vp_bounds)?;
                             (p.x.is_finite() && p.y.is_finite())
@@ -2343,7 +2343,7 @@ bg={bg_ms:.1}ms n={view_count}"
         } else if is_paper {
             desk_color
         } else {
-            let c = tab.scene.bg_color;
+            let c = tab.scene.view_state.bg_color;
             Color {
                 r: c[0],
                 g: c[1],
@@ -2401,7 +2401,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     let (camera, bounds) =
                         tab.scene.viewport_edit_frame((vw, vh)).unwrap_or_else(|| {
                             (
-                                tab.scene.camera.borrow().clone(),
+                                tab.scene.view_state.camera.borrow().clone(),
                                 tab.scene.active_model_tile_bounds(vw, vh),
                             )
                         });
@@ -2473,7 +2473,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     let (camera, bounds) =
                         tab.scene.viewport_edit_frame((vw, vh)).unwrap_or_else(|| {
                             (
-                                tab.scene.camera.borrow().clone(),
+                                tab.scene.view_state.camera.borrow().clone(),
                                 tab.scene.active_model_tile_bounds(vw, vh),
                             )
                         });
@@ -2701,7 +2701,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     self.show_grid,
                     self.snapper.grid_snap(),
                     true,
-                    tab.scene.model_tiles.borrow().len(),
+                    tab.scene.view_state.model_tiles.borrow().len(),
                     self.render_mode_menu_open,
                     self.render_mode_preview,
                     style_name,
@@ -3528,7 +3528,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     let (camera, bounds) =
                         tab.scene.viewport_edit_frame(canvas).unwrap_or_else(|| {
                             (
-                                tab.scene.camera.borrow().clone(),
+                                tab.scene.view_state.camera.borrow().clone(),
                                 tab.scene.active_model_tile_bounds(canvas.0, canvas.1),
                             )
                         });
@@ -6709,7 +6709,7 @@ mod tests {
     fn crosshair_background_paper_space() {
         let tab = crate::app::tab_document::DocumentTab::new_drawing(1);
         let bg = crosshair_background(&tab, true);
-        assert_eq!(bg, tab.scene.paper_bg_color);
+        assert_eq!(bg, tab.scene.view_state.paper_bg_color);
         assert!(crate::ui::style::common::canvas_is_light(bg));
     }
 
@@ -6808,7 +6808,7 @@ impl OpenCADStudio {
         let cursor = (!input.pointer_away)
             .then_some(input.last_move_pos)
             .flatten();
-        let rect = if self.outline_switch_hover && tab.scene.model_tiles.borrow().len() > 1 {
+        let rect = if self.outline_switch_hover && tab.scene.view_state.model_tiles.borrow().len() > 1 {
             Some(tab.scene.active_model_tile_bounds(vw, vh))
         } else {
             tab.scene.hovered_model_pane_px(vw, vh, cursor)

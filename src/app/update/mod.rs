@@ -819,7 +819,7 @@ impl OpenCADStudio {
             (
                 tab.id,
                 tab.scene.current_layout.clone(),
-                tab.scene.model_tiles.borrow().len(),
+                tab.scene.view_state.model_tiles.borrow().len(),
             )
         })
     }

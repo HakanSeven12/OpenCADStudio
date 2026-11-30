@@ -2317,7 +2317,7 @@ mod stretch_preselection_tests {
         let on_screen = |app: &OpenCADStudio| {
             let p = app.tabs[i]
                 .scene
-                .camera
+                .view_state.camera
                 .borrow()
                 .project(first, bounds)
                 .unwrap();

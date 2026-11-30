@@ -476,7 +476,7 @@ impl Scene {
         // The viewport's size on screen: its paper size over the paper
         // camera's world-per-pixel.
         let canvas_h = self.selection.borrow().view.vp_size.1;
-        let paper_wpp = 2.0 * f64::from(self.camera.borrow().ortho_size()) / f64::from(canvas_h);
+        let paper_wpp = 2.0 * f64::from(self.view_state.camera.borrow().ortho_size()) / f64::from(canvas_h);
         let pixels = (bordered && paper_wpp.is_finite() && paper_wpp > 0.0)
             .then(|| ((width / paper_wpp) as f32, (height / paper_wpp) as f32));
         camera.fit_to_bounds_bordered_f32(min, max, (width / height.max(1e-9)) as f32, pixels);
@@ -529,7 +529,7 @@ impl Scene {
         // (in paper mm). One screen pixel = 2*half_h / canvas_height paper mm.
         // Inside the viewport, one paper mm = view_height / vp_height model units.
         // Together: model_per_pixel = (2*half_h / canvas_height) * (view_height / vp_height)
-        let paper_half_h = self.camera.borrow().ortho_size();
+        let paper_half_h = self.view_state.camera.borrow().ortho_size();
         let speed = if bounds.height > 0.0 && paper_half_h > 1e-6 && vp_height > 1e-6 {
             (2.0 * paper_half_h / bounds.height) * (view_height / vp_height)
         } else {
@@ -752,9 +752,9 @@ impl Scene {
 
     /// Visual style of the active Model tile (for the render-mode picker).
     pub fn active_model_tile_render_mode(&self) -> document::entities::ViewportRenderMode {
-        let tiles = self.model_tiles.borrow();
+        let tiles = self.view_state.model_tiles.borrow();
         let active = self
-            .active_model_tile
+            .view_state.active_model_tile
             .get()
             .min(tiles.len().saturating_sub(1));
         tiles
@@ -765,9 +765,9 @@ impl Scene {
 
     /// Set only the active Model tile's render mode. Other tiles keep theirs.
     pub fn set_active_model_tile_render_mode(&self, mode: document::entities::ViewportRenderMode) {
-        let mut tiles = self.model_tiles.borrow_mut();
+        let mut tiles = self.view_state.model_tiles.borrow_mut();
         let active = self
-            .active_model_tile
+            .view_state.active_model_tile
             .get()
             .min(tiles.len().saturating_sub(1));
         if let Some(t) = tiles.get_mut(active) {
@@ -786,7 +786,7 @@ impl Scene {
                 return cam.rotation * glam::Vec3::Z;
             }
         }
-        self.camera.borrow().rotation * glam::Vec3::Z
+        self.view_state.camera.borrow().rotation * glam::Vec3::Z
     }
 
     pub fn active_camera_rotation(&self) -> glam::Quat {
@@ -795,14 +795,14 @@ impl Scene {
                 return camera.rotation;
             }
         }
-        self.camera.borrow().rotation
+        self.view_state.camera.borrow().rotation
     }
 
     /// Camera owning navigation, including an entered paper-space viewport.
     pub(crate) fn navigation_camera(&self) -> view::camera::Camera {
         self.active_viewport
             .and_then(|h| self.camera_for_viewport(h))
-            .unwrap_or_else(|| self.camera.borrow().clone())
+            .unwrap_or_else(|| self.view_state.camera.borrow().clone())
     }
 
     pub(crate) fn navigation_locked(&self) -> bool {
@@ -865,7 +865,7 @@ impl Scene {
                 return false;
             }
         } else {
-            *self.camera.borrow_mut() = camera;
+            *self.view_state.camera.borrow_mut() = camera;
         }
         self.camera_generation += 1;
         true
@@ -877,7 +877,7 @@ impl Scene {
                 return camera.projection;
             }
         }
-        self.camera.borrow().projection
+        self.view_state.camera.borrow().projection
     }
 
     /// View-rotation matrix for the active viewport (MSPACE), or the
@@ -893,7 +893,7 @@ impl Scene {
                 return cam.view_rotation_mat() * self.viewcube_ucs_mat();
             }
         }
-        self.camera.borrow().view_rotation_mat() * self.viewcube_ucs_mat()
+        self.view_state.camera.borrow().view_rotation_mat() * self.viewcube_ucs_mat()
     }
 
     /// The UCS→world rotation the ViewCube should compose with the camera —
@@ -903,7 +903,7 @@ impl Scene {
         // UCS applies in model space and inside a floating viewport (MSPACE);
         // plain paper space stays WCS.
         if self.current_layout == "Model" || self.active_viewport.is_some() {
-            self.viewcube_ucs
+            self.view_state.viewcube_ucs
         } else {
             glam::Mat4::IDENTITY
         }

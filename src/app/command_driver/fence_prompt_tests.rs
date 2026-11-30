@@ -23,7 +23,7 @@ fn drawing() -> (OpenCADStudio, Handle, Handle, Handle) {
     let crossing = line([9.0, 5.0], [14.0, 5.0]);
     let away = line([30.0, 30.0], [32.0, 30.0]);
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
-    app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+    app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         glam::DVec3::new(-2., -2., 0.),
         glam::DVec3::new(34., 34., 0.),
         1600. / 900.,
@@ -99,7 +99,7 @@ fn screen(app: &OpenCADStudio, x: f64, y: f64) -> iced::Point {
     let (w, h) = scene.selection.borrow().view.vp_size;
     let b = scene.active_model_tile_bounds(w, h);
     let s = scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(
             glam::DVec3::new(x, y, 0.0),

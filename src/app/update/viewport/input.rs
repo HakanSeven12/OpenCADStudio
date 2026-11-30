@@ -84,11 +84,11 @@ impl OpenCADStudio {
             let pivot = scene
                 .orbit_pivot()
                 .or_else(|| scene.view_center_surface_pivot(bounds))
-                .unwrap_or_else(|| scene.camera.borrow().target);
+                .unwrap_or_else(|| scene.view_state.camera.borrow().target);
             self.tabs[i].scene.refresh_projection_bounds();
             self.tabs[i]
                 .scene
-                .camera
+                .view_state.camera
                 .borrow_mut()
                 .orbit(dx, dy, Some(pivot));
         }
@@ -216,7 +216,7 @@ impl OpenCADStudio {
             // under the cursor tracks correctly.
             self.tabs[i]
                 .scene
-                .camera
+                .view_state.camera
                 .borrow_mut()
                 .pan_screen(dx, dy, bounds.height);
             self.tabs[i].scene.camera_generation += 1;
@@ -253,7 +253,7 @@ impl OpenCADStudio {
             let cursor_paper = cursor.map(|cp| {
                 let pt = self.tabs[i]
                     .scene
-                    .camera
+                    .view_state.camera
                     .borrow()
                     .pick_on_target_plane(cp, bounds);
                 glam::Vec2::new(pt.x as f32, pt.y as f32)
@@ -266,7 +266,7 @@ impl OpenCADStudio {
             // Model space: zoom about the cursor within the active
             // tile so the point under it stays put in that pane.
             let tile_b = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
-            let mut cam = self.tabs[i].scene.camera.borrow_mut();
+            let mut cam = self.tabs[i].scene.view_state.camera.borrow_mut();
             if let Some(cursor) = cursor {
                 let local = iced::Point {
                     x: cursor.x - tile_b.x,
@@ -339,7 +339,7 @@ impl OpenCADStudio {
         let (view_rot, eye) = match &edit_frame {
             Some((cam, _)) => (cam.view_proj_rte(bounds), cam.eye()),
             None => {
-                let cam = self.tabs[i].scene.camera.borrow();
+                let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             }
         };
@@ -396,7 +396,7 @@ impl OpenCADStudio {
         };
         if let Some(sp) = self.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(world, tile_local)
         {
@@ -451,7 +451,7 @@ impl OpenCADStudio {
         // on every move straight from the cube's own overlay, so it is
         // immune to `cursor_pos` being overwritten by the viewport's
         // move handler between the last move and this press.
-        if let Some(id) = self.tabs[i].scene.viewcube_hover.get() {
+        if let Some(id) = self.tabs[i].scene.view_state.viewcube_hover.get() {
             let region = if id < 6 {
                 scene::CubeRegion::Face(id)
             } else if id < 18 {
@@ -541,7 +541,7 @@ impl OpenCADStudio {
             }
         } else {
             self.tabs[i].scene.refresh_projection_bounds();
-            let mut cam = self.tabs[i].scene.camera.borrow_mut();
+            let mut cam = self.tabs[i].scene.view_state.camera.borrow_mut();
             if is_face {
                 cam.snap_to_face(eye_dir, r_ucs);
             } else {

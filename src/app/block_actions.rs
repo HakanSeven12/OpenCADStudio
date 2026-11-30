@@ -858,7 +858,7 @@ impl OpenCADStudio {
                 bounds,
             )
         } else if tab.scene.current_layout != "Model" {
-            let camera = tab.scene.camera.borrow();
+            let camera = tab.scene.view_state.camera.borrow();
             let half_h = camera.ortho_size();
             let half_w = half_h * rect.width / rect.height.max(1.);
             find_hit_grip_paper(
@@ -874,7 +874,7 @@ impl OpenCADStudio {
             find_hit_grip(
                 local,
                 &tab.selected_grips,
-                &tab.scene.camera.borrow(),
+                &tab.scene.view_state.camera.borrow(),
                 bounds,
             )
         };

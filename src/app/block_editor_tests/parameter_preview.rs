@@ -1397,7 +1397,7 @@ fn block_move_point_targets_can_be_picked_in_the_viewport() {
     begin(&mut app, insert);
     let i = app.active_tab;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
-    app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+    app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         DVec3::new(-2., -2., 0.),
         DVec3::new(5., 10., 0.),
         1600. / 900.,
@@ -1431,7 +1431,7 @@ fn block_move_point_targets_can_be_picked_in_the_viewport() {
         let (vw, vh) = scene.selection.borrow().view.vp_size;
         let tile = scene.active_model_tile_bounds(vw, vh);
         let screen = scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(
                 world,
@@ -1532,7 +1532,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
         app.pick_auto = if method == 2 { 1 } else { 5 };
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
-        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+        app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
             DVec3::new(-2., -2., 0.),
             DVec3::new(5., 10., 0.),
             1600. / 900.,
@@ -1542,7 +1542,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
             let (vw, vh) = scene.selection.borrow().view.vp_size;
             let tile = scene.active_model_tile_bounds(vw, vh);
             let point = scene
-                .camera
+                .view_state.camera
                 .borrow()
                 .project(
                     world,
@@ -1562,7 +1562,7 @@ fn block_move_point_targets_support_window_and_lasso_selection() {
             width: 1600.,
             height: 900.,
         };
-        let camera = app.tabs[i].scene.camera.borrow();
+        let camera = app.tabs[i].scene.view_state.camera.borrow();
         let context = crate::command::PointPickContext {
             view: camera.view_proj_rte(bounds),
             eye: camera.eye(),
@@ -1718,7 +1718,7 @@ fn block_move_marker_click_respects_pickadd_replacement() {
     begin(&mut app, insert);
     app.pick_add = false;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
-    app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+    app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         DVec3::new(-2., -2., 0.),
         DVec3::new(6., 10., 0.),
         1600. / 900.,
@@ -1728,7 +1728,7 @@ fn block_move_marker_click_respects_pickadd_replacement() {
         let (vw, vh) = scene.selection.borrow().view.vp_size;
         let tile = scene.active_model_tile_bounds(vw, vh);
         let screen = scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(
                 world,
@@ -1878,13 +1878,13 @@ fn block_flip_action_targets_support_commands_and_reference_history() {
     let size = iced::Size::new(1600., 900.);
     let scene = &app.tabs[i].scene;
     scene.selection.borrow_mut().view.vp_size = (size.width, size.height);
-    scene.camera.borrow_mut().fit_to_bounds_f64(
+    scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         DVec3::new(-2., -2., 0.),
         DVec3::new(12., 7., 0.),
         size.width / size.height,
     );
     let marker = scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(child.end, iced::Rectangle::with_size(size))
         .unwrap();
@@ -2029,7 +2029,7 @@ fn check_move_parameter_targets(flip: bool) {
         moved
     );
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
-    app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+    app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         DVec3::new(-2., -2., 0.),
         DVec3::new(15., 15., 0.),
         1600. / 900.,
@@ -2040,7 +2040,7 @@ fn check_move_parameter_targets(flip: bool) {
         width: 1600.,
         height: 900.,
     };
-    let camera = app.tabs[i].scene.camera.borrow();
+    let camera = app.tabs[i].scene.view_state.camera.borrow();
     let context = crate::command::PointPickContext {
         view: camera.view_proj_rte(bounds),
         eye: camera.eye(),
@@ -2071,7 +2071,7 @@ fn check_move_parameter_targets(flip: bool) {
         let (w, h) = scene.selection.borrow().view.vp_size;
         let tile = scene.active_model_tile_bounds(w, h);
         let at = scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(
                 target.end,

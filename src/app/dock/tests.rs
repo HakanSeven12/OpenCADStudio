@@ -469,10 +469,10 @@ fn dock_and_window_changes_set_the_viewport_size_before_layout() {
     assert_eq!(vp(&app), (w1 + room1 - room(&app), h0));
     // A window resize changes it by as much as the window (no pan there).
     let (w2, h2) = vp(&app);
-    let target = app.tabs[i].scene.camera.borrow().target;
+    let target = app.tabs[i].scene.view_state.camera.borrow().target;
     let _ = app.update(Message::WindowResized(1500.0, 850.0));
     assert_eq!(vp(&app), (w2 - 100.0, h2 - 50.0));
-    assert_eq!(app.tabs[i].scene.camera.borrow().target, target);
+    assert_eq!(app.tabs[i].scene.view_state.camera.borrow().target, target);
 }
 
 #[test]
@@ -655,7 +655,7 @@ fn floating_title_bar_without_docking_flips_at_the_screen_edge() {
 /// against the current docked edges.
 fn target_screen_x(app: &OpenCADStudio, probe: glam::DVec3) -> f64 {
     let i = app.active_tab;
-    let cam = app.tabs[i].scene.camera.borrow();
+    let cam = app.tabs[i].scene.view_state.camera.borrow();
     let (left, right) = app.dock_edge_insets();
     let vw = f64::from(app.win_size.0 - left - right);
     let vh = app.tabs[i].scene.selection.borrow().view.vp_size.1;
@@ -671,7 +671,7 @@ fn docking_or_auto_hiding_keeps_the_drawing_in_place() {
     let mut app = dock_app();
     let _ = app.update(Message::Dock(DockMsg::HoverExit));
     let probe =
-        app.tabs[app.active_tab].scene.camera.borrow().target + glam::DVec3::new(3.0, 0.0, 0.0);
+        app.tabs[app.active_tab].scene.view_state.camera.borrow().target + glam::DVec3::new(3.0, 0.0, 0.0);
     let at = target_screen_x(&app, probe);
     let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
     // Auto-hide on the left: the edge shrinks to its strip.
@@ -1585,7 +1585,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
         let _ = app.dispatch_command("BTESTBLOCK");
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
-        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+        app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
             glam::DVec3::new(-0.2, -0.4, 0.),
             glam::DVec3::new(1.2, 0.6, 0.),
             1600. / 900.,
@@ -1615,7 +1615,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
             .unwrap();
         let screen = app.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(grip.world, bounds)
             .unwrap();
@@ -1628,7 +1628,7 @@ fn block_actions_palette_controls_require_compatible_parameters_and_start_comman
         let hit = crate::scene::pick::grip::find_hit_grip(
             iced::Point::new(screen.x, screen.y),
             &app.tabs[i].selected_grips,
-            &app.tabs[i].scene.camera.borrow(),
+            &app.tabs[i].scene.view_state.camera.borrow(),
             bounds,
         );
         assert!(

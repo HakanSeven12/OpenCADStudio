@@ -696,7 +696,7 @@ impl OpenCADStudio {
             "ucs":tab.active_ucs.as_ref().map(|u|json!({"name":u.name,"origin":[u.origin.x,u.origin.y,u.origin.z],"x_axis":[u.x_axis.x,u.x_axis.y,u.x_axis.z],"y_axis":[u.y_axis.x,u.y_axis.y,u.y_axis.z],"elevation":u.elevation})),
             "cursor":{"world":tab.last_cursor_world.to_array(),"screen":[tab.last_cursor_screen.x,tab.last_cursor_screen.y]},
             "viewport_size":({let s=tab.scene.selection.borrow();[s.view.vp_size.0,s.view.vp_size.1]}),
-            "camera":({let c=tab.scene.camera.borrow();json!({"target":c.target.to_array(),"rotation":[c.rotation.x,c.rotation.y,c.rotation.z,c.rotation.w],"distance":c.distance,"fov_y":c.fov_y,"projection":format!("{:?}",c.projection),"yaw":c.yaw,"pitch":c.pitch})}),
+            "camera":({let c=tab.scene.view_state.camera.borrow();json!({"target":c.target.to_array(),"rotation":[c.rotation.x,c.rotation.y,c.rotation.z,c.rotation.w],"distance":c.distance,"fov_y":c.fov_y,"projection":format!("{:?}",c.projection),"yaw":c.yaw,"pitch":c.pitch})}),
             "mtext_editor":self.mtext_editor.as_ref().map(|e|json!({"text":e.content.text(),"height":e.height,"style":e.style})),
             "text_editor":self.text_inline.is_some(),"event_cursor":self.control.serial,
             "operation":self.control.pending.as_ref().map(|p| &p.id),
@@ -1112,7 +1112,7 @@ impl OpenCADStudio {
                             };
                             self.tabs[i]
                                 .scene
-                                .camera
+                                .view_state.camera
                                 .borrow()
                                 .project(world, bounds)
                                 .is_none_or(|p| {
@@ -3136,7 +3136,7 @@ mod tests {
         }
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600.0, 900.0);
-        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+        app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
             glam::DVec3::new(-2.0, -2.0, 0.0),
             glam::DVec3::new(12.0, 10.0, 0.0),
             1600.0 / 900.0,
@@ -3291,7 +3291,7 @@ mod tests {
         request(&mut app, json!({"op":"run","cmd":"CIRCLE 0,0 5"}));
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1200.0, 900.0);
-        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+        app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
             glam::DVec3::new(-1.0, -1.0, 0.0),
             glam::DVec3::new(1.0, 1.0, 0.0),
             1200.0 / 900.0,
@@ -5735,7 +5735,7 @@ mod tests {
         // Screen position of the line's endpoint through the live camera.
         let endpoint = glam::DVec3::new(100.0, 0.0, 0.0);
         let (sx, sy) = {
-            let cam = app.tabs[i].scene.camera.borrow();
+            let cam = app.tabs[i].scene.view_state.camera.borrow();
             let bounds = iced::Rectangle {
                 x: 0.0,
                 y: 0.0,
@@ -5792,7 +5792,7 @@ mod tests {
 
         let endpoint = glam::DVec3::new(100.0, 0.0, 0.0);
         let (sx, sy) = {
-            let cam = app.tabs[i].scene.camera.borrow();
+            let cam = app.tabs[i].scene.view_state.camera.borrow();
             let bounds = iced::Rectangle {
                 x: 0.0,
                 y: 0.0,

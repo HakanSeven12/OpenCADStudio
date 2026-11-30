@@ -1174,7 +1174,7 @@ fn viewport_stations(scene: &crate::scene::Scene, viewport: Handle, reach: f64) 
 fn settle_view(scene: &crate::scene::Scene) {
     let _ = scene.navigating_lod();
     let past = iced::time::Instant::now() - std::time::Duration::from_secs(1);
-    scene.nav_changed_at.set(Some(past));
+    scene.view_state.nav_changed_at.set(Some(past));
 }
 
 #[test]

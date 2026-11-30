@@ -194,11 +194,11 @@ fn a_page_on_its_way_to_a_sheet_is_drawn_for_the_sheet() {
     let mut coming = stored.clone();
     coming.common.owner_handle = Handle::NULL;
     assert_ne!(
-        scene.bg_color, scene.paper_bg_color,
+        scene.view_state.bg_color, scene.view_state.paper_bg_color,
         "a sheet is not the canvas"
     );
     let on_sheet = drawn_for(&scene, stored);
-    assert_eq!(on_sheet.0, scene.paper_bg_color, "adjusted to the sheet");
+    assert_eq!(on_sheet.0, scene.view_state.paper_bg_color, "adjusted to the sheet");
     assert!(on_sheet.1.is_some(), "at the scale of the sheet's view");
     assert_eq!(drawn_for(&scene, coming), on_sheet);
 }

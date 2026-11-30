@@ -51,7 +51,7 @@ fn move_to(app: &mut OpenCADStudio, at: Point) {
 fn screen(app: &OpenCADStudio, point: glam::DVec3) -> Point {
     let p = app.tabs[app.active_tab]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(
             point,

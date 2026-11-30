@@ -375,7 +375,7 @@ pub(crate) fn compute_grounding(
     image_height: u32,
 ) -> VisionGrounding {
     let tab = &app.tabs[app.active_tab];
-    let c = tab.scene.camera.borrow();
+    let c = tab.scene.view_state.camera.borrow();
     let vp_rect = iced::Rectangle {
         x: 0.0,
         y: 0.0,

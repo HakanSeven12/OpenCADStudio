@@ -524,7 +524,7 @@ impl OpenCADStudio {
         };
         let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
         let tile = tab.scene.active_model_tile_bounds(vw, vh);
-        let project = tab.scene.camera.borrow().projector(tile);
+        let project = tab.scene.view_state.camera.borrow().projector(tile);
         scan.findings
             .iter()
             .enumerate()
@@ -1074,7 +1074,7 @@ impl OpenCADStudio {
         let scene = &self.tabs[i].scene;
         let (vw, vh) = scene.selection.borrow().view.vp_size;
         let tile = scene.active_model_tile_bounds(vw, vh);
-        let project = scene.camera.borrow().projector(tile);
+        let project = scene.view_state.camera.borrow().projector(tile);
         [
             low,
             high,

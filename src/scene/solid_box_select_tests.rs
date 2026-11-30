@@ -70,7 +70,7 @@ impl Fixture {
     fn screen(&self, x: f64, y: f64) -> Point {
         let point = self
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(glam::DVec3::new(x, y, 0.0), self.bounds)
             .expect("a point in front of the eye");
@@ -81,7 +81,7 @@ impl Fixture {
     /// and the mesh vertices it projected to tell.
     fn boxed(&self, from: (f64, f64), to: (f64, f64), crossing: bool) -> (Vec<Handle>, usize) {
         let (view_rot, eye) = {
-            let camera = self.scene.camera.borrow();
+            let camera = self.scene.view_state.camera.borrow();
             (camera.view_proj_rte(self.bounds), camera.eye())
         };
         MESH_VERTS_PROJECTED.with(|count| count.set(0));
@@ -216,7 +216,7 @@ fn every_vertex<T>(run: impl FnOnce() -> T) -> T {
 fn boxed(scene: &Scene, a: Point, b: Point, crossing: bool) -> (Vec<u64>, Vec<u64>) {
     let bounds = Rectangle::with_size(Size::new(800.0, 600.0));
     let (view_rot, eye) = {
-        let camera = scene.camera.borrow();
+        let camera = scene.view_state.camera.borrow();
         (camera.view_proj_rte(bounds), camera.eye())
     };
     let values = |handles: Vec<Handle>| {
@@ -234,7 +234,7 @@ fn boxed(scene: &Scene, a: Point, b: Point, crossing: bool) -> (Vec<u64>, Vec<u6
 fn lassoed(scene: &Scene, poly: &[Point], crossing: bool) -> (Vec<u64>, Vec<u64>) {
     let bounds = Rectangle::with_size(Size::new(800.0, 600.0));
     let (view_rot, eye) = {
-        let camera = scene.camera.borrow();
+        let camera = scene.view_state.camera.borrow();
         (camera.view_proj_rte(bounds), camera.eye())
     };
     let values = |handles: Vec<Handle>| {
@@ -265,12 +265,12 @@ fn a_selection_takes_what_looking_at_every_vertex_takes() {
     let mut looked_at = 0usize;
     for view in ["from above", "turned", "in perspective", "from close by"] {
         match view {
-            "turned" => scene.camera.borrow_mut().orbit(140.0, -90.0, None),
+            "turned" => scene.view_state.camera.borrow_mut().orbit(140.0, -90.0, None),
             "in perspective" => scene
-                .camera
+                .view_state.camera
                 .borrow_mut()
                 .set_projection_preserving_frame(Projection::Perspective, 800.0 / 600.0),
-            "from close by" => scene.camera.borrow_mut().zoom(6.0),
+            "from close by" => scene.view_state.camera.borrow_mut().zoom(6.0),
             _ => {}
         }
         for round in 0..40 {

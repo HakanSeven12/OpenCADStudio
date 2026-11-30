@@ -50,7 +50,7 @@ fn drag_mtext_size(app: &mut OpenCADStudio, id: usize, points: &[glam::DVec3]) {
         .clone();
     let cursor = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(grip.world, bounds)
         .unwrap();
@@ -64,7 +64,7 @@ fn drag_mtext_size(app: &mut OpenCADStudio, id: usize, points: &[glam::DVec3]) {
     for point in points {
         let cursor = app.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(*point, bounds)
             .unwrap();
@@ -342,7 +342,7 @@ fn lower_endpoint_drag_previews_connected_tangent_profile_and_keeps_top_fixed() 
         let target = [lower_endpoint.x + offset[0], lower_endpoint.y + offset[1]];
         let cursor = app.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(
                 glam::DVec3::new(target[0], target[1], 0.0),
@@ -558,7 +558,7 @@ fn constrained_rectangle_grips_distinguish_perpendicular_corner_and_free_ends() 
             let target = origin + glam::DVec3::new(offset[0], offset[1], 0.0);
             let cursor = app.tabs[i]
                 .scene
-                .camera
+                .view_state.camera
                 .borrow()
                 .project(
                     target,
@@ -663,7 +663,7 @@ fn axis_constrained_line_grip_changes_length_and_translates_normal_to_axis() {
         ] {
             let cursor = app.tabs[i]
                 .scene
-                .camera
+                .view_state.camera
                 .borrow()
                 .project(
                     target,
@@ -697,7 +697,7 @@ fn a_point_step_takes_the_point_where_the_button_went_down() {
     let cursor = |app: &OpenCADStudio, x: f64, y: f64| {
         let at = app.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(glam::DVec3::new(x, y, 0.0), bounds);
         let at = at.unwrap();
@@ -761,7 +761,7 @@ fn xline_direction_grip_drag_changes_direction() {
     let g1world = app.tabs[i].selected_grips[1].world;
     let g1cursor = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(g1world, bounds)
         .unwrap();
@@ -776,7 +776,7 @@ fn xline_direction_grip_drag_changes_direction() {
     let dir_target = glam::DVec3::new(200.0, 50.0, 0.0);
     let dir_cursor = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(dir_target, bounds)
         .unwrap();
@@ -1110,7 +1110,7 @@ fn line_snap_to_3d_endpoint_keeps_elevation() {
 
     let cursor = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(
             glam::DVec3::new(10.0, 0.0, 25.0),
@@ -1199,7 +1199,7 @@ fn line_snaps_to_box_corner() {
     assert!(app.tabs[i].active_cmd.is_some(), "LINE did not start");
     let cursor = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(
             target,
@@ -1282,7 +1282,7 @@ fn box_corner_answers_2d_endpoint_with_3d_master_off() {
     let _ = app.run_command_line("LINE");
     let cursor = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(
             target,
@@ -1339,7 +1339,7 @@ fn line_snaps_to_box_face_center() {
     let _ = app.run_command_line("LINE");
     let cursor = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(
             target,
@@ -1406,7 +1406,7 @@ fn line_snaps_to_box_face_nearest() {
     let _ = app.run_command_line("LINE");
     let cursor = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(
             target,
@@ -1462,7 +1462,7 @@ fn face_perpendicular_needs_base_and_interior_foot() {
 
     let scene = &app.tabs[i].scene;
     let bounds = iced::Rectangle::with_size(iced::Size::new(800.0, 600.0));
-    let cam = scene.camera.borrow();
+    let cam = scene.view_state.camera.borrow();
     let view_rot = cam.view_proj_rte(bounds);
     let eye = cam.eye();
     let foot = glam::DVec3::new(2.0, 3.0, 5.0);
@@ -1573,7 +1573,7 @@ fn line_snaps_to_box_edge_midpoint() {
     let _ = app.run_command_line("LINE");
     let cursor = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(
             target,

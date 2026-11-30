@@ -432,7 +432,7 @@ fn viewport_dimension_snap_query_matches_pan_scale_and_twist() {
             height: 1000.0,
         };
         let screen = {
-            let cam = app.tabs[i].scene.camera.borrow();
+            let cam = app.tabs[i].scene.view_state.camera.borrow();
             let ndc = cam
                 .view_proj_rte(bounds)
                 .project_point3((paper - cam.eye()).as_vec3());

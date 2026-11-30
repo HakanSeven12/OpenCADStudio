@@ -77,7 +77,7 @@ impl OpenCADStudio {
             ..Rectangle::default()
         };
         let cam = edit_frame.map_or_else(
-            || self.tabs[i].scene.camera.borrow().clone(),
+            || self.tabs[i].scene.view_state.camera.borrow().clone(),
             |(cam, _)| cam,
         );
         // World rectangle of the view: unproject the tile corners on the

@@ -19,14 +19,14 @@ fn block_editor_display_changes_keep_rotated_labels_and_large_grips_pickable() {
         height: 600.0,
     };
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
-    app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+    app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         glam::DVec3::new(-2.0, -2.0, 0.0),
         glam::DVec3::new(10.0, 10.0, 0.0),
         800.0 / 600.0,
     );
     let _ = app.dispatch_command("BPARAMETERSIZE 48");
     let _ = app.dispatch_command("BPTEXTHORIZONTAL 0");
-    let camera = app.tabs[i].scene.camera.borrow();
+    let camera = app.tabs[i].scene.view_state.camera.borrow();
     let project = |v: Vector3| {
         let p = camera
             .project(glam::DVec3::new(v.x, v.y, v.z), bounds)
@@ -62,7 +62,7 @@ fn block_editor_display_changes_keep_rotated_labels_and_large_grips_pickable() {
     let g = &app.tabs[i].selected_grips[0];
     let p = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(g.world, bounds)
         .unwrap();

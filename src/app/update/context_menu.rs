@@ -1449,7 +1449,7 @@ mod tests {
             // ribbon/context-menu command all reach the same result handler.
             for command in ["ZOOM", "ZOOM W", "ZOOM WINDOW", "ZOOM prompt W"] {
                 let (mut app, handle) = mspace_zoom_app();
-                let paper = app.tabs[0].scene.camera.borrow().clone();
+                let paper = app.tabs[0].scene.view_state.camera.borrow().clone();
                 let _ = app.dispatch_command(if command == "ZOOM prompt W" {
                     "ZOOM"
                 } else {
@@ -1463,7 +1463,7 @@ mod tests {
                 let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 20.0, 0.0)));
                 let _ = app.feed_command(StepInput::Point(DVec3::new(90.0, 40.0, 0.0)));
                 let scene = &app.tabs[0].scene;
-                let camera = scene.camera.borrow();
+                let camera = scene.view_state.camera.borrow();
                 assert_eq!(camera.target, paper.target, "{command}: paper panned");
                 assert_eq!(camera.distance, paper.distance, "{command}: paper zoomed");
                 assert_eq!(camera.rotation, paper.rotation);
@@ -1485,7 +1485,7 @@ mod tests {
                 assert!((viewport.custom_scale - 2.5).abs() < 1e-5);
                 drop(camera);
                 let _ = app.dispatch_command("ZOOM PREVIOUS");
-                let camera = app.tabs[0].scene.camera.borrow();
+                let camera = app.tabs[0].scene.view_state.camera.borrow();
                 assert_eq!(camera.target, paper.target);
                 assert_eq!(camera.distance, paper.distance);
                 let Some(document::EntityType::Viewport(viewport)) =
@@ -1510,10 +1510,10 @@ mod tests {
                 ("ZOOM OUT", 300.0),
             ] {
                 let (mut app, handle) = mspace_zoom_app();
-                let paper = app.tabs[0].scene.camera.borrow().clone();
+                let paper = app.tabs[0].scene.view_state.camera.borrow().clone();
                 let _ = app.dispatch_command(command);
                 let scene = &app.tabs[0].scene;
-                let camera = scene.camera.borrow();
+                let camera = scene.view_state.camera.borrow();
                 assert_eq!(camera.target, paper.target, "{command}: paper panned");
                 assert_eq!(camera.distance, paper.distance, "{command}: paper zoomed");
                 let Some(document::EntityType::Viewport(viewport)) =
@@ -1837,7 +1837,7 @@ mod tests {
     fn move_cursor_to(app: &mut OpenCADStudio, world: DVec3) {
         let cursor = app.tabs[0]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(
                 world,

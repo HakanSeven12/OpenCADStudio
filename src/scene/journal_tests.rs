@@ -589,7 +589,7 @@ fn prepared_open_geometry_keeps_layout_for_the_first_edit_patch() {
     scene.document = document;
     scene.local_extent_max = caches.local_extent_max;
     scene.local_center = caches.local_center;
-    scene.bg_color = model_bg;
+    scene.view_state.bg_color = model_bg;
     scene.current_layout = "Model".to_string();
     scene.sync_annotation_scale_from_header();
     scene.install_prepared_open_geometry(prepared);

@@ -337,7 +337,7 @@ fn repeated_block_previews_render_at_the_transformed_positions() {
     };
     for bg in [[0.04, 0.04, 0.04, 1.0], [1.0; 4]] {
         let (mut scene, handles) = repeated_blocks(true);
-        scene.bg_color = bg;
+        scene.view_state.bg_color = bg;
         for _ in 0..3 {
             for mode in ["MOVE", "ROTATE", "PASTECLIP", "PASTEBLOCK", "XATTACH"] {
                 use crate::modules::draw::clipboard::paste::PasteCommand;

@@ -1665,7 +1665,7 @@ impl OpenCADStudio {
         let original_style = self.active_plot_style.clone();
         let original_window = self.plot_window;
         let original_setup = self.plot_setup_template.clone();
-        let original_camera = self.tabs[i].scene.camera.borrow().clone();
+        let original_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
         let original_camera_generation = self.tabs[i].scene.camera_generation;
         let override_dialog = self
             .print_all_settings_override
@@ -1743,7 +1743,7 @@ impl OpenCADStudio {
         self.active_plot_style = original_style;
         self.plot_window = original_window;
         self.plot_setup_template = original_setup;
-        *self.tabs[i].scene.camera.borrow_mut() = original_camera;
+        *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
         self.tabs[i].scene.camera_generation = original_camera_generation;
         result
     }
@@ -4096,7 +4096,7 @@ impl OpenCADStudio {
         if scene.current_layout != "Model" {
             return 0.0;
         }
-        let camera = scene.camera.borrow();
+        let camera = scene.view_state.camera.borrow();
         if camera.projection != crate::scene::view::camera::Projection::Orthographic {
             return 0.0;
         }
@@ -4149,7 +4149,7 @@ impl OpenCADStudio {
             height: viewport.height,
         };
         let (sin, cos) = (-self.model_plot_twist()).sin_cos();
-        let camera = scene.camera.borrow();
+        let camera = scene.view_state.camera.borrow();
         let mut x0 = f64::INFINITY;
         let mut y0 = f64::INFINITY;
         let mut x1 = f64::NEG_INFINITY;
@@ -4191,7 +4191,7 @@ impl OpenCADStudio {
                     .to_string(),
             );
         }
-        let camera = scene.camera.borrow();
+        let camera = scene.view_state.camera.borrow();
         if camera.projection != crate::scene::view::camera::Projection::Orthographic {
             return Err("GeoPDF export does not support perspective scenes".to_string());
         }

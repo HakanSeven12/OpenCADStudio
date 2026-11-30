@@ -103,20 +103,20 @@ mod tests {
         // Test-only table: never writes or imports into the user's profile.
         app.command_aliases.insert("UF".into(), "UCSFOLLOW".into());
         app.command_aliases.insert("SQ".into(), "UCS".into());
-        let before = app.tabs[i].scene.camera.borrow().clone();
+        let before = app.tabs[i].scene.view_state.camera.borrow().clone();
         let _ = app.run_command_line("SQ Z 30");
-        let unchanged = app.tabs[i].scene.camera.borrow().clone();
+        let unchanged = app.tabs[i].scene.view_state.camera.borrow().clone();
         assert_eq!(before.rotation, unchanged.rotation);
         let _ = app.run_command_line("UF 1");
         assert!(app.tabs[i].scene.ucs_follow());
         let _ = app.run_command_line("SQ Z 30");
-        let followed = app.tabs[i].scene.camera.borrow().clone();
+        let followed = app.tabs[i].scene.view_state.camera.borrow().clone();
         assert_ne!(unchanged.rotation, followed.rotation);
         let _ = app.run_command_line("UF 0");
         let _ = app.run_command_line("SQ Z 30");
         assert_eq!(
             followed.rotation,
-            app.tabs[i].scene.camera.borrow().rotation
+            app.tabs[i].scene.view_state.camera.borrow().rotation
         );
     }
 
@@ -152,19 +152,19 @@ mod tests {
     fn enabling_after_defining_ucs_aligns_immediately() {
         let mut app = app();
         let i = app.active_tab;
-        let before = app.tabs[i].scene.camera.borrow().rotation;
+        let before = app.tabs[i].scene.view_state.camera.borrow().rotation;
         let _ = app.run_command_line("UCS Z 30");
-        assert_eq!(before, app.tabs[i].scene.camera.borrow().rotation);
+        assert_eq!(before, app.tabs[i].scene.view_state.camera.borrow().rotation);
         let _ = app.run_command_line("UCSFOLLOW 1");
-        let aligned = app.tabs[i].scene.camera.borrow().rotation;
+        let aligned = app.tabs[i].scene.view_state.camera.borrow().rotation;
         assert_ne!(
             before, aligned,
             "enabling must align the existing UCS immediately"
         );
         // The same orientation must be obtained through the explicit PLAN path.
         let _ = app.run_command_line("PLAN CURRENT");
-        assert_eq!(aligned, app.tabs[i].scene.camera.borrow().rotation);
+        assert_eq!(aligned, app.tabs[i].scene.view_state.camera.borrow().rotation);
         let _ = app.run_command_line("UCSFOLLOW 0");
-        assert_eq!(aligned, app.tabs[i].scene.camera.borrow().rotation);
+        assert_eq!(aligned, app.tabs[i].scene.view_state.camera.borrow().rotation);
     }
 }

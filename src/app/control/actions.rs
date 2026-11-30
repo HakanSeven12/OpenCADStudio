@@ -892,7 +892,7 @@ impl OpenCADStudio {
         let original_dialog = self.plot_dialog.clone();
         let original_window = self.plot_window;
         let original_style = self.active_plot_style.clone();
-        let original_camera = self.tabs[i].scene.camera.borrow().clone();
+        let original_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
         let original_camera_generation = self.tabs[i].scene.camera_generation;
         // A requested table is only a fallback when the request enables it.
         // Otherwise `page.plot_style = None` would be undone at export time.
@@ -1077,7 +1077,7 @@ impl OpenCADStudio {
         self.plot_dialog = original_dialog;
         self.plot_window = original_window;
         self.active_plot_style = original_style;
-        *self.tabs[i].scene.camera.borrow_mut() = original_camera;
+        *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
         self.tabs[i].scene.camera_generation = original_camera_generation;
         let pages = built.map_err(|e| failure("plot_failed", e))?;
         if req["per_page"].as_bool().unwrap_or(false) {
@@ -1336,7 +1336,7 @@ impl OpenCADStudio {
         };
         let Some(screen) = self.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(glam::DVec3::new(to[0], to[1], to[2]), local)
         else {
@@ -1378,7 +1378,7 @@ impl OpenCADStudio {
         let (vw, vh) = scene.selection.borrow().view.vp_size;
         let (camera, bounds) = scene.viewport_edit_frame((vw, vh)).unwrap_or_else(|| {
             (
-                scene.camera.borrow().clone(),
+                scene.view_state.camera.borrow().clone(),
                 scene.active_model_tile_bounds(vw, vh),
             )
         });

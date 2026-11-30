@@ -112,7 +112,7 @@ impl OpenCADStudio {
                 )
                 .and_then(|value| value.trim().parse::<f64>().ok())
                 .filter(|value| value.is_finite() && *value > 0.0);
-                let view_height = self.tabs[i].scene.camera.borrow().ortho_size() as f64 * 2.0;
+                let view_height = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0;
                 let arc_length = stored.unwrap_or_else(|| {
                     crate::entities::revcloud::view_arc_length(
                         view_height,
@@ -942,7 +942,7 @@ impl OpenCADStudio {
                                 .map(|e| (h, e))
                         })
                         .collect();
-                    let cam_rot = self.tabs[i].scene.camera.borrow().rotation;
+                    let cam_rot = self.tabs[i].scene.view_state.camera.borrow().rotation;
                     let right = cam_rot * glam::Vec3::X;
                     let view_twist = right.y.atan2(right.x) as f64;
                     let new_cmd = TorientCommand::new(entities, view_twist);

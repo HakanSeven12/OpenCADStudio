@@ -1970,7 +1970,7 @@ pub fn prepare_open_geometry(
     scene.block_meshes = std::mem::take(&mut caches.block_meshes);
     scene.local_extent_max = caches.local_extent_max;
     scene.local_center = caches.local_center;
-    scene.bg_color = model_bg;
+    scene.view_state.bg_color = model_bg;
     scene.sync_annotation_scale_from_header();
     scene.current_layout = "Model".to_string();
     // The Properties palette resolves each text style at its first refresh,
@@ -1979,7 +1979,7 @@ pub fn prepare_open_geometry(
     for style in scene.document.text_styles.iter() {
         let _ = crate::entities::text_support::resolve_text_style(&style.name, &scene.document);
     }
-    let camera = scene.camera.borrow().clone();
+    let camera = scene.view_state.camera.borrow().clone();
     let perf = crate::perf::enabled();
     let t_wires = perf.then(iced::time::Instant::now);
     let wires = scene.model_tile_wires_arc(0, &camera, 1.0, 1.0);
@@ -2584,21 +2584,13 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
-    /// What commands and tools show before they change the drawing: the preview wires, hatches and text, the interim wire, and the entities a preview hides (`Previews`).
+    /// How the drawing is looked at: camera, tiles and panes (`ViewState`).
+    pub view_state: ViewState,
+    /// What commands and tools show before they change the drawing (`Previews`).
     pub(crate) previews: Previews,
     /// The caches the renderer and the pickers derive from the drawing;
     /// none of them is part of the drawing (`RenderCaches`).
     pub(crate) caches: RenderCaches,
-    pub camera: Rc<RefCell<Camera>>,
-    /// View saved immediately before the latest navigation operation. ZOOM
-    /// Previous swaps with this snapshot, allowing the user to toggle between
-    /// the two most recent views without touching drawing history.
-    previous_view: Option<ViewSnapshot>,
-    /// Model-space tiled viewport layout. One full-window tile by default;
-    /// the split buttons / VPORTS subdivide the active tile.
-    pub(crate) model_tiles: RefCell<Vec<ModelTile>>,
-    /// Index of the active model tile (camera input + overlays target it).
-    pub(crate) active_model_tile: std::cell::Cell<usize>,
     /// Cache of the gathered SDF text vertex list for one viewport, keyed on
     /// the wire-buffer content id. The glyph quads ride on each entity's wire
     /// (built by the tessellator); this caches the per-viewport gather so it is
@@ -2632,18 +2624,6 @@ pub struct Scene {
             ),
         >,
     >,
-    /// pane_grid layout tree for the Model tab — the source of truth for the
-    /// tile split layout, resize and focus. `model_tiles` (the renderer's
-    /// per-pane data: camera / render-mode / grid) is kept in lock-step with
-    /// it, and its rects are derived from the pane regions. Each pane's value
-    /// is the index of its backing `ModelTile`. Paper layout is unaffected.
-    /// Plain field (not a `RefCell`) so the view can borrow it for the
-    /// `PaneGrid` widget's lifetime; mutated through `&mut Scene` in update.
-    pub(crate) model_panes: iced::widget::pane_grid::State<usize>,
-    /// Natural width of the Model viewport control bar. `DensitySwap` updates
-    /// it during layout; every pane-grid geometry calculation reads it on the
-    /// next frame so a pane cannot become narrower than its controls.
-    model_pane_min_px: std::sync::Arc<std::sync::atomic::AtomicU32>,
     pub selection: std::sync::Arc<std::cell::RefCell<SelectionState>>,
     /// The CAD document — single source of truth for all entities.
     pub document: Document,
@@ -2862,10 +2842,6 @@ pub struct Scene {
     /// (block-local) entities are drawn and edited. `current_layout` stays
     /// "Model" so the rest of the Model-vs-paper code keeps model behaviour.
     pub block_edit_block: Option<Handle>,
-    /// UCS→world rotation for the ViewCube, kept in sync with the tab's active
-    /// UCS by `DocumentTab::sync_ucs_to_scene`. Identity = WCS. Applied only in
-    /// model space so the cube's faces follow the user's coordinate system.
-    pub viewcube_ucs: glam::Mat4,
     /// GPU render data for hatch fills, keyed by the DXF entity Handle.
     pub hatches: HashMap<Handle, HatchModel>,
     /// GPU render data for solid meshes (the kernel Shell/Solid tessellation).
@@ -2888,13 +2864,6 @@ pub struct Scene {
     /// `None` = paper space editing (PSPACE).  Only meaningful when
     /// `current_layout != "Model"`.
     pub active_viewport: Option<Handle>,
-    /// Custom model-space background fill color for Wipeout entities.
-    /// Set from the active tab's `bg_color`; defaults to dark grey.
-    pub bg_color: [f32; 4],
-    /// Custom paper-space background fill color for Wipeout entities.
-    pub paper_bg_color: [f32; 4],
-    /// The desk around a layout's sheet (Options › Display).
-    pub desk_bg_color: [f32; 4],
     /// Dense model-space cluster half-span used for viewport recovery.
     pub local_extent_max: f32,
     /// Dense model-space cluster median used for viewport recovery.
@@ -3014,25 +2983,6 @@ pub struct Scene {
     /// `sync_native_parametric_graph`, letting geometry-only edits skip the
     /// graph rebuild. `None` until the first sync records one.
     native_graph_fingerprint: Option<u64>,
-    /// Last viewport aspect ratio captured by the render pipeline. Used by
-    /// `view_world_aabb` to compute the world-space view rect on demand.
-    last_render_aspect: std::cell::Cell<f32>,
-    /// World units that map to one screen pixel at the current camera +
-    /// viewport size, captured each render. Drives the LOD pixel-size cull
-    /// in expand_insert / tessellate_entity. 0 means "not yet set" — culling
-    /// falls back to None.
-    last_world_per_pixel: std::cell::Cell<f32>,
-    /// Width over height of the view last drawn.
-    last_view_aspect: std::cell::Cell<f32>,
-    /// ViewCube hover region (0..25, face/edge/corner index), driven by the
-    /// `CursorMoved` message that the cube hit-area overlay publishes. Lives
-    /// here so the unified render path can read it for the active viewport
-    /// without depending on the shader widget's internal `Program::State`
-    /// (which can miss events under overlapping overlays).
-    pub viewcube_hover: std::cell::Cell<Option<usize>>,
-    /// The cube's opacity this frame: 1 while the cursor is over the
-    /// navigation corner, else NAVVCUBEOPACITY.
-    pub viewcube_opacity: std::cell::Cell<f32>,
     /// Pending REDRAW force set, keyed by viewport `instance_id`. Populated by
     /// `request_refresh` and drained per-id by `refresh_consume` from whichever
     /// builder owns that instance. Never touches geometry_epoch/block_epoch.
@@ -3057,16 +3007,6 @@ pub struct Scene {
     /// sets, block caches, projected viewport copies) addresses the wrong
     /// tile; `update` compares against the live generation and rebuilds.
     pub(crate) last_atlas_generation: std::cell::Cell<u64>,
-    /// Interaction-LOD state: `camera_generation` seen on the previous frame and
-    /// the wall time it last changed. Used to detect "the view is actively being
-    /// panned / zoomed / orbited" so the expensive per-pixel hatch pass can be
-    /// suppressed while moving and rendered once on settle (held by the
-    /// scene-render cache). See [`Scene::navigating_lod`].
-    nav_last_gen: std::cell::Cell<u64>,
-    nav_changed_at: std::cell::Cell<Option<iced::time::Instant>>,
-    /// Latest pan / zoom / rotate event waiting for the renderer. Present only
-    /// while PERF tracing is enabled; consumed by the active shader primitive.
-    nav_perf_pending: std::cell::Cell<Option<NavPerfSample>>,
     /// Unified static-hold wire cache — ONE infrastructure for EVERY space
     /// (Model tiles, BEDIT block editor, the paper sheet block, and paper
     /// content viewports): the FULL, un-culled, LOD-free tessellation per
@@ -3163,7 +3103,116 @@ pub struct Scene {
     undo_recording: Option<UndoRecording>,
 }
 
-/// What commands and tools show before they change the drawing: the preview wires, hatches and text, the interim wire, and the entities a preview hides.
+/// How the drawing is looked at: the camera and the previous view, the model
+/// space tiles and panes, the view cube, the last frame's aspect and scale,
+/// navigation timing and the background colours.
+pub struct ViewState {
+    pub camera: Rc<RefCell<Camera>>,
+    /// View saved immediately before the latest navigation operation. ZOOM
+    /// Previous swaps with this snapshot, allowing the user to toggle between
+    /// the two most recent views without touching drawing history.
+    previous_view: Option<ViewSnapshot>,
+    /// Model-space tiled viewport layout. One full-window tile by default;
+    /// the split buttons / VPORTS subdivide the active tile.
+    pub(crate) model_tiles: RefCell<Vec<ModelTile>>,
+    /// Index of the active model tile (camera input + overlays target it).
+    pub(crate) active_model_tile: std::cell::Cell<usize>,
+    /// pane_grid layout tree for the Model tab — the source of truth for the
+    /// tile split layout, resize and focus. `model_tiles` (the renderer's
+    /// per-pane data: camera / render-mode / grid) is kept in lock-step with
+    /// it, and its rects are derived from the pane regions. Each pane's value
+    /// is the index of its backing `ModelTile`. Paper layout is unaffected.
+    /// Plain field (not a `RefCell`) so the view can borrow it for the
+    /// `PaneGrid` widget's lifetime; mutated through `&mut Scene` in update.
+    pub(crate) model_panes: iced::widget::pane_grid::State<usize>,
+    /// Natural width of the Model viewport control bar. `DensitySwap` updates
+    /// it during layout; every pane-grid geometry calculation reads it on the
+    /// next frame so a pane cannot become narrower than its controls.
+    model_pane_min_px: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    /// UCS→world rotation for the ViewCube, kept in sync with the tab's active
+    /// UCS by `DocumentTab::sync_ucs_to_scene`. Identity = WCS. Applied only in
+    /// model space so the cube's faces follow the user's coordinate system.
+    pub viewcube_ucs: glam::Mat4,
+    /// Custom model-space background fill color for Wipeout entities.
+    /// Set from the active tab's `bg_color`; defaults to dark grey.
+    pub bg_color: [f32; 4],
+    /// Custom paper-space background fill color for Wipeout entities.
+    pub paper_bg_color: [f32; 4],
+    /// The desk around a layout's sheet (Options › Display).
+    pub desk_bg_color: [f32; 4],
+    /// Last viewport aspect ratio captured by the render pipeline. Used by
+    /// `view_world_aabb` to compute the world-space view rect on demand.
+    last_render_aspect: std::cell::Cell<f32>,
+    /// World units that map to one screen pixel at the current camera +
+    /// viewport size, captured each render. Drives the LOD pixel-size cull
+    /// in expand_insert / tessellate_entity. 0 means "not yet set" — culling
+    /// falls back to None.
+    last_world_per_pixel: std::cell::Cell<f32>,
+    /// Width over height of the view last drawn.
+    last_view_aspect: std::cell::Cell<f32>,
+    /// ViewCube hover region (0..25, face/edge/corner index), driven by the
+    /// `CursorMoved` message that the cube hit-area overlay publishes. Lives
+    /// here so the unified render path can read it for the active viewport
+    /// without depending on the shader widget's internal `Program::State`
+    /// (which can miss events under overlapping overlays).
+    pub viewcube_hover: std::cell::Cell<Option<usize>>,
+    /// The cube's opacity this frame: 1 while the cursor is over the
+    /// navigation corner, else NAVVCUBEOPACITY.
+    pub viewcube_opacity: std::cell::Cell<f32>,
+    /// Interaction-LOD state: `camera_generation` seen on the previous frame and
+    /// the wall time it last changed. Used to detect "the view is actively being
+    /// panned / zoomed / orbited" so the expensive per-pixel hatch pass can be
+    /// suppressed while moving and rendered once on settle (held by the
+    /// scene-render cache). See [`Scene::navigating_lod`].
+    nav_last_gen: std::cell::Cell<u64>,
+    nav_changed_at: std::cell::Cell<Option<iced::time::Instant>>,
+    /// Latest pan / zoom / rotate event waiting for the renderer. Present only
+    /// while PERF tracing is enabled; consumed by the active shader primitive.
+    nav_perf_pending: std::cell::Cell<Option<NavPerfSample>>,
+}
+
+impl ViewState {
+    fn new() -> Self {
+        Self {
+            camera: Rc::new(RefCell::new(Camera::default())),
+            previous_view: None,
+            model_tiles: RefCell::new(vec![ModelTile {
+                rect: iced::Rectangle {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1.0,
+                    height: 1.0,
+                },
+                camera: Camera::default(),
+                render_mode: document::entities::ViewportRenderMode::Wireframe2D,
+                grid_on: false,
+                snap_on: false,
+            }]),
+            active_model_tile: std::cell::Cell::new(0),
+            // One pane mapped to tile 0 — matches the single default tile above.
+            model_panes: iced::widget::pane_grid::State::new(0).0,
+            model_pane_min_px: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            viewcube_ucs: glam::Mat4::IDENTITY,
+            bg_color: [33.0 / 255.0, 40.0 / 255.0, 48.0 / 255.0, 1.0],
+            paper_bg_color: [1.0, 1.0, 1.0, 1.0],
+            desk_bg_color: PAPER_DESK_COLOR,
+            last_render_aspect: std::cell::Cell::new(16.0 / 9.0),
+            last_world_per_pixel: std::cell::Cell::new(0.0),
+            last_view_aspect: std::cell::Cell::new(0.0),
+            viewcube_hover: std::cell::Cell::new(None),
+            // NAVVCUBEOPACITY default until the first cursor move.
+            viewcube_opacity: std::cell::Cell::new(0.5),
+            nav_last_gen: std::cell::Cell::new(0),
+            nav_changed_at: std::cell::Cell::new(None),
+            nav_perf_pending: std::cell::Cell::new(None),
+        }
+    }
+}
+
+
+/// What commands and tools show before they change the drawing: the
+/// preview wires, hatches and text, the interim wire, and the entities a
+/// preview hides.
 pub(crate) struct Previews {
     /// Entity handles temporarily removed from the base render while an
     /// interactive grip preview draws their live replacement.
@@ -3689,29 +3738,12 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            view_state: ViewState::new(),
             previews: Previews::new(),
             caches: RenderCaches::new(),
-            camera: Rc::new(RefCell::new(Camera::default())),
-            previous_view: None,
-            model_tiles: RefCell::new(vec![ModelTile {
-                rect: iced::Rectangle {
-                    x: 0.0,
-                    y: 0.0,
-                    width: 1.0,
-                    height: 1.0,
-                },
-                camera: Camera::default(),
-                render_mode: document::entities::ViewportRenderMode::Wireframe2D,
-                grid_on: false,
-                snap_on: false,
-            }]),
-            active_model_tile: std::cell::Cell::new(0),
             sdf_text_cache: RefCell::new(HashMap::default()),
             outline_steps: RefCell::new(HashMap::default()),
             last_sdf_text: RefCell::new(HashMap::default()),
-            // One pane mapped to tile 0 — matches the single default tile above.
-            model_panes: iced::widget::pane_grid::State::new(0).0,
-            model_pane_min_px: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
             selection: std::sync::Arc::new(std::cell::RefCell::new(SelectionState::default())),
             document: Document::new(),
             last_created_dimension: None,
@@ -3779,7 +3811,6 @@ impl Scene {
             block_constraint_status_mode: false,
             block_constraint_status_colors: ["8".into(), "2".into(), "3".into(), "1".into()],
             constraint_status_suppressed: std::cell::Cell::new(false),
-            viewcube_ucs: glam::Mat4::IDENTITY,
             hatches: HashMap::default(),
             meshes: HashMap::default(),
             material_base_dir: None,
@@ -3787,9 +3818,6 @@ impl Scene {
             solid_models: HashMap::default(),
             images: HashMap::default(),
             active_viewport: None,
-            bg_color: [33.0 / 255.0, 40.0 / 255.0, 48.0 / 255.0, 1.0],
-            paper_bg_color: [1.0, 1.0, 1.0, 1.0],
-            desk_bg_color: PAPER_DESK_COLOR,
             local_extent_max: 1e9,
             local_center: [0.0, 0.0],
             annotation_scale: 1.0,
@@ -3827,21 +3855,12 @@ impl Scene {
             has_section_objects: std::cell::Cell::new(None),
             has_tables: std::cell::Cell::new(None),
             background_image_cache: RefCell::new(HashMap::default()),
-            last_render_aspect: std::cell::Cell::new(16.0 / 9.0),
-            last_world_per_pixel: std::cell::Cell::new(0.0),
-            last_view_aspect: std::cell::Cell::new(0.0),
-            viewcube_hover: std::cell::Cell::new(None),
-            // NAVVCUBEOPACITY default until the first cursor move.
-            viewcube_opacity: std::cell::Cell::new(0.5),
             pending_refresh: std::cell::RefCell::new(rustc_hash::FxHashSet::default()),
             last_tess_ms: std::cell::Cell::new(0.0),
             last_tess_wires: std::cell::Cell::new(0),
             last_model_wire_gen: std::cell::Cell::new(0),
             transient_prune_floor: std::cell::Cell::new(0),
             last_atlas_generation: std::cell::Cell::new(crate::scene::text::sdf_atlas::generation()),
-            nav_last_gen: std::cell::Cell::new(0),
-            nav_changed_at: std::cell::Cell::new(None),
-            nav_perf_pending: std::cell::Cell::new(None),
             resident_wire_sets: RefCell::new(HashMap::default()),
             tess_memo: RefCell::new(HashMap::default()),
             tess_memo_guard: std::cell::Cell::new(0),
@@ -3870,7 +3889,7 @@ impl Scene {
     /// know the active widget's aspect ratio.
     pub fn set_render_aspect(&self, aspect: f32) {
         if aspect.is_finite() && aspect > 0.0 {
-            self.last_render_aspect.set(aspect);
+            self.view_state.last_render_aspect.set(aspect);
         }
     }
 
@@ -3983,7 +4002,7 @@ impl Scene {
     /// camera's in Model, the sheet camera's in a paper layout. `None` until
     /// a render captured real bounds.
     fn layout_world_per_pixel(&self) -> Option<f32> {
-        let v = self.last_world_per_pixel.get();
+        let v = self.view_state.last_world_per_pixel.get();
         (v > 0.0 && v.is_finite()).then_some(v)
     }
 
@@ -4000,7 +4019,7 @@ impl Scene {
     /// down (orthographic plan view) — model space in Model, the sheet in a
     /// paper layout; `None` otherwise.
     fn layout_plan_view_rect(&self) -> Option<[f64; 4]> {
-        Self::plan_rect_of(&self.camera.borrow(), self.view_aspect())
+        Self::plan_rect_of(&self.view_state.camera.borrow(), self.view_aspect())
     }
 
     /// World XY rectangle a camera shows in a view `aspect` wide for its
@@ -4028,7 +4047,7 @@ impl Scene {
 
     /// Width over height of the view last drawn (1 before the first frame).
     pub(crate) fn view_aspect(&self) -> f64 {
-        let aspect = f64::from(self.last_view_aspect.get());
+        let aspect = f64::from(self.view_state.last_view_aspect.get());
         if aspect.is_finite() && aspect > 0.0 {
             aspect
         } else {
@@ -4050,7 +4069,7 @@ impl Scene {
         if self.current_layout != "Model" {
             return None;
         }
-        let v = self.last_world_per_pixel.get();
+        let v = self.view_state.last_world_per_pixel.get();
         if v > 0.0 && v.is_finite() {
             Some(v)
         } else {
@@ -4064,14 +4083,14 @@ impl Scene {
         if !width_px.is_finite() || !height_px.is_finite() || height_px <= 0.0 {
             return;
         }
-        let cam = self.camera.borrow();
+        let cam = self.view_state.camera.borrow();
         // Orthographic only. (Perspective varies with depth — we'd want a
         // depth-aware scale per entity. Skipped for now.)
-        self.last_view_aspect.set(width_px / height_px);
+        self.view_state.last_view_aspect.set(width_px / height_px);
         let h = cam.ortho_size();
         let world_per_px = (2.0 * h) / height_px;
         if world_per_px.is_finite() && world_per_px > 0.0 {
-            self.last_world_per_pixel.set(world_per_px);
+            self.view_state.last_world_per_pixel.set(world_per_px);
         }
     }
 
@@ -4085,9 +4104,9 @@ impl Scene {
         viewport: Option<Handle>,
     ) -> Arc<cache::block_cache::BlockCache> {
         let bg = if self.current_layout == "Model" {
-            self.bg_color
+            self.view_state.bg_color
         } else {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         };
         let mut key = annotation_scale_handle
             .map(|handle| handle.value())
@@ -4224,7 +4243,7 @@ impl Scene {
         );
         let key = self.resident_wire_key(
             block,
-            self.bg_color,
+            self.view_state.bg_color,
             None,
             scale,
             self.annotation_all_visible(),
@@ -4431,7 +4450,7 @@ impl Scene {
         // Covers both top-level solid meshes and block-definition meshes
         // (instanced per INSERT), so a solid recolours wherever it lives.
         // During REFEDIT, solids outside the edited set render faded.
-        let bg = self.bg_color;
+        let bg = self.view_state.bg_color;
         let materials: HashMap<Handle, crate::scene::model::material_model::MeshMaterial> = self
             .meshes
             .keys()
@@ -4525,7 +4544,7 @@ impl Scene {
 
     /// Recolour only the named cached solids after a property edit.
     pub fn recolor_meshes_for_handles(&mut self, handles: &[Handle]) {
-        let bg = self.bg_color;
+        let bg = self.view_state.bg_color;
         let materials: HashMap<Handle, crate::scene::model::material_model::MeshMaterial> = handles
             .iter()
             .filter(|handle| {
@@ -5983,7 +6002,7 @@ impl Scene {
         // move — the "jump" at the start of each gesture. The tile args are
         // unused by `model_tile_wires_arc`.
         if self.current_layout == "Model" {
-            let cam = self.camera.borrow().clone();
+            let cam = self.view_state.camera.borrow().clone();
             return self.model_tile_wires_arc(0, &cam, 1.0, 1.0);
         }
         // Paper space: extend sheet wires with projected viewport content.
@@ -6467,9 +6486,9 @@ impl Scene {
         if !rebuilt_direct.is_empty() {
             let all_visible = self.annotation_all_visible();
             let bg = if self.current_layout == "Model" {
-                self.bg_color
+                self.view_state.bg_color
             } else {
-                self.paper_bg_color
+                self.view_state.paper_bg_color
             };
             let depths = self.draw_depth_map();
             for handle in rebuilt_direct {
@@ -8862,9 +8881,9 @@ impl Scene {
     /// Background colour for the current layout (model vs paper).
     pub(crate) fn current_bg(&self) -> [f32; 4] {
         if self.current_layout != "Model" {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         } else {
-            self.bg_color
+            self.view_state.bg_color
         }
     }
 
@@ -11083,7 +11102,7 @@ impl Scene {
         bounds: iced::Rectangle,
         local: iced::Point,
     ) -> Option<(document::tables::Ucs, glam::DVec3)> {
-        let camera = self.camera.borrow();
+        let camera = self.view_state.camera.borrow();
         let view_rot = camera.view_proj_rte(bounds);
         let eye = camera.eye();
         drop(camera);
@@ -11135,7 +11154,7 @@ impl Scene {
 
     pub fn set_ducs_face_at(&mut self, at: Option<(iced::Rectangle, iced::Point)>) {
         let face = at.and_then(|(bounds, local)| {
-            let camera = self.camera.borrow();
+            let camera = self.view_state.camera.borrow();
             let view_rot = camera.view_proj_rte(bounds);
             let eye = camera.eye();
             drop(camera);
@@ -11181,7 +11200,7 @@ impl Scene {
         bounds: iced::Rectangle,
         local: iced::Point,
     ) -> Option<glam::DVec3> {
-        let camera = self.camera.borrow();
+        let camera = self.view_state.camera.borrow();
         let view_rot = camera.view_proj_rte(bounds);
         let eye = camera.eye();
         drop(camera);
@@ -11851,9 +11870,9 @@ impl Scene {
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
         let reference_only_set = self.reference_only.handles();
         let bg = if self.current_layout == "Model" {
-            self.bg_color
+            self.view_state.bg_color
         } else {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         };
         let anno = if let Some(a) = anno_scale_override {
             a
@@ -13379,9 +13398,9 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     fn tessellation_style(&self) -> ([f32; 4], f32, Option<Handle>, bool) {
         let is_model = self.current_layout == "Model";
         let bg = if is_model {
-            self.bg_color
+            self.view_state.bg_color
         } else {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         };
         let anno = if is_model {
             self.annotation_scale

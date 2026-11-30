@@ -2224,7 +2224,7 @@ impl OpenCADStudio {
             self.tabs[i].scene.refresh_projection_bounds();
             self.tabs[i]
                 .scene
-                .camera
+                .view_state.camera
                 .borrow_mut()
                 .snap_to_face(eye_dir, r_ucs);
         }

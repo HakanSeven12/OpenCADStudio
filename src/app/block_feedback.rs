@@ -151,7 +151,7 @@ impl OpenCADStudio {
         let camera = edit_frame
             .as_ref()
             .map(|(camera, _)| camera.clone())
-            .unwrap_or_else(|| tab.scene.camera.borrow().clone());
+            .unwrap_or_else(|| tab.scene.view_state.camera.borrow().clone());
         let paper = tab.scene.current_layout != "Model" && edit_frame.is_none();
         let clip = edit_frame
             .as_ref()
@@ -447,7 +447,7 @@ mod tests {
         let before = app.tabs[i].scene.document.clone();
         let markers = app.block_feedback(clip).markers;
         assert_eq!(markers.len(), 3);
-        let camera = app.tabs[i].scene.camera.borrow();
+        let camera = app.tabs[i].scene.view_state.camera.borrow();
         for (marker, distance) in markers.iter().zip([5.0, 10.0, 15.0]) {
             let expected = camera
                 .project(DVec3::new(20.0, 30.0 + 2.0 * distance, 0.0), clip)

@@ -255,7 +255,7 @@ impl OpenCADStudio {
                     bounds,
                 )
             } else if self.tabs[i].scene.current_layout != "Model" {
-                let cam = self.tabs[i].scene.camera.borrow();
+                let cam = self.tabs[i].scene.view_state.camera.borrow();
                 let aspect = if vh > 0.0 { vw / vh } else { 1.0 };
                 let half_h = cam.ortho_size();
                 let half_w = half_h * aspect;
@@ -269,7 +269,7 @@ impl OpenCADStudio {
                     bounds,
                 )
             } else {
-                let cam = self.tabs[i].scene.camera.borrow();
+                let cam = self.tabs[i].scene.view_state.camera.borrow();
                 find_hit_grip(p, &self.tabs[i].selected_grips, &cam, bounds)
             };
             if let Some((index, grip_id, _, world)) = grip_hit {
@@ -306,7 +306,7 @@ impl OpenCADStudio {
             let (view_rot, eye) = match &edit_cam {
                 Some(cam) => (cam.view_proj_rte(bounds), cam.eye()),
                 None => {
-                    let cam = self.tabs[i].scene.camera.borrow();
+                    let cam = self.tabs[i].scene.view_state.camera.borrow();
                     (cam.view_proj_rte(bounds), cam.eye())
                 }
             };
@@ -358,7 +358,7 @@ impl OpenCADStudio {
                         bounds,
                     )
                 } else if is_paper {
-                    let cam = self.tabs[i].scene.camera.borrow();
+                    let cam = self.tabs[i].scene.view_state.camera.borrow();
                     let aspect = if vh > 0.0 { vw / vh } else { 1.0 };
                     let half_h = cam.ortho_size();
                     let half_w = half_h * aspect;
@@ -375,7 +375,7 @@ impl OpenCADStudio {
                         bounds,
                     )
                 } else {
-                    let cam = self.tabs[i].scene.camera.borrow();
+                    let cam = self.tabs[i].scene.view_state.camera.borrow();
                     find_hit_grip(p, &self.tabs[i].selected_grips, &cam, bounds)
                 };
                 if let Some((grip_index, grip_id, is_translate, world)) = grip_hit {
@@ -452,7 +452,7 @@ impl OpenCADStudio {
                         let (view_rot, eye) = match &edit_cam {
                             Some(cam) => (cam.view_proj_rte(bounds), cam.eye()),
                             None => {
-                                let cam = self.tabs[i].scene.camera.borrow();
+                                let cam = self.tabs[i].scene.view_state.camera.borrow();
                                 (cam.view_proj_rte(bounds), cam.eye())
                             }
                         };
@@ -525,7 +525,7 @@ impl OpenCADStudio {
             && self.tabs[i].scene.current_layout == "Model"
         {
             let (view_rot, eye) = {
-                let cam = self.tabs[i].scene.camera.borrow();
+                let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
             let wires = self.tabs[i].scene.hit_test_wires();
@@ -561,7 +561,7 @@ impl OpenCADStudio {
         let subobject = self.subobject_mode();
         if self.ctrl_down && self.tabs[i].active_cmd.is_none() || subobject {
             let (view_rot, eye) = {
-                let cam = self.tabs[i].scene.camera.borrow();
+                let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
             let wires = self.tabs[i].scene.hit_test_wires();
@@ -673,7 +673,7 @@ impl OpenCADStudio {
             && self.tabs[i].scene.current_layout == "Model"
         {
             let (view_rot, eye) = {
-                let cam = self.tabs[i].scene.camera.borrow();
+                let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
             let hit = self.tabs[i]
@@ -1020,7 +1020,7 @@ impl OpenCADStudio {
                 let (view_rot, eye) = match &edit_cam {
                     Some(cam) => (cam.view_proj_rte(bounds), cam.eye()),
                     None => {
-                        let c = self.tabs[i].scene.camera.borrow();
+                        let c = self.tabs[i].scene.view_state.camera.borrow();
                         (c.view_proj_rte(bounds), c.eye())
                     }
                 };
@@ -1687,7 +1687,7 @@ impl OpenCADStudio {
                         .as_ref()
                         .is_some_and(|c| c.measures_through_viewports());
                     if dimension {
-                        let per_px = self.tabs[i].scene.camera.borrow().ortho_size() as f64 * 2.0
+                        let per_px = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0
                             / (bounds.height as f64).max(1.0);
                         self.try_dimension_viewport_entity_pick(
                             i,
@@ -2134,7 +2134,7 @@ properties={:.1}ms picked={}",
                         let (view, eye) = match &edit_cam {
                             Some(camera) => (camera.view_proj_rte(bounds), camera.eye()),
                             None => {
-                                let camera = self.tabs[i].scene.camera.borrow();
+                                let camera = self.tabs[i].scene.view_state.camera.borrow();
                                 (camera.view_proj_rte(bounds), camera.eye())
                             }
                         };
@@ -2644,7 +2644,7 @@ properties={:.1}ms picked={}",
                 }
 
                 let (view_rot, eye) = {
-                    let c = self.tabs[i].scene.camera.borrow();
+                    let c = self.tabs[i].scene.view_state.camera.borrow();
                     (c.view_proj_rte(bounds), c.eye())
                 };
 

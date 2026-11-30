@@ -80,7 +80,7 @@ impl Scene {
     /// would drop a grid the user asked for.
     fn any_viewport_grid_on(&self) -> bool {
         if self.current_layout == "Model" {
-            return self.model_tiles.borrow().iter().any(|tile| tile.grid_on);
+            return self.view_state.model_tiles.borrow().iter().any(|tile| tile.grid_on);
         }
         let (_, sheet, content) = self.paper_viewport_handles();
         let grid_on = |handle: Handle| {
@@ -124,9 +124,9 @@ impl Scene {
         model_mode: document::entities::ViewportRenderMode,
     ) -> Vec<ViewportInstance> {
         if self.current_layout == "Model" {
-            let tiles = self.model_tiles.borrow();
+            let tiles = self.view_state.model_tiles.borrow();
             let active = self
-                .active_model_tile
+                .view_state.active_model_tile
                 .get()
                 .min(tiles.len().saturating_sub(1));
             return tiles
@@ -136,7 +136,7 @@ impl Scene {
                     // The active tile renders the live camera (orbit/pan act
                     // on it); inactive tiles use their stored snapshot.
                     let camera = if i == active {
-                        self.camera.borrow().clone()
+                        self.view_state.camera.borrow().clone()
                     } else {
                         tile.camera.clone()
                     };
@@ -173,7 +173,7 @@ impl Scene {
         // content viewports overlay it. Its camera keeps the paper pan/zoom
         // (target + ortho size) but is LOCKED to the top/plan orientation:
         // paper is 2-D, so the sheet never orbits.
-        let mut sheet_cam = self.camera.borrow().clone();
+        let mut sheet_cam = self.view_state.camera.borrow().clone();
         sheet_cam.yaw = 0.0;
         sheet_cam.pitch = std::f32::consts::FRAC_PI_2;
         sheet_cam.rotation = view::camera::yaw_pitch_to_quat(0.0, std::f32::consts::FRAC_PI_2, 0.0);
@@ -329,7 +329,7 @@ impl Scene {
             if let Some(cache) = cache.get(&self.current_layout) {
                 if cache.layout == self.current_layout
                     && cache.selected == selected
-                    && cache.paper_bg == self.paper_bg_color
+                    && cache.paper_bg == self.view_state.paper_bg_color
                     && self.category_cache_valid(
                         cache.epoch,
                         super::CACHE_CATEGORY_HATCH,
@@ -388,7 +388,7 @@ impl Scene {
                 epoch: self.geometry_epoch,
                 layout: self.current_layout.clone(),
                 selected,
-                paper_bg: self.paper_bg_color,
+                paper_bg: self.view_state.paper_bg_color,
                 hatches: Arc::clone(&hatches),
                 wipeouts: Arc::clone(&wipeouts),
                 images: Arc::clone(&images),
@@ -418,7 +418,7 @@ impl Scene {
             return None;
         }
 
-        let cam = self.camera.borrow();
+        let cam = self.view_state.camera.borrow();
         let aspect = canvas_w / canvas_h;
         let half_h = cam.ortho_size();
         let half_w = half_h * aspect;
@@ -461,7 +461,7 @@ impl Scene {
             return None;
         }
 
-        let cam = self.camera.borrow();
+        let cam = self.view_state.camera.borrow();
         let half_h = cam.ortho_size();
         let half_w = half_h * canvas_w / canvas_h;
         let tx = cam.target.x as f32;
@@ -589,9 +589,9 @@ impl Scene {
         // instances and materialize their fills at world position, so export
         // carries the block's colours instead of bare outlines.
         let hatch_bg = if self.current_layout != "Model" {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         } else {
-            self.bg_color
+            self.view_state.bg_color
         };
         let instanced = self.instanced_hatch_models(
             layout_block,
@@ -696,7 +696,7 @@ impl Scene {
             // the screen: in Model the screen is dark, so colour 7 / ByBlock
             // fills stayed white and vanished on the white page.
             let mut style = view::render::render_style_for(&self.document, entity);
-            style.0 = view::render::adapt_to_bg(style.0, self.paper_bg_color);
+            style.0 = view::render::adapt_to_bg(style.0, self.view_state.paper_bg_color);
             if matches!(
                 hatch.pattern,
                 model::hatch_model::HatchPattern::Gradient { .. }
@@ -712,7 +712,7 @@ impl Scene {
                 // The background fill plots under the pattern, as on screen.
                 let fill_style = (style.0, style.4);
                 if let Some(mut backdrop) = self.hatch_backdrop(dxf, &hatch, fill_style, None) {
-                    backdrop.color = view::render::adapt_to_bg(backdrop.color, self.paper_bg_color);
+                    backdrop.color = view::render::adapt_to_bg(backdrop.color, self.view_state.paper_bg_color);
                     backdrop.name = hatch.name.clone();
                     backdrop.entity = Some(handle);
                     models.push(backdrop);
@@ -728,7 +728,7 @@ impl Scene {
         }
         models.extend(self.instanced_plot_hatch_models(
             block,
-            self.paper_bg_color,
+            self.view_state.paper_bg_color,
             frozen,
             annotation_scale_handle,
             all_visible,
@@ -752,7 +752,7 @@ impl Scene {
             frozen,
             annotation_scale_handle,
             all_visible,
-            self.paper_bg_color,
+            self.view_state.paper_bg_color,
             highlight_selection,
             true,
             None,
@@ -771,7 +771,7 @@ impl Scene {
             None,
             self.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
-            self.paper_bg_color,
+            self.view_state.paper_bg_color,
             true,
             false,
             None,

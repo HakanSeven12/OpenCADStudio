@@ -14,7 +14,7 @@ fn app(style: NavigationStyle) -> OpenCADStudio {
 }
 
 fn rotation(app: &OpenCADStudio) -> glam::Quat {
-    app.tabs[app.active_tab].scene.camera.borrow().rotation
+    app.tabs[app.active_tab].scene.view_state.camera.borrow().rotation
 }
 
 #[test]
@@ -68,9 +68,9 @@ fn a_catia_right_click_during_a_middle_drag_zooms() {
     let _ = app.update(Message::ViewportRightPress);
     let _ = app.update(Message::ViewportRightRelease);
     assert_eq!(app.nav_drag_action(i), NavAction::Zoom);
-    let distance = app.tabs[i].scene.camera.borrow().distance;
+    let distance = app.tabs[i].scene.view_state.camera.borrow().distance;
     let _ = app.update(Message::ViewportMove(Point::new(400.0, 260.0)));
-    assert_ne!(app.tabs[i].scene.camera.borrow().distance, distance);
+    assert_ne!(app.tabs[i].scene.view_state.camera.borrow().distance, distance);
     let _ = app.update(Message::ViewportMiddleRelease);
     assert!(!app.nav_zoom_latched);
     assert!(!app.tabs[i].scene.selection.borrow().input.middle_down);

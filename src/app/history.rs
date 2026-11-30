@@ -145,7 +145,7 @@ impl OpenCADStudio {
     pub(super) fn push_undo_entry(&mut self, i: usize, mut snapshot: HistorySnapshot) {
         if let HistorySnapshot::Delta(delta) = &mut snapshot {
             if delta.view.is_none() {
-                delta.view = Some(Box::new(self.tabs[i].scene.camera.borrow().clone()));
+                delta.view = Some(Box::new(self.tabs[i].scene.view_state.camera.borrow().clone()));
             }
         }
         self.tabs[i].history.push_undo(snapshot);
@@ -1941,7 +1941,7 @@ impl OpenCADStudio {
         }
         {
             // Where it looked from; the current drawing's bounds stay.
-            let mut camera = scene.camera.borrow_mut();
+            let mut camera = scene.view_state.camera.borrow_mut();
             camera.target = view.target;
             camera.rotation = view.rotation;
             camera.distance = view.distance;

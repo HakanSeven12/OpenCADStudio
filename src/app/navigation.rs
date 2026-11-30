@@ -53,7 +53,7 @@ impl OpenCADStudio {
             tab: tab.id,
             layout: format!("{}:{:?}", tab.scene.current_layout, tab.active_block_edit),
             viewport: tab.scene.active_viewport.map(|h| h.value()),
-            tile: tab.scene.active_model_tile.get(),
+            tile: tab.scene.view_state.active_model_tile.get(),
             generation: tab.scene.camera_generation,
         }
     }
@@ -497,7 +497,7 @@ mod tests {
     fn spacemouse_floating_camera_round_trip_and_lock() {
         let mut app = app();
         let scene = &mut app.tabs[app.active_tab].scene;
-        let paper_camera = scene.camera.borrow().clone();
+        let paper_camera = scene.view_state.camera.borrow().clone();
         let mut vp = document::entities::Viewport::default();
         vp.width = 200.;
         vp.height = 100.;
@@ -513,8 +513,8 @@ mod tests {
         assert!(round_trip.target.distance(camera.target) < 1e-6);
         assert!(round_trip.rotation.abs_diff_eq(camera.rotation, 1e-5));
         assert!((round_trip.distance - camera.distance).abs() < 1e-4);
-        assert_eq!(scene.camera.borrow().target, paper_camera.target);
-        assert_eq!(scene.camera.borrow().distance, paper_camera.distance);
+        assert_eq!(scene.view_state.camera.borrow().target, paper_camera.target);
+        assert_eq!(scene.view_state.camera.borrow().distance, paper_camera.distance);
         if let Some(document::EntityType::Viewport(vp)) = scene.document.get_entity_mut(handle) {
             vp.status.locked = true;
         }
@@ -543,7 +543,7 @@ mod tests {
                         app.spacemouse_preferences.pan_reversed = reversed;
                         let i = app.active_tab;
                         {
-                            let mut camera = app.tabs[i].scene.camera.borrow_mut();
+                            let mut camera = app.tabs[i].scene.view_state.camera.borrow_mut();
                             camera.rotation =
                                 glam::Quat::from_euler(glam::EulerRot::XYZ, 0.7, 0.4, 0.2);
                             camera.projection = projection;
@@ -590,7 +590,7 @@ mod tests {
                     app.spacemouse_preferences.mode = mode;
                     let i = app.active_tab;
                     {
-                        let mut camera = app.tabs[i].scene.camera.borrow_mut();
+                        let mut camera = app.tabs[i].scene.view_state.camera.borrow_mut();
                         camera.rotation =
                             glam::Quat::from_euler(glam::EulerRot::XYZ, 0.7, 0.4, 0.2);
                         camera.projection = projection;

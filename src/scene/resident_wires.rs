@@ -84,9 +84,9 @@ impl Scene {
         // Ambient bg is part of the key: the same block tessellated against
         // the model vs paper background adapts wire colors differently.
         let bg = if self.current_layout == "Model" {
-            self.bg_color
+            self.view_state.bg_color
         } else {
-            self.paper_bg_color
+            self.view_state.paper_bg_color
         };
         let all_visible = self.annotation_all_visible();
         let key = self.resident_wire_key(

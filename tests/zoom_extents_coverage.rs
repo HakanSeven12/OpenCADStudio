@@ -59,7 +59,7 @@ fn fit_all_reaches_an_entity_parked_far_from_the_rest() {
     // The fit centres on the extents box, so the target alone says whether the
     // remote line counted: dropping it leaves the camera on the cluster at
     // about (5.5, 5) instead of halfway out to (25005, 25005).
-    let cam = scene.camera.borrow();
+    let cam = scene.view_state.camera.borrow();
     assert!(
         (cam.target.x - 25_005.0).abs() < 50.0 && (cam.target.y - 25_005.0).abs() < 50.0,
         "the fit must span cluster and remote line, target = {:?}",
@@ -83,7 +83,7 @@ fn fit_all_frames_a_hatch_only_drawing() {
 
     // Nothing else is in the drawing, so without the fill the camera never
     // moves and stays on the origin.
-    let cam = scene.camera.borrow();
+    let cam = scene.view_state.camera.borrow();
     assert!(
         (cam.target.x - 120.0).abs() < 1.0 && (cam.target.y - 220.0).abs() < 1.0,
         "a hatch is geometry: ZOOM EXTENTS must centre on it, target = {:?}",
@@ -113,7 +113,7 @@ fn fit_all_keeps_a_hatch_outside_the_wires_in_view() {
 
     // Wires alone centre near (5.5, 5); including the fill pulls the centre
     // out to about (275, 275).
-    let cam = scene.camera.borrow();
+    let cam = scene.view_state.camera.borrow();
     assert!(
         cam.target.x > 200.0 && cam.target.y > 200.0,
         "the fill must widen the fit past the wires, target = {:?}",

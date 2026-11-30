@@ -16,7 +16,7 @@ impl OpenCADStudio {
         ev: iced::widget::pane_grid::ResizeEvent,
     ) -> Task<Message> {
         let i = self.active_tab;
-        self.tabs[i].scene.model_panes.resize(ev.split, ev.ratio);
+        self.tabs[i].scene.view_state.model_panes.resize(ev.split, ev.ratio);
         let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
         self.tabs[i].scene.sync_tiles_from_panes(vw, vh);
         self.tabs[i].scene.camera_generation += 1;
@@ -25,7 +25,7 @@ impl OpenCADStudio {
 
     pub(in crate::app) fn on_pane_clicked(&mut self, pane: iced::widget::pane_grid::Pane) -> Task<Message> {
         let i = self.active_tab;
-        if let Some(&idx) = self.tabs[i].scene.model_panes.get(pane) {
+        if let Some(&idx) = self.tabs[i].scene.view_state.model_panes.get(pane) {
             self.focus_model_pane(idx);
         }
         Task::none()
@@ -37,7 +37,7 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         if let iced::widget::pane_grid::DragEvent::Dropped { pane, target } = ev {
             let i = self.active_tab;
-            self.tabs[i].scene.model_panes.drop(pane, target);
+            self.tabs[i].scene.view_state.model_panes.drop(pane, target);
             let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
             self.tabs[i].scene.sync_tiles_from_panes(vw, vh);
             self.tabs[i].scene.camera_generation += 1;

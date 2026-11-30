@@ -3563,7 +3563,7 @@ impl OpenCADStudio {
             }
             Message::PaneMoveStart => {
                 let i = self.active_tab;
-                self.pane_move_from = Some(self.tabs[i].scene.active_model_tile.get());
+                self.pane_move_from = Some(self.tabs[i].scene.view_state.active_model_tile.get());
                 Task::none()
             }
             Message::PanePressAt(idx, local) => {
@@ -3935,7 +3935,7 @@ impl OpenCADStudio {
                         .scene
                         .mutate_active_viewport_camera(|c| c.home_view(r_ucs));
                 } else {
-                    self.tabs[i].scene.camera.borrow_mut().home_view(r_ucs);
+                    self.tabs[i].scene.view_state.camera.borrow_mut().home_view(r_ucs);
                 }
                 self.tabs[i].scene.camera_generation += 1;
                 self.command_line
@@ -3957,7 +3957,7 @@ impl OpenCADStudio {
                         .scene
                         .mutate_active_viewport_camera(|c| c.roll_by(ang));
                 } else {
-                    self.tabs[i].scene.camera.borrow_mut().roll_by(ang);
+                    self.tabs[i].scene.view_state.camera.borrow_mut().roll_by(ang);
                 }
                 self.tabs[i].scene.camera_generation += 1;
                 Task::none()
@@ -3981,7 +3981,7 @@ impl OpenCADStudio {
                 } else {
                     self.tabs[i]
                         .scene
-                        .camera
+                        .view_state.camera
                         .borrow_mut()
                         .nudge_90(horizontal, positive);
                 }

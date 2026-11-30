@@ -66,7 +66,7 @@ fn click(app: &mut OpenCADStudio, world: glam::DVec3) {
     let bounds = iced::Rectangle::with_size(iced::Size::new(800.0, 600.0));
     let p = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(world, bounds)
         .unwrap();

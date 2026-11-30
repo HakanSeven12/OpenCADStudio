@@ -151,7 +151,7 @@ impl OpenCADStudio {
                 1.0,
                 None,
                 true,
-                scene.bg_color,
+                scene.view_state.bg_color,
                 None,
                 &Default::default(),
                 &excluded,
@@ -160,7 +160,7 @@ impl OpenCADStudio {
                 &scene.document,
                 &Default::default(),
                 None,
-                scene.bg_color,
+                scene.view_state.bg_color,
                 1.0,
                 None,
                 entity,
@@ -499,7 +499,7 @@ impl OpenCADStudio {
         let size = tab.scene.selection.borrow().view.vp_size;
         let (camera, bounds) = tab.scene.viewport_edit_frame(size).unwrap_or_else(|| {
             (
-                tab.scene.camera.borrow().clone(),
+                tab.scene.view_state.camera.borrow().clone(),
                 tab.scene.active_model_tile_bounds(size.0, size.1),
             )
         });
@@ -542,7 +542,7 @@ impl OpenCADStudio {
         let size = scene.selection.borrow().view.vp_size;
         let (camera, bounds) = scene.viewport_edit_frame(size).unwrap_or_else(|| {
             (
-                scene.camera.borrow().clone(),
+                scene.view_state.camera.borrow().clone(),
                 scene.active_model_tile_bounds(size.0, size.1),
             )
         });

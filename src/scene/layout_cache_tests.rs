@@ -114,7 +114,7 @@ fn a_restricted_build_matches_the_full_build_for_its_handles() {
 #[test]
 fn memoized_plain_line_matches_fresh_background() {
     let mut s = Scene::new();
-    s.bg_color = [0.1, 0.1, 0.1, 1.0];
+    s.view_state.bg_color = [0.1, 0.1, 0.1, 1.0];
     let handle = s.add_entity(EntityType::Line(document::entities::Line::from_points(
         document::types::Vector3::new(0.0, 0.0, 0.0),
         document::types::Vector3::new(10.0, 0.0, 0.0),
@@ -137,7 +137,7 @@ fn memoized_plain_line_matches_fresh_background() {
     };
     let original = build(&s);
     assert!(s.resident_tess_memo.borrow().contains_key(&handle));
-    s.paper_bg_color = [1.0; 4];
+    s.view_state.paper_bg_color = [1.0; 4];
     s.document.add_layout("Review").unwrap();
     s.set_current_layout("Review".to_string());
     let cached = build(&s);

@@ -756,7 +756,7 @@ impl OpenCADStudio {
         let original_camera_gen = tab.scene.camera_generation;
         let original_layout = tab.scene.current_layout.clone();
         let original_block_edit = tab.scene.block_edit_block;
-        let original_camera = tab.scene.camera.borrow().clone();
+        let original_camera = tab.scene.view_state.camera.borrow().clone();
         let live_vp_size = tab.scene.selection.borrow().view.vp_size;
         let doc_unit = crate::app::properties::insunits_name(
             tab.scene.document.header.insertion_units,
@@ -890,7 +890,7 @@ impl OpenCADStudio {
                                 let cx = (vis_bounds[0] + vis_bounds[2]) * 0.5;
                                 let cy = (vis_bounds[1] + vis_bounds[3]) * 0.5;
                                 let cam = make_top_down_camera(cx, cy, vis_bounds, &original_camera);
-                                *scene.camera.borrow_mut() = cam;
+                                *scene.view_state.camera.borrow_mut() = cam;
                                 (w, h, vis_bounds, None)
                             };
 
@@ -907,9 +907,9 @@ impl OpenCADStudio {
                                 paper_space_last,
                             );
                             let clear_color = if target_layout == "Model" {
-                                scene.bg_color
+                                scene.view_state.bg_color
                             } else {
-                                scene.desk_bg_color
+                                scene.view_state.desk_bg_color
                             };
                             let grounding = vision::compute_offscreen_grounding(
                                 scene,
@@ -1255,14 +1255,14 @@ mod tests {
             scene.deselect_all();
             scene.select_entity(line_handle, false);
             {
-                let mut cam = scene.camera.borrow_mut();
+                let mut cam = scene.view_state.camera.borrow_mut();
                 cam.target = glam::DVec3::new(17.5, -9.25, 0.0);
                 cam.distance = 123.0;
             }
             scene.camera_generation += 7;
         }
-        let orig_cam_target = app.tabs[idx].scene.camera.borrow().target;
-        let orig_cam_distance = app.tabs[idx].scene.camera.borrow().distance;
+        let orig_cam_target = app.tabs[idx].scene.view_state.camera.borrow().target;
+        let orig_cam_distance = app.tabs[idx].scene.view_state.camera.borrow().distance;
         let orig_cam_gen = app.tabs[idx].scene.camera_generation;
         let orig_selection = app.tabs[idx].scene.selected_handles_in_order();
 
@@ -1289,8 +1289,8 @@ mod tests {
         {
             let scene = &app.tabs[idx].scene;
             assert_eq!(scene.current_layout, "Model");
-            assert_eq!(scene.camera.borrow().target, orig_cam_target);
-            assert_eq!(scene.camera.borrow().distance, orig_cam_distance);
+            assert_eq!(scene.view_state.camera.borrow().target, orig_cam_target);
+            assert_eq!(scene.view_state.camera.borrow().distance, orig_cam_distance);
             assert_eq!(scene.camera_generation, orig_cam_gen);
             assert_eq!(scene.selected_handles_in_order(), orig_selection);
         }

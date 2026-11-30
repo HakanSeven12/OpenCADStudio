@@ -47,7 +47,7 @@ fn block_test_uses_unsaved_definition_and_preserves_editor_history_and_view() {
     app.finish_pending_history(source);
     let document = app.tabs[source].scene.document.clone();
     let depth = app.tabs[source].history.undo_stack.len();
-    let camera = app.tabs[source].scene.camera.borrow().clone();
+    let camera = app.tabs[source].scene.view_state.camera.borrow().clone();
     let source_id = app.tabs[source].id;
     assert_eq!(
         app.automation_op(r#"{"op":"run","cmd":"BTESTBLOCK"}"#)["ok"],
@@ -92,7 +92,7 @@ fn block_test_uses_unsaved_definition_and_preserves_editor_history_and_view() {
     assert_eq!(app.active_tab, source);
     assert_eq!(app.tabs[source].scene.document, document);
     assert_eq!(app.tabs[source].history.undo_stack.len(), depth);
-    assert_eq!(app.tabs[source].scene.camera.borrow().target, camera.target);
+    assert_eq!(app.tabs[source].scene.view_state.camera.borrow().target, camera.target);
     assert!(app.active_modal.is_none());
     app.undo_steps(1);
     assert_eq!(
@@ -165,7 +165,7 @@ fn block_test_initial_extents_include_dynamic_action_grips() {
     let bounds = iced::Rectangle::with_size(iced::Size::new(1600., 900.));
     let projected = app.tabs[test]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(grip, bounds)
         .expect("dynamic grip should project");

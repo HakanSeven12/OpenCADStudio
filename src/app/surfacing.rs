@@ -500,7 +500,7 @@ impl OpenCADStudio {
                 let curves: Vec<Span> = self.surfacing_curves(i, &req.objects[0])?.into_iter().flatten().collect();
                 let direction = match req.value("project", 0.0) as i32 {
                     1 => {
-                        let camera = self.tabs[i].scene.camera.borrow().clone();
+                        let camera = self.tabs[i].scene.view_state.camera.borrow().clone();
                         (camera.rotation * glam::Vec3::NEG_Z).as_dvec3()
                     }
                     2 => match req.points[..] {

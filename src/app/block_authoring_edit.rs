@@ -409,7 +409,7 @@ impl OpenCADStudio {
     ) -> Option<(usize, usize, bool, DVec3)> {
         let tab = &self.tabs[self.active_tab];
         tab.active_block_edit_session()?;
-        let camera = tab.scene.camera.borrow();
+        let camera = tab.scene.view_state.camera.borrow();
         let half = self.block_editor_preferences.grip_size.max(1) as f32 / 2.0 + 3.0;
         tab.selected_grips
             .iter()
@@ -842,7 +842,7 @@ impl OpenCADStudio {
             width: self.tabs[i].scene.selection.borrow().view.vp_size.0,
             height: self.tabs[i].scene.selection.borrow().view.vp_size.1,
         };
-        let camera = self.tabs[i].scene.camera.borrow();
+        let camera = self.tabs[i].scene.view_state.camera.borrow();
         let min = Point::new(a.x.min(b.x), a.y.min(b.y));
         let max = Point::new(a.x.max(b.x), a.y.max(b.y));
         let hit = items
@@ -957,7 +957,7 @@ impl OpenCADStudio {
     ) -> Option<(Handle, String)> {
         let tab = &self.tabs[self.active_tab];
         let session = tab.active_block_edit_session()?;
-        let camera = tab.scene.camera.borrow();
+        let camera = tab.scene.view_state.camera.borrow();
         edit::items(&tab.scene.document, session.br_handle)
             .into_iter()
             .filter(|item| {
@@ -1023,7 +1023,7 @@ impl OpenCADStudio {
             return false;
         };
         let items = edit::items(&tab.scene.document, session.br_handle);
-        let camera = tab.scene.camera.borrow();
+        let camera = tab.scene.view_state.camera.borrow();
         let project = |v: document::types::Vector3| {
             camera
                 .project(DVec3::new(v.x, v.y, v.z), bounds)

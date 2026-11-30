@@ -50,13 +50,13 @@ fn selected_references(body: EntityType) -> (Scene, Vec<Handle>) {
     scene.select_entities(&references);
     // The view is at rest: fitting it moved the camera a moment ago.
     let _ = scene.navigating_lod();
-    scene.nav_changed_at.set(None);
+    scene.view_state.nav_changed_at.set(None);
     (scene, references)
 }
 
 /// Sets the view so that one unit of the drawing covers `pixels`.
 fn show_at(scene: &Scene, pixels: f32) {
-    let mut camera = scene.camera.borrow_mut();
+    let mut camera = scene.view_state.camera.borrow_mut();
     assert_eq!(camera.projection, Projection::Orthographic);
     let half_height = HEIGHT * 0.5 / pixels;
     camera.distance = half_height / (camera.fov_y * 0.5).tan();
@@ -339,7 +339,7 @@ fn a_box_keeps_every_edge_at_any_size() {
 fn a_perspective_view_outlines_in_full() {
     let (scene, references) = selected_references(cylinder());
     show_at(&scene, 2.0);
-    scene.camera.borrow_mut().projection = Projection::Perspective;
+    scene.view_state.camera.borrow_mut().projection = Projection::Perspective;
     let drawn: usize = outlines(&scene)
         .iter()
         .map(|wire| segments(wire).len())
@@ -366,7 +366,7 @@ fn the_outline_is_built_again_only_when_the_scale_crosses_a_step() {
     show_at(&scene, 2.2);
     let first = scene.annotation_context_highlight_wires(&instance(&scene), true);
     // Panning and a zoom inside the step keep the wires.
-    scene.camera.borrow_mut().target += glam::DVec3::new(3.0, -2.0, 0.0);
+    scene.view_state.camera.borrow_mut().target += glam::DVec3::new(3.0, -2.0, 0.0);
     show_at(&scene, 3.9);
     let same = scene.annotation_context_highlight_wires(&instance(&scene), true);
     assert!(std::sync::Arc::ptr_eq(&first, &same));
@@ -399,7 +399,7 @@ fn a_view_that_is_being_zoomed_keeps_its_outlines_until_it_rests() {
     scene.camera_generation += 1;
     assert!(scene.navigating_lod());
     // Still moving for as long as the test takes, whatever the machine does.
-    scene.nav_changed_at.set(Some(
+    scene.view_state.nav_changed_at.set(Some(
         iced::time::Instant::now() + std::time::Duration::from_secs(600),
     ));
     assert!(scene.navigating_lod());
@@ -410,7 +410,7 @@ fn a_view_that_is_being_zoomed_keeps_its_outlines_until_it_rests() {
         "the outlines were built again in the middle of a zoom"
     );
     // The view rests: the outlines of its scale, which thins nothing here.
-    scene.nav_changed_at.set(None);
+    scene.view_state.nav_changed_at.set(None);
     assert!(!scene.navigating_lod());
     let after = scene.annotation_context_highlight_wires(&instance(&scene), true);
     assert!(!std::sync::Arc::ptr_eq(&rested, &after));

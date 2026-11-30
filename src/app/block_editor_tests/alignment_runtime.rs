@@ -63,7 +63,7 @@ fn block_alignment_runtime_grip_events_preview_history_and_native_roundtrips() {
                 .unwrap();
             app.tabs[i].scene.bump_geometry();
             app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1000., 800.);
-            app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+            app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
                 DVec3::new(-20., -30., 0.),
                 DVec3::new(50., 30., 0.),
                 1.25,
@@ -81,7 +81,7 @@ fn block_alignment_runtime_grip_events_preview_history_and_native_roundtrips() {
                 let scene = &app.tabs[i].scene;
                 let tile = scene.active_model_tile_bounds(1000., 800.);
                 let at = scene
-                    .camera
+                    .view_state.camera
                     .borrow()
                     .project(
                         point,

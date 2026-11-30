@@ -37,7 +37,7 @@ impl OpenCADStudio {
         }
 
         let cancel_task = self.cancel_active_command_for_space_change();
-        let current_camera = self.tabs[i].scene.camera.borrow().clone();
+        let current_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
         let current_ucs = self.tabs[i].active_ucs.clone();
         if let Some(active_index) = self.tabs[i].active_block_edit {
             if let Some(session) = self.tabs[i].block_edits.get_mut(active_index) {
@@ -58,7 +58,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.block_edit_block = Some(br_handle);
         self.reset_block_constraint_display(i);
         self.tabs[i].active_block_edit = Some(target_index);
-        *self.tabs[i].scene.camera.borrow_mut() = editor_camera;
+        *self.tabs[i].scene.view_state.camera.borrow_mut() = editor_camera;
         self.tabs[i].scene.camera_generation += 1;
         self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.camera_generation;
         self.tabs[i].scene.deselect_all();
@@ -126,7 +126,7 @@ impl OpenCADStudio {
             Task::none()
         };
         if let Some(active_index) = self.tabs[i].active_block_edit.take() {
-            let camera = self.tabs[i].scene.camera.borrow().clone();
+            let camera = self.tabs[i].scene.view_state.camera.borrow().clone();
             let editor_ucs = self.tabs[i].active_ucs.clone();
             let (return_layout, return_camera) = {
                 let session = &mut self.tabs[i].block_edits[active_index];
@@ -141,7 +141,7 @@ impl OpenCADStudio {
             };
             self.tabs[i].scene.block_edit_block = None;
             self.tabs[i].scene.set_current_layout(return_layout);
-            *self.tabs[i].scene.camera.borrow_mut() = return_camera;
+            *self.tabs[i].scene.view_state.camera.borrow_mut() = return_camera;
             self.tabs[i].scene.camera_generation += 1;
             self.tabs[i].scene.bump_geometry_no_blocks();
         }

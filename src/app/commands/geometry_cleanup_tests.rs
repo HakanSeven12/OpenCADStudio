@@ -2048,7 +2048,7 @@ fn each_error_in_view_has_a_marker_at_its_place() {
         let [x, y] = findings(&app)[index].location;
         let expected = app.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(glam::DVec3::new(x, y, 0.0), tile)
             .unwrap();
@@ -2272,7 +2272,7 @@ fn the_preview_of_a_repair_that_the_error_does_not_offer_shows_nothing() {
 }
 
 fn view_of(app: &OpenCADStudio) -> (f64, f64, f32) {
-    let camera = app.tabs[app.active_tab].scene.camera.borrow();
+    let camera = app.tabs[app.active_tab].scene.view_state.camera.borrow();
     (camera.target.x, camera.target.y, camera.ortho_size())
 }
 

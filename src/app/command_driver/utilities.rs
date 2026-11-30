@@ -497,7 +497,7 @@ impl OpenCADStudio {
                 let (view, eye) = if let Some((camera, _)) = edit {
                     (camera.view_proj_rte(bounds), camera.eye())
                 } else {
-                    let camera = scene.camera.borrow();
+                    let camera = scene.view_state.camera.borrow();
                     (camera.view_proj_rte(bounds), camera.eye())
                 };
                 Some(crate::command::PointPickContext {
@@ -2308,7 +2308,7 @@ impl OpenCADStudio {
         // PICKBOX 5).
         let (_, pixels) = self.tabs[i].scene.selection.borrow().view.vp_size;
         let tolerance = (pixels > 0.0).then(|| {
-            let per_px = self.tabs[i].scene.camera.borrow().ortho_size() as f64 * 2.0 / f64::from(pixels);
+            let per_px = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0 / f64::from(pixels);
             f64::from(crate::ui::overlay::pick_box_aperture_px(self.pick_box)) * per_px
         });
         let found = self

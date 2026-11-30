@@ -3271,7 +3271,7 @@ impl OpenCADStudio {
         let Some((_, document::EntityType::RasterImage(first))) = images.first() else {
             return;
         };
-        let canvas = scene.bg_color;
+        let canvas = scene.view_state.bg_color;
         let state = crate::ui::window::pdf_dialogs::ImageAdjustState::new(
             images.iter().map(|(h, _)| *h).collect(),
             &first.file_path,

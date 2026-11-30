@@ -46,7 +46,7 @@ fn a_layout_opened_on_its_saved_view_keeps_paper_objects_off_the_plane() {
 
     scene.restore_saved_camera();
 
-    let camera = scene.camera.borrow().clone();
+    let camera = scene.view_state.camera.borrow().clone();
     for point in [
         glam::DVec3::new(300.0, 250.0, -6040.0),
         glam::DVec3::new(380.0, 250.0, -6040.0),

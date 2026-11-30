@@ -1769,7 +1769,7 @@ impl Scene {
             width,
             height,
         };
-        let camera = self.camera.borrow();
+        let camera = self.view_state.camera.borrow();
         let corners = [(0.0, 0.0), (width, 0.0), (width, height), (0.0, height)].map(|(x, y)| {
             camera.unproject_on_plane(
                 iced::Point::new(x, y),
@@ -1825,7 +1825,7 @@ impl Scene {
         let all = if let Some(viewport) = self.active_viewport {
             self.model_wires_for_viewport_arc(viewport, 0.0)
         } else if self.current_layout == "Model" {
-            let camera = self.camera.borrow().clone();
+            let camera = self.view_state.camera.borrow().clone();
             self.model_tile_wires_arc(0, &camera, 1.0, 1.0)
         } else {
             self.paper_sheet_wires_arc()

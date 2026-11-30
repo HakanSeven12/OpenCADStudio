@@ -98,7 +98,7 @@ fn drag(app: &mut OpenCADStudio, handle: Handle, id: usize, delta: glam::DVec3) 
     app.tabs[i].active_grip = Some(GripEdit::single(handle, id, false, origin));
     let cursor = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(
             origin + delta,

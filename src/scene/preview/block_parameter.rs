@@ -417,7 +417,7 @@ impl Scene {
         let insert = Insert::new("VisBenchBlock", Vector3::ZERO);
         let insert_handle = scene.add_entity(EntityType::Insert(insert));
         // Warm up caches just like an open drawing in the viewport.
-        let cam = scene.camera.borrow().clone();
+        let cam = scene.view_state.camera.borrow().clone();
         let _ = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);
         (scene, insert_handle, def, param)
     }
@@ -459,7 +459,7 @@ impl Scene {
         }
         let _ = def_handles.len();
         self.bump_block_visibility(insert_handle, &anon_name);
-        let cam = self.camera.borrow().clone();
+        let cam = self.view_state.camera.borrow().clone();
         self.model_tile_wires_arc(0, &cam, 1.0, 1.0).len()
     }
 }

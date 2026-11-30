@@ -130,7 +130,7 @@ fn fixture() -> (Scene, Handle) {
     {
         let aspect = CANVAS.0 / CANVAS.1;
         let half_h = ((h * 0.5) as f32).max((w * 0.5) as f32 / aspect) * 1.05;
-        let mut camera = scene.camera.borrow_mut();
+        let mut camera = scene.view_state.camera.borrow_mut();
         camera.target = glam::DVec3::new((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.0);
         camera.distance = (half_h / (camera.fov_y * 0.5).tan()).max(1e-3);
     }

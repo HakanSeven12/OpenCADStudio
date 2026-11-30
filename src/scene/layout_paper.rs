@@ -313,7 +313,7 @@ impl Scene {
                 self.scene.current_layout = std::mem::take(&mut self.original_layout);
                 self.scene.active_viewport = self.original_viewport;
                 self.scene.block_edit_block = self.original_block_edit;
-                *self.scene.camera.borrow_mut() = self.original_camera.clone();
+                *self.scene.view_state.camera.borrow_mut() = self.original_camera.clone();
                 self.scene.camera_generation = self.original_camera_generation;
                 self.scene
                     .last_model_wire_gen
@@ -340,7 +340,7 @@ impl Scene {
         let crossing_space = (original_layout == "Model") != (layout == "Model")
             && (!self.meshes.is_empty() || !self.block_meshes.is_empty());
 
-        let original_camera = self.camera.borrow().clone();
+        let original_camera = self.view_state.camera.borrow().clone();
         let original_camera_generation = self.camera_generation;
         let original_wire_cache = if restore_wire_cache {
             self.wire_cache.borrow_mut().take()
@@ -567,7 +567,7 @@ impl Scene {
             style: document::entities::HatchStyleType::Normal,
             pattern: crate::scene::model::hatch_model::HatchPattern::Solid,
             name: "SOLID".to_string(),
-            color: self.paper_bg_color,
+            color: self.view_state.paper_bg_color,
             aci: 0,
             line_weight_px: 1.0,
             angle_offset: 0.0,

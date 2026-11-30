@@ -96,12 +96,12 @@ fn all_targets_every_existing_model_tile() {
     scene.split_active_pane(false); // 2 tiles
     scene.split_active_pane(false); // 3 tiles
     assert!(
-        scene.model_tiles.borrow().len() >= 3,
+        scene.view_state.model_tiles.borrow().len() >= 3,
         "split must have produced tiles"
     );
 
     scene.request_refresh(ViewportRefreshScope::All);
-    for idx in 0..scene.model_tiles.borrow().len() {
+    for idx in 0..scene.view_state.model_tiles.borrow().len() {
         let id = scene.instance_id_for(&tile_inst(idx, false));
         assert!(
             scene.refresh_consume(id),

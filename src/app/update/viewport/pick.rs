@@ -34,7 +34,7 @@ impl OpenCADStudio {
         let (view, eye) = match edit_cam {
             Some(camera) => (camera.view_proj_rte(bounds), camera.eye()),
             None => {
-                let camera = self.tabs[i].scene.camera.borrow();
+                let camera = self.tabs[i].scene.view_state.camera.borrow();
                 (camera.view_proj_rte(bounds), camera.eye())
             }
         };
@@ -207,7 +207,7 @@ impl OpenCADStudio {
                     .vp_size
                     .1
                     .max(1.0);
-                let ortho_size = self.tabs[tab].scene.camera.borrow().ortho_size();
+                let ortho_size = self.tabs[tab].scene.view_state.camera.borrow().ortho_size();
                 let world_per_px = 2.0 * f64::from(ortho_size) / f64::from(height);
                 if (cursor - base).length() < world_per_px * 8.0 {
                     return None;
@@ -518,7 +518,7 @@ impl OpenCADStudio {
             Some(cam) => pick(cam),
             None => {
                 let paper = {
-                    let c = self.tabs[i].scene.camera.borrow();
+                    let c = self.tabs[i].scene.view_state.camera.borrow();
                     pick(&c)
                 };
                 self.tabs[i].scene.paper_to_model(paper)
@@ -545,7 +545,7 @@ impl OpenCADStudio {
             Some(camera) => camera.pick_on_plane(cursor, bounds, normal, origin),
             None => self.tabs[i]
                 .scene
-                .camera
+                .view_state.camera
                 .borrow()
                 .pick_on_plane(cursor, bounds, normal, origin),
         };
@@ -568,7 +568,7 @@ impl OpenCADStudio {
         let scene = &self.tabs[i].scene;
         let camera = edit_cam
             .clone()
-            .unwrap_or_else(|| scene.camera.borrow().clone());
+            .unwrap_or_else(|| scene.view_state.camera.borrow().clone());
         let view = (camera.rotation * glam::Vec3::NEG_Z).as_dvec3();
         let reach = crate::ui::overlay::pick_box_aperture_px(self.pick_box) as f64
             * camera.ortho_size() as f64
@@ -1052,7 +1052,7 @@ impl OpenCADStudio {
             }
             None => {
                 let (view_rot, eye) = {
-                    let c = self.tabs[i].scene.camera.borrow();
+                    let c = self.tabs[i].scene.view_state.camera.borrow();
                     (c.view_proj_rte(bounds), c.eye())
                 };
                 (view_rot, eye, self.tabs[i].scene.hit_test_wires())
@@ -1338,7 +1338,7 @@ impl OpenCADStudio {
                 local,
             )
         } else if is_paper {
-            let cam = self.tabs[i].scene.camera.borrow();
+            let cam = self.tabs[i].scene.view_state.camera.borrow();
             let aspect = if vh > 0.0 { vw / vh } else { 1.0 };
             let half_h = cam.ortho_size();
             let half_w = half_h * aspect;
@@ -1355,7 +1355,7 @@ impl OpenCADStudio {
                 bounds,
             )
         } else {
-            let cam = self.tabs[i].scene.camera.borrow();
+            let cam = self.tabs[i].scene.view_state.camera.borrow();
             find_hit_grip(p, &self.tabs[i].selected_grips, &cam, bounds)
         };
         match hit {

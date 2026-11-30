@@ -666,7 +666,7 @@ impl OpenCADStudio {
         if self.tabs[i].scene.active_viewport.is_some() {
             self.tabs[i].scene.mutate_active_viewport_camera(set);
         } else {
-            set(&mut self.tabs[i].scene.camera.borrow_mut());
+            set(&mut self.tabs[i].scene.view_state.camera.borrow_mut());
         }
         self.tabs[i].scene.camera_generation += 1;
         if let Some(prompt) = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt()) {

@@ -137,17 +137,17 @@ fn a_model_underlay_seen_on_a_sheet_is_adjusted_to_the_paper() {
     let (mut scene, handle) =
         sheet_over_a_page("paper", &[([50.0, 50.0], 100.0, [50.0, 50.0], 100.0)]);
     assert_ne!(
-        scene.bg_color, scene.paper_bg_color,
+        scene.view_state.bg_color, scene.view_state.paper_bg_color,
         "a sheet is not the canvas"
     );
     look_at(&mut scene, 0.0, 0.0, 100.0, 100.0);
-    assert_eq!(drawn_for(&scene, handle).0, scene.paper_bg_color);
+    assert_eq!(drawn_for(&scene, handle).0, scene.view_state.paper_bg_color);
 
     // Back in model space it shows on the canvas, at the scale of that view.
     scene.set_current_layout("Model".to_string());
     look_at(&mut scene, 0.0, 0.0, 10.0, 10.0);
     let (background, scale, _) = drawn_for(&scene, handle);
-    assert_eq!(background, scene.bg_color);
+    assert_eq!(background, scene.view_state.bg_color);
     assert!(on_the_step_of(scale.expect("a scale"), 0.01), "{scale:?}");
 }
 

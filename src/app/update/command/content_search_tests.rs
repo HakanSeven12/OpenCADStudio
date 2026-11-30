@@ -118,11 +118,11 @@ fn a_typed_view_name_restores_that_view() {
     view.height = 40.0;
     view.width = 60.0;
     app.tabs[i].scene.document.views.add_or_replace(view);
-    let before = app.tabs[i].scene.camera.borrow().target;
+    let before = app.tabs[i].scene.view_state.camera.borrow().target;
 
     type_and_enter(&mut app, "porch");
 
-    let after = app.tabs[i].scene.camera.borrow().target;
+    let after = app.tabs[i].scene.view_state.camera.borrow().target;
     assert!(
         (after.x - 500.0).abs() < 1e-6 && (after.y - 300.0).abs() < 1e-6,
         "the camera moved from {before:?} to {after:?}"

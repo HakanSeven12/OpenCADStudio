@@ -196,7 +196,7 @@ impl OpenCADStudio {
                     .map(|r| r.value.clone())
                     .unwrap_or_default();
                 let i = self.active_tab;
-                let pos = self.tabs[i].scene.camera.borrow().target;
+                let pos = self.tabs[i].scene.view_state.camera.borrow().target;
                 self.active_modal = None;
                 self.tabs[i].active_cmd = Some(Box::new(
                     crate::app::attr_editor::AttrEditorValueCommand::new("_ATTEDIT_FORM_VALUE"),

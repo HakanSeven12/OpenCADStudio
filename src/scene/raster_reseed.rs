@@ -126,9 +126,9 @@ impl Scene {
                     let on_canvas = (owner.is_null() || owner == self.model_space_block_handle())
                         && self.current_layout == "Model";
                     let background = if on_canvas {
-                        self.bg_color
+                        self.view_state.bg_color
                     } else {
-                        self.paper_bg_color
+                        self.view_state.paper_bg_color
                     };
                     // On a sheet it follows the view of that sheet while it
                     // is the layout in view, and on another sheet keeps the

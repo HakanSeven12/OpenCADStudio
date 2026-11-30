@@ -1099,7 +1099,7 @@ mod count_table_tests {
             .world;
         let cursor = app.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(
                 origin + glam::DVec3::new(10.0, 0.0, 0.0),

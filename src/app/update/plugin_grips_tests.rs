@@ -151,7 +151,7 @@ fn screen_of(app: &OpenCADStudio, world: [f64; 3]) -> iced::Point {
     };
     app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(glam::DVec3::new(world[0], world[1], world[2]), bounds)
         .map(|screen| iced::Point::new(screen.x, screen.y))

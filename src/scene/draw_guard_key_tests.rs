@@ -45,7 +45,7 @@ fn a_pan_keeps_the_key() {
     let mut scene = Scene::new();
     scene.add_entity(line(0.0));
     let before = key(&scene);
-    scene.camera.borrow_mut().pan_screen(40.0, 10.0, 600.0);
+    scene.view_state.camera.borrow_mut().pan_screen(40.0, 10.0, 600.0);
     assert_eq!(key(&scene), before);
 }
 

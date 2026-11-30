@@ -22,7 +22,7 @@ impl OpenCADStudio {
         if gen != self.tabs[i].last_synced_camera_gen {
             self.tabs[i].last_synced_camera_gen = gen;
             if self.tabs[i].active_block_edit.is_some() {
-                let camera = self.tabs[i].scene.camera.borrow().clone();
+                let camera = self.tabs[i].scene.view_state.camera.borrow().clone();
                 if let Some(session) = self.tabs[i].active_block_edit_session_mut() {
                     session.editor_camera = camera;
                 }
@@ -210,8 +210,8 @@ impl OpenCADStudio {
             cam_rot,
             VIEWCUBE_PX,
         );
-        self.tabs[i].scene.viewcube_hover.set(hover);
-        self.tabs[i].scene.viewcube_opacity.set(
+        self.tabs[i].scene.view_state.viewcube_hover.set(hover);
+        self.tabs[i].scene.view_state.viewcube_opacity.set(
             crate::scene::pipeline::viewcube::viewcube_opacity(
                 self.cursor_pos.x - tile.x,
                 self.cursor_pos.y - tile.y,

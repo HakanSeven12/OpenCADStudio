@@ -247,7 +247,7 @@ fn block_flip_grip_toggles_directly_and_reverses_the_arrow() {
     let _ = app.dispatch_command("BCLOSE");
     let i = app.active_tab;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
-    app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+    app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         glam::DVec3::new(-4., -3., 0.),
         glam::DVec3::new(13., 13., 0.),
         1600. / 900.,
@@ -273,7 +273,7 @@ fn block_flip_grip_toggles_directly_and_reverses_the_arrow() {
         let (w, h) = scene.selection.borrow().view.vp_size;
         let tile = scene.active_model_tile_bounds(w, h);
         let at = scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(
                 world,

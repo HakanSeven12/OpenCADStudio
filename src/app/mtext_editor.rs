@@ -970,7 +970,7 @@ impl super::OpenCADStudio {
         mt.normal = Vector3::new(0.0, 0.0, 1.0);
         let entity = EntityType::MText(Box::new(mt.clone()));
         let anno = 1.0;
-        let bg = self.tabs[i].scene.bg_color;
+        let bg = self.tabs[i].scene.view_state.bg_color;
         let wires: Vec<WireModel> = tessellate::tessellate(
             &self.tabs[i].scene.document,
             ed.editing.unwrap_or(Handle::new(1)),

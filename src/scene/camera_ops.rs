@@ -239,8 +239,8 @@ impl Scene {
     /// can clip against the old drawing until its bounds are refreshed.
     pub(super) fn invalidate_projection_bounds(&self) {
         self.projection_bounds_epoch.set(0);
-        self.camera.borrow_mut().invalidate_model_bounds();
-        for tile in self.model_tiles.borrow_mut().iter_mut() {
+        self.view_state.camera.borrow_mut().invalidate_model_bounds();
+        for tile in self.view_state.model_tiles.borrow_mut().iter_mut() {
             tile.camera.invalidate_model_bounds();
         }
     }
@@ -254,12 +254,12 @@ impl Scene {
     /// Restore camera to a named view from the document view table.
     pub fn restore_named_view(&mut self, view: &document::tables::View) {
         let before = {
-            let cam = self.camera.borrow();
+            let cam = self.view_state.camera.borrow();
             (cam.rotation, cam.target, cam.distance)
         };
         self.restore_named_view_camera(view);
         let unchanged = {
-            let cam = self.camera.borrow();
+            let cam = self.view_state.camera.borrow();
             cam.rotation.abs_diff_eq(before.0, 1e-6)
                 && cam
                     .target
@@ -290,7 +290,7 @@ impl Scene {
     }
 
     fn restore_named_view_camera(&mut self, view: &document::tables::View) {
-        named_view_camera(view, &mut self.camera.borrow_mut());
+        named_view_camera(view, &mut self.view_state.camera.borrow_mut());
         self.camera_generation += 1;
     }
 
@@ -470,7 +470,7 @@ impl Scene {
     /// Returns the view; caller must push it into document.views.
     pub fn current_as_named_view(&self, name: &str) -> document::tables::View {
         use document::types::Vector3;
-        let cam = self.camera.borrow();
+        let cam = self.view_state.camera.borrow();
         let eye_dir = cam.rotation * glam::Vec3::Z;
         let height = cam.ortho_size() * 2.0;
         // The window's shape: the last rendered aspect ratio.
@@ -511,7 +511,7 @@ impl Scene {
             self.camera_generation += 1;
             return;
         }
-        let mut cam = self.camera.borrow_mut();
+        let mut cam = self.view_state.camera.borrow_mut();
         cam.distance = (cam.distance * factor).max(0.001);
         drop(cam);
         self.camera_generation += 1;
@@ -524,7 +524,7 @@ impl Scene {
         let layout = self.current_layout.clone();
         if let Some(handle) = self.active_viewport {
             if let Some(EntityType::Viewport(viewport)) = self.document.get_entity(handle) {
-                self.previous_view = Some(ViewSnapshot::Floating {
+                self.view_state.previous_view = Some(ViewSnapshot::Floating {
                     layout,
                     handle,
                     viewport: viewport.clone(),
@@ -532,10 +532,10 @@ impl Scene {
                 return;
             }
         }
-        self.previous_view = Some(ViewSnapshot::Main {
+        self.view_state.previous_view = Some(ViewSnapshot::Main {
             layout,
-            tile: self.active_model_tile.get(),
-            camera: self.camera.borrow().clone(),
+            tile: self.view_state.active_model_tile.get(),
+            camera: self.view_state.camera.borrow().clone(),
         });
     }
 
@@ -543,7 +543,7 @@ impl Scene {
     /// displaced current view makes repeated ZOOM Previous calls toggle cleanly
     /// between the last two views.
     pub fn restore_previous_view(&mut self) -> bool {
-        let Some(snapshot) = self.previous_view.take() else {
+        let Some(snapshot) = self.view_state.previous_view.take() else {
             return false;
         };
         match snapshot {
@@ -553,15 +553,15 @@ impl Scene {
                 camera,
             } if self.active_viewport.is_none()
                 && self.current_layout == layout
-                && (layout != "Model" || self.active_model_tile.get() == tile) =>
+                && (layout != "Model" || self.view_state.active_model_tile.get() == tile) =>
             {
                 let current = ViewSnapshot::Main {
                     layout,
                     tile,
-                    camera: self.camera.borrow().clone(),
+                    camera: self.view_state.camera.borrow().clone(),
                 };
-                *self.camera.borrow_mut() = camera;
-                self.previous_view = Some(current);
+                *self.view_state.camera.borrow_mut() = camera;
+                self.view_state.previous_view = Some(current);
                 self.camera_generation += 1;
                 true
             }
@@ -571,7 +571,7 @@ impl Scene {
                 viewport,
             } if self.current_layout == layout && self.active_viewport == Some(handle) => {
                 let Some(EntityType::Viewport(current)) = self.document.get_entity(handle) else {
-                    self.previous_view = Some(ViewSnapshot::Floating {
+                    self.view_state.previous_view = Some(ViewSnapshot::Floating {
                         layout,
                         handle,
                         viewport,
@@ -579,7 +579,7 @@ impl Scene {
                     return false;
                 };
                 if current.status.locked {
-                    self.previous_view = Some(ViewSnapshot::Floating {
+                    self.view_state.previous_view = Some(ViewSnapshot::Floating {
                         layout,
                         handle,
                         viewport,
@@ -601,7 +601,7 @@ impl Scene {
                     destination.custom_scale = viewport.custom_scale;
                     destination.status.perspective = viewport.status.perspective;
                 }
-                self.previous_view = Some(ViewSnapshot::Floating {
+                self.view_state.previous_view = Some(ViewSnapshot::Floating {
                     layout,
                     handle,
                     viewport: current,
@@ -610,7 +610,7 @@ impl Scene {
                 true
             }
             snapshot => {
-                self.previous_view = Some(snapshot);
+                self.view_state.previous_view = Some(snapshot);
                 false
             }
         }
@@ -623,21 +623,21 @@ impl Scene {
         if self.current_layout != "Model"
             || self.active_viewport.is_some()
             || (self.projection_bounds_epoch.get() == self.geometry_epoch
-                && self.camera.borrow().fitted_model_bounds().is_some())
+                && self.view_state.camera.borrow().fitted_model_bounds().is_some())
         {
             return;
         }
 
-        let saved_camera = self.camera.borrow().clone();
+        let saved_camera = self.view_state.camera.borrow().clone();
         let saved_generation = self.camera_generation;
-        self.camera.borrow_mut().invalidate_model_bounds();
+        self.view_state.camera.borrow_mut().invalidate_model_bounds();
         self.fit_all();
-        let refreshed = self.camera.borrow().fitted_model_bounds();
-        *self.camera.borrow_mut() = saved_camera;
+        let refreshed = self.view_state.camera.borrow().fitted_model_bounds();
+        *self.view_state.camera.borrow_mut() = saved_camera;
         self.camera_generation = saved_generation;
 
         if let Some((min, max)) = refreshed {
-            self.camera.borrow_mut().fit_depth_to_bounds_f64(min, max);
+            self.view_state.camera.borrow_mut().fit_depth_to_bounds_f64(min, max);
             self.projection_bounds_epoch.set(self.geometry_epoch);
         }
     }
@@ -649,14 +649,14 @@ impl Scene {
         &mut self,
         projection: view::camera::Projection,
     ) -> bool {
-        if self.camera.borrow().projection == projection {
+        if self.view_state.camera.borrow().projection == projection {
             return false;
         }
 
         self.refresh_projection_bounds();
 
         let aspect = self.active_camera_aspect();
-        self.camera
+        self.view_state.camera
             .borrow_mut()
             .set_projection_preserving_frame(projection, aspect);
         self.camera_generation += 1;
@@ -668,7 +668,7 @@ impl Scene {
     /// frame).
     pub fn view_window(&self) -> ([f64; 2], [f64; 2], f64) {
         let aspect = f64::from(self.active_camera_aspect());
-        let camera = self.camera.borrow();
+        let camera = self.view_state.camera.borrow();
         let height = 2.0 * f64::from(camera.ortho_size());
         let pixel = self.world_per_pixel().map_or(0.0, f64::from);
         (
@@ -684,9 +684,9 @@ impl Scene {
     pub(super) fn active_camera_aspect(&self) -> f32 {
         if self.current_layout == "Model" {
             let (canvas_w, canvas_h) = self.selection.borrow().view.vp_size;
-            let tiles = self.model_tiles.borrow();
+            let tiles = self.view_state.model_tiles.borrow();
             let active = self
-                .active_model_tile
+                .view_state.active_model_tile
                 .get()
                 .min(tiles.len().saturating_sub(1));
             if let Some(tile) = tiles.get(active) {
@@ -697,7 +697,7 @@ impl Scene {
                 }
             }
         }
-        self.last_render_aspect.get().max(0.01)
+        self.view_state.last_render_aspect.get().max(0.01)
     }
 
     /// Pixel size of the active camera's render rectangle: the active model
@@ -705,9 +705,9 @@ impl Scene {
     pub(super) fn active_camera_pixels(&self) -> Option<(f32, f32)> {
         let (canvas_w, canvas_h) = self.selection.borrow().view.vp_size;
         let (width, height) = if self.current_layout == "Model" {
-            let tiles = self.model_tiles.borrow();
+            let tiles = self.view_state.model_tiles.borrow();
             let active = self
-                .active_model_tile
+                .view_state.active_model_tile
                 .get()
                 .min(tiles.len().saturating_sub(1));
             match tiles.get(active) {
@@ -733,7 +733,7 @@ impl Scene {
             return;
         }
         let aspect = self.active_camera_aspect();
-        let mut camera = self.camera.borrow_mut();
+        let mut camera = self.view_state.camera.borrow_mut();
         let known = camera.known_depth_bounds();
         camera.fit_to_bounds(min, max, aspect);
         camera.keep_depth_bounds(known);
@@ -788,7 +788,7 @@ impl Scene {
         }
         let aspect = self.active_camera_aspect();
         let pixels = self.active_camera_pixels();
-        let mut camera = self.camera.borrow_mut();
+        let mut camera = self.view_state.camera.borrow_mut();
         let known = camera.known_depth_bounds();
         camera.fit_to_bounds_bordered_f32(min, max, aspect, pixels);
         camera.keep_depth_bounds(known);
@@ -923,7 +923,7 @@ impl Scene {
     fn active_camera_target(&self) -> glam::DVec3 {
         self.active_viewport
             .and_then(|handle| self.camera_for_viewport(handle))
-            .map_or_else(|| self.camera.borrow().target, |camera| camera.target)
+            .map_or_else(|| self.view_state.camera.borrow().target, |camera| camera.target)
     }
 
     fn center_active_camera_on(&mut self, center: glam::DVec3) -> bool {
@@ -942,7 +942,7 @@ impl Scene {
             viewport.view_target.z = center.z;
             self.notify_viewport_changed(handle);
         } else {
-            self.camera.borrow_mut().target = center;
+            self.view_state.camera.borrow_mut().target = center;
         }
         self.camera_generation += 1;
         true
@@ -972,7 +972,7 @@ impl Scene {
         ) else {
             return false;
         };
-        *self.camera.borrow_mut() = cam;
+        *self.view_state.camera.borrow_mut() = cam;
         self.camera_generation += 1;
         true
     }
@@ -990,9 +990,9 @@ impl Scene {
         {
             let mode = vp.render_mode;
             let (grid_on, snap_on) = (vp.grid_on, vp.snap_on);
-            let mut tiles = self.model_tiles.borrow_mut();
+            let mut tiles = self.view_state.model_tiles.borrow_mut();
             let active = self
-                .active_model_tile
+                .view_state.active_model_tile
                 .get()
                 .min(tiles.len().saturating_sub(1));
             if let Some(t) = tiles.get_mut(active) {
@@ -1017,7 +1017,7 @@ impl Scene {
         let Some(new_cam) = self.camera_from_vport(&vp) else {
             return false;
         };
-        *self.camera.borrow_mut() = new_cam;
+        *self.view_state.camera.borrow_mut() = new_cam;
         self.camera_generation += 1;
         true
     }
@@ -1266,9 +1266,9 @@ impl Scene {
         }
 
         let active_cam = tiles[0].camera.clone();
-        *self.model_tiles.borrow_mut() = tiles;
-        self.active_model_tile.set(0);
-        *self.camera.borrow_mut() = active_cam;
+        *self.view_state.model_tiles.borrow_mut() = tiles;
+        self.view_state.active_model_tile.set(0);
+        *self.view_state.camera.borrow_mut() = active_cam;
         self.projection_bounds_epoch.set(0);
         // Rebuild the pane_grid layout from the restored tile rects so the panes
         // match (the renderer / input iterate panes, not tiles).
@@ -1280,9 +1280,9 @@ impl Scene {
     /// Index of the current model pane's record, independent of record ordering.
     fn ucs_follow_vport_index(&self) -> Option<usize> {
         let rect = self
-            .model_tiles
+            .view_state.model_tiles
             .borrow()
-            .get(self.active_model_tile.get())
+            .get(self.view_state.active_model_tile.get())
             .map(|t| t.rect);
         let bounds = rect.map(Self::tile_rect_to_vport);
         self.document
@@ -1337,10 +1337,10 @@ impl Scene {
         // Stash the live camera into the active tile so the about-to-write
         // snapshot reflects the user's most recent orbit / pan / zoom.
         {
-            let live_cam = self.camera.borrow().clone();
-            let mut tiles = self.model_tiles.borrow_mut();
+            let live_cam = self.view_state.camera.borrow().clone();
+            let mut tiles = self.view_state.model_tiles.borrow_mut();
             let active = self
-                .active_model_tile
+                .view_state.active_model_tile
                 .get()
                 .min(tiles.len().saturating_sub(1));
             if let Some(t) = tiles.get_mut(active) {
@@ -1371,13 +1371,13 @@ impl Scene {
         }
         self.document.vports = new_vports;
 
-        let tiles = self.model_tiles.borrow().clone();
+        let tiles = self.view_state.model_tiles.borrow().clone();
         if tiles.is_empty() {
             return;
         }
 
         let active = self
-            .active_model_tile
+            .view_state.active_model_tile
             .get()
             .min(tiles.len().saturating_sub(1));
         let mut ordered_tiles = Vec::with_capacity(tiles.len());
@@ -1495,9 +1495,9 @@ impl Scene {
             }
             return;
         }
-        let mut tiles = self.model_tiles.borrow_mut();
+        let mut tiles = self.view_state.model_tiles.borrow_mut();
         let active = self
-            .active_model_tile
+            .view_state.active_model_tile
             .get()
             .min(tiles.len().saturating_sub(1));
         if let Some(t) = tiles.get_mut(active) {
@@ -1522,9 +1522,9 @@ impl Scene {
             }
             return Some((false, false));
         }
-        let tiles = self.model_tiles.borrow();
+        let tiles = self.view_state.model_tiles.borrow();
         let active = self
-            .active_model_tile
+            .view_state.active_model_tile
             .get()
             .min(tiles.len().saturating_sub(1));
         tiles.get(active).map(|t| (t.grid_on, t.snap_on))
@@ -1582,7 +1582,7 @@ impl Scene {
         ) else {
             return false;
         };
-        *self.camera.borrow_mut() = cam;
+        *self.view_state.camera.borrow_mut() = cam;
         self.camera_generation += 1;
         true
     }
@@ -1590,7 +1590,7 @@ impl Scene {
     /// Write the current camera back into the document (VPort or sheet viewport)
     /// so it is saved with the file. Returns true if the document was modified.
     pub fn sync_camera_to_document(&mut self) -> bool {
-        let cam = self.camera.borrow().clone();
+        let cam = self.view_state.camera.borrow().clone();
         let view_dir = cam.rotation * glam::Vec3::Z;
         let view_height = cam.ortho_size() * 2.0;
         // Stored twist is the negative of the camera roll (the decoder applies
@@ -1725,7 +1725,7 @@ impl Scene {
                 .or(model)
         };
         if let Some((min, max)) = extents {
-            self.camera.borrow_mut().fit_depth_to_bounds_f64(min, max);
+            self.view_state.camera.borrow_mut().fit_depth_to_bounds_f64(min, max);
         }
     }
 
@@ -1827,10 +1827,10 @@ impl Scene {
         if min == max {
             max += glam::Vec3::splat(1.0);
         }
-        self.camera.borrow_mut().fit_to_bounds_bordered_f32(
+        self.view_state.camera.borrow_mut().fit_to_bounds_bordered_f32(
             min,
             max,
-            self.last_render_aspect.get().max(0.01),
+            self.view_state.last_render_aspect.get().max(0.01),
             self.active_camera_pixels(),
         );
         self.camera_generation += 1;
@@ -2115,7 +2115,7 @@ impl Scene {
         // metres to an f32 round-trip, which shows up as a fit that sits
         // slightly off the geometry it was asked to frame.
         let pixels = self.active_camera_pixels();
-        self.camera
+        self.view_state.camera
             .borrow_mut()
             .fit_to_bounds_bordered(min, max, aspect, pixels);
         self.projection_bounds_epoch.set(self.geometry_epoch);
@@ -2144,7 +2144,7 @@ impl Scene {
         }
         let aspect = self.active_camera_aspect();
         let pixels = self.active_camera_pixels();
-        self.camera
+        self.view_state.camera
             .borrow_mut()
             .fit_to_bounds_bordered(min, max, aspect, pixels);
         self.projection_bounds_epoch.set(self.geometry_epoch);
@@ -2155,7 +2155,7 @@ impl Scene {
     /// shared, but each tile keeps its own orientation and uses its own screen
     /// aspect when calculating the required zoom.
     pub fn fit_all_model_viewports(&mut self) {
-        if self.current_layout != "Model" || self.model_tiles.borrow().len() <= 1 {
+        if self.current_layout != "Model" || self.view_state.model_tiles.borrow().len() <= 1 {
             self.fit_all();
             return;
         }
@@ -2164,14 +2164,14 @@ impl Scene {
         if self.camera_generation == generation_before {
             return;
         }
-        let Some((min, max)) = self.camera.borrow().fitted_model_bounds() else {
+        let Some((min, max)) = self.view_state.camera.borrow().fitted_model_bounds() else {
             return;
         };
 
         let (canvas_w, canvas_h) = self.selection.borrow().view.vp_size;
-        let fallback = self.last_render_aspect.get().max(0.01);
+        let fallback = self.view_state.last_render_aspect.get().max(0.01);
         let aspects: Vec<f32> = self
-            .model_tiles
+            .view_state.model_tiles
             .borrow()
             .iter()
             .map(|tile| {
@@ -2185,11 +2185,11 @@ impl Scene {
             })
             .collect();
         let active = self
-            .active_model_tile
+            .view_state.active_model_tile
             .get()
             .min(aspects.len().saturating_sub(1));
-        let live_camera = self.camera.borrow_mut();
-        let mut tiles = self.model_tiles.borrow_mut();
+        let live_camera = self.view_state.camera.borrow_mut();
+        let mut tiles = self.view_state.model_tiles.borrow_mut();
         for (index, tile) in tiles.iter_mut().enumerate() {
             let aspect = aspects.get(index).copied().unwrap_or(fallback);
             if index == active {
@@ -2201,7 +2201,7 @@ impl Scene {
             }
         }
         if let Some(aspect) = aspects.get(active) {
-            self.last_render_aspect.set(*aspect);
+            self.view_state.last_render_aspect.set(*aspect);
         }
         self.camera_generation += 1;
     }

@@ -184,7 +184,7 @@ fn heap_breakdown(wires: &[WireModel]) -> Vec<(&'static str, usize)> {
 fn main() {
     let before_build = live();
     let mut scene = build_scene();
-    let cam = scene.camera.borrow().clone();
+    let cam = scene.view_state.camera.borrow().clone();
     let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);
     let resident = live() - before_build;
     let wire_count = wires.len();

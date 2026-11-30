@@ -873,7 +873,7 @@ impl DocumentTab {
     /// Push the active UCS rotation into the scene so the ViewCube composes with
     /// it. Call after any change to `active_ucs`.
     pub(super) fn sync_ucs_to_scene(&mut self) {
-        self.scene.viewcube_ucs = self.ucs_xform().rotation_mat();
+        self.scene.view_state.viewcube_ucs = self.ucs_xform().rotation_mat();
     }
 
     /// Grid origin (render/wire space) and UCS→world rotation for grid snap and

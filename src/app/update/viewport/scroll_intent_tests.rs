@@ -69,16 +69,16 @@ fn smooth_mouse_scroll_changes_camera_zoom_and_honors_reverse() {
     app.zoom_wheel_reversed = false;
     let i = app.active_tab;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
-    let before = app.tabs[i].scene.camera.borrow().distance;
+    let before = app.tabs[i].scene.view_state.camera.borrow().distance;
     let scroll = ScrollDelta::Pixels { x: 0.0, y: 100.0 };
 
     let _ = app.update(Message::ViewportScroll(scroll));
-    let zoomed = app.tabs[i].scene.camera.borrow().distance;
+    let zoomed = app.tabs[i].scene.view_state.camera.borrow().distance;
     assert!(zoomed < before, "scroll must zoom instead of panning");
 
     app.zoom_wheel_reversed = true;
     let _ = app.update(Message::ViewportScroll(scroll));
-    let reversed = app.tabs[i].scene.camera.borrow().distance;
+    let reversed = app.tabs[i].scene.view_state.camera.borrow().distance;
     assert!(reversed > zoomed, "ZOOMWHEEL must reverse smooth scrolling");
     assert!((reversed - before).abs() < before * 1e-5);
 }

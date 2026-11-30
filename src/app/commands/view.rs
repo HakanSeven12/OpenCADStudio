@@ -4103,7 +4103,7 @@ mod vports_dropdown_tests {
                 cmd,
             });
             assert_eq!(
-                app.tabs[i].scene.model_tiles.borrow().len(),
+                app.tabs[i].scene.view_state.model_tiles.borrow().len(),
                 want,
                 "{label}"
             );
@@ -4143,7 +4143,7 @@ mod viewport_highlight_tests {
             dropdown_id: "VPORTS_CONFIG",
             cmd: "VPORTS 2V".into(),
         });
-        assert_eq!(app.tabs[i].scene.model_tiles.borrow().len(), 2);
+        assert_eq!(app.tabs[i].scene.view_state.model_tiles.borrow().len(), 2);
         app.tabs[i].scene.selection.borrow_mut().input.pointer_away = true;
         assert!(
             app.model_viewport_outline(&app.tabs[i]).is_none(),
@@ -4151,7 +4151,7 @@ mod viewport_highlight_tests {
         );
 
         app.tabs[i].scene.sync_tiles_from_panes(800.0, 600.0);
-        app.tabs[i].scene.active_model_tile.set(1);
+        app.tabs[i].scene.view_state.active_model_tile.set(1);
 
         let _ = app.update(Message::ViewportOutlineSwitchHover(true));
         let (rect, alpha) = app

@@ -37,7 +37,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
         let (w, h) = scene.selection.borrow().view.vp_size;
         let tile = scene.active_model_tile_bounds(w, h);
         let at = scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(
                 world,
@@ -87,7 +87,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
         };
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
-        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+        app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
             glam::DVec3::new(-4., -3., 0.),
             glam::DVec3::new(13., 13., 0.),
             1600. / 900.,
@@ -351,7 +351,7 @@ fn authoring_edit_mouse_selection_endpoint_label_marker_history_and_reopen() {
     )
     .unwrap();
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
-    app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+    app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         glam::DVec3::new(-1., -1., 0.),
         glam::DVec3::new(10., 7., 0.),
         1600. / 900.,
@@ -361,7 +361,7 @@ fn authoring_edit_mouse_selection_endpoint_label_marker_history_and_reopen() {
         let (w, h) = scene.selection.borrow().view.vp_size;
         let b = scene.active_model_tile_bounds(w, h);
         let s = scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(
                 glam::DVec3::new(point.x, point.y, point.z),
@@ -490,7 +490,7 @@ fn block_parameter_leader_and_crossing_box_select_then_delete() {
         .unwrap();
     let [a, b] = item.graphic.lines[0];
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800., 600.);
-    app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+    app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         glam::DVec3::new(-1., -2., 0.),
         glam::DVec3::new(7., 4., 0.),
         800. / 600.,
@@ -504,7 +504,7 @@ fn block_parameter_leader_and_crossing_box_select_then_delete() {
     let project = |point: Vector3| {
         let p = app.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(glam::DVec3::new(point.x, point.y, point.z), bounds)
             .unwrap();
@@ -584,7 +584,7 @@ fn authoring_parameter_grip_drag_shows_preview_before_commit() {
     let parameter =
         actions::parameters(&app.tabs[i].scene.document, definition, Kind::Move)[0].handle;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800., 600.);
-    app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+    app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         glam::DVec3::new(-1., -2., 0.),
         glam::DVec3::new(7., 4., 0.),
         800. / 600.,
@@ -611,7 +611,7 @@ fn authoring_parameter_grip_drag_shows_preview_before_commit() {
     };
     let cursor = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(glam::DVec3::new(7., 2., 0.), bounds)
         .unwrap();
@@ -713,7 +713,7 @@ fn double_clicking_block_parameter_label_starts_rename() {
             .unwrap();
         let label = item.graphic.labels[0].0;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800., 600.);
-        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+        app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
             glam::DVec3::new(-1., -2., 0.),
             glam::DVec3::new(7., 4., 0.),
             800. / 600.,
@@ -727,7 +727,7 @@ fn double_clicking_block_parameter_label_starts_rename() {
         };
         let screen = app.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .project(glam::DVec3::new(label.x, label.y, label.z), bounds)
             .unwrap();

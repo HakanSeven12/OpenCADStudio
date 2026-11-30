@@ -1782,7 +1782,7 @@ impl Scene {
             set.clear();
             // All: every current tile in Model, else sheet + every paper content vp.
             if self.current_layout == "Model" {
-                let tiles = self.model_tiles.borrow();
+                let tiles = self.view_state.model_tiles.borrow();
                 for (t, _) in tiles.iter().enumerate() {
                     set.insert(0x1000_0000_0000_0000 | (t as u64));
                 }
@@ -1807,7 +1807,7 @@ impl Scene {
             }
         } else {
             // Active in Model: the active tile (always resolvable).
-            let active = self.active_model_tile.get();
+            let active = self.view_state.active_model_tile.get();
             set.insert(0x1000_0000_0000_0000 | (active as u64));
         }
     }
@@ -1919,11 +1919,11 @@ impl Scene {
     /// scene-render cache holds that image, so a still view is full quality.
     pub fn navigating_lod(&self) -> bool {
         let gen = self.camera_generation;
-        if gen != self.nav_last_gen.get() {
-            self.nav_last_gen.set(gen);
-            self.nav_changed_at.set(Some(iced::time::Instant::now()));
+        if gen != self.view_state.nav_last_gen.get() {
+            self.view_state.nav_last_gen.set(gen);
+            self.view_state.nav_changed_at.set(Some(iced::time::Instant::now()));
         }
-        self.nav_changed_at
+        self.view_state.nav_changed_at
             .get()
             .is_some_and(|t| t.elapsed().as_millis() < Self::NAV_SETTLE_MS)
     }
@@ -1948,7 +1948,7 @@ impl Scene {
         } else {
             ("Paper", "PSPACE")
         };
-        self.nav_perf_pending.set(Some(NavPerfSample {
+        self.view_state.nav_perf_pending.set(Some(NavPerfSample {
             op,
             cause,
             space,
@@ -1960,7 +1960,7 @@ impl Scene {
     }
 
     pub(in crate::scene) fn take_nav_perf(&self) -> Option<NavPerfSample> {
-        self.nav_perf_pending.take()
+        self.view_state.nav_perf_pending.take()
     }
 
     /// Whether the interaction-LOD hatch suppression is enabled (env
@@ -1978,7 +1978,7 @@ impl Scene {
     /// (hatched) frame actually renders after the cursor stops, even when no
     /// input event would otherwise trigger a redraw. Read-only (no side effect).
     pub fn is_settling(&self) -> bool {
-        self.nav_changed_at
+        self.view_state.nav_changed_at
             .get()
             .is_some_and(|t| t.elapsed().as_millis() < Self::NAV_SETTLE_MS + 130)
     }

@@ -99,7 +99,7 @@ impl OpenCADStudio {
                 let value = words.next().map(str::trim).filter(|v| !v.is_empty());
                 let current = match name.as_str() {
                     "PERSPECTIVE" => {
-                        let persp = self.tabs[i].scene.camera.borrow().projection
+                        let persp = self.tabs[i].scene.view_state.camera.borrow().projection
                             == crate::scene::Projection::Perspective;
                         (persp as i32).to_string()
                     }
@@ -3067,7 +3067,7 @@ mod tests {
             crate::app::config::ModelSpaceMode::ClassicDark
         );
         assert_eq!(
-            app.tabs[i].scene.bg_color,
+            app.tabs[i].scene.view_state.bg_color,
             [33.0 / 255.0, 40.0 / 255.0, 48.0 / 255.0, 1.0]
         );
 
@@ -3078,9 +3078,9 @@ mod tests {
             crate::app::config::ModelSpaceMode::Custom
         );
         assert_eq!(app.model_space.custom_bg, Some([50, 60, 70]));
-        assert!((app.tabs[i].scene.bg_color[0] - 50.0 / 255.0).abs() < 1e-4);
-        assert!((app.tabs[i].scene.bg_color[1] - 60.0 / 255.0).abs() < 1e-4);
-        assert!((app.tabs[i].scene.bg_color[2] - 70.0 / 255.0).abs() < 1e-4);
+        assert!((app.tabs[i].scene.view_state.bg_color[0] - 50.0 / 255.0).abs() < 1e-4);
+        assert!((app.tabs[i].scene.view_state.bg_color[1] - 60.0 / 255.0).abs() < 1e-4);
+        assert!((app.tabs[i].scene.view_state.bg_color[2] - 70.0 / 255.0).abs() < 1e-4);
 
         // BACKGROUND DEFAULT restores MatchTheme
         let _ = app.run_command_line("BACKGROUND DEFAULT");

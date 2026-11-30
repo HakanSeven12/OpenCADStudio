@@ -487,7 +487,7 @@ fn click_flip(app: &mut OpenCADStudio, grip: &crate::scene::model::object::GripD
     let size = iced::Size::new(1600., 900.);
     let radius = DVec3::new(10., 10., 0.);
     scene.selection.borrow_mut().view.vp_size = (size.width, size.height);
-    let mut camera = scene.camera.borrow_mut();
+    let mut camera = scene.view_state.camera.borrow_mut();
     camera.fit_to_bounds_f64(
         grip.world - radius,
         grip.world + radius,

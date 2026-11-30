@@ -1439,7 +1439,7 @@ impl OpenCADStudio {
                         ..iced::Rectangle::default()
                     };
                     let screen = |x: f64, y: f64| {
-                        let camera = self.tabs[i].scene.camera.borrow();
+                        let camera = self.tabs[i].scene.view_state.camera.borrow();
                         camera.project(glam::DVec3::new(x, y, 0.0), bounds)
                     };
                     let (Some(a), Some(p)) = (screen(x1, y1), screen(x2, y2)) else {
@@ -3635,7 +3635,7 @@ DEAD
         app.tabs[i].scene.fit_all();
         let (_, max) = app.tabs[i]
             .scene
-            .camera
+            .view_state.camera
             .borrow()
             .fitted_model_bounds()
             .expect("ZOOM EXTENTS did not fit the drawing");

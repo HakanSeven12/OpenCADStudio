@@ -123,7 +123,7 @@ impl Scene {
                     model,
                     annotation_scale,
                     None,
-                    self.bg_color,
+                    self.view_state.bg_color,
                     &depth_map,
                     true,
                 )

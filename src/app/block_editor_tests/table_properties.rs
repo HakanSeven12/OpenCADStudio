@@ -745,7 +745,7 @@ fn the_value_list_follows_its_grip_when_the_view_moves() {
     let world = app.tabs[i].table_grip.as_ref().unwrap().world;
     let projected = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(world, bounds)
         .expect("the same grip point projects");
@@ -754,13 +754,13 @@ fn the_value_list_follows_its_grip_when_the_view_moves() {
         iced::Point::new(bounds.x + projected.x, bounds.y + projected.y),
         "the list hangs from its grip, not from the screen point it was opened at"
     );
-    app.tabs[i].scene.camera.borrow_mut().target += glam::DVec3::new(40., 25., 0.);
+    app.tabs[i].scene.view_state.camera.borrow_mut().target += glam::DVec3::new(40., 25., 0.);
     let after = app
         .table_popup_anchor(i, bounds)
         .expect("the same grip still projects after the view changes");
     let repanned = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(world, bounds)
         .expect("the same grip point projects");
@@ -832,7 +832,7 @@ fn the_value_list_hangs_from_the_grip_a_floating_viewport_draws() {
     );
     let sheet = app.tabs[i]
         .scene
-        .camera
+        .view_state.camera
         .borrow()
         .project(world, canvas)
         .expect("the grip projects through the sheet camera too");

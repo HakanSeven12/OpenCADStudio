@@ -84,7 +84,7 @@ impl OpenCADStudio {
             None => self.tabs[i].scene.active_model_tile_bounds(svw, svh),
         };
         let cam_rot = self.tabs[i].scene.active_view_rotation_mat();
-        self.tabs[i].scene.viewcube_hover.set(hover_id(
+        self.tabs[i].scene.view_state.viewcube_hover.set(hover_id(
             p.x - cube_tile.x,
             p.y - cube_tile.y,
             cube_tile.width,
@@ -92,7 +92,7 @@ impl OpenCADStudio {
             cam_rot,
             VIEWCUBE_PX,
         ));
-        self.tabs[i].scene.viewcube_opacity.set(
+        self.tabs[i].scene.view_state.viewcube_opacity.set(
             crate::scene::pipeline::viewcube::viewcube_opacity(
                 p.x - cube_tile.x,
                 p.y - cube_tile.y,
@@ -179,7 +179,7 @@ impl OpenCADStudio {
                             width: bounds.width,
                             height: bounds.height,
                         };
-                        let mut camera = self.tabs[i].scene.camera.borrow_mut();
+                        let mut camera = self.tabs[i].scene.view_state.camera.borrow_mut();
                         camera.pan_screen(dx, 0.0, bounds.height);
                         camera.zoom_about_point(local, local_bounds, zoom_delta);
                     }
@@ -205,7 +205,7 @@ impl OpenCADStudio {
                     drop(sel);
                     let scene = &self.tabs[i].scene;
                     if scene.active_viewport.is_none() && scene.current_layout == "Model" {
-                        scene.camera.borrow_mut().roll_by(dx * 0.005);
+                        scene.view_state.camera.borrow_mut().roll_by(dx * 0.005);
                         self.tabs[i].scene.camera_generation += 1;
                     }
                     self.tabs[i]
@@ -251,7 +251,7 @@ impl OpenCADStudio {
                         let (ax, ay) = (last.x - center.x, last.y - center.y);
                         let (bx, by) = (p.x - center.x, p.y - center.y);
                         {
-                            let mut camera = self.tabs[i].scene.camera.borrow_mut();
+                            let mut camera = self.tabs[i].scene.view_state.camera.borrow_mut();
                             if ax.hypot(ay) <= ring {
                                 camera.trackball(dx, dy);
                             } else {
@@ -283,13 +283,13 @@ impl OpenCADStudio {
                                     .surface_pivot_at(bounds, grabbed)
                                     .or_else(|| scene.orbit_pivot())
                                     .or_else(|| scene.view_center_surface_pivot(bounds))
-                                    .unwrap_or_else(|| scene.camera.borrow().target),
+                                    .unwrap_or_else(|| scene.view_state.camera.borrow().target),
                             );
                         }
                         let pivot = sel.orbit.pivot;
                         drop(sel);
                         self.tabs[i].scene.refresh_projection_bounds();
-                        self.tabs[i].scene.camera.borrow_mut().orbit(dx, dy, pivot);
+                        self.tabs[i].scene.view_state.camera.borrow_mut().orbit(dx, dy, pivot);
                         self.tabs[i].scene.camera_generation += 1;
                         self.tabs[i]
                             .scene
@@ -397,14 +397,14 @@ impl OpenCADStudio {
             let raw = match &edit_cam {
                 Some(cam) => pick(cam),
                 None => {
-                    let paper = pick(&self.tabs[i].scene.camera.borrow());
+                    let paper = pick(&self.tabs[i].scene.view_state.camera.borrow());
                     self.tabs[i].scene.paper_to_model(paper)
                 }
             };
             let (view_rot, eye) = match &edit_cam {
                 Some(cam) => (cam.view_proj_rte(bounds), cam.eye()),
                 None => {
-                    let cam = self.tabs[i].scene.camera.borrow();
+                    let cam = self.tabs[i].scene.view_state.camera.borrow();
                     (cam.view_proj_rte(bounds), cam.eye())
                 }
             };
@@ -586,14 +586,14 @@ impl OpenCADStudio {
             let raw = match &edit_cam {
                 Some(cam) => pick(cam),
                 None => {
-                    let paper = pick(&self.tabs[i].scene.camera.borrow());
+                    let paper = pick(&self.tabs[i].scene.view_state.camera.borrow());
                     self.tabs[i].scene.paper_to_model(paper)
                 }
             };
             let (view_rot, eye) = match &edit_cam {
                 Some(cam) => (cam.view_proj_rte(bounds), cam.eye()),
                 None => {
-                    let cam = self.tabs[i].scene.camera.borrow();
+                    let cam = self.tabs[i].scene.view_state.camera.borrow();
                     (cam.view_proj_rte(bounds), cam.eye())
                 }
             };
@@ -1427,7 +1427,7 @@ impl OpenCADStudio {
                     visible_step(cam.distance, cam.fov_y),
                 ),
                 None => {
-                    let cam = self.tabs[i].scene.camera.borrow();
+                    let cam = self.tabs[i].scene.view_state.camera.borrow();
                     (
                         cam.view_proj_rte(bounds),
                         cam.eye(),
@@ -1552,7 +1552,7 @@ impl OpenCADStudio {
             let (view_rot, eye) = match &edit_cam {
                 Some(cam) => (cam.view_proj_rte(bounds), cam.eye()),
                 None => {
-                    let camera = self.tabs[i].scene.camera.borrow();
+                    let camera = self.tabs[i].scene.view_state.camera.borrow();
                     (camera.view_proj_rte(bounds), camera.eye())
                 }
             };
@@ -1793,7 +1793,7 @@ impl OpenCADStudio {
                     visible_step(cam.distance, cam.fov_y),
                 ),
                 None => {
-                    let cam = self.tabs[i].scene.camera.borrow();
+                    let cam = self.tabs[i].scene.view_state.camera.borrow();
                     (
                         cam.view_proj_rte(bounds),
                         cam.eye(),

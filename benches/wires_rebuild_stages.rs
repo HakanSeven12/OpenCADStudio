@@ -173,7 +173,7 @@ fn wire_point_count(wires: &[OpenCADStudio::scene::model::wire_model::WireModel]
 }
 
 fn rebuild_scene(label: &str, mut scene: Scene) {
-    let cam = scene.camera.borrow().clone();
+    let cam = scene.view_state.camera.borrow().clone();
     let wires = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);
     let points = wire_point_count(&wires);
     let wire_count = wires.len();

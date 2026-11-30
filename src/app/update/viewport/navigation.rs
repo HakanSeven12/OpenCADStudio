@@ -26,7 +26,7 @@ impl OpenCADStudio {
             (c, full)
         } else if tab.scene.current_layout == "Model" {
             (
-                tab.scene.camera.borrow().clone(),
+                tab.scene.view_state.camera.borrow().clone(),
                 tab.scene.active_model_tile_bounds(vw, vh),
             )
         } else {
@@ -72,7 +72,7 @@ impl OpenCADStudio {
             height: tile_b.height,
         };
         let (view_rot, eye, px) = {
-            let cam = self.tabs[i].scene.camera.borrow();
+            let cam = self.tabs[i].scene.view_state.camera.borrow();
             (
                 cam.view_proj_rte(bounds),
                 cam.eye(),
@@ -144,7 +144,7 @@ impl OpenCADStudio {
             match &edit_cam {
                 Some(cam) => pick(cam),
                 None => {
-                    let paper = pick(&self.tabs[i].scene.camera.borrow());
+                    let paper = pick(&self.tabs[i].scene.view_state.camera.borrow());
                     self.tabs[i].scene.paper_to_model(paper)
                 }
             }
@@ -169,7 +169,7 @@ impl OpenCADStudio {
                 dvisible_step(cam.distance, cam.fov_y),
             ),
             None => {
-                let cam = self.tabs[i].scene.camera.borrow();
+                let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (
                     cam.view_proj_rte(bounds),
                     cam.eye(),
@@ -297,7 +297,7 @@ impl OpenCADStudio {
                     // contents jump on screen.
                     self.tabs[i]
                         .scene
-                        .camera
+                        .view_state.camera
                         .borrow_mut()
                         .apply_rigid_transform(&local_from_old);
                     self.tabs[i].scene.camera_generation += 1;
@@ -308,7 +308,7 @@ impl OpenCADStudio {
             // Blocks do not own a saved UCS. The chosen frame has now become
             // their identity coordinates.
             self.tabs[i].active_ucs = None;
-            let editor_camera = self.tabs[i].scene.camera.borrow().clone();
+            let editor_camera = self.tabs[i].scene.view_state.camera.borrow().clone();
             if let Some(session) = self.tabs[i].block_edits.get_mut(session_index) {
                 session.editor_ucs = None;
                 session.editor_camera = editor_camera;

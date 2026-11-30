@@ -537,7 +537,7 @@ fn shown(app: &OpenCADStudio) -> (usize, usize) {
 
 /// Where the view looks, and from how far.
 fn view(app: &OpenCADStudio) -> (glam::DVec3, f32) {
-    let camera = app.tabs[app.active_tab].scene.camera.borrow();
+    let camera = app.tabs[app.active_tab].scene.view_state.camera.borrow();
     (camera.target, camera.distance)
 }
 

@@ -374,7 +374,7 @@ fn block_actions_mouse_selection_waits_for_enter_for_move_and_scale() {
         app.tabs[source].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
         app.tabs[source]
             .scene
-            .camera
+            .view_state.camera
             .borrow_mut()
             .fit_to_bounds_f64(
                 glam::DVec3::new(-0.5, -0.5, 0.),
@@ -387,7 +387,7 @@ fn block_actions_mouse_selection_waits_for_enter_for_move_and_scale() {
             let (vw, vh) = scene.selection.borrow().view.vp_size;
             let tile = scene.active_model_tile_bounds(vw, vh);
             let screen = scene
-                .camera
+                .view_state.camera
                 .borrow()
                 .project(
                     glam::DVec3::from_array(point),
@@ -453,7 +453,7 @@ fn block_actions_mouse_selection_waits_for_enter_for_move_and_scale() {
         let _ = app.dispatch_command("BTESTBLOCK");
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1600., 900.);
-        app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+        app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
             glam::DVec3::new(-0.5, -0.5, 0.),
             glam::DVec3::new(4.5, 1.5, 0.),
             1600. / 900.,
@@ -2770,7 +2770,7 @@ fn block_runtime_native_roles_drag_cancel_undo_redo_and_preserve_relocated_grips
                 },
             );
             app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1000., 800.);
-            app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+            app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
                 DVec3::new(40., 180., 0.),
                 DVec3::new(120., 280., 0.),
                 1.25,
@@ -2779,7 +2779,7 @@ fn block_runtime_native_roles_drag_cancel_undo_redo_and_preserve_relocated_grips
                 let scene = &app.tabs[i].scene;
                 let tile = scene.active_model_tile_bounds(1000., 800.);
                 let at = scene
-                    .camera
+                    .view_state.camera
                     .borrow()
                     .project(
                         point,

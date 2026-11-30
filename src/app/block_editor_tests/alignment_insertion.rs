@@ -31,7 +31,7 @@ fn block_alignment_insertion_command_paths_refresh_geometry_preserve_history_and
                 .unwrap();
             app.tabs[i].scene.bump_geometry();
             app.tabs[i].scene.selection.borrow_mut().view.vp_size = (1000., 800.);
-            app.tabs[i].scene.camera.borrow_mut().fit_to_bounds_f64(
+            app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
                 DVec3::new(-10., -10., 0.),
                 DVec3::new(220., 110., 0.),
                 1.25,

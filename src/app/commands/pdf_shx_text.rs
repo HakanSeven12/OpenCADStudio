@@ -15,7 +15,7 @@ impl OpenCADStudio {
             .current_path
             .as_ref()
             .map(|p| p.to_string_lossy().into_owned())
-            .or_else(|| self.tabs[i].scene.document.source_path.clone())
+            .or_else(|| self.tabs[i].scene.session.document.source_path.clone())
     }
 
     /// PDFSHXTEXT: a pre-selection converts at once; otherwise the objects are
@@ -225,7 +225,7 @@ impl OpenCADStudio {
         i: usize,
         handles: Vec<document::Handle>,
     ) {
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let mut strokes = Vec::new();
         for handle in handles {
             let Some(entity) = document.get_entity(handle) else {
@@ -279,7 +279,7 @@ impl OpenCADStudio {
 
         self.push_undo_snapshot(i, "PDFSHXTEXT");
         let current_layer = {
-            let header = &self.tabs[i].scene.document.header;
+            let header = &self.tabs[i].scene.session.document.header;
             if header.current_layer_name.is_empty() {
                 self.tabs[i].active_layer.clone()
             } else {
@@ -290,15 +290,15 @@ impl OpenCADStudio {
         let mut erase: Vec<document::Handle> = Vec::new();
         for line in result.lines {
             // A style named after the font, made when the drawing lacks it.
-            if !scene.document.text_styles.contains(&line.font) {
+            if !scene.session.document.text_styles.contains(&line.font) {
                 let mut style = document::tables::TextStyle::new(line.font.as_str());
-                style.handle = scene.document.allocate_handle();
+                style.handle = scene.session.document.allocate_handle();
                 style.font_file = if line.font_spec.to_ascii_lowercase().ends_with(".shx") {
                     line.font_spec.clone()
                 } else {
                     format!("{}.shx", line.font)
                 };
-                let _ = scene.document.text_styles.add(style);
+                let _ = scene.session.document.text_styles.add(style);
             }
             let mut mtext = document::entities::MText::new();
             mtext.value = line.value;

@@ -6,12 +6,12 @@ fn distance_parameter_batch_three_picks_local_undo_redo_and_saved_parent_undo() 
     begin(&mut app, reference);
     let i = app.active_tab;
     for (index, kind) in ["LINEAR", "POLAR", "XY"].iter().enumerate() {
-        let before = app.tabs[i].scene.document.clone();
+        let before = app.tabs[i].scene.session.document.clone();
         let _ = app.dispatch_command(&format!("BPARAMETER {kind}"));
         feed(&mut app, "2,3");
         feed(&mut app, "6,7");
         assert_eq!(
-            app.tabs[i].scene.document, before,
+            app.tabs[i].scene.session.document, before,
             "base and endpoint are preview only"
         );
         if *kind == "XY" {
@@ -32,7 +32,7 @@ fn distance_parameter_batch_three_picks_local_undo_redo_and_saved_parent_undo() 
     }
     let _ = app.run_command_line("BPARAMETER POINT 0,0 1,1");
     let _ = app.run_command_line("BPARAMETER VISIBILITY 0,0");
-    let editor = app.tabs[i].scene.document.clone();
+    let editor = app.tabs[i].scene.session.document.clone();
     let _ = app.dispatch_command("BTESTBLOCK");
     assert!(app.tabs[app.active_tab]
         .active_block_edit_session()
@@ -40,7 +40,7 @@ fn distance_parameter_batch_three_picks_local_undo_redo_and_saved_parent_undo() 
     assert_eq!(
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .entities_in_block("EDIT_ME")
             .count(),
         1,
@@ -49,11 +49,11 @@ fn distance_parameter_batch_three_picks_local_undo_redo_and_saved_parent_undo() 
     assert_eq!(distance_parameter_count(&app), 3);
     let _ = app.dispatch_command("BCLOSETESTBLOCK");
     assert_eq!(app.active_tab, i);
-    assert_eq!(app.tabs[i].scene.document, editor);
+    assert_eq!(app.tabs[i].scene.session.document, editor);
     let _ = app.run_command_line("UCS ORIGIN 1,2,0");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     for p in
-        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.document, definition)
+        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.session.document, definition)
     {
         assert_eq!(p.native.definition_base_point, Vector3::new(1.0, 1.0, 0.0));
         assert_eq!(p.native.definition_end_point, Vector3::new(5.0, 5.0, 0.0));
@@ -75,7 +75,7 @@ fn xy_parameter_prompts_for_grip_count_and_places_an_automatic_label() {
     let i = app.active_tab;
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let parameters = |app: &OpenCADStudio| -> Vec<Handle> {
-        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.document, definition)
+        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .map(|parameter| parameter.handle)
             .collect()
@@ -93,7 +93,7 @@ fn xy_parameter_prompts_for_grip_count_and_places_an_automatic_label() {
         prompt.contains("Specify number of grips [0/1/2/4] <1>:"),
         "{prompt}"
     );
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     for (invalid, reason) in [
         ("3", "Enter the number of grips: 0, 1, 2 or 4."),
         ("-1", "Enter the number of grips: 0, 1, 2 or 4."),
@@ -103,7 +103,7 @@ fn xy_parameter_prompts_for_grip_count_and_places_an_automatic_label() {
     ] {
         app.command_line.last_error = None;
         feed(&mut app, invalid);
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
         assert_eq!(
             app.command_line.last_error.as_deref(),
             Some(reason),
@@ -116,11 +116,11 @@ fn xy_parameter_prompts_for_grip_count_and_places_an_automatic_label() {
     assert_eq!(distance_parameter_count(&app), 1);
     let default = parameters(&app)[0];
     assert_eq!(
-        config::count(&app.tabs[i].scene.document, definition, default),
+        config::count(&app.tabs[i].scene.session.document, definition, default),
         Some(1)
     );
     let placed =
-        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.document, definition)
+        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .next()
             .unwrap();
@@ -141,7 +141,7 @@ fn xy_parameter_prompts_for_grip_count_and_places_an_automatic_label() {
             .unwrap();
         seen.push(placed);
         assert_eq!(
-            config::count(&app.tabs[i].scene.document, definition, placed),
+            config::count(&app.tabs[i].scene.session.document, definition, placed),
             Some(count.parse().unwrap())
         );
     }
@@ -155,12 +155,12 @@ fn xy_parameter_stores_endpoint_distances_and_reads_typed_points_absolutely() {
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let values = |app: &OpenCADStudio| -> ([f64; 2], Vector3, Vector3) {
         let parameters = crate::scene::block_distance_parameter::parameters(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             definition,
         );
         let placed = parameters.last().unwrap();
         let document::objects::ObjectType::DynamicBlock(object) =
-            &app.tabs[i].scene.document.objects[&placed.handle]
+            &app.tabs[i].scene.session.document.objects[&placed.handle]
         else {
             panic!()
         };
@@ -189,7 +189,7 @@ fn xy_parameter_stores_endpoint_distances_and_reads_typed_points_absolutely() {
         "x_value/y_value carry the endpoint distances"
     );
     let placed =
-        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.document, definition)
+        crate::scene::block_distance_parameter::parameters(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .last()
             .unwrap();
@@ -220,7 +220,7 @@ fn distance_parameter_cancel_chooser_invalid_endpoint_and_discard_are_safe() {
     let (mut app, reference) = fixture();
     begin(&mut app, reference);
     let i = app.active_tab;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     for kind in ["Linear", "Polar", "XY"] {
         for picks in 0..3 {
             let _ = app.dispatch_command("BPARAMETER");
@@ -232,13 +232,13 @@ fn distance_parameter_cancel_chooser_invalid_endpoint_and_discard_are_safe() {
                 feed(&mut app, "6,7");
             }
             let _ = app.update(Message::CommandEscape);
-            assert_eq!(app.tabs[i].scene.document, before);
+            assert_eq!(app.tabs[i].scene.session.document, before);
             assert!(app.tabs[i].history.undo_stack.is_empty());
         }
         let _ = app.dispatch_command(&format!("BPARAMETER {kind}"));
         feed(&mut app, "2,3");
         feed(&mut app, "2,3");
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
         assert!(
             app.tabs[i].active_cmd.is_some(),
             "invalid endpoint can be retried"
@@ -273,7 +273,7 @@ fn distance_parameter_stale_context_and_invalid_result_do_not_start_history() {
     let i = app.active_tab;
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let id = app.tabs[i].id;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     for (document_id, end) in [
         (id + 1, glam::DVec3::ONE),
         (id, glam::DVec3::ZERO),
@@ -291,7 +291,7 @@ fn distance_parameter_stale_context_and_invalid_result_do_not_start_history() {
                 options: Default::default(),
             },
         );
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
         assert!(app.tabs[i].history.undo_stack.is_empty());
     }
 }
@@ -301,11 +301,11 @@ fn point_parameter_placement_two_picks_one_undo_and_repeated_names() {
     let (mut app, reference) = fixture();
     begin(&mut app, reference);
     let i = app.active_tab;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let _ = app.dispatch_command("BPARAMETER POINT");
     feed(&mut app, "3,4,0");
     assert_eq!(
-        app.tabs[i].scene.document, before,
+        app.tabs[i].scene.session.document, before,
         "first pick is preview only"
     );
     feed(&mut app, "6,7,0");
@@ -419,21 +419,21 @@ fn point_parameter_placement_cancel_at_both_prompts_is_inert() {
     let (mut app, reference) = fixture();
     begin(&mut app, reference);
     let i = app.active_tab;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     for picked in [false, true] {
         let _ = app.dispatch_command("BPARAMETER POINT");
         if picked {
             feed(&mut app, "3,4");
         }
         let _ = app.update(Message::CommandEscape);
-        assert_eq!(app.tabs[i].scene.document, before);
+        assert_eq!(app.tabs[i].scene.session.document, before);
         assert!(app.tabs[i].history.undo_stack.is_empty());
         assert!(!app.block_edit_dirty(i));
     }
     let _ = app.dispatch_command("BPARAMETER POINT");
     feed(&mut app, "3,4");
     feed(&mut app, "");
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     assert!(app.tabs[i].history.undo_stack.is_empty());
 }
 
@@ -447,14 +447,14 @@ fn visibility_set_row_edits_the_existing_parameter_instead_of_refusing() {
         app.block_visibility.is_none(),
         "placing the parameter does not open its dialog"
     );
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BPARAMETERSET Visibility Set");
     assert!(
         app.block_visibility.is_some(),
         "the row on a definition that already has the parameter opens its states dialog"
     );
-    assert_eq!(app.tabs[i].scene.document, before, "nothing is re-authored");
+    assert_eq!(app.tabs[i].scene.session.document, before, "nothing is re-authored");
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     assert_eq!(
         app.tabs[i].pending_parameter_set_follow_up, None,
@@ -473,7 +473,7 @@ fn visibility_set_row_edits_the_existing_parameter_instead_of_refusing() {
         app.block_visibility.is_none(),
         "a refused placement opens nothing"
     );
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
 }
 
@@ -518,10 +518,10 @@ fn point_parameter_placement_chooser_works_with_existing_visibility_and_reframes
 fn point_parameter_placement_discard_and_stale_context_leave_no_objects() {
     let (mut app, reference) = fixture();
     let i = app.active_tab;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     begin(&mut app, reference);
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let start = app.tabs[i].scene.document.clone();
+    let start = app.tabs[i].scene.session.document.clone();
     let id = app.tabs[i].id;
     for (document, location) in [
         (id + 1, glam::DVec3::ZERO),
@@ -536,18 +536,18 @@ fn point_parameter_placement_discard_and_stale_context_leave_no_objects() {
                 options: Default::default(),
             },
         );
-        assert_eq!(app.tabs[i].scene.document, start);
+        assert_eq!(app.tabs[i].scene.session.document, start);
     }
     let _ = app.run_command_line("BPARAMETER POINT 3,4 6,7");
     let _ = app.dispatch_command("BEDIT_DISCARD");
-    let mut after = app.tabs[i].scene.document.clone();
+    let mut after = app.tabs[i].scene.session.document.clone();
     after.vports = before.vports.clone();
     assert_eq!(after, before);
-    let closed = app.tabs[i].scene.document.clone();
+    let closed = app.tabs[i].scene.session.document.clone();
     let _ = app.dispatch_command("LINE");
     let _ = app.dispatch_command("BPARAMETER POINT");
     assert_eq!(app.tabs[i].active_cmd.as_ref().unwrap().name(), "LINE");
-    assert_eq!(app.tabs[i].scene.document, closed);
+    assert_eq!(app.tabs[i].scene.session.document, closed);
 }
 
 #[test]

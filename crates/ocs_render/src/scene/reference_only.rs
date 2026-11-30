@@ -138,7 +138,7 @@ mod tests {
     fn scene_membership_is_guarded_by_entity_presence() {
         let mut scene = crate::scene::Scene::new();
         let handle = scene
-            .document
+            .session.document
             .add_entity(EntityType::Line(Line::new()))
             .unwrap();
         assert!(!scene.is_reference_only(handle));

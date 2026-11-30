@@ -71,7 +71,7 @@ impl OpenCADStudio {
         let camera = tab.scene.view_state.camera.borrow();
         let width = 360.0_f32.min(bounds.width.max(1.0));
         let mut placed: Vec<Rectangle> = vec![];
-        bars::groups(&tab.scene.document, session.br_handle)
+        bars::groups(&tab.scene.session.document, session.br_handle)
             .into_iter()
             .filter_map(|group| {
                 if tab.action_bars.hidden.contains(&group.parameter) {
@@ -126,7 +126,7 @@ impl OpenCADStudio {
         let Some(session) = tab.active_block_edit_session() else {
             return Task::none();
         };
-        let entry = bars::groups(&tab.scene.document, session.br_handle)
+        let entry = bars::groups(&tab.scene.session.document, session.br_handle)
             .into_iter()
             .filter(|group| !tab.action_bars.hidden.contains(&group.parameter))
             .flat_map(|group| group.entries)
@@ -170,7 +170,7 @@ impl OpenCADStudio {
             return;
         }
         if tab.active_block_edit_session().is_some_and(|session| {
-            bars::groups(&tab.scene.document, session.br_handle)
+            bars::groups(&tab.scene.session.document, session.br_handle)
                 .iter()
                 .any(|group| group.parameter == handle)
         }) {
@@ -195,7 +195,7 @@ impl OpenCADStudio {
         {
             return Task::none();
         }
-        let groups = bars::groups(&tab.scene.document, definition);
+        let groups = bars::groups(&tab.scene.session.document, definition);
         if parameters
             .iter()
             .any(|handle| !groups.iter().any(|group| group.parameter == *handle))
@@ -228,7 +228,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let tab = &self.tabs[i];
         let definition = tab.active_block_edit_session().unwrap().br_handle;
-        let groups = bars::groups(&tab.scene.document, definition);
+        let groups = bars::groups(&tab.scene.session.document, definition);
         let selected = tab.selected_authoring.and_then(|selected| {
             groups
                 .iter()

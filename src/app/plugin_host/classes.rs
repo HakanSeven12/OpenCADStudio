@@ -305,7 +305,7 @@ pub(in crate::app) fn resolve_plugin_class_binding(
     tab: usize,
     handle: document::Handle,
 ) -> Result<PluginClassInstanceBinding, String> {
-    let Some(entity) = app.tabs[tab].scene.document.get_entity(handle) else {
+    let Some(entity) = app.tabs[tab].scene.session.document.get_entity(handle) else {
         return Err(format!("entity {handle:?} does not exist"));
     };
     let registry = &app.tabs[tab].plugin_classes;
@@ -367,7 +367,7 @@ pub(in crate::app) fn find_design_record_entries(
 ) -> Result<(Vec<String>, Vec<document::objects::XRecordEntry>), String> {
     use document::objects::ObjectType;
     let name = validated_symbol_name(name, "a design record name")?;
-    let doc = &app.tabs[tab].scene.document;
+    let doc = &app.tabs[tab].scene.session.document;
     let root = doc.header.named_objects_dict_handle;
     let is_dictionary = |candidate: document::Handle| {
         matches!(doc.objects.get(&candidate), Some(ObjectType::Dictionary(_)))

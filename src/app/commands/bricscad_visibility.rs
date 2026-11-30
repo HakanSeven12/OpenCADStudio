@@ -32,8 +32,8 @@ impl OpenCADStudio {
     }
 
     fn model_space_owner(tab: &crate::app::DocumentTab) -> Option<Handle> {
-        (tab.active_block_edit_session().is_none() && tab.scene.current_layout == "Model")
-            .then_some(tab.scene.document.header.model_space_block_handle)
+        (tab.active_block_edit_session().is_none() && tab.scene.session.current_layout == "Model")
+            .then_some(tab.scene.session.document.header.model_space_block_handle)
     }
 
     pub(super) fn dispatch_bricscad_visibility(
@@ -56,7 +56,7 @@ impl OpenCADStudio {
             let Some(owner) = self.visibility_states_owner(i) else {
                 return Some(Task::none());
             };
-            let parameters = bricscad::parameter_states(&self.tabs[i].scene.document, owner);
+            let parameters = bricscad::parameter_states(&self.tabs[i].scene.session.document, owner);
             let command = VisibilityStatesCommand::new(parameters);
             self.command_line.push_info(&command.prompt());
             self.command_line.set_step_options(command.options());
@@ -78,7 +78,7 @@ impl OpenCADStudio {
             "SELECT" => Action::Select,
             _ => return Some(Task::none()),
         };
-        if action != Action::Select && !picked && self.tabs[i].scene.selection_set.selected.is_empty() {
+        if action != Action::Select && !picked && self.tabs[i].scene.session.selection_set.selected.is_empty() {
             self.pick_for_bricscad_visibility(i, cmd);
             return Some(Task::none());
         }
@@ -120,13 +120,13 @@ impl OpenCADStudio {
         // what the editor holds goes into the drawing first.
         self.tabs[i].scene.sync_native_parametric_graph();
         let mut scene = crate::scene::Scene::new();
-        scene.document = self.tabs[i].scene.document.clone();
+        scene.session.document = self.tabs[i].scene.session.document.clone();
         scene.load_named_parameters_from_document();
         scene.load_parametric_constraints_from_document();
         match scene.edit_bricscad_visibility(owner, parameter, state, action, objects) {
             Ok(()) => {
                 self.push_undo_snapshot(i, "VISIBILITYSTATES");
-                self.apply_action_document_and_bump(i, scene.document);
+                self.apply_action_document_and_bump(i, scene.session.document);
                 self.tabs[i].scene.load_named_parameters_from_document();
                 self.tabs[i]
                     .scene
@@ -136,11 +136,11 @@ impl OpenCADStudio {
                 if action != Action::Select {
                     self.tabs[i].scene.deselect_all();
                 }
-                let shown = bricscad::parameter_states(&self.tabs[i].scene.document, owner)
+                let shown = bricscad::parameter_states(&self.tabs[i].scene.session.document, owner)
                     .into_iter()
                     .find(|(name, _)| name.eq_ignore_ascii_case(parameter))
                     .and_then(|_| {
-                        bricscad::current_state(&self.tabs[i].scene.document, owner, parameter)
+                        bricscad::current_state(&self.tabs[i].scene.session.document, owner, parameter)
                     });
                 if let Some(shown) = shown {
                     self.command_line
@@ -183,7 +183,7 @@ impl OpenCADStudio {
             Some((at, model)) if *at == key => Some(model.clone()),
             _ => {
                 let model = Rc::new(crate::ui::window::bricscad_visibility::read(
-                    &tab.scene.document,
+                    &tab.scene.session.document,
                 ));
                 *cache = Some((key, model.clone()));
                 Some(model)
@@ -306,7 +306,7 @@ impl OpenCADStudio {
                 }
             }
             VisMsg::Highlight(entity) => {
-                if self.tabs[i].scene.document.get_entity(entity).is_some() {
+                if self.tabs[i].scene.session.document.get_entity(entity).is_some() {
                     self.tabs[i].scene.deselect_all();
                     self.tabs[i].scene.select_entity(entity, true);
                     self.refresh_properties();

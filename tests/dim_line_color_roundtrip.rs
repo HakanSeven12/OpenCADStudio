@@ -45,7 +45,7 @@ fn leader_scene(aci: i16) -> Scene {
     ld.vertices = vec![Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 5.0, 0.0)];
     let h = scene.add_entity(EntityType::Leader(ld));
     dov::set(
-        &mut scene.document,
+        &mut scene.session.document,
         h,
         dov::DIMCLRD,
         Some(XDataValue::Integer16(aci)),
@@ -57,22 +57,22 @@ fn dimension_scene(aci: i16) -> Scene {
     let mut scene = Scene::new();
 
     // A baked *D0 block holding one line, so the dimension writes cleanly.
-    let br_h = Handle::new(scene.document.next_handle());
+    let br_h = Handle::new(scene.session.document.next_handle());
     let mut br = BlockRecord::new("*D0");
     br.handle = br_h;
-    scene.document.block_records.add(br).unwrap();
+    scene.session.document.block_records.add(br).unwrap();
     let mut sub = Line::new();
     sub.start = Vector3::new(0.0, 0.0, 0.0);
     sub.end = Vector3::new(10.0, 0.0, 0.0);
     let mut sub_e = EntityType::Line(sub);
     sub_e.common_mut().owner_handle = br_h;
-    scene.document.add_entity(sub_e).unwrap();
+    scene.session.document.add_entity(sub_e).unwrap();
 
     let mut dim = DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 0.0));
     dim.base.block_name = "*D0".to_string();
     let h = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dim))));
     dov::set(
-        &mut scene.document,
+        &mut scene.session.document,
         h,
         dov::DIMCLRD,
         Some(XDataValue::Integer16(aci)),
@@ -86,11 +86,11 @@ fn leader_dim_line_color_survives_dwg_and_dxf() {
         // ACI 1 (red): an indexed override.
         let scene = leader_scene(1);
         assert_eq!(
-            leader_color(&scene.document),
+            leader_color(&scene.session.document),
             Some(Color::Index(1)),
             "override not applied pre-save ({ext})"
         );
-        let re = roundtrip(&scene.document, ext);
+        let re = roundtrip(&scene.session.document, ext);
         assert_eq!(
             leader_color(&re),
             Some(Color::Index(1)),
@@ -100,7 +100,7 @@ fn leader_dim_line_color_survives_dwg_and_dxf() {
         // ByLayer (256): an explicit override that must persist as ByLayer, not
         // collapse to "no override".
         let scene = leader_scene(256);
-        let re = roundtrip(&scene.document, ext);
+        let re = roundtrip(&scene.session.document, ext);
         assert_eq!(
             leader_color(&re),
             Some(Color::ByLayer),
@@ -114,11 +114,11 @@ fn dimension_dim_line_color_survives_dwg_and_dxf() {
     for ext in ["dwg", "dxf"] {
         let scene = dimension_scene(3);
         assert_eq!(
-            dim_color(&scene.document),
+            dim_color(&scene.session.document),
             Some(Color::Index(3)),
             "override not applied pre-save ({ext})"
         );
-        let re = roundtrip(&scene.document, ext);
+        let re = roundtrip(&scene.session.document, ext);
         assert_eq!(
             dim_color(&re),
             Some(Color::Index(3)),

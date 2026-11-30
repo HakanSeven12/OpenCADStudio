@@ -51,16 +51,16 @@ fn sheet_name(document: &Document) -> String {
 fn drawing_with(viewports: &[Corners]) -> Scene {
     let mut scene = Scene::new();
     scene
-        .document
+        .session.document
         .add_entity(EntityType::Line(Line::from_points(
             Vector3::new(0.0, 0.0, 0.0),
             Vector3::new(100.0, 50.0, 0.0),
         )))
         .unwrap();
-    let sheet = sheet_name(&scene.document);
+    let sheet = sheet_name(&scene.session.document);
     for (index, corners) in viewports.iter().enumerate() {
         scene
-            .document
+            .session.document
             .add_entity_to_layout(viewport_at(*corners, index as i16 + 2), &sheet)
             .expect("the viewport is added");
     }
@@ -70,7 +70,7 @@ fn drawing_with(viewports: &[Corners]) -> Scene {
 /// The scene's drawing saved in `format` and opened the way the application
 /// opens a file.
 fn reopened(scene: &Scene, format: &str) -> Document {
-    let bytes = crate::io::save_to_bytes(&scene.document, format, scene.document.version)
+    let bytes = crate::io::save_to_bytes(&scene.session.document, format, scene.session.document.version)
         .expect("save the drawing");
     crate::io::load_bytes_finalized(std::path::Path::new(&format!("saved.{format}")), bytes)
         .expect("open the saved drawing")
@@ -115,7 +115,7 @@ fn layout_viewports(document: &Document) -> (Vec<Corners>, bool) {
 fn before_it_is_saved_the_layout_has_two_viewports_and_no_sheet() {
     let scene = drawing_with(&[FIRST, SECOND]);
     assert_eq!(
-        layout_viewports(&scene.document),
+        layout_viewports(&scene.session.document),
         (vec![FIRST, SECOND], false)
     );
 }
@@ -156,7 +156,7 @@ fn saving_leaves_the_open_drawing_as_it_was() {
     let scene = drawing_with(&[FIRST, SECOND]);
     let _ = reopened(&scene, "dwg");
     assert_eq!(
-        layout_viewports(&scene.document),
+        layout_viewports(&scene.session.document),
         (vec![FIRST, SECOND], false),
         "the sheet is given to the saved copy only"
     );
@@ -176,7 +176,7 @@ fn a_layout_opened_after_its_viewports_were_added_is_saved_as_it_is() {
     // Opening the layout gives it its sheet, after the viewports it held.
     for format in ["dwg", "dxf"] {
         let mut scene = drawing_with(&[FIRST, SECOND]);
-        let sheet = sheet_name(&scene.document);
+        let sheet = sheet_name(&scene.session.document);
         assert!(scene.ensure_sheet_viewport(&sheet));
         let count = |document: &Document| {
             document
@@ -184,7 +184,7 @@ fn a_layout_opened_after_its_viewports_were_added_is_saved_as_it_is() {
                 .filter(|entity| matches!(entity, EntityType::Viewport(_)))
                 .count()
         };
-        assert_eq!(count(&scene.document), 3);
+        assert_eq!(count(&scene.session.document), 3);
         let opened = reopened(&scene, format);
         assert_eq!(count(&opened), 3, "{format}: no second sheet is added");
         assert_eq!(

@@ -122,7 +122,7 @@ impl OpenCADStudio {
         let name = self.mleaderstyle_selected.clone();
         self.tabs[tab]
             .scene
-            .document
+            .session.document
             .objects
             .values_mut()
             .find_map(|o| match o {
@@ -135,7 +135,7 @@ impl OpenCADStudio {
         let name = &self.mleaderstyle_selected;
         self.tabs[tab]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|o| match o {
@@ -178,7 +178,7 @@ impl OpenCADStudio {
         let cur = self.tabs[i].active_mleader_style.clone();
         let names: Vec<String> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|o| match o {
@@ -212,7 +212,7 @@ impl OpenCADStudio {
         // ($CMLEADERSTYLE); the ribbon and tab mirror it.
         self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .current_mleader_style_name = name.clone();
         self.tabs[i].active_mleader_style = name.clone();
@@ -317,7 +317,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.mls_color_open = None;
         if value == OTHER {
-            let doc = &self.tabs[i].scene.document;
+            let doc = &self.tabs[i].scene.session.document;
             let style = self.mleaderstyle_ref(i);
             self.mls.pick = Some(match field {
                 "line_type_handle" => Pick::Linetype(
@@ -332,7 +332,7 @@ impl OpenCADStudio {
             });
             return Task::none();
         }
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         let handle: Option<Handle> = match field {
             "arrowhead_handle" => crate::entities::arrowheads::resolve(doc, &value).filter(|h| !h.is_null()),
             "block_content_handle" => crate::entities::leader_blocks::resolve(doc, &value),
@@ -442,7 +442,7 @@ impl OpenCADStudio {
         self.mls.pick = None;
         self.mls_color_open = None;
         let i = self.active_tab;
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         match m.backup {
             Some(style) => {
                 doc.objects.insert(m.handle, ObjectType::MultiLeaderStyle(style));
@@ -606,7 +606,7 @@ impl OpenCADStudio {
                 }
             }
             MlsMsg::CreateStart(start) => {
-                let annotative = self.tabs[i].scene.document.objects.values().any(|o| {
+                let annotative = self.tabs[i].scene.session.document.objects.values().any(|o| {
                     matches!(o, ObjectType::MultiLeaderStyle(s)
                         if s.name.eq_ignore_ascii_case(&start) && s.is_annotative)
                 });
@@ -655,7 +655,7 @@ impl OpenCADStudio {
             }
             MlsMsg::Delete => {
                 let name = self.mleaderstyle_selected.clone();
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let current = &self.tabs[i].active_mleader_style;
                 let used = crate::app::style_ops::style_in_use(doc, StyleKind::MLeader, &name, current);
                 if !name.eq_ignore_ascii_case("Standard") && !used {
@@ -757,7 +757,7 @@ impl OpenCADStudio {
             // one by one, before loading anything.
             MlsMsg::LoadOk => {
                 if let Some(load) = self.mls.load.as_ref() {
-                    match ReloadAsk::for_load(load, &self.tabs[i].scene.document) {
+                    match ReloadAsk::for_load(load, &self.tabs[i].scene.session.document) {
                         Some(ask) => self.mls.reload_ask = Some(ask),
                         None => self.mleader_style_finish_load(Vec::new()),
                     }
@@ -818,7 +818,7 @@ impl OpenCADStudio {
         let Some(load) = self.mls.load.take() else {
             return;
         };
-        let doc = &mut self.tabs[self.active_tab].scene.document;
+        let doc = &mut self.tabs[self.active_tab].scene.session.document;
         crate::io::linetypes::populate_document_named(
             doc,
             &load.source,
@@ -857,12 +857,12 @@ impl OpenCADStudio {
             self.mls.notice = notice;
             return Task::none();
         }
-        let handle = self.tabs[i].scene.document.allocate_handle();
+        let handle = self.tabs[i].scene.session.document.allocate_handle();
         if !self.clone_style_as(StyleKind::MLeader, &draft.start_with, &draft.name, handle) {
             self.insert_mleader_style_default(&draft.name, handle);
         }
         if let Some(ObjectType::MultiLeaderStyle(style)) =
-            self.tabs[i].scene.document.objects.get_mut(&handle)
+            self.tabs[i].scene.session.document.objects.get_mut(&handle)
         {
             style.is_annotative = draft.annotative;
         }
@@ -895,7 +895,7 @@ impl OpenCADStudio {
         style.handle = handle;
         self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .objects
             .insert(handle, ObjectType::MultiLeaderStyle(style));
     }
@@ -919,7 +919,7 @@ impl OpenCADStudio {
             .mleaderstyle_ref(i)
             .is_some_and(|s| s.content_type == LeaderContentType::Block && s.block_content_handle.is_none());
         if needs_block {
-            let doc = &mut self.tabs[i].scene.document;
+            let doc = &mut self.tabs[i].scene.session.document;
             let block = crate::entities::leader_blocks::resolve(
                 doc,
                 crate::entities::leader_blocks::STANDARD[0].0,
@@ -952,14 +952,14 @@ impl OpenCADStudio {
         // The Text Style manager opens on the style's text style, made the
         // drawing's current one (it stays current after the manager closes).
         let i = self.active_tab;
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let style_text = self
             .mleaderstyle_ref(i)
             .and_then(|s| s.text_style_handle)
             .and_then(|h| doc.text_styles.iter().find(|t| t.handle == h))
             .map(|t| t.name.clone());
         if let Some(name) = style_text {
-            self.tabs[i].scene.document.header.current_text_style_name = name;
+            self.tabs[i].scene.session.document.header.current_text_style_name = name;
             self.sync_ribbon_styles();
         }
         let parent = self.style_stage.take();

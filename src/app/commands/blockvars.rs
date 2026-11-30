@@ -89,9 +89,9 @@ impl OpenCADStudio {
                 let (current, max) = match name.as_str() {
                     "BLOCKMRULIST" => (self.block_mru_list as i32, 100),
                     "BLOCKREDEFINEMODE" => (self.block_redefine_mode as i32, 2),
-                    "XEDIT" => (self.tabs[i].scene.document.header.xedit as i32, 1),
+                    "XEDIT" => (self.tabs[i].scene.session.document.header.xedit as i32, 1),
                     "XFADECTL" => (crate::scene::cache::block_cache::refedit_fade_ctl(), 90),
-                    _ => (explmode(&self.tabs[i].scene.document) as i32, 1),
+                    _ => (explmode(&self.tabs[i].scene.session.document) as i32, 1),
                 };
                 let ask = |app: &mut Self, name: String| {
                     app.command_line
@@ -127,7 +127,7 @@ impl OpenCADStudio {
                             "XEDIT" => {
                                 if n != current {
                                     self.push_undo_snapshot(i, "XEDIT");
-                                    self.tabs[i].scene.document.header.xedit = n == 1;
+                                    self.tabs[i].scene.session.document.header.xedit = n == 1;
                                     self.tabs[i].dirty = true;
                                 }
                             }
@@ -145,7 +145,7 @@ impl OpenCADStudio {
                                 if n != current {
                                     self.push_undo_snapshot(i, "EXPLMODE");
                                     crate::io::set_drawing_variable(
-                                        &mut self.tabs[i].scene.document,
+                                        &mut self.tabs[i].scene.session.document,
                                         "EXPLMODE",
                                         &n.to_string(),
                                     );

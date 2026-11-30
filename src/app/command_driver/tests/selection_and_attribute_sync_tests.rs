@@ -16,7 +16,7 @@ mod selection_and_attribute_sync_tests {
         use document::entities::Line;
         use document::types::Vector3;
         let i = app.active_tab;
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         let line = Line::from_points(Vector3::new(x1, y1, 0.0), Vector3::new(x2, y2, 0.0));
         doc.add_entity(document::EntityType::Line(line)).unwrap()
     }
@@ -37,7 +37,7 @@ mod selection_and_attribute_sync_tests {
         let _ = app.run_command_line("-LAYER OFF HIDDEN");
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity_mut(hidden)
             .unwrap()
             .common_mut()
@@ -51,9 +51,9 @@ mod selection_and_attribute_sync_tests {
 
         let out = out_text(&app);
         assert!(out.contains("Select Similar: 0 added"), "{out}");
-        assert!(app.tabs[i].scene.selection_set.selected.contains(&visible));
+        assert!(app.tabs[i].scene.session.selection_set.selected.contains(&visible));
         assert!(
-            !app.tabs[i].scene.selection_set.selected.contains(&hidden),
+            !app.tabs[i].scene.session.selection_set.selected.contains(&hidden),
             "an object on an off layer must not be selected"
         );
     }
@@ -71,7 +71,7 @@ mod selection_and_attribute_sync_tests {
 
         let mut app = new_app();
         let i = app.active_tab;
-        app.tabs[i].scene.document.source_path = Some(r"C:\work\PLAN.dwg".to_string());
+        app.tabs[i].scene.session.document.source_path = Some(r"C:\work\PLAN.dwg".to_string());
         app.tabs[i].scene.define_block_raw(
             "TAGGED",
             Vector3::ZERO,
@@ -90,7 +90,7 @@ mod selection_and_attribute_sync_tests {
 
         let definition = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("TAGGED")
             .expect("the definition")
@@ -99,13 +99,13 @@ mod selection_and_attribute_sync_tests {
             .copied()
             .find(|handle| {
                 matches!(
-                    app.tabs[i].scene.document.get_entity(*handle),
+                    app.tabs[i].scene.session.document.get_entity(*handle),
                     Some(EntityType::AttributeDefinition(_))
                 )
             })
             .expect("the definition carries an ATTDEF");
         crate::entities::field::set_text_field(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             definition,
             Some((r#"\AcVar Filename \f "%fn6""#.to_string(), Vec::new())),
             "PLAN.dwg",
@@ -113,7 +113,7 @@ mod selection_and_attribute_sync_tests {
 
         let _ = app.run_command_line("ATTSYNC TAGGED");
 
-        let document = &app.tabs[i].scene.document;
+        let document = &app.tabs[i].scene.session.document;
         let EntityType::Insert(insert) = document.get_entity(reference).expect("reference") else {
             panic!("not an insert");
         };

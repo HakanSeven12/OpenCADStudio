@@ -609,7 +609,7 @@ fn bench_geometric_constraint_solving(runner: &mut BenchmarkRunner) {
         }
 
         let target = lines[run_idx % lines.len()].0;
-        if let Some(EntityType::Line(ref mut l)) = scene.document.get_entity_mut(target) {
+        if let Some(EntityType::Line(ref mut l)) = scene.session.document.get_entity_mut(target) {
             l.end.y += 10.0;
         }
 
@@ -1889,7 +1889,7 @@ fn bench_batch_entity_mutation(runner: &mut BenchmarkRunner) {
         let mut modified = Vec::with_capacity(mutate_count);
 
         for &h in handles.iter().take(mutate_count) {
-            if let Some(EntityType::Line(ref mut line)) = scene.document.get_entity_mut(h) {
+            if let Some(EntityType::Line(ref mut line)) = scene.session.document.get_entity_mut(h) {
                 line.start.x += offset;
                 line.end.x += offset;
             }
@@ -2019,7 +2019,7 @@ fn bench_undo_delta_recording(runner: &mut BenchmarkRunner) {
         let t0 = Instant::now();
         scene.begin_undo_recording();
         for &h in handles.iter().take(mutate_count) {
-            let before = scene.document.get_entity(h).map(|e| Arc::new(e.clone()));
+            let before = scene.session.document.get_entity(h).map(|e| Arc::new(e.clone()));
             scene.record_undo_before(h, before);
         }
         let rec = scene.take_undo_recording();
@@ -2050,7 +2050,7 @@ fn bench_view_render_viewport_construction(runner: &mut BenchmarkRunner) {
     // Populate scene with non-graphical document objects
     for i in 0..obj_count {
         let handle = document::Handle::new(0x2000 + i as u64);
-        scene.document.objects.insert(
+        scene.session.document.objects.insert(
             handle,
             document::objects::ObjectType::Dictionary(document::objects::Dictionary::default()),
         );

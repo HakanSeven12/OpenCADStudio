@@ -25,7 +25,7 @@ mod attedit_dash_tests {
     fn attribute(app: &OpenCADStudio, handle: document::Handle) -> (String, String) {
         let entity = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .expect("insert");
         let document::EntityType::Insert(insert) = entity else {
@@ -149,7 +149,7 @@ mod attedit_dash_tests {
 
         let _ = app.run_command_line("ATTSYNC SYNCED");
 
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let defs: usize = doc
             .block_records
             .get("SYNCED")
@@ -227,7 +227,7 @@ mod attedit_dash_tests {
 
         let _ = app.run_command_line("ATTSYNC RENAMED");
 
-        let document = &app.tabs[i].scene.document;
+        let document = &app.tabs[i].scene.session.document;
         let EntityType::Insert(insert) = document.get_entity(reference).expect("reference") else {
             panic!("not an insert");
         };
@@ -321,7 +321,7 @@ mod attedit_dash_tests {
         let _ = app.on_attman(AttManMsg::Tag("SHEET".into()));
         let _ = app.on_attman(AttManMsg::Sync);
 
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let definition_tag = doc
             .block_records
             .get("SYNCED")
@@ -379,7 +379,7 @@ mod attedit_dash_tests {
         let _ = app.on_attman(AttManMsg::Remove);
         let _ = app.on_attman(AttManMsg::Sync);
 
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let definition_tags: Vec<String> = doc
             .block_records
             .get("SYNCED")
@@ -448,7 +448,7 @@ mod attedit_dash_tests {
 
         let _ = app.run_command_line("ATTSYNC SYNCED");
 
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let EntityType::Insert(insert) = doc.get_entity(reference).expect("reference") else {
             panic!("not an insert");
         };
@@ -469,7 +469,7 @@ mod attedit_dash_tests {
         for (handle, value) in handles.iter().zip(values) {
             let entity = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities_mut()
                 .find(|entity| entity.common().handle == *handle)
                 .expect("insert");
@@ -536,7 +536,7 @@ mod attedit_dash_tests {
         for handle in handles {
             let entity = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities_mut()
                 .find(|entity| entity.common().handle == *handle)
                 .expect("insert");
@@ -552,7 +552,7 @@ mod attedit_dash_tests {
     fn attribute_value(app: &OpenCADStudio, handle: document::Handle, tag: &str) -> String {
         let entity = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .expect("insert");
         let document::EntityType::Insert(insert) = entity else {

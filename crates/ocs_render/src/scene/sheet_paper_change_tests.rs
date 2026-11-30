@@ -29,7 +29,7 @@ fn set_paper(scene: &mut Scene, width: f64, height: f64, left: f64, bottom: f64)
 #[test]
 fn a_paper_change_without_a_geometry_bump_moves_the_white_sheet() {
     let mut scene = Scene::new();
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
 
     set_paper(&mut scene, 841.0, 594.0, 0.0, 0.0);

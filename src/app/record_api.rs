@@ -404,7 +404,7 @@ fn collection_records(
     collection: &str,
     disabled_plugins: &rustc_hash::FxHashSet<String>,
 ) -> Result<Vec<Value>, String> {
-    let document = &scene.document;
+    let document = &scene.session.document;
     match collection {
         "entities" => document
             .entities()
@@ -1430,7 +1430,7 @@ fn replace_table_entry<T: TableEntry>(table: &mut Table<T>, handle: document::Ha
 
 impl OpenCADStudio {
     pub(super) fn record_capabilities(&self) -> Value {
-        let document = &self.tabs[self.active_tab].scene.document;
+        let document = &self.tabs[self.active_tab].scene.session.document;
         json!({
             "ok":true,
             "api":"ocs-cad-automation",
@@ -1736,7 +1736,7 @@ impl OpenCADStudio {
                 }
                 let source = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .get_entity(handle)
                     .cloned()
                     .ok_or_else(|| failure("record_absent", "entity does not exist"))?;
@@ -1766,7 +1766,7 @@ impl OpenCADStudio {
                     requested_handle(request).map_err(|error| failure("invalid_handle", error))?;
                 let source = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .objects
                     .get(&handle)
                     .cloned()
@@ -1781,14 +1781,14 @@ impl OpenCADStudio {
                 changed = edited != source;
                 if changed {
                     self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
-                    self.tabs[i].scene.document.objects.insert(handle, edited);
+                    self.tabs[i].scene.session.document.objects.insert(handle, edited);
                     self.tabs[i].scene.bump_geometry();
                     self.tabs[i].dirty = true;
                 }
                 result_handle = Some(handle_text(handle));
             }
             "header" => {
-                let source = self.tabs[i].scene.document.header.clone();
+                let source = self.tabs[i].scene.session.document.header.clone();
                 let mut properties =
                     json_value(&source).map_err(|error| failure("serialization_failed", error))?;
                 paths = apply_updates(&mut properties, request, collection, None)
@@ -1800,7 +1800,7 @@ impl OpenCADStudio {
                 changed = edited != source;
                 if changed {
                     self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
-                    self.tabs[i].scene.document.header = edited;
+                    self.tabs[i].scene.session.document.header = edited;
                     self.tabs[i].adopt_active_ucs_from_header();
                     self.tabs[i].scene.bump_geometry();
                     self.tabs[i].dirty = true;
@@ -1808,7 +1808,7 @@ impl OpenCADStudio {
                 result_name = Some("header".to_string());
             }
             "summary_info" => {
-                let source = self.tabs[i].scene.document.summary_info.clone();
+                let source = self.tabs[i].scene.session.document.summary_info.clone();
                 let mut properties =
                     json_value(&source).map_err(|error| failure("serialization_failed", error))?;
                 paths = apply_updates(&mut properties, request, collection, None)
@@ -1820,7 +1820,7 @@ impl OpenCADStudio {
                 changed = edited != source;
                 if changed {
                     self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
-                    self.tabs[i].scene.document.summary_info = edited;
+                    self.tabs[i].scene.session.document.summary_info = edited;
                     self.tabs[i].scene.update_summary_field_hosts();
                     self.tabs[i].dirty = true;
                 }
@@ -1830,7 +1830,7 @@ impl OpenCADStudio {
                 macro_rules! patch_table {
                     ($field:ident) => {{
                         let (source, edited, changed_paths) = patched_table_entry(
-                            &self.tabs[i].scene.document.$field,
+                            &self.tabs[i].scene.session.document.$field,
                             request,
                             collection,
                         )
@@ -1843,7 +1843,7 @@ impl OpenCADStudio {
                         if changed {
                             self.push_undo_snapshot(i, "MCP SET_PROPERTIES");
                             replace_table_entry(
-                                &mut self.tabs[i].scene.document.$field,
+                                &mut self.tabs[i].scene.session.document.$field,
                                 handle,
                                 edited,
                             );
@@ -2034,7 +2034,7 @@ mod tests {
         );
         assert_eq!(refused["ok"], json!(false));
         assert_eq!(refused["code"], json!("native_edit_disabled"));
-        let Some(EntityType::Line(line)) = app.tabs[i].scene.document.get_entity(handle) else {
+        let Some(EntityType::Line(line)) = app.tabs[i].scene.session.document.get_entity(handle) else {
             panic!("the selectable custom line survives")
         };
         assert_eq!(line.end.x, 10.0);
@@ -2087,7 +2087,7 @@ mod tests {
         dictionary.handle = object_handle;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .insert(object_handle, ObjectType::Dictionary(dictionary));
 
@@ -2118,7 +2118,7 @@ mod tests {
         );
         assert_eq!(edited["status"], "completed", "{edited}");
         assert_eq!(edited["result"]["changed"], true);
-        let EntityType::Insert(insert) = app.tabs[i].scene.document.get_entity(entity).unwrap()
+        let EntityType::Insert(insert) = app.tabs[i].scene.session.document.get_entity(entity).unwrap()
         else {
             panic!("expected insert")
         };
@@ -2137,7 +2137,7 @@ mod tests {
         );
         assert_eq!(object_edit["result"]["changed"], true, "{object_edit}");
         let Some(ObjectType::Dictionary(dictionary)) =
-            app.tabs[i].scene.document.objects.get(&object_handle)
+            app.tabs[i].scene.session.document.objects.get(&object_handle)
         else {
             panic!("expected dictionary")
         };
@@ -2157,7 +2157,7 @@ mod tests {
         assert!(
             !app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .get("0")
                 .unwrap()
@@ -2174,7 +2174,7 @@ mod tests {
             "edit-header",
         );
         assert_eq!(header_edit["result"]["changed"], true, "{header_edit}");
-        assert_eq!(app.tabs[i].scene.document.header.point_display_size, 7.5);
+        assert_eq!(app.tabs[i].scene.session.document.header.point_display_size, 7.5);
 
         let summary_edit = execute(
             &mut app,
@@ -2186,11 +2186,11 @@ mod tests {
             "edit-summary",
         );
         assert_eq!(summary_edit["result"]["changed"], true, "{summary_edit}");
-        assert_eq!(app.tabs[i].scene.document.summary_info.author, "MCP");
+        assert_eq!(app.tabs[i].scene.session.document.summary_info.author, "MCP");
 
         let undo = execute(&mut app, json!({"op":"undo"}), "undo-summary");
         assert_eq!(undo["status"], "completed", "{undo}");
-        assert!(app.tabs[i].scene.document.summary_info.author.is_empty());
+        assert!(app.tabs[i].scene.session.document.summary_info.author.is_empty());
     }
 
     /// `entities_create` and `property` take a colour as an index number or
@@ -2203,7 +2203,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let layer = |app: &OpenCADStudio| app.tabs[i].scene.document.layers.get("0").unwrap().color;
+        let layer = |app: &OpenCADStudio| app.tabs[i].scene.session.document.layers.get("0").unwrap().color;
         let set_layer = |app: &mut OpenCADStudio, id: &str, path: &str, value: Value| {
             execute(
                 app,
@@ -2261,7 +2261,7 @@ mod tests {
         assert_eq!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(entity)
                 .unwrap()
                 .common()
@@ -2307,7 +2307,7 @@ mod tests {
             "whole-number-nested",
         );
         assert_eq!(nested["status"], "completed", "{nested}");
-        let EntityType::Insert(insert) = app.tabs[i].scene.document.get_entity(entity).unwrap()
+        let EntityType::Insert(insert) = app.tabs[i].scene.session.document.get_entity(entity).unwrap()
         else {
             panic!("expected insert")
         };
@@ -2324,7 +2324,7 @@ mod tests {
             "stale-number",
         );
         assert_ne!(stale["status"], "completed", "{stale}");
-        let EntityType::Insert(insert) = app.tabs[i].scene.document.get_entity(entity).unwrap()
+        let EntityType::Insert(insert) = app.tabs[i].scene.session.document.get_entity(entity).unwrap()
         else {
             panic!("expected insert")
         };
@@ -2492,19 +2492,19 @@ mod tests {
         );
         let definition = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("DOOR_DYN")
             .unwrap()
             .handle;
         let parameter = crate::scene::block_visibility::create(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             definition,
             Vector3::ZERO,
         )
         .unwrap();
         let closed = crate::scene::block_visibility::add_state(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             parameter,
             "Closed",
             0,
@@ -2512,20 +2512,20 @@ mod tests {
         .unwrap();
         let members = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("DOOR_DYN")
             .unwrap()
             .entity_handles
             .clone();
         crate::scene::block_visibility::set_visible(
-            &mut app.tabs[i].scene.document,
+            &mut app.tabs[i].scene.session.document,
             parameter,
             closed,
             &[members[1]],
             false,
         );
-        crate::scene::block_visibility::finish_editing(&mut app.tabs[i].scene.document, definition);
+        crate::scene::block_visibility::finish_editing(&mut app.tabs[i].scene.session.document, definition);
 
         let insert = app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
             "DOOR_DYN",
@@ -2594,14 +2594,14 @@ mod tests {
         );
         let definition = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("PART")
             .unwrap()
             .handle;
         let generated = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("*U7")
             .unwrap()
@@ -2611,7 +2611,7 @@ mod tests {
         tag.add_value(document::xdata::XDataValue::Handle(definition));
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .set_object_xdata_record(generated, tag);
         let insert = app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
             "*U7",
@@ -2619,7 +2619,7 @@ mod tests {
         )));
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get_mut("*U7")
             .unwrap()
@@ -2641,7 +2641,7 @@ mod tests {
         assert_eq!(
             app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .block_records
                 .get("*U7")
                 .unwrap()

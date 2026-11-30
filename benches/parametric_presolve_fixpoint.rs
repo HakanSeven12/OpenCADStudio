@@ -93,7 +93,7 @@ fn main() {
         .iter()
         .filter_map(|&handle| {
             scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .cloned()
                 .map(|entity| (handle, entity))
@@ -129,7 +129,7 @@ fn main() {
     }
 
     // The grip edit production applies before a moving preview solve.
-    if let Some(EntityType::Line(line)) = scene.document.get_entity_mut(dragged) {
+    if let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(dragged) {
         line.end.x += 1.0;
     }
     let moved = solve(&scene);

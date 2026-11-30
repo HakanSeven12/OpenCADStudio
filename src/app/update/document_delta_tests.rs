@@ -356,7 +356,7 @@ fn document_delta_plugin_writes_report_equivalent_deltas() {
     );
 
     // update_entity → ~1 (the same handle, modified).
-    let Some(EntityType::Line(mut moved)) = app.tabs[i].scene.document.get_entity(handle).cloned()
+    let Some(EntityType::Line(mut moved)) = app.tabs[i].scene.session.document.get_entity(handle).cloned()
     else {
         panic!("the plugin line exists");
     };
@@ -607,7 +607,7 @@ fn document_delta_snapshot_correlation_matches_the_document_changed_v4_version()
         .scene
         .add_entity(line([0.0, 5.0, 0.0], [4.0, 5.0, 0.0]));
     assert!(!handle.is_null());
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let correlation: DocumentDeltaSnapshot =
         crate::plugin::v4_support::publish_document_view_v4(tab_id, doc)
             .expect("the V4 publish succeeds")

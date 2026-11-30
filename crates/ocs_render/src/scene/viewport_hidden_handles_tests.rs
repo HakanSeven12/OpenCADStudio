@@ -6,18 +6,18 @@ use document::types::Vector3;
 
 /// The pre-memo implementation, kept literal: one full scan per call.
 fn literal(scene: &Scene, vp: Handle) -> HashSet<Handle> {
-    let mut hidden: HashSet<Handle> = match scene.document.get_entity(vp) {
+    let mut hidden: HashSet<Handle> = match scene.session.document.get_entity(vp) {
         Some(EntityType::Viewport(v)) => v.frozen_layers.iter().copied().collect(),
         _ => HashSet::default(),
     };
     if scene
-        .document
+        .session.document
         .classes
         .get_by_name("ACIDBLOCKREFERENCE")
         .is_some()
     {
         let model = scene.model_space_block_handle();
-        hidden.extend(scene.document.entities().filter_map(|e| match e {
+        hidden.extend(scene.session.document.entities().filter_map(|e| match e {
             EntityType::Insert(i)
                 if i.common.owner_handle == model
                     && i.view_rep_handle.is_some_and(|bound| bound != vp) =>
@@ -42,7 +42,7 @@ struct Fixture {
 
 fn fixture(declare: bool) -> Fixture {
     let mut scene = Scene::new();
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
     let mut first = Viewport::new();
     first.frozen_layers = vec![Handle::new(9001)];
@@ -66,7 +66,7 @@ fn fixture(declare: bool) -> Fixture {
         Vector3::new(20.0, 0.0, 0.0),
     )));
     if declare {
-        scene.document.classes.add_or_update(DxfClass {
+        scene.session.document.classes.add_or_update(DxfClass {
             dxf_name: "ACIDBLOCKREFERENCE".to_string(),
             cpp_class_name: "AcDbBlockRepresentationContext".to_string(),
             application_name: "ObjectDBX Classes".to_string(),
@@ -153,7 +153,7 @@ fn a_reference_added_or_rebound_after_a_lookup_is_seen() {
     assert_eq!(scene.viewport_hidden_handles(first), literal(&scene, first));
     assert!(scene.viewport_hidden_handles(first).contains(&late));
 
-    if let Some(EntityType::Insert(insert)) = scene.document.get_entity_mut(to_first) {
+    if let Some(EntityType::Insert(insert)) = scene.session.document.get_entity_mut(to_first) {
         insert.view_rep_handle = Some(first);
     }
     scene.bump_entities(&[(to_first, ChangeKind::Modified)]);

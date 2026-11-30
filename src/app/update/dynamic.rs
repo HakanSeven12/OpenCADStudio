@@ -901,7 +901,7 @@ impl OpenCADStudio {
             let mut wires = parent.on_preview_wires_with_tangent(cursor, tangent);
             wires.extend(parent.persistent_preview_wires());
             if !parent.preview_wires_replace_entities() {
-                let entities = parent.preview_entities(&tab.scene.document, cursor);
+                let entities = parent.preview_entities(&tab.scene.session.document, cursor);
                 wires.extend(tab.scene.wires_for_entities(&entities));
             }
             (wires, parent.preview_hidden_handles().to_vec())
@@ -985,7 +985,7 @@ impl OpenCADStudio {
                     let mut wires = c.on_preview_wires(cur);
                     wires.extend(c.persistent_preview_wires());
                     if !c.preview_wires_replace_entities() {
-                        let entities = c.preview_entities(&tab.scene.document, cur);
+                        let entities = c.preview_entities(&tab.scene.session.document, cur);
                         wires.extend(tab.scene.wires_for_entities(&entities));
                     }
                     wires
@@ -1105,7 +1105,7 @@ mod tests {
             let _ = app.update(Message::CommandSubmit);
             let line = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .entities()
                 .find_map(|e| match e {
                     document::EntityType::Line(l) => Some(l.end),

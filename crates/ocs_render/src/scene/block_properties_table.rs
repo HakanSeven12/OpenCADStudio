@@ -778,10 +778,10 @@ mod tests {
     fn fixture() -> (Document, Handle, Vec<Column>) {
         let mut scene = Scene::new();
         scene.define_block_raw("TABLE", Vector3::ZERO, vec![]);
-        let definition = scene.document.block_records.get("TABLE").unwrap().handle;
+        let definition = scene.session.document.block_records.get("TABLE").unwrap().handle;
         for kind in [distance::Kind::Linear, distance::Kind::Polar] {
             distance::create(
-                &mut scene.document,
+                &mut scene.session.document,
                 definition,
                 kind,
                 Vector3::ZERO,
@@ -790,8 +790,8 @@ mod tests {
             )
             .unwrap();
         }
-        let available = columns(&scene.document, definition);
-        (scene.document, definition, available)
+        let available = columns(&scene.session.document, definition);
+        (scene.session.document, definition, available)
     }
 
     #[test]

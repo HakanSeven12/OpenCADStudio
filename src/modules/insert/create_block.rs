@@ -163,9 +163,9 @@ mod tests {
         assert_eq!(result.unwrap(), Handle::NULL); // No insert created in Retain mode
 
         // Original line must still exist in document
-        assert!(scene.document.get_entity(line_h).is_some());
+        assert!(scene.session.document.get_entity(line_h).is_some());
         // Block definition must exist
-        assert!(scene.document.block_records.get("BLK_RETAIN").is_some());
+        assert!(scene.session.document.block_records.get("BLK_RETAIN").is_some());
     }
 
     #[test]
@@ -195,9 +195,9 @@ mod tests {
         assert_ne!(insert_h, Handle::NULL);
 
         // Original line was erased from model space
-        assert!(scene.document.get_entity(line_h).is_none());
+        assert!(scene.session.document.get_entity(line_h).is_none());
         // Insert entity exists in drawing
-        let insert_entity = scene.document.get_entity(insert_h);
+        let insert_entity = scene.session.document.get_entity(insert_h);
         assert!(insert_entity.is_some());
         if let Some(document::EntityType::Insert(ins)) = insert_entity {
             assert_eq!(ins.block_name, "BLK_CONVERT");
@@ -206,7 +206,7 @@ mod tests {
         }
 
         // Check BlockRecord properties
-        let br = scene.document.block_records.get("BLK_CONVERT").unwrap();
+        let br = scene.session.document.block_records.get("BLK_CONVERT").unwrap();
         assert_eq!(br.units, 4);
         assert!(br.scale_uniformly);
         assert!(br.explodable);
@@ -249,19 +249,19 @@ mod tests {
         let insert_h = scene.create_block_with_options(options).unwrap();
 
         let definition_h = scene
-            .document
+            .session.document
             .entities_in_block("BLK_ATTRIB")
             .find_map(|entity| match entity {
                 EntityType::AttributeDefinition(definition) => Some(definition.common.handle),
                 _ => None,
             })
             .expect("the attribute definition belongs to the new definition");
-        let record = scene.document.block_records.get("BLK_ATTRIB").unwrap();
+        let record = scene.session.document.block_records.get("BLK_ATTRIB").unwrap();
         assert!(
             record.flags.has_attributes,
             "a definition holding an attribute definition is an attributed block"
         );
-        let insert = match scene.document.get_entity(insert_h) {
+        let insert = match scene.session.document.get_entity(insert_h) {
             Some(EntityType::Insert(insert)) => insert.clone(),
             other => panic!("expected the converted insert, got {other:?}"),
         };
@@ -291,7 +291,7 @@ mod tests {
         );
 
         for ext in ["dxf", "dwg"] {
-            let bytes = crate::io::save_to_bytes(&scene.document, ext, scene.document.version)
+            let bytes = crate::io::save_to_bytes(&scene.session.document, ext, scene.session.document.version)
                 .unwrap_or_else(|error| panic!("save {ext}: {error}"));
             let read = crate::io::load_bytes(&format!("attrib.{ext}"), bytes)
                 .unwrap_or_else(|error| panic!("load {ext}: {error}"));
@@ -339,9 +339,9 @@ mod tests {
         assert_eq!(result.unwrap(), Handle::NULL);
 
         // Original line erased
-        assert!(scene.document.get_entity(line_h).is_none());
+        assert!(scene.session.document.get_entity(line_h).is_none());
         // Block definition exists
-        assert!(scene.document.block_records.get("BLK_DELETE").is_some());
+        assert!(scene.session.document.block_records.get("BLK_DELETE").is_some());
     }
 
     #[test]
@@ -403,7 +403,7 @@ mod tests {
         let redef_res = scene.create_block_with_options(options3);
         assert!(redef_res.is_ok());
 
-        let br = scene.document.block_records.get("REDEF_BLOCK").unwrap();
+        let br = scene.session.document.block_records.get("REDEF_BLOCK").unwrap();
         assert_eq!(br.description, "Redefined");
         assert_eq!(br.units, 6);
     }
@@ -580,7 +580,7 @@ mod tests {
         assert_ne!(insert_h, Handle::NULL);
 
         // In Convert mode, the insert entity must be placed at the picked base point
-        let insert_entity = scene.document.get_entity(insert_h).unwrap();
+        let insert_entity = scene.session.document.get_entity(insert_h).unwrap();
         if let document::EntityType::Insert(ins) = insert_entity {
             assert_eq!(ins.block_name, "ON_SCREEN_BASE_TEST");
             assert!((ins.insert_point.x - 10.0).abs() < 1e-6);
@@ -593,12 +593,12 @@ mod tests {
         // Inside the block table record, the line entity must have been transformed relative to (10, 10, 0)
         // Original line was (0,0,0) to (10,10,0), so inside the block it must be (-10,-10,0) to (0,0,0)
         let br = scene
-            .document
+            .session.document
             .block_records
             .get("ON_SCREEN_BASE_TEST")
             .unwrap();
         let block_line = scene
-            .document
+            .session.document
             .entities()
             .find(|e| {
                 e.common().owner_handle == br.handle && matches!(e, document::EntityType::Line(_))
@@ -635,8 +635,8 @@ mod tests {
             redefine: false,
         };
         let insert_h = scene.create_block_with_options(options).unwrap();
-        let insert = scene.document.get_entity(insert_h).unwrap();
-        let pieces = crate::modules::draw::modify::explode::explode_entity(insert, &scene.document);
+        let insert = scene.session.document.get_entity(insert_h).unwrap();
+        let pieces = crate::modules::draw::modify::explode::explode_entity(insert, &scene.session.document);
         assert!(pieces.is_empty(), "Unexplodable block must not explode");
     }
 
@@ -661,8 +661,8 @@ mod tests {
             redefine: false,
         };
         let insert_h = scene.create_block_with_options(options).unwrap();
-        let insert = scene.document.get_entity(insert_h).unwrap();
-        let pieces = crate::modules::draw::modify::explode::explode_entity(insert, &scene.document);
+        let insert = scene.session.document.get_entity(insert_h).unwrap();
+        let pieces = crate::modules::draw::modify::explode::explode_entity(insert, &scene.session.document);
         assert_eq!(
             pieces.len(),
             1,

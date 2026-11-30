@@ -174,7 +174,7 @@ mod tests {
         let mut scene = Scene::new();
         scene.define_block_raw("SORTED", Vector3::ZERO, vec![]);
         scene.define_block_raw("COPY", Vector3::ZERO, vec![]);
-        let doc = &mut scene.document;
+        let doc = &mut scene.session.document;
         let definition = doc.block_records.get("SORTED").unwrap().handle;
         let (start, end) = (Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0));
         let label = Vector3::new(5.0, 2.0, 0.0);
@@ -200,10 +200,10 @@ mod tests {
     fn block_grip_cycling_preserves_native_order_through_dwg_and_dxf() {
         let mut scene = Scene::new();
         scene.define_block_raw("CYCLE", Vector3::ZERO, vec![]);
-        let definition = scene.document.block_records.get("CYCLE").unwrap().handle;
+        let definition = scene.session.document.block_records.get("CYCLE").unwrap().handle;
         for x in [10.0, 20.0, 30.0] {
             distance::create(
-                &mut scene.document,
+                &mut scene.session.document,
                 definition,
                 distance::Kind::Linear,
                 Vector3::ZERO,
@@ -212,27 +212,27 @@ mod tests {
             )
             .unwrap();
         }
-        let handles = grips(&scene.document, definition)
+        let handles = grips(&scene.session.document, definition)
             .unwrap()
             .into_iter()
             .map(|g| g.handle)
             .collect::<Vec<_>>();
         let rows = vec![(handles[2], true), (handles[0], false), (handles[1], true)];
-        let before = scene.document.clone();
-        assert!(set_cycle_order(&mut scene.document, definition, &rows[..2]).is_err());
-        assert_eq!(scene.document, before);
-        assert!(set_cycle_order(&mut scene.document, definition, &rows).unwrap());
+        let before = scene.session.document.clone();
+        assert!(set_cycle_order(&mut scene.session.document, definition, &rows[..2]).is_err());
+        assert_eq!(scene.session.document, before);
+        assert!(set_cycle_order(&mut scene.session.document, definition, &rows).unwrap());
         let expected = vec![Vector3::new(30.0, 0.0, 0.0), Vector3::new(20.0, 0.0, 0.0)];
-        assert_eq!(insertion_points(&scene.document, definition), expected);
-        assert!(!set_cycle_order(&mut scene.document, definition, &rows).unwrap());
+        assert_eq!(insertion_points(&scene.session.document, definition), expected);
+        assert!(!set_cycle_order(&mut scene.session.document, definition, &rows).unwrap());
         for doc in [
             DwgReader::from_stream(Cursor::new(
-                DwgWriter::write_to_vec(&scene.document).unwrap(),
+                DwgWriter::write_to_vec(&scene.session.document).unwrap(),
             ))
             .read()
             .unwrap(),
             DxfReader::from_reader(Cursor::new(
-                DxfWriter::new(&scene.document).write_to_vec().unwrap(),
+                DxfWriter::new(&scene.session.document).write_to_vec().unwrap(),
             ))
             .unwrap()
             .read()
@@ -240,14 +240,14 @@ mod tests {
         ] {
             assert_eq!(insertion_points(&doc, definition), expected);
             for handle in &handles {
-                assert_eq!(doc.objects[handle], scene.document.objects[handle]);
+                assert_eq!(doc.objects[handle], scene.session.document.objects[handle]);
             }
         }
         let rows = handles
             .iter()
             .map(|handle| (*handle, false))
             .collect::<Vec<_>>();
-        assert!(set_cycle_order(&mut scene.document, definition, &rows).unwrap());
-        assert!(insertion_points(&scene.document, definition).is_empty());
+        assert!(set_cycle_order(&mut scene.session.document, definition, &rows).unwrap());
+        assert!(insertion_points(&scene.session.document, definition).is_empty());
     }
 }

@@ -615,20 +615,20 @@ impl DocumentTab {
 
     /// True when the active pane has a drawing coordinate plane.
     pub(super) fn editing_model_space(&self) -> bool {
-        self.scene.current_layout == "Model"
-            || self.scene.active_viewport.is_some()
+        self.scene.session.current_layout == "Model"
+            || self.scene.session.active_viewport.is_some()
             || self.active_ucs.is_some()
     }
 
     /// The document's saved model-space UCS (header), as a `Ucs`. `None` when it
     /// is identity (plain WCS).
     pub(super) fn model_ucs_from_header(&self) -> Option<Ucs> {
-        let h = &self.scene.document.header;
+        let h = &self.scene.session.document.header;
         let mut u = if h.model_space_ucs_name.is_empty() {
             Ucs::new("*ACTIVE*")
         } else {
             self.scene
-                .document
+                .session.document
                 .ucss
                 .get(&h.model_space_ucs_name)
                 .cloned()
@@ -648,7 +648,7 @@ impl DocumentTab {
     /// A floating viewport's own per-viewport UCS, if it has one set. `None`
     /// when the viewport uses world coordinates or the handle is not a viewport.
     pub(super) fn ucs_from_viewport(&self, h: Handle) -> Option<Ucs> {
-        let vp = match self.scene.document.get_entity(h) {
+        let vp = match self.scene.session.document.get_entity(h) {
             Some(document::EntityType::Viewport(vp)) => vp,
             _ => return None,
         };
@@ -659,7 +659,7 @@ impl DocumentTab {
             Ucs::new("*VPUCS*")
         } else {
             self.scene
-                .document
+                .session.document
                 .ucss
                 .iter()
                 .find(|ucs| ucs.handle == vp.ucs_handle)
@@ -677,15 +677,15 @@ impl DocumentTab {
     }
 
     pub(super) fn ucs_from_layout(&self) -> Option<Ucs> {
-        let layout = self.scene.document.objects.values().find_map(|object| {
+        let layout = self.scene.session.document.objects.values().find_map(|object| {
             let document::objects::ObjectType::Layout(layout) = object else {
                 return None;
             };
-            (layout.name == self.scene.current_layout).then_some(layout)
+            (layout.name == self.scene.session.current_layout).then_some(layout)
         })?;
         let mut ucs = self
             .scene
-            .document
+            .session.document
             .ucss
             .iter()
             .find(|ucs| ucs.handle == layout.named_ucs)
@@ -726,16 +726,16 @@ impl DocumentTab {
     pub(super) fn refresh_active_ucs(&mut self) {
         self.active_ucs = if let Some(session) = self.active_block_edit_session() {
             session.editor_ucs.clone()
-        } else if let Some(h) = self.scene.active_viewport {
+        } else if let Some(h) = self.scene.session.active_viewport {
             self.ucs_from_viewport(h)
-        } else if self.scene.current_layout == "Model" {
+        } else if self.scene.session.current_layout == "Model" {
             self.model_ucs_from_header()
         } else {
             self.ucs_from_layout()
         };
         if self.active_block_edit.is_none()
-            && self.scene.active_viewport.is_none()
-            && self.scene.current_layout != "Model"
+            && self.scene.session.active_viewport.is_none()
+            && self.scene.session.current_layout != "Model"
         {
             self.sync_paper_ucs_header();
         }
@@ -744,7 +744,7 @@ impl DocumentTab {
 
     fn sync_paper_ucs_header(&mut self) {
         use document::types::Vector3;
-        let header = &mut self.scene.document.header;
+        let header = &mut self.scene.session.document.header;
         match &self.active_ucs {
             Some(ucs) => {
                 header.paper_space_ucs_origin = ucs.origin;
@@ -784,7 +784,7 @@ impl DocumentTab {
             if let Some(session) = self.block_edits.get_mut(index) {
                 session.editor_ucs = active_ucs;
             }
-        } else if let Some(h) = self.scene.active_viewport {
+        } else if let Some(h) = self.scene.session.active_viewport {
             let (o, x, y, handle, per) = match &self.active_ucs {
                 Some(u) => (u.origin, u.x_axis, u.y_axis, u.handle, true),
                 None => (
@@ -795,7 +795,7 @@ impl DocumentTab {
                     false,
                 ),
             };
-            if let Some(document::EntityType::Viewport(vp)) = self.scene.document.get_entity_mut(h)
+            if let Some(document::EntityType::Viewport(vp)) = self.scene.session.document.get_entity_mut(h)
             {
                 vp.ucs_origin = o;
                 vp.ucs_x_axis = x;
@@ -803,8 +803,8 @@ impl DocumentTab {
                 vp.ucs_handle = handle;
                 vp.ucs_per_viewport = per;
             }
-        } else if self.scene.current_layout == "Model" {
-            let h = &mut self.scene.document.header;
+        } else if self.scene.session.current_layout == "Model" {
+            let h = &mut self.scene.session.document.header;
             match &self.active_ucs {
                 Some(u) => {
                     h.model_space_ucs_origin = u.origin;
@@ -844,11 +844,11 @@ impl DocumentTab {
                     Handle::NULL,
                 ),
             };
-            for object in self.scene.document.objects.values_mut() {
+            for object in self.scene.session.document.objects.values_mut() {
                 let document::objects::ObjectType::Layout(layout) = object else {
                     continue;
                 };
-                if layout.name == self.scene.current_layout {
+                if layout.name == self.scene.session.current_layout {
                     layout.ucs_origin = (origin.x, origin.y, origin.z);
                     layout.ucs_x_axis = (x_axis.x, x_axis.y, x_axis.z);
                     layout.ucs_y_axis = (y_axis.x, y_axis.y, y_axis.z);

@@ -219,7 +219,7 @@ mod tests {
         let mut census = BTreeMap::new();
         let mut serialized = Vec::new();
         for entity in scene
-            .document
+            .session.document
             .entities()
             .filter(|entity| entity.common().owner_handle == space)
         {
@@ -325,7 +325,7 @@ mod tests {
             .any(|name| name.eq_ignore_ascii_case("LINE")));
         assert_eq!(direct_census, legacy_census);
         let scene = &direct.tabs[direct.active_tab].scene;
-        let line = scene.document.entities().find_map(|entity| match entity {
+        let line = scene.session.document.entities().find_map(|entity| match entity {
             document::EntityType::Line(line) => Some(line),
             _ => None,
         });
@@ -538,7 +538,7 @@ mod tests {
         let task = app.update(message);
         app.drive_headless_task(task).expect("the operation's task");
         assert!(on_worker, "the worker writes the drawing");
-        let document = &app.tabs[app.active_tab].scene.document;
+        let document = &app.tabs[app.active_tab].scene.session.document;
         assert!(document.block_records.get("site - Default").is_some());
         assert!(
             document

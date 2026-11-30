@@ -253,10 +253,10 @@ fn union_entity_bounds(scene: &crate::scene::Scene, handles: &[document::Handle]
         if !scene.entity_belongs_to_current_layout(handle) {
             continue;
         }
-        let Some(entity) = scene.document.get_entity(handle) else {
+        let Some(entity) = scene.session.document.get_entity(handle) else {
             continue;
         };
-        let (b_min, b_max) = crate::scene::convert::tess::entity_bounds_in(&scene.document, entity);
+        let (b_min, b_max) = crate::scene::convert::tess::entity_bounds_in(&scene.session.document, entity);
         let min_dvec = glam::DVec3::from(b_min);
         let max_dvec = glam::DVec3::from(b_max);
         if !min_dvec.is_finite() || !max_dvec.is_finite() {
@@ -736,7 +736,7 @@ impl OpenCADStudio {
                 .ok_or_else(|| failure("invalid_request", "layout must be a string"))?;
             sheets::canonical_layout_name(&self.tabs[self.active_tab].scene, raw_str)?
         } else {
-            self.tabs[self.active_tab].scene.current_layout.clone()
+            self.tabs[self.active_tab].scene.session.current_layout.clone()
         };
 
         let max_dimension = req["max_dimension"].as_u64().unwrap_or(1600).clamp(256, 4096) as u32;
@@ -754,12 +754,12 @@ impl OpenCADStudio {
         let tab_id = tab.id;
         let edit_revision = tab.edit_revision;
         let original_camera_gen = tab.scene.epochs.camera_generation;
-        let original_layout = tab.scene.current_layout.clone();
+        let original_layout = tab.scene.session.current_layout.clone();
         let original_block_edit = tab.scene.block_edit.block_edit_block;
         let original_camera = tab.scene.view_state.camera.borrow().clone();
         let live_vp_size = tab.scene.selection.borrow().view.vp_size;
         let doc_unit = crate::app::properties::insunits_name(
-            tab.scene.document.header.insertion_units,
+            tab.scene.session.document.header.insertion_units,
         );
         #[cfg(not(target_arch = "wasm32"))]
         let model_render_mode = tab.scene.active_model_tile_render_mode();
@@ -1157,15 +1157,15 @@ mod tests {
 
             let mut off_layer = document::tables::Layer::new("OFF_L");
             off_layer.flags.off = true;
-            let _ = scene.document.layers.add(off_layer);
+            let _ = scene.session.document.layers.add(off_layer);
 
             let mut frozen_layer = document::tables::Layer::new("FROZEN_L");
             frozen_layer.flags.frozen = true;
-            let _ = scene.document.layers.add(frozen_layer);
+            let _ = scene.session.document.layers.add(frozen_layer);
 
             let mut dp_layer = document::tables::Layer::new("Defpoints");
             dp_layer.is_plottable = false;
-            let _ = scene.document.layers.add(dp_layer);
+            let _ = scene.session.document.layers.add(dp_layer);
 
             let mut off_line = document::entities::Line::from_points(
                 document::types::Vector3::new(5.0, 5.0, 0.0),
@@ -1288,7 +1288,7 @@ mod tests {
         // Verify zero live-state mutation.
         {
             let scene = &app.tabs[idx].scene;
-            assert_eq!(scene.current_layout, "Model");
+            assert_eq!(scene.session.current_layout, "Model");
             assert_eq!(scene.view_state.camera.borrow().target, orig_cam_target);
             assert_eq!(scene.view_state.camera.borrow().distance, orig_cam_distance);
             assert_eq!(scene.epochs.camera_generation, orig_cam_gen);
@@ -1335,7 +1335,7 @@ mod tests {
             }),
         );
         assert_eq!(cap_base["ok"], true, "{cap_base}");
-        assert_eq!(app.tabs[app.active_tab].scene.current_layout, "Layout1");
+        assert_eq!(app.tabs[app.active_tab].scene.session.current_layout, "Layout1");
 
         let hl_file = TempFile::new(&format!("model-hl-{renderer}"), "png");
         let cap_hl = request(

@@ -971,7 +971,7 @@ fn block_move_creation_validates_point_ownership_and_cycles_atomically() {
     .is_err());
     assert_eq!(doc, before, "foreign entity must not publish an action");
     let mut scene = crate::scene::Scene::new();
-    scene.document = doc;
+    scene.session.document = doc;
     scene.define_block_raw(
         "FOREIGN",
         Vector3::ZERO,
@@ -980,12 +980,12 @@ fn block_move_creation_validates_point_ownership_and_cycles_atomically() {
             Vector3::UNIT_X,
         ))],
     );
-    let foreign = scene.document.block_records.get("FOREIGN").unwrap().handle;
+    let foreign = scene.session.document.block_records.get("FOREIGN").unwrap().handle;
     let point =
-        point::create(&mut scene.document, foreign, Vector3::ZERO, Vector3::UNIT_Y).unwrap();
-    let before = scene.document.clone();
+        point::create(&mut scene.session.document, foreign, Vector3::ZERO, Vector3::UNIT_Y).unwrap();
+    let before = scene.session.document.clone();
     assert!(create(
-        &mut scene.document,
+        &mut scene.session.document,
         definition,
         Kind::Move,
         params[0].handle,
@@ -994,7 +994,7 @@ fn block_move_creation_validates_point_ownership_and_cycles_atomically() {
     )
     .is_err());
     assert_eq!(
-        scene.document, before,
+        scene.session.document, before,
         "foreign parameter must not publish an action"
     );
 }

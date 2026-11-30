@@ -116,7 +116,7 @@ impl Scene {
                     view,
                 })
             }
-            EntityType::Underlay(u) => match self.document.objects.get(&u.definition_handle) {
+            EntityType::Underlay(u) => match self.session.document.objects.get(&u.definition_handle) {
                 Some(document::objects::ObjectType::UnderlayDefinition(def)) => {
                     // A paper-space underlay adjusts to the sheet, not the
                     // canvas, and so does one of model space while a sheet is
@@ -124,7 +124,7 @@ impl Scene {
                     // the paper.
                     let owner = self.underlay_owner(u);
                     let on_canvas = (owner.is_null() || owner == self.model_space_block_handle())
-                        && self.current_layout == "Model";
+                        && self.session.current_layout == "Model";
                     let background = if on_canvas {
                         self.view_state.bg_color
                     } else {
@@ -177,7 +177,7 @@ impl Scene {
             return None;
         }
         let layout_blocks = self.layout_block_handles();
-        self.document
+        self.session.document
             .block_records
             .iter()
             .find(|record| record.handle == owner)
@@ -210,7 +210,7 @@ impl Scene {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn queue_reseed(&mut self, matches: impl Fn(&EntityType) -> bool) {
         let items: Vec<(Handle, RasterInput)> = self
-            .document
+            .session.document
             .entities()
             .filter(|entity| matches(entity))
             .filter_map(|entity| Some((entity.common().handle, self.raster_input_for(entity)?)))
@@ -234,7 +234,7 @@ impl Scene {
         let mut changes = Vec::new();
         for (handle, input, raster) in done.items {
             let current = self
-                .document
+                .session.document
                 .get_entity(handle)
                 .and_then(|entity| self.raster_input_for(entity));
             if current.as_ref() != Some(&input) {
@@ -286,8 +286,8 @@ mod tests {
         let path = format!("memory://reseed-worker-{name}.pdf");
         crate::scene::model::pdf_raster::register_source(&path, std::sync::Arc::new(bytes));
         let mut scene = Scene::new();
-        let definition = scene.document.allocate_handle();
-        scene.document.objects.insert(
+        let definition = scene.session.document.allocate_handle();
+        scene.session.document.objects.insert(
             definition,
             document::objects::ObjectType::UnderlayDefinition(
                 document::objects::UnderlayDefinition::pdf(&path, "1"),
@@ -500,7 +500,7 @@ mod tests {
         let (mut scene, handles) = model_with_underlays("changed");
         rest_at(&mut scene, 0.0, 0.0, 8.0, 8.0);
         let done = scene.take_reseed_job().expect("a job").render();
-        if let Some(EntityType::Underlay(u)) = scene.document.get_entity_mut(handles[0]) {
+        if let Some(EntityType::Underlay(u)) = scene.session.document.get_entity_mut(handles[0]) {
             u.fade = 50;
         }
         scene.bump_entities(&[(handles[0], ChangeKind::Modified)]);
@@ -547,8 +547,8 @@ mod tests {
             std::sync::Arc::new(dwf_samples::package(&[&picture])),
         );
         let mut scene = Scene::new();
-        let definition = scene.document.allocate_handle();
-        scene.document.objects.insert(
+        let definition = scene.session.document.allocate_handle();
+        scene.session.document.objects.insert(
             definition,
             document::objects::ObjectType::UnderlayDefinition(
                 document::objects::UnderlayDefinition::dwf(&path, "Sheet"),

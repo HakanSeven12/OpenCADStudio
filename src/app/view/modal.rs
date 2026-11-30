@@ -232,7 +232,7 @@ impl OpenCADStudio {
                     self.style_import
                         .as_ref()
                         .expect("style import dialog without draft"),
-                    &self.tabs[self.active_tab].scene.document,
+                    &self.tabs[self.active_tab].scene.session.document,
                     flow,
                 )
             }),
@@ -269,7 +269,7 @@ impl OpenCADStudio {
                         current: tab.render_mode,
                         crease: self.visual_styles_crease.as_deref()?,
                         occluded: self.model_space.occluded_edges,
-                        silhouette: tab.scene.document.header.display_silhouette,
+                        silhouette: tab.scene.session.document.header.display_silhouette,
                     },
                 )
             }
@@ -367,7 +367,7 @@ impl OpenCADStudio {
                             let header = self
                                 .tabs
                                 .get(self.active_tab)
-                                .map(|tab| &tab.scene.document.header);
+                                .map(|tab| &tab.scene.session.document.header);
                             crate::ui::window::options::DrawingPrefs {
                                 available: header.is_some(),
                                 isolines: header.map_or(4, |h| h.isolines),
@@ -424,7 +424,7 @@ impl OpenCADStudio {
                         self.lineweight_display_scale,
                         self.tabs
                             .get(self.active_tab)
-                            .is_some_and(|t| t.scene.document.header.lineweight_display),
+                            .is_some_and(|t| t.scene.session.document.header.lineweight_display),
                         &self.model_space,
                         &self.model_bg_input,
                         &self.paper_bg_input,
@@ -784,7 +784,7 @@ impl OpenCADStudio {
             super::super::ModalKind::TableCellFormat => {
                 let state = self.table_cell_format.as_ref()?;
                 let badges = crate::app::commands::table_cells::format_badges(
-                    &self.tabs[self.active_tab].scene.document,
+                    &self.tabs[self.active_tab].scene.session.document,
                     state,
                 );
                 sized_flow(ex, 720, 470, |flow| {
@@ -965,7 +965,7 @@ impl OpenCADStudio {
                 })
             }
             super::super::ModalKind::LayerStateManager => {
-                let states = self.tabs[self.active_tab].scene.document.layer_states();
+                let states = self.tabs[self.active_tab].scene.session.document.layer_states();
                 sized_flow(ex, 720, 420, |flow| {
                     crate::ui::window::layer_state_manager::view_window(
                         states.clone(),
@@ -982,7 +982,7 @@ impl OpenCADStudio {
                 if let Some(state) = self.layer_state_edit_draft.as_ref() {
                     let mut linetypes: Vec<String> = tab
                         .scene
-                        .document
+                        .session.document
                         .line_types
                         .iter()
                         .map(|line_type| line_type.name.clone())
@@ -1041,7 +1041,7 @@ impl OpenCADStudio {
             super::super::ModalKind::LayoutManager => {
                 let i = self.active_tab;
                 let layouts = self.tabs[i].scene.layout_names();
-                let current = self.tabs[i].scene.current_layout.clone();
+                let current = self.tabs[i].scene.session.current_layout.clone();
                 sized_flow(ex, 640, 320, |flow| {
                     crate::ui::window::layout_manager::view_window(
                         layouts.clone(),
@@ -1075,12 +1075,12 @@ impl OpenCADStudio {
                         (name, ratio)
                     })
                     .collect();
-                let current = tab.scene.document.header.current_annotation_scale.clone();
+                let current = tab.scene.session.document.header.current_annotation_scale.clone();
                 let selected = &self.scale_manager_selected;
                 let at = scales
                     .iter()
                     .position(|(name, _)| name.eq_ignore_ascii_case(selected));
-                let header = &tab.scene.document.header;
+                let header = &tab.scene.session.document.header;
                 let paper_unit: i16 = if matches!(header.insertion_units, 1..=3 | 8..=10 | 21..=24)
                 {
                     1
@@ -1158,7 +1158,7 @@ impl OpenCADStudio {
                 let objects = self.anno_object_scale.staged.len();
                 let label = self
                     .anno_object_scale_target
-                    .and_then(|h| tab.scene.document.get_entity(h))
+                    .and_then(|h| tab.scene.session.document.get_entity(h))
                     .map(|e| match e {
                         document::EntityType::Text(_) => "TEXT",
                         document::EntityType::MText(_) => "MTEXT",
@@ -1203,7 +1203,7 @@ impl OpenCADStudio {
             }),
             super::super::ModalKind::Plotstyle => sized_flow(ex, 780, 540, |flow| {
                 crate::ui::style::plotstyle::view_window(
-                    &self.tabs[self.active_tab].scene.document,
+                    &self.tabs[self.active_tab].scene.session.document,
                     self.active_plot_style.as_ref(),
                     self.plotstyle_panel_aci,
                     &self.ps_color_buf,
@@ -1214,7 +1214,7 @@ impl OpenCADStudio {
             }),
             super::super::ModalKind::TextStyle => {
                 let tab = &self.tabs[self.active_tab];
-                let doc = &tab.scene.document;
+                let doc = &tab.scene.session.document;
                 let styles: Vec<String> = self.style_names(super::super::StyleKind::Text);
                 let draft = &self.textstyle_draft;
                 let edited = draft.resolved();
@@ -1283,7 +1283,7 @@ impl OpenCADStudio {
                             rows: rows.clone(),
                             in_use_only: self.textstyle_in_use_only,
                             selected: &self.textstyle_selected,
-                            current: &tab.scene.document.header.current_text_style_name,
+                            current: &tab.scene.session.document.header.current_text_style_name,
                             compare_name: compare_name.clone(),
                             compare_opts: compare_opts.clone(),
                             comparison_sections: comparison_sections.clone(),
@@ -1331,7 +1331,7 @@ impl OpenCADStudio {
                 let current = {
                     let name = &self.tabs[self.active_tab]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .current_linetype_name;
                     if name.is_empty() {
@@ -1375,7 +1375,7 @@ impl OpenCADStudio {
                 let tab = &self.tabs[self.active_tab];
                 let styles: Vec<String> = tab
                     .scene
-                    .document
+                    .session.document
                     .objects
                     .values()
                     .filter_map(|o| match o {
@@ -1383,7 +1383,7 @@ impl OpenCADStudio {
                         _ => None,
                     })
                     .collect();
-                let selected_style = tab.scene.document.objects.values().find_map(|o| match o {
+                let selected_style = tab.scene.session.document.objects.values().find_map(|o| match o {
                     ObjectType::MLineStyle(s) if s.name == self.mlstyle_selected => Some(s),
                     _ => None,
                 });
@@ -1400,7 +1400,7 @@ impl OpenCADStudio {
                     .unwrap_or_default();
                 let compare_style =
                     tab.scene
-                        .document
+                        .session.document
                         .objects
                         .values()
                         .find_map(|object| match object {
@@ -1439,7 +1439,7 @@ impl OpenCADStudio {
                             styles: styles.clone(),
                             selected: &self.mlstyle_selected,
                             style: selected_style,
-                            current: tab.scene.document.header.multiline_style.clone(),
+                            current: tab.scene.session.document.header.multiline_style.clone(),
                             tab: self.mlstyle_tab,
                             compare_name: compare_name.clone(),
                             compare_opts: compare_opts.clone(),
@@ -1462,7 +1462,7 @@ impl OpenCADStudio {
                 let tab = &self.tabs[self.active_tab];
                 let styles: Vec<String> = tab
                     .scene
-                    .document
+                    .session.document
                     .objects
                     .values()
                     .filter_map(|o| match o {
@@ -1474,7 +1474,7 @@ impl OpenCADStudio {
                             || self.style_in_use(crate::app::StyleKind::Table, name)
                     })
                     .collect();
-                let selected_style = tab.scene.document.objects.values().find_map(|o| match o {
+                let selected_style = tab.scene.session.document.objects.values().find_map(|o| match o {
                     ObjectType::TableStyle(s) if s.name == self.tablestyle_selected => Some(s),
                     _ => None,
                 });
@@ -1491,7 +1491,7 @@ impl OpenCADStudio {
                     .unwrap_or_default();
                 let compare_style =
                     tab.scene
-                        .document
+                        .session.document
                         .objects
                         .values()
                         .find_map(|object| match object {
@@ -1551,13 +1551,13 @@ impl OpenCADStudio {
                             // their sample as the type list shows it.
                             if matches!(state.kind, 4 | 7) {
                                 crate::app::commands::table_cells::format_badges(
-                                    &tab.scene.document,
+                                    &tab.scene.session.document,
                                     &state,
                                 )[state.kind]
                                     .clone()
                             } else {
                                 crate::app::commands::table_cells::format_preview(
-                                    &tab.scene.document,
+                                    &tab.scene.session.document,
                                     &state,
                                 )
                             }
@@ -1572,7 +1572,7 @@ impl OpenCADStudio {
                         crate::ui::style::tablestyle::TableStyleView {
                             styles: styles.clone(),
                             selected: &self.tablestyle_selected,
-                            current: &tab.scene.document.header.current_table_style_name,
+                            current: &tab.scene.session.document.header.current_table_style_name,
                             style: selected_style,
                             tab: self.tablestyle_tab,
                             compare_name: compare_name.clone(),
@@ -1588,31 +1588,31 @@ impl OpenCADStudio {
                             cell_vmargin: &self.ts_cell_vmargin,
                             border: &self.ts_border,
                             cards: &self.ts_cards,
-                            linetype_rows: table_style_linetype_rows(&tab.scene.document),
+                            linetype_rows: table_style_linetype_rows(&tab.scene.session.document),
                             linetype_names: tab
                                 .scene
-                                .document
+                                .session.document
                                 .line_types
                                 .iter()
                                 .map(|linetype| linetype.name.clone())
                                 .collect(),
                             text_styles: tab
                                 .scene
-                                .document
+                                .session.document
                                 .text_styles
                                 .iter()
                                 .map(|style| (style.name.clone(), style.handle))
                                 .collect(),
                             linetypes: tab
                                 .scene
-                                .document
+                                .session.document
                                 .line_types
                                 .iter()
                                 .map(|linetype| (linetype.name.clone(), linetype.handle))
                                 .collect(),
                             template: selected_style
                                 .and_then(|style| style.template())
-                                .and_then(|handle| tab.scene.document.objects.get(&handle))
+                                .and_then(|handle| tab.scene.session.document.objects.get(&handle))
                                 .and_then(|object| match object {
                                     ObjectType::TableTemplate(table) => Some(table),
                                     _ => None,
@@ -1630,7 +1630,7 @@ impl OpenCADStudio {
             super::super::ModalKind::MLeaderStyle => {
                 use document::objects::ObjectType;
                 let tab = &self.tabs[self.active_tab];
-                let doc = &tab.scene.document;
+                let doc = &tab.scene.session.document;
                 let mut styles: Vec<(String, bool)> = doc
                     .objects
                     .values()
@@ -1790,12 +1790,12 @@ impl OpenCADStudio {
                             .map(|extension| extension.eq_ignore_ascii_case("dxf"))
                             .unwrap_or(false);
                         let version = if is_dxf {
-                            t.scene.document.version
+                            t.scene.session.document.version
                         } else {
                             t.scene
-                                .document
+                                .session.document
                                 .dwg_source_version
-                                .unwrap_or(t.scene.document.version)
+                                .unwrap_or(t.scene.session.document.version)
                         };
                         crate::io::format_for_version(version, is_dxf)
                     })
@@ -1884,7 +1884,7 @@ impl OpenCADStudio {
                     self.point_mode_buf.unwrap_or_else(|| {
                         self.tabs[self.active_tab]
                             .scene
-                            .document
+                            .session.document
                             .header
                             .point_display_mode
                     }),
@@ -1903,7 +1903,7 @@ impl OpenCADStudio {
                 )
             }),
             super::super::ModalKind::AttributeEditor => {
-                let doc = &self.tabs[self.active_tab].scene.document;
+                let doc = &self.tabs[self.active_tab].scene.session.document;
                 let layers: Vec<String> = doc.layers.iter().map(|l| l.name.clone()).collect();
                 // ByBlock and ByLayer, then the loaded linetypes.
                 let mut linetypes: Vec<String> = vec!["ByBlock".to_string(), "ByLayer".to_string()];

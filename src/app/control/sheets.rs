@@ -69,7 +69,7 @@ pub(crate) fn layout_listing(scene: &crate::scene::Scene) -> Value {
         .iter()
         .map(|name| {
             let layout = scene
-                .document
+                .session.document
                 .objects
                 .values()
                 .find_map(|object| match object {
@@ -81,7 +81,7 @@ pub(crate) fn layout_listing(scene: &crate::scene::Scene) -> Value {
             json!({
                 "name": name,
                 "handle": layout.map(|layout| format!("{:X}", layout.handle.value())),
-                "current": scene.current_layout == *name,
+                "current": scene.session.current_layout == *name,
                 "model": name == "Model",
                 "tab_order": layout.map_or(0, |layout| layout.tab_order),
             })
@@ -89,7 +89,7 @@ pub(crate) fn layout_listing(scene: &crate::scene::Scene) -> Value {
         .collect::<Vec<_>>();
     json!({
         "ok": true,
-        "current": scene.current_layout,
+        "current": scene.session.current_layout,
         "count": layouts.len(),
         "layouts": layouts,
     })
@@ -101,7 +101,7 @@ pub(crate) fn page_setup_read(
 ) -> Result<Value, Value> {
     let name = canonical_layout_name(scene, requested)?;
     let layout = scene
-        .document
+        .session.document
         .objects
         .values()
         .find_map(|object| match object {
@@ -219,7 +219,7 @@ impl OpenCADStudio {
             // document. Apart from making the operation atomic, this keeps a
             // later bad variable from leaving an earlier variable half-applied.
             {
-                let document = &self.tabs[i].scene.document;
+                let document = &self.tabs[i].scene.session.document;
                 for (name, value) in set {
                     validate_sysvar(document, name, value)?;
                 }
@@ -239,8 +239,8 @@ impl OpenCADStudio {
                         )
                     })?;
                 } else {
-                    let units_before = self.tabs[i].scene.document.header.insertion_units;
-                    set_sysvar(&mut self.tabs[i].scene.document, name, value)?;
+                    let units_before = self.tabs[i].scene.session.document.header.insertion_units;
+                    set_sysvar(&mut self.tabs[i].scene.session.document, name, value)?;
                     if name.eq_ignore_ascii_case("insunits") {
                         self.tabs[i].scene.insertion_units_changed(units_before);
                     }
@@ -312,11 +312,11 @@ impl OpenCADStudio {
             i16::from(
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .paper_space_linetype_scaling,
-            ) | (i16::from(self.tabs[i].scene.document.header.paper_space_limit_check) << 1);
-        for obj in self.tabs[i].scene.document.objects.values_mut() {
+            ) | (i16::from(self.tabs[i].scene.session.document.header.paper_space_limit_check) << 1);
+        for obj in self.tabs[i].scene.session.document.objects.values_mut() {
             if let document::objects::ObjectType::Layout(layout) = obj {
                 if layout.name == name {
                     layout.flags = layout_flags;
@@ -369,11 +369,11 @@ impl OpenCADStudio {
         }
         self.push_undo_snapshot(i, "LAYOUT RENAME");
         self.tabs[i].scene.rename_layout(&name, &new_name);
-        if self.tabs[i].scene.current_layout == name {
+        if self.tabs[i].scene.session.current_layout == name {
             self.tabs[i].scene.set_current_layout(new_name.clone());
         }
         self.tabs[i].dirty = true;
-        let current = self.tabs[i].scene.current_layout.clone();
+        let current = self.tabs[i].scene.session.current_layout.clone();
         let layouts = self.tabs[i].scene.layout_names();
         self.set_control_result(json!({
             "name": name,
@@ -395,7 +395,7 @@ impl OpenCADStudio {
         }
         let name = canonical_layout_name(&self.tabs[i].scene, string(req, "name")?)?;
         let task = self.on_layout_switch_view_only(name.clone());
-        let current = self.tabs[i].scene.current_layout.clone();
+        let current = self.tabs[i].scene.session.current_layout.clone();
         self.set_control_result(json!({ "layout": name, "current": current }));
         Ok(task)
     }
@@ -417,7 +417,7 @@ impl OpenCADStudio {
             ));
         }
         let task = self.update(Message::LayoutDelete(name.clone()));
-        let current = self.tabs[i].scene.current_layout.clone();
+        let current = self.tabs[i].scene.session.current_layout.clone();
         let layouts = self.tabs[i].scene.layout_names();
         self.set_control_result(json!({
             "deleted": name,
@@ -612,7 +612,7 @@ impl OpenCADStudio {
             .position(|t| t.id == target)
             .ok_or_else(|| failure("document_closed", "Target document absent"))?;
         crate::app::control::entities::require_existing(
-            &self.tabs[source_index].scene.document,
+            &self.tabs[source_index].scene.session.document,
             &handles,
         )?;
 
@@ -621,29 +621,29 @@ impl OpenCADStudio {
             copy_to_clipboard_kernel, finish_paste_in_scene, paste_entities_kernel, PasteSpace,
         };
         let (cloned, deps) =
-            copy_to_clipboard_kernel(&self.tabs[source_index].scene.document, &handles);
+            copy_to_clipboard_kernel(&self.tabs[source_index].scene.session.document, &handles);
 
         self.push_undo_snapshot(target_index, "COPYTO");
         let created: Vec<String> = {
             let scene = &mut self.tabs[target_index].scene;
             // New geometry lands in the space the target is editing: its block
             // editor session, a paper layout with no active viewport, or model.
-            let layout = scene.current_layout.clone();
+            let layout = scene.session.current_layout.clone();
             let space = match scene.block_edit.block_edit_block {
                 Some(block) => PasteSpace::Block(block),
-                None if layout != "Model" && scene.active_viewport.is_none() => {
+                None if layout != "Model" && scene.session.active_viewport.is_none() => {
                     PasteSpace::Layout(&layout)
                 }
                 None => PasteSpace::Model,
             };
-            let first_new_handle = scene.document.next_handle();
-            let records_before = scene.document.block_records.len();
+            let first_new_handle = scene.session.document.next_handle();
+            let records_before = scene.session.document.block_records.len();
             let (by_index, handle_map) =
-                paste_entities_kernel(&mut scene.document, &cloned, &deps, None, space);
+                paste_entities_kernel(&mut scene.session.document, &cloned, &deps, None, space);
             for linetype in cloned.iter().map(|e| e.common().linetype.clone()) {
                 // The kernel copies the records the source declares; a linetype
                 // it only names still needs this drawing's catalogue entry.
-                crate::io::linetypes::ensure_catalog_linetype(&mut scene.document, &linetype);
+                crate::io::linetypes::ensure_catalog_linetype(&mut scene.session.document, &linetype);
             }
             // Same Scene half an interactive paste runs, so a copied image,
             // hatch, group or constraint arrives wired the way a pasted one does.
@@ -681,7 +681,7 @@ impl OpenCADStudio {
         }
         let handles = crate::app::control::entities::hex_handles(req, "handles")?;
         let i = self.active_tab;
-        crate::app::control::entities::require_existing(&self.tabs[i].scene.document, &handles)?;
+        crate::app::control::entities::require_existing(&self.tabs[i].scene.session.document, &handles)?;
         self.push_undo_snapshot(i, "GROUPCREATE");
         let handle = self.tabs[i].scene.create_group(name.clone(), handles);
         self.tabs[i].dirty = true;
@@ -745,7 +745,7 @@ impl OpenCADStudio {
             let scene = &mut self.tabs[i].scene;
             scene.deselect_all();
             for handle in &handles {
-                if scene.document.get_entity(*handle).is_some() {
+                if scene.session.document.get_entity(*handle).is_some() {
                     scene.select_entity(*handle, false);
                     selected += 1;
                 }
@@ -799,13 +799,13 @@ impl OpenCADStudio {
         {
             let scene = &mut self.tabs[i].scene;
             scene.clear();
-            scene.document = document;
+            scene.session.document = document;
             scene.load_named_parameters_from_document();
             scene.load_parametric_constraints_from_document();
             scene.models.material_base_dir = None;
             scene.rebuild_derived_caches();
         }
-        crate::app::style_ops::ensure_standard_styles(&mut self.tabs[i].scene.document);
+        crate::app::style_ops::ensure_standard_styles(&mut self.tabs[i].scene.session.document);
         self.tabs[i].adopt_active_ucs_from_header();
         // The template's saved view and its grid/snap state, as an opened
         // drawing gets them (#2198).
@@ -829,10 +829,10 @@ impl OpenCADStudio {
     pub(super) fn control_file_identity(&mut self, req: &Value) -> Result<Task<Message>, Value> {
         let renew = req["renew"].as_bool().unwrap_or(false);
         let i = self.active_tab;
-        let marker = find_file_identity_marker(&self.tabs[i].scene.document);
+        let marker = find_file_identity_marker(&self.tabs[i].scene.session.document);
         if !renew {
             if let Some(handle) = marker {
-                if let Some(identity) = marker_identity(&self.tabs[i].scene.document, handle) {
+                if let Some(identity) = marker_identity(&self.tabs[i].scene.session.document, handle) {
                     self.set_control_result(json!({ "identity": identity, "created": false }));
                     return Ok(Task::none());
                 }
@@ -843,7 +843,7 @@ impl OpenCADStudio {
         match marker {
             Some(handle) => {
                 crate::scene::view::dispatch::set_entity_xdata(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     handle,
                     FILE_IDENTITY_APP,
                     Some(vec![document::xdata::XDataValue::String(identity.clone())]),
@@ -860,7 +860,7 @@ impl OpenCADStudio {
                     .scene
                     .add_entity(document::EntityType::Text(text));
                 crate::scene::view::dispatch::set_entity_xdata(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     handle,
                     FILE_IDENTITY_APP,
                     Some(vec![document::xdata::XDataValue::String(identity.clone())]),
@@ -940,7 +940,7 @@ const READABLE_SYSVARS: &[&str] = &[
 ];
 
 fn read_sysvar(scene: &crate::scene::Scene, name: &str) -> Option<Value> {
-    let header = &scene.document.header;
+    let header = &scene.session.document.header;
     let value = match name.to_ascii_lowercase().as_str() {
         "ltscale" => json!(header.linetype_scale),
         "pdmode" => json!(header.point_display_mode),
@@ -974,10 +974,10 @@ fn read_sysvar(scene: &crate::scene::Scene, name: &str) -> Option<Value> {
                 .map(ParametricScope::Block)
                 .unwrap_or(ParametricScope::ModelSpace);
             let set = scene.parametric_constraint_set(scope);
-            let owner = scope.owner_handle(&scene.document);
+            let owner = scope.owner_handle(&scene.session.document);
             json!({
                 "scope": scene
-                    .document
+                    .session.document
                     .block_records
                     .iter()
                     .find(|record| record.handle == owner)

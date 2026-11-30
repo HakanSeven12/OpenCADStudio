@@ -17,16 +17,16 @@ fn scene_opened_from_dwg() -> (Scene, Handle) {
     let mut line = Line::new();
     line.start = Vector3::new(0.0, 0.0, 0.0);
     line.end = Vector3::new(10.0, 0.0, 0.0);
-    let handle = drawn.document.add_entity(EntityType::Line(line)).unwrap();
+    let handle = drawn.session.document.add_entity(EntityType::Line(line)).unwrap();
     let mut scene = Scene::new();
-    scene.document = reopened_as_dwg(&drawn);
+    scene.session.document = reopened_as_dwg(&drawn);
     (scene, handle)
 }
 
 /// The scene's drawing saved to DWG and opened the way the application opens
 /// a file.
 fn reopened_as_dwg(scene: &Scene) -> document::Document {
-    let bytes = crate::io::save_to_bytes(&scene.document, "dwg", scene.document.version)
+    let bytes = crate::io::save_to_bytes(&scene.session.document, "dwg", scene.session.document.version)
         .expect("save as DWG");
     crate::io::load_bytes_finalized(std::path::Path::new("edited.dwg"), bytes)
         .expect("open the saved DWG")
@@ -42,7 +42,7 @@ fn line_end(document: &document::Document, handle: Handle) -> Vector3 {
 /// The line as a command holds it: a copy of the stored entity, with its end
 /// moved to (25, 0).
 fn lengthened_copy(scene: &Scene, handle: Handle) -> EntityType {
-    let mut entity = scene.document.get_entity(handle).unwrap().clone();
+    let mut entity = scene.session.document.get_entity(handle).unwrap().clone();
     let EntityType::Line(line) = &mut entity else {
         panic!("expected the line")
     };
@@ -54,14 +54,14 @@ fn lengthened_copy(scene: &Scene, handle: Handle) -> EntityType {
 fn an_edit_written_back_as_a_copy_is_saved_to_dwg() {
     let (mut scene, handle) = scene_opened_from_dwg();
     assert_eq!(
-        line_end(&scene.document, handle),
+        line_end(&scene.session.document, handle),
         Vector3::new(10.0, 0.0, 0.0)
     );
 
     let edited = lengthened_copy(&scene, handle);
     assert!(scene.update_entity(edited));
     assert_eq!(
-        line_end(&scene.document, handle),
+        line_end(&scene.session.document, handle),
         Vector3::new(25.0, 0.0, 0.0)
     );
 

@@ -4302,18 +4302,18 @@ mod tests {
         let handles = [ml, unsupported];
         let selected: Vec<_> = handles
             .iter()
-            .map(|h| (*h, scene.document.get_entity(*h).unwrap()))
+            .map(|h| (*h, scene.session.document.get_entity(*h).unwrap()))
             .collect();
-        let replacements = plan_explode(&selected, &scene.document);
+        let replacements = plan_explode(&selected, &scene.session.document);
         assert_eq!(replacements.len(), 1);
         assert_eq!(replacements[0].0, ml);
         assert_eq!(apply_explode_replacements(&mut scene, replacements), 1);
-        assert!(scene.document.get_entity(ml).is_none());
-        assert!(scene.document.get_entity(untouched).is_some());
-        assert!(scene.document.get_entity(unsupported).is_some());
+        assert!(scene.session.document.get_entity(ml).is_none());
+        assert!(scene.session.document.get_entity(untouched).is_some());
+        assert!(scene.session.document.get_entity(unsupported).is_some());
         assert_eq!(
             scene
-                .document
+                .session.document
                 .entities()
                 .filter(|e| matches!(e, EntityType::MText(text) if text.value == "note"))
                 .count(),
@@ -4345,24 +4345,24 @@ mod tests {
             }
             let selected: Vec<_> = handles
                 .iter()
-                .map(|&h| (h, scene.document.get_entity(h).unwrap()))
+                .map(|&h| (h, scene.session.document.get_entity(h).unwrap()))
                 .collect();
-            let replacements = plan_explode(&selected, &scene.document);
+            let replacements = plan_explode(&selected, &scene.session.document);
             assert_eq!(
                 replacements.len(),
                 explode_leader as usize + explode_annotation as usize
             );
             apply_explode_replacements(&mut scene, replacements);
             assert_eq!(
-                scene.document.get_entity(leader_handle).is_none(),
+                scene.session.document.get_entity(leader_handle).is_none(),
                 explode_leader
             );
             assert_eq!(
-                scene.document.get_entity(annotation).is_none(),
+                scene.session.document.get_entity(annotation).is_none(),
                 explode_annotation
             );
-            assert!(scene.document.get_entity(empty_handle).is_some());
-            let entities: Vec<_> = scene.document.entities().collect();
+            assert!(scene.session.document.get_entity(empty_handle).is_some());
+            let entities: Vec<_> = scene.session.document.entities().collect();
             assert_eq!(
                 entities
                     .iter()

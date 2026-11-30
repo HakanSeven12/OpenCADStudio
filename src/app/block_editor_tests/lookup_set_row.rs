@@ -31,7 +31,7 @@ fn lookup_set_row_opens_the_table_editor_without_the_action_bar_refusal() {
     assert_eq!(app.active_modal, Some(crate::app::ModalKind::BlockLookup));
     assert_eq!(
         crate::scene::block_lookup::parameters(
-            &app.tabs[i].scene.document,
+            &app.tabs[i].scene.session.document,
             app.tabs[i].active_block_edit_session().unwrap().br_handle
         )
         .len(),
@@ -50,7 +50,7 @@ fn lookup_set_row_opens_the_table_of_the_parameter_it_placed() {
     let i = app.active_tab;
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let handles = |app: &OpenCADStudio| {
-        crate::scene::block_lookup::parameters(&app.tabs[i].scene.document, definition)
+        crate::scene::block_lookup::parameters(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .map(|(handle, _)| handle)
             .collect::<Vec<_>>()
@@ -81,7 +81,7 @@ fn action_bar_lookup_rows_open_the_table_of_the_row_clicked() {
     let _ = app.run_command_line("BPARAMETER LOOKUP 4,0");
     let i = app.active_tab;
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let handles = crate::scene::block_lookup::parameters(&app.tabs[i].scene.document, definition)
+    let handles = crate::scene::block_lookup::parameters(&app.tabs[i].scene.session.document, definition)
         .into_iter()
         .map(|(handle, _)| handle)
         .collect::<Vec<_>>();

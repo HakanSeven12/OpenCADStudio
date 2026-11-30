@@ -146,9 +146,9 @@ fn build_fixture() -> (Scene, Vec<Handle>) {
     ];
     for (index, length) in [7.0f64, 13.0].into_iter().enumerate() {
         let mut block = BlockRecord::new(format!("scope_block_{index}"));
-        block.handle = scene.document.allocate_handle();
+        block.handle = scene.session.document.allocate_handle();
         let block_handle = block.handle;
-        scene.document.block_records.add(block).unwrap();
+        scene.session.document.block_records.add(block).unwrap();
 
         let mut block_line = Line::from_points(
             Vector3::new(0.0, index as f64 * 2.0, 0.0),
@@ -156,7 +156,7 @@ fn build_fixture() -> (Scene, Vec<Handle>) {
         );
         block_line.common.owner_handle = block_handle;
         let line_handle = scene
-            .document
+            .session.document
             .add_entity(EntityType::Line(block_line))
             .unwrap();
         let set = scene.parametric_constraint_set_mut(ParametricScope::Block(block_handle));
@@ -180,7 +180,7 @@ fn edit(scene: &mut Scene, targets: &[Handle], counter: &mut u64) -> f64 {
     *counter += 1;
     let step = ((*counter % 7) as f64 + 1.0) * 0.01;
     let handle = targets[slot];
-    if let Some(EntityType::Line(line)) = scene.document.get_entity_mut(handle) {
+    if let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(handle) {
         match *counter % 4 {
             0 => line.start.y += step,
             1 => line.end.y -= step,
@@ -253,7 +253,7 @@ fn map_handle_text(text: &str, replace: &dyn Fn(u64) -> Option<String>) -> Strin
 /// dictionary a block record owns; edges follow handle mentions between
 /// objects, stopping at the named-objects root itself.
 fn graph_closure(scene: &Scene) -> Vec<Handle> {
-    let document = &scene.document;
+    let document = &scene.session.document;
     let named_objects = document.header.named_objects_dict_handle;
     let mut stack: Vec<Handle> = Vec::new();
     if let Some(ObjectType::Dictionary(dictionary)) = document.objects.get(&named_objects) {
@@ -309,7 +309,7 @@ fn fnv1a(text: &str) -> u64 {
 /// same graph prints identically regardless of which raw handles each
 /// revision happened to allocate.
 fn graph_digest(scene: &Scene) -> String {
-    let document = &scene.document;
+    let document = &scene.session.document;
     let closure = graph_closure(scene);
     let closure_values: HashSet<u64> = closure.iter().map(|handle| handle.value()).collect();
 
@@ -434,7 +434,7 @@ fn main() {
 
     println!(
         "PRE-FLUSH objects={} closure={}",
-        scene.document.objects.len(),
+        scene.session.document.objects.len(),
         graph_closure(&scene).len()
     );
 

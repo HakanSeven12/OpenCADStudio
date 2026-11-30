@@ -105,7 +105,7 @@ fn ifccad_consent_belongs_to_the_saved_tab_and_includes_conversion_losses() {
     std::fs::remove_file(&path).unwrap();
     app.tabs[0]
         .scene
-        .document
+        .session.document
         .add_entity(document::EntityType::Ray(document::entities::Ray::new(
             document::types::Vector3::ZERO,
             document::types::Vector3::UNIT_X,

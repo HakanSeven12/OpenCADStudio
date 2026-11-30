@@ -88,7 +88,7 @@ impl Scene {
     /// selection colour into the resident hatch list. This keeps selection
     /// changes from regenerating and uploading every hatch in a large drawing.
     pub(super) fn selected_hatch_overlay_models(&self) -> std::sync::Arc<Vec<HatchModel>> {
-        if self.current_layout != "Model" || !self.document.header.fill_mode {
+        if self.session.current_layout != "Model" || !self.session.document.header.fill_mode {
             return std::sync::Arc::new(Vec::new());
         }
         let selection_sig = self.selected_hatch_sig();
@@ -109,7 +109,7 @@ impl Scene {
         // Same visibility and style sync as the resident set, so the tinted
         // copy lands exactly on the fill it covers.
         let mut models: Vec<HatchModel> = self
-            .selection_set.selected
+            .session.selection_set.selected
             .iter()
             .filter_map(|&handle| Some((handle, self.models.hatches.get(&handle)?)))
             .filter(|&(handle, _)| {
@@ -129,11 +129,11 @@ impl Scene {
             })
             .collect();
         let selected_inserts: Vec<Handle> = self
-            .selection_set.selected
+            .session.selection_set.selected
             .iter()
             .copied()
             .filter(|&handle| {
-                let Some(document::EntityType::Insert(insert)) = self.document.get_entity(handle)
+                let Some(document::EntityType::Insert(insert)) = self.session.document.get_entity(handle)
                 else {
                     return false;
                 };
@@ -149,7 +149,7 @@ impl Scene {
         if elapsed_ms >= 1.0 {
             crate::perf_record!(
                 "[perf] hatch-selection-overlay build={elapsed_ms:.1}ms selected={} models={}",
-                self.selection_set.selected.len(),
+                self.session.selection_set.selected.len(),
                 models.len(),
             );
         }
@@ -223,7 +223,7 @@ impl Scene {
         }
 
         let direct_boundary =
-            crate::scene::project::clip_boundary_polygon_for_document(&self.document, handle, 0.0);
+            crate::scene::project::clip_boundary_polygon_for_document(&self.session.document, handle, 0.0);
         let mut rings = if direct_boundary.len() >= 3 {
             vec![direct_boundary
                 .into_iter()
@@ -357,7 +357,7 @@ impl Scene {
         let Some(mut model) = self.models.hatches.get(&handle).cloned() else {
             return;
         };
-        let Some(entity) = self.document.get_entity(handle) else {
+        let Some(entity) = self.session.document.get_entity(handle) else {
             return;
         };
 
@@ -370,7 +370,7 @@ impl Scene {
         ) {
             model.color = style.0;
         }
-        if self.selection_set.selected.contains(&handle) {
+        if self.session.selection_set.selected.contains(&handle) {
             model.color = [0.15, 0.55, 1.00, model.color[3]];
         }
         model.draw_depth = self
@@ -436,7 +436,7 @@ impl Scene {
         let wires = handles
             .iter()
             .flat_map(|h| {
-                match self.document.get_entity(*h) {
+                match self.session.document.get_entity(*h) {
                     // Hatches carry no outline in the normal wire set, but an
                     // edit preview (move / copy / array / grip-drag) needs to
                     // show the shape following the cursor. Build a live boundary
@@ -479,7 +479,7 @@ impl Scene {
         let mut texts: Vec<(WireModel, glam::DVec3)> = Vec::new();
         let context = std::cell::OnceCell::new();
         for h in handles {
-            let Some(e) = self.document.get_entity(*h) else {
+            let Some(e) = self.session.document.get_entity(*h) else {
                 continue;
             };
             if matches!(e, EntityType::Text(_)) {
@@ -548,7 +548,7 @@ impl Scene {
     /// Supply an orange boundary overlay while an entity-pick command previews
     /// a top-level hatch or an Insert whose visible children contain hatches.
     pub fn fill_hover_preview_wires(&self, handle: Handle) -> Vec<WireModel> {
-        let mut wires: Vec<WireModel> = match self.document.get_entity(handle) {
+        let mut wires: Vec<WireModel> = match self.session.document.get_entity(handle) {
             Some(EntityType::Hatch(_)) => self.hatch_outline_wire(handle).into_iter().collect(),
             Some(EntityType::Insert(_)) => self
                 .insert_hatches_for_click()
@@ -568,7 +568,7 @@ impl Scene {
 
     /// Highlight a MATCHPROP source while the command gathers its first target.
     pub fn matchprop_source_highlight_wires(&self, handle: Handle) -> Vec<WireModel> {
-        let Some(entity) = self.document.get_entity(handle).cloned() else {
+        let Some(entity) = self.session.document.get_entity(handle).cloned() else {
             return Vec::new();
         };
         let mut wires = self.wires_for_entities(&[entity]);
@@ -607,9 +607,9 @@ impl Scene {
         source: Handle,
         target: Handle,
     ) -> Option<(Vec<WireModel>, Vec<HatchModel>)> {
-        let source_entity = self.document.get_entity(source)?.clone();
-        let mut target_entity = self.document.get_entity(target)?.clone();
-        let opts = crate::entities::match_props::MatchOpts::for_document(&self.document);
+        let source_entity = self.session.document.get_entity(source)?.clone();
+        let mut target_entity = self.session.document.get_entity(target)?.clone();
+        let opts = crate::entities::match_props::MatchOpts::for_document(&self.session.document);
         crate::entities::match_props::match_properties_kernel(
             &source_entity,
             &mut target_entity,
@@ -689,13 +689,13 @@ impl Scene {
     /// state) are left out, as on the canvas. Unknown / empty block → `vec![]`.
     pub fn block_preview_wires(&self, name: &str) -> Vec<WireModel> {
         use document::EntityType;
-        let Some(br) = self.document.block_records.get(name) else {
+        let Some(br) = self.session.document.block_records.get(name) else {
             return vec![];
         };
         let mut out = Vec::new();
         let context = std::cell::OnceCell::new();
         for &eh in &br.entity_handles {
-            let Some(e) = self.document.get_entity(eh) else {
+            let Some(e) = self.session.document.get_entity(eh) else {
                 continue;
             };
             if matches!(e, EntityType::Block(_) | EntityType::BlockEnd(_)) || e.common().invisible {
@@ -879,8 +879,8 @@ impl Scene {
         let mut wires = Vec::new();
         let mut hatches = Vec::new();
         let picked = self.table_cells_handle();
-        for &handle in &self.selection_set.selected_order {
-            let Some(EntityType::Table(table)) = self.document.get_entity(handle) else {
+        for &handle in &self.session.selection_set.selected_order {
+            let Some(EntityType::Table(table)) = self.session.document.get_entity(handle) else {
                 continue;
             };
             // A fill drag hides the table behind its grip preview; the
@@ -895,10 +895,10 @@ impl Scene {
                 continue;
             }
             let range = (picked == Some(handle))
-                .then(|| self.selection_set.table_cells.map(|cells| cells.range()))
+                .then(|| self.session.selection_set.table_cells.map(|cells| cells.range()))
                 .flatten();
             let Some(indicator) =
-                crate::entities::table::table_indicator(table, &self.document, range)
+                crate::entities::table::table_indicator(table, &self.session.document, range)
             else {
                 continue;
             };
@@ -971,7 +971,7 @@ impl Scene {
         }
         let block = self.content_render_block_handle();
         let dimensions: Vec<Handle> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|object| match object {
@@ -986,7 +986,7 @@ impl Scene {
             .collect();
         let mut out = Vec::new();
         for handle in dimensions {
-            let Some(entity) = self.document.get_entity(handle) else {
+            let Some(entity) = self.session.document.get_entity(handle) else {
                 continue;
             };
             if entity.common().owner_handle != block || self.entity_temporarily_hidden(handle) {
@@ -1005,7 +1005,7 @@ impl Scene {
                 continue;
             }
             let Some((middle, width, _, angle)) = crate::entities::dimension::as_dimension(entity)
-                .and_then(|dim| crate::entities::dimension::text_box(dim, &self.document))
+                .and_then(|dim| crate::entities::dimension::text_box(dim, &self.session.document))
             else {
                 continue;
             };

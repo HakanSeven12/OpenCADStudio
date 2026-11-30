@@ -571,7 +571,7 @@ impl OpenCADStudio {
             return;
         }
         for (handle, live_entity) in live_entities {
-            let Some(current) = self.tabs[tab].scene.document.get_entity(*handle) else {
+            let Some(current) = self.tabs[tab].scene.session.document.get_entity(*handle) else {
                 crate::plugin::push_guard_error(format!(
                     "custom-grip live geometry names unknown entity {handle:?}"
                 ));
@@ -597,7 +597,7 @@ impl OpenCADStudio {
                 self.plugin_grip_live_originals
                     .push((*handle, current.clone()));
             }
-            if let Some(entity) = self.tabs[tab].scene.document.get_entity_mut(*handle) {
+            if let Some(entity) = self.tabs[tab].scene.session.document.get_entity_mut(*handle) {
                 *entity = live_entity.clone();
             }
             self.tabs[tab]
@@ -613,7 +613,7 @@ impl OpenCADStudio {
     fn restore_plugin_grip_live_geometry(&mut self, tab: usize) {
         let originals = std::mem::take(&mut self.plugin_grip_live_originals);
         for (handle, original) in originals {
-            if let Some(entity) = self.tabs[tab].scene.document.get_entity_mut(handle) {
+            if let Some(entity) = self.tabs[tab].scene.session.document.get_entity_mut(handle) {
                 *entity = original;
             }
             self.tabs[tab]
@@ -978,7 +978,7 @@ impl OpenCADStudio {
                         // live entities — identity, layer and the XDATA stamp ride
                         // along — and patch ONLY the geometry from the re-derived
                         // carriers. The count-staged set stays the drag's handles.
-                        let document = &self.tabs[tab].scene.document;
+                        let document = &self.tabs[tab].scene.session.document;
                         let mut pairs: Vec<(document::Handle, document::EntityType)> =
                             Vec::with_capacity(handles.len());
                         let mut refused: Option<String> = None;
@@ -1043,7 +1043,7 @@ impl OpenCADStudio {
     ) -> Vec<document::Handle> {
         use document::xdata::XDataValue;
         let mut out = Vec::new();
-        for entity in app.tabs[tab].scene.document.entities() {
+        for entity in app.tabs[tab].scene.session.document.entities() {
             let handle = entity.common().handle;
             let stamped = entity
                 .common()

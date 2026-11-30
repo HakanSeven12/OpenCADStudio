@@ -23,7 +23,7 @@ fn nested_fixture() -> NestedFixture {
     let i = app.active_tab;
     let child_def = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let child_member = members(&app)[0];
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let linear = distance::create(
         doc,
         child_def,
@@ -58,7 +58,7 @@ fn nested_fixture() -> NestedFixture {
             EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::UNIT_X)),
         ],
     );
-    let doc = &mut scene.document;
+    let doc = &mut scene.session.document;
     let record = doc.block_records.get("PARENT").unwrap();
     let parent_def = record.handle;
     let nested = record.entity_handles[0];
@@ -110,11 +110,11 @@ fn nested_dynamic_properties_follow_editor_and_drawing_history() {
     let i = app.active_tab;
     let length = |app: &OpenCADStudio, reference| {
         let frame =
-            actions::instance::frame(&app.tabs[i].scene.document, reference, &parameter).unwrap();
+            actions::instance::frame(&app.tabs[i].scene.session.document, reference, &parameter).unwrap();
         frame.base.distance(frame.end)
     };
     let evaluated_child = |app: &OpenCADStudio| {
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let EntityType::Insert(reference) = doc.get_entity(parent).unwrap() else {
             panic!()
         };
@@ -181,7 +181,7 @@ fn nested_dynamic_properties_follow_editor_and_drawing_history() {
     let evaluated = evaluated_child(&app);
     assert_eq!(length(&app, evaluated), 15.);
     assert!(matches!(
-        OpenCADStudio::visibility_property(&app.tabs[i].scene.document, evaluated).unwrap().value,
+        OpenCADStudio::visibility_property(&app.tabs[i].scene.session.document, evaluated).unwrap().value,
         PropValue::ChoiceWithTooltip { selected, .. } if selected == "Hidden"
     ));
     app.undo_steps(1);
@@ -191,7 +191,7 @@ fn nested_dynamic_properties_follow_editor_and_drawing_history() {
     assert_eq!(length(&app, nested), 15.);
     assert_eq!(length(&app, evaluated_child(&app)), 15.);
     for extension in ["dwg", "dxf"] {
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let bytes = crate::io::save_to_bytes(doc, extension, doc.version).unwrap();
         let saved =
             crate::io::load_bytes(&format!("nested-properties.{extension}"), bytes).unwrap();
@@ -234,7 +234,7 @@ fn nested_dynamic_properties_follow_editor_and_drawing_history() {
     let copied_nested = |app: &OpenCADStudio| {
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities_in_block("PARENT_COPY")
             .find_map(|entity| {
                 matches!(entity, EntityType::Insert(_)).then(|| entity.common().handle)
@@ -247,11 +247,11 @@ fn nested_dynamic_properties_follow_editor_and_drawing_history() {
     app.undo_steps(1);
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .block_records
         .get("PARENT_COPY")
         .is_none());
-    assert!(app.tabs[i].scene.document.get_entity(copied).is_none());
+    assert!(app.tabs[i].scene.session.document.get_entity(copied).is_none());
     app.redo_steps(1);
     assert_eq!(length(&app, copied_nested(&app)), 21.);
 }
@@ -268,7 +268,7 @@ fn batch_nested_properties_respect_ownership_and_save_in_one_undo_step() {
         ..
     } = nested_fixture();
     let i = app.active_tab;
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     *doc = actions::instance::evaluate_value(
         doc,
         nested,
@@ -314,13 +314,13 @@ fn batch_nested_properties_respect_ownership_and_save_in_one_undo_step() {
     let lengths = |app: &OpenCADStudio| {
         [nested, sibling, independent].map(|handle| {
             let frame =
-                actions::instance::frame(&app.tabs[i].scene.document, handle, &parameter).unwrap();
+                actions::instance::frame(&app.tabs[i].scene.session.document, handle, &parameter).unwrap();
             frame.base.distance(frame.end)
         })
     };
     let hidden = |app: &OpenCADStudio, handle| {
         matches!(
-            OpenCADStudio::visibility_property(&app.tabs[i].scene.document, handle).unwrap().value,
+            OpenCADStudio::visibility_property(&app.tabs[i].scene.session.document, handle).unwrap().value,
             PropValue::ChoiceWithTooltip { selected, .. } if selected == "Hidden"
         )
     };

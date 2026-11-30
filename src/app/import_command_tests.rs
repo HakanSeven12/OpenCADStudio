@@ -65,7 +65,7 @@ fn kind(entity: &EntityType) -> String {
 
 fn state(app: &OpenCADStudio) -> State {
     let tab = &app.tabs[app.active_tab];
-    let document = &tab.scene.document;
+    let document = &tab.scene.session.document;
     let model = document
         .block_records
         .get("*Model_Space")
@@ -89,7 +89,7 @@ fn state(app: &OpenCADStudio) -> State {
 
 /// The blocks the model-space inserts name, in order.
 fn inserted(app: &OpenCADStudio) -> Vec<String> {
-    let document = &app.tabs[app.active_tab].scene.document;
+    let document = &app.tabs[app.active_tab].scene.session.document;
     let model = document.block_records.get("*Model_Space").map(|b| b.handle);
     document
         .entities()
@@ -268,7 +268,7 @@ fn metafiles_and_svg_drawings_come_in_as_blocks() {
     let mut app = new_drawing();
     let (centre, size, pixel) = app.tabs[app.active_tab].scene.view_window();
     command(&mut app, &format!("IMPORT {}", fixture("wmf/shapes.wmf")));
-    let document = &app.tabs[app.active_tab].scene.document;
+    let document = &app.tabs[app.active_tab].scene.session.document;
     let at = document
         .entities()
         .find_map(|e| match e {
@@ -312,10 +312,10 @@ fn metafiles_and_svg_drawings_come_in_as_blocks() {
     let tab = app.active_tab;
     let mut mine = document::tables::TextStyle::new("WMF-Arial0");
     mine.font_file = "mine.ttf".to_string();
-    mine.handle = app.tabs[tab].scene.document.allocate_handle();
-    let _ = app.tabs[tab].scene.document.text_styles.add(mine);
+    mine.handle = app.tabs[tab].scene.session.document.allocate_handle();
+    let _ = app.tabs[tab].scene.session.document.text_styles.add(mine);
     command(&mut app, &format!("IMPORT {}", fixture("wmf/text.wmf")));
-    let document = &app.tabs[tab].scene.document;
+    let document = &app.tabs[tab].scene.session.document;
     let styles: Vec<&str> = document
         .text_styles
         .iter()
@@ -391,7 +391,7 @@ fn import_rows(app: &mut OpenCADStudio, names: &[&str]) {
 fn layers(app: &OpenCADStudio) -> Vec<String> {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .layers
         .iter()
         .map(|l| l.name.clone())
@@ -430,7 +430,7 @@ fn a_3d_studio_import_runs_through_its_window() {
     import_rows(&mut app, &["Camera"]);
     let views: Vec<String> = app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .views
         .iter()
         .map(|v| v.name.clone())

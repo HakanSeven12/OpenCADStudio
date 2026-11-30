@@ -61,7 +61,7 @@ fn picture() -> EmbeddedImage {
 fn embedded(app: &OpenCADStudio) -> Vec<Ole2Frame> {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .model_space_entities()
         .filter_map(|entity| match entity {
             EntityType::Ole2Frame(frame) => Some((**frame).clone()),
@@ -74,7 +74,7 @@ fn embedded(app: &OpenCADStudio) -> Vec<Ole2Frame> {
 fn linked(app: &OpenCADStudio) -> Vec<RasterImage> {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .model_space_entities()
         .filter_map(|entity| match entity {
             EntityType::RasterImage(image) => Some(image.clone()),
@@ -117,7 +117,7 @@ fn answer(app: &mut OpenCADStudio, words: &[&str]) {
 fn tables(app: &OpenCADStudio) -> Vec<Table> {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .model_space_entities()
         .filter_map(|entity| match entity {
             EntityType::Table(table) => Some((**table).clone()),
@@ -131,7 +131,7 @@ fn tables(app: &OpenCADStudio) -> Vec<Table> {
 fn texts(app: &OpenCADStudio) -> Vec<String> {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .model_space_entities()
         .filter_map(|entity| match entity {
             EntityType::MText(text) => Some(text.value.clone()),
@@ -199,7 +199,7 @@ fn the_rows_of_a_pasted_table_are_data_rows_in_the_current_table_style() {
     answer(&mut app, &["TA", "0,0"]);
     let placed = tables(&app);
     let table = placed.first().expect("the pasted table");
-    let document = &app.tabs[app.active_tab].scene.document;
+    let document = &app.tabs[app.active_tab].scene.session.document;
     let current = document
         .objects
         .iter()
@@ -552,7 +552,7 @@ fn link_places_a_table_of_the_cells_linked_to_their_file() {
     assert_eq!(placed[0].insertion_point, Vector3::new(5.0, 5.0, 0.0));
     // The drawing holds the data link the table reads: named after the
     // file, to those cells of it.
-    let document = &app.tabs[i].scene.document;
+    let document = &app.tabs[i].scene.session.document;
     let links = crate::app::annotation_data::data_link_entries(document);
     assert_eq!(links.len(), 1, "one data link: {links:?}");
     assert_eq!(links[0].0, "bars");
@@ -606,7 +606,7 @@ fn a_link_to_a_file_that_is_gone_says_so_and_places_nothing() {
     );
     assert!(tables(&app).is_empty(), "no table without its cells");
     assert!(
-        crate::app::annotation_data::data_link_entries(&app.tabs[i].scene.document).is_empty(),
+        crate::app::annotation_data::data_link_entries(&app.tabs[i].scene.session.document).is_empty(),
         "and no data link"
     );
 }

@@ -42,13 +42,13 @@ fn main() {
         })
         .collect();
     let handles = scene.add_entities(lines);
-    assert_eq!(scene.document.entities().count(), LINES);
+    assert_eq!(scene.session.document.entities().count(), LINES);
 
     assert!(scene.orbit_pivot().is_none(), "no selection, no pivot");
     for index in SELECTED {
-        scene.selection_set.selected.insert(handles[index]);
+        scene.session.selection_set.selected.insert(handles[index]);
     }
-    scene.selection_set.selection_generation += 1;
+    scene.session.selection_set.selection_generation += 1;
 
     let expected = glam::DVec3::new(50.0, 250.0, 0.0);
     let pivot = |scene: &Scene| {
@@ -76,7 +76,7 @@ fn main() {
         );
     }
 
-    assert_eq!(scene.document.entities().count(), LINES);
+    assert_eq!(scene.session.document.entities().count(), LINES);
     println!(
         "navigation_selection_bounds: {LINES} lines, {} selected, {ITERATIONS} calls x {RUNS} runs; \
          best {best:.4} ms/call",

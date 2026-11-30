@@ -287,7 +287,7 @@ fn plan_explode_drops_empty_and_keeps_order() {
         .into_iter()
         .filter(|(h, _)| !scene.is_layer_locked(*h))
         .collect();
-    let replacements = plan_explode(&selected, &scene.document);
+    let replacements = plan_explode(&selected, &scene.session.document);
 
     assert_eq!(replacements.len(), 1, "empty pieces must be dropped");
     assert_eq!(replacements[0].0, poly, "order/identity preserved");
@@ -308,7 +308,7 @@ fn legacy_apply(scene: &mut Scene, replacements: &[(Handle, Vec<EntityType>)]) {
 
 fn document_state(scene: &Scene) -> Vec<(Handle, EntityType)> {
     let mut state: Vec<(Handle, EntityType)> = scene
-        .document
+        .session.document
         .entities()
         .map(|e| (e.common().handle, e.clone()))
         .collect();
@@ -344,7 +344,7 @@ struct FixtureHandles {
 /// coincidentally passing.
 fn build_differential_scene() -> (Scene, FixtureHandles) {
     let mut scene = Scene::new();
-    add_test_block(&mut scene.document);
+    add_test_block(&mut scene.session.document);
 
     let mut pl = LwPolyline::new();
     pl.vertices = vec![
@@ -408,7 +408,7 @@ fn plan_from_selection(scene: &Scene) -> Vec<(Handle, Vec<EntityType>)> {
         .into_iter()
         .filter(|(h, _)| !scene.is_layer_locked(*h))
         .collect();
-    plan_explode(&selected, &scene.document)
+    plan_explode(&selected, &scene.session.document)
 }
 
 #[test]
@@ -458,27 +458,27 @@ fn apply_explode_replacements_matches_legacy_loop() {
 
     for scene in [&scene_legacy, &scene_batched] {
         assert!(
-            scene.document.get_entity(handles.poly).is_none(),
+            scene.session.document.get_entity(handles.poly).is_none(),
             "poly erased"
         );
         assert!(
-            scene.document.get_entity(handles.mline).is_none(),
+            scene.session.document.get_entity(handles.mline).is_none(),
             "mline erased"
         );
         assert!(
-            scene.document.get_entity(handles.insert).is_none(),
+            scene.session.document.get_entity(handles.insert).is_none(),
             "insert erased"
         );
         assert!(
-            scene.document.get_entity(handles.leader1).is_none(),
+            scene.session.document.get_entity(handles.leader1).is_none(),
             "leader L1 exploded"
         );
         assert!(
-            scene.document.get_entity(handles.leader2).is_none(),
+            scene.session.document.get_entity(handles.leader2).is_none(),
             "leader L2 exploded"
         );
         assert!(
-            scene.document.get_entity(handles.survivor).is_some(),
+            scene.session.document.get_entity(handles.survivor).is_some(),
             "non-explodable survivor must survive"
         );
         assert!(
@@ -490,9 +490,9 @@ fn apply_explode_replacements_matches_legacy_loop() {
     // explode_batch keeps empty entries so both sides see the same inputs.
     let items: Vec<(Handle, &EntityType)> = vec![(
         handles.survivor,
-        scene_batched.document.get_entity(handles.survivor).unwrap(),
+        scene_batched.session.document.get_entity(handles.survivor).unwrap(),
     )];
-    assert_eq!(explode_batch(&items, &scene_batched.document), vec![vec![]]);
+    assert_eq!(explode_batch(&items, &scene_batched.session.document), vec![vec![]]);
 }
 
 #[test]

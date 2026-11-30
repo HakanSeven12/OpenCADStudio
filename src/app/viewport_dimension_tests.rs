@@ -17,7 +17,7 @@ fn fixture() -> (OpenCADStudio, Handle, ViewportFrame) {
         Vector3::ZERO,
         Vector3::new(100.0, 0.0, 0.0),
     )));
-    scene.document.add_layout("Dimensions").unwrap();
+    scene.session.document.add_layout("Dimensions").unwrap();
     scene.set_current_layout("Dimensions".into());
     let mut viewport = Viewport::new();
     viewport.id = 2;
@@ -30,7 +30,7 @@ fn fixture() -> (OpenCADStudio, Handle, ViewportFrame) {
     viewport.turn_on();
     let viewport = scene.add_entity(EntityType::Viewport(Box::new(viewport)));
     let frame = scene.viewport_frame(viewport).unwrap();
-    scene.document.header.dimension_associativity = 2;
+    scene.session.document.header.dimension_associativity = 2;
     let i = app.active_tab;
     app.tabs[i].scene = scene;
     (app, line, frame)
@@ -92,7 +92,7 @@ pub(super) fn preview_text(app: &OpenCADStudio, entity: &EntityType) -> String {
     let EntityType::Dimension(dimension) = entity else {
         panic!("expected dimension")
     };
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     let source = doc.dim_styles.get(&dimension.base().style_name).unwrap();
     let style = crate::entities::dimension::resolved_dimension_style(source, dimension, doc);
     crate::entities::dimension::dimension_text_value(dimension, Some(&style)).unwrap()
@@ -111,16 +111,16 @@ fn viewport_dimension_navigation_refreshes_after_the_complete_camera_update() {
         start_centerline_dimension("DIMALIGNED", true, SnapType::Midpoint, 1.0);
     let _ = app.feed_command(StepInput::Point(DVec3::new(60.0, 80.0, 0.0)));
     let scene = &mut app.tabs[app.active_tab].scene;
-    assert!((displayed(&scene.document) - 50.0).abs() < 1e-4);
-    scene.active_viewport = Some(frame.viewport);
+    assert!((displayed(&scene.session.document) - 50.0).abs() < 1e-4);
+    scene.session.active_viewport = Some(frame.viewport);
     let mut camera = scene.navigation_camera();
     camera.target.x += 20.0;
     camera.distance *= 0.5;
     assert!(scene.apply_navigation_camera(camera));
     assert!(
-        (displayed(&scene.document) - 55.0).abs() < 1e-4,
+        (displayed(&scene.session.document) - 55.0).abs() < 1e-4,
         "{}",
-        displayed(&scene.document)
+        displayed(&scene.session.document)
     );
 }
 
@@ -128,7 +128,7 @@ fn viewport_dimension_navigation_refreshes_after_the_complete_camera_update() {
 fn viewport_dimension_imported_paper_owner_does_not_require_layout_objects() {
     let (mut app, line, frame) = fixture();
     finish_aligned(&mut app, line, frame);
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     doc.objects
         .retain(|_, object| !matches!(object, document::objects::ObjectType::Layout(_)));
     assert!(crate::entities::dimension::dimension_in_paper_space(
@@ -146,7 +146,7 @@ fn viewport_dimension_curved_clip_includes_the_exact_boundary() {
     circle.radius = 10.0;
     let boundary = circle.point_at_angle_wcs(0.123456);
     let clip = scene.add_entity(EntityType::Circle(circle));
-    let EntityType::Viewport(vp) = scene.document.get_entity_mut(frame.viewport).unwrap() else {
+    let EntityType::Viewport(vp) = scene.session.document.get_entity_mut(frame.viewport).unwrap() else {
         panic!()
     };
     vp.clip_boundary_handle = clip;
@@ -181,13 +181,13 @@ fn viewport_dimension_apparent_intersection_extends_only_the_lines() {
         hint: Some(expected),
         from: None,
     };
-    let entity = scene.document.get_entity(first).unwrap();
+    let entity = scene.session.document.get_entity(first).unwrap();
     assert_eq!(
-        feature_point(&scene.document, entity, &reference, context),
+        feature_point(&scene.session.document, entity, &reference, context),
         Some(expected)
     );
     reference.osnap_type = osnap::INTERSEC;
-    assert!(feature_point(&scene.document, entity, &reference, context).is_none());
+    assert!(feature_point(&scene.session.document, entity, &reference, context).is_none());
 }
 
 #[test]
@@ -211,10 +211,10 @@ fn viewport_dimension_creation_preserves_active_units_and_roundtrips() {
         let i = app.active_tab;
         let mut style = document::tables::DimStyle::new("Millimetres");
         style.dimlfac = factor;
-        app.tabs[i].scene.document.dim_styles.add(style).unwrap();
-        app.tabs[i].scene.document.header.current_dimstyle_name = "Millimetres".into();
+        app.tabs[i].scene.session.document.dim_styles.add(style).unwrap();
+        app.tabs[i].scene.session.document.header.current_dimstyle_name = "Millimetres".into();
         finish_aligned(&mut app, line, frame);
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         assert_eq!(dimension(doc).base().style_name, "Millimetres");
         assert!((displayed(doc) - 2540.0).abs() < 1e-5, "{}", displayed(doc));
         let data = MeasurementScale::read(&dimension(doc).base().common.extended_data).unwrap();
@@ -236,11 +236,11 @@ fn viewport_dimension_creation_preserves_active_units_and_roundtrips() {
         app.undo_steps(1);
         assert!(!app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .any(|e| matches!(e, EntityType::Dimension(_))));
         app.redo_steps(1);
-        assert!((displayed(&app.tabs[i].scene.document) - 2540.0).abs() < 1e-5);
+        assert!((displayed(&app.tabs[i].scene.session.document) - 2540.0).abs() < 1e-5);
     }
 }
 
@@ -264,7 +264,7 @@ fn viewport_dimension_conflicting_viewports_and_degenerate_picks_allow_retry() {
     ));
     point(&mut app, frame, line, DVec3::X * 100.0);
     let _ = app.feed_command(StepInput::Point(DVec3::new(250.0, 200.0, 0.0)));
-    assert!((displayed(&app.tabs[i].scene.document) - 100.0).abs() < 1e-5);
+    assert!((displayed(&app.tabs[i].scene.session.document) - 100.0).abs() < 1e-5);
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn viewport_dimension_typed_sheet_points_keep_paper_units() {
     let (mut app, _, _) = fixture();
     let result = app.automation_op(r#"{"op":"run","cmd":"DIMALIGNED 50,50 60,50 60,55"}"#);
     assert_eq!(result["ok"], true);
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     assert!((displayed(doc) - 10.0).abs() < 1e-9);
     assert!(MeasurementScale::read(&dimension(doc).base().common.extended_data).is_none());
 }
@@ -324,15 +324,15 @@ fn viewport_dimension_linear_aligned_and_radial_object_picks() {
         assert_eq!(
             preview_text(
                 &app,
-                &EntityType::Dimension(Box::new(dimension(&app.tabs[i].scene.document).clone()))
+                &EntityType::Dimension(Box::new(dimension(&app.tabs[i].scene.session.document).clone()))
             ),
             value,
             "{name}"
         );
         assert!(
-            (displayed(&app.tabs[i].scene.document) - expected).abs() < 1e-4,
+            (displayed(&app.tabs[i].scene.session.document) - expected).abs() < 1e-4,
             "{name}: {}",
-            displayed(&app.tabs[i].scene.document)
+            displayed(&app.tabs[i].scene.session.document)
         );
     }
 }
@@ -360,7 +360,7 @@ fn viewport_dimension_angular_preserves_angle_without_length_factor() {
     assert!(MeasurementScale::read(&preview[0].common().extended_data).is_none());
     let value = preview_text(&app, &preview[0]);
     let _ = app.feed_command(StepInput::Point(place));
-    let doc = &app.tabs[app.active_tab].scene.document;
+    let doc = &app.tabs[app.active_tab].scene.session.document;
     assert_eq!(
         preview_text(
             &app,
@@ -379,8 +379,8 @@ fn viewport_dimension_preview_uses_candidate_scale_only_before_second_pick() {
         let i = app.active_tab;
         let mut style = document::tables::DimStyle::new("PreviewUnits");
         style.dimlfac = 25.4;
-        app.tabs[i].scene.document.dim_styles.add(style).unwrap();
-        app.tabs[i].scene.document.header.current_dimstyle_name = "PreviewUnits".into();
+        app.tabs[i].scene.session.document.dim_styles.add(style).unwrap();
+        app.tabs[i].scene.session.document.header.current_dimstyle_name = "PreviewUnits".into();
         let _ = app.dispatch_command(command);
         let _ = app.feed_command(StepInput::Point(DVec3::new(55.0, 50.0, 0.0)));
         let target = hit(frame, model, DVec3::X * 100.0);
@@ -414,7 +414,7 @@ fn viewport_dimension_snap_query_matches_pan_scale_and_twist() {
         let (mut app, line, initial) = fixture();
         let i = app.active_tab;
         let Some(EntityType::Viewport(vp)) =
-            app.tabs[i].scene.document.get_entity_mut(initial.viewport)
+            app.tabs[i].scene.session.document.get_entity_mut(initial.viewport)
         else {
             panic!()
         };
@@ -455,7 +455,7 @@ fn viewport_dimension_eligibility_is_shared_and_uses_clipping() {
     use document::types::Vector2;
     let (mut app, _, first) = fixture();
     let scene = &mut app.tabs[app.active_tab].scene;
-    let mut overlay = scene.document.get_entity(first.viewport).unwrap().clone();
+    let mut overlay = scene.session.document.get_entity(first.viewport).unwrap().clone();
     if let EntityType::Viewport(vp) = &mut overlay {
         vp.id = 3;
         vp.width = 200.0;
@@ -487,7 +487,7 @@ fn viewport_dimension_eligibility_is_shared_and_uses_clipping() {
     ]);
     clip.is_closed = true;
     let clip = scene.add_entity(EntityType::LwPolyline(clip));
-    if let Some(EntityType::Viewport(vp)) = scene.document.get_entity_mut(top) {
+    if let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(top) {
         vp.clip_boundary_handle = clip;
         vp.status.non_rectangular_clipping = true;
     }
@@ -508,7 +508,7 @@ fn viewport_dimension_eligibility_is_shared_and_uses_clipping() {
             .viewport,
         first.viewport
     );
-    if let Some(EntityType::Viewport(vp)) = scene.document.get_entity_mut(first.viewport) {
+    if let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(first.viewport) {
         vp.turn_off();
     }
     assert!(scene.viewport_frames_at_paper_point(paper).is_empty());
@@ -519,9 +519,9 @@ fn viewport_dimension_eligibility_is_shared_and_uses_clipping() {
 fn viewport_dimension_exploded_commit_uses_compensated_text_and_undo() {
     let (mut app, line, frame) = fixture();
     let i = app.active_tab;
-    app.tabs[i].scene.document.header.dimension_associativity = 0;
+    app.tabs[i].scene.session.document.header.dimension_associativity = 0;
     finish_aligned(&mut app, line, frame);
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     assert!(!doc
         .entities()
         .any(|e| matches!(e, EntityType::Dimension(_))));
@@ -535,11 +535,11 @@ fn viewport_dimension_exploded_commit_uses_compensated_text_and_undo() {
         .collect();
     assert!(texts.iter().any(|t| t.contains("100")), "{texts:?}");
     app.undo_steps(1);
-    assert_eq!(app.tabs[i].scene.document.header.dimension_associativity, 0);
+    assert_eq!(app.tabs[i].scene.session.document.header.dimension_associativity, 0);
     app.redo_steps(1);
     assert!(app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .any(|e| matches!(e, EntityType::Text(_) | EntityType::MText(_))));
 }
@@ -550,21 +550,21 @@ fn viewport_dimension_association_scale_edit_picture_and_history() {
     let (mut app, line, frame) = fixture();
     let i = app.active_tab;
     finish_aligned(&mut app, line, frame);
-    let handle = dimension(&app.tabs[i].scene.document).base().common.handle;
+    let handle = dimension(&app.tabs[i].scene.session.document).base().common.handle;
     assert_eq!(
         app.tabs[i].scene.dimension_association_status(handle).len(),
         2
     );
-    let Some(EntityType::Dimension(d)) = app.tabs[i].scene.document.get_entity_mut(handle) else {
+    let Some(EntityType::Dimension(d)) = app.tabs[i].scene.session.document.get_entity_mut(handle) else {
         panic!()
     };
     d.base_mut().text_user_positioned = true;
     d.base_mut().text_middle_point = Vector3::new(250.0, 200.0, 0.0);
     d.base_mut().block_name = "*SavedPicture".into();
     let pending = app.begin_undo(i, "Viewport scale", 1, true).unwrap();
-    let before = app.tabs[i].scene.document.get_entity_arc(frame.viewport);
+    let before = app.tabs[i].scene.session.document.get_entity_arc(frame.viewport);
     app.tabs[i].scene.record_undo_before(frame.viewport, before);
-    let Some(EntityType::Viewport(vp)) = app.tabs[i].scene.document.get_entity_mut(frame.viewport)
+    let Some(EntityType::Viewport(vp)) = app.tabs[i].scene.session.document.get_entity_mut(frame.viewport)
     else {
         panic!()
     };
@@ -572,30 +572,30 @@ fn viewport_dimension_association_scale_edit_picture_and_history() {
     vp.custom_scale = 0.2;
     app.tabs[i].scene.notify_viewport_changed(frame.viewport);
     app.commit_undo_delta(i, pending);
-    assert!((displayed(&app.tabs[i].scene.document) - 100.0).abs() < 1e-5);
-    assert!((dimension(&app.tabs[i].scene.document).measurement() - 20.0).abs() < 1e-5);
-    assert!(dimension(&app.tabs[i].scene.document)
+    assert!((displayed(&app.tabs[i].scene.session.document) - 100.0).abs() < 1e-5);
+    assert!((dimension(&app.tabs[i].scene.session.document).measurement() - 20.0).abs() < 1e-5);
+    assert!(dimension(&app.tabs[i].scene.session.document)
         .base()
         .block_name
         .is_empty());
     assert_eq!(
-        dimension(&app.tabs[i].scene.document)
+        dimension(&app.tabs[i].scene.session.document)
             .base()
             .text_middle_point,
         Vector3::new(250.0, 200.0, 0.0)
     );
     app.undo_steps(1);
-    assert!((dimension(&app.tabs[i].scene.document).measurement() - 10.0).abs() < 1e-5);
+    assert!((dimension(&app.tabs[i].scene.session.document).measurement() - 10.0).abs() < 1e-5);
     assert_eq!(
-        dimension(&app.tabs[i].scene.document).base().block_name,
+        dimension(&app.tabs[i].scene.session.document).base().block_name,
         "*SavedPicture"
     );
     app.redo_steps(1);
-    assert!((displayed(&app.tabs[i].scene.document) - 100.0).abs() < 1e-5);
+    assert!((displayed(&app.tabs[i].scene.session.document) - 100.0).abs() < 1e-5);
     let pending = app.begin_undo(i, "Edit source", 1, true).unwrap();
-    let before = app.tabs[i].scene.document.get_entity_arc(line);
+    let before = app.tabs[i].scene.session.document.get_entity_arc(line);
     app.tabs[i].scene.record_undo_before(line, before);
-    let Some(EntityType::Line(source)) = app.tabs[i].scene.document.get_entity_mut(line) else {
+    let Some(EntityType::Line(source)) = app.tabs[i].scene.session.document.get_entity_mut(line) else {
         panic!()
     };
     source.end.x = 175.0;
@@ -603,10 +603,10 @@ fn viewport_dimension_association_scale_edit_picture_and_history() {
         .scene
         .bump_entities(&[(line, ChangeKind::Modified)]);
     app.commit_undo_delta(i, pending);
-    assert!((displayed(&app.tabs[i].scene.document) - 175.0).abs() < 1e-5);
+    assert!((displayed(&app.tabs[i].scene.session.document) - 175.0).abs() < 1e-5);
     let pieces = crate::modules::draw::modify::explode::explode_entity(
-        app.tabs[i].scene.document.get_entity(handle).unwrap(),
-        &app.tabs[i].scene.document,
+        app.tabs[i].scene.session.document.get_entity(handle).unwrap(),
+        &app.tabs[i].scene.session.document,
     );
     assert!(
         pieces.iter().any(
@@ -616,16 +616,16 @@ fn viewport_dimension_association_scale_edit_picture_and_history() {
         "{pieces:?}"
     );
     for ext in ["dxf", "dwg"] {
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         let bytes = crate::io::save_to_bytes(doc, ext, doc.version).unwrap();
         let mut loaded = Scene::new();
-        loaded.document = crate::io::load_bytes(&format!("assoc.{ext}"), bytes).unwrap();
+        loaded.session.document = crate::io::load_bytes(&format!("assoc.{ext}"), bytes).unwrap();
         loaded.notify_viewport_changed(frame.viewport);
-        assert!((displayed(&loaded.document) - 175.0).abs() < 1e-5, "{ext}");
+        assert!((displayed(&loaded.session.document) - 175.0).abs() < 1e-5, "{ext}");
         assert_eq!(loaded.dimension_association_status(handle).len(), 2);
     }
     app.undo_steps(1);
-    assert!((displayed(&app.tabs[i].scene.document) - 100.0).abs() < 1e-5);
+    assert!((displayed(&app.tabs[i].scene.session.document) - 100.0).abs() < 1e-5);
 }
 
 #[test]
@@ -635,7 +635,7 @@ fn viewport_dimension_unsupported_and_erased_sources_keep_last_picture() {
     let (mut app, line, frame) = fixture();
     let i = app.active_tab;
     finish_aligned(&mut app, line, frame);
-    let handle = dimension(&app.tabs[i].scene.document).base().common.handle;
+    let handle = dimension(&app.tabs[i].scene.session.document).base().common.handle;
     let reference = AssocDimensionReference {
         xrefs: vec![frame.viewport, line],
         osnap_type: 255,
@@ -647,18 +647,18 @@ fn viewport_dimension_unsupported_and_erased_sources_keep_last_picture() {
     ));
     let previous = app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .unwrap()
         .clone();
-    let Some(EntityType::Viewport(vp)) = app.tabs[i].scene.document.get_entity_mut(frame.viewport)
+    let Some(EntityType::Viewport(vp)) = app.tabs[i].scene.session.document.get_entity_mut(frame.viewport)
     else {
         panic!()
     };
     vp.status.perspective = true;
     app.tabs[i].scene.notify_viewport_changed(frame.viewport);
     assert_eq!(
-        app.tabs[i].scene.document.get_entity(handle).unwrap(),
+        app.tabs[i].scene.session.document.get_entity(handle).unwrap(),
         &previous
     );
     assert!(app.tabs[i]
@@ -666,7 +666,7 @@ fn viewport_dimension_unsupported_and_erased_sources_keep_last_picture() {
         .dimension_association_status(handle)
         .iter()
         .all(|(_, s)| *s == ReferenceStatus::Unresolved));
-    let Some(EntityType::Viewport(vp)) = app.tabs[i].scene.document.get_entity_mut(frame.viewport)
+    let Some(EntityType::Viewport(vp)) = app.tabs[i].scene.session.document.get_entity_mut(frame.viewport)
     else {
         panic!()
     };
@@ -675,7 +675,7 @@ fn viewport_dimension_unsupported_and_erased_sources_keep_last_picture() {
     app.tabs[i].scene.erase_entities(&[line]);
     app.commit_undo_delta(i, pending);
     assert_eq!(
-        app.tabs[i].scene.document.get_entity(handle).unwrap(),
+        app.tabs[i].scene.session.document.get_entity(handle).unwrap(),
         &previous
     );
     assert!(app.tabs[i]
@@ -718,13 +718,13 @@ fn viewport_dimension_intersection_tracks_both_entities() {
     app.sync_dimension_snaps(i);
     let _ = app.apply_cmd_result(result);
     let _ = app.feed_command(StepInput::Point(DVec3::new(80.0, 80.0, 0.0)));
-    let handle = dimension(&app.tabs[i].scene.document).base().common.handle;
+    let handle = dimension(&app.tabs[i].scene.session.document).base().common.handle;
     assert!(app.tabs[i]
         .scene
         .dimension_association_sources(handle)
         .contains(&other));
-    assert!((displayed(&app.tabs[i].scene.document) - 60.0).abs() < 1e-5);
-    let Some(EntityType::Line(source)) = app.tabs[i].scene.document.get_entity_mut(other) else {
+    assert!((displayed(&app.tabs[i].scene.session.document) - 60.0).abs() < 1e-5);
+    let Some(EntityType::Line(source)) = app.tabs[i].scene.session.document.get_entity_mut(other) else {
         panic!()
     };
     source.start.x = 80.0;
@@ -732,7 +732,7 @@ fn viewport_dimension_intersection_tracks_both_entities() {
     app.tabs[i]
         .scene
         .bump_entities(&[(other, ChangeKind::Modified)]);
-    assert!((displayed(&app.tabs[i].scene.document) - 80.0).abs() < 1e-5);
+    assert!((displayed(&app.tabs[i].scene.session.document) - 80.0).abs() < 1e-5);
 }
 
 #[test]
@@ -789,9 +789,9 @@ fn viewport_dimension_external_fixture_keeps_unchanged_measurements() {
         .read()
         .unwrap();
     let mut scene = Scene::new();
-    scene.document = doc;
+    scene.session.document = doc;
     let dimensions: Vec<_> = scene
-        .document
+        .session.document
         .entities()
         .filter_map(|entity| match entity {
             EntityType::Dimension(dim) => {
@@ -816,7 +816,7 @@ fn viewport_dimension_external_fixture_keeps_unchanged_measurements() {
         if scene.dimension_association_status(handle).is_empty() {
             continue;
         }
-        let EntityType::Dimension(dim) = scene.document.get_entity(handle).unwrap() else {
+        let EntityType::Dimension(dim) = scene.session.document.get_entity(handle).unwrap() else {
             panic!()
         };
         let factor = dim_override::real(&dim.base().common.extended_data, dim_override::DIMLFAC)
@@ -841,10 +841,10 @@ fn viewport_dimension_fixture_regenerates_and_tracks_an_intersection() {
     use crate::scene::ChangeKind;
     let bytes = include_bytes!("../../tests/fixtures/dim_assoc/viewport_associations.dxf").to_vec();
     let mut scene = Scene::new();
-    scene.document = crate::io::load_bytes("viewport_associations.dxf", bytes).unwrap();
+    scene.session.document = crate::io::load_bytes("viewport_associations.dxf", bytes).unwrap();
     scene.notify_viewport_changed(Handle::new(0x200));
     // The cubic's tangent from (0,300) touches at u=.75, C=(90,283.125).
-    let EntityType::Spline(spline) = scene.document.get_entity(Handle::new(0x104)).unwrap() else {
+    let EntityType::Spline(spline) = scene.session.document.get_entity(Handle::new(0x104)).unwrap() else {
         panic!()
     };
     let curve = crate::entities::spline::nurbs3(spline).unwrap();
@@ -852,7 +852,7 @@ fn viewport_dimension_fixture_regenerates_and_tracks_an_intersection() {
     let tangent = DVec3::from_array(curve.derivative_at_knot(0.75));
     assert!((c - DVec3::new(0.0, 300.0, 0.0)).cross(tangent).length() < 1e-8);
     let measured = |scene: &Scene, handle| {
-        let EntityType::Dimension(d) = scene.document.get_entity(Handle::new(handle)).unwrap()
+        let EntityType::Dimension(d) = scene.session.document.get_entity(Handle::new(handle)).unwrap()
         else {
             panic!()
         };
@@ -876,7 +876,7 @@ fn viewport_dimension_fixture_regenerates_and_tracks_an_intersection() {
             measured(&scene, handle)
         );
     }
-    let Some(EntityType::Line(line)) = scene.document.get_entity_mut(Handle::new(0x107)) else {
+    let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(Handle::new(0x107)) else {
         panic!()
     };
     line.start.x = 80.0;
@@ -884,13 +884,13 @@ fn viewport_dimension_fixture_regenerates_and_tracks_an_intersection() {
     scene.bump_entities(&[(Handle::new(0x107), ChangeKind::Modified)]);
     assert!((measured(&scene, 0x207) - 80.0).abs() < 1e-5);
     let before = scene
-        .document
+        .session.document
         .get_entity(Handle::new(0x205))
         .unwrap()
         .clone();
     for types in [(1, 255), (8, 9)] {
         let document::objects::ObjectType::Associative(object) =
-            scene.document.objects.get_mut(&Handle::new(0x304)).unwrap()
+            scene.session.document.objects.get_mut(&Handle::new(0x304)).unwrap()
         else {
             panic!()
         };
@@ -902,7 +902,7 @@ fn viewport_dimension_fixture_regenerates_and_tracks_an_intersection() {
         assoc.references[1][0].osnap_type = types.1;
         scene.notify_viewport_changed(Handle::new(0x200));
         assert_eq!(
-            scene.document.get_entity(Handle::new(0x205)).unwrap(),
+            scene.session.document.get_entity(Handle::new(0x205)).unwrap(),
             &before
         );
         assert!(scene
@@ -930,15 +930,15 @@ fn viewport_dimension_nearest_parameter_survives_source_stretch() {
     app.sync_dimension_snaps(i);
     let _ = app.apply_cmd_result(result);
     let _ = app.feed_command(StepInput::Point(DVec3::new(55.0, 80.0, 0.0)));
-    assert!((displayed(&app.tabs[i].scene.document) - 75.0).abs() < 1e-5);
-    let Some(EntityType::Line(source)) = app.tabs[i].scene.document.get_entity_mut(line) else {
+    assert!((displayed(&app.tabs[i].scene.session.document) - 75.0).abs() < 1e-5);
+    let Some(EntityType::Line(source)) = app.tabs[i].scene.session.document.get_entity_mut(line) else {
         panic!()
     };
     source.end.x = 200.0;
     app.tabs[i]
         .scene
         .bump_entities(&[(line, ChangeKind::Modified)]);
-    assert!((displayed(&app.tabs[i].scene.document) - 150.0).abs() < 1e-5);
+    assert!((displayed(&app.tabs[i].scene.session.document) - 150.0).abs() < 1e-5);
 }
 
 #[test]
@@ -950,23 +950,23 @@ fn viewport_dimension_nested_block_path_survives_edit_and_copy() {
     let i = app.active_tab;
     let scene = &mut app.tabs[i].scene;
     let mut inner = BlockRecord::new("Inner");
-    inner.handle = scene.document.allocate_handle();
+    inner.handle = scene.session.document.allocate_handle();
     let inner_h = inner.handle;
-    scene.document.block_records.add(inner).unwrap();
+    scene.session.document.block_records.add(inner).unwrap();
     let mut leaf = Line::from_points(Vector3::ZERO, Vector3::new(20.0, 0.0, 0.0));
     leaf.common.owner_handle = inner_h;
-    let leaf = scene.document.add_entity(EntityType::Line(leaf)).unwrap();
+    let leaf = scene.session.document.add_entity(EntityType::Line(leaf)).unwrap();
     let mut outer = BlockRecord::new("Outer");
-    outer.handle = scene.document.allocate_handle();
+    outer.handle = scene.session.document.allocate_handle();
     let outer_h = outer.handle;
-    scene.document.block_records.add(outer).unwrap();
+    scene.session.document.block_records.add(outer).unwrap();
     let mut nested = Insert::new("Inner", Vector3::new(30.0, 0.0, 0.0));
     nested.common.owner_handle = outer_h;
     nested.set_x_scale(3.0);
     nested.set_y_scale(3.0);
     nested.rotation = 0.4;
     let nested = scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(nested))
         .unwrap();
     scene.set_current_layout("Model".into());
@@ -977,7 +977,7 @@ fn viewport_dimension_nested_block_path_survives_edit_and_copy() {
     let root = scene.add_entity(EntityType::Insert(root));
     scene.set_current_layout("Dimensions".into());
     let transform =
-        crate::scene::dimension_assoc_chain::walk_chain(&scene.document, &[root, nested, leaf])
+        crate::scene::dimension_assoc_chain::walk_chain(&scene.session.document, &[root, nested, leaf])
             .unwrap()
             .transform;
     let model = |x| {
@@ -991,16 +991,16 @@ fn viewport_dimension_nested_block_path_survives_edit_and_copy() {
     assert_eq!(accepted.block_path, vec![root, nested]);
     point(&mut app, frame, root, model(20.0));
     let _ = app.feed_command(StepInput::Point(DVec3::new(90.0, 90.0, 0.0)));
-    let handle = dimension(&app.tabs[i].scene.document).base().common.handle;
-    assert!((displayed(&app.tabs[i].scene.document) - 120.0).abs() < 1e-5);
-    let Some(EntityType::Line(source)) = app.tabs[i].scene.document.get_entity_mut(leaf) else {
+    let handle = dimension(&app.tabs[i].scene.session.document).base().common.handle;
+    assert!((displayed(&app.tabs[i].scene.session.document) - 120.0).abs() < 1e-5);
+    let Some(EntityType::Line(source)) = app.tabs[i].scene.session.document.get_entity_mut(leaf) else {
         panic!()
     };
     source.end.x = 40.0;
     app.tabs[i]
         .scene
         .bump_entities(&[(leaf, ChangeKind::Modified)]);
-    assert!((displayed(&app.tabs[i].scene.document) - 240.0).abs() < 1e-5);
+    assert!((displayed(&app.tabs[i].scene.session.document) - 240.0).abs() < 1e-5);
     let copied = app.tabs[i].scene.copy_entities(
         &[handle],
         &crate::command::EntityTransform::Translate(DVec3::new(10.0, 10.0, 0.0)),
@@ -1016,8 +1016,8 @@ fn viewport_dimension_hidden_border_and_lock_keep_content_available() {
     let scene = &mut app.tabs[app.active_tab].scene;
     let mut layer = document::tables::Layer::new("Viewport frames");
     layer.flags.off = true;
-    scene.document.layers.add(layer).unwrap();
-    let Some(EntityType::Viewport(vp)) = scene.document.get_entity_mut(frame.viewport) else {
+    scene.session.document.layers.add(layer).unwrap();
+    let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(frame.viewport) else {
         panic!()
     };
     vp.common.layer = "Viewport frames".into();
@@ -1037,12 +1037,12 @@ fn viewport_dimension_perpendicular_uses_transformed_geometry() {
     use document::tables::BlockRecord;
     let mut scene = Scene::new();
     let mut block = BlockRecord::new("Stretched");
-    block.handle = scene.document.allocate_handle();
+    block.handle = scene.session.document.allocate_handle();
     let owner = block.handle;
-    scene.document.block_records.add(block).unwrap();
+    scene.session.document.block_records.add(block).unwrap();
     let mut source = Line::from_points(Vector3::ZERO, Vector3::new(10.0, 10.0, 0.0));
     source.common.owner_handle = owner;
-    let source = scene.document.add_entity(EntityType::Line(source)).unwrap();
+    let source = scene.session.document.add_entity(EntityType::Line(source)).unwrap();
     let mut insert = Insert::new("Stretched", Vector3::ZERO);
     insert.set_x_scale(2.0);
     let root = scene.add_entity(EntityType::Insert(insert));
@@ -1078,8 +1078,8 @@ fn viewport_dimension_refresh_preserves_explicit_overrides() {
     let (mut app, line, frame) = fixture();
     let i = app.active_tab;
     finish_aligned(&mut app, line, frame);
-    let handle = dimension(&app.tabs[i].scene.document).base().common.handle;
-    let entity = app.tabs[i].scene.document.get_entity_mut(handle).unwrap();
+    let handle = dimension(&app.tabs[i].scene.session.document).base().common.handle;
+    let entity = app.tabs[i].scene.session.document.get_entity_mut(handle).unwrap();
     dim_override::set_on_entity(
         entity,
         dim_override::DIMLFAC,
@@ -1091,19 +1091,19 @@ fn viewport_dimension_refresh_preserves_explicit_overrides() {
     if let EntityType::Dimension(d) = entity {
         crate::entities::dimension::set_dimension_text_override(d.base_mut(), Some("L=<>".into()));
     }
-    let expected = displayed(&app.tabs[i].scene.document);
-    let Some(EntityType::Viewport(vp)) = app.tabs[i].scene.document.get_entity_mut(frame.viewport)
+    let expected = displayed(&app.tabs[i].scene.session.document);
+    let Some(EntityType::Viewport(vp)) = app.tabs[i].scene.session.document.get_entity_mut(frame.viewport)
     else {
         panic!()
     };
     vp.view_height = 500.0;
     vp.custom_scale = 0.2;
     app.tabs[i].scene.notify_viewport_changed(frame.viewport);
-    let d = dimension(&app.tabs[i].scene.document);
+    let d = dimension(&app.tabs[i].scene.session.document);
     assert!(
-        (displayed(&app.tabs[i].scene.document) - expected).abs() < 1e-5,
+        (displayed(&app.tabs[i].scene.session.document) - expected).abs() < 1e-5,
         "{} vs {expected}",
-        displayed(&app.tabs[i].scene.document)
+        displayed(&app.tabs[i].scene.session.document)
     );
     assert_eq!(
         crate::entities::dimension::dimension_text_override(d.base()),
@@ -1127,20 +1127,20 @@ fn viewport_dimension_block_center_keeps_the_circle_source() {
     let i = app.active_tab;
     let scene = &mut app.tabs[i].scene;
     let mut block = BlockRecord::new("Circle block");
-    block.handle = scene.document.allocate_handle();
+    block.handle = scene.session.document.allocate_handle();
     let owner = block.handle;
-    scene.document.block_records.add(block).unwrap();
+    scene.session.document.block_records.add(block).unwrap();
     let mut circle = Circle::new();
     circle.radius = 10.0;
     circle.common.owner_handle = owner;
     let circle = scene
-        .document
+        .session.document
         .add_entity(EntityType::Circle(circle))
         .unwrap();
     // This line is closer to the circle center than its circumference is.
     let mut line = Line::from_points(Vector3::new(-2.0, 1.0, 0.0), Vector3::new(2.0, 1.0, 0.0));
     line.common.owner_handle = owner;
-    scene.document.add_entity(EntityType::Line(line)).unwrap();
+    scene.session.document.add_entity(EntityType::Line(line)).unwrap();
     scene.set_current_layout("Model".into());
     let root = scene.add_entity(EntityType::Insert(Insert::new(
         "Circle block",
@@ -1193,17 +1193,17 @@ fn viewport_dimension_angular_object_picks_follow_arc_features() {
         let _ = app.apply_cmd_result(result);
         assert_eq!(app.accepted_snaps().len(), 3);
         let _ = app.feed_command(StepInput::Point(DVec3::new(65.0, 85.0, 0.0)));
-        assert!((displayed(&app.tabs[i].scene.document) - 90.0).abs() < 1e-5);
-        let dim = dimension(&app.tabs[i].scene.document).base().common.handle;
+        assert!((displayed(&app.tabs[i].scene.session.document) - 90.0).abs() < 1e-5);
+        let dim = dimension(&app.tabs[i].scene.session.document).base().common.handle;
         app.tabs[i].scene.notify_viewport_changed(frame.viewport);
-        assert!((displayed(&app.tabs[i].scene.document) - 90.0).abs() < 1e-5);
+        assert!((displayed(&app.tabs[i].scene.session.document) - 90.0).abs() < 1e-5);
         let status = app.tabs[i].scene.dimension_association_status(dim);
         assert_eq!(status.len(), 3);
         assert!(
             status.iter().all(|(_, s)| *s == ReferenceStatus::Resolved),
             "{bulged}: {status:?}"
         );
-        match app.tabs[i].scene.document.get_entity_mut(source).unwrap() {
+        match app.tabs[i].scene.session.document.get_entity_mut(source).unwrap() {
             EntityType::Arc(arc) => arc.end_angle = std::f64::consts::PI / 3.0,
             EntityType::LwPolyline(poly) => {
                 poly.vertices[0].bulge = (std::f64::consts::PI / 12.0).tan()
@@ -1214,9 +1214,9 @@ fn viewport_dimension_angular_object_picks_follow_arc_features() {
             .scene
             .bump_entities(&[(source, ChangeKind::Modified)]);
         assert!(
-            (displayed(&app.tabs[i].scene.document) - 60.0).abs() < 1e-5,
+            (displayed(&app.tabs[i].scene.session.document) - 60.0).abs() < 1e-5,
             "{bulged}: {}",
-            displayed(&app.tabs[i].scene.document)
+            displayed(&app.tabs[i].scene.session.document)
         );
     }
 }
@@ -1244,7 +1244,7 @@ fn viewport_dimension_quadrant_keeps_its_feature_after_translation() {
     app.sync_dimension_snaps(i);
     let _ = app.apply_cmd_result(result);
     let _ = app.feed_command(StepInput::Point(DVec3::new(60.0, 80.0, 0.0)));
-    let EntityType::Circle(circle) = app.tabs[i].scene.document.get_entity_mut(source).unwrap()
+    let EntityType::Circle(circle) = app.tabs[i].scene.session.document.get_entity_mut(source).unwrap()
     else {
         panic!()
     };
@@ -1252,7 +1252,7 @@ fn viewport_dimension_quadrant_keeps_its_feature_after_translation() {
     app.tabs[i]
         .scene
         .bump_entities(&[(source, ChangeKind::Modified)]);
-    assert!((displayed(&app.tabs[i].scene.document) - 400.0).abs() < 1e-5);
+    assert!((displayed(&app.tabs[i].scene.session.document) - 400.0).abs() < 1e-5);
 }
 
 fn start_centerline_dimension(
@@ -1271,8 +1271,8 @@ fn start_centerline_dimension(
         )));
     let mut style = document::tables::DimStyle::new("CenterlineUnits");
     style.dimlfac = factor;
-    app.tabs[i].scene.document.dim_styles.add(style).unwrap();
-    app.tabs[i].scene.document.header.current_dimstyle_name = "CenterlineUnits".into();
+    app.tabs[i].scene.session.document.dim_styles.add(style).unwrap();
+    app.tabs[i].scene.session.document.header.current_dimstyle_name = "CenterlineUnits".into();
     let _ = app.dispatch_command(command);
     let mut paper_hit = hit(frame, paper, DVec3::new(55.0, 50.0, 0.0));
     paper_hit.world = DVec3::new(55.0, 50.0, 0.0);
@@ -1313,7 +1313,7 @@ fn viewport_dimension_paper_centerline_uses_viewport_units_in_either_order() {
             assert_eq!(paper_snap.source.as_ref().unwrap().source.handle, paper);
             assert_eq!(paper_snap.paper_point, paper_snap.model_point);
             let _ = app.feed_command(StepInput::Point(DVec3::new(60.0, 80.0, 0.0)));
-            let doc = &app.tabs[app.active_tab].scene.document;
+            let doc = &app.tabs[app.active_tab].scene.session.document;
             assert!(
                 (displayed(doc) - 1270.0).abs() < 1e-3,
                 "{command}: {}",
@@ -1321,7 +1321,7 @@ fn viewport_dimension_paper_centerline_uses_viewport_units_in_either_order() {
             );
             app.undo_steps(1);
             app.redo_steps(1);
-            assert!((displayed(&app.tabs[app.active_tab].scene.document) - 1270.0).abs() < 1e-3);
+            assert!((displayed(&app.tabs[app.active_tab].scene.session.document) - 1270.0).abs() < 1e-3);
         }
     }
 }
@@ -1334,8 +1334,8 @@ fn viewport_dimension_paper_centerline_tracks_each_owning_space() {
             start_centerline_dimension("DIMALIGNED", paper_first, kind, 1.0);
         let i = app.active_tab;
         let _ = app.feed_command(StepInput::Point(DVec3::new(60.0, 80.0, 0.0)));
-        let dim = dimension(&app.tabs[i].scene.document).base().common.handle;
-        assert!((displayed(&app.tabs[i].scene.document) - 50.0).abs() < 1e-4);
+        let dim = dimension(&app.tabs[i].scene.session.document).base().common.handle;
+        assert!((displayed(&app.tabs[i].scene.session.document) - 50.0).abs() < 1e-4);
         let assoc = app.tabs[i].scene.dimension_association(dim).unwrap();
         assert!(assoc.trans_space);
         assert!(assoc
@@ -1354,9 +1354,9 @@ fn viewport_dimension_paper_centerline_tracks_each_owning_space() {
             .iter()
             .all(|(_, s)| *s == ReferenceStatus::Resolved));
         let pending = app.begin_undo(i, "Move paper centerline", 1, true).unwrap();
-        let before = app.tabs[i].scene.document.get_entity_arc(paper);
+        let before = app.tabs[i].scene.session.document.get_entity_arc(paper);
         app.tabs[i].scene.record_undo_before(paper, before);
-        let EntityType::Line(line) = app.tabs[i].scene.document.get_entity_mut(paper).unwrap()
+        let EntityType::Line(line) = app.tabs[i].scene.session.document.get_entity_mut(paper).unwrap()
         else {
             panic!()
         };
@@ -1366,13 +1366,13 @@ fn viewport_dimension_paper_centerline_tracks_each_owning_space() {
             .scene
             .bump_entities(&[(paper, ChangeKind::Modified)]);
         app.commit_undo_delta(i, pending);
-        assert!((displayed(&app.tabs[i].scene.document) - 40.0).abs() < 1e-4);
+        assert!((displayed(&app.tabs[i].scene.session.document) - 40.0).abs() < 1e-4);
         app.undo_steps(1);
-        assert!((displayed(&app.tabs[i].scene.document) - 50.0).abs() < 1e-4);
+        assert!((displayed(&app.tabs[i].scene.session.document) - 50.0).abs() < 1e-4);
         app.redo_steps(1);
         let EntityType::Viewport(vp) = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity_mut(frame.viewport)
             .unwrap()
         else {
@@ -1382,10 +1382,10 @@ fn viewport_dimension_paper_centerline_tracks_each_owning_space() {
         vp.custom_scale = 0.2;
         app.tabs[i].scene.notify_viewport_changed(frame.viewport);
         // Model endpoint now appears at paper x=70; paper centerline stays x=56.
-        assert!((displayed(&app.tabs[i].scene.document) - 70.0).abs() < 1e-4);
+        assert!((displayed(&app.tabs[i].scene.session.document) - 70.0).abs() < 1e-4);
         let EntityType::Viewport(vp) = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity_mut(frame.viewport)
             .unwrap()
         else {
@@ -1393,8 +1393,8 @@ fn viewport_dimension_paper_centerline_tracks_each_owning_space() {
         };
         vp.view_target.x = 20.0;
         app.tabs[i].scene.notify_viewport_changed(frame.viewport);
-        assert!((displayed(&app.tabs[i].scene.document) - 50.0).abs() < 1e-4);
-        let EntityType::Line(line) = app.tabs[i].scene.document.get_entity_mut(model).unwrap()
+        assert!((displayed(&app.tabs[i].scene.session.document) - 50.0).abs() < 1e-4);
+        let EntityType::Line(line) = app.tabs[i].scene.session.document.get_entity_mut(model).unwrap()
         else {
             panic!()
         };
@@ -1402,36 +1402,36 @@ fn viewport_dimension_paper_centerline_tracks_each_owning_space() {
         app.tabs[i]
             .scene
             .bump_entities(&[(model, ChangeKind::Modified)]);
-        assert!((displayed(&app.tabs[i].scene.document) - 110.0).abs() < 1e-4);
+        assert!((displayed(&app.tabs[i].scene.session.document) - 110.0).abs() < 1e-4);
         for ext in ["dxf", "dwg"] {
-            let doc = &app.tabs[i].scene.document;
+            let doc = &app.tabs[i].scene.session.document;
             let bytes = crate::io::save_to_bytes(doc, ext, doc.version).unwrap();
             let mut scene = Scene::new();
-            scene.document = crate::io::load_bytes(&format!("centerline.{ext}"), bytes).unwrap();
+            scene.session.document = crate::io::load_bytes(&format!("centerline.{ext}"), bytes).unwrap();
             scene.notify_viewport_changed(frame.viewport);
-            assert!((displayed(&scene.document) - 110.0).abs() < 1e-4, "{ext}");
+            assert!((displayed(&scene.session.document) - 110.0).abs() < 1e-4, "{ext}");
             assert!(scene
                 .dimension_association_status(dim)
                 .iter()
                 .all(|(_, s)| *s == ReferenceStatus::Resolved));
         }
-        let before = app.tabs[i].scene.document.get_entity(dim).unwrap().clone();
+        let before = app.tabs[i].scene.session.document.get_entity(dim).unwrap().clone();
         let model_owner = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(model)
             .unwrap()
             .common()
             .owner_handle;
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity_mut(paper)
             .unwrap()
             .common_mut()
             .owner_handle = model_owner;
         app.tabs[i].scene.notify_viewport_changed(frame.viewport);
-        assert_eq!(app.tabs[i].scene.document.get_entity(dim).unwrap(), &before);
+        assert_eq!(app.tabs[i].scene.session.document.get_entity(dim).unwrap(), &before);
         assert!(app.tabs[i]
             .scene
             .dimension_association_status(dim)
@@ -1449,12 +1449,12 @@ fn viewport_dimension_invalid_paths_leave_no_partial_association() {
     let (mut app, model, frame) = fixture();
     let scene = &mut app.tabs[app.active_tab].scene;
     let mut block = BlockRecord::new("Collapsed");
-    block.handle = scene.document.allocate_handle();
+    block.handle = scene.session.document.allocate_handle();
     let owner = block.handle;
-    scene.document.block_records.add(block).unwrap();
+    scene.session.document.block_records.add(block).unwrap();
     let mut leaf = Line::from_points(Vector3::ZERO, Vector3::UNIT_X);
     leaf.common.owner_handle = owner;
-    let leaf = scene.document.add_entity(EntityType::Line(leaf)).unwrap();
+    let leaf = scene.session.document.add_entity(EntityType::Line(leaf)).unwrap();
     scene.set_current_layout("Model".into());
     let mut insert = Insert::new("Collapsed", Vector3::ZERO);
     insert.set_x_scale(0.0);
@@ -1505,18 +1505,18 @@ fn viewport_dimension_invalid_paths_leave_no_partial_association() {
 fn layer_state_restored_in_a_viewport_turns_off_only_there() {
     let (mut app, _, frame) = fixture();
     let i = app.active_tab;
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let mut red = document::tables::Layer::new("Red");
     red.handle = doc.allocate_handle();
     let _ = doc.layers.add(red);
     doc.layers.get_mut("Red").unwrap().flags.off = true;
     doc.capture_layer_state("NO RED", "");
     doc.layers.get_mut("Red").unwrap().flags.off = false;
-    app.tabs[i].scene.active_viewport = Some(frame.viewport);
+    app.tabs[i].scene.session.active_viewport = Some(frame.viewport);
 
     app.restore_layer_state_here(i, "NO RED");
 
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     let red = doc.layers.get("Red").unwrap();
     assert!(!red.flags.off, "the drawing-wide layer stays on");
     let Some(EntityType::Viewport(vp)) = doc.get_entity(frame.viewport) else {
@@ -1554,11 +1554,11 @@ fn alignspace_command_picks_model_then_paper_points() {
     let _ = app.update(Message::Command("ALIGNSPACE".into()));
     // The command asks for the viewport switch; the runtime would deliver it.
     let _ = app.update(Message::EnterViewport(initial.viewport));
-    assert_eq!(app.tabs[i].scene.active_viewport, Some(initial.viewport));
+    assert_eq!(app.tabs[i].scene.session.active_viewport, Some(initial.viewport));
     let _ = app.feed_command(StepInput::Point(DVec3::new(10.0, 20.0, 0.0)));
     let _ = app.feed_command(StepInput::Point(DVec3::new(110.0, 20.0, 0.0)));
     let _ = app.update(Message::ExitViewport);
-    assert_eq!(app.tabs[i].scene.active_viewport, None);
+    assert_eq!(app.tabs[i].scene.session.active_viewport, None);
     assert!(app.tabs[i].active_cmd.is_some(), "the paper half survives the switch");
     let _ = app.feed_command(StepInput::Point(DVec3::new(40.0, 50.0, 0.0)));
     let _ = app.feed_command(StepInput::Point(DVec3::new(40.0, 70.0, 0.0)));

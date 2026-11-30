@@ -140,7 +140,7 @@ pub fn targets_from_document(document: &document::Document) -> Result<Vec<Target
 /// the drawing has to keep drawing somewhere.
 pub fn source_layers(scene: &Scene, current: &str) -> Vec<String> {
     let mut names: Vec<String> = scene
-        .document
+        .session.document
         .layers
         .names()
         .filter(|name| *name != "0" && !name.eq_ignore_ascii_case(current))
@@ -200,7 +200,7 @@ pub fn translate(
             ));
             continue;
         }
-        if !scene.document.layers.contains(&mapping.from) {
+        if !scene.session.document.layers.contains(&mapping.from) {
             report.skipped.push((
                 mapping.from.clone(),
                 crate::t!("no such layer in this drawing").into_owned(),
@@ -211,7 +211,7 @@ pub fn translate(
         // layer of that name is left as it is: the drawing already has an
         // opinion about it, and silently restyling it would reach past what the
         // translation was asked to do.
-        if !scene.document.layers.contains(&mapping.to) {
+        if !scene.session.document.layers.contains(&mapping.to) {
             let Some(target) = targets
                 .iter()
                 .find(|target| target.name.eq_ignore_ascii_case(&mapping.to))
@@ -224,12 +224,12 @@ pub fn translate(
             };
             let mut layer = target.layer.clone();
             layer.name = target.name.clone();
-            layer.handle = scene.document.allocate_handle();
+            layer.handle = scene.session.document.allocate_handle();
             // Whatever reference the target drawing held it through does not
             // come with it.
             layer.flags.xref_dependent = false;
             layer.xref_block_record_handle = document::Handle::NULL;
-            let _ = scene.document.layers.add(layer);
+            let _ = scene.session.document.layers.add(layer);
         }
         let moved = merge_layer(scene, &mapping.from, &mapping.to, options.force_bylayer);
         report
@@ -257,7 +257,7 @@ pub fn translate(
 /// insert and carry a layer of their own, so they are walked separately.
 pub fn merge_layer(scene: &mut Scene, from: &str, to: &str, force_bylayer: bool) -> usize {
     let mut moved = 0usize;
-    for entity in scene.document.entities_mut() {
+    for entity in scene.session.document.entities_mut() {
         if let document::EntityType::Insert(insert) = entity {
             for attribute in &mut insert.attributes {
                 if attribute.common.layer == from {
@@ -272,7 +272,7 @@ pub fn merge_layer(scene: &mut Scene, from: &str, to: &str, force_bylayer: bool)
         move_common(entity.common_mut(), to, force_bylayer);
         moved += 1;
     }
-    scene.document.layers.remove(from);
+    scene.session.document.layers.remove(from);
     moved
 }
 
@@ -306,7 +306,7 @@ mod tests {
 
         let moved = merge_layer(&mut scene, "A", "B", true);
 
-        let Some(EntityType::Insert(insert)) = scene.document.get_entity(handle) else {
+        let Some(EntityType::Insert(insert)) = scene.session.document.get_entity(handle) else {
             panic!("insert missing");
         };
         assert_eq!(moved, 1);

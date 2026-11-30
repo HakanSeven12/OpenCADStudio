@@ -269,18 +269,18 @@ impl Scene {
         // The model viewport takes a copy of the view's background; a view
         // without one clears it, unless the view is what the viewport already
         // shows (the reference leaves the viewport as it is then).
-        if self.current_layout != "Model" && self.active_viewport.is_none() && view.paper_space {
+        if self.session.current_layout != "Model" && self.session.active_viewport.is_none() && view.paper_space {
             self.set_sheet_background(view);
         }
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             if view.background_handle.is_valid() || !unchanged {
-                let background = copy_background(&mut self.document, view.background_handle);
+                let background = copy_background(&mut self.session.document, view.background_handle);
                 self.set_active_background(background);
             }
             if view.visual_style_handle.is_valid() {
                 if let Some(handle) = self.active_tile_vport_handle() {
                     if let Some(value) =
-                        self.document.vports.iter_mut().find(|v| v.handle == handle)
+                        self.session.document.vports.iter_mut().find(|v| v.handle == handle)
                     {
                         value.visual_style_handle = view.visual_style_handle;
                     }
@@ -304,15 +304,15 @@ impl Scene {
         let mut camera = self.navigation_camera();
         named_view_camera(view, &mut camera);
         self.apply_navigation_camera(camera);
-        let background = copy_background(&mut self.document, view.background_handle);
+        let background = copy_background(&mut self.session.document, view.background_handle);
         let mut old = Handle::NULL;
-        if let Some(EntityType::Viewport(value)) = self.document.get_entity_mut(viewport) {
+        if let Some(EntityType::Viewport(value)) = self.session.document.get_entity_mut(viewport) {
             old = std::mem::replace(&mut value.background_handle, background);
             if view.visual_style_handle.is_valid() {
                 value.visual_style_handle = view.visual_style_handle;
             }
         }
-        erase_background(&mut self.document, old);
+        erase_background(&mut self.session.document, old);
         self.notify_viewport_changed(viewport);
         self.epochs.camera_generation += 1;
     }
@@ -322,14 +322,14 @@ impl Scene {
     /// is not drawn over).
     fn set_sheet_background(&mut self, view: &document::tables::View) {
         let sheet = self.current_layout_sheet_viewport_handle();
-        let background = copy_background(&mut self.document, view.background_handle);
-        let old = match self.document.get_entity_mut(sheet) {
+        let background = copy_background(&mut self.session.document, view.background_handle);
+        let old = match self.session.document.get_entity_mut(sheet) {
             Some(EntityType::Viewport(value)) => {
                 std::mem::replace(&mut value.background_handle, background)
             }
             _ => background,
         };
-        erase_background(&mut self.document, old);
+        erase_background(&mut self.session.document, old);
     }
 }
 
@@ -370,12 +370,12 @@ impl Scene {
     /// The background the active model-space viewport shows (null for the
     /// drawing area colour).
     pub fn active_background(&self) -> Handle {
-        if self.current_layout != "Model" {
+        if self.session.current_layout != "Model" {
             // Inside a viewport, that viewport's; the sheet's is not saved
             // with a paper-space view.
             return match self
-                .active_viewport
-                .and_then(|handle| self.document.get_entity(handle))
+                .session.active_viewport
+                .and_then(|handle| self.session.document.get_entity(handle))
             {
                 Some(EntityType::Viewport(value)) => value.background_handle,
                 _ => Handle::NULL,
@@ -383,7 +383,7 @@ impl Scene {
         }
         self.active_tile_vport_handle()
             .and_then(|handle| {
-                self.document
+                self.session.document
                     .vports
                     .iter()
                     .find(|value| value.handle == handle)
@@ -393,10 +393,10 @@ impl Scene {
 
     /// The visual style of the active Model tile's viewport record.
     pub fn active_visual_style(&self) -> Handle {
-        if self.current_layout != "Model" {
+        if self.session.current_layout != "Model" {
             return match self
-                .active_viewport
-                .and_then(|handle| self.document.get_entity(handle))
+                .session.active_viewport
+                .and_then(|handle| self.session.document.get_entity(handle))
             {
                 Some(EntityType::Viewport(value)) => value.visual_style_handle,
                 _ => Handle::NULL,
@@ -404,7 +404,7 @@ impl Scene {
         }
         self.active_tile_vport_handle()
             .and_then(|handle| {
-                self.document
+                self.session.document
                     .vports
                     .iter()
                     .find(|value| value.handle == handle)
@@ -416,7 +416,7 @@ impl Scene {
     /// viewport record, when the drawing has it.
     pub fn set_active_visual_style_named(&mut self, name: &str) {
         let style = self
-            .document
+            .session.document
             .objects
             .iter()
             .find_map(|(handle, object)| match object {
@@ -426,9 +426,9 @@ impl Scene {
                 _ => None,
             });
         let Some(style) = style else { return };
-        if self.current_layout != "Model" {
-            if let Some(handle) = self.active_viewport {
-                if let Some(EntityType::Viewport(value)) = self.document.get_entity_mut(handle) {
+        if self.session.current_layout != "Model" {
+            if let Some(handle) = self.session.active_viewport {
+                if let Some(EntityType::Viewport(value)) = self.session.document.get_entity_mut(handle) {
                     value.visual_style_handle = style;
                 }
             }
@@ -438,7 +438,7 @@ impl Scene {
             return;
         };
         if let Some(value) = self
-            .document
+            .session.document
             .vports
             .iter_mut()
             .find(|value| value.handle == handle)
@@ -452,7 +452,7 @@ impl Scene {
             return;
         };
         let Some(value) = self
-            .document
+            .session.document
             .vports
             .iter_mut()
             .find(|value| value.handle == handle)
@@ -462,7 +462,7 @@ impl Scene {
         let old = std::mem::replace(&mut value.background_handle, background);
         self.epochs.camera_generation += 1;
         if old != background {
-            erase_background(&mut self.document, old);
+            erase_background(&mut self.session.document, old);
         }
     }
 
@@ -506,7 +506,7 @@ impl Scene {
     /// Zoom the active view in/out by a percentage.
     /// factor > 1 = zoom out, factor < 1 = zoom in.
     pub fn zoom_camera(&mut self, factor: f32) {
-        if self.active_viewport.is_some() && self.current_layout != "Model" {
+        if self.session.active_viewport.is_some() && self.session.current_layout != "Model" {
             self.scale_active_viewport(factor as f64, None);
             self.epochs.camera_generation += 1;
             return;
@@ -521,9 +521,9 @@ impl Scene {
     /// paper-space camera and an entered floating viewport use different state,
     /// so the snapshot records whichever one currently owns navigation.
     pub fn remember_current_view(&mut self) {
-        let layout = self.current_layout.clone();
-        if let Some(handle) = self.active_viewport {
-            if let Some(EntityType::Viewport(viewport)) = self.document.get_entity(handle) {
+        let layout = self.session.current_layout.clone();
+        if let Some(handle) = self.session.active_viewport {
+            if let Some(EntityType::Viewport(viewport)) = self.session.document.get_entity(handle) {
                 self.view_state.previous_view = Some(ViewSnapshot::Floating {
                     layout,
                     handle,
@@ -551,8 +551,8 @@ impl Scene {
                 layout,
                 tile,
                 camera,
-            } if self.active_viewport.is_none()
-                && self.current_layout == layout
+            } if self.session.active_viewport.is_none()
+                && self.session.current_layout == layout
                 && (layout != "Model" || self.view_state.active_model_tile.get() == tile) =>
             {
                 let current = ViewSnapshot::Main {
@@ -569,8 +569,8 @@ impl Scene {
                 layout,
                 handle,
                 viewport,
-            } if self.current_layout == layout && self.active_viewport == Some(handle) => {
-                let Some(EntityType::Viewport(current)) = self.document.get_entity(handle) else {
+            } if self.session.current_layout == layout && self.session.active_viewport == Some(handle) => {
+                let Some(EntityType::Viewport(current)) = self.session.document.get_entity(handle) else {
                     self.view_state.previous_view = Some(ViewSnapshot::Floating {
                         layout,
                         handle,
@@ -588,7 +588,7 @@ impl Scene {
                 }
                 let current = current.clone();
                 if let Some(EntityType::Viewport(destination)) =
-                    self.document.get_entity_mut(handle)
+                    self.session.document.get_entity_mut(handle)
                 {
                     destination.view_center = viewport.view_center;
                     destination.view_direction = viewport.view_direction;
@@ -620,8 +620,8 @@ impl Scene {
     /// keeps projection framing on the same visibility and outlier filters as
     /// Zoom Extents instead of accepting every finite cached AABB.
     pub fn refresh_projection_bounds(&mut self) {
-        if self.current_layout != "Model"
-            || self.active_viewport.is_some()
+        if self.session.current_layout != "Model"
+            || self.session.active_viewport.is_some()
             || (self.epochs.projection_bounds_epoch.get() == self.epochs.geometry_epoch
                 && self.view_state.camera.borrow().fitted_model_bounds().is_some())
         {
@@ -682,7 +682,7 @@ impl Scene {
     /// panes are separate shader widgets, so the full-canvas render aspect is
     /// wrong whenever a tiled viewport is active.
     pub(super) fn active_camera_aspect(&self) -> f32 {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             let (canvas_w, canvas_h) = self.selection.borrow().view.vp_size;
             let tiles = self.view_state.model_tiles.borrow();
             let active = self
@@ -704,7 +704,7 @@ impl Scene {
     /// pane, or the whole canvas in a layout. `None` before the first frame.
     pub(super) fn active_camera_pixels(&self) -> Option<(f32, f32)> {
         let (canvas_w, canvas_h) = self.selection.borrow().view.vp_size;
-        let (width, height) = if self.current_layout == "Model" {
+        let (width, height) = if self.session.current_layout == "Model" {
             let tiles = self.view_state.model_tiles.borrow();
             let active = self
                 .view_state.active_model_tile
@@ -728,7 +728,7 @@ impl Scene {
         if min == max {
             return;
         }
-        if self.active_viewport.is_some() && self.current_layout != "Model" {
+        if self.session.active_viewport.is_some() && self.session.current_layout != "Model" {
             self.fit_active_viewport_to_window(min, max);
             return;
         }
@@ -783,7 +783,7 @@ impl Scene {
         if !min.is_finite() || !max.is_finite() {
             return false;
         }
-        if self.active_viewport.is_some() {
+        if self.session.active_viewport.is_some() {
             return self.fit_active_viewport_to_bounds(min, max);
         }
         let aspect = self.active_camera_aspect();
@@ -844,7 +844,7 @@ impl Scene {
         zoom: FindZoom,
     ) -> bool {
         let (attribute, fallback) = {
-            let Some(EntityType::Insert(entity)) = self.document.get_entity(insert) else {
+            let Some(EntityType::Insert(entity)) = self.session.document.get_entity(insert) else {
                 return false;
             };
             let Some(attribute) = entity.attributes.get(index) else {
@@ -873,15 +873,15 @@ impl Scene {
         zoom: FindZoom,
     ) -> bool {
         let (source, transform) = {
-            let Some(EntityType::Insert(insert_entity)) = self.document.get_entity(insert) else {
+            let Some(EntityType::Insert(insert_entity)) = self.session.document.get_entity(insert) else {
                 return false;
             };
-            let Some(source) = self.document.get_entity(entity) else {
+            let Some(source) = self.session.document.get_entity(entity) else {
                 return false;
             };
             let mut visited = Vec::new();
             let Some(inner) = block_entity_transform(
-                &self.document,
+                &self.session.document,
                 &insert_entity.block_name,
                 entity,
                 &mut visited,
@@ -892,7 +892,7 @@ impl Scene {
             (
                 source.clone(),
                 inner.then(&crate::scene::render_graph::insert_transform_at_scale(
-                    &self.document,
+                    &self.session.document,
                     insert_entity,
                     self.display_settings.annotation_scale,
                 )),
@@ -921,7 +921,7 @@ impl Scene {
     }
 
     fn active_camera_target(&self) -> glam::DVec3 {
-        self.active_viewport
+        self.session.active_viewport
             .and_then(|handle| self.camera_for_viewport(handle))
             .map_or_else(|| self.view_state.camera.borrow().target, |camera| camera.target)
     }
@@ -930,8 +930,8 @@ impl Scene {
         if !center.is_finite() {
             return false;
         }
-        if let Some(handle) = self.active_viewport {
-            let Some(EntityType::Viewport(viewport)) = self.document.get_entity_mut(handle) else {
+        if let Some(handle) = self.session.active_viewport {
+            let Some(EntityType::Viewport(viewport)) = self.session.document.get_entity_mut(handle) else {
                 return false;
             };
             if viewport.status.locked {
@@ -983,7 +983,7 @@ impl Scene {
         // Restore the single tile's visual style + grid/snap from the *Active
         // entry, independent of where the camera itself comes from below.
         if let Some(vp) = self
-            .document
+            .session.document
             .vports
             .iter()
             .find(|v| is_active_vport_name(&v.name))
@@ -1006,7 +1006,7 @@ impl Scene {
         // preferred it here — that polluted the file for other CAD programs and
         // is no longer written or read; the view round-trips fine via VPORT.)
         let vp = match self
-            .document
+            .session.document
             .vports
             .iter()
             .find(|v| is_active_vport_name(&v.name))
@@ -1237,7 +1237,7 @@ impl Scene {
     /// into `self.camera`.
     fn restore_model_tiles_from_vports(&mut self) -> bool {
         let active_vports: Vec<document::tables::VPort> = self
-            .document
+            .session.document
             .vports
             .iter()
             .filter(|v| is_active_vport_name(&v.name))
@@ -1285,7 +1285,7 @@ impl Scene {
             .get(self.view_state.active_model_tile.get())
             .map(|t| t.rect);
         let bounds = rect.map(Self::tile_rect_to_vport);
-        self.document
+        self.session.document
             .vports
             .iter()
             .enumerate()
@@ -1298,34 +1298,34 @@ impl Scene {
 
     /// Read the persisted per-viewport UCSFOLLOW bit. Paper space itself never follows.
     pub fn ucs_follow(&self) -> bool {
-        if let Some(handle) = self.active_viewport {
-            return matches!(self.document.get_entity(handle),
+        if let Some(handle) = self.session.active_viewport {
+            return matches!(self.session.document.get_entity(handle),
                 Some(document::EntityType::Viewport(vp)) if vp.status.ucs_follow);
         }
-        if self.current_layout != "Model" {
+        if self.session.current_layout != "Model" {
             return false;
         }
         self.ucs_follow_vport_index()
-            .and_then(|index| self.document.vports.iter().nth(index))
+            .and_then(|index| self.session.document.vports.iter().nth(index))
             .is_some_and(|vp| vp.ucsfollow)
     }
 
     pub fn set_ucs_follow(&mut self, enabled: bool) {
-        if let Some(handle) = self.active_viewport {
-            if let Some(document::EntityType::Viewport(vp)) = self.document.get_entity_mut(handle) {
+        if let Some(handle) = self.session.active_viewport {
+            if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(handle) {
                 vp.status.ucs_follow = enabled;
             }
-        } else if self.current_layout == "Model" {
+        } else if self.session.current_layout == "Model" {
             // Materialize current panes first; saving them preserves the bit by
             // matching their rectangles, even when the active pane is reordered.
             self.save_model_tiles_to_vports();
             if self.ucs_follow_vport_index().is_none() {
-                self.document
+                self.session.document
                     .vports
                     .add_or_replace(document::tables::VPort::new("*Active"));
             }
             if let Some(index) = self.ucs_follow_vport_index() {
-                if let Some(vp) = self.document.vports.iter_mut().nth(index) {
+                if let Some(vp) = self.session.document.vports.iter_mut().nth(index) {
                     vp.ucsfollow = enabled;
                 }
             }
@@ -1348,9 +1348,9 @@ impl Scene {
             }
         }
 
-        let table_handle = self.document.vports.handle();
+        let table_handle = self.session.document.vports.handle();
         let mut active_vports: Vec<document::tables::VPort> = self
-            .document
+            .session.document
             .vports
             .iter()
             .filter(|v| is_active_vport_name(&v.name))
@@ -1359,7 +1359,7 @@ impl Scene {
         let source_vports = active_vports.clone();
         let inherited_vport = active_vports.first().cloned();
         let preserved_vps: Vec<document::tables::VPort> = self
-            .document
+            .session.document
             .vports
             .iter()
             .filter(|v| !is_active_vport_name(&v.name))
@@ -1369,7 +1369,7 @@ impl Scene {
         for vp in preserved_vps {
             new_vports.add_or_replace(vp);
         }
-        self.document.vports = new_vports;
+        self.session.document.vports = new_vports;
 
         let tiles = self.view_state.model_tiles.borrow().clone();
         if tiles.is_empty() {
@@ -1436,11 +1436,11 @@ impl Scene {
             entry.grid_on = tile.grid_on;
             entry.snap_on = tile.snap_on;
             if !entry.handle.is_valid() {
-                entry.handle = self.document.allocate_handle();
+                entry.handle = self.session.document.allocate_handle();
             }
             if cloned && entry.sun_handle.is_valid() {
                 let source_sun = self
-                    .document
+                    .session.document
                     .objects
                     .get(&entry.sun_handle)
                     .and_then(|object| match object {
@@ -1455,22 +1455,22 @@ impl Scene {
                         _ => None,
                     });
                 if let Some(mut sun) = source_sun {
-                    let handle = self.document.allocate_handle();
+                    let handle = self.session.document.allocate_handle();
                     sun.handle = handle;
                     sun.owner = entry.handle;
                     sun.reactors.clear();
                     sun.xdictionary_handle = None;
-                    self.document
+                    self.session.document
                         .objects
                         .insert(handle, document::objects::ObjectType::ClassObject(sun));
                     entry.sun_handle = handle;
                     scene_objects_changed = true;
                 }
             }
-            self.document.vports.add_allow_duplicate(entry);
+            self.session.document.vports.add_allow_duplicate(entry);
         }
         if scene_objects_changed {
-            self.caches.object_data_cache = crate::entities::object_data::build_cache(&self.document);
+            self.caches.object_data_cache = crate::entities::object_data::build_cache(&self.session.document);
             self.caches.lighting_cache.borrow_mut().clear();
         }
     }
@@ -1479,16 +1479,16 @@ impl Scene {
     /// state stays independent per viewport: a model tile in model space, the
     /// layout's sheet viewport in paper space. (#121)
     pub fn set_active_tile_grid_snap(&mut self, grid_on: bool, snap_on: bool) {
-        if self.current_layout != "Model" {
+        if self.session.current_layout != "Model" {
             // Paper space: target the active floating viewport if the user is
             // working inside one, otherwise the layout's sheet viewport. Each
             // viewport keeps its own grid/snap (round-tripped via status flags).
             let h = self
-                .active_viewport
+                .session.active_viewport
                 .filter(|h| h.is_valid())
                 .unwrap_or_else(|| self.current_layout_sheet_viewport_handle());
             if h.is_valid() {
-                if let Some(EntityType::Viewport(vp)) = self.document.get_entity_mut(h) {
+                if let Some(EntityType::Viewport(vp)) = self.session.document.get_entity_mut(h) {
                     vp.status.grid_on = grid_on;
                     vp.status.snap_on = snap_on;
                 }
@@ -1510,13 +1510,13 @@ impl Scene {
     /// on load and whenever the active viewport / tab / layout changes. Reads the
     /// model tile in model space, the sheet viewport in paper space. (#121)
     pub fn active_tile_grid_snap(&self) -> Option<(bool, bool)> {
-        if self.current_layout != "Model" {
+        if self.session.current_layout != "Model" {
             let h = self
-                .active_viewport
+                .session.active_viewport
                 .filter(|h| h.is_valid())
                 .unwrap_or_else(|| self.current_layout_sheet_viewport_handle());
             if h.is_valid() {
-                if let Some(EntityType::Viewport(vp)) = self.document.get_entity(h) {
+                if let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(h) {
                     return Some((vp.status.grid_on, vp.status.snap_on));
                 }
             }
@@ -1541,7 +1541,7 @@ impl Scene {
         // The Layout object already owns the authoritative sheet-viewport
         // handle. Do not scan every drawing entity on each Model↔Paper switch.
         let sheet_vp = match self
-            .document
+            .session.document
             .get_entity(self.current_layout_sheet_viewport_handle())
         {
             Some(EntityType::Viewport(vp)) => Some(vp.clone()),
@@ -1552,9 +1552,9 @@ impl Scene {
             Some(v) if v.view_height.abs() >= 1e-9 => v,
             _ => {
                 // Back-compat: files OCS saved with the named-View side-channel.
-                let view_name = format!("OpenCADStudio_Camera_{}", self.current_layout);
+                let view_name = format!("OpenCADStudio_Camera_{}", self.session.current_layout);
                 let fallback = self
-                    .document
+                    .session.document
                     .views
                     .iter()
                     .find(|v| v.name == view_name)
@@ -1602,7 +1602,7 @@ impl Scene {
             z: view_dir.z as f64,
         };
 
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             self.save_model_tiles_to_vports();
             true
         } else {
@@ -1615,7 +1615,7 @@ impl Scene {
             // The sheet viewport entity is the authoritative paper-space view;
             // it round-trips natively, so no named-View side-channel is needed.
             let sheet_handle = self.current_layout_sheet_viewport_handle();
-            if let Some(EntityType::Viewport(vp)) = self.document.get_entity_mut(sheet_handle) {
+            if let Some(EntityType::Viewport(vp)) = self.session.document.get_entity_mut(sheet_handle) {
                 // Paper-space position is stored in view_center (DCS).
                 vp.view_center = document::types::Vector3::new(target_wcs.x, target_wcs.y, 0.0);
                 vp.view_target = document::types::Vector3::ZERO;
@@ -1643,14 +1643,14 @@ impl Scene {
     }
 
     fn restore_saved_camera_inner(&mut self, initialize_layout: bool) {
-        let restored = if self.current_layout == "Model" {
+        let restored = if self.session.current_layout == "Model" {
             // Tiled-layout restore takes precedence — it sets the camera too.
             // Single-tile files fall through to the *Active branch.
             self.restore_model_tiles_from_vports() || self.apply_active_vport_camera()
         } else {
             // Every paper layout has a full-screen sheet viewport that holds
             // its view; create one if a loaded file lacks it.
-            let layout = self.current_layout.clone();
+            let layout = self.session.current_layout.clone();
             // A layout opening for the first time, as the reference tells
             // it: its page setup was never initialized (a file's layout
             // with no paper), or it was created in this session and not
@@ -1713,11 +1713,11 @@ impl Scene {
                 )
             })
         };
-        let h = &self.document.header;
+        let h = &self.session.document.header;
         let model = sane(h.model_space_extents_min, h.model_space_extents_max);
         // A layout that never recorded its extents (the sentinel, or an
         // empty box at the origin) keeps the model's as before.
-        let extents = if self.current_layout == "Model" {
+        let extents = if self.session.current_layout == "Model" {
             model
         } else {
             sane(h.paper_space_extents_min, h.paper_space_extents_max)
@@ -1758,10 +1758,10 @@ impl Scene {
 
             // Paper entities and viewport borders belong to the sheet. Model
             // content projected through those viewports deliberately does not.
-            let scale = if self.current_layout == "Model" {
+            let scale = if self.session.current_layout == "Model" {
                 crate::scene::annotative::scale_handle_by_name(
-                    &self.document,
-                    &self.document.header.current_annotation_scale,
+                    &self.session.document,
+                    &self.session.document.header.current_annotation_scale,
                 )
             } else {
                 self.paper_annotation_scale_handle()
@@ -1778,7 +1778,7 @@ impl Scene {
                 None,
             ) {
                 let is_infinite = Self::handle_from_wire_name(&wire.name)
-                    .and_then(|handle| self.document.get_entity(handle))
+                    .and_then(|handle| self.session.document.get_entity(handle))
                     .is_some_and(|entity| {
                         matches!(entity, EntityType::XLine(_) | EntityType::Ray(_))
                     });
@@ -1868,7 +1868,7 @@ impl Scene {
         // Include them when framing/reopening an edited definition, even if
         // the block contains parameters only.
         if self.block_edit.block_edit_block == Some(block) {
-            for (_, parameter) in super::block_point_parameter::parameters(&self.document, block) {
+            for (_, parameter) in super::block_point_parameter::parameters(&self.session.document, block) {
                 for point in [
                     parameter.parameter.definition_point,
                     parameter.definition_label_point,
@@ -1877,7 +1877,7 @@ impl Scene {
                     fold!(Some((point, point)));
                 }
             }
-            for parameter in super::block_distance_parameter::parameters(&self.document, block) {
+            for parameter in super::block_distance_parameter::parameters(&self.session.document, block) {
                 let graphic = super::block_distance_parameter::graphic(&parameter);
                 for point in graphic.lines.into_iter().flatten().chain([
                     parameter.native.definition_base_point,
@@ -1887,7 +1887,7 @@ impl Scene {
                     fold!(Some((point, point)));
                 }
             }
-            for parameter in super::block_orientation_parameter::parameters(&self.document, block) {
+            for parameter in super::block_orientation_parameter::parameters(&self.session.document, block) {
                 let graphic = super::block_orientation_parameter::graphic(&parameter);
                 for point in graphic
                     .lines
@@ -1903,35 +1903,35 @@ impl Scene {
                     fold!(Some((point, point)));
                 }
             }
-            let locations = super::block_basepoint::parameter(&self.document, block)
+            let locations = super::block_basepoint::parameter(&self.session.document, block)
                 .map(|(_, p)| p.parameter.definition_point)
                 .into_iter()
                 .chain(
-                    super::block_lookup::parameters(&self.document, block)
+                    super::block_lookup::parameters(&self.session.document, block)
                         .into_iter()
                         .map(|(_, p)| p.parameter.definition_point),
                 )
                 .chain(
-                    super::block_actions::actions(&self.document, block)
+                    super::block_actions::actions(&self.session.document, block)
                         .into_iter()
                         .flat_map(|(handle, a, _, _)| {
                             std::iter::once(a.display_location)
-                                .chain(super::block_actions::frame_outline(&self.document, handle))
+                                .chain(super::block_actions::frame_outline(&self.session.document, handle))
                         }),
                 );
             for point in locations {
                 let point = glam::DVec3::new(point.x, point.y, point.z);
                 fold!(Some((point, point)));
             }
-            if let Some(parameter) = super::block_visibility::parameter(&self.document, block) {
+            if let Some(parameter) = super::block_visibility::parameter(&self.session.document, block) {
                 let point = parameter.def_point;
                 let point = glam::DVec3::new(point.x, point.y, point.z);
                 fold!(Some((point, point)));
             }
         }
         let scale = crate::scene::annotative::scale_handle_by_name(
-            &self.document,
-            &self.document.header.current_annotation_scale,
+            &self.session.document,
+            &self.session.document.header.current_annotation_scale,
         );
         // The resident set is the full, un-culled, LOD-free tessellation the
         // block actually renders from. Culled input would fit only what is
@@ -1944,7 +1944,7 @@ impl Scene {
         let mut stub_bounds = StubBounds::new();
         for wire in wires.iter() {
             let entity = Self::handle_from_wire_name(&wire.name)
-                .and_then(|handle| self.document.get_entity(handle));
+                .and_then(|handle| self.session.document.get_entity(handle));
             // A block whose content draws no wire (3D solids only) leaves a
             // marker carrying just its insertion snap. The content counts
             // through its meshes; the insertion point is no geometry, and a
@@ -1979,7 +1979,7 @@ impl Scene {
         // 3D solids render as meshes, not wires: a drawing of only solids has
         // no wire to fit.
         for (&handle, set) in &self.models.meshes {
-            let Some(entity) = self.document.get_entity(handle) else {
+            let Some(entity) = self.session.document.get_entity(handle) else {
                 continue;
             };
             if !self.mesh_entity_visible(handle)
@@ -2018,7 +2018,7 @@ impl Scene {
         // Raster images, OLE frames and underlays draw as GPU quads; with
         // their frames hidden they carry no wire outline at all.
         for (&handle, image) in &self.models.images {
-            let Some(entity) = self.document.get_entity(handle) else {
+            let Some(entity) = self.session.document.get_entity(handle) else {
                 continue;
             };
             if !self.mesh_entity_visible(handle)
@@ -2087,7 +2087,7 @@ impl Scene {
     }
 
     pub fn fit_all(&mut self) {
-        if self.active_viewport.is_some() {
+        if self.session.active_viewport.is_some() {
             if let Some((mut min, mut max)) = self.model_space_extents() {
                 if min == max {
                     max += glam::Vec3::splat(1.0);
@@ -2097,7 +2097,7 @@ impl Scene {
             }
             return;
         }
-        if self.current_layout != "Model" {
+        if self.session.current_layout != "Model" {
             self.fit_paper_space_extents();
             return;
         }
@@ -2125,7 +2125,7 @@ impl Scene {
     /// Fit model space while including transient locations that affect the
     /// current interaction but are not part of rendered entity geometry.
     pub fn fit_all_with_extra_points(&mut self, points: &[glam::DVec3]) {
-        if self.active_viewport.is_some() || self.current_layout != "Model" {
+        if self.session.active_viewport.is_some() || self.session.current_layout != "Model" {
             self.fit_all();
             return;
         }
@@ -2155,7 +2155,7 @@ impl Scene {
     /// shared, but each tile keeps its own orientation and uses its own screen
     /// aspect when calculating the required zoom.
     pub fn fit_all_model_viewports(&mut self) {
-        if self.current_layout != "Model" || self.view_state.model_tiles.borrow().len() <= 1 {
+        if self.session.current_layout != "Model" || self.view_state.model_tiles.borrow().len() <= 1 {
             self.fit_all();
             return;
         }

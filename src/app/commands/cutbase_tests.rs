@@ -43,7 +43,7 @@ fn type_line(app: &mut OpenCADStudio, text: &str) {
 fn exists(app: &OpenCADStudio, handle: Handle) -> bool {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .is_some()
 }
@@ -63,7 +63,7 @@ fn out(app: &OpenCADStudio) -> String {
 fn line_starts(app: &OpenCADStudio) -> Vec<(f64, f64)> {
     let mut starts: Vec<(f64, f64)> = app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .entities()
         .filter_map(|entity| match entity {
             EntityType::Line(line) => Some((line.start.x, line.start.y)),
@@ -192,10 +192,10 @@ fn cutbase_leaves_objects_on_locked_layers() {
     let i = app.active_tab;
     let mut locked = document::tables::Layer::new("LOCKED");
     locked.flags.locked = true;
-    let _ = app.tabs[i].scene.document.layers.add(locked);
+    let _ = app.tabs[i].scene.session.document.layers.add(locked);
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity_mut(lines[1])
         .unwrap()
         .common_mut()
@@ -291,10 +291,10 @@ fn cutclip_still_cuts_from_the_lower_left_corner_in_one_undo_step() {
         )));
     let mut locked = document::tables::Layer::new("LOCKED");
     locked.flags.locked = true;
-    let _ = app.tabs[i].scene.document.layers.add(locked);
+    let _ = app.tabs[i].scene.session.document.layers.add(locked);
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity_mut(extra)
         .unwrap()
         .common_mut()

@@ -14,7 +14,7 @@ impl Scene {
         source_handle: Handle,
         pick: DVec3,
     ) -> bool {
-        let Some(source_entity) = self.document.get_entity(source_handle) else {
+        let Some(source_entity) = self.session.document.get_entity(source_handle) else {
             return false;
         };
         let Some((source, center, radius, x, y)) =
@@ -22,7 +22,7 @@ impl Scene {
         else {
             return false;
         };
-        let Some(EntityType::Line(target_line)) = self.document.get_entity(target) else {
+        let Some(EntityType::Line(target_line)) = self.session.document.get_entity(target) else {
             return false;
         };
         let Some(mut association) = CenterMarkAssociation::read(&target_line.common.extended_data)
@@ -33,10 +33,10 @@ impl Scene {
         apply_source_geometry(&mut association, center, radius, x, y);
         association.associated = true;
         if self.is_recording_undo() {
-            let before = self.document.get_entity_arc(target);
+            let before = self.session.document.get_entity_arc(target);
             self.record_undo_before(target, before);
         }
-        let Some(EntityType::Line(line)) = self.document.get_entity_mut(target) else {
+        let Some(EntityType::Line(line)) = self.session.document.get_entity_mut(target) else {
             return false;
         };
         update_carrier(line, &association);
@@ -56,7 +56,7 @@ impl Scene {
     ) -> Vec<Handle> {
         if self.caches.associative_centermark_source_cache.borrow().is_none() {
             let mut index: HashMap<Handle, Vec<Handle>> = HashMap::default();
-            for entity in self.document.entities() {
+            for entity in self.session.document.entities() {
                 let EntityType::Line(line) = entity else {
                     continue;
                 };
@@ -97,7 +97,7 @@ impl Scene {
             .associative_centermark_dependents(&changed)
             .into_iter()
             .filter_map(|handle| {
-                let EntityType::Line(line) = self.document.get_entity(handle)? else {
+                let EntityType::Line(line) = self.session.document.get_entity(handle)? else {
                     return None;
                 };
                 let association = CenterMarkAssociation::read(&line.common.extended_data)?;
@@ -108,17 +108,17 @@ impl Scene {
         let mut result = Vec::new();
         for (handle, mut association) in candidates {
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(handle);
+                let before = self.session.document.get_entity_arc(handle);
                 self.record_undo_before(handle, before);
             }
             if let Some((center, radius, x, y)) =
-                resolve_source(&self.document, &association.source)
+                resolve_source(&self.session.document, &association.source)
             {
                 apply_source_geometry(&mut association, center, radius, x, y);
             } else {
                 association.associated = false;
             }
-            if let Some(EntityType::Line(line)) = self.document.get_entity_mut(handle) {
+            if let Some(EntityType::Line(line)) = self.session.document.get_entity_mut(handle) {
                 update_carrier(line, &association);
                 result.push((handle, ChangeKind::Modified));
             }
@@ -131,7 +131,7 @@ impl Scene {
         let candidates: Vec<_> = handles
             .iter()
             .filter_map(|handle| {
-                let EntityType::Line(line) = self.document.get_entity(*handle)? else {
+                let EntityType::Line(line) = self.session.document.get_entity(*handle)? else {
                     return None;
                 };
                 let mut association = CenterMarkAssociation::read(&line.common.extended_data)?;
@@ -153,10 +153,10 @@ impl Scene {
             .collect();
         for (handle, association) in &candidates {
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(*handle);
+                let before = self.session.document.get_entity_arc(*handle);
                 self.record_undo_before(*handle, before);
             }
-            if let Some(EntityType::Line(line)) = self.document.get_entity_mut(*handle) {
+            if let Some(EntityType::Line(line)) = self.session.document.get_entity_mut(*handle) {
                 update_carrier(line, association);
             }
         }
@@ -178,13 +178,13 @@ impl Scene {
         let candidates: Vec<_> = handles
             .iter()
             .filter_map(|handle| {
-                let EntityType::Line(line) = self.document.get_entity(*handle)? else {
+                let EntityType::Line(line) = self.session.document.get_entity(*handle)? else {
                     return None;
                 };
                 let mut association = CenterMarkAssociation::read(&line.common.extended_data)?;
                 if associated {
                     let (center, radius, x, y) =
-                        resolve_source(&self.document, &association.source)?;
+                        resolve_source(&self.session.document, &association.source)?;
                     apply_source_geometry(&mut association, center, radius, x, y);
                 }
                 association.associated = associated;
@@ -193,10 +193,10 @@ impl Scene {
             .collect();
         for (handle, association) in &candidates {
             if self.is_recording_undo() {
-                let before = self.document.get_entity_arc(*handle);
+                let before = self.session.document.get_entity_arc(*handle);
                 self.record_undo_before(*handle, before);
             }
-            if let Some(EntityType::Line(line)) = self.document.get_entity_mut(*handle) {
+            if let Some(EntityType::Line(line)) = self.session.document.get_entity_mut(*handle) {
                 update_carrier(line, association);
             }
         }

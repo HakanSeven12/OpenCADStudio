@@ -3796,7 +3796,7 @@ impl Scene {
             if source_ref.entity == target_ref.entity {
                 return Err("Smooth requires two different entities.");
             }
-            let Some(EntityType::Spline(spline)) = self.document.get_entity(source_ref.entity)
+            let Some(EntityType::Spline(spline)) = self.session.document.get_entity(source_ref.entity)
             else {
                 return Err("Smooth requires an open spline as its first reference.");
             };
@@ -3811,10 +3811,10 @@ impl Scene {
             let Some(_) = target_ref.marker else {
                 return Err("Smooth requires a target endpoint.");
             };
-            let Some(target) = self.document.get_entity(target_ref.entity) else {
+            let Some(target) = self.session.document.get_entity(target_ref.entity) else {
                 return Err("Smooth target does not exist.");
             };
-            if !smooth_refs_share_plane(&self.document, source_ref, target_curve_ref) {
+            if !smooth_refs_share_plane(&self.session.document, source_ref, target_curve_ref) {
                 return Err("Smooth requires both curves to lie on the same plane.");
             }
             let Some(target_jet) = smooth_target_jet(target, target_ref, target_curve_ref) else {
@@ -3829,10 +3829,10 @@ impl Scene {
             return Ok(());
         }
         if kind == ConstraintKind::Concentric {
-            if !concentric_refs_share_plane(&self.document, refs) {
+            if !concentric_refs_share_plane(&self.session.document, refs) {
                 return Err("Concentric requires two supported circular curves on the same plane.");
             }
-            if !refs_share_supported_plane(&self.document, refs) {
+            if !refs_share_supported_plane(&self.session.document, refs) {
                 if refs[0].entity == refs[1].entity {
                     return Err(
                         "Concentric cannot move two curved segments of the same object on this plane.",
@@ -3841,7 +3841,7 @@ impl Scene {
                 return Ok(());
             }
         }
-        if !refs_share_supported_plane(&self.document, refs) {
+        if !refs_share_supported_plane(&self.session.document, refs) {
             return Err(
                 "Constraint references must be supported entities on the same world-XY plane.",
             );
@@ -3870,7 +3870,7 @@ impl Scene {
         let mut system = System::new();
         let mut cache = HashMap::new();
         if build_constraint(
-            &self.document,
+            &self.session.document,
             &mut system,
             &mut cache,
             &self.parametrics.named_parameters,
@@ -4002,7 +4002,7 @@ impl Scene {
                 };
                 for &index in scopes {
                     let scope = self.parametrics.parametric_constraints[index].scope;
-                    let missing_before = self.undo_recording.as_ref().is_some_and(|recording| {
+                    let missing_before = self.session.undo_recording.as_ref().is_some_and(|recording| {
                         !recording.parametric_constraints_before.contains_key(&scope)
                     });
                     if missing_before {
@@ -4075,7 +4075,7 @@ impl Scene {
                 let scope = self.parametrics.parametric_constraints[index].scope;
                 // First-touch wins: an image recorded earlier in this
                 // transaction still holds the entry this drop removes.
-                let missing_before = self.undo_recording.as_ref().is_some_and(|recording| {
+                let missing_before = self.session.undo_recording.as_ref().is_some_and(|recording| {
                     !recording.parametric_constraints_before.contains_key(&scope)
                 });
                 if missing_before {
@@ -4095,7 +4095,7 @@ impl Scene {
         // persistent Fixed pins to, and (under CONSTRAINTSOLVEMODE) what
         // sizes are retained from.
         let mut originals: HashMap<Handle, std::sync::Arc<EntityType>> = self
-            .undo_recording
+            .session.undo_recording
             .as_ref()
             .into_iter()
             .flat_map(|recording| recording.before.iter())
@@ -4146,7 +4146,7 @@ impl Scene {
                 self.parametrics.parametric_constraints[i].constraints.iter().collect();
             let solve = |retain_lengths: bool| {
                 solve_scope(
-                    &self.document,
+                    &self.session.document,
                     &self.parametrics.named_parameters,
                     &self.parametrics.parametric_constraints[i].local_parameters,
                     &view,
@@ -4216,7 +4216,7 @@ impl Scene {
                     }
                     _ => new_entity,
                 };
-                let before = self.document.get_entity_arc(handle);
+                let before = self.session.document.get_entity_arc(handle);
                 // A handle the solve names but the document no longer holds is
                 // not geometry the solve moved.
                 let moved = before
@@ -4225,7 +4225,7 @@ impl Scene {
                 if let Some(before) = before {
                     self.record_undo_before(handle, Some(before));
                 }
-                if let Some(slot) = self.document.get_entity_mut(handle) {
+                if let Some(slot) = self.session.document.get_entity_mut(handle) {
                     *slot = new_entity;
                 }
                 if moved {
@@ -4285,7 +4285,7 @@ impl Scene {
             // commit path recomputes and stores them for the badges), so the
             // per-move `diagnose`/`classify_redundant` work is skipped.
             let Some((solved, _dof, _conflicts, _)) = solve_scope(
-                &self.document,
+                &self.session.document,
                 &self.parametrics.named_parameters,
                 &set.local_parameters,
                 &component,
@@ -4438,12 +4438,12 @@ mod tests {
                 for reference in refs.iter().rev() {
                     set.add(ConstraintKind::Fixed, vec![*reference], None);
                 }
-                let ordered = constraints_in_drawing_order(&scene.document, &set);
+                let ordered = constraints_in_drawing_order(&scene.session.document, &set);
                 assert_eq!(ordered.iter().map(|c| c.refs[0]).collect::<Vec<_>>(), refs);
                 assert_eq!(
-                    super::polyline_ref_order(&scene.document, ParametricRef::segment(handle, 1)),
+                    super::polyline_ref_order(&scene.session.document, ParametricRef::segment(handle, 1)),
                     super::polyline_ref_order(
-                        &scene.document,
+                        &scene.session.document,
                         ParametricRef::segment_midpoint(handle, 1)
                     )
                 );
@@ -4477,7 +4477,7 @@ mod tests {
                 None,
             );
         }
-        let ordered = constraints_in_drawing_order(&scene.document, &set);
+        let ordered = constraints_in_drawing_order(&scene.session.document, &set);
         assert_eq!(
             ordered.iter().map(|c| c.id).collect::<Vec<_>>(),
             vec![2, 1, 0]
@@ -4510,7 +4510,7 @@ mod tests {
             vec![ParametricRef::whole(line)],
             None,
         );
-        let ordered = constraints_in_drawing_order(&scene.document, &set);
+        let ordered = constraints_in_drawing_order(&scene.session.document, &set);
         assert_eq!(
             ordered.iter().map(|c| c.id).collect::<Vec<_>>(),
             vec![0, 1, 2]
@@ -4566,8 +4566,8 @@ mod tests {
                 for (kind, refs) in constraints {
                     set.add(kind, refs, None);
                 }
-                let before = scene.document.get_entity(handle).unwrap().clone();
-                let Some(EntityType::LwPolyline(polyline)) = scene.document.get_entity_mut(handle)
+                let before = scene.session.document.get_entity(handle).unwrap().clone();
+                let Some(EntityType::LwPolyline(polyline)) = scene.session.document.get_entity_mut(handle)
                 else {
                     panic!("polyline")
                 };
@@ -4632,10 +4632,10 @@ mod tests {
                 None,
             );
             let originals =
-                [a, b].map(|handle| (handle, scene.document.get_entity(handle).unwrap().clone()));
+                [a, b].map(|handle| (handle, scene.session.document.get_entity(handle).unwrap().clone()));
             let handle = if vertical { b } else { a };
             let target = Vector3::new(6.0, 3.0, 0.0);
-            let Some(EntityType::Line(line)) = scene.document.get_entity_mut(handle) else {
+            let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(handle) else {
                 panic!("line")
             };
             if marker == 0 {
@@ -4650,7 +4650,7 @@ mod tests {
                 &originals,
             );
             for (handle, entity) in solved {
-                *scene.document.get_entity_mut(handle).unwrap() = entity;
+                *scene.session.document.get_entity_mut(handle).unwrap() = entity;
             }
             let expected = if marker == 0 {
                 [
@@ -4669,7 +4669,7 @@ mod tests {
                 ]
             };
             for (handle, points) in [a, b].into_iter().zip(expected) {
-                let Some(EntityType::Line(line)) = scene.document.get_entity(handle) else {
+                let Some(EntityType::Line(line)) = scene.session.document.get_entity(handle) else {
                     panic!("line")
                 };
                 assert!(
@@ -4776,7 +4776,7 @@ mod tests {
         ];
         let handle = scene.add_entity(EntityType::LwPolyline(polyline));
         let mut system = ocs_constraints::system::System::new();
-        let geometry = super::register_entity(&scene.document, &mut system, handle).unwrap();
+        let geometry = super::register_entity(&scene.session.document, &mut system, handle).unwrap();
         let segment = geometry.arc_segment(0).expect("expected an arc segment");
 
         assert!((system.store().get(segment.arc.circle.rad) - 5.0).abs() < 1.0e-9);
@@ -4811,11 +4811,11 @@ mod tests {
             (xline, super::ChangeKind::Modified),
         ]);
 
-        let Some(EntityType::Ray(ray)) = scene.document.get_entity(ray) else {
+        let Some(EntityType::Ray(ray)) = scene.session.document.get_entity(ray) else {
             panic!("expected ray")
         };
         assert!(ray.direction.y.abs() < 1e-7);
-        let Some(EntityType::XLine(xline)) = scene.document.get_entity(xline) else {
+        let Some(EntityType::XLine(xline)) = scene.session.document.get_entity(xline) else {
             panic!("expected construction line")
         };
         assert!(xline.direction.x.abs() < 1e-7);
@@ -4849,9 +4849,9 @@ mod tests {
         scene.begin_undo_recording();
         // A real command (Move, grip-drag commit, ...) records its own
         // before-image before mutating.
-        let before_a = scene.document.get_entity_arc(a);
+        let before_a = scene.session.document.get_entity_arc(a);
         scene.record_undo_before(a, before_a);
-        if let Some(EntityType::Line(l)) = scene.document.get_entity_mut(a) {
+        if let Some(EntityType::Line(l)) = scene.session.document.get_entity_mut(a) {
             l.end = Vector3::new(10.0, 6.0, 0.0);
         }
         scene.bump_entities(&[(a, super::ChangeKind::Modified)]);
@@ -4984,11 +4984,11 @@ mod tests {
         );
         scene.parametrics.parametric_constraints.push(set);
 
-        let a_before = scene.document.get_entity(a).unwrap().clone();
-        if let Some(EntityType::Line(l)) = scene.document.get_entity_mut(a) {
+        let a_before = scene.session.document.get_entity(a).unwrap().clone();
+        if let Some(EntityType::Line(l)) = scene.session.document.get_entity_mut(a) {
             l.end = Vector3::new(2.0, 10.0, 0.0);
         }
-        let b_before = scene.document.get_entity(b).cloned();
+        let b_before = scene.session.document.get_entity(b).cloned();
 
         let solved = scene.solve_parametric_constraints_preview(
             &[a],
@@ -4997,7 +4997,7 @@ mod tests {
             &[(a, a_before)],
         );
         assert_eq!(
-            scene.document.get_entity(b),
+            scene.session.document.get_entity(b),
             b_before.as_ref(),
             "preview must not mutate the document"
         );
@@ -5006,7 +5006,7 @@ mod tests {
                 .iter()
                 .find(|(candidate, _)| *candidate == handle)
                 .map(|(_, entity)| entity)
-                .unwrap_or_else(|| scene.document.get_entity(handle).unwrap())
+                .unwrap_or_else(|| scene.session.document.get_entity(handle).unwrap())
         };
         let EntityType::Line(moved_a) = solved_entity(a) else {
             panic!("expected a Line")
@@ -5058,14 +5058,14 @@ mod tests {
         ];
         scene.parametrics.parametric_constraints.push(set);
 
-        if let Some(EntityType::Line(line)) = scene.document.get_entity_mut(b) {
+        if let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(b) {
             line.start.y += 10.0;
             line.end.y += 10.0;
         }
         scene.bump_entities(&[(b, super::ChangeKind::Modified)]);
 
         let endpoints = |handle| {
-            let EntityType::Line(line) = scene.document.get_entity(handle).unwrap() else {
+            let EntityType::Line(line) = scene.session.document.get_entity(handle).unwrap() else {
                 panic!("expected a line")
             };
             (line.start, line.end)
@@ -5110,7 +5110,7 @@ mod tests {
 
         scene.bump_entities(&[(carrier, super::ChangeKind::Modified)]);
 
-        let EntityType::Line(line) = scene.document.get_entity(carrier).unwrap() else {
+        let EntityType::Line(line) = scene.session.document.get_entity(carrier).unwrap() else {
             panic!("expected line");
         };
         let midpoint = (line.start + line.end) * 0.5;
@@ -5152,7 +5152,7 @@ mod tests {
 
         scene.bump_entities(&[(anchor, super::ChangeKind::Modified)]);
 
-        let EntityType::Spline(spline) = scene.document.get_entity(spline).unwrap() else {
+        let EntityType::Spline(spline) = scene.session.document.get_entity(spline).unwrap() else {
             panic!("expected spline");
         };
         let end = spline.control_points.last().copied().unwrap();
@@ -5187,13 +5187,13 @@ mod tests {
                 None,
             );
 
-        if let Some(EntityType::Line(line)) = scene.document.get_entity_mut(target) {
+        if let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(target) {
             line.start.y = 1.0;
             line.end.y = 1.0;
         }
         scene.bump_entities(&[(target, super::ChangeKind::Modified)]);
 
-        let EntityType::Spline(spline) = scene.document.get_entity(spline).unwrap() else {
+        let EntityType::Spline(spline) = scene.session.document.get_entity(spline).unwrap() else {
             panic!("expected spline");
         };
         let curve = crate::entities::spline::nurbs3(spline).unwrap();
@@ -5238,7 +5238,7 @@ mod tests {
 
         scene.bump_entities(&[(target, super::ChangeKind::Modified)]);
 
-        let EntityType::Spline(spline) = scene.document.get_entity(spline).unwrap() else {
+        let EntityType::Spline(spline) = scene.session.document.get_entity(spline).unwrap() else {
             panic!("expected spline");
         };
         let curve = crate::entities::spline::nurbs3(spline).unwrap();
@@ -5283,7 +5283,7 @@ mod tests {
 
         scene.bump_entities(&[(target, super::ChangeKind::Modified)]);
 
-        let EntityType::Spline(source) = scene.document.get_entity(source).unwrap() else {
+        let EntityType::Spline(source) = scene.session.document.get_entity(source).unwrap() else {
             panic!("expected spline");
         };
         let curve = crate::entities::spline::nurbs3(source).unwrap();
@@ -5324,10 +5324,10 @@ mod tests {
             &[],
         );
 
-        let EntityType::Circle(first_circle) = scene.document.get_entity(first).unwrap() else {
+        let EntityType::Circle(first_circle) = scene.session.document.get_entity(first).unwrap() else {
             panic!("expected circle");
         };
-        let EntityType::Circle(second_circle) = scene.document.get_entity(second).unwrap() else {
+        let EntityType::Circle(second_circle) = scene.session.document.get_entity(second).unwrap() else {
             panic!("expected circle");
         };
         assert!(first_circle.center_wcs().length() < 1.0e-9);
@@ -5359,7 +5359,7 @@ mod tests {
             None,
         );
         let driven_center = Vector3::new(8.0, 0.0, -3.0);
-        *scene.document.get_entity_mut(handles[2]).unwrap() =
+        *scene.session.document.get_entity_mut(handles[2]).unwrap() =
             EntityType::Circle(spatial_circle(driven_center, 3.0));
 
         scene.bump_entities_with_parametric_driven(
@@ -5368,7 +5368,7 @@ mod tests {
         );
 
         for handle in handles {
-            let EntityType::Circle(circle) = scene.document.get_entity(handle).unwrap() else {
+            let EntityType::Circle(circle) = scene.session.document.get_entity(handle).unwrap() else {
                 panic!("expected circle");
             };
             assert!((circle.center_wcs() - driven_center).length() < 1.0e-9);

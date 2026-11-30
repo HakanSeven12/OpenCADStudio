@@ -1109,7 +1109,7 @@ impl OpenCADStudio {
             let scene = &mut self.tabs[i].scene;
             for (page, mut entity) in placed.drain(..) {
                 let definition = crate::modules::insert::pdf_attach::ensure_underlay_definition(
-                    &mut scene.document,
+                    &mut scene.session.document,
                     document::entities::UnderlayType::Dgn,
                     &path,
                     &page,
@@ -1259,7 +1259,7 @@ fn write_reference_drawing(
 ) -> Result<(), String> {
     let mut scene = crate::scene::Scene::new();
     place_converted(&mut scene, converted, &Naming::Number);
-    crate::io::save(&scene.document, target)
+    crate::io::save(&scene.session.document, target)
 }
 
 /// Adds converted objects to a drawing under the naming rule; returns the
@@ -1271,28 +1271,28 @@ fn place_converted(
 ) -> HashMap<String, String> {
     let mut layers: HashMap<String, String> = HashMap::new();
     for (name, color) in &converted.layers {
-        let doc = &scene.document;
+        let doc = &scene.session.document;
         let taken = |n: &str| doc.layers.iter().any(|l| l.name.eq_ignore_ascii_case(n));
         let target = naming.name('l', name, &taken);
         if !scene
-            .document
+            .session.document
             .layers
             .iter()
             .any(|l| l.name.eq_ignore_ascii_case(&target))
         {
             let mut layer = document::tables::Layer::new(target.as_str());
-            layer.handle = scene.document.allocate_handle();
+            layer.handle = scene.session.document.allocate_handle();
             layer.color = *color;
             if converted.layers_off.contains(name) {
                 layer.flags.off = true;
             }
-            let _ = scene.document.layers.add(layer);
+            let _ = scene.session.document.layers.add(layer);
         }
         layers.insert(name.clone(), target);
     }
     let mut styles: HashMap<String, String> = HashMap::new();
     for (name, font) in &converted.styles {
-        let doc = &scene.document;
+        let doc = &scene.session.document;
         let taken = |n: &str| {
             doc.text_styles
                 .iter()
@@ -1300,15 +1300,15 @@ fn place_converted(
         };
         let target = naming.name('s', name, &taken);
         if !scene
-            .document
+            .session.document
             .text_styles
             .iter()
             .any(|s| s.name.eq_ignore_ascii_case(&target))
         {
             let mut style = document::tables::TextStyle::new(target.as_str());
-            style.handle = scene.document.allocate_handle();
+            style.handle = scene.session.document.allocate_handle();
             style.font_file = font.clone();
-            let _ = scene.document.text_styles.add(style);
+            let _ = scene.session.document.text_styles.add(style);
         }
         styles.insert(name.clone(), target);
     }
@@ -1317,7 +1317,7 @@ fn place_converted(
     // values, the drawing's style of the same name (else the current one).
     let mut dim_styles: HashMap<String, String> = HashMap::new();
     for (name, values) in &converted.dim_styles {
-        let doc = &scene.document;
+        let doc = &scene.session.document;
         let taken = |n: &str| {
             doc.dim_styles
                 .iter()
@@ -1325,12 +1325,12 @@ fn place_converted(
         };
         let target = naming.name('s', name, &taken);
         if !scene
-            .document
+            .session.document
             .dim_styles
             .iter()
             .any(|s| s.name.eq_ignore_ascii_case(&target))
         {
-            let doc = &scene.document;
+            let doc = &scene.session.document;
             let base = values.clone().or_else(|| {
                 doc.dim_styles
                     .iter()
@@ -1351,7 +1351,7 @@ fn place_converted(
                     .cloned()
                     .unwrap_or_else(|| style.dimtxsty.clone());
                 if let Some(t) = scene
-                    .document
+                    .session.document
                     .text_styles
                     .iter()
                     .find(|t| t.name.eq_ignore_ascii_case(&text))
@@ -1359,16 +1359,16 @@ fn place_converted(
                     style.dimtxsty = t.name.clone();
                     style.dimtxsty_handle = t.handle;
                 }
-                let arrow = crate::entities::arrowheads::resolve(&mut scene.document, "_Closed");
+                let arrow = crate::entities::arrowheads::resolve(&mut scene.session.document, "_Closed");
                 style.dimblk1 = arrow.unwrap_or(document::Handle::NULL);
                 style.dimblk2 = style.dimblk1;
                 style.dimldrblk =
-                    crate::entities::arrowheads::resolve(&mut scene.document, "_None")
+                    crate::entities::arrowheads::resolve(&mut scene.session.document, "_None")
                         .unwrap_or(document::Handle::NULL);
             }
             style.name = target.clone();
-            style.handle = scene.document.allocate_handle();
-            let _ = scene.document.dim_styles.add(style);
+            style.handle = scene.session.document.allocate_handle();
+            let _ = scene.session.document.dim_styles.add(style);
         }
         dim_styles.insert(name.clone(), target);
     }
@@ -1376,7 +1376,7 @@ fn place_converted(
     // Names the drawing has or this import gave, upper-cased: one lookup
     // each, however many blocks the file brings.
     let mut claimed: std::collections::HashSet<String> = scene
-        .document
+        .session.document
         .block_records
         .iter()
         .map(|b| b.name.to_ascii_uppercase())
@@ -1430,12 +1430,12 @@ fn place_converted(
     let mut names = Vec::new();
     for (name, entities) in converted.blocks {
         let target = &blocks[&name];
-        if scene.document.block_records.get(target).is_some() {
+        if scene.session.document.block_records.get(target).is_some() {
             continue;
         }
         let entities = entities
             .into_iter()
-            .map(|e| placed_dimension_text(&scene.document, fix(e)))
+            .map(|e| placed_dimension_text(&scene.session.document, fix(e)))
             .collect();
         if let Ok((record, handles)) =
             scene.define_block_from_owned_entities_unbumped(entities, target, glam::DVec3::ZERO)
@@ -1451,7 +1451,7 @@ fn place_converted(
     }
     let mut handles = Vec::new();
     for entity in converted.entities {
-        let entity = placed_dimension_text(&scene.document, fix(entity));
+        let entity = placed_dimension_text(&scene.session.document, fix(entity));
         handles.push(scene.add_entity(entity));
     }
     scene.bind_outline_hatches(&handles);
@@ -1606,7 +1606,7 @@ mod dgn_worker_tests {
     fn lines(app: &OpenCADStudio, i: usize) -> usize {
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|e| matches!(e, document::EntityType::Line(_)))
             .count()
@@ -2003,7 +2003,7 @@ mod dgn_worker_tests {
         translate.references = ReferenceMode::Translate;
         let _ = app.place_dgn_import(i, &translate, prepared);
         let written = folder.join("site-Default.dwg").is_file();
-        let document = &app.tabs[i].scene.document;
+        let document = &app.tabs[i].scene.session.document;
         let inserts: Vec<String> = document
             .entities()
             .filter_map(|e| match e {
@@ -2047,7 +2047,7 @@ mod dgn_worker_tests {
     fn reference_layers(app: &OpenCADStudio, i: usize) -> usize {
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .filter(|layer| layer.name.starts_with("site - Default|"))
@@ -2076,7 +2076,7 @@ mod dgn_worker_tests {
         assert!(on_worker, "the worker writes the drawing");
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("site - Default")
             .is_some());
@@ -2102,7 +2102,7 @@ mod dgn_worker_tests {
         );
         assert!(app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("site - Default")
             .is_none());

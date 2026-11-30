@@ -7,13 +7,13 @@ impl OpenCADStudio {
     pub(super) fn set_current_layer_name(&mut self, tab: usize, layer: &str) -> Result<(), String> {
         let handle = self.tabs[tab]
             .scene
-            .document
+            .session.document
             .layers
             .get(layer)
             .map(|entry| entry.handle)
             .ok_or_else(|| format!("layer {layer:?} does not exist"))?;
-        self.tabs[tab].scene.document.header.current_layer_name = layer.to_owned();
-        self.tabs[tab].scene.document.header.current_layer_handle = handle;
+        self.tabs[tab].scene.session.document.header.current_layer_name = layer.to_owned();
+        self.tabs[tab].scene.session.document.header.current_layer_handle = handle;
         self.tabs[tab].active_layer = layer.to_owned();
         self.tabs[tab].layers.current_layer = layer.to_owned();
         self.tabs[tab].dirty = true;
@@ -26,7 +26,7 @@ impl OpenCADStudio {
     pub(super) fn load_layer_state_editor(&mut self, selected: Option<String>) {
         let i = self.active_tab;
         if let Some(name) = selected {
-            if let Some(state) = self.tabs[i].scene.document.layer_state(&name) {
+            if let Some(state) = self.tabs[i].scene.session.document.layer_state(&name) {
                 self.layer_state_name_buf = state.name.clone();
                 self.layer_state_description_buf = state.description;
                 self.layer_state_selected = Some(state.name);
@@ -37,7 +37,7 @@ impl OpenCADStudio {
         self.layer_state_description_buf.clear();
         let names: Vec<String> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layer_states()
             .into_iter()
             .map(|state| state.name)
@@ -60,7 +60,7 @@ impl OpenCADStudio {
     /// the panel + dropdown reflect the change. See #39.
     pub(super) fn refresh_layer_panel(&mut self) {
         let i = self.active_tab;
-        let doc_layers = self.tabs[i].scene.document.layers.clone();
+        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
         let vp_info = self.tabs[i].scene.viewport_list();
         let names_before: Vec<String> = self.tabs[i]
             .layers
@@ -95,7 +95,7 @@ impl OpenCADStudio {
 
     /// Pick up layers an entity edit registered on the fly (`ensure_layer`).
     pub(super) fn sync_registered_layers(&mut self, tab: usize) {
-        if !std::mem::take(&mut self.tabs[tab].scene.layer_table_dirty) {
+        if !std::mem::take(&mut self.tabs[tab].scene.session.layer_table_dirty) {
             return;
         }
         self.tabs[tab].dirty = true;
@@ -104,7 +104,7 @@ impl OpenCADStudio {
 
     pub(super) fn sync_ribbon_layers(&mut self) {
         let i = self.active_tab;
-        self.ribbon.group_selection = self.tabs[i].scene.document.header.pick_style & 1 != 0;
+        self.ribbon.group_selection = self.tabs[i].scene.session.document.header.pick_style & 1 != 0;
         // The Start (welcome) tab has no document — leave the layer and
         // linetype dropdowns empty instead of showing a placeholder "0".
         if self.tabs[i].is_start {
@@ -114,8 +114,8 @@ impl OpenCADStudio {
             return;
         }
         let active = self.tabs[i].active_layer.clone();
-        let vp_column = self.tabs[i].scene.active_viewport.and_then(|vp| {
-            (self.tabs[i].scene.current_layout != "Model")
+        let vp_column = self.tabs[i].scene.session.active_viewport.and_then(|vp| {
+            (self.tabs[i].scene.session.current_layout != "Model")
                 .then(|| {
                     self.tabs[i]
                         .layers
@@ -160,7 +160,7 @@ impl OpenCADStudio {
         self.ribbon.set_layers(infos, &active);
         let mut states: Vec<String> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layer_states()
             .into_iter()
             .map(|state| state.name)
@@ -169,7 +169,7 @@ impl OpenCADStudio {
         self.ribbon.layer_states = states;
         let lt_items: Vec<ui::properties::LinetypeItem> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .line_types
             .iter()
             .map(|lt| {
@@ -181,7 +181,7 @@ impl OpenCADStudio {
                 let art = crate::io::linetypes::extract_pattern(&lt.description);
                 ui::properties::LinetypeItem { name, art }
             })
-            .chain(catalog_linetype_items(&self.tabs[i].scene.document))
+            .chain(catalog_linetype_items(&self.tabs[i].scene.session.document))
             .collect();
         self.tabs[i].layers.sync_linetypes(lt_items.clone());
         self.ribbon.set_available_linetypes(lt_items);
@@ -197,7 +197,7 @@ impl OpenCADStudio {
                 .set_styles(vec![], "", vec![], "", vec![], "", vec![], "");
             return;
         }
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
 
         let text_names: Vec<String> = doc
             .text_styles

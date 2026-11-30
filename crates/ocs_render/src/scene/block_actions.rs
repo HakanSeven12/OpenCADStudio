@@ -1435,9 +1435,9 @@ pub fn sync_representation(
     }
     let evaluated = doc.clone();
     let mut scene = crate::scene::Scene::new();
-    scene.document = doc.clone();
+    scene.session.document = doc.clone();
     representation::reconcile(&mut scene, definition, name, &evaluated)?;
-    *doc = scene.document;
+    *doc = scene.session.document;
     Ok(())
 }
 

@@ -612,7 +612,7 @@ pub fn is_self_attach(
 /// The drawing's existing reference for `name`, if any (case-insensitive).
 pub fn existing_reference(scene: &Scene, name: &str) -> Option<String> {
     scene
-        .document
+        .session.document
         .block_records
         .iter()
         .find(|br| {
@@ -706,7 +706,7 @@ pub fn prepare_named_xref_definition_with(
         return existing;
     }
     let taken: Vec<String> = scene
-        .document
+        .session.document
         .block_records
         .iter()
         .map(|b| b.name.clone())
@@ -715,7 +715,7 @@ pub fn prepare_named_xref_definition_with(
     let store_path = stored_path(request, host_file);
 
     let mut br = BlockRecord::new(&block_name);
-    br.handle = scene.document.allocate_handle();
+    br.handle = scene.session.document.allocate_handle();
     br.flags = BlockFlags {
         is_xref: !request.overlay,
         is_xref_overlay: request.overlay,
@@ -727,10 +727,10 @@ pub fn prepare_named_xref_definition_with(
     };
     br.xref_path = store_path.clone();
     let key = br.handle;
-    let _ = scene.document.block_records.add(br);
+    let _ = scene.session.document.block_records.add(br);
 
     // BLOCK / ENDBLK markers linked through the record.
-    crate::io::xref::ensure_block_entities(&mut scene.document, &block_name);
+    crate::io::xref::ensure_block_entities(&mut scene.session.document, &block_name);
 
     // Load this reference only.
     let (_, base_dir) = xref_read_inputs(request, host_file);
@@ -738,7 +738,7 @@ pub fn prepare_named_xref_definition_with(
         (Some(read), Some(_)) => {
             let mut result = Vec::new();
             crate::io::xref::merge_xref_reads(
-                &mut scene.document,
+                &mut scene.session.document,
                 vec![(block_name.clone(), store_path, key, read)],
                 &mut result,
                 None,
@@ -746,7 +746,7 @@ pub fn prepare_named_xref_definition_with(
         }
         (None, Some(base_dir)) => {
             let keys: rustc_hash::FxHashSet<document::types::Handle> = [key].into_iter().collect();
-            let _ = crate::io::xref::resolve_xrefs_for_keys(&mut scene.document, &base_dir, &keys);
+            let _ = crate::io::xref::resolve_xrefs_for_keys(&mut scene.session.document, &base_dir, &keys);
         }
         (_, None) => {}
     }

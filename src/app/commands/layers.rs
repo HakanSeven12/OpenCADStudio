@@ -25,7 +25,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn set_layer_on_from_command(&mut self, i: usize, layer: &str, on: bool) {
         // The current layer cannot be turned off: the next object drawn would
         // land on a hidden layer. `-LAYER` refuses the same request.
-        if !on && layer == self.tabs[i].scene.document.header.current_layer_name {
+        if !on && layer == self.tabs[i].scene.session.document.header.current_layer_name {
             self.command_line.push_error(
                 crate::tf!("Cannot turn off layer \"{}\". It is the CURRENT layer.", layer)
                     .as_ref(),
@@ -37,7 +37,7 @@ impl OpenCADStudio {
         }
         let names = vec![layer.to_string()];
         let undo = self.begin_layer_undo(i, "LAYOFF", &names);
-        if let Some(record) = self.tabs[i].scene.document.layers.get_mut(layer) {
+        if let Some(record) = self.tabs[i].scene.session.document.layers.get_mut(layer) {
             if on {
                 record.turn_on();
             } else {
@@ -90,7 +90,7 @@ impl OpenCADStudio {
                         .collect();
                     let current = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .current_layer_name
                         .clone();
@@ -110,7 +110,7 @@ impl OpenCADStudio {
                         .collect();
                     let undo = self.begin_layer_undo(i, "LAYOFF", &names);
                     for name in &names {
-                        if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                        if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                             dl.turn_off();
                         }
                     }
@@ -145,8 +145,8 @@ impl OpenCADStudio {
                     // Inside a layout viewport the pick freezes the layer in
                     // that viewport only, the way VPLAYER Freeze does. (#3401)
                     let scene = &self.tabs[i].scene;
-                    if scene.current_layout != "Model" {
-                        if let Some(vp) = scene.active_viewport {
+                    if scene.session.current_layout != "Model" {
+                        if let Some(vp) = scene.session.active_viewport {
                             self.handle_vp_layer_update(vp, layers.into_iter().collect(), vec![]);
                             self.tabs[i].scene.deselect_all();
                             return Some(Task::none());
@@ -154,7 +154,7 @@ impl OpenCADStudio {
                     }
                     let current = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .current_layer_name
                         .clone();
@@ -174,7 +174,7 @@ impl OpenCADStudio {
                         .collect();
                     let undo = self.begin_layer_undo(i, "LAYFRZ", &names);
                     for name in &names {
-                        if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                        if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                             dl.freeze();
                         }
                     }
@@ -211,7 +211,7 @@ impl OpenCADStudio {
                     .map(|(code, label)| (label, units::short(code), None))
                     .collect();
                 let current = crate::t!(units::label(
-                    self.tabs[i].scene.document.header.insertion_units
+                    self.tabs[i].scene.session.document.header.insertion_units
                 ));
                 self.command_line
                     .push_info(crate::tf!("DWGUNITS  current unit: {current}").as_ref());
@@ -273,7 +273,7 @@ impl OpenCADStudio {
                 }
                 let resolved = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .names()
                     .find(|k| k.eq_ignore_ascii_case(name))
@@ -296,7 +296,7 @@ impl OpenCADStudio {
                 }
                 let handles: Vec<document::Handle> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .entities()
                     .filter(|e| e.common().layer == layer)
                     .map(|e| e.common().handle)
@@ -306,7 +306,7 @@ impl OpenCADStudio {
                 if !handles.is_empty() {
                     self.tabs[i].scene.erase_entities(&handles);
                 }
-                self.tabs[i].scene.document.layers.remove(&layer);
+                self.tabs[i].scene.session.document.layers.remove(&layer);
                 self.tabs[i].dirty = true;
                 self.refresh_layer_panel();
                 self.command_line.push_output(
@@ -346,7 +346,7 @@ impl OpenCADStudio {
                 }
                 let keys: Vec<String> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .names()
                     .map(|s| s.to_string())
@@ -416,7 +416,7 @@ impl OpenCADStudio {
                 };
                 match sub.as_str() {
                     "" | "?" | "LIST" => {
-                        let states = self.tabs[i].scene.document.layer_states();
+                        let states = self.tabs[i].scene.session.document.layer_states();
                         if states.is_empty() {
                             self.command_line.push_info(
                                 crate::t!(
@@ -440,14 +440,14 @@ impl OpenCADStudio {
                         } else {
                             let description = self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .layer_state(arg)
                                 .map(|state| state.description)
                                 .unwrap_or_default();
                             self.push_undo_snapshot(i, "LAYERSTATE SAVE");
                             self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .capture_layer_state(arg, description);
                             self.tabs[i].dirty = true;
                             self.command_line
@@ -459,7 +459,7 @@ impl OpenCADStudio {
                             self.command_line.push_info(
                                 crate::t!("Usage: LAYERSTATE RESTORE <name> [filter]").as_ref(),
                             );
-                        } else if self.tabs[i].scene.document.layer_state(arg).is_none() {
+                        } else if self.tabs[i].scene.session.document.layer_state(arg).is_none() {
                             self.command_line.push_error(
                                 crate::tf!("LAYERSTATE: no saved state named \"{arg}\".").as_ref(),
                             );
@@ -473,7 +473,7 @@ impl OpenCADStudio {
                             };
                             let names: Vec<String> = self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .layers
                                 .iter()
                                 .map(|layer| layer.name.clone())
@@ -482,7 +482,7 @@ impl OpenCADStudio {
                             let n = self.restore_layer_state_filtered(i, arg, mask);
                             self.tabs[i].active_layer = self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .header
                                 .current_layer_name
                                 .clone();
@@ -504,11 +504,11 @@ impl OpenCADStudio {
                             self.command_line.push_info(
                                 crate::t!("Usage: LAYERSTATE RENAME <old> <new>").as_ref(),
                             );
-                        } else if self.tabs[i].scene.document.layer_state(arg).is_none() {
+                        } else if self.tabs[i].scene.session.document.layer_state(arg).is_none() {
                             self.command_line.push_error(
                                 crate::tf!("LAYERSTATE: no saved state named \"{arg}\".").as_ref(),
                             );
-                        } else if self.tabs[i].scene.document.layer_state(new_name).is_some() {
+                        } else if self.tabs[i].scene.session.document.layer_state(new_name).is_some() {
                             self.command_line.push_error(
                                 crate::tf!(
                                     "LAYERSTATE: a state named \"{new_name}\" already exists."
@@ -519,7 +519,7 @@ impl OpenCADStudio {
                             self.push_undo_snapshot(i, "LAYERSTATE RENAME");
                             if self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .rename_layer_state(arg, new_name)
                             {
                                 self.tabs[i].dirty = true;
@@ -538,13 +538,13 @@ impl OpenCADStudio {
                         if arg.is_empty() {
                             self.command_line
                                 .push_info(crate::t!("Usage: LAYERSTATE DELETE <name>").as_ref());
-                        } else if self.tabs[i].scene.document.layer_state(arg).is_none() {
+                        } else if self.tabs[i].scene.session.document.layer_state(arg).is_none() {
                             self.command_line.push_error(
                                 crate::tf!("LAYERSTATE: no saved state named \"{arg}\".").as_ref(),
                             );
                         } else {
                             self.push_undo_snapshot(i, "LAYERSTATE DELETE");
-                            self.tabs[i].scene.document.delete_layer_state(arg);
+                            self.tabs[i].scene.session.document.delete_layer_state(arg);
                             self.tabs[i].dirty = true;
                             self.command_line
                                 .push_output(crate::tf!("LAYERSTATE: deleted \"{arg}\".").as_ref());
@@ -557,7 +557,7 @@ impl OpenCADStudio {
                                 crate::t!("Usage: LAYERSTATE EXPORT <name> <file.las>").as_ref(),
                             );
                         } else {
-                            match self.tabs[i].scene.document.layer_state(arg) {
+                            match self.tabs[i].scene.session.document.layer_state(arg) {
                                 Some(state) => {
                                     match std::fs::write(path_text, layer_state_to_las(&state)) {
                                         Ok(()) => self.command_line.push_output(
@@ -629,7 +629,7 @@ impl OpenCADStudio {
                     let names: Vec<String> = layers.iter().cloned().collect();
                     let undo = self.begin_layer_undo(i, "LAYLCK", &names);
                     for name in &layers {
-                        if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                        if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                             dl.lock();
                         }
                     }
@@ -661,13 +661,13 @@ impl OpenCADStudio {
                     // layer. See #93.
                     let handle = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .layers
                         .get(&layer)
                         .map(|l| l.handle)
                         .unwrap_or(document::types::Handle::NULL);
-                    self.tabs[i].scene.document.header.current_layer_name = layer.clone();
-                    self.tabs[i].scene.document.header.current_layer_handle = handle;
+                    self.tabs[i].scene.session.document.header.current_layer_name = layer.clone();
+                    self.tabs[i].scene.session.document.header.current_layer_handle = handle;
                     self.tabs[i].active_layer = layer.clone();
                     self.ribbon.active_layer = layer.clone();
                     self.tabs[i].layers.current_layer = layer.clone();
@@ -681,14 +681,14 @@ impl OpenCADStudio {
             "LAYON" => {
                 let names = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .map(|l| l.name.clone())
                     .collect::<Vec<_>>();
                 let undo = self.begin_layer_undo(i, "LAYON", &names);
                 for name in &names {
-                    if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                    if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                         dl.turn_on();
                     }
                 }
@@ -703,14 +703,14 @@ impl OpenCADStudio {
             "LAYTHW" => {
                 let names = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .map(|l| l.name.clone())
                     .collect::<Vec<_>>();
                 let undo = self.begin_layer_undo(i, "LAYTHW", &names);
                 for name in &names {
-                    if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                    if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                         dl.thaw();
                     }
                 }
@@ -744,7 +744,7 @@ impl OpenCADStudio {
                     let names: Vec<String> = layers.iter().cloned().collect();
                     let undo = self.begin_layer_undo(i, "LAYULK", &names);
                     for name in &layers {
-                        if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                        if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                             dl.unlock();
                         }
                     }
@@ -794,14 +794,14 @@ impl OpenCADStudio {
 
             // ISOLATEOBJECTS — hide every object except the current selection
             "ISOLATEOBJECTS" => {
-                if self.tabs[i].scene.selection_set.selected.is_empty() {
+                if self.tabs[i].scene.session.selection_set.selected.is_empty() {
                     self.command_line.push_error(
                         crate::t!("ISOLATEOBJECTS: select the objects to isolate first.").as_ref(),
                     );
                 } else {
-                    let n = self.tabs[i].scene.selection_set.selected.len();
+                    let n = self.tabs[i].scene.session.selection_set.selected.len();
                     let before = self.tabs[i].scene.visibility.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+                    let selected_before = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
                     self.tabs[i].scene.isolate_selected();
                     self.push_object_visibility_history(
                         i,
@@ -817,14 +817,14 @@ impl OpenCADStudio {
 
             // HIDEOBJECTS — hide the current selection
             "HIDEOBJECTS" => {
-                if self.tabs[i].scene.selection_set.selected.is_empty() {
+                if self.tabs[i].scene.session.selection_set.selected.is_empty() {
                     self.command_line.push_error(
                         crate::t!("HIDEOBJECTS: select the objects to hide first.").as_ref(),
                     );
                 } else {
-                    let n = self.tabs[i].scene.selection_set.selected.len();
+                    let n = self.tabs[i].scene.session.selection_set.selected.len();
                     let before = self.tabs[i].scene.visibility.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+                    let selected_before = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
                     self.tabs[i].scene.hide_selected();
                     self.push_object_visibility_history(i, "HIDEOBJECTS", before, selected_before);
                     self.refresh_properties();
@@ -841,7 +841,7 @@ impl OpenCADStudio {
                 let session = self.tabs[i].scene.is_isolation_active();
                 if session {
                     let before = self.tabs[i].scene.visibility.object_isolation.clone();
-                    let selected_before = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+                    let selected_before = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
                     self.tabs[i].scene.end_isolation();
                     self.push_object_visibility_history(
                         i,
@@ -890,7 +890,7 @@ impl OpenCADStudio {
                 let undo = self.begin_layer_undo(i, "LAYUNISO", &names);
                 let mut changed = Vec::new();
                 for saved in &state.layers {
-                    let Some(current) = self.tabs[i].scene.document.layers.get_mut(&saved.name)
+                    let Some(current) = self.tabs[i].scene.session.document.layers.get_mut(&saved.name)
                     else {
                         continue;
                     };
@@ -960,7 +960,7 @@ impl OpenCADStudio {
 
                 let resolved = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .names()
                     .find(|name| name.eq_ignore_ascii_case(&requested))
@@ -994,7 +994,7 @@ impl OpenCADStudio {
                     let count = handles.len();
 
                     self.apply_property_op(i, "QLAYER", &handles, |app, handle| {
-                        if let Some(entity) = app.tabs[i].scene.document.get_entity_mut(handle) {
+                        if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                             crate::scene::view::dispatch::apply_common_prop(
                                 entity, "layer", &layer,
                             );
@@ -1026,7 +1026,7 @@ impl OpenCADStudio {
                 } else {
                     let layer = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .current_layer_name
                         .clone();
@@ -1036,7 +1036,7 @@ impl OpenCADStudio {
                         .collect();
                     self.push_undo_snapshot(i, "LAYCUR");
                     for handle in &editable {
-                        if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(*handle) {
+                        if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*handle) {
                             entity.common_mut().layer = layer.clone();
                         }
                     }
@@ -1083,7 +1083,7 @@ impl OpenCADStudio {
                 // Consume the preselection so it cannot become a destination.
                 self.tabs[i].scene.deselect_all();
                 let last = self.tabs[i].last_matchprop_src;
-                let last = match self.tabs[i].scene.document.get_entity(last) {
+                let last = match self.tabs[i].scene.session.document.get_entity(last) {
                     Some(_) => last,
                     None => document::Handle::NULL,
                 };
@@ -1208,7 +1208,7 @@ impl OpenCADStudio {
                                 .unwrap_or_default();
                             handles.retain(|handle| {
                                 adding != members.contains(handle)
-                                    && self.tabs[i].scene.document.get_entity(*handle).is_some()
+                                    && self.tabs[i].scene.session.document.get_entity(*handle).is_some()
                             });
                             if handles.is_empty() {
                                 self.command_line.push_info(
@@ -1475,7 +1475,7 @@ impl OpenCADStudio {
             .map(|mapping| {
                 let from = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .names()
                     .find(|name| name.eq_ignore_ascii_case(&mapping.from))
@@ -1488,7 +1488,7 @@ impl OpenCADStudio {
                     target.name.clone()
                 } else if let Some(layer) = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .find(|layer| layer.name.eq_ignore_ascii_case(&mapping.to))
@@ -1503,7 +1503,7 @@ impl OpenCADStudio {
         let current = self.tabs[i].active_layer.clone();
         let sources: Vec<String> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .names()
             .map(str::to_string)
@@ -1750,7 +1750,7 @@ impl OpenCADStudio {
             Ok(state) => {
                 let name = state.name.clone();
                 self.push_undo_snapshot(i, "LAYERSTATE IMPORT");
-                self.tabs[i].scene.document.store_layer_state(state);
+                self.tabs[i].scene.session.document.store_layer_state(state);
                 self.tabs[i].dirty = true;
                 self.command_line.push_output(
                     crate::tf!("LAYERSTATE: imported \"{name}\" from {path_text}.").as_ref(),
@@ -1774,7 +1774,7 @@ impl OpenCADStudio {
     fn ask_drawing_units_scale(&mut self, name: &str) {
         use crate::modules::draw::units;
         let i = self.active_tab;
-        let from = self.tabs[i].scene.document.header.insertion_units;
+        let from = self.tabs[i].scene.session.document.header.insertion_units;
         let scales = units::code_for_keyword(name).is_some_and(|to| {
             to != from
                 && units::conversion_factor(from, to).is_some_and(|f| (f - 1.0).abs() > 1e-12)
@@ -1804,7 +1804,7 @@ impl OpenCADStudio {
                 .push_error(crate::t!("DWGUNITS: not a unit this drawing can use.").as_ref());
             return Task::none();
         };
-        let from = self.tabs[i].scene.document.header.insertion_units;
+        let from = self.tabs[i].scene.session.document.header.insertion_units;
         if from == to {
             let label = units::label(to);
             self.command_line
@@ -1813,7 +1813,7 @@ impl OpenCADStudio {
         }
 
         self.push_undo_snapshot(i, "DWGUNITS");
-        self.tabs[i].scene.document.header.insertion_units = to;
+        self.tabs[i].scene.session.document.header.insertion_units = to;
         self.tabs[i].scene.insertion_units_changed(from);
 
         let factor = units::conversion_factor(from, to).filter(|f| (f - 1.0).abs() > 1e-12);
@@ -1857,14 +1857,14 @@ impl OpenCADStudio {
         // lifted for the duration and put back.
         let relocked: Vec<String> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .filter(|layer| layer.is_locked())
             .map(|layer| layer.name.clone())
             .collect();
         for name in &relocked {
-            if let Some(layer) = self.tabs[i].scene.document.layers.get_mut(name) {
+            if let Some(layer) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                 layer.flags.locked = false;
             }
         }
@@ -1876,7 +1876,7 @@ impl OpenCADStudio {
             },
         );
         for name in &relocked {
-            if let Some(layer) = self.tabs[i].scene.document.layers.get_mut(name) {
+            if let Some(layer) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                 layer.flags.locked = true;
             }
         }
@@ -1886,7 +1886,7 @@ impl OpenCADStudio {
         // sheet grew with the model and its scales stay.
         let scaled: std::collections::HashSet<document::Handle> = handles.iter().copied().collect();
         let mut reframed = 0usize;
-        for entity in self.tabs[i].scene.document.entities_mut() {
+        for entity in self.tabs[i].scene.session.document.entities_mut() {
             let handle = entity.common().handle;
             let document::entities::EntityType::Viewport(vp) = entity else {
                 continue;
@@ -1925,13 +1925,13 @@ impl OpenCADStudio {
 
         if self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .annotation_scale_value
             .abs()
             > 1.0e-12
         {
-            self.tabs[i].scene.document.header.annotation_scale_value /= factor;
+            self.tabs[i].scene.session.document.header.annotation_scale_value /= factor;
         }
         // Sizes the drawing keeps as settings rather than as geometry: dash
         // lengths, default heights and widths, the radii the fillet and chamfer
@@ -1939,7 +1939,7 @@ impl OpenCADStudio {
         // changed, so they change with it or the next line drawn comes out at
         // the old scale. Angles and screen-relative sizes are left alone —
         // PDSIZE is a percentage of the screen when negative.
-        let header = &mut self.tabs[i].scene.document.header;
+        let header = &mut self.tabs[i].scene.session.document.header;
         for length in [
             &mut header.linetype_scale,
             &mut header.current_entity_linetype_scale,
@@ -1968,7 +1968,7 @@ impl OpenCADStudio {
         // units and multiplies them by DIMSCALE, so moving that one factor
         // rescales the whole style. Zero means "take it from the viewport",
         // which is not a length and stays as it is.
-        for style in self.tabs[i].scene.document.dim_styles.iter_mut() {
+        for style in self.tabs[i].scene.session.document.dim_styles.iter_mut() {
             if style.dimscale.abs() > 1e-12 {
                 style.dimscale *= factor;
             }
@@ -2154,7 +2154,7 @@ impl OpenCADStudio {
         let current_layer = self.tabs[i].active_layer.clone();
         let before: Vec<(String, document::tables::Layer)> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .map(|layer| (layer.name.clone(), layer.clone()))
@@ -2178,7 +2178,7 @@ impl OpenCADStudio {
 
         let undo = self.begin_layer_undo(i, "LAYISO", &names);
         for name in &names {
-            if let Some(layer) = self.tabs[i].scene.document.layers.get_mut(name) {
+            if let Some(layer) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                 match mode {
                     crate::app::tab_document::LayisoMode::Off => layer.turn_off(),
                     // A locked layer already draws faded; its saved
@@ -2190,7 +2190,7 @@ impl OpenCADStudio {
 
         let after_by_name: std::collections::HashMap<_, _> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .map(|layer| (layer.name.clone(), layer.clone()))
@@ -2244,7 +2244,7 @@ impl OpenCADStudio {
         use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
         let Some(layer) = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get(layer)
             .map(|l| l.handle)
@@ -2256,7 +2256,7 @@ impl OpenCADStudio {
         };
         self.push_undo_snapshot(i, "VP Color".to_string());
         let scene = &mut self.tabs[i].scene;
-        scene.document.set_layer_viewport_override(
+        scene.session.document.set_layer_viewport_override(
             layer,
             Kind::LayerViewportColorOverride,
             viewport,
@@ -2264,7 +2264,7 @@ impl OpenCADStudio {
         );
         scene.bump_geometry();
         self.tabs[i].dirty = true;
-        let doc_layers = self.tabs[i].scene.document.layers.clone();
+        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
         let vp_info = self.tabs[i].scene.viewport_list();
         self.tabs[i]
             .layers
@@ -2291,11 +2291,11 @@ impl OpenCADStudio {
         let scene = &mut self.tabs[i].scene;
         // The active viewport, or else the viewports selected on the sheet:
         // a state picked with a viewport selected drives that viewport (#3673).
-        let viewports: Vec<document::Handle> = if scene.current_layout == "Model" {
+        let viewports: Vec<document::Handle> = if scene.session.current_layout == "Model" {
             Vec::new()
-        } else if let Some(active) = scene.active_viewport.filter(|handle| {
+        } else if let Some(active) = scene.session.active_viewport.filter(|handle| {
             matches!(
-                scene.document.get_entity(*handle),
+                scene.session.document.get_entity(*handle),
                 Some(EntityType::Viewport(_))
             )
         }) {
@@ -2308,7 +2308,7 @@ impl OpenCADStudio {
                 .map(|(handle, _)| handle)
                 .collect()
         };
-        let document = &mut scene.document;
+        let document = &mut scene.session.document;
         if viewports.is_empty() {
             let Some(mask) = only else {
                 return document.restore_layer_state(name).unwrap_or(0);
@@ -2491,7 +2491,7 @@ impl OpenCADStudio {
             }
         }
         scene.bump_geometry();
-        let doc_layers = self.tabs[i].scene.document.layers.clone();
+        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
         let vp_info = self.tabs[i].scene.viewport_list();
         self.tabs[i]
             .layers
@@ -2706,12 +2706,12 @@ impl OpenCADStudio {
     pub(in crate::app) fn merge_layers(&mut self, i: usize, sources: Vec<String>, target: String) {
         // Validate the whole operation before the one snapshot or any mutation.
         if sources.is_empty()
-            || !self.tabs[i].scene.document.layers.contains(&target)
+            || !self.tabs[i].scene.session.document.layers.contains(&target)
             || sources.iter().any(|src| {
                 src == "0"
                     || src == &target
                     || src.eq_ignore_ascii_case(&self.tabs[i].active_layer)
-                    || !self.tabs[i].scene.document.layers.contains(src)
+                    || !self.tabs[i].scene.session.document.layers.contains(src)
             })
         {
             return;

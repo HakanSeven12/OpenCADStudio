@@ -34,7 +34,7 @@ impl OpenCADStudio {
         let name = self.mlstyle_selected.clone();
         self.tabs[tab]
             .scene
-            .document
+            .session.document
             .objects
             .values_mut()
             .find_map(|object| match object {
@@ -48,7 +48,7 @@ impl OpenCADStudio {
         let name = self.mlstyle_selected.clone();
         let Some((description, start_angle, end_angle, fill_color, elements)) = self.tabs[tab]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {
@@ -119,7 +119,7 @@ impl OpenCADStudio {
         let name = self.tablestyle_selected.clone();
         self.tabs[tab]
             .scene
-            .document
+            .session.document
             .objects
             .values_mut()
             .find_map(|o| match o {
@@ -134,7 +134,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn load_tablestyle_bufs(&mut self, tab: usize) {
         let text_styles: Vec<(String, document::Handle)> = self.tabs[tab]
             .scene
-            .document
+            .session.document
             .text_styles
             .iter()
             .map(|style| (style.name.clone(), style.handle))
@@ -205,7 +205,7 @@ impl OpenCADStudio {
     /// made again. The window's transaction keeps them as they were.
     pub(in crate::app) fn drop_table_style_pictures(&mut self, tab: usize) {
         use document::objects::ObjectType;
-        let doc = &self.tabs[tab].scene.document;
+        let doc = &self.tabs[tab].scene.session.document;
         let Some(style) = doc.objects.iter().find_map(|(handle, object)| match object {
             ObjectType::TableStyle(style) if style.name == self.tablestyle_selected => {
                 Some(*handle)
@@ -229,7 +229,7 @@ impl OpenCADStudio {
         for handle in tables {
             self.style_stage_keep_entity(tab, handle);
             if let Some(document::EntityType::Table(table)) =
-                self.tabs[tab].scene.document.get_entity_mut(handle)
+                self.tabs[tab].scene.session.document.get_entity_mut(handle)
             {
                 table.block_record_handle = None;
             }
@@ -241,7 +241,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn selected_textstyle_is_read_only(&self) -> bool {
         self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .text_styles
             .get(&self.textstyle_selected)
             .is_none_or(|style| style.xref_dependent || style.name.contains('|'))
@@ -249,7 +249,7 @@ impl OpenCADStudio {
 
     /// Load the selected text style into the editor's draft.
     pub(in crate::app) fn load_textstyle_draft(&mut self, tab: usize) {
-        let doc = &self.tabs[tab].scene.document;
+        let doc = &self.tabs[tab].scene.session.document;
         // One walk of the drawing gives the list's counts and the texts of
         // every style.
         let users = crate::app::text_style_users::users_by_style(doc);
@@ -280,7 +280,7 @@ impl OpenCADStudio {
             |handle| self.text_style_baseline(handle),
             self.tabs[self.active_tab]
                 .scene
-                .document
+                .session.document
                 .text_styles
                 .iter()
                 .map(|s| {
@@ -308,17 +308,17 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let cur = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .current_text_style_name
             .clone();
-        let exists = self.tabs[i].scene.document.text_styles.get(&cur).is_some();
+        let exists = self.tabs[i].scene.session.document.text_styles.get(&cur).is_some();
         self.textstyle_selected = if exists {
             cur
         } else {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .text_styles
                 .iter()
                 .next()
@@ -329,10 +329,10 @@ impl OpenCADStudio {
         // The head marks a missing font before the list is first opened.
         self.textstyle_font_picker.open = false;
         self.textstyle_font_picker
-            .refresh(&self.tabs[i].scene.document, false);
+            .refresh(&self.tabs[i].scene.session.document, false);
         self.textstyle_bigfont_picker.open = false;
         self.textstyle_bigfont_picker
-            .refresh_bigfont(&self.tabs[i].scene.document);
+            .refresh_bigfont(&self.tabs[i].scene.session.document);
         self.active_modal = Some(crate::app::ModalKind::TextStyle);
         self.textstyle_card = None;
         self.textstyle_context = None;
@@ -355,7 +355,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let edited = self.textstyle_draft.resolved();
         let orientation = edited.annotative && self.textstyle_draft.orientation;
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         if let Some(s) = doc.text_styles.get_mut(&self.textstyle_selected) {
             if *s != edited {
                 *s = edited;
@@ -370,7 +370,7 @@ impl OpenCADStudio {
         !self.selected_textstyle_is_read_only()
             && self.tabs[self.active_tab]
                 .scene
-                .document
+                .session.document
                 .text_styles
                 .get(&self.textstyle_selected)
                 .is_some_and(|stored| self.textstyle_draft.is_modified(stored))
@@ -406,7 +406,7 @@ impl OpenCADStudio {
             }
             Pending::SetCurrent => {
                 if !self.selected_textstyle_is_read_only() {
-                    self.tabs[i].scene.document.header.current_text_style_name =
+                    self.tabs[i].scene.session.document.header.current_text_style_name =
                         self.textstyle_selected.clone();
                     self.sync_ribbon_styles();
                 }
@@ -428,7 +428,7 @@ impl OpenCADStudio {
                 let name = self.textstyle_selected.clone();
                 // Standard and the current style cannot be deleted at all.
                 if name.eq_ignore_ascii_case("Standard")
-                    || name == self.tabs[i].scene.document.header.current_text_style_name
+                    || name == self.tabs[i].scene.session.document.header.current_text_style_name
                 {
                     return Task::none();
                 }
@@ -497,7 +497,7 @@ impl OpenCADStudio {
                 }
                 let name = name.trim().to_string();
                 let source = self.textstyle_selected.clone();
-                let handle = self.tabs[i].scene.document.allocate_handle();
+                let handle = self.tabs[i].scene.session.document.allocate_handle();
                 if !self.clone_style_as(StyleKind::Text, &source, &name, handle) {
                     return Task::none();
                 }
@@ -505,7 +505,7 @@ impl OpenCADStudio {
                 // changes not yet applied included.
                 let mut copy = self.textstyle_draft.resolved();
                 let orientation = copy.annotative && self.textstyle_draft.orientation;
-                let doc = &mut self.tabs[i].scene.document;
+                let doc = &mut self.tabs[i].scene.session.document;
                 if let Some(style) = doc.text_styles.get_mut(&name) {
                     copy.name = style.name.clone();
                     copy.handle = style.handle;
@@ -581,7 +581,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn textstyle_list(
         &self,
     ) -> (Vec<String>, Vec<crate::ui::style::style_manager::StyleRow>) {
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         let current = &doc.header.current_text_style_name;
         let mut rows: Vec<(String, crate::ui::style::style_manager::StyleRow)> = doc
             .text_styles
@@ -620,7 +620,7 @@ impl OpenCADStudio {
         &self,
         edited: &document::tables::TextStyle,
     ) -> crate::ui::style::textstyle::Preview {
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         let resolved = crate::entities::text_support::resolve_text_style_record(edited, doc);
         let ttf = !edited.true_type_font.trim().is_empty();
         let mut font_label = if ttf {
@@ -680,7 +680,7 @@ impl OpenCADStudio {
     /// Whether a table of the selected style uses the named cell style.
     pub(in crate::app) fn table_cell_style_in_use(&self, tab: usize, name: &str) -> bool {
         use document::objects::ObjectType;
-        let document = &self.tabs[tab].scene.document;
+        let document = &self.tabs[tab].scene.session.document;
         let found = document
             .objects
             .iter()
@@ -825,7 +825,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.clear_preview_wire();
         let is_table = handle.is_some_and(|handle| {
             matches!(
-                self.tabs[i].scene.document.get_entity(handle),
+                self.tabs[i].scene.session.document.get_entity(handle),
                 Some(document::EntityType::Table(_))
             )
         });
@@ -844,14 +844,14 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let picked =
             table.and_then(
-                |handle| match self.tabs[i].scene.document.get_entity(handle) {
+                |handle| match self.tabs[i].scene.session.document.get_entity(handle) {
                     Some(document::EntityType::Table(table)) => Some(table.as_ref().clone()),
                     _ => None,
                 },
             );
         let selected = self.tablestyle_selected.clone();
         if let Some(mut template) = picked {
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             let style_handle = document
                 .objects
                 .iter()
@@ -900,7 +900,7 @@ impl OpenCADStudio {
             old
         });
         if let Some(old) = old {
-            self.tabs[i].scene.document.objects.remove(&old);
+            self.tabs[i].scene.session.document.objects.remove(&old);
         }
         Task::none()
     }
@@ -908,10 +908,10 @@ impl OpenCADStudio {
     pub(super) fn on_ml_style_dialog_open(&mut self) -> Task<Message> {
         use document::objects::ObjectType;
         let i = self.active_tab;
-        let cur = self.tabs[i].scene.document.header.multiline_style.clone();
+        let cur = self.tabs[i].scene.session.document.header.multiline_style.clone();
         let exists = self.tabs[i]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .any(|o| matches!(o, ObjectType::MLineStyle(s) if s.name == cur));
@@ -920,7 +920,7 @@ impl OpenCADStudio {
         } else {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .objects
                 .values()
                 .find_map(|o| {

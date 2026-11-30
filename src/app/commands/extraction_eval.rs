@@ -49,7 +49,7 @@ impl OpenCADStudio {
             range,
         } in updates
         {
-            let document = &mut self.tabs[i].scene.document;
+            let document = &mut self.tabs[i].scene.session.document;
             let Some(document::EntityType::Table(table)) = document.get_entity_mut(table_handle)
             else {
                 continue;
@@ -92,13 +92,13 @@ impl OpenCADStudio {
         if std::mem::take(&mut self.extraction_checked) || i >= self.tabs.len() {
             return None;
         }
-        let dxeval = annotation_data::dxeval(&self.tabs[i].scene.document);
+        let dxeval = annotation_data::dxeval(&self.tabs[i].scene.session.document);
         let automatic = event != EVENT_OPEN && dxeval & (event << 4) != 0;
         if !automatic && dxeval & event == 0 {
             return None;
         }
         let outdated = annotation_data::outdated_extraction_tables(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             self.tabs[i].current_path.as_deref(),
         );
         if outdated.is_empty() {
@@ -184,13 +184,13 @@ impl OpenCADStudio {
         {
             return None;
         }
-        let current = annotation_data::dxeval(&self.tabs[i].scene.document);
+        let current = annotation_data::dxeval(&self.tabs[i].scene.session.document);
         let value = value.trim();
         match value.parse::<i32>() {
             Ok(n) if (0..=511).contains(&n) => {
                 if n != current {
                     crate::io::set_drawing_variable(
-                        &mut self.tabs[i].scene.document,
+                        &mut self.tabs[i].scene.session.document,
                         "DXEVAL",
                         &n.to_string(),
                     );

@@ -294,9 +294,9 @@ fn block_action_foreign_or_malformed_native_dependencies_fail_atomically() {
     for invalid in 1..6 {
         let mut f = fixture(Kind::Move);
         let mut scene = crate::scene::Scene::new();
-        scene.document = f.doc;
+        scene.session.document = f.doc;
         scene.define_block_raw("FOREIGN", Vector3::ZERO, vec![]);
-        f.doc = scene.document;
+        f.doc = scene.session.document;
         let foreign_definition = f.doc.block_records.get("FOREIGN").unwrap().handle;
         let foreign = point::create(
             &mut f.doc,

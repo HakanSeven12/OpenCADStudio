@@ -13,7 +13,7 @@ fn fixture() -> (Scene, Handle) {
         ))],
     );
     let handle = scene
-        .document
+        .session.document
         .block_records
         .get("PARAMETERS")
         .unwrap()
@@ -117,15 +117,15 @@ fn assert_roundtrips(document: &Document, definition: Handle, before: &Document)
 fn orientation_parameter_native_batch_coexists_and_roundtrips_complete_objects() {
     let (mut scene, definition) = fixture();
     block_point_parameter::create(
-        &mut scene.document,
+        &mut scene.session.document,
         definition,
         Vector3::ZERO,
         Vector3::UNIT_X,
     )
     .unwrap();
-    block_visibility::create(&mut scene.document, definition, Vector3::ZERO).unwrap();
+    block_visibility::create(&mut scene.session.document, definition, Vector3::ZERO).unwrap();
     block_distance_parameter::create(
-        &mut scene.document,
+        &mut scene.session.document,
         definition,
         block_distance_parameter::Kind::Polar,
         Vector3::ZERO,
@@ -133,10 +133,10 @@ fn orientation_parameter_native_batch_coexists_and_roundtrips_complete_objects()
         Vector3::UNIT_X,
     )
     .unwrap();
-    let before = scene.document.clone();
-    append_batch(&mut scene.document, definition);
-    assert_roundtrips(&scene.document, definition, &before);
-    let parameters = parameters(&scene.document, definition);
+    let before = scene.session.document.clone();
+    append_batch(&mut scene.session.document, definition);
+    assert_roundtrips(&scene.session.document, definition, &before);
+    let parameters = parameters(&scene.session.document, definition);
     assert_eq!(parameters[0].label, "Angle2", "share labels with Polar");
     for p in &parameters {
         let id = p.native.parameter.element.eval.node_id;
@@ -151,8 +151,8 @@ fn orientation_parameter_native_batch_coexists_and_roundtrips_complete_objects()
     }
     let flip = parameters.iter().find(|p| p.kind == Kind::Flip).unwrap();
     let id = flip.native.parameter.element.eval.node_id;
-    assert!(scene.document.objects.values().any(|o|matches!(o,ObjectType::DynamicBlock(o) if matches!(&o.data,DynamicBlockData::FlipGrip(g) if g.combined_state==id+2&&g.grip.flags_91==id+3&&g.grip.flags_92==id+4))));
-    assert!(scene.document.objects.values().any(|o|matches!(o,ObjectType::DynamicBlock(o) if matches!(&o.data,DynamicBlockData::GripLocationComponent(c) if c.expression=="UpdatedFlip"&&c.grip_type==id&&c.eval.value_code==70&&c.eval.value==BlockEvalValue::Short(0)))));
+    assert!(scene.session.document.objects.values().any(|o|matches!(o,ObjectType::DynamicBlock(o) if matches!(&o.data,DynamicBlockData::FlipGrip(g) if g.combined_state==id+2&&g.grip.flags_91==id+3&&g.grip.flags_92==id+4))));
+    assert!(scene.session.document.objects.values().any(|o|matches!(o,ObjectType::DynamicBlock(o) if matches!(&o.data,DynamicBlockData::GripLocationComponent(c) if c.expression=="UpdatedFlip"&&c.grip_type==id&&c.eval.value_code==70&&c.eval.value==BlockEvalValue::Short(0)))));
 }
 #[test]
 fn orientation_parameter_rotation_and_polar_share_unique_labels_in_both_orders() {
@@ -161,7 +161,7 @@ fn orientation_parameter_rotation_and_polar_share_unique_labels_in_both_orders()
         for rotation in [rotation_first, !rotation_first] {
             if rotation {
                 create(
-                    &mut scene.document,
+                    &mut scene.session.document,
                     definition,
                     Kind::Rotation,
                     Vector3::ZERO,
@@ -171,7 +171,7 @@ fn orientation_parameter_rotation_and_polar_share_unique_labels_in_both_orders()
                 .unwrap();
             } else {
                 block_distance_parameter::create(
-                    &mut scene.document,
+                    &mut scene.session.document,
                     definition,
                     block_distance_parameter::Kind::Polar,
                     Vector3::ZERO,
@@ -181,9 +181,9 @@ fn orientation_parameter_rotation_and_polar_share_unique_labels_in_both_orders()
                 .unwrap();
             }
         }
-        let rotation = parameters(&scene.document, definition)[0].label.clone();
+        let rotation = parameters(&scene.session.document, definition)[0].label.clone();
         let polar =
-            block_distance_parameter::parameters(&scene.document, definition)[0].labels[1].clone();
+            block_distance_parameter::parameters(&scene.session.document, definition)[0].labels[1].clone();
         assert_ne!(rotation, polar);
     }
 }
@@ -197,9 +197,9 @@ fn orientation_parameter_flip_capacity_and_invalid_points_leave_document_intact(
             Vector3::new(f64::NAN, 1.0, 0.0),
             Vector3::new(1.0, 1.0, 1.0),
         ] {
-            let before = scene.document.clone();
+            let before = scene.session.document.clone();
             assert!(create(
-                &mut scene.document,
+                &mut scene.session.document,
                 definition,
                 kind,
                 Vector3::ZERO,
@@ -207,20 +207,20 @@ fn orientation_parameter_flip_capacity_and_invalid_points_leave_document_intact(
                 Vector3::UNIT_X
             )
             .is_err());
-            assert_eq!(scene.document, before);
+            assert_eq!(scene.session.document, before);
         }
     }
-    append_batch(&mut scene.document, definition);
-    let graph = graph_handle(&scene.document, definition).unwrap();
-    if let ObjectType::DynamicBlock(o) = scene.document.objects.get_mut(&graph).unwrap() {
+    append_batch(&mut scene.session.document, definition);
+    let graph = graph_handle(&scene.session.document, definition).unwrap();
+    if let ObjectType::DynamicBlock(o) = scene.session.document.objects.get_mut(&graph).unwrap() {
         if let DynamicBlockData::EvaluationGraph(g) = &mut o.data {
             g.first_node_id = i32::MAX - 4;
         }
     }
-    let before = scene.document.clone();
-    assert!(placement_error(&scene.document, definition, Kind::Flip).is_some());
+    let before = scene.session.document.clone();
+    assert!(placement_error(&scene.session.document, definition, Kind::Flip).is_some());
     assert!(create(
-        &mut scene.document,
+        &mut scene.session.document,
         definition,
         Kind::Flip,
         Vector3::ZERO,
@@ -228,10 +228,10 @@ fn orientation_parameter_flip_capacity_and_invalid_points_leave_document_intact(
         Vector3::ZERO
     )
     .is_err());
-    assert_eq!(scene.document, before);
-    assert!(placement_error(&scene.document, definition, Kind::Rotation).is_none());
+    assert_eq!(scene.session.document, before);
+    assert!(placement_error(&scene.session.document, definition, Kind::Rotation).is_none());
     create(
-        &mut scene.document,
+        &mut scene.session.document,
         definition,
         Kind::Rotation,
         Vector3::ZERO,
@@ -240,15 +240,15 @@ fn orientation_parameter_flip_capacity_and_invalid_points_leave_document_intact(
     )
     .unwrap();
     assert_eq!(
-        graph_data(&scene.document, definition).first_node_id,
+        graph_data(&scene.session.document, definition).first_node_id,
         i32::MAX
     );
 }
 #[test]
 fn orientation_parameter_reframe_and_editor_extents_preserve_native_points() {
     let (mut scene, definition) = fixture();
-    append_batch(&mut scene.document, definition);
-    let original = parameters(&scene.document, definition)
+    append_batch(&mut scene.session.document, definition);
+    let original = parameters(&scene.session.document, definition)
         .iter()
         .map(|p| {
             (
@@ -259,8 +259,8 @@ fn orientation_parameter_reframe_and_editor_extents_preserve_native_points() {
         })
         .collect::<Vec<_>>();
     let transform = Transform::from_translation(Vector3::new(10.0, 20.0, 0.0));
-    assert_eq!(reframe(&mut scene.document, definition, &transform), 6);
-    for (p, (base, end, reference)) in parameters(&scene.document, definition).iter().zip(original)
+    assert_eq!(reframe(&mut scene.session.document, definition, &transform), 6);
+    for (p, (base, end, reference)) in parameters(&scene.session.document, definition).iter().zip(original)
     {
         assert_eq!(p.native.definition_base_point, transform.apply(base));
         assert_eq!(p.native.definition_end_point, transform.apply(end));
@@ -282,7 +282,7 @@ fn orientation_parameter_reframe_and_editor_extents_preserve_native_points() {
 fn orientation_parameter_rotation_270_graphic_retains_counterclockwise_arc() {
     let (mut scene, definition) = fixture();
     create(
-        &mut scene.document,
+        &mut scene.session.document,
         definition,
         Kind::Rotation,
         Vector3::ZERO,
@@ -290,6 +290,6 @@ fn orientation_parameter_rotation_270_graphic_retains_counterclockwise_arc() {
         Vector3::UNIT_X,
     )
     .unwrap();
-    let g = graphic(&parameters(&scene.document, definition)[0]);
+    let g = graphic(&parameters(&scene.session.document, definition)[0]);
     assert!(g.lines.iter().flatten().any(|p| p.x < -0.99));
 }

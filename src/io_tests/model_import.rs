@@ -412,8 +412,8 @@ fn damaged_sat_bodies_survive_mass_properties_and_a_save() {
                     scene.add_entity(entity);
                 }
                 for ext in ["dxf", "dwg"] {
-                    let version = scene.document.version;
-                    let Ok(bytes) = crate::io::save_to_bytes(&scene.document, ext, version)
+                    let version = scene.session.document.version;
+                    let Ok(bytes) = crate::io::save_to_bytes(&scene.session.document, ext, version)
                     else {
                         continue;
                     };

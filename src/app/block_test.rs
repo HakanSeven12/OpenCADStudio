@@ -37,7 +37,7 @@ impl OpenCADStudio {
         let name = session.block_name.clone();
         let definition = session.br_handle;
         self.finish_pending_history(i);
-        let mut document = self.tabs[i].scene.document.clone();
+        let mut document = self.tabs[i].scene.session.document.clone();
         // Keep definitions and their native relationships in the clone. Only
         // drawing-space contents are replaced by the temporary reference.
         let spaces: Vec<_> = document
@@ -114,7 +114,7 @@ impl OpenCADStudio {
             baseline: std::sync::Arc::new(document.clone()),
         });
         tab.active_layer = self.tabs[i].active_layer.clone();
-        tab.scene.document = document;
+        tab.scene.session.document = document;
         tab.scene.parametrics.named_parameters = self.tabs[i].scene.parametrics.named_parameters.clone();
         tab.scene.parametrics.parametric_constraints = self.tabs[i]
             .scene
@@ -133,20 +133,20 @@ impl OpenCADStudio {
         tab.scene.rebuild_derived_caches();
         tab.scene.set_current_layout("Model".into());
         let grip_points = {
-            let actions = crate::scene::block_actions::actions(&tab.scene.document, definition);
+            let actions = crate::scene::block_actions::actions(&tab.scene.session.document, definition);
             let transform = tab
                 .scene
-                .document
+                .session.document
                 .get_entity(insert_handle)
                 .and_then(|entity| match entity {
                     EntityType::Insert(insert) => Some(
-                        crate::scene::render_graph::insert_transform(&tab.scene.document, insert),
+                        crate::scene::render_graph::insert_transform(&tab.scene.session.document, insert),
                     ),
                     _ => None,
                 });
             match transform {
                 Some(transform) => {
-                    crate::scene::block_actions::all_parameters(&tab.scene.document, definition)
+                    crate::scene::block_actions::all_parameters(&tab.scene.session.document, definition)
                         .into_iter()
                         .filter(|parameter| {
                             parameter.grip != document::Handle::NULL
@@ -156,7 +156,7 @@ impl OpenCADStudio {
                         })
                         .filter_map(|parameter| {
                             let value =
-                                crate::scene::block_actions::value(&tab.scene.document, &parameter)
+                                crate::scene::block_actions::value(&tab.scene.session.document, &parameter)
                                     .ok()?;
                             Some(crate::scene::block_actions::v(transform.apply(
                                 crate::scene::block_actions::native(

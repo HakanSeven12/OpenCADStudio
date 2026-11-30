@@ -379,7 +379,7 @@ fn complex_linetype_inside_a_viewport_ignores_the_annotation_override() {
 #[test]
 fn changing_the_annotation_scale_relays_a_complex_linetype() {
     let mut scene = crate::scene::Scene::new();
-    scene.document = fence_document();
+    scene.session.document = fence_document();
     let mut line = EntityType::Line(Line::from_points(
         Vector3::new(0.0, 0.0, 0.0),
         Vector3::new(100.0, 0.0, 0.0),
@@ -435,11 +435,11 @@ fn msltscale_drives_the_model_space_shader_ratio() {
 fn plotting_model_space_applies_the_annotation_scale_to_plain_dashes() {
     let mut scene = crate::scene::Scene::new();
     let mut dashed = LineType::new("DASHED-T");
-    dashed.handle = scene.document.allocate_handle();
+    dashed.handle = scene.session.document.allocate_handle();
     dashed.add_element(LineTypeElement::dash(2.0));
     dashed.add_element(LineTypeElement::space(2.0));
     dashed.pattern_length = 4.0;
-    scene.document.line_types.add(dashed).unwrap();
+    scene.session.document.line_types.add(dashed).unwrap();
     let mut line = EntityType::Line(Line::from_points(
         Vector3::new(0.0, 0.0, 0.0),
         Vector3::new(400.0, 0.0, 0.0),
@@ -471,7 +471,7 @@ fn plotting_model_space_applies_the_annotation_scale_to_plain_dashes() {
 #[test]
 fn msltscale_toggle_relays_a_complex_linetype() {
     let mut scene = crate::scene::Scene::new();
-    scene.document = fence_document();
+    scene.session.document = fence_document();
     let mut line = EntityType::Line(Line::from_points(
         Vector3::new(0.0, 0.0, 0.0),
         Vector3::new(100.0, 0.0, 0.0),
@@ -905,8 +905,8 @@ fn copies_inheriting_different_complex_linetypes_keep_them_apart() {
 #[test]
 fn changing_the_annotation_scale_relays_a_complex_linetype_in_a_block() {
     let mut scene = crate::scene::Scene::new();
-    scene.document = fence_document();
-    line_block(&mut scene.document, "B", "0", "FENCE", 1.0);
+    scene.session.document = fence_document();
+    line_block(&mut scene.session.document, "B", "0", "FENCE", 1.0);
     scene.add_entity(EntityType::Insert(Insert::new("B", Vector3::ZERO)));
 
     scene.set_annotation_scale_named("1:1").expect("1:1");
@@ -925,11 +925,11 @@ fn changing_the_annotation_scale_relays_a_complex_linetype_in_a_block() {
 fn a_block_drawn_before_a_complex_linetype_was_loaded_can_inherit_it() {
     let vertices = [(0.0, 0.0, 0.0), (100.0, 0.0, 0.0)];
     let mut scene = crate::scene::Scene::new();
-    let owner = new_block(&mut scene.document, "B");
+    let owner = new_block(&mut scene.session.document, "B");
     let mut child = polyline(&vertices, true);
     child.common_mut().owner_handle = owner;
     child.common_mut().linetype = "ByBlock".to_string();
-    scene.document.add_entity(child).unwrap();
+    scene.session.document.add_entity(child).unwrap();
     scene.add_entity(EntityType::Insert(Insert::new(
         "B",
         Vector3::new(0.0, 50.0, 0.0),
@@ -938,17 +938,17 @@ fn a_block_drawn_before_a_complex_linetype_was_loaded_can_inherit_it() {
 
     let source = fence_document();
     let mut style = source.text_styles.get("FENCE-TEXT").unwrap().clone();
-    style.handle = scene.document.allocate_handle();
+    style.handle = scene.session.document.allocate_handle();
     let style_handle = style.handle;
-    scene.document.text_styles.add(style).unwrap();
+    scene.session.document.text_styles.add(style).unwrap();
     let mut fence = source.line_types.get("FENCE").unwrap().clone();
-    fence.handle = scene.document.allocate_handle();
+    fence.handle = scene.session.document.allocate_handle();
     for element in &mut fence.elements {
         if let Some(complex) = &mut element.complex {
             complex.style_handle = style_handle;
         }
     }
-    scene.document.line_types.add(fence).unwrap();
+    scene.session.document.line_types.add(fence).unwrap();
 
     let mut insert = Insert::new("B", Vector3::ZERO);
     insert.common.linetype = "FENCE".to_string();
@@ -1094,8 +1094,8 @@ fn an_mline_element_follows_the_annotation_scale() {
 #[test]
 fn changing_the_annotation_scale_relays_a_complex_mline() {
     let mut scene = crate::scene::Scene::new();
-    scene.document = fence_document();
-    add_mline_style(&mut scene.document, "ML", &[(0.0, "FENCE")]);
+    scene.session.document = fence_document();
+    add_mline_style(&mut scene.session.document, "ML", &[(0.0, "FENCE")]);
     scene.add_entity(EntityType::MLine(mline("ML", &[(0.0, 0.0), (100.0, 0.0)])));
 
     scene.set_annotation_scale_named("1:1").expect("1:1");
@@ -1138,19 +1138,19 @@ fn an_mline_element_in_a_block_keeps_its_length_and_its_glyphs() {
 /// PSLTSCALE on.
 fn scene_with_viewport(document: Document, ratio: f64) -> (crate::scene::Scene, Handle) {
     let mut scene = crate::scene::Scene::new();
-    scene.document = document;
+    scene.session.document = document;
     scene.add_layout("P1").unwrap();
-    scene.current_layout = "P1".to_string();
+    scene.session.current_layout = "P1".to_string();
     let mut viewport = document::entities::Viewport::new();
     viewport.width = 100.0;
     viewport.height = 100.0;
     viewport.view_height = 100.0 * ratio;
     viewport.custom_scale = 1.0 / ratio;
     let handle = scene
-        .document
+        .session.document
         .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), "P1")
         .unwrap();
-    scene.document.header.paper_space_linetype_scaling = true;
+    scene.session.document.header.paper_space_linetype_scaling = true;
     scene.bump_geometry();
     (scene, handle)
 }
@@ -1186,7 +1186,7 @@ fn psltscale_keeps_a_complex_linetype_at_its_sheet_length_in_a_viewport() {
 #[test]
 fn without_psltscale_a_complex_linetype_scales_with_the_viewport() {
     let (mut scene, viewport) = scene_with_viewport(fence_line_document(), 15.0);
-    scene.document.header.paper_space_linetype_scaling = false;
+    scene.session.document.header.paper_space_linetype_scaling = false;
     assert!(viewport_stations(&scene, viewport, 0.5).len() > 60);
 }
 
@@ -1217,7 +1217,7 @@ fn psltscale_reaches_a_complex_mline_element() {
 #[test]
 fn a_viewport_relays_its_complex_linetype_only_once_the_zoom_settles() {
     let (mut scene, viewport) = scene_with_viewport(fence_line_document(), 15.0);
-    scene.active_viewport = Some(viewport);
+    scene.session.active_viewport = Some(viewport);
     assert_fence_at_15(&viewport_stations(&scene, viewport, 8.0));
 
     // Every tick moves the camera, as the wheel does; the bake stays put.
@@ -1245,7 +1245,7 @@ fn a_viewport_relays_its_complex_linetype_only_once_the_zoom_settles() {
 #[test]
 fn a_plot_right_after_a_zoom_takes_the_current_viewport_scale() {
     let (mut scene, viewport) = scene_with_viewport(fence_line_document(), 15.0);
-    scene.active_viewport = Some(viewport);
+    scene.session.active_viewport = Some(viewport);
     let _ = viewport_stations(&scene, viewport, 8.0);
     scene.zoom_active_viewport(-1.0, None);
     scene.epochs.camera_generation += 1;
@@ -1275,13 +1275,13 @@ fn a_drawing_without_complex_linetypes_keeps_one_viewport_set_across_zooms() {
         )))
         .unwrap();
     let (mut scene, viewport) = scene_with_viewport(document, 15.0);
-    scene.active_viewport = Some(viewport);
+    scene.session.active_viewport = Some(viewport);
     assert_eq!(scene.viewport_complex_lt_factor(viewport, false), None);
     let _ = scene.model_wires_for_viewport_arc(viewport, 0.0);
     let generation = scene.tessellation.last_model_wire_gen.get();
     settle_view(&scene);
-    scene.document.header.paper_space_linetype_scaling = true;
-    if let Some(EntityType::Viewport(vp)) = scene.document.get_entity_mut(viewport) {
+    scene.session.document.header.paper_space_linetype_scaling = true;
+    if let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(viewport) {
         vp.view_height *= 2.0;
         vp.custom_scale = vp.height / vp.view_height;
     }

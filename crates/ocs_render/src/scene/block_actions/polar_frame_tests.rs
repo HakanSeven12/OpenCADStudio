@@ -64,9 +64,9 @@ fn fixture(
             .map(|(a, b)| EntityType::Line(Line::from_points(a, b)))
             .collect(),
     );
-    let record = scene.document.block_records.get("POLAR_FRAME").unwrap();
+    let record = scene.session.document.block_records.get("POLAR_FRAME").unwrap();
     let (definition, targets) = (record.handle, record.entity_handles.clone());
-    let mut doc = scene.document;
+    let mut doc = scene.session.document;
     let parameter = distance::create(
         &mut doc,
         definition,
@@ -334,12 +334,12 @@ fn block_polar_stretch_end_connection_parameter_dependency_and_reversed_line_rou
         ],
     );
     let record = scene
-        .document
+        .session.document
         .block_records
         .get("POLAR_END_TARGET")
         .unwrap();
     let (definition, targets) = (record.handle, record.entity_handles.clone());
-    let mut doc = scene.document;
+    let mut doc = scene.session.document;
     let parameter = distance::create(
         &mut doc,
         definition,

@@ -11,8 +11,8 @@ fn a_table_drawn_from_its_cells_puts_its_text_where_its_picture_does() {
     let mut scene = crate::scene::Scene::new();
     // Margins 0.06 and data text 0.18 high, top-centred: a margin
     // smaller than half the text height.
-    let style = scene.document.allocate_handle();
-    scene.document.objects.insert(
+    let style = scene.session.document.allocate_handle();
+    scene.session.document.objects.insert(
         style,
         document::objects::ObjectType::TableStyle(document::objects::TableStyle::standard()),
     );
@@ -32,7 +32,7 @@ fn a_table_drawn_from_its_cells_puts_its_text_where_its_picture_does() {
     own.property_flags
         .insert(document::entities::table::CellStylePropertyFlags::ALIGNMENT);
     let handle = scene.add_entity(EntityType::Table(Box::new(table)));
-    let Some(EntityType::Table(placed)) = scene.document.get_entity(handle) else {
+    let Some(EntityType::Table(placed)) = scene.session.document.get_entity(handle) else {
         panic!("the table is in the drawing");
     };
     assert!(
@@ -45,7 +45,7 @@ fn a_table_drawn_from_its_cells_puts_its_text_where_its_picture_does() {
     let text_box = |table: &Table| {
         let entity = EntityType::Table(Box::new(table.clone()));
         let wires = crate::scene::tessellate_entity(
-            &scene.document,
+            &scene.session.document,
             &Default::default(),
             None,
             [0.0, 0.0, 0.0, 1.0],

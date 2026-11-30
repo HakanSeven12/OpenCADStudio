@@ -126,7 +126,7 @@ impl OpenCADStudio {
             }
             use crate::entities::traits::EntityTypeOps;
             self.push_undo_snapshot(i, pending.label);
-            if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(pending.handle) {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(pending.handle) {
                 entity.apply_grip_menu_value(pending.grip_id, pending.action, v);
             }
             // A typed grip-menu value reshapes dimensions too — drop a
@@ -295,7 +295,7 @@ impl OpenCADStudio {
                                     .filter_map(|&handle| {
                                         self.tabs[i]
                                             .scene
-                                            .document
+                                            .session.document
                                             .get_entity(handle)
                                             .cloned()
                                             .map(|entity| (handle, entity))

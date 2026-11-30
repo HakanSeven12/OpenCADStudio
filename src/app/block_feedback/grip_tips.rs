@@ -75,7 +75,7 @@ impl OpenCADStudio {
             if tab.selected_authoring != Some(handle) {
                 return None;
             }
-            let item = edit::items(&tab.scene.document, definition)
+            let item = edit::items(&tab.scene.session.document, definition)
                 .into_iter()
                 .find(|item| item.handle == handle)?;
             let (part, _) = item.grips.get(index)?;
@@ -83,7 +83,7 @@ impl OpenCADStudio {
                 edit::Part::Label(index) => Some(*index),
                 _ => None,
             };
-            let help = description(&tab.scene.document, definition, handle, component)?;
+            let help = description(&tab.scene.session.document, definition, handle, component)?;
             return Some(format!("{}\n{help}", item.name));
         }
         let (source, definition) =
@@ -91,8 +91,8 @@ impl OpenCADStudio {
                 (test.baseline.as_ref(), test.definition)
             } else {
                 (
-                    &tab.scene.document,
-                    tab.scene.document.dynamic_definition_for_insert(handle)?,
+                    &tab.scene.session.document,
+                    tab.scene.session.document.dynamic_definition_for_insert(handle)?,
                 )
             };
         let mut component = None;

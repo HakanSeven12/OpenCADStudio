@@ -33,7 +33,7 @@ fn picture(stem: &str) -> String {
 fn frames(app: &OpenCADStudio, i: usize) -> usize {
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter(|e| matches!(e, EntityType::Ole2Frame(_)))
         .count()

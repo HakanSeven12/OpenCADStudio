@@ -24,7 +24,7 @@ impl OpenCADStudio {
             "REVCLOUDAPPROXARCLEN" => format!(
                 "{:.4}",
                 crate::io::drawing_variable(
-                    &self.tabs[i].scene.document,
+                    &self.tabs[i].scene.session.document,
                     revcloud::ARC_LENGTH_VARIABLE
                 )
                 .and_then(|value| value.trim().parse::<f64>().ok())
@@ -90,7 +90,7 @@ impl OpenCADStudio {
                 match length {
                     Some(length) => {
                         crate::io::set_drawing_variable(
-                            &mut self.tabs[i].scene.document,
+                            &mut self.tabs[i].scene.session.document,
                             revcloud::ARC_LENGTH_VARIABLE,
                             &format!("{length:.6}"),
                         );

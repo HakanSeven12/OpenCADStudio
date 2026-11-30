@@ -110,7 +110,7 @@ impl Scene {
                 }
             }
         }
-        let report = std::sync::Arc::new(analyze(&self.document, &self.parametrics.named_parameters, set));
+        let report = std::sync::Arc::new(analyze(&self.session.document, &self.parametrics.named_parameters, set));
         let changed = self
             .caches.constraint_status_cache
             .borrow()
@@ -158,7 +158,7 @@ impl Scene {
     ) -> Option<[f32; 4]> {
         let definition = self.block_edit.block_edit_block?;
         if !self.constraint_shading_active()
-            || self.document.get_entity(handle)?.common().owner_handle != definition
+            || self.session.document.get_entity(handle)?.common().owner_handle != definition
         {
             return None;
         }
@@ -240,7 +240,7 @@ impl Scene {
         entity: Handle,
     ) -> Status {
         if self
-            .document
+            .session.document
             .get_entity(entity)
             .is_none_or(|e| e.common().owner_handle != definition)
         {

@@ -111,8 +111,8 @@ fn api16_panel_snapshot_uses_the_real_session_tab_without_document_writes() {
     assert_ne!(first_tab_id, second_tab_id);
     assert_eq!(app.active_tab, 0);
 
-    let first_document = app.tabs[0].scene.document.clone();
-    let second_document = app.tabs[1].scene.document.clone();
+    let first_document = app.tabs[0].scene.session.document.clone();
+    let second_document = app.tabs[1].scene.session.document.clone();
     let first = HostSession::new(&mut app, 0)
         .panel_snapshot_for_plugin("OWNER", "panel")
         .unwrap();
@@ -138,8 +138,8 @@ fn api16_panel_snapshot_uses_the_real_session_tab_without_document_writes() {
         );
         assert!(snapshot.errors.is_empty(), "{:?}", snapshot.errors);
     }
-    assert_eq!(app.tabs[0].scene.document, first_document);
-    assert_eq!(app.tabs[1].scene.document, second_document);
+    assert_eq!(app.tabs[0].scene.session.document, first_document);
+    assert_eq!(app.tabs[1].scene.session.document, second_document);
     assert_eq!(app.active_tab, 0);
     assert!(app.tabs[0].history.pending.is_none());
     assert!(app.tabs[1].history.pending.is_none());
@@ -151,7 +151,7 @@ fn api16_panel_snapshot_rejects_malformed_and_missing_panels_without_writes() {
 
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
-    let document_before = app.tabs[0].scene.document.clone();
+    let document_before = app.tabs[0].scene.session.document.clone();
     let undo_before = app.tabs[0].history.undo_stack.len();
     let mut host = HostSession::new(&mut app, 0);
     assert!(host.register_panel_for_plugin("OWNER", api16_number_panel()));

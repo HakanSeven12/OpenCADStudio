@@ -149,7 +149,7 @@ impl OpenCADStudio {
                     );
                     return Some(Task::none());
                 }
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let is_dxf = crate::io::source_is_dxf(self.tabs[i].current_path.as_deref(), doc);
                 let format = if is_dxf {
                     "DXF".to_string()
@@ -192,7 +192,7 @@ impl OpenCADStudio {
                     self.tabs[i].active_cmd = Some(Box::new(c));
                     return Some(Task::none());
                 }
-                let format = crate::io::format_for_version(self.tabs[i].scene.document.version, true);
+                let format = crate::io::format_for_version(self.tabs[i].scene.session.document.version, true);
                 return Some(
                     Task::done(Message::SaveAs)
                         .chain(Task::done(Message::SaveDialogFormatChanged(format))),
@@ -408,7 +408,7 @@ impl OpenCADStudio {
             }
             cmd if cmd.starts_with("BACKGROUND ") => {
                 let args = cmd.split_whitespace().skip(1).collect::<Vec<_>>();
-                let is_paper = self.tabs[i].scene.current_layout != "Model";
+                let is_paper = self.tabs[i].scene.session.current_layout != "Model";
                 let first_arg = args.first().map(|s| s.to_uppercase()).unwrap_or_default();
                 if first_arg == "THEME" || first_arg == "AUTO" {
                     self.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
@@ -819,12 +819,12 @@ impl OpenCADStudio {
             let mut path = std::path::PathBuf::from(path.trim().trim_matches('"'));
             let dxf = format.eq_ignore_ascii_case("DXF");
             let version = crate::io::parse_target_version(&format)
-                .unwrap_or(self.tabs[i].scene.document.version);
+                .unwrap_or(self.tabs[i].scene.session.document.version);
             let extension = path
                 .extension()
                 .map(|ext| ext.to_string_lossy().to_ascii_lowercase());
             if dxf || extension.is_none() {
-                let dxf = dxf || crate::io::source_is_dxf(None, &self.tabs[i].scene.document);
+                let dxf = dxf || crate::io::source_is_dxf(None, &self.tabs[i].scene.session.document);
                 path.set_extension(if dxf { "dxf" } else { "dwg" });
             }
             if self.main_window.is_none() {
@@ -878,7 +878,7 @@ impl OpenCADStudio {
                 self.command_line.push_error(error.as_ref());
                 return Task::none();
             };
-            let version = self.tabs[i].scene.document.version;
+            let version = self.tabs[i].scene.session.document.version;
             if self.main_window.is_none() {
                 if let Err(error) =
                     self.save_tab_synchronously_protected_as(i, path, version, false, false)
@@ -1052,7 +1052,7 @@ impl OpenCADStudio {
             .as_ref()
             .map(|table| table.name.clone());
         let package = match crate::io::transmit::collect_native(
-            &self.tabs[i].scene.document,
+            &self.tabs[i].scene.session.document,
             &src,
             &drawing_name,
             active_plot_style.as_deref(),
@@ -1169,7 +1169,7 @@ impl OpenCADStudio {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| format!("{stem}.{ext}"));
-        let version = self.tabs[i].scene.document.version;
+        let version = self.tabs[i].scene.session.document.version;
 
         // The same save preparation a web Save performs — without it the
         // archived copy ships kernel solids without their ACIS data and a
@@ -1373,7 +1373,7 @@ mod tests {
     fn multiline_script_draws_line() {
         let mut app = fresh_app();
         let i = app.active_tab;
-        let before_count = app.tabs[i].scene.document.entities().count();
+        let before_count = app.tabs[i].scene.session.document.entities().count();
 
         // Feed standard multi-line CAD script sequence
         let _ = app.update(Message::ScriptLine("LINE".into()));
@@ -1391,7 +1391,7 @@ mod tests {
         let _ = app.update(Message::ScriptLine("10,10".into()));
         let _ = app.update(Message::ScriptLine("".into())); // Enter to finish
 
-        let after_count = app.tabs[i].scene.document.entities().count();
+        let after_count = app.tabs[i].scene.session.document.entities().count();
         assert_eq!(
             after_count,
             before_count + 1,
@@ -1407,11 +1407,11 @@ mod tests {
     fn single_line_script_still_works() {
         let mut app = fresh_app();
         let i = app.active_tab;
-        let before_count = app.tabs[i].scene.document.entities().count();
+        let before_count = app.tabs[i].scene.session.document.entities().count();
 
         let _ = app.update(Message::ScriptLine("CIRCLE 5,5 2".into()));
 
-        let after_count = app.tabs[i].scene.document.entities().count();
+        let after_count = app.tabs[i].scene.session.document.entities().count();
         assert_eq!(
             after_count,
             before_count + 1,
@@ -1427,11 +1427,11 @@ mod tests {
     fn command_name_prefixes_are_stripped() {
         let mut app = fresh_app();
         let i = app.active_tab;
-        let before_count = app.tabs[i].scene.document.entities().count();
+        let before_count = app.tabs[i].scene.session.document.entities().count();
 
         let _ = app.update(Message::ScriptLine("_CIRCLE 10,10 3".into()));
 
-        let after_count = app.tabs[i].scene.document.entities().count();
+        let after_count = app.tabs[i].scene.session.document.entities().count();
         assert_eq!(
             after_count,
             before_count + 1,
@@ -1475,7 +1475,7 @@ ZOOM EXTENTS
             let _ = app.update(Message::ScriptLine(line.to_string()));
         }
         // 4 square edges + 2 diagonal lines + 2 circles = 8 entities
-        assert_eq!(app.tabs[i].scene.document.entities().count(), 8);
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 8);
     }
 
     #[test]
@@ -1492,7 +1492,7 @@ ZOOM EXTENTS
         let _ = app.update(Message::ScriptLine("0,0".into()));
         let _ = app.update(Message::ScriptLine("10,10".into()));
         let _ = app.update(Message::ScriptLine("".into())); // finishes LINE
-        assert_eq!(app.tabs[i].scene.document.entities().count(), 1);
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 1);
         assert!(app.tabs[i].active_cmd.is_none());
 
         // 2. Blank line when idle repeats LINE
@@ -1504,12 +1504,12 @@ ZOOM EXTENTS
         let _ = app.update(Message::ScriptLine("20,20".into()));
         let _ = app.update(Message::ScriptLine("30,30".into()));
         let _ = app.update(Message::ScriptLine("".into())); // finishes second LINE
-        assert_eq!(app.tabs[i].scene.document.entities().count(), 2);
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 2);
         assert!(app.tabs[i].active_cmd.is_none());
 
         // 3. Single-line command repeat
         let _ = app.update(Message::ScriptLine("CIRCLE 5,5 2".into()));
-        assert_eq!(app.tabs[i].scene.document.entities().count(), 3);
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 3);
         assert!(app.tabs[i].active_cmd.is_none());
 
         // Blank line repeats CIRCLE
@@ -1520,7 +1520,7 @@ ZOOM EXTENTS
         );
         let _ = app.update(Message::ScriptLine("15,15".into()));
         let _ = app.update(Message::ScriptLine("3".into()));
-        assert_eq!(app.tabs[i].scene.document.entities().count(), 4);
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 4);
         assert!(app.tabs[i].active_cmd.is_none());
     }
 

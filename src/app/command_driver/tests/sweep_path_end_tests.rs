@@ -48,7 +48,7 @@ mod sweep_path_end_tests {
         });
         let swept = app.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .any(|entity| matches!(entity, document::EntityType::Solid3D(_)));
         assert!(swept, "the sweep from the picked end makes a solid");

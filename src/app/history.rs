@@ -166,7 +166,7 @@ impl OpenCADStudio {
     ) {
         self.finish_pending_history_inner(i);
         let after = self.tabs[i].scene.visibility.object_isolation.clone();
-        let selected_after: Vec<Handle> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+        let selected_after: Vec<Handle> = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
         if before == after && selected_before == selected_after {
             return;
         }
@@ -197,14 +197,14 @@ impl OpenCADStudio {
         let entities: Vec<_> = before
             .into_iter()
             .filter_map(|(handle, original)| {
-                let after = self.tabs[i].scene.document.get_entity_arc(handle)?;
+                let after = self.tabs[i].scene.session.document.get_entity_arc(handle)?;
                 Some((handle, Some(original), Some(after)))
             })
             .collect();
         let objects: Vec<_> = object_before
             .into_iter()
             .filter_map(|(handle, before)| {
-                let after = self.tabs[i].scene.document.objects.get(&handle).cloned();
+                let after = self.tabs[i].scene.session.document.objects.get(&handle).cloned();
                 (Some(before.clone()) != after).then_some(ObjectEntryDelta {
                     handle,
                     before: Some(before),
@@ -215,12 +215,12 @@ impl OpenCADStudio {
         if entities.is_empty() && objects.is_empty() {
             return;
         }
-        let selected: Vec<Handle> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+        let selected: Vec<Handle> = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
         let delta = DeltaSnapshot {
             visibility_states: None,
             entities,
-            current_layout_before: self.tabs[i].scene.current_layout.clone(),
-            current_layout_after: self.tabs[i].scene.current_layout.clone(),
+            current_layout_before: self.tabs[i].scene.session.current_layout.clone(),
+            current_layout_after: self.tabs[i].scene.session.current_layout.clone(),
             selected_before: selected.clone(),
             selected_after: selected,
             dirty_before,
@@ -256,11 +256,11 @@ impl OpenCADStudio {
     }
 
     pub(super) fn finish_live_entity_history(&mut self, i: usize, handle: Handle) {
-        let Some(after) = self.tabs[i].scene.document.get_entity_arc(handle) else {
+        let Some(after) = self.tabs[i].scene.session.document.get_entity_arc(handle) else {
             return;
         };
-        let selected_after = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
-        let current_layout_after = self.tabs[i].scene.current_layout.clone();
+        let selected_after = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
+        let current_layout_after = self.tabs[i].scene.session.current_layout.clone();
         let dirty_after = self.tabs[i].dirty;
         let Some(mut entry) = self.tabs[i].history.last_undo_mut() else {
             return;
@@ -291,7 +291,7 @@ impl OpenCADStudio {
             return;
         }
         if self.tabs[i].history.pending.take().is_some() {
-            self.tabs[i].scene.document.end_entity_change_recording();
+            self.tabs[i].scene.session.document.end_entity_change_recording();
             return;
         }
         if let Some(discarded) = self.tabs[i].history.pop_undo() {
@@ -351,14 +351,14 @@ impl OpenCADStudio {
         let Some(mut pending) = self.tabs[i].history.pending.take() else {
             return;
         };
-        self.tabs[i].scene.document.end_entity_change_recording();
+        self.tabs[i].scene.session.document.end_entity_change_recording();
         self.reconcile_block_edit_membership(i);
-        let structure_after = self.tabs[i].scene.document.snapshot_structure();
+        let structure_after = self.tabs[i].scene.session.document.snapshot_structure();
         let before_images = pending.recorder.take_before_images();
         let added_handles: Vec<Handle> = before_images
             .iter()
             .filter_map(|(handle, before)| {
-                (before.is_none() && self.tabs[i].scene.document.get_entity(*handle).is_some())
+                (before.is_none() && self.tabs[i].scene.session.document.get_entity(*handle).is_some())
                     .then_some(*handle)
             })
             .collect();
@@ -385,7 +385,7 @@ impl OpenCADStudio {
         let entities: Vec<_> = before_images
             .into_iter()
             .map(|(handle, before)| {
-                let after = self.tabs[i].scene.document.get_entity_arc(handle);
+                let after = self.tabs[i].scene.session.document.get_entity_arc(handle);
                 (handle, before, after)
             })
             .filter(|(_, before, after)| match (before, after) {
@@ -394,7 +394,7 @@ impl OpenCADStudio {
                 _ => true,
             })
             .collect();
-        let selected_after: Vec<Handle> = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+        let selected_after: Vec<Handle> = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
         let dirty_after = self.tabs[i].dirty;
         let active_layer_after = self.tabs[i].active_layer.clone();
         // The designation set is scene state mutated through the plugin API:
@@ -489,7 +489,7 @@ impl OpenCADStudio {
             visibility_states,
             entities,
             current_layout_before: pending.current_layout,
-            current_layout_after: self.tabs[i].scene.current_layout.clone(),
+            current_layout_after: self.tabs[i].scene.session.current_layout.clone(),
             selected_before: pending.selected_before,
             selected_after,
             dirty_before: pending.dirty_before,
@@ -609,11 +609,11 @@ impl OpenCADStudio {
         }
         self.finish_pending_history(i);
         let label = label.into();
-        let current_layout = self.tabs[i].scene.current_layout.clone();
-        let selected_before = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+        let current_layout = self.tabs[i].scene.session.current_layout.clone();
+        let selected_before = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
         let dirty_before = self.tabs[i].dirty;
-        let structure_before = self.tabs[i].scene.document.snapshot_structure();
-        let recorder = self.tabs[i].scene.document.begin_entity_change_recording();
+        let structure_before = self.tabs[i].scene.session.document.snapshot_structure();
+        let recorder = self.tabs[i].scene.session.document.begin_entity_change_recording();
         self.tabs[i].history.pending = Some(PendingHistorySnapshot {
             visibility_states_before: self.tabs[i].scene.visibility.visibility_states.clone(),
             label,
@@ -692,11 +692,11 @@ impl OpenCADStudio {
         if self.joins_plugin_scope(i) {
             let label = label.into();
             let structure_before = (!delta_safe || self.tabs[i].active_block_edit.is_some())
-                .then(|| self.tabs[i].scene.document.snapshot_structure());
+                .then(|| self.tabs[i].scene.session.document.snapshot_structure());
             return Some(PendingDelta {
                 label,
-                current_layout: self.tabs[i].scene.current_layout.clone(),
-                selected_before: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+                current_layout: self.tabs[i].scene.session.current_layout.clone(),
+                selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
                 dirty_before: self.tabs[i].dirty,
                 structure_before,
             });
@@ -704,12 +704,12 @@ impl OpenCADStudio {
         self.finish_pending_history(i);
         let label = label.into();
         let structure_before = (!delta_safe || self.tabs[i].active_block_edit.is_some())
-            .then(|| self.tabs[i].scene.document.snapshot_structure());
+            .then(|| self.tabs[i].scene.session.document.snapshot_structure());
         self.tabs[i].scene.begin_undo_recording();
         Some(PendingDelta {
             label,
-            current_layout: self.tabs[i].scene.current_layout.clone(),
-            selected_before: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+            current_layout: self.tabs[i].scene.session.current_layout.clone(),
+            selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before: self.tabs[i].dirty,
             structure_before,
         })
@@ -727,15 +727,15 @@ impl OpenCADStudio {
         }
         PendingLayerDelta {
             label: label.into(),
-            current_layout: self.tabs[i].scene.current_layout.clone(),
-            selected_before: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+            current_layout: self.tabs[i].scene.session.current_layout.clone(),
+            selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before: self.tabs[i].dirty,
             before: names
                 .iter()
                 .map(|name| {
                     (
                         name.clone(),
-                        self.tabs[i].scene.document.layers.get(name).cloned(),
+                        self.tabs[i].scene.session.document.layers.get(name).cloned(),
                     )
                 })
                 .collect(),
@@ -760,7 +760,7 @@ impl OpenCADStudio {
             .filter_map(|old| {
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .find(|layer| layer.handle == old.handle)
@@ -776,7 +776,7 @@ impl OpenCADStudio {
         for mut old in before {
             if let Some(current) = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .iter_mut()
                 .find(|layer| layer.handle == old.handle)
@@ -802,7 +802,7 @@ impl OpenCADStudio {
             .before
             .into_iter()
             .filter_map(|(name, before)| {
-                let after = self.tabs[i].scene.document.layers.get(&name).cloned();
+                let after = self.tabs[i].scene.session.document.layers.get(&name).cloned();
                 (before != after).then_some(TableEntryDelta {
                     name,
                     before,
@@ -832,12 +832,12 @@ impl OpenCADStudio {
         if pending.joined {
             return;
         }
-        let selected_after = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+        let selected_after = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
         let delta = DeltaSnapshot {
             visibility_states: None,
             entities: Vec::new(),
             current_layout_before: pending.current_layout,
-            current_layout_after: self.tabs[i].scene.current_layout.clone(),
+            current_layout_after: self.tabs[i].scene.session.current_layout.clone(),
             selected_before: pending.selected_before,
             selected_after,
             dirty_before: pending.dirty_before,
@@ -871,15 +871,15 @@ impl OpenCADStudio {
         }
         PendingTextStyleDelta {
             label: label.into(),
-            current_layout: self.tabs[i].scene.current_layout.clone(),
-            selected_before: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+            current_layout: self.tabs[i].scene.session.current_layout.clone(),
+            selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before: self.tabs[i].dirty,
             before: names
                 .iter()
                 .map(|name| {
                     (
                         name.clone(),
-                        self.tabs[i].scene.document.text_styles.get(name).cloned(),
+                        self.tabs[i].scene.session.document.text_styles.get(name).cloned(),
                     )
                 })
                 .collect(),
@@ -895,7 +895,7 @@ impl OpenCADStudio {
             .before
             .into_iter()
             .filter_map(|(name, before)| {
-                let after = self.tabs[i].scene.document.text_styles.get(&name).cloned();
+                let after = self.tabs[i].scene.session.document.text_styles.get(&name).cloned();
                 (before != after).then_some(TableEntryDelta {
                     name,
                     before,
@@ -910,9 +910,9 @@ impl OpenCADStudio {
             visibility_states: None,
             entities: Vec::new(),
             current_layout_before: pending.current_layout,
-            current_layout_after: self.tabs[i].scene.current_layout.clone(),
+            current_layout_after: self.tabs[i].scene.session.current_layout.clone(),
             selected_before: pending.selected_before,
-            selected_after: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+            selected_after: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before: pending.dirty_before,
             dirty_after: self.tabs[i].dirty,
             view: None,
@@ -941,15 +941,15 @@ impl OpenCADStudio {
         }
         PendingDimStyleDelta {
             label: label.into(),
-            current_layout: self.tabs[i].scene.current_layout.clone(),
-            selected_before: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+            current_layout: self.tabs[i].scene.session.current_layout.clone(),
+            selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before: self.tabs[i].dirty,
             before: names
                 .iter()
                 .map(|name| {
                     (
                         name.clone(),
-                        self.tabs[i].scene.document.dim_styles.get(name).cloned(),
+                        self.tabs[i].scene.session.document.dim_styles.get(name).cloned(),
                     )
                 })
                 .collect(),
@@ -965,7 +965,7 @@ impl OpenCADStudio {
             .before
             .into_iter()
             .filter_map(|(name, before)| {
-                let after = self.tabs[i].scene.document.dim_styles.get(&name).cloned();
+                let after = self.tabs[i].scene.session.document.dim_styles.get(&name).cloned();
                 (before != after).then_some(TableEntryDelta {
                     name,
                     before,
@@ -980,9 +980,9 @@ impl OpenCADStudio {
             visibility_states: None,
             entities: Vec::new(),
             current_layout_before: pending.current_layout,
-            current_layout_after: self.tabs[i].scene.current_layout.clone(),
+            current_layout_after: self.tabs[i].scene.session.current_layout.clone(),
             selected_before: pending.selected_before,
-            selected_after: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+            selected_after: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before: pending.dirty_before,
             dirty_after: self.tabs[i].dirty,
             view: None,
@@ -1001,7 +1001,7 @@ impl OpenCADStudio {
 
     fn group_object_state(&self, i: usize) -> FxHashMap<Handle, document::objects::ObjectType> {
         use document::objects::ObjectType;
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         let dictionary = document.header.acad_group_dict_handle;
         document
             .objects
@@ -1025,8 +1025,8 @@ impl OpenCADStudio {
         }
         PendingObjectDelta {
             label: label.into(),
-            current_layout: self.tabs[i].scene.current_layout.clone(),
-            selected_before: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+            current_layout: self.tabs[i].scene.session.current_layout.clone(),
+            selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before: self.tabs[i].dirty,
             before: if joined {
                 FxHashMap::default()
@@ -1048,7 +1048,7 @@ impl OpenCADStudio {
             .unwrap_or_default()
             .into_iter()
             .map(|(handle, before)| {
-                let after = self.tabs[i].scene.document.get_entity_arc(handle);
+                let after = self.tabs[i].scene.session.document.get_entity_arc(handle);
                 (handle, before, after)
             })
             .collect();
@@ -1074,9 +1074,9 @@ impl OpenCADStudio {
             visibility_states: None,
             entities,
             current_layout_before: pending.current_layout,
-            current_layout_after: self.tabs[i].scene.current_layout.clone(),
+            current_layout_after: self.tabs[i].scene.session.current_layout.clone(),
             selected_before: pending.selected_before,
-            selected_after: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+            selected_after: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before: pending.dirty_before,
             dirty_after: self.tabs[i].dirty,
             view: None,
@@ -1133,7 +1133,7 @@ impl OpenCADStudio {
                         match entities.iter_mut().find(|(h, ..)| *h == handle) {
                             Some(entry) => entry.1 = earlier,
                             None => {
-                                let now = self.tabs[i].scene.document.get_entity_arc(handle);
+                                let now = self.tabs[i].scene.session.document.get_entity_arc(handle);
                                 entities.push((handle, earlier, now));
                             }
                         }
@@ -1145,10 +1145,10 @@ impl OpenCADStudio {
         let delta = DeltaSnapshot {
             visibility_states: None,
             entities,
-            current_layout_before: self.tabs[i].scene.current_layout.clone(),
-            current_layout_after: self.tabs[i].scene.current_layout.clone(),
-            selected_before: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
-            selected_after: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+            current_layout_before: self.tabs[i].scene.session.current_layout.clone(),
+            current_layout_after: self.tabs[i].scene.session.current_layout.clone(),
+            selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
+            selected_after: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before,
             dirty_after: true,
             view: None,
@@ -1176,7 +1176,7 @@ impl OpenCADStudio {
     /// with extension dictionaries deep-clone object trees. All need a
     /// structure snapshot so undo can remove those new records.
     pub(super) fn delta_copy_safe(&self, i: usize, handles: &[Handle]) -> bool {
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         !handles
             .iter()
             .any(|h| match doc.get_entity(*h) {
@@ -1212,7 +1212,7 @@ impl OpenCADStudio {
             return false;
         }
         let layer = entity.common().layer.clone();
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let layer_exists = layer.trim().is_empty() || doc.layers.contains(&layer);
         let app_ids_exist = entity
             .common()
@@ -1242,8 +1242,8 @@ impl OpenCADStudio {
         }
         let pending = PendingDelta {
             label: "failed command".into(),
-            current_layout: self.tabs[i].scene.current_layout.clone(),
-            selected_before: self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+            current_layout: self.tabs[i].scene.session.current_layout.clone(),
+            selected_before: self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
             dirty_before: self.tabs[i].dirty,
             structure_before: None,
         };
@@ -1292,14 +1292,14 @@ impl OpenCADStudio {
             entity_before
                 .into_iter()
                 .map(|(h, before)| {
-                    let after = self.tabs[i].scene.document.get_entity_arc(h);
+                    let after = self.tabs[i].scene.session.document.get_entity_arc(h);
                     (h, before, after)
                 })
                 .collect();
         let objects: Vec<ObjectEntryDelta> = object_before
             .into_iter()
             .filter_map(|(handle, before)| {
-                let after = self.tabs[i].scene.document.objects.get(&handle).cloned();
+                let after = self.tabs[i].scene.session.document.objects.get(&handle).cloned();
                 (before != after).then_some(ObjectEntryDelta {
                     handle,
                     before,
@@ -1350,7 +1350,7 @@ impl OpenCADStudio {
                 })
             })
             .collect();
-        let selected_after = self.tabs[i].scene.selection_set.selected.iter().copied().collect();
+        let selected_after = self.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
         let dirty_after = self.tabs[i].dirty;
         let mut structure = pending.structure_before.map(StructureSnapshot::Full);
         if let Some(before_structure) = structure.as_mut() {
@@ -1365,7 +1365,7 @@ impl OpenCADStudio {
                                 (session.block_name.clone(), record.entity_handles.clone())
                             })
                     });
-                let after_structure = self.tabs[i].scene.document.snapshot_structure();
+                let after_structure = self.tabs[i].scene.session.document.snapshot_structure();
                 let added_handles: Vec<Handle> = entities
                     .iter()
                     .filter_map(|(handle, before, after)| {
@@ -1394,7 +1394,7 @@ impl OpenCADStudio {
             visibility_states: None,
             entities,
             current_layout_before: pending.current_layout,
-            current_layout_after: self.tabs[i].scene.current_layout.clone(),
+            current_layout_after: self.tabs[i].scene.session.current_layout.clone(),
             selected_before: pending.selected_before,
             selected_after,
             dirty_before: pending.dirty_before,
@@ -1428,7 +1428,7 @@ impl OpenCADStudio {
             }
             StructureSnapshot::Full(stored) => {
                 let tab = &mut self.tabs[i];
-                let document = &mut tab.scene.document;
+                let document = &mut tab.scene.session.document;
                 let next = document.next_handle().max(document.header.handle_seed);
                 *stored =
                     document.swap_structure(std::mem::replace(stored, document::Document::new()));
@@ -1459,9 +1459,9 @@ impl OpenCADStudio {
                         entry.after.clone()
                     };
                     if let Some(layer) = value {
-                        self.tabs[i].scene.document.layers.add_or_replace(layer);
+                        self.tabs[i].scene.session.document.layers.add_or_replace(layer);
                     } else {
-                        self.tabs[i].scene.document.layers.remove(&entry.name);
+                        self.tabs[i].scene.session.document.layers.remove(&entry.name);
                     }
                 }
                 self.tabs[i].scene.invalidate_layer_dependencies(&names);
@@ -1477,11 +1477,11 @@ impl OpenCADStudio {
                     if let Some(style) = value {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .text_styles
                             .add_or_replace(style);
                     } else {
-                        self.tabs[i].scene.document.text_styles.remove(&entry.name);
+                        self.tabs[i].scene.session.document.text_styles.remove(&entry.name);
                     }
                 }
                 for name in names {
@@ -1497,9 +1497,9 @@ impl OpenCADStudio {
                         entry.after.clone()
                     };
                     if let Some(style) = value {
-                        self.tabs[i].scene.document.dim_styles.add_or_replace(style);
+                        self.tabs[i].scene.session.document.dim_styles.add_or_replace(style);
                     } else {
-                        self.tabs[i].scene.document.dim_styles.remove(&entry.name);
+                        self.tabs[i].scene.session.document.dim_styles.remove(&entry.name);
                     }
                 }
                 for name in names {
@@ -1536,11 +1536,11 @@ impl OpenCADStudio {
                     if let Some(object) = value {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .objects
                             .insert(entry.handle, object);
                     } else {
-                        self.tabs[i].scene.document.objects.remove(&entry.handle);
+                        self.tabs[i].scene.session.document.objects.remove(&entry.handle);
                     }
                 }
                 // Object images can add or drop a DIMASSOC association without
@@ -1627,7 +1627,7 @@ impl OpenCADStudio {
             if let crate::scene::parametric_constraints::ParametricScope::Block(owner) = entry.scope
             {
                 if !scene
-                    .document
+                    .session.document
                     .block_records
                     .iter()
                     .any(|record| record.handle == owner)
@@ -1660,19 +1660,19 @@ impl OpenCADStudio {
         let restored: HashSet<Handle> = sel
             .iter()
             .copied()
-            .filter(|h| scene.document.get_entity(*h).is_some())
+            .filter(|h| scene.session.document.get_entity(*h).is_some())
             .collect();
         scene.replace_selection(restored);
         if scene
             .highlights.hover_highlight
-            .is_some_and(|handle| scene.document.get_entity(handle).is_none())
+            .is_some_and(|handle| scene.session.document.get_entity(handle).is_none())
         {
             scene.set_hover_highlight(None);
         }
         // Entity deltas currently preserve the layout; direct assignment avoids
         // clearing layout render caches between steps and keeps future widened
         // deltas batchable.
-        scene.current_layout = if undo {
+        scene.session.current_layout = if undo {
             d.current_layout_before.clone()
         } else {
             d.current_layout_after.clone()
@@ -1706,7 +1706,7 @@ impl OpenCADStudio {
             selected
                 .iter()
                 .copied()
-                .filter(|handle| scene.document.get_entity(*handle).is_some())
+                .filter(|handle| scene.session.document.get_entity(*handle).is_some())
                 .collect(),
         );
         let changes: Vec<_> = affected
@@ -1723,7 +1723,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.reseed_underlays();
         let hidden_images: Vec<Handle> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 EntityType::RasterImage(image)
@@ -1816,7 +1816,7 @@ impl OpenCADStudio {
         self.tabs[i].snap_result = None;
         self.tabs[i].active_grip = None;
         if layer_panel_changed {
-            let doc_layers = self.tabs[i].scene.document.layers.clone();
+            let doc_layers = self.tabs[i].scene.session.document.layers.clone();
             let vp_info = self.tabs[i].scene.viewport_list();
             self.tabs[i]
                 .layers
@@ -1936,7 +1936,7 @@ impl OpenCADStudio {
             return;
         };
         let scene = &mut self.tabs[i].scene;
-        if scene.current_layout != layout || scene.active_viewport.is_some() {
+        if scene.session.current_layout != layout || scene.session.active_viewport.is_some() {
             return;
         }
         {
@@ -2108,7 +2108,7 @@ mod block_history_tests {
         );
         let edit_line = app.tabs[i]
             .scene
-            .document
+            .session.document
             .block_records
             .get("EditDef")
             .unwrap()
@@ -2122,7 +2122,7 @@ mod block_history_tests {
         let keep_defn_before = cache_before.defn_ptr("KeepDef").unwrap();
 
         app.push_undo_snapshot(i, HistoryLabel::Message("Edit block line"));
-        if let Some(EntityType::Line(line)) = app.tabs[i].scene.document.get_entity_mut(edit_line) {
+        if let Some(EntityType::Line(line)) = app.tabs[i].scene.session.document.get_entity_mut(edit_line) {
             line.end.x = 8.0;
         }
         app.tabs[i].scene.bump_entities_with_block_deps(

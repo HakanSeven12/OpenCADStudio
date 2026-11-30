@@ -2784,7 +2784,7 @@ impl Scene {
         let upper_right = [(rect.x + rect.width) as f64, (1.0 - rect.y) as f64];
         const EPSILON: f64 = 1e-5;
         let exact = self
-            .document
+            .session.document
             .vports
             .iter()
             .filter(|value| value.name.eq_ignore_ascii_case("*Active"))
@@ -2797,7 +2797,7 @@ impl Scene {
         exact.or_else(|| {
             let center_x = (lower_left[0] + upper_right[0]) * 0.5;
             let center_y = (lower_left[1] + upper_right[1]) * 0.5;
-            self.document
+            self.session.document
                 .vports
                 .iter()
                 .filter(|value| {
@@ -2815,7 +2815,7 @@ impl Scene {
                     left_area.total_cmp(&right_area)
                 })
                 .or_else(|| {
-                    self.document
+                    self.session.document
                         .vports
                         .iter()
                         .find(|value| value.name.eq_ignore_ascii_case("*Active"))
@@ -2828,7 +2828,7 @@ impl Scene {
 
         crate::entities::object_data::geo_objects(&self.caches.object_data_cache)
             .iter()
-            .find_map(|handle| match self.document.objects.get(handle) {
+            .find_map(|handle| match self.session.document.objects.get(handle) {
                 Some(ObjectType::GeoData(value))
                     if value.coordinate_type == 3
                         && value.reference_point.x.is_finite()
@@ -2997,7 +2997,7 @@ impl Scene {
 
         let mut lights = Vec::new();
         for &handle in crate::entities::object_data::light_entities(&self.caches.object_data_cache) {
-            if let Some(EntityType::Light(light)) = self.document.get_entity(handle) {
+            if let Some(EntityType::Light(light)) = self.session.document.get_entity(handle) {
                 let common = &light.common;
                 if self.layer_frozen_in(&common.layer, Some(frozen))
                     || !self.belongs_to_visible_block(handle, common.owner_handle, target_block)
@@ -3012,7 +3012,7 @@ impl Scene {
 
         let geo = self.geolocation();
         for handle in crate::entities::object_data::sun_objects(&self.caches.object_data_cache) {
-            let Some(ObjectType::ClassObject(value)) = self.document.objects.get(handle) else {
+            let Some(ObjectType::ClassObject(value)) = self.session.document.objects.get(handle) else {
                 continue;
             };
             let ClassObjectData::Sun(sun) = &value.data else {
@@ -3071,7 +3071,7 @@ impl Scene {
             lights
                 .iter()
                 .filter(|light| {
-                    match self.document.get_entity(light.handle) {
+                    match self.session.document.get_entity(light.handle) {
                 Some(EntityType::Light(entity)) => {
                     let common = &entity.common;
                     !common.invisible
@@ -3085,7 +3085,7 @@ impl Scene {
                         )
                 }
                 Some(_) => false,
-                None => self.document.objects.get(&light.handle).is_some_and(|object| {
+                None => self.session.document.objects.get(&light.handle).is_some_and(|object| {
                     matches!(
                         object,
                         document::objects::ObjectType::ClassObject(value)
@@ -3239,14 +3239,14 @@ impl Scene {
 
         if viewport.paper_sheet {
             let handle = self.current_layout_sheet_viewport_handle();
-            if let Some(EntityType::Viewport(value)) = self.document.get_entity(handle) {
+            if let Some(EntityType::Viewport(value)) = self.session.document.get_entity(handle) {
                 return from_entity(value);
             }
         } else if viewport.handle.is_valid() {
-            if let Some(EntityType::Viewport(value)) = self.document.get_entity(viewport.handle) {
+            if let Some(EntityType::Viewport(value)) = self.session.document.get_entity(viewport.handle) {
                 return from_entity(value);
             }
-        } else if self.current_layout == "Model" {
+        } else if self.session.current_layout == "Model" {
             let index = viewport.tile_idx.unwrap_or(0);
             if let Some(value) = self.model_tile_vport(index) {
                 return from_table(value);
@@ -3265,7 +3265,7 @@ impl Scene {
         // it. Only model space clears to the editor background.
         let canvas_background = if viewport.paper_sheet {
             self.view_state.desk_bg_color
-        } else if self.current_layout != "Model" {
+        } else if self.session.current_layout != "Model" {
             // This viewport paints no canvas of its own (`skip_background`),
             // but shading and fog still blend toward whatever is behind it —
             // and behind a floating viewport is the page.
@@ -3277,7 +3277,7 @@ impl Scene {
                      brightness: f64,
                      contrast: f64,
                      background_handle: Handle| {
-            let visual_style = resolve_visual_style_handle(&self.document, visual_style_handle);
+            let visual_style = resolve_visual_style_handle(&self.session.document, visual_style_handle);
             let mut background = self.viewport_background(background_handle, canvas_background, 0);
             self.apply_document_render_environment(&mut background);
             ViewportDisplaySettings {
@@ -3290,7 +3290,7 @@ impl Scene {
 
         if viewport.paper_sheet {
             let handle = self.current_layout_sheet_viewport_handle();
-            if let Some(EntityType::Viewport(value)) = self.document.get_entity(handle) {
+            if let Some(EntityType::Viewport(value)) = self.session.document.get_entity(handle) {
                 // The sheet keeps its page and desk: a paper-space view's
                 // background is kept with the layout but not drawn.
                 return build(
@@ -3301,7 +3301,7 @@ impl Scene {
                 );
             }
         } else if viewport.handle.is_valid() {
-            if let Some(EntityType::Viewport(value)) = self.document.get_entity(viewport.handle) {
+            if let Some(EntityType::Viewport(value)) = self.session.document.get_entity(viewport.handle) {
                 let flat = value.render_mode == document::entities::ViewportRenderMode::Wireframe2D;
                 return build(
                     value.visual_style_handle,
@@ -3314,7 +3314,7 @@ impl Scene {
                     },
                 );
             }
-        } else if self.current_layout == "Model" {
+        } else if self.session.current_layout == "Model" {
             let index = viewport.tile_idx.unwrap_or(0);
             if let Some(value) = self.model_tile_vport(index) {
                 // A 2D wireframe view shows no background, as in the reference.
@@ -3527,7 +3527,7 @@ impl Scene {
                 let env =
                     crate::entities::object_data::render_environments(&self.caches.object_data_cache)
                         .iter()
-                        .find_map(|handle| match self.document.objects.get(handle) {
+                        .find_map(|handle| match self.session.document.objects.get(handle) {
                             Some(ObjectType::ClassObject(value)) => match &value.data {
                                 ClassObjectData::RenderEnvironment(environment) => {
                                     Some((*handle, environment))
@@ -3540,7 +3540,7 @@ impl Scene {
 
                 let pre = crate::entities::object_data::render_settings(&self.caches.object_data_cache)
                     .iter()
-                    .filter_map(|handle| match self.document.objects.get(handle) {
+                    .filter_map(|handle| match self.session.document.objects.get(handle) {
                         Some(ObjectType::ClassObject(value)) => {
                             let settings = match &value.data {
                                 ClassObjectData::RenderSettings(settings) => settings,
@@ -3570,7 +3570,7 @@ impl Scene {
                     &document::objects::RenderSettings,
                 )> = None;
 
-                for (handle, object) in &self.document.objects {
+                for (handle, object) in &self.session.document.objects {
                     if let ObjectType::ClassObject(value) = object {
                         match &value.data {
                             ClassObjectData::RenderEnvironment(env) => {
@@ -3674,7 +3674,7 @@ impl Scene {
     }
 
     fn apply_document_render_environment(&self, background: &mut ViewportBackgroundSettings) {
-        let key = (self.epochs.geometry_epoch, self.document.objects.len());
+        let key = (self.epochs.geometry_epoch, self.session.document.objects.len());
         let needs_build = match self.caches.document_render_env_cache.borrow().as_ref() {
             Some((epoch, len, _)) => *epoch != key.0 || *len != key.1,
             None => true,
@@ -3715,7 +3715,7 @@ impl Scene {
         if depth > 4 || !handle.is_valid() {
             return ViewportBackgroundSettings::canvas(canvas);
         }
-        let Some(ObjectType::ClassObject(value)) = self.document.objects.get(&handle) else {
+        let Some(ObjectType::ClassObject(value)) = self.session.document.objects.get(&handle) else {
             return ViewportBackgroundSettings::canvas(canvas);
         };
         match &value.data {
@@ -3801,7 +3801,7 @@ impl Scene {
                 result.base = result.colors[2];
                 result.params[0] = 6.0;
                 if let Some(ObjectType::ClassObject(value)) =
-                    self.document.objects.get(&background.sun)
+                    self.session.document.objects.get(&background.sun)
                 {
                     if let ClassObjectData::Sun(sun) = &value.data {
                         if sun.is_on {
@@ -3864,8 +3864,8 @@ impl Scene {
         &self,
         e: &EntityType,
     ) -> ([f32; 4], f32, [f32; 8], f32, u8) {
-        let (color, pl, pat, lw, aci) = render_style_for(&self.document, e);
-        let bg = if self.current_layout == "Model" {
+        let (color, pl, pat, lw, aci) = render_style_for(&self.session.document, e);
+        let bg = if self.session.current_layout == "Model" {
             self.view_state.bg_color
         } else {
             self.view_state.paper_bg_color
@@ -3873,7 +3873,7 @@ impl Scene {
         // Objects on a locked layer are dimmed toward the background so they
         // read as "not editable" (they stay visible and snappable).
         let adapted = adapt_to_bg(color, bg);
-        let final_color = if layer_locked(&self.document, e) {
+        let final_color = if layer_locked(&self.session.document, e) {
             crate::scene::cache::block_cache::layer_lock_fade(adapted, bg)
         } else {
             adapted
@@ -3887,7 +3887,7 @@ impl Scene {
     /// AutoCAD and DWG TrueView still draw them hairline while LWDISPLAY is
     /// off.
     pub fn lineweights_on_screen(&self) -> bool {
-        self.document.header.lineweight_display
+        self.session.document.header.lineweight_display
     }
 
     /// How many wire sets one frame of the shown layout draws at most: the
@@ -3896,7 +3896,7 @@ impl Scene {
     /// copies made from those sets has to hold that many, or it empties and
     /// fills again on every frame, as the resident sets did (#1769).
     pub(in crate::scene) fn frame_wire_set_count(&self) -> usize {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             1
         } else {
             self.paper_viewport_handles().2.len() + 1
@@ -3909,7 +3909,7 @@ impl Scene {
     }
 
     fn display_plot_style(&self) -> Option<Arc<crate::catalog::plot_style::PlotStyleTable>> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return None;
         }
         let settings = self.effective_plot_settings()?;
@@ -3917,13 +3917,13 @@ impl Scene {
             return None;
         }
         let key = (
-            self.current_layout.clone(),
+            self.session.current_layout.clone(),
             settings.current_style_sheet.to_ascii_lowercase(),
         );
         if let Some(style) = self.display_plot_style_cache.borrow().get(&key) {
             return style.clone();
         }
-        let base = crate::entities::common::drawing_dir(&self.document);
+        let base = crate::entities::common::drawing_dir(&self.session.document);
         let style = crate::catalog::plot_style::PlotStyleTable::load_named_at(
             &settings.current_style_sheet,
             base,
@@ -4774,7 +4774,7 @@ impl Scene {
         inst: &ViewportInstance,
         selected_part: bool,
     ) -> Arc<Vec<WireModel>> {
-        if self.selection_set.selected.is_empty()
+        if self.session.selection_set.selected.is_empty()
             && self.highlights.hover_highlight.is_none()
             && self.highlights.constraint_hover_highlights.is_empty()
             && self.highlights.box_hover_highlights.is_empty()
@@ -4795,8 +4795,8 @@ impl Scene {
             self.viewport_scale_handle(inst.handle)
         } else {
             crate::scene::annotative::scale_handle_by_name(
-                &self.document,
-                &self.document.header.current_annotation_scale,
+                &self.session.document,
+                &self.session.document.header.current_annotation_scale,
             )
         };
         let annotation_scale = if inst.paper_sheet {
@@ -4807,7 +4807,7 @@ impl Scene {
             self.display_settings.annotation_scale
         };
         let frozen: rustc_hash::FxHashSet<Handle> = if content_viewport {
-            match self.document.get_entity(inst.handle) {
+            match self.session.document.get_entity(inst.handle) {
                 Some(EntityType::Viewport(viewport)) => {
                     viewport.frozen_layers.iter().copied().collect()
                 }
@@ -4816,7 +4816,7 @@ impl Scene {
         } else {
             rustc_hash::FxHashSet::default()
         };
-        let bg = if self.current_layout == "Model" {
+        let bg = if self.session.current_layout == "Model" {
             self.view_state.bg_color
         } else {
             self.view_state.paper_bg_color
@@ -4858,7 +4858,7 @@ impl Scene {
         if !selected_part {
             // The hover part is `hovered − selected`: it changes on a rollover
             // or marquee tick (hover_generation) and on a selection change.
-            mix(self.selection_set.selection_generation);
+            mix(self.session.selection_set.selection_generation);
             mix(self.highlights.hover_generation);
         }
         mix(target_block.value());
@@ -4867,7 +4867,7 @@ impl Scene {
         mix(u64::from(content_viewport));
         mix(u64::from(all_visible));
         mix(crate::scene::annotative::selection_anno_display() as u64);
-        mix(self.active_viewport.map_or(0, |handle| handle.value()));
+        mix(self.session.active_viewport.map_or(0, |handle| handle.value()));
         mix(crate::scene::text::sdf_atlas::generation());
         for component in bg.into_iter().chain(self.display_settings.selection_color) {
             mix(component.to_bits() as u64);
@@ -4882,7 +4882,7 @@ impl Scene {
             if let Some((selected, segments, wires)) =
                 self.caches.annotation_selected_cache.borrow().get(&key)
             {
-                if selected == &self.selection_set.selected && segments == &self.selection_set.sub_segments {
+                if selected == &self.session.selection_set.selected && segments == &self.session.selection_set.sub_segments {
                     return Arc::clone(wires);
                 }
             }
@@ -4891,11 +4891,11 @@ impl Scene {
         }
 
         let mut highlighted: Vec<(Handle, bool)> = if selected_part {
-            self.selection_set.selected.iter().copied().map(|handle| (handle, true)).collect()
+            self.session.selection_set.selected.iter().copied().map(|handle| (handle, true)).collect()
         } else {
             self.hover_highlight_handles()
                 .into_iter()
-                .filter(|handle| !self.selection_set.selected.contains(handle))
+                .filter(|handle| !self.session.selection_set.selected.contains(handle))
                 .map(|handle| (handle, false))
                 .collect()
         };
@@ -4915,7 +4915,7 @@ impl Scene {
         let mut edge_prototypes = rustc_hash::FxHashMap::default();
         let mut outline_detail = OutlineDetail::new(outline_step);
         for (handle, selected) in highlighted {
-            let Some(entity) = self.document.get_entity(handle) else {
+            let Some(entity) = self.session.document.get_entity(handle) else {
                 continue;
             };
             if !self.resident_entity_visible(
@@ -4976,7 +4976,7 @@ impl Scene {
                     if let Some(mut wire) = self.hatch_outline_wire(handle) {
                         let (_, pattern_length, pattern, line_weight_px, aci) =
                             render_style_for_viewport(
-                                &self.document,
+                                &self.session.document,
                                 entity,
                                 content_viewport.then_some(inst.handle),
                             );
@@ -4996,13 +4996,13 @@ impl Scene {
             // other scale representations; a hovered one does not.
             if !selected
                 || crate::scene::annotative::selection_anno_display() == 0
-                || !crate::scene::annotative::is_annotative(&self.document, entity)
+                || !crate::scene::annotative::is_annotative(&self.session.document, entity)
             {
                 continue;
             }
 
             let mut scales: Vec<Handle> =
-                crate::scene::annotative::object_scale_memberships(&self.document, handle)
+                crate::scene::annotative::object_scale_memberships(&self.session.document, handle)
                     .into_iter()
                     .map(|(_, scale)| scale)
                     .collect();
@@ -5010,7 +5010,7 @@ impl Scene {
             scales.dedup();
 
             let base_visible = !crate::scene::annotative::annotative_offscale_for(
-                &self.document,
+                &self.session.document,
                 entity.common(),
                 annotation_scale_handle,
                 all_visible,
@@ -5018,7 +5018,7 @@ impl Scene {
             let displayed_scale = base_visible
                 .then(|| {
                     crate::scene::annotative::active_object_context_for_scale(
-                        &self.document,
+                        &self.session.document,
                         handle,
                         annotation_scale_handle,
                     )
@@ -5029,17 +5029,17 @@ impl Scene {
                 if displayed_scale == Some(scale) {
                     continue;
                 }
-                let context_scale = match self.document.objects.get(&scale) {
+                let context_scale = match self.session.document.objects.get(&scale) {
                     Some(document::objects::ObjectType::Scale(value)) => {
                         value.inverse_factor() as f32
                     }
                     _ => annotation_scale,
                 };
-                let block_cache = self.block_cache_arc_for(Some(scale), true, self.active_viewport);
+                let block_cache = self.block_cache_arc_for(Some(scale), true, self.session.active_viewport);
                 let mut context_wires = crate::scene::tessellate_entity(
-                    &self.document,
+                    &self.session.document,
                     &empty_selection,
-                    self.active_viewport,
+                    self.session.active_viewport,
                     bg,
                     context_scale,
                     Some(scale),
@@ -5079,8 +5079,8 @@ impl Scene {
             cache.insert(
                 key,
                 (
-                    self.selection_set.selected.clone(),
-                    self.selection_set.sub_segments.clone(),
+                    self.session.selection_set.selected.clone(),
+                    self.session.selection_set.sub_segments.clone(),
                     Arc::clone(&wires),
                 ),
             );
@@ -5171,7 +5171,7 @@ impl Scene {
         paper_space_last: bool,
     ) -> Primitive {
         let canvas = (bounds.width.max(1.0), bounds.height.max(1.0));
-        let instances = if self.current_layout == "Model" {
+        let instances = if self.session.current_layout == "Model" {
             let tiles = self.view_state.model_tiles.borrow();
             let active = self
                 .view_state.active_model_tile
@@ -5225,7 +5225,7 @@ impl Scene {
         // Paper space sheet adjustments: strip `paper_printable_area` guide and
         // optionally split the sheet into background fill (first) + content
         // viewports + paper overlay entities (last, matching `draw_viewports_first`).
-        if self.current_layout != "Model" && !viewports.is_empty() {
+        if self.session.current_layout != "Model" && !viewports.is_empty() {
             if let Some(wires) = viewports[0]._wires_copy.as_mut() {
                 if wires.iter().any(|w| w.name == "paper_printable_area") {
                     Arc::make_mut(wires).retain(|w| w.name != "paper_printable_area");
@@ -5652,7 +5652,7 @@ impl Scene {
                     (Arc::new(Vec::new()), None)
                 } else {
                     let face3d_handles: rustc_hash::FxHashSet<u64> = self
-                        .document
+                        .session.document
                         .entities()
                         .filter_map(|e| match e {
                             EntityType::Face3D(f) => Some(f.common.handle.value()),
@@ -5718,9 +5718,9 @@ impl Scene {
         // paper-space overlays stay on the sheet. This also keeps model-space
         // coordinates out of the full-canvas sheet pass (#540).
         let show_live_overlay = show_interaction
-            && if self.current_layout == "Model" {
+            && if self.session.current_layout == "Model" {
                 true
-            } else if self.active_viewport.is_some() {
+            } else if self.session.active_viewport.is_some() {
                 !inst.paper_sheet
             } else {
                 // The sheet's overlay draws on its topmost pass.
@@ -5829,7 +5829,7 @@ impl Scene {
             height: full.height.max(1.0),
         };
         let mut uniforms = Uniforms::new(&inst.camera, full_bounds, self.lineweights_on_screen());
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             uniforms.lineweight_scale = -self.display_settings.model_lineweight_scale;
         } else {
             let paper_per_pixel = 2.0 * self.view_state.camera.borrow().ortho_size() / canvas.1.max(1.0);
@@ -5843,8 +5843,8 @@ impl Scene {
         // drawing units, so the paper-millimetre conversion that
         // `annotation_scale` carries shrank a metre drawing's dashes 1000
         // times, below a pixel, and they drew solid (#2036).
-        if self.current_layout == "Model" {
-            if let Some(ratio) = model_linetype_ratio(&self.document) {
+        if self.session.current_layout == "Model" {
+            if let Some(ratio) = model_linetype_ratio(&self.session.document) {
                 uniforms.linetype_scale = ratio;
             }
         } else if !inst.paper_sheet && inst.handle != Handle::NULL {
@@ -5952,7 +5952,7 @@ impl Scene {
         let viewport_scale = if inst.paper_sheet {
             1.0
         } else {
-            self.document
+            self.session.document
                 .get_entity(inst.handle)
                 .and_then(|entity| match entity {
                     EntityType::Viewport(viewport) => Some(vp_effective_scale(
@@ -6074,7 +6074,7 @@ impl Scene {
         let clip_boundary_ndc = if !inst.paper_sheet
             && inst.tile_idx.is_none()
             && inst.handle != document::Handle::NULL
-            && self.current_layout != "Model"
+            && self.session.current_layout != "Model"
         {
             Arc::new(self.viewport_clip_boundary_ndc(inst.handle, uo, vo, us, vs))
         } else {
@@ -6083,7 +6083,7 @@ impl Scene {
         let navigating = !inst.paper_sheet && self.navigating_lod();
         let point_cloud_light = {
             use crate::scene::model::point_cloud::{setting, setting_value};
-            let value = |name| setting(name).map_or(0, |s| setting_value(&self.document, s)) as f32;
+            let value = |name| setting(name).map_or(0, |s| setting_value(&self.session.document, s)) as f32;
             // Lit only in the shaded styles, as the reference.
             let lighting = if flags.mesh_fill && !flags.hidden_line {
                 value("POINTCLOUDLIGHTING")
@@ -6162,7 +6162,7 @@ impl Scene {
             // caller (the widget) says there is room for it beside the render
             // bar — so it hides adaptively when the viewport gets narrow.
             show_viewcube: inst.active && show_viewcube,
-            fill_mode: self.document.header.fill_mode,
+            fill_mode: self.session.document.header.fill_mode,
             view_wireframe,
             show_2d_solid_fills: flags.show_2d_solid_fills,
             mesh_fill: flags.mesh_fill,
@@ -6170,7 +6170,7 @@ impl Scene {
             // The wireframe styles show silhouettes by DISPSILH alone; the
             // style's silhouette edges apply to the shaded and hidden ones.
             display_silhouette: flags.hidden_line
-                || self.document.header.display_silhouette
+                || self.session.document.header.display_silhouette
                 || (!view_wireframe
                     && display.visual_style.as_ref().is_some_and(|style| {
                         style.silhouette_width > 0 && style.edges_visible()
@@ -6192,7 +6192,7 @@ impl Scene {
             // background of its own.
             skip_background: inst.sheet_over
                 || (!inst.paper_sheet
-                    && self.current_layout != "Model"
+                    && self.session.current_layout != "Model"
                     && display.background.params[0] < 0.5),
             geometry_epoch: self.epochs.geometry_epoch,
             camera_generation: self.epochs.camera_generation,
@@ -6201,14 +6201,14 @@ impl Scene {
             selected_handles: interaction_selected,
             hover_handles: interaction_hover,
             selection_generation: self
-                .selection_set.selection_generation
+                .session.selection_set.selection_generation
                 .wrapping_mul(2)
                 .wrapping_add(u64::from(!show_interaction)),
             hover_generation: self
                 .highlights.hover_generation
                 .wrapping_mul(2)
                 .wrapping_add(u64::from(!show_interaction)),
-            separate_wire_highlights: self.current_layout == "Model"
+            separate_wire_highlights: self.session.current_layout == "Model"
                 && wireframe_2d
                 && !flags.mesh_fill
                 && !flags.hidden_line,
@@ -6479,9 +6479,9 @@ mod layer0_inherit_tests {
         settings.flags.print_lineweights = true;
         assert!(scene.set_layout_plot_settings("Layout1", &settings));
 
-        scene.document.header.lineweight_display = false;
+        scene.session.document.header.lineweight_display = false;
         assert!(!scene.lineweights_on_screen());
-        scene.document.header.lineweight_display = true;
+        scene.session.document.header.lineweight_display = true;
         assert!(scene.lineweights_on_screen());
     }
 
@@ -6585,7 +6585,7 @@ mod layer0_inherit_tests {
 
         let (epoch, len, _) = scene.caches.document_render_env_cache.borrow().clone().unwrap();
         assert_eq!(epoch, scene.epochs.geometry_epoch);
-        assert_eq!(len, scene.document.objects.len());
+        assert_eq!(len, scene.session.document.objects.len());
 
         let mut bg2 = ViewportBackgroundSettings::canvas([0.2, 0.2, 0.2, 1.0]);
         scene.apply_document_render_environment(&mut bg2);
@@ -6610,7 +6610,7 @@ mod layer0_inherit_tests {
         assert!(scene.has_face3d());
 
         // Removing 1 of 2 faces must leave has_face3d() true!
-        scene.document.remove_entity(fh1);
+        scene.session.document.remove_entity(fh1);
         scene.bump_entities(&[(fh1, crate::scene::ChangeKind::Removed)]);
         assert!(
             scene.has_face3d(),
@@ -6618,7 +6618,7 @@ mod layer0_inherit_tests {
         );
 
         // Removing the 2nd face must update has_face3d() to false.
-        scene.document.remove_entity(fh2);
+        scene.session.document.remove_entity(fh2);
         scene.bump_entities(&[(fh2, crate::scene::ChangeKind::Removed)]);
         assert!(
             !scene.has_face3d(),
@@ -6633,7 +6633,7 @@ mod layer0_inherit_tests {
             document::types::Vector3::new(3.0, 3.0, 3.0),
         )));
         assert!(scene.has_face3d());
-        scene.document.remove_entity(fh3);
+        scene.session.document.remove_entity(fh3);
         scene.bump_geometry_no_blocks();
         assert!(
             !scene.has_face3d(),
@@ -6741,13 +6741,13 @@ mod layer0_inherit_tests {
         renv.fog_distance_far = 100.0;
 
         let handle = Handle::new(42);
-        scene.document.objects.insert(
+        scene.session.document.objects.insert(
             handle,
             document::objects::ObjectType::ClassObject(document::objects::ClassObject::new(
                 document::objects::ClassObjectData::RenderEnvironment(renv),
             )),
         );
-        scene.caches.object_data_cache = crate::entities::object_data::build_cache(&scene.document);
+        scene.caches.object_data_cache = crate::entities::object_data::build_cache(&scene.session.document);
         assert_eq!(
             crate::entities::object_data::render_environments(&scene.caches.object_data_cache),
             &[handle]

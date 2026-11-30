@@ -79,14 +79,14 @@ fn a_linear_array_is_recorded_as_soon_as_the_column_distance_is_answered() {
         .active_block_edit_session()
         .expect("the block editor is open")
         .br_handle;
-    let count = crate::scene::block_actions::actions(&app.tabs[i].scene.document, definition).len();
+    let count = crate::scene::block_actions::actions(&app.tabs[i].scene.session.document, definition).len();
     feed(&mut app, "10");
     assert!(
         app.tabs[i].active_cmd.is_none(),
         "answering the spacing ends the command"
     );
     assert_eq!(
-        crate::scene::block_actions::actions(&app.tabs[i].scene.document, definition).len(),
+        crate::scene::block_actions::actions(&app.tabs[i].scene.session.document, definition).len(),
         count + 1,
         "the array action is recorded without a marker-location prompt"
     );

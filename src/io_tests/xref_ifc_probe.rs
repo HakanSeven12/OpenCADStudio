@@ -47,7 +47,7 @@ const OPENING: &[u8] = include_bytes!(concat!(
 ));
 
 fn attach(scene: &mut Scene, dir: &Path, view: &View) -> (Handle, Handle) {
-    let doc = &mut scene.document;
+    let doc = &mut scene.session.document;
     doc.header.insertion_units = 4;
     ifc_slice::ensure_app(doc);
     let mut block = BlockRecord::new(BLOCK);
@@ -69,14 +69,14 @@ fn attach(scene: &mut Scene, dir: &Path, view: &View) -> (Handle, Handle) {
 
 fn reload(scene: &mut Scene, dir: &Path, block: Handle) -> XrefInfo {
     let mut infos =
-        resolve_xrefs_for_keys(&mut scene.document, dir, &[block].into_iter().collect());
+        resolve_xrefs_for_keys(&mut scene.session.document, dir, &[block].into_iter().collect());
     assert_eq!(infos.len(), 1);
     let mut observed = HashSet::default();
-    let changes: Vec<_> = associations(&scene.document)
+    let changes: Vec<_> = associations(&scene.session.document)
         .flat_map(|association| association.references.iter().flatten())
         .flat_map(|reference| reference.xrefs.iter().copied())
         .filter(|handle| {
-            scene.document.get_entity(*handle).is_some_and(|entity| {
+            scene.session.document.get_entity(*handle).is_some_and(|entity| {
                 entity.common().owner_handle == block && observed.insert(*handle)
             })
         })
@@ -199,27 +199,27 @@ fn probe_case(name: &str, modified: &[u8], y: f64) {
         let mut scene = Scene::new();
         let reserved_handles = if name == "move" { 65_536 } else { 66_000 };
         for _ in 0..reserved_handles {
-            scene.document.allocate_handle();
+            scene.session.document.allocate_handle();
         }
         let (block, insert) = attach(&mut scene, &dir, &view);
-        let id = add_dimension(&mut scene.document, block, insert, y);
-        let before = targets(&scene.document, id);
+        let id = add_dimension(&mut scene.session.document, block, insert, y);
+        let before = targets(&scene.session.document, id);
         assert!(before.iter().all(Option::is_some));
-        assert!(close(measure(&scene.document, id), 6000.0));
+        assert!(close(measure(&scene.session.document, id), 6000.0));
         let detail = scene
-            .document
+            .session.document
             .add_entity(EntityType::Line(Line::from_points(
                 Vector3::new(2010.0, 3000.0, 0.0),
                 Vector3::new(4000.0, 3000.0, 0.0),
             )))
             .unwrap();
-        let own_detail = scene.document.get_entity(detail).unwrap().clone();
+        let own_detail = scene.session.document.get_entity(detail).unwrap().clone();
         fs::write(&path, modified).unwrap();
         let info = reload(&mut scene, &dir, block);
-        let after = targets(&scene.document, id);
+        let after = targets(&scene.session.document, id);
         println!(
             "{name} at y={y} mm: targets {before:?} -> {after:?}; measurement {}; diagnostics {:?}",
-            measure(&scene.document, id),
+            measure(&scene.session.document, id),
             info.diagnostics
         );
         assert!(matches!(info.status, XrefStatus::Loaded));
@@ -229,7 +229,7 @@ fn probe_case(name: &str, modified: &[u8], y: f64) {
             "the copy in the host is renewed on reload"
         );
         let expected = if name == "move" { 7000.0 } else { 6000.0 };
-        assert!(close(measure(&scene.document, id), expected));
+        assert!(close(measure(&scene.session.document, id), expected));
         assert_eq!(after[1].is_some(), name == "move");
         assert_eq!(
             info.diagnostics
@@ -237,25 +237,25 @@ fn probe_case(name: &str, modified: &[u8], y: f64) {
                 .any(|d| d.contains("1 IFC XREF dimension reference")),
             name == "opening"
         );
-        assert_eq!(scene.document.get_entity(detail), Some(&own_detail));
+        assert_eq!(scene.session.document.get_entity(detail), Some(&own_detail));
 
-        let mut saved = scene.document.clone();
+        let mut saved = scene.session.document.clone();
         strip_resolved_xref_content(&mut saved);
         for format in ["dwg", "dxf"] {
             let host = dir.join(format!("host.{format}"));
             let bytes = crate::io::save_to_bytes(&saved, format, saved.version).unwrap();
             merged_copies().lock().unwrap().remove(&block);
             let mut reopened = Scene::new();
-            reopened.document = crate::io::load_bytes_finalized(&host, bytes).unwrap();
-            let block = reopened.document.block_records.get(BLOCK).unwrap();
+            reopened.session.document = crate::io::load_bytes_finalized(&host, bytes).unwrap();
+            let block = reopened.session.document.block_records.get(BLOCK).unwrap();
             assert_eq!(block.xref_path, IFC_NAME);
             let block = block.handle;
             assert_eq!(
-                ifc_slice::views(&reopened.document).get(&block),
+                ifc_slice::views(&reopened.session.document).get(&block),
                 Some(&view)
             );
             let info = reload(&mut reopened, &dir, block);
-            let links = targets(&reopened.document, id);
+            let links = targets(&reopened.session.document, id);
             assert!(matches!(info.status, XrefStatus::Loaded));
             assert!(links[0].is_some(), "{format}: {links:?}");
             assert_eq!(links[1].is_some(), name == "move", "{format}");
@@ -265,8 +265,8 @@ fn probe_case(name: &str, modified: &[u8], y: f64) {
                     .any(|d| d.contains("1 IFC XREF dimension reference")),
                 name == "opening"
             );
-            assert!(close(measure(&reopened.document, id), expected));
-            let EntityType::Line(reopened_detail) = reopened.document.get_entity(detail).unwrap()
+            assert!(close(measure(&reopened.session.document, id), expected));
+            let EntityType::Line(reopened_detail) = reopened.session.document.get_entity(detail).unwrap()
             else {
                 panic!("host detail is missing")
             };
@@ -277,7 +277,7 @@ fn probe_case(name: &str, modified: &[u8], y: f64) {
                 (reopened_detail.start, reopened_detail.end),
                 (own_detail.start, own_detail.end)
             );
-            let EntityType::Insert(placed) = reopened.document.get_entity(insert).unwrap() else {
+            let EntityType::Insert(placed) = reopened.session.document.get_entity(insert).unwrap() else {
                 panic!("XREF insertion is missing")
             };
             assert_eq!(placed.insert_point, Vector3::new(2000.0, 3000.0, 0.0));
@@ -327,29 +327,29 @@ fn direct_ifc_xref_keeps_last_good_slice_and_uses_the_storey_global_id() {
     let view = View::new(&model, 0, 1.2, 1.5).unwrap();
     let mut scene = Scene::new();
     for _ in 0..67_000 {
-        scene.document.allocate_handle();
+        scene.session.document.allocate_handle();
     }
     let (block, insert) = attach(&mut scene, &dir, &view);
-    let dimension = add_dimension(&mut scene.document, block, insert, -1300.0);
+    let dimension = add_dimension(&mut scene.session.document, block, insert, -1300.0);
     let handles = |doc: &Document| -> HashSet<Handle> {
         ifc_slice::source_keys(doc, block)
             .unwrap()
             .into_values()
             .collect()
     };
-    let expected = handles(&scene.document);
+    let expected = handles(&scene.session.document);
     assert!(!expected.is_empty());
     let same = reload(&mut scene, &dir, block);
     assert!(matches!(same.status, XrefStatus::Loaded));
-    assert_eq!(handles(&scene.document), expected);
-    assert!(targets(&scene.document, dimension)
+    assert_eq!(handles(&scene.session.document), expected);
+    assert!(targets(&scene.session.document, dimension)
         .iter()
         .all(Option::is_some));
 
     fs::remove_file(&path).unwrap();
     let missing = reload(&mut scene, &dir, block);
     assert!(matches!(missing.status, XrefStatus::NotFound));
-    assert_eq!(handles(&scene.document), expected);
+    assert_eq!(handles(&scene.session.document), expected);
     let source = std::str::from_utf8(ORIGINAL).unwrap();
     let other = source.replace("0000000000000000000001'", "1000000000000000000001'");
     let missing_storey = source.replace("0000000000000000000003'", "1000000000000000000003'");
@@ -365,9 +365,9 @@ fn direct_ifc_xref_keeps_last_good_slice_and_uses_the_storey_global_id() {
             failed.diagnostics.iter().any(|line| line.contains(message)),
             "{failed:?}"
         );
-        assert_eq!(handles(&scene.document), expected);
-        assert!(close(measure(&scene.document, dimension), 6000.0));
-        assert!(targets(&scene.document, dimension)
+        assert_eq!(handles(&scene.session.document), expected);
+        assert!(close(measure(&scene.session.document, dimension), 6000.0));
+        assert!(targets(&scene.session.document, dimension)
             .iter()
             .all(Option::is_some));
     }
@@ -379,8 +379,8 @@ fn direct_ifc_xref_keeps_last_good_slice_and_uses_the_storey_global_id() {
     fs::write(&path, renamed).unwrap();
     let restored = reload(&mut scene, &dir, block);
     assert!(matches!(restored.status, XrefStatus::Loaded));
-    assert_eq!(handles(&scene.document), expected);
-    assert!(targets(&scene.document, dimension)
+    assert_eq!(handles(&scene.session.document), expected);
+    assert!(targets(&scene.session.document, dimension)
         .iter()
         .all(Option::is_some));
     println!("unchanged, missing, invalid, wrong project, missing storey, same GlobalId after rename and STEP renumber: verified");

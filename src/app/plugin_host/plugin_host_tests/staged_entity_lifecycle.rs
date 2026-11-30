@@ -144,16 +144,16 @@ fn staged_python_plugin_line_lifecycle_over_real_ipc() {
     );
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(handle), Some(EntityType::Line(line)) if line.end.x == 5.0)
+        matches!(app.tabs[0].scene.session.document.get_entity(handle), Some(EntityType::Line(line)) if line.end.x == 5.0)
     );
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(handle), Some(EntityType::Line(line)) if line.end.x == 1.0)
+        matches!(app.tabs[0].scene.session.document.get_entity(handle), Some(EntityType::Line(line)) if line.end.x == 1.0)
     );
     app.undo_steps(1);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
     app.redo_steps(3);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
 }
 
 #[test]
@@ -339,18 +339,18 @@ fn staged_python_tolerance_lifecycle_over_real_ipc() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 3);
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(handle),
+        app.tabs[0].scene.session.document.get_entity(handle),
         Some(&expected)
     );
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(handle), Some(EntityType::Tolerance(value))
+        matches!(app.tabs[0].scene.session.document.get_entity(handle), Some(EntityType::Tolerance(value))
             if value.insertion_point.x == 1.0 && value.text == "POSITION%%v0.1")
     );
     app.undo_steps(1);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
     app.redo_steps(3);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
 }
 
 #[test]
@@ -548,18 +548,18 @@ fn staged_python_shape_lifecycle_over_real_ipc() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 3);
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(handle),
+        app.tabs[0].scene.session.document.get_entity(handle),
         Some(&expected)
     );
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(handle), Some(EntityType::Shape(value))
+        matches!(app.tabs[0].scene.session.document.get_entity(handle), Some(EntityType::Shape(value))
             if value.insertion_point.x == 1.0 && value.size == 2.0)
     );
     app.undo_steps(1);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
     app.redo_steps(3);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
 }
 
 #[test]
@@ -825,17 +825,17 @@ fn staged_python_attribute_definition_lifecycle_over_real_ipc() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 3);
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(handle),
+        app.tabs[0].scene.session.document.get_entity(handle),
         Some(&expected)
     );
     app.undo_steps(1);
-    assert!(matches!(app.tabs[0].scene.document.get_entity(handle),
+    assert!(matches!(app.tabs[0].scene.session.document.get_entity(handle),
             Some(EntityType::AttributeDefinition(value))
                 if value.default_value == "PN-001" && value.insertion_point.x == 1.0));
     app.undo_steps(1);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
     app.redo_steps(3);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
 }
 
 #[test]
@@ -1062,23 +1062,23 @@ fn staged_python_attribute_entity_lifecycle_over_real_ipc() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 3);
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(insert_handle),
+        matches!(app.tabs[0].scene.session.document.get_entity(insert_handle),
             Some(EntityType::Insert(insert)) if insert.attributes.len() == 1
                 && insert.attributes[0].value == "PN-102")
     );
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(insert_handle),
+        matches!(app.tabs[0].scene.session.document.get_entity(insert_handle),
             Some(EntityType::Insert(insert)) if insert.attributes[0].value == "PN-101")
     );
     app.undo_steps(1);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(insert_handle),
+        matches!(app.tabs[0].scene.session.document.get_entity(insert_handle),
             Some(EntityType::Insert(insert)) if insert.attributes.is_empty())
     );
     app.redo_steps(3);
     assert!(
-        matches!(app.tabs[0].scene.document.get_entity(insert_handle),
+        matches!(app.tabs[0].scene.session.document.get_entity(insert_handle),
             Some(EntityType::Insert(insert)) if insert.attributes.is_empty())
     );
 }
@@ -1316,19 +1316,19 @@ fn staged_python_hatch_lifecycle_over_real_ipc() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 3);
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(hatch_handle),
+        app.tabs[0].scene.session.document.get_entity(hatch_handle),
         Some(&expected)
     );
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(hatch_handle),
+        app.tabs[0].scene.session.document.get_entity(hatch_handle),
         Some(&created)
     );
     app.undo_steps(1);
     assert!(
         app.tabs[0]
             .scene
-            .document
+            .session.document
             .get_entity(hatch_handle)
             .is_none()
     );
@@ -1336,7 +1336,7 @@ fn staged_python_hatch_lifecycle_over_real_ipc() {
     assert!(
         app.tabs[0]
             .scene
-            .document
+            .session.document
             .get_entity(hatch_handle)
             .is_none()
     );
@@ -1662,35 +1662,35 @@ fn staged_python_leader_lifecycle_over_real_ipc() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 4);
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(leader_handle),
+        app.tabs[0].scene.session.document.get_entity(leader_handle),
         Some(&expected)
     );
-    assert!(app.tabs[0].scene.document.get_entity(text_handle).is_some());
+    assert!(app.tabs[0].scene.session.document.get_entity(text_handle).is_some());
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(leader_handle),
+        app.tabs[0].scene.session.document.get_entity(leader_handle),
         Some(&created)
     );
     app.undo_steps(1);
     assert!(
         app.tabs[0]
             .scene
-            .document
+            .session.document
             .get_entity(leader_handle)
             .is_none()
     );
-    assert!(app.tabs[0].scene.document.get_entity(text_handle).is_some());
+    assert!(app.tabs[0].scene.session.document.get_entity(text_handle).is_some());
     app.undo_steps(1);
-    assert!(app.tabs[0].scene.document.get_entity(text_handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(text_handle).is_none());
     app.redo_steps(4);
     assert!(
         app.tabs[0]
             .scene
-            .document
+            .session.document
             .get_entity(leader_handle)
             .is_none()
     );
-    assert!(app.tabs[0].scene.document.get_entity(text_handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(text_handle).is_none());
 }
 
 #[test]
@@ -2001,18 +2001,18 @@ fn staged_python_mline_lifecycle_over_real_ipc() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 3);
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(handle),
+        app.tabs[0].scene.session.document.get_entity(handle),
         Some(&expected)
     );
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(handle),
+        app.tabs[0].scene.session.document.get_entity(handle),
         Some(&created)
     );
     app.undo_steps(1);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
     app.redo_steps(3);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
 }
 
 #[test]
@@ -2391,18 +2391,18 @@ fn staged_python_dimension_lifecycle_over_real_ipc() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 3);
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(linear),
+        app.tabs[0].scene.session.document.get_entity(linear),
         Some(&expected_linear)
     );
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(linear),
+        app.tabs[0].scene.session.document.get_entity(linear),
         Some(&created_linear)
     );
     app.undo_steps(1);
-    assert!(app.tabs[0].scene.document.get_entity(linear).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(linear).is_none());
     app.redo_steps(3);
-    assert!(app.tabs[0].scene.document.get_entity(linear).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(linear).is_none());
 }
 
 #[test]
@@ -2662,18 +2662,18 @@ fn staged_python_multileader_lifecycle_over_real_ipc() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 3);
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(handle),
+        app.tabs[0].scene.session.document.get_entity(handle),
         Some(&expected)
     );
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(handle),
+        app.tabs[0].scene.session.document.get_entity(handle),
         Some(&created)
     );
     app.undo_steps(1);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
     app.redo_steps(3);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
 }
 
 #[test]
@@ -2941,16 +2941,16 @@ fn staged_python_table_lifecycle_over_real_ipc() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), 3);
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(handle),
+        app.tabs[0].scene.session.document.get_entity(handle),
         Some(&expected)
     );
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[0].scene.document.get_entity(handle),
+        app.tabs[0].scene.session.document.get_entity(handle),
         Some(&created)
     );
     app.undo_steps(1);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
     app.redo_steps(3);
-    assert!(app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(app.tabs[0].scene.session.document.get_entity(handle).is_none());
 }

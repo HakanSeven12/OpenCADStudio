@@ -17,7 +17,7 @@ impl OpenCADStudio {
                 }
                 let mut names: Vec<String> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layer_states()
                     .into_iter()
                     .map(|state| state.name)
@@ -59,7 +59,7 @@ impl OpenCADStudio {
                 let duplicate =
                     self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .layer_states()
                         .into_iter()
                         .any(|state| {
@@ -79,13 +79,13 @@ impl OpenCADStudio {
                     if !old_name.eq_ignore_ascii_case(&name) {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .rename_layer_state(old_name, &name);
                     }
                 }
                 self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .capture_layer_state(&name, self.layer_state_description_buf.trim());
                 self.tabs[i].dirty = true;
                 self.layer_state_selected = Some(name.clone());
@@ -102,7 +102,7 @@ impl OpenCADStudio {
                 };
                 let layer_names: Vec<String> = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .iter()
                     .map(|layer| layer.name.clone())
@@ -111,7 +111,7 @@ impl OpenCADStudio {
                 let restored = self.restore_layer_state_here(i, &name);
                 let active = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .header
                     .current_layer_name
                     .clone();
@@ -132,11 +132,11 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 self.push_undo_snapshot(i, "LAYERSTATE DELETE");
-                if self.tabs[i].scene.document.delete_layer_state(&name) {
+                if self.tabs[i].scene.session.document.delete_layer_state(&name) {
                     self.tabs[i].dirty = true;
                     let mut names: Vec<String> = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .layer_states()
                         .into_iter()
                         .map(|state| state.name)
@@ -153,7 +153,7 @@ impl OpenCADStudio {
                 let Some(name) = self.layer_state_selected.clone() else {
                     return Task::none();
                 };
-                let Some(state) = self.tabs[i].scene.document.layer_state(&name) else {
+                let Some(state) = self.tabs[i].scene.session.document.layer_state(&name) else {
                     self.command_line
                         .push_error(crate::tf!("Layer state \"{name}\" was not found.").as_ref());
                     return Task::none();
@@ -303,7 +303,7 @@ impl OpenCADStudio {
                 let duplicate =
                     self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .layer_states()
                         .into_iter()
                         .any(|state| {
@@ -337,11 +337,11 @@ impl OpenCADStudio {
                     if !old_name.eq_ignore_ascii_case(&name) {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .rename_layer_state(old_name, &name);
                     }
                 }
-                self.tabs[i].scene.document.store_layer_state(state);
+                self.tabs[i].scene.session.document.store_layer_state(state);
                 self.tabs[i].dirty = true;
                 self.layer_state_selected = Some(name.clone());
                 self.layer_state_name_buf = name.clone();

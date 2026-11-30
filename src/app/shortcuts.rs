@@ -510,7 +510,7 @@ impl OpenCADStudio {
     /// space the first one, keeping a running command going.
     fn next_viewport(&mut self) -> Task<Message> {
         let scene = &self.tabs[self.active_tab].scene;
-        if scene.current_layout == "Model" {
+        if scene.session.current_layout == "Model" {
             return Task::none();
         }
         let viewports: Vec<document::Handle> = scene
@@ -519,7 +519,7 @@ impl OpenCADStudio {
             .map(|vp| vp.handle)
             .collect();
         let next = match scene
-            .active_viewport
+            .session.active_viewport
             .and_then(|h| viewports.iter().position(|v| *v == h))
         {
             Some(index) => viewports.get((index + 1) % viewports.len()),
@@ -545,7 +545,7 @@ impl OpenCADStudio {
         let count = names.len();
         let index = names
             .iter()
-            .position(|name| *name == tab.scene.current_layout)?;
+            .position(|name| *name == tab.scene.session.current_layout)?;
         let step = if forward { 1 } else { count - 1 };
         Some(names[(index + step) % count].clone())
     }
@@ -635,7 +635,7 @@ impl OpenCADStudio {
             "DYNINPUT" => Message::ToggleDynInput,
             "TOGGLESELECTIONCYCLING" => Message::ToggleSelectionCycling,
             "TOGGLEGROUPS" => {
-                let header = &mut self.tabs[self.active_tab].scene.document.header;
+                let header = &mut self.tabs[self.active_tab].scene.session.document.header;
                 header.pick_style ^= 1;
                 let on = header.pick_style & 1 != 0;
                 self.ribbon.group_selection = on;
@@ -1236,7 +1236,7 @@ mod tests {
     }
 
     fn current_layout(app: &OpenCADStudio) -> &str {
-        &app.tabs[app.active_tab].scene.current_layout
+        &app.tabs[app.active_tab].scene.session.current_layout
     }
 
     fn press(app: &mut OpenCADStudio, key: &str) {
@@ -1312,7 +1312,7 @@ mod tests {
         );
         let reference = app.tabs[i]
             .scene
-            .document
+            .session.document
             .add_entity(document::EntityType::Insert(
                 document::entities::Insert::new("KEYS", document::types::Vector3::ZERO),
             ))
@@ -1333,7 +1333,7 @@ mod tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let style = |app: &OpenCADStudio| app.tabs[i].scene.document.header.pick_style;
+        let style = |app: &OpenCADStudio| app.tabs[i].scene.session.document.header.pick_style;
         let before = style(&app);
         // Also from a configuration saved before the binding existed.
         let mut cfg = crate::app::config::AppConfig::default();
@@ -1363,7 +1363,7 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         app.apply_config(crate::app::config::AppConfig::default());
         let i = app.active_tab;
-        let style = |app: &OpenCADStudio| app.tabs[i].scene.document.header.pick_style;
+        let style = |app: &OpenCADStudio| app.tabs[i].scene.session.document.header.pick_style;
         let before = style(&app);
         let key = format!("{ACCEL}+H");
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(key.clone())));

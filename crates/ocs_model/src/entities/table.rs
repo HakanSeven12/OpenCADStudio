@@ -1139,6 +1139,19 @@ pub fn typed_formula_to_field(
     row: usize,
     column: usize,
 ) -> bool {
+    typed_formula_to_field_with_format(document, table, row, column, None)
+}
+
+/// `typed_formula_to_field` with a number format kept after the formula
+/// (`\f "%lu2%pr3"`, from `cell_formula_format`): the field shows its
+/// value in that format, as the formula it replaces did.
+pub fn typed_formula_to_field_with_format(
+    document: &mut document::Document,
+    table: document::Handle,
+    row: usize,
+    column: usize,
+    format: Option<&str>,
+) -> bool {
     let Some(document::EntityType::Table(source)) = document.get_entity(table) else {
         return false;
     };
@@ -1161,7 +1174,14 @@ pub fn typed_formula_to_field(
     let Some(shown) = evaluate_table_formula(source, &raw) else {
         return false;
     };
-    let code = format!("\\AcExpr ({body})");
+    let (code, shown) = match format.map(str::trim).filter(|f| !f.is_empty()) {
+        Some(format) => {
+            let code = format!("\\AcExpr ({body}) {format}");
+            let formatted = crate::entities::field::evaluate(document, &code, &[], Some(table));
+            (code, formatted.unwrap_or(shown))
+        }
+        None => (format!("\\AcExpr ({body})"), shown),
+    };
     document
         .set_table_cell_field(
             table,
@@ -1173,15 +1193,14 @@ pub fn typed_formula_to_field(
         .is_some()
 }
 
-/// The formula a formula-field cell holds, as typed ("=A1+C1"): the cell's
-/// only content is a field whose one child is `\AcExpr (body)`. `None` for
-/// any other cell, a nested or mixed field included.
-pub fn cell_formula_text(
+/// A formula cell's formula ("=A1+C1") and the text after it (its number
+/// format, or empty).
+fn cell_formula_parts(
     document: &document::Document,
     table: &Table,
     row: usize,
     column: usize,
-) -> Option<String> {
+) -> Option<(String, String)> {
     let [content] = table.cell(row, column)?.contents.as_slice() else {
         return None;
     };
@@ -1200,18 +1219,66 @@ pub fn cell_formula_text(
         };
         current = field(*child)?;
     }
-    let body = current
-        .code
-        .trim()
-        .strip_prefix("\\AcExpr")?
-        .trim()
-        .strip_prefix('(')?
-        .strip_suffix(')')?
-        .trim();
-    if body.is_empty() || body.contains("%<") || !current.child_fields.is_empty() {
+    let (body, tail) = split_expression_code(&current.code)?;
+    // After the formula only a number format may follow (`\f "%lu2%pr3"`,
+    // as the reference and the Field dialog write it).
+    if body.is_empty()
+        || body.contains("%<")
+        || !current.child_fields.is_empty()
+        || !(tail.is_empty() || tail.starts_with("\\f"))
+    {
         return None;
     }
-    Some(format!("={body}"))
+    Some((format!("={body}"), tail.to_string()))
+}
+
+/// The formula a formula-field cell holds, as typed ("=A1+C1"): the cell's
+/// only content is a field whose one child is `\AcExpr (body)`, a number
+/// format after it allowed. `None` for any other cell, a nested or mixed
+/// field included.
+pub fn cell_formula_text(
+    document: &document::Document,
+    table: &Table,
+    row: usize,
+    column: usize,
+) -> Option<String> {
+    cell_formula_parts(document, table, row, column).map(|(formula, _)| formula)
+}
+
+/// The number format after a formula cell's formula (`\f "%lu2%pr3"`), so
+/// an edit of the formula keeps it. `None` when the cell has none.
+pub fn cell_formula_format(
+    document: &document::Document,
+    table: &Table,
+    row: usize,
+    column: usize,
+) -> Option<String> {
+    cell_formula_parts(document, table, row, column)
+        .map(|(_, format)| format)
+        .filter(|format| !format.is_empty())
+}
+
+/// `\AcExpr (body) tail` split into the body, which may hold parentheses
+/// of its own (`Sum(B4:G4)`), and what follows its closing parenthesis.
+fn split_expression_code(code: &str) -> Option<(&str, &str)> {
+    let rest = code.trim().strip_prefix("\\AcExpr")?.trim_start();
+    if !rest.starts_with('(') {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (offset, ch) in rest.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((rest[1..offset].trim(), rest[offset + 1..].trim()));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Rewrite a formula cell's picture text to its computed value: the picture
@@ -6175,7 +6242,15 @@ pub fn commit_fill_fields(
             .cell(row, column)
             .is_some_and(|cell| cell.text_value().trim_start().starts_with('='));
         if typed_formula {
-            changed |= typed_formula_to_field(document, handle, row, column);
+            // A filled formula keeps the number format of the cell it came from.
+            let format = cell_formula_format(document, table, source_row, source_column);
+            changed |= typed_formula_to_field_with_format(
+                document,
+                handle,
+                row,
+                column,
+                format.as_deref(),
+            );
             continue;
         }
         let Some(container) = table

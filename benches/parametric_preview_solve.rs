@@ -92,7 +92,7 @@ fn frame(
     // 1. untimed: the apply_grip document edit preceding each move.
     let step = (*counter % 8) as f64 * 0.01;
     *counter += 1;
-    if let Some(EntityType::Line(line)) = scene.document.get_entity_mut(dragged) {
+    if let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(dragged) {
         line.start = Vector3::new(-step, step * 0.5, 0.0);
     }
     // 2. timed: the production per-move preview solve.
@@ -108,7 +108,7 @@ fn frame(
     let solve_ms = start.elapsed().as_secs_f64() * 1000.0;
     // 3. untimed: the production preview write-back.
     for (handle, entity) in solved.iter() {
-        if let Some(slot) = scene.document.get_entity_mut(*handle) {
+        if let Some(slot) = scene.session.document.get_entity_mut(*handle) {
             *slot = entity.clone();
         }
     }
@@ -136,7 +136,7 @@ fn main() {
         .iter()
         .filter_map(|&handle| {
             scene
-                .document
+                .session.document
                 .get_entity(handle)
                 .cloned()
                 .map(|entity| (handle, entity))

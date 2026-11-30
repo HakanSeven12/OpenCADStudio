@@ -17,7 +17,7 @@ fn app() -> OpenCADStudio {
     text.rectangle_height = Some(30.);
     app.tabs[1]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::MText(Box::new(text)))
         .unwrap();
     app
@@ -74,7 +74,7 @@ fn an_older_dxf_target_asks_before_dropping_mtext_columns() {
 #[test]
 fn drawing_properties_and_mtext_losses_share_one_question() {
     let mut app = app();
-    app.tabs[1].scene.document.summary_info.title = "Title".into();
+    app.tabs[1].scene.session.document.summary_info.title = "Title".into();
     save(&mut app, "r2000.dwg", DxfVersion::AC1015);
     assert_eq!(
         app.conversion_losses,

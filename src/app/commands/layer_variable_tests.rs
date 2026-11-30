@@ -22,7 +22,7 @@ fn handles(app: &OpenCADStudio) -> HashSet<Handle> {
     let i = app.active_tab;
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .map(|entity| entity.common().handle)
         .collect()
@@ -33,7 +33,7 @@ fn new_handles(app: &OpenCADStudio, before: &HashSet<Handle>) -> Vec<Handle> {
     let i = app.active_tab;
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .map(|entity| entity.common().handle)
         .filter(|handle| !before.contains(handle))
@@ -44,7 +44,7 @@ fn entity(app: &OpenCADStudio, handle: Handle) -> EntityType {
     let i = app.active_tab;
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .cloned()
         .expect("the object exists")
@@ -64,7 +64,7 @@ fn layer_of(app: &OpenCADStudio, handle: Handle) -> String {
 
 fn has_layer(app: &OpenCADStudio, name: &str) -> bool {
     let i = app.active_tab;
-    app.tabs[i].scene.document.layers.contains(name)
+    app.tabs[i].scene.session.document.layers.contains(name)
 }
 
 /// A closed 10 x 10 square on `layer`.
@@ -91,7 +91,7 @@ fn the_three_variables_are_set_typed_and_with_setvar() {
     let _ = app.run_command_line("VIEWPORTLAYER Viewports");
 
     let i = app.active_tab;
-    let doc = &app.tabs[i].scene.document;
+    let doc = &app.tabs[i].scene.session.document;
     for (name, value) in [
         ("REVCLOUDLAYER", "Clouds"),
         ("TABLELAYER", "Tables"),
@@ -229,7 +229,7 @@ fn layout_viewports(app: &OpenCADStudio) -> Vec<document::entities::Viewport> {
     let layout_block = app.tabs[i].scene.current_layout_block_handle_pub();
     app.tabs[i]
         .scene
-        .document
+        .session.document
         .entities()
         .filter_map(|entity| match entity {
             EntityType::Viewport(viewport)
@@ -294,7 +294,7 @@ fn mview_object_keeps_the_current_layer_for_the_viewport() {
     enter_layout(&mut app);
     let i = app.active_tab;
     app.tabs[i].scene.ensure_layer("Frames");
-    let layout = app.tabs[i].scene.current_layout.clone();
+    let layout = app.tabs[i].scene.session.current_layout.clone();
     let mut circle = document::Circle::new();
     circle.center = document::types::Vector3::new(5.0, 5.0, 0.0);
     circle.radius = 2.0;
@@ -302,7 +302,7 @@ fn mview_object_keeps_the_current_layer_for_the_viewport() {
     circle.as_entity_mut().set_layer("Frames".to_string());
     let circle = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity_to_layout(circle, &layout)
         .expect("the circle is added");
     let _ = app.run_command_line("VIEWPORTLAYER Viewports");

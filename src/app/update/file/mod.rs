@@ -259,7 +259,7 @@ impl OpenCADStudio {
                 let ext = if is_dxf { "dxf" } else { "dwg" };
                 self.save_plain_reuse_fs_handle = false;
                 self.save_dialog_format =
-                    crate::io::format_for_version(tab.scene.document.version, is_dxf);
+                    crate::io::format_for_version(tab.scene.session.document.version, is_dxf);
                 let stem = tab
                     .current_path
                     .as_ref()

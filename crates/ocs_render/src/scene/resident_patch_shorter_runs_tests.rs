@@ -35,7 +35,7 @@ fn text(value: &str, y: f64) -> EntityType {
 fn two_references() -> (Scene, Handle) {
     let mut scene = Scene::new();
     for name in ["A", "B"] {
-        scene.document.layers.add(Layer::new(name)).unwrap();
+        scene.session.document.layers.add(Layer::new(name)).unwrap();
     }
     scene
         .define_block_from_owned_entities(
@@ -66,7 +66,7 @@ fn two_references() -> (Scene, Handle) {
 
 fn switch(scene: &mut Scene, layer: &str, on: bool) {
     let entry = scene
-        .document
+        .session.document
         .layers
         .get_mut(layer)
         .expect("the layer exists");
@@ -157,7 +157,7 @@ fn line_at(layer: &str, y: f64) -> EntityType {
 fn stub_references(blocks: &[&str], each: usize) -> Scene {
     let mut scene = Scene::new();
     for name in ["A", "B"] {
-        scene.document.layers.add(Layer::new(name)).unwrap();
+        scene.session.document.layers.add(Layer::new(name)).unwrap();
     }
     for (index, block) in blocks.iter().enumerate() {
         // Another size for each block, so no two blocks share a shape.

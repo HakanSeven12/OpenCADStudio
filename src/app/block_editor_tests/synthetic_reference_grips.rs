@@ -32,7 +32,7 @@ fn drawing(
     app.tabs[i]
         .scene
         .define_block_raw(name, Vector3::ZERO, entities);
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let plain = doc
         .add_entity(EntityType::Insert(Insert::new(name, Vector3::ZERO)))
         .unwrap();
@@ -46,7 +46,7 @@ fn drawing(
 fn definition_members(app: &OpenCADStudio, name: &str) -> Vec<Handle> {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .block_records
         .get(name)
         .unwrap()
@@ -87,7 +87,7 @@ fn swing_door() -> (OpenCADStudio, Handle, Handle, i32) {
     // The bottom edge lies outside the frame and must stay put, so it is not a
     // target: Stretch moves selected objects that the frame does not cross.
     let leaf = definition_members(&app, "SWING_DOOR")[1..4].to_vec();
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let thickness = distance::create(
         doc,
         def,
@@ -149,7 +149,7 @@ fn window() -> (OpenCADStudio, Handle, Handle, i32) {
     // jamb and the three horizontal lines.
     let end_targets = [members[1], members[2], members[3], members[4]];
     let base_targets = [members[0], members[2], members[3], members[4]];
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let width = distance::create(
         doc,
         def,
@@ -197,7 +197,7 @@ fn window() -> (OpenCADStudio, Handle, Handle, i32) {
 
 fn select(app: &mut OpenCADStudio, insert: Handle) {
     let i = app.active_tab;
-    app.tabs[i].scene.selection_set.selected.clear();
+    app.tabs[i].scene.session.selection_set.selected.clear();
     app.tabs[i].scene.select_entity(insert, true);
     app.tabs[i].selected_handle = Some(insert);
     app.refresh_properties();
@@ -262,7 +262,7 @@ fn assert_lines(actual: &[(DVec3, DVec3)], expected: &[((f64, f64), (f64, f64))]
 }
 
 fn block_name(app: &OpenCADStudio, insert: Handle) -> String {
-    match app.tabs[app.active_tab].scene.document.get_entity(insert) {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(insert) {
         Some(EntityType::Insert(reference)) => reference.block_name.clone(),
         _ => panic!(),
     }
@@ -287,7 +287,7 @@ fn synthetic_swing_door_thickness_grip_tracks_requested_position() {
         };
         let other_before = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(other)
             .cloned();
         let target = drag(&mut app, insert, id, 1, 2.);
@@ -297,7 +297,7 @@ fn synthetic_swing_door_thickness_grip_tracks_requested_position() {
             "rotated={rotated}: grip {:?} != target {target:?}",
             after.world
         );
-        let (lines, arcs) = geometry(&app.tabs[app.active_tab].scene.document, insert);
+        let (lines, arcs) = geometry(&app.tabs[app.active_tab].scene.session.document, insert);
         assert_lines(
             &lines,
             &[
@@ -316,13 +316,13 @@ fn synthetic_swing_door_thickness_grip_tracks_requested_position() {
         assert_eq!(
             app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .get_entity(other)
                 .cloned(),
             other_before,
             "the other reference is untouched"
         );
-        let (lines, _) = geometry(&app.tabs[app.active_tab].scene.document, other);
+        let (lines, _) = geometry(&app.tabs[app.active_tab].scene.session.document, other);
         assert_lines(&lines, &DOOR_AT_REST, "other reference");
     }
 }
@@ -357,7 +357,7 @@ fn synthetic_linear_grip_accepts_an_absolute_length_with_or_without_dynamic_inpu
 fn synthetic_linear_grip_keeps_the_midpoint_when_typing_the_full_length() {
     let (mut app, _, mirrored, id) = window();
     let i = app.active_tab;
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
     let def = actions::instance::definition(doc, mirrored).unwrap();
     let p = actions::all_parameters(doc, def)
         .into_iter()
@@ -369,7 +369,7 @@ fn synthetic_linear_grip_keeps_the_midpoint_when_typing_the_full_length() {
     assert!(app.start_test_action_grip(mirrored, start.id));
     let _ = app.feed_active_cmd("80");
     assert_eq!(app.command_line.last_error, None);
-    let after = actions::instance::frame(&app.tabs[i].scene.document, mirrored, &p).unwrap();
+    let after = actions::instance::frame(&app.tabs[i].scene.session.document, mirrored, &p).unwrap();
     assert!((after.end.distance(after.base) - 80.).abs() < EPS);
     assert!((after.base + after.end).distance(before.base + before.end) < EPS);
 }
@@ -415,7 +415,7 @@ fn synthetic_window_endpoint_grips_track_requested_positions() {
                 "{context}: grip {:?} != target {target:?}",
                 after.world
             );
-            let doc = &app.tabs[app.active_tab].scene.document;
+            let doc = &app.tabs[app.active_tab].scene.session.document;
             assert_lines(&geometry(doc, insert).0, &window_after(role), &context);
             assert_lines(&geometry(doc, other).0, &WINDOW_AT_REST, &context);
             assert_eq!(block_name(&app, other), "WINDOW", "{context}: isolation");
@@ -442,7 +442,7 @@ fn synthetic_window_grip_edits_undo_and_redo_the_whole_drawing() {
             let _ = app.update(Message::Undo);
             assert_eq!(block_name(&app, insert), orig_name, "undo {context}: name");
             assert_lines(
-                &geometry(&app.tabs[app.active_tab].scene.document, insert).0,
+                &geometry(&app.tabs[app.active_tab].scene.session.document, insert).0,
                 &WINDOW_AT_REST,
                 &context,
             );
@@ -453,7 +453,7 @@ fn synthetic_window_grip_edits_undo_and_redo_the_whole_drawing() {
                 "redo {context}: name"
             );
             assert_lines(
-                &geometry(&app.tabs[app.active_tab].scene.document, insert).0,
+                &geometry(&app.tabs[app.active_tab].scene.session.document, insert).0,
                 &window_after(role),
                 &context,
             );
@@ -468,14 +468,14 @@ fn synthetic_window_grip_edits_persist_through_dwg_and_dxf() {
             let (mut app, plain, flipped, id) = window();
             let insert = if mirrored { flipped } else { plain };
             let target = drag(&mut app, insert, id, role, 20.);
-            let changed = app.tabs[app.active_tab].scene.document.clone();
+            let changed = app.tabs[app.active_tab].scene.session.document.clone();
             for extension in ["dwg", "dxf"] {
                 let context = format!("{extension} mirrored={mirrored} role={role}");
                 let bytes = crate::io::save_to_bytes(&changed, extension, changed.version).unwrap();
                 let saved = crate::io::load_bytes(&format!("window.{extension}"), bytes).unwrap();
                 let mut reopened = OpenCADStudio::new_for_test();
                 let j = reopened.active_tab;
-                reopened.tabs[j].scene.document = saved;
+                reopened.tabs[j].scene.session.document = saved;
                 let restored = grip(&mut reopened, insert, id, role);
                 assert!(
                     restored.world.distance(target) < EPS,
@@ -483,7 +483,7 @@ fn synthetic_window_grip_edits_persist_through_dwg_and_dxf() {
                     restored.world
                 );
                 assert_lines(
-                    &geometry(&reopened.tabs[j].scene.document, insert).0,
+                    &geometry(&reopened.tabs[j].scene.session.document, insert).0,
                     &window_after(role),
                     &context,
                 );
@@ -491,7 +491,7 @@ fn synthetic_window_grip_edits_persist_through_dwg_and_dxf() {
                 drag(&mut reopened, insert, id, role, 5.);
                 let (left, right) = if role == 0 { (-25., 100.) } else { (0., 125.) };
                 assert_lines(
-                    &geometry(&reopened.tabs[j].scene.document, insert).0,
+                    &geometry(&reopened.tabs[j].scene.session.document, insert).0,
                     &[
                         ((left, 0.), (left, 10.)),
                         ((right, 0.), (right, 10.)),
@@ -520,7 +520,7 @@ fn coupled_flip_synthetic() -> (OpenCADStudio, Handle, i32, i32, i32) {
     let i = app.active_tab;
     let def = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let members = definition_members(&app, "COUPLED_FLIP");
-    let doc = &mut app.tabs[i].scene.document;
+    let doc = &mut app.tabs[i].scene.session.document;
 
     // 1. Linear parameter along X
     let linear = distance::create(
@@ -626,7 +626,7 @@ fn assert_coupled_geometry(
         (transform(0., 20.), transform(0., 0.)),
     ];
     assert_lines(
-        &geometry(&app.tabs[app.active_tab].scene.document, insert).0,
+        &geometry(&app.tabs[app.active_tab].scene.session.document, insert).0,
         &expected,
         "coupled geometry",
     );
@@ -651,29 +651,29 @@ fn synthetic_coupled_flip_workflow_and_linear_stretch_roundtrip() {
         } else {
             [flip_v_id, flip_h_id]
         };
-        let baseline = app.tabs[i].scene.document.clone();
+        let baseline = app.tabs[i].scene.session.document.clone();
         toggle(&mut app, insert, order[0]);
         assert_coupled_geometry(&app, insert, 100., !reverse, reverse);
         toggle(&mut app, insert, order[1]);
         assert_coupled_geometry(&app, insert, 100., true, true);
-        actions::instance::clear_canonical_inputs(&mut app.tabs[i].scene.document, insert);
-        let before_stretch = geometry(&app.tabs[i].scene.document, insert);
+        actions::instance::clear_canonical_inputs(&mut app.tabs[i].scene.session.document, insert);
+        let before_stretch = geometry(&app.tabs[i].scene.session.document, insert);
         let target = drag(&mut app, insert, lin_id, 1, 30.);
         assert_coupled_geometry(&app, insert, 130., true, true);
-        let changed = app.tabs[i].scene.document.clone();
+        let changed = app.tabs[i].scene.session.document.clone();
         let _ = app.update(Message::Undo);
         assert_eq!(
-            geometry(&app.tabs[i].scene.document, insert),
+            geometry(&app.tabs[i].scene.session.document, insert),
             before_stretch
         );
         let _ = app.update(Message::Redo);
         assert_coupled_geometry(&app, insert, 130., true, true);
         let def = changed.dynamic_definition_for_insert(insert).unwrap();
-        app.tabs[i].scene.document =
+        app.tabs[i].scene.session.document =
             actions::instance::refresh_after_edit(&changed, &baseline, def).unwrap();
         assert_coupled_geometry(&app, insert, 130., true, true);
         for ext in ["dwg", "dxf"] {
-            let doc = &app.tabs[i].scene.document;
+            let doc = &app.tabs[i].scene.session.document;
             let bytes = crate::io::save_to_bytes(doc, ext, doc.version).unwrap();
             let loaded = crate::io::load_bytes_finalized(
                 std::path::Path::new(&format!("coupled.{ext}")),
@@ -682,7 +682,7 @@ fn synthetic_coupled_flip_workflow_and_linear_stretch_roundtrip() {
             .unwrap();
             let mut reopened = OpenCADStudio::new_for_test();
             let j = reopened.active_tab;
-            reopened.tabs[j].scene.document = loaded;
+            reopened.tabs[j].scene.session.document = loaded;
             assert!(
                 grip(&mut reopened, insert, lin_id, 1)
                     .world
@@ -707,7 +707,7 @@ fn synthetic_coupled_flip_workflow_and_linear_stretch_roundtrip() {
 }
 
 fn assert_window_arc(app: &OpenCADStudio, insert: Handle, center: DVec3, radius: f64) {
-    let (_, arcs) = geometry(&app.tabs[app.active_tab].scene.document, insert);
+    let (_, arcs) = geometry(&app.tabs[app.active_tab].scene.session.document, insert);
     assert_eq!(arcs.len(), 1);
     assert!(
         arcs[0].0.distance(center) < EPS,
@@ -729,49 +729,49 @@ fn synthetic_window_scale_grips_refresh_reload_reset_and_continue() {
             (plain, mirror)
         };
         let i = app.active_tab;
-        let original = app.tabs[i].scene.document.clone();
+        let original = app.tabs[i].scene.session.document.clone();
         drag(&mut app, insert, id, 0, 20.);
         assert_window_arc(&app, insert, DVec3::new(52., 36., 0.), 24.);
-        let edited = app.tabs[i].scene.document.clone();
+        let edited = app.tabs[i].scene.session.document.clone();
         let _ = app.update(Message::Undo);
         assert_eq!(
-            geometry(&app.tabs[i].scene.document, insert),
+            geometry(&app.tabs[i].scene.session.document, insert),
             geometry(&original, insert)
         );
         let def = original.dynamic_definition_for_insert(insert).unwrap();
         assert_eq!(
-            actions::instance::load_action_bases(&app.tabs[i].scene.document, insert, def).unwrap(),
+            actions::instance::load_action_bases(&app.tabs[i].scene.session.document, insert, def).unwrap(),
             actions::instance::load_action_bases(&original, insert, def).unwrap()
         );
         let _ = app.update(Message::Redo);
         assert_eq!(
-            geometry(&app.tabs[i].scene.document, insert),
+            geometry(&app.tabs[i].scene.session.document, insert),
             geometry(&edited, insert)
         );
         assert_eq!(
-            actions::instance::load_action_bases(&app.tabs[i].scene.document, insert, def).unwrap(),
+            actions::instance::load_action_bases(&app.tabs[i].scene.session.document, insert, def).unwrap(),
             actions::instance::load_action_bases(&edited, insert, def).unwrap()
         );
         let def = edited.dynamic_definition_for_insert(insert).unwrap();
-        app.tabs[i].scene.document =
+        app.tabs[i].scene.session.document =
             actions::instance::refresh_after_edit(&edited, &original, def).unwrap();
         assert_window_arc(&app, insert, DVec3::new(52., 36., 0.), 24.);
         assert_window_arc(&app, other, DVec3::new(40., 30., 0.), 20.);
         for ext in ["dwg", "dxf"] {
-            let doc = &app.tabs[i].scene.document;
+            let doc = &app.tabs[i].scene.session.document;
             let bytes = crate::io::save_to_bytes(doc, ext, doc.version).unwrap();
             let loaded = crate::io::load_bytes(&format!("synthetic.{ext}"), bytes).unwrap();
             let mut reopened = OpenCADStudio::new_for_test();
             let j = reopened.active_tab;
-            reopened.tabs[j].scene.document = loaded;
+            reopened.tabs[j].scene.session.document = loaded;
             drag(&mut reopened, insert, id, 1, 20.);
             // Incremental scale about base -20: -20 + (52 + 20) * 140/120.
             assert_window_arc(&reopened, insert, DVec3::new(64., 42., 0.), 28.);
             assert_window_arc(&reopened, other, DVec3::new(40., 30., 0.), 20.);
-            let reset = actions::instance::reset(&reopened.tabs[j].scene.document, insert)
+            let reset = actions::instance::reset(&reopened.tabs[j].scene.session.document, insert)
                 .unwrap()
                 .unwrap();
-            reopened.tabs[j].scene.document = reset;
+            reopened.tabs[j].scene.session.document = reset;
             assert_window_arc(&reopened, insert, DVec3::new(40., 30., 0.), 20.);
             drag(&mut reopened, insert, id, 1, 20.);
             assert_window_arc(&reopened, insert, DVec3::new(48., 36., 0.), 24.);
@@ -786,7 +786,7 @@ fn synthetic_basepoint_stretch_grips_survive_finalized_open_and_continue() {
         begin(&mut app, plain);
         let i = app.active_tab;
         let def = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         let action = actions::actions(doc, def)
             .into_iter()
             .find_map(|(h, _, kind, _)| {
@@ -833,7 +833,7 @@ fn synthetic_basepoint_stretch_grips_survive_finalized_open_and_continue() {
         save_and_close(&mut app);
         let insert = if mirrored { mirror } else { plain };
         let target = drag(&mut app, insert, id, 0, 20.);
-        let changed = app.tabs[i].scene.document.clone();
+        let changed = app.tabs[i].scene.session.document.clone();
         for ext in ["dwg", "dxf"] {
             let bytes = crate::io::save_to_bytes(&changed, ext, changed.version).unwrap();
             let loaded = crate::io::load_bytes_finalized(
@@ -843,7 +843,7 @@ fn synthetic_basepoint_stretch_grips_survive_finalized_open_and_continue() {
             .unwrap();
             let mut reopened = OpenCADStudio::new_for_test();
             let j = reopened.active_tab;
-            reopened.tabs[j].scene.document = loaded;
+            reopened.tabs[j].scene.session.document = loaded;
             let actual = grip(&mut reopened, insert, id, 0).world;
             assert!(
                 actual.distance(target) < EPS,

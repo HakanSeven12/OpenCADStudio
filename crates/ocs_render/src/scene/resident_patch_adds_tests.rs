@@ -194,7 +194,7 @@ fn a_patch_that_cannot_place_its_new_entities_declines_before_tessellating_them(
         .collect();
     let images: Vec<_> = erased
         .iter()
-        .map(|handle| scene.document.get_entity_arc(*handle).unwrap())
+        .map(|handle| scene.session.document.get_entity_arc(*handle).unwrap())
         .collect();
     scene.erase_entities(&erased);
     assert_eq!(drawn(&scene).len(), 40);

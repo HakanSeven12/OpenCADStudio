@@ -27,7 +27,7 @@ fn every_wire_of_an_r14_drawing_stays_plottable() {
     let _ = std::fs::remove_file(&path);
 
     let mut scene = crate::scene::Scene::new();
-    scene.document = load_bytes("r14.dwg", bytes).expect("load R14 DWG");
+    scene.session.document = load_bytes("r14.dwg", bytes).expect("load R14 DWG");
     let (wires, _) = scene.plot_wire_groups(None);
     assert!(!wires.is_empty(), "the R14 drawing tessellated to no wires");
     let dropped = wires.iter().filter(|wire| !wire.plot_visible).count();

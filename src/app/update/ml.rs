@@ -32,13 +32,13 @@ impl OpenCADStudio {
                 let name = self.mlstyle_selected.clone();
                 let exists = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .objects
                     .values()
                     .any(|o| matches!(o, ObjectType::MLineStyle(s) if s.name == name));
                 if exists {
                     // Staged: persists on Apply.
-                    self.tabs[i].scene.document.header.multiline_style = name.clone();
+                    self.tabs[i].scene.session.document.header.multiline_style = name.clone();
                     self.command_line
                         .push_output(crate::tf!("Current multiline style: {}", name).as_ref());
                 }

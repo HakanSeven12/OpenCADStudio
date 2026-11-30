@@ -31,7 +31,7 @@ fn answer(app: &mut OpenCADStudio, name: &str, cell: Cell, typed: &str) {
 
 fn printed(app: &OpenCADStudio, tab: usize, definition: Handle, name: &str) -> manager::Row {
     row(
-        &manager::rows(&app.tabs[tab].scene.document, definition),
+        &manager::rows(&app.tabs[tab].scene.session.document, definition),
         name,
     )
     .clone()
@@ -48,7 +48,7 @@ fn edited(commands: &[&str], attributes: &[&str]) -> Vec<manager::Row> {
     }
     let tab = app.active_tab;
     let definition = app.tabs[tab].active_block_edit_session().unwrap().br_handle;
-    let rows = manager::rows(&app.tabs[tab].scene.document, definition);
+    let rows = manager::rows(&app.tabs[tab].scene.session.document, definition);
     let _ = app.dispatch_command("BEDIT_DISCARD");
     rows
 }
@@ -56,7 +56,7 @@ fn edited(commands: &[&str], attributes: &[&str]) -> Vec<manager::Row> {
 /// The parameter a row belongs to, read back off the definition.
 fn endpoints(app: &OpenCADStudio, tab: usize, definition: Handle) -> (glam::DVec3, glam::DVec3) {
     let parameter =
-        &crate::scene::block_actions::all_parameters(&app.tabs[tab].scene.document, definition)[0];
+        &crate::scene::block_actions::all_parameters(&app.tabs[tab].scene.session.document, definition)[0];
     (parameter.base, parameter.end)
 }
 
@@ -68,7 +68,7 @@ fn endpoints(app: &OpenCADStudio, tab: usize, definition: Handle) -> (glam::DVec
 #[test]
 fn a_visibility_row_names_the_parameter_and_prints_no_number() {
     let (app, tab, definition) = open(&["BPARAMETER VISIBILITY 0,0"], &[]);
-    let found = manager::rows(&app.tabs[tab].scene.document, definition)
+    let found = manager::rows(&app.tabs[tab].scene.session.document, definition)
         .into_iter()
         .find(|row| row.type_name == "Visibility")
         .expect("the placed visibility parameter gets a row");
@@ -151,7 +151,7 @@ fn the_expression_cell_edits_the_same_number_as_the_value_cell() {
 #[test]
 fn a_typed_name_is_refused_and_the_used_filter_lists_nothing() {
     let (mut app, tab, definition) = open(&["BPARAMETER POLAR 0,0 10,0 5,2"], &[]);
-    let before = manager::rows(&app.tabs[tab].scene.document, definition);
+    let before = manager::rows(&app.tabs[tab].scene.session.document, definition);
     answer(&mut app, "Angle1", Cell::Expression, "Distance1");
     assert_eq!(
         app.command_line.last_error.as_deref(),
@@ -159,7 +159,7 @@ fn a_typed_name_is_refused_and_the_used_filter_lists_nothing() {
         "the cell keeps a number, so text is refused rather than stored"
     );
     assert_eq!(
-        manager::rows(&app.tabs[tab].scene.document, definition),
+        manager::rows(&app.tabs[tab].scene.session.document, definition),
         before,
         "nothing a name types reaches the definition"
     );
@@ -245,7 +245,7 @@ fn every_parameter_kind_writes_the_description_of_the_row_it_prints() {
     use crate::scene::block_orientation_parameter as orientation;
     use crate::scene::block_point_parameter as point;
     let (mut app, tab, definition) = open(&[], &[]);
-    let doc = &mut app.tabs[tab].scene.document;
+    let doc = &mut app.tabs[tab].scene.session.document;
     let xy = distance::create(
         doc,
         definition,
@@ -448,7 +448,7 @@ fn an_order_ranks_the_whole_parameter() {
         "",
         "a rank given to one parameter leaves the other unranked"
     );
-    let rows = manager::rows(&app.tabs[tab].scene.document, definition);
+    let rows = manager::rows(&app.tabs[tab].scene.session.document, definition);
     assert_eq!(
         rows.iter().map(|row| row.name.as_str()).collect::<Vec<_>>(),
         ["Angle1", "Distance1", "Distance2"],
@@ -529,7 +529,7 @@ fn the_order_survives_a_dxf_round_trip() {
     answer(&mut app, "Distance1", Cell::Order, "3");
     let path =
         std::env::temp_dir().join(format!("ocs_parameters_order_{}.dxf", std::process::id()));
-    crate::io::save(&app.tabs[tab].scene.document, &path).expect("save the drawing");
+    crate::io::save(&app.tabs[tab].scene.session.document, &path).expect("save the drawing");
     let reopened = crate::io::load_file(&path).expect("reopen the drawing");
     let _ = std::fs::remove_file(&path);
     assert_eq!(
@@ -575,7 +575,7 @@ fn a_polar_parameters_two_rows_keep_their_own_descriptions() {
 #[test]
 fn an_attribute_row_opens_no_description_field() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &["TAG1"]);
-    let before = manager::rows(&app.tabs[tab].scene.document, definition);
+    let before = manager::rows(&app.tabs[tab].scene.session.document, definition);
     assert!(
         !row(&before, "TAG1").description_writable,
         "an attribute row names no parameter text"
@@ -590,7 +590,7 @@ fn an_attribute_row_opens_no_description_field() {
         "an attribute's row names no parameter text the manager writes"
     );
     assert_eq!(
-        manager::rows(&app.tabs[tab].scene.document, definition),
+        manager::rows(&app.tabs[tab].scene.session.document, definition),
         before,
         "and nothing is written"
     );
@@ -599,7 +599,7 @@ fn an_attribute_row_opens_no_description_field() {
 #[test]
 fn an_attribute_row_opens_no_order_field() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &["TAG1"]);
-    let before = manager::rows(&app.tabs[tab].scene.document, definition);
+    let before = manager::rows(&app.tabs[tab].scene.session.document, definition);
     assert!(
         !row(&before, "TAG1").order_writable,
         "an attribute row has no parameter rank to keep"
@@ -614,7 +614,7 @@ fn an_attribute_row_opens_no_order_field() {
         "an attribute's row opens no order field"
     );
     assert_eq!(
-        manager::rows(&app.tabs[tab].scene.document, definition),
+        manager::rows(&app.tabs[tab].scene.session.document, definition),
         before,
         "and nothing is written"
     );
@@ -625,7 +625,7 @@ fn an_attribute_row_opens_no_order_field() {
 #[test]
 fn a_point_row_opens_its_order_field() {
     let (mut app, tab, definition) = open(&["BPARAMETER POINT 0,0 5,5"], &[]);
-    let name = manager::rows(&app.tabs[tab].scene.document, definition)
+    let name = manager::rows(&app.tabs[tab].scene.session.document, definition)
         .into_iter()
         .find(|row| row.type_name == "Point")
         .expect("the placed point parameter gets a row")
@@ -647,7 +647,7 @@ fn a_point_row_opens_its_order_field() {
 #[test]
 fn a_cell_that_is_not_a_number_is_refused_and_writes_nothing() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &["TAG1"]);
-    let before = manager::rows(&app.tabs[tab].scene.document, definition);
+    let before = manager::rows(&app.tabs[tab].scene.session.document, definition);
     answer(&mut app, "Distance1", Cell::Value, "twelve");
     assert_eq!(
         app.command_line.last_error.as_deref(),
@@ -667,7 +667,7 @@ fn a_cell_that_is_not_a_number_is_refused_and_writes_nothing() {
     );
     answer(&mut app, "TAG1", Cell::Value, "5");
     assert_eq!(
-        manager::rows(&app.tabs[tab].scene.document, definition),
+        manager::rows(&app.tabs[tab].scene.session.document, definition),
         before,
         "nothing a refusal touches reaches the definition"
     );
@@ -703,10 +703,10 @@ fn a_manager_edit_runs_the_actions_attached_to_the_parameter() {
     let tab = app.active_tab;
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 10,0 6,6");
     let definition = app.tabs[tab].active_block_edit_session().unwrap().br_handle;
-    let parameter = actions::all_parameters(&app.tabs[tab].scene.document, definition)[0].handle;
+    let parameter = actions::all_parameters(&app.tabs[tab].scene.session.document, definition)[0].handle;
     let target = members(&app)[0];
     actions::create(
-        &mut app.tabs[tab].scene.document,
+        &mut app.tabs[tab].scene.session.document,
         definition,
         actions::Kind::Move,
         parameter,
@@ -719,7 +719,7 @@ fn a_manager_edit_runs_the_actions_attached_to_the_parameter() {
     // A reference gets a record of its own once a value is written into it; from
     // then on the editor rebuilds that copy whenever the definition changes.
     let staged = instance::evaluate(
-        &app.tabs[tab].scene.document,
+        &app.tabs[tab].scene.session.document,
         reference,
         parameter,
         glam::DVec3::new(20., 0., 0.),
@@ -729,7 +729,7 @@ fn a_manager_edit_runs_the_actions_attached_to_the_parameter() {
     app.apply_action_document(tab, staged);
     begin(&mut app, reference);
     let copy = |app: &OpenCADStudio| {
-        let doc = &app.tabs[tab].scene.document;
+        let doc = &app.tabs[tab].scene.session.document;
         let document::EntityType::Insert(native) = doc.get_entity(reference).unwrap() else {
             panic!("the reference is no longer an insert");
         };
@@ -745,7 +745,7 @@ fn a_manager_edit_runs_the_actions_attached_to_the_parameter() {
             .unwrap_or_else(|| panic!("the reference has no line to move"))
     };
     let before = copy(&app);
-    let authored = match app.tabs[tab].scene.document.get_entity(target) {
+    let authored = match app.tabs[tab].scene.session.document.get_entity(target) {
         Some(document::EntityType::Line(line)) => line.start,
         other => panic!("the definition member is not a plain line: {other:?}"),
     };
@@ -765,7 +765,7 @@ fn a_manager_edit_runs_the_actions_attached_to_the_parameter() {
         (shift.x.abs() - 30.).abs() < 1e-9 && shift.y.abs() < 1e-9 && shift.z.abs() < 1e-9,
         "the manager edit rebuilt the reference along the parameter's axis, got {shift:?}"
     );
-    match app.tabs[tab].scene.document.get_entity(target) {
+    match app.tabs[tab].scene.session.document.get_entity(target) {
         Some(document::EntityType::Line(line)) => assert_eq!(
             line.start, authored,
             "and the definition's own member stays where it was authored"
@@ -778,14 +778,14 @@ fn a_manager_edit_runs_the_actions_attached_to_the_parameter() {
 #[test]
 fn an_edit_left_open_by_a_closed_session_writes_nothing() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
-    let before = manager::rows(&app.tabs[tab].scene.document, definition);
+    let before = manager::rows(&app.tabs[tab].scene.session.document, definition);
     // A tab can hold more than one Block Editor session, and the panel is rebuilt
     // from whichever one is active. A field left open from another session must
     // not write onto a same-named parameter of this one.
     app.tabs[tab].parameters_panel.editing = Some(crate::ui::window::parameters_manager::Edit {
         definition: document::Handle::NULL,
         parameter: crate::scene::block_actions::all_parameters(
-            &app.tabs[tab].scene.document,
+            &app.tabs[tab].scene.session.document,
             definition,
         )[0]
         .handle,
@@ -801,7 +801,7 @@ fn an_edit_left_open_by_a_closed_session_writes_nothing() {
         "the refusal says the edit's session is gone"
     );
     assert_eq!(
-        manager::rows(&app.tabs[tab].scene.document, definition),
+        manager::rows(&app.tabs[tab].scene.session.document, definition),
         before,
         "and the open session's parameter keeps its value"
     );
@@ -817,7 +817,7 @@ fn a_cell_writes_to_the_parameter_it_was_opened_on() {
         ],
         &[],
     );
-    let parameters = actions::all_parameters(&app.tabs[tab].scene.document, definition);
+    let parameters = actions::all_parameters(&app.tabs[tab].scene.session.document, definition);
     let (first, second) = (parameters[0].handle, parameters[1].handle);
     // The cell is opened on Distance1, then aimed at the other parameter's handle
     // the way an edit opened before that row moved would be: the number follows
@@ -883,7 +883,7 @@ fn a_number_typed_before_the_next_cell_opens_is_not_lost() {
 #[test]
 fn a_row_that_prints_no_writable_number_does_not_open_a_field() {
     let (mut app, tab, definition) = open(&["BPARAMETER POINT 0,0 5,5"], &[]);
-    let rows = manager::rows(&app.tabs[tab].scene.document, definition);
+    let rows = manager::rows(&app.tabs[tab].scene.session.document, definition);
     let point = rows
         .iter()
         .find(|r| r.type_name == "Point")
@@ -906,7 +906,7 @@ fn a_row_that_prints_no_writable_number_does_not_open_a_field() {
         "the cell never opens"
     );
     assert_eq!(
-        manager::rows(&app.tabs[tab].scene.document, definition),
+        manager::rows(&app.tabs[tab].scene.session.document, definition),
         before,
         "and nothing is written"
     );
@@ -924,7 +924,7 @@ fn a_point_row_prints_the_label_and_description_taken_at_placement() {
     feed(&mut app, "0,0");
     feed(&mut app, "5,5");
     let definition = app.tabs[tab].active_block_edit_session().unwrap().br_handle;
-    let rows = manager::rows(&app.tabs[tab].scene.document, definition);
+    let rows = manager::rows(&app.tabs[tab].scene.session.document, definition);
     for name in ["Pin9 X", "Pin9 Y"] {
         let point = row(&rows, name);
         assert_eq!(point.type_name, "Point");
@@ -1086,19 +1086,19 @@ fn bparameters_opens_the_manager_panel_inside_the_block_editor() {
 #[test]
 fn a_renamed_lookup_row_shows_the_parameter_name() {
     let (mut app, tab, definition) = open(&["BPARAMETER LOOKUP 3,3"], &[]);
-    let lookup = crate::scene::block_lookup::parameters(&app.tabs[tab].scene.document, definition)
+    let lookup = crate::scene::block_lookup::parameters(&app.tabs[tab].scene.session.document, definition)
         .into_iter()
         .next()
         .map(|(handle, _)| handle)
         .expect("one lookup parameter");
     crate::scene::block_authoring::metadata::set_parameter_name(
-        &mut app.tabs[tab].scene.document,
+        &mut app.tabs[tab].scene.session.document,
         definition,
         lookup,
         "Grip9",
     )
     .expect("the lookup takes a name");
-    let rows = manager::rows(&app.tabs[tab].scene.document, definition);
+    let rows = manager::rows(&app.tabs[tab].scene.session.document, definition);
     let row = rows
         .iter()
         .find(|row| row.type_name == "Lookup")
@@ -1115,13 +1115,13 @@ fn a_renamed_lookup_row_shows_the_parameter_name() {
 #[test]
 fn a_renamed_lookup_row_keeps_the_name_across_a_save() {
     let (mut app, tab, definition) = open(&["BPARAMETER LOOKUP 3,3"], &[]);
-    let lookup = crate::scene::block_lookup::parameters(&app.tabs[tab].scene.document, definition)
+    let lookup = crate::scene::block_lookup::parameters(&app.tabs[tab].scene.session.document, definition)
         .into_iter()
         .next()
         .map(|(handle, _)| handle)
         .expect("one lookup parameter");
     crate::scene::block_authoring::metadata::set_parameter_name(
-        &mut app.tabs[tab].scene.document,
+        &mut app.tabs[tab].scene.session.document,
         definition,
         lookup,
         "Grip9",
@@ -1143,7 +1143,7 @@ fn a_renamed_lookup_row_keeps_the_name_across_a_save() {
         row.name, "Grip9",
         "the reopened row shows the parameter's own name"
     );
-    let bytes = document::DwgWriter::write_to_vec(&app.tabs[tab].scene.document).unwrap();
+    let bytes = document::DwgWriter::write_to_vec(&app.tabs[tab].scene.session.document).unwrap();
     let reopened = document::DwgReader::from_stream(std::io::Cursor::new(bytes))
         .read()
         .unwrap();
@@ -1249,7 +1249,7 @@ fn a_field_that_keeps_the_click_writes_nothing() {
 #[test]
 fn a_refused_number_is_not_left_open_once_the_field_is_gone() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
-    let before = manager::rows(&app.tabs[tab].scene.document, definition);
+    let before = manager::rows(&app.tabs[tab].scene.session.document, definition);
     // Enter leaves a bad number in the field to be corrected. A click away takes
     // the field with it, so there is nothing left to correct.
     let _ = app.update(Message::Parameters(ParametersMsg::ManagerEdit(
@@ -1268,7 +1268,7 @@ fn a_refused_number_is_not_left_open_once_the_field_is_gone() {
         "but no field stays open on a row that is not being edited"
     );
     assert_eq!(
-        manager::rows(&app.tabs[tab].scene.document, definition),
+        manager::rows(&app.tabs[tab].scene.session.document, definition),
         before,
         "and the refused number never reaches the definition"
     );
@@ -1289,7 +1289,7 @@ fn a_cell_left_open_when_the_session_ends_writes_nothing() {
         "closing the editor takes the panel's field with the session"
     );
     let _ = app.update(Message::Parameters(ParametersMsg::ManagerCommit));
-    let rows = manager::rows(&app.tabs[tab].scene.document, definition);
+    let rows = manager::rows(&app.tabs[tab].scene.session.document, definition);
     assert!(
         rows.is_empty(),
         "the abandoned commit wrote nothing back: the discarded session's parameters \
@@ -1491,7 +1491,7 @@ fn the_parameters_toggle_keeps_the_running_drawing_command() {
 fn the_parameters_toggle_changes_nothing_but_the_pane() {
     use crate::ui::dock::{DockMsg, PanelId};
     let (mut app, tab, _definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
-    let before = app.tabs[tab].scene.document.clone();
+    let before = app.tabs[tab].scene.session.document.clone();
     let history = app.tabs[tab].history.undo_stack.len();
     let dirty = app.block_edit_dirty(tab);
     assert!(dirty, "the authored parameter is already a change to save");
@@ -1516,7 +1516,7 @@ fn the_parameters_toggle_changes_nothing_but_the_pane() {
     let _ = app.on_dock(DockMsg::Close(PanelId::ParametersManager));
     assert!(!app.show_parameters_manager);
     assert!(!app.dock_panel_visible(PanelId::ParametersManager));
-    assert_eq!(app.tabs[tab].scene.document, before);
+    assert_eq!(app.tabs[tab].scene.session.document, before);
     assert_eq!(app.tabs[tab].history.undo_stack.len(), history);
     assert_eq!(app.block_edit_dirty(tab), dirty);
     let _ = app.dispatch_command("BEDIT_DISCARD");
@@ -1525,7 +1525,7 @@ fn the_parameters_toggle_changes_nothing_but_the_pane() {
 #[test]
 fn a_cell_the_pane_does_not_own_closes_without_a_refusal() {
     let (mut app, tab, definition) = open(&["BPARAMETER LINEAR 0,0 10,0 6,6"], &[]);
-    let before = manager::rows(&app.tabs[tab].scene.document, definition);
+    let before = manager::rows(&app.tabs[tab].scene.session.document, definition);
     // The panel holds the definition a cell was opened on, so a cell left from a
     // definition this pane is not showing is not its to apply. Closing prints no
     // refusal for it and writes nothing. (Which real route leaves such a cell
@@ -1533,7 +1533,7 @@ fn a_cell_the_pane_does_not_own_closes_without_a_refusal() {
     app.tabs[tab].parameters_panel.editing = Some(crate::ui::window::parameters_manager::Edit {
         definition: document::Handle::NULL,
         parameter: crate::scene::block_actions::all_parameters(
-            &app.tabs[tab].scene.document,
+            &app.tabs[tab].scene.session.document,
             definition,
         )[0]
         .handle,
@@ -1550,7 +1550,7 @@ fn a_cell_the_pane_does_not_own_closes_without_a_refusal() {
     );
     assert!(app.tabs[tab].parameters_panel.editing.is_none());
     assert_eq!(
-        manager::rows(&app.tabs[tab].scene.document, definition),
+        manager::rows(&app.tabs[tab].scene.session.document, definition),
         before,
         "and the open definition keeps its parameter"
     );
@@ -1636,7 +1636,7 @@ fn the_two_fields_narrow_the_list_and_the_count_follows() {
     );
     let count = |app: &OpenCADStudio| {
         let panel = &app.tabs[tab].parameters_panel;
-        let rows = manager::rows(&app.tabs[tab].scene.document, definition);
+        let rows = manager::rows(&app.tabs[tab].scene.session.document, definition);
         let shown = manager::displayed(
             &rows,
             manager::FilterMode::All,
@@ -1769,7 +1769,7 @@ fn manager_edit_refreshes_ordered_actions_and_transported_parameters_with_undo()
         let tab = app.active_tab;
         let other = app.tabs[tab]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Insert(Insert::new(
                 "EDIT_ME",
                 Vector3::UNIT_X * 50.,
@@ -1778,7 +1778,7 @@ fn manager_edit_refreshes_ordered_actions_and_transported_parameters_with_undo()
         begin(&mut app, insert);
         let definition = app.tabs[tab].active_block_edit_session().unwrap().br_handle;
         let member = members(&app)[0];
-        let doc = &mut app.tabs[tab].scene.document;
+        let doc = &mut app.tabs[tab].scene.session.document;
         let parent = distance::create(
             doc,
             definition,
@@ -1844,7 +1844,7 @@ fn manager_edit_refreshes_ordered_actions_and_transported_parameters_with_undo()
         let _ = app.dispatch_command("BSAVE");
         let _ = app.dispatch_command("BCLOSE");
         let changed = instance::evaluate_value(
-            &app.tabs[tab].scene.document,
+            &app.tabs[tab].scene.session.document,
             insert,
             parent,
             Value::Point(DVec3::new(20., 0., 0.)),
@@ -1879,12 +1879,12 @@ fn manager_edit_refreshes_ordered_actions_and_transported_parameters_with_undo()
                 })
                 .unwrap()
         };
-        let before = app.tabs[tab].scene.document.clone();
+        let before = app.tabs[tab].scene.session.document.clone();
         let original = line(&before, other);
         let depth = app.tabs[tab].history.undo_stack.len();
         answer(&mut app, "Distance1", Cell::Value, "15");
         assert_eq!(app.tabs[tab].history.undo_stack.len(), depth + 1);
-        let after = &app.tabs[tab].scene.document;
+        let after = &app.tabs[tab].scene.session.document;
         let frame = instance::frame(after, insert, &point).unwrap();
         assert!((frame.end - (point.end + DVec3::X * 10.)).length() < 1e-9);
         assert!(
@@ -1908,24 +1908,24 @@ fn manager_edit_refreshes_ordered_actions_and_transported_parameters_with_undo()
         assert_eq!(line(after, other), original);
         app.undo_steps(1);
         assert_eq!(
-            line(&app.tabs[tab].scene.document, insert),
+            line(&app.tabs[tab].scene.session.document, insert),
             line(&before, insert)
         );
         assert_eq!(
-            instance::frame(&app.tabs[tab].scene.document, insert, &point).unwrap(),
+            instance::frame(&app.tabs[tab].scene.session.document, insert, &point).unwrap(),
             instance::frame(&before, insert, &point).unwrap()
         );
-        assert_eq!(line(&app.tabs[tab].scene.document, other), original);
+        assert_eq!(line(&app.tabs[tab].scene.session.document, other), original);
         app.redo_steps(1);
-        let restored = line(&app.tabs[tab].scene.document, insert);
+        let restored = line(&app.tabs[tab].scene.session.document, insert);
         assert!(
             (restored.0 - expected.0).length() < 1e-9 && (restored.1 - expected.1).length() < 1e-9
         );
         assert_eq!(
-            instance::frame(&app.tabs[tab].scene.document, insert, &point).unwrap(),
+            instance::frame(&app.tabs[tab].scene.session.document, insert, &point).unwrap(),
             frame
         );
-        assert_eq!(line(&app.tabs[tab].scene.document, other), original);
+        assert_eq!(line(&app.tabs[tab].scene.session.document, other), original);
     }
 }
 
@@ -1974,29 +1974,29 @@ fn duplicate_a_node(document: &mut document::Document, graph: document::Handle) 
 #[test]
 fn an_uneditable_graph_keeps_the_parameters_it_holds_listed() {
     let (mut app, tab, definition) = open(&["BPARAMETER VISIBILITY 0,0"], &[]);
-    let graph = evaluation_graph(&app.tabs[tab].scene.document);
+    let graph = evaluation_graph(&app.tabs[tab].scene.session.document);
     assert_eq!(
-        crate::scene::block_visibility::parameter(&app.tabs[tab].scene.document, definition)
+        crate::scene::block_visibility::parameter(&app.tabs[tab].scene.session.document, definition)
             .expect("the placed visibility parameter sits on the definition")
             .owner,
         graph,
         "and it hangs off the definition's graph"
     );
     assert!(
-        manager::target_of(&app.tabs[tab].scene.document, definition, "Visibility1").is_some(),
+        manager::target_of(&app.tabs[tab].scene.session.document, definition, "Visibility1").is_some(),
         "the placed parameter is addressable while the graph is sound"
     );
     assert!(
-        duplicate_a_node(&mut app.tabs[tab].scene.document, graph),
+        duplicate_a_node(&mut app.tabs[tab].scene.session.document, graph),
         "the graph has a node to name twice"
     );
     // The refusal is what makes this the uneditable case: the same row the list
     // prints is one nothing can be addressed through.
     assert!(
-        manager::target_of(&app.tabs[tab].scene.document, definition, "Visibility1").is_none(),
+        manager::target_of(&app.tabs[tab].scene.session.document, definition, "Visibility1").is_none(),
         "and the definition's graph really does refuse"
     );
-    let names: Vec<String> = manager::rows(&app.tabs[tab].scene.document, definition)
+    let names: Vec<String> = manager::rows(&app.tabs[tab].scene.session.document, definition)
         .into_iter()
         .map(|row| row.name)
         .collect();
@@ -2016,22 +2016,22 @@ fn an_uneditable_graph_keeps_the_lookup_it_holds_listed() {
         &["BPARAMETER POLAR 0,0 10,0 5,2", "BPARAMETER LOOKUP 3,3"],
         &[],
     );
-    let graph = evaluation_graph(&app.tabs[tab].scene.document);
+    let graph = evaluation_graph(&app.tabs[tab].scene.session.document);
     // Before the corruption, the lookup is addressable through the definition, so
     // the refusal below is a refusal on this row and not a name that never matched.
     assert!(
-        manager::target_of(&app.tabs[tab].scene.document, definition, "Lookup1").is_some(),
+        manager::target_of(&app.tabs[tab].scene.session.document, definition, "Lookup1").is_some(),
         "the placed lookup is addressable while the graph is sound"
     );
     assert!(
-        duplicate_a_node(&mut app.tabs[tab].scene.document, graph),
+        duplicate_a_node(&mut app.tabs[tab].scene.session.document, graph),
         "the graph has a node to name twice"
     );
     assert!(
-        manager::target_of(&app.tabs[tab].scene.document, definition, "Lookup1").is_none(),
+        manager::target_of(&app.tabs[tab].scene.session.document, definition, "Lookup1").is_none(),
         "and the definition's graph really does refuse"
     );
-    let rows = manager::rows(&app.tabs[tab].scene.document, definition);
+    let rows = manager::rows(&app.tabs[tab].scene.session.document, definition);
     assert!(
         rows.iter()
             .any(|row| row.name == "Lookup1" && row.type_name == "Lookup"),
@@ -2051,7 +2051,7 @@ fn an_uneditable_graph_keeps_the_lookup_it_holds_listed() {
 fn an_uneditable_graph_keeps_the_component_rows_it_holds_listed() {
     let (mut app, tab, definition) = open(&["BPARAMETER POLAR 0,0 10,0 5,2"], &[]);
     let table = |app: &OpenCADStudio| {
-        manager::rows(&app.tabs[tab].scene.document, definition)
+        manager::rows(&app.tabs[tab].scene.session.document, definition)
             .into_iter()
             .map(|row| (row.name, row.type_name, row.value))
             .collect::<Vec<_>>()
@@ -2063,17 +2063,17 @@ fn an_uneditable_graph_keeps_the_component_rows_it_holds_listed() {
             "a sound graph lists both of the polar parameter's rows: {before:?}"
         );
     }
-    let graph = evaluation_graph(&app.tabs[tab].scene.document);
+    let graph = evaluation_graph(&app.tabs[tab].scene.session.document);
     assert!(
-        manager::target_of(&app.tabs[tab].scene.document, definition, "Distance1").is_some(),
+        manager::target_of(&app.tabs[tab].scene.session.document, definition, "Distance1").is_some(),
         "and a row is addressable while the graph is sound"
     );
     assert!(
-        duplicate_a_node(&mut app.tabs[tab].scene.document, graph),
+        duplicate_a_node(&mut app.tabs[tab].scene.session.document, graph),
         "the graph has a node to name twice"
     );
     assert!(
-        manager::target_of(&app.tabs[tab].scene.document, definition, "Distance1").is_none(),
+        manager::target_of(&app.tabs[tab].scene.session.document, definition, "Distance1").is_none(),
         "and the definition's graph really does refuse"
     );
     let after = table(&app);
@@ -2094,7 +2094,7 @@ fn an_uneditable_graph_keeps_the_component_rows_it_holds_listed() {
 #[test]
 fn an_xy_row_writes_its_own_axis_as_an_offset_from_the_base() {
     let (mut app, tab, definition) = open(&["BPARAMETER XY 2,3 12,13 5,5"], &[]);
-    let rows = manager::rows(&app.tabs[tab].scene.document, definition);
+    let rows = manager::rows(&app.tabs[tab].scene.session.document, definition);
     let xy: Vec<_> = rows.iter().filter(|row| row.type_name == "XY").collect();
     assert_eq!(
         xy.len(),
@@ -2141,7 +2141,7 @@ fn an_xy_row_writes_its_own_axis_as_an_offset_from_the_base() {
 #[test]
 fn a_rotation_row_writes_its_angle_and_keeps_the_radius() {
     let (mut app, tab, definition) = open(&["BPARAMETER ROTATION 2,3 10 0 5,5"], &[]);
-    let row = manager::rows(&app.tabs[tab].scene.document, definition)
+    let row = manager::rows(&app.tabs[tab].scene.session.document, definition)
         .into_iter()
         .find(|row| row.type_name == "Rotation")
         .expect("a rotation parameter gets a row");

@@ -319,7 +319,7 @@ impl Scene {
         handle: Handle,
     ) -> Vec<(glam::DVec3, crate::scene::model::wire_model::SnapHint)> {
         use crate::scene::model::wire_model::SnapHint;
-        let Some(entity) = self.document.get_entity(handle) else {
+        let Some(entity) = self.session.document.get_entity(handle) else {
             return Vec::new();
         };
         if !Self::is_solid_shell_entity(entity) {
@@ -1019,117 +1019,6 @@ pub enum ChangeKind {
     Added,
     Removed,
     Modified,
-}
-
-/// While an entity-only undoable command runs, this captures the pre-mutation
-/// image of every entity the five mutation primitives (add / update / erase /
-/// transform / copy) touch, so the app can build a cheap **delta**-undo entry
-/// instead of cloning the whole ~800k-entity document (~46 ms). The small set
-/// of object-map entries changed by ordinary entity operations (groups and
-/// raster-image definitions) is captured alongside the entities. `poisoned`
-/// remains the fallback for broader structure changes such as a brand-new
-/// layer or a `*D` block record.
-#[derive(Default)]
-pub struct UndoRecording {
-    /// First-touch before-image per handle (the first write for a handle wins,
-    /// so repeated touches within one command keep the true pre-command state).
-    /// A value of `None` marks an entity *added* by the command (no prior
-    /// state). `order` preserves first-touch order for a deterministic delta.
-    before: HashMap<Handle, Option<Arc<EntityType>>>,
-    order: Vec<Handle>,
-    /// First-touch before-images for the exact document.objects entries changed
-    /// by the command. `None` denotes a newly-created object.
-    object_before: HashMap<Handle, Option<ObjectType>>,
-    object_order: Vec<Handle>,
-    /// First-touch before-images of every parametric-constraint scope a command
-    /// changed (e.g. ERASE removing an entity's constraints along with it via
-    /// `refresh_parametric_constraints`'s deletion policy). `parametric_constraints`
-    /// lives on `Scene`, not in `document`/`document.objects`, so neither
-    /// directory above ever sees this change — it needs its own directory.
-    /// Unlike the two above, there is no "didn't exist before" case: a
-    /// scope's `Vec` entry, once created, is never removed.
-    parametric_constraints_before: HashMap<
-        parametric_constraints::ParametricScope,
-        parametric_constraints::ParametricConstraintSet,
-    >,
-    parametric_constraints_order: Vec<parametric_constraints::ParametricScope>,
-    named_parameters_before: Option<named_parameters::ParameterTable>,
-    /// First-touch before-images of reference-only designations (API v9)
-    /// changed by the command — almost always empty. The designation set
-    /// lives on `Scene`, not in the document, so like
-    /// `parametric_constraints_before` it needs its own channel. Erasing a
-    /// designated entity drops its set entry here so undo restores entity
-    /// and designation together.
-    reference_designations_before: Vec<(Handle, bool)>,
-    poisoned: bool,
-}
-
-impl UndoRecording {
-    /// The command touched non-entity state a pure-entity delta can't restore.
-    pub fn is_poisoned(&self) -> bool {
-        self.poisoned
-    }
-
-    /// No entity, object, constraint, or parameter state was recorded.
-    pub fn is_empty(&self) -> bool {
-        self.order.is_empty()
-            && self.object_order.is_empty()
-            && self.parametric_constraints_order.is_empty()
-            && self.named_parameters_before.is_none()
-            && self.reference_designations_before.is_empty()
-    }
-
-    /// Consume the recording directories in deterministic first-touch
-    /// order. A `None` image means the entity/object was added by the
-    /// command; every parametric-constraint scope's before-image is a real
-    /// `ParametricConstraintSet` (its `Vec` entry, once created, is never
-    /// removed, so there is no "didn't exist before" case there).
-    pub fn into_recorded_images(
-        mut self,
-    ) -> (
-        Vec<(Handle, Option<Arc<EntityType>>)>,
-        Vec<(Handle, Option<ObjectType>)>,
-        Vec<(
-            parametric_constraints::ParametricScope,
-            parametric_constraints::ParametricConstraintSet,
-        )>,
-        Option<named_parameters::ParameterTable>,
-        Vec<(Handle, bool)>,
-    ) {
-        let entities = self
-            .order
-            .drain(..)
-            .map(|h| (h, self.before.remove(&h).flatten()))
-            .collect();
-        let objects = self
-            .object_order
-            .drain(..)
-            .map(|h| (h, self.object_before.remove(&h).flatten()))
-            .collect();
-        let parametric_constraints = self
-            .parametric_constraints_order
-            .drain(..)
-            .filter_map(|scope| {
-                self.parametric_constraints_before
-                    .remove(&scope)
-                    .map(|before| (scope, before))
-            })
-            .collect();
-        let reference_designations = std::mem::take(&mut self.reference_designations_before);
-        (
-            entities,
-            objects,
-            parametric_constraints,
-            self.named_parameters_before,
-            reference_designations,
-        )
-    }
-
-    /// Entity-only convenience used by the focused Scene delta tests.
-    #[cfg(any(test, feature = "test-hooks"))]
-    pub fn into_before_images(self) -> Vec<(Handle, Option<Arc<EntityType>>)> {
-        self.into_recorded_images().0
-    }
 }
 
 /// One geometry mutation's delta record. `changes` names the exact handles that
@@ -1959,7 +1848,7 @@ pub fn prepare_open_geometry(
     model_bg: [f32; 4],
 ) -> (Document, PreparedOpenGeometry) {
     let mut scene = Scene::new();
-    scene.document = doc;
+    scene.session.document = doc;
     // Solid meshes give solid wires their corner snaps; lent to the scene
     // for the build and handed back below.
     scene.models.meshes = std::mem::take(&mut caches.meshes);
@@ -1968,12 +1857,12 @@ pub fn prepare_open_geometry(
     scene.display_settings.local_center = caches.local_center;
     scene.view_state.bg_color = model_bg;
     scene.sync_annotation_scale_from_header();
-    scene.current_layout = "Model".to_string();
+    scene.session.current_layout = "Model".to_string();
     // The Properties palette resolves each text style at its first refresh,
     // on the UI thread. Resolve them here, so that the font files of the
     // styles that no model-space text uses are read on this worker.
-    for style in scene.document.text_styles.iter() {
-        let _ = crate::entities::text_support::resolve_text_style(&style.name, &scene.document);
+    for style in scene.session.document.text_styles.iter() {
+        let _ = crate::entities::text_support::resolve_text_style(&style.name, &scene.session.document);
     }
     let camera = scene.view_state.camera.borrow().clone();
     let perf = crate::perf::enabled();
@@ -2062,7 +1951,7 @@ pub fn prepare_open_geometry(
         .get_mut()
         .take()
         .unwrap_or_else(|| Arc::new(scene.rebuild_dependency_index()));
-    let doc = std::mem::replace(&mut scene.document, Document::new());
+    let doc = std::mem::replace(&mut scene.session.document, Document::new());
     caches.meshes = std::mem::take(&mut scene.models.meshes);
     caches.block_meshes = std::mem::take(&mut scene.models.block_meshes);
     (
@@ -2571,6 +2460,8 @@ pub struct CountDisplay {
     pub error_color: [f32; 4],
 }
 
+pub use ocs_session::{SelectionSet, Session, UndoRecording};
+
 /// Selected handles, picked segments and the selected-only annotation
 /// highlight built for them.
 type AnnotationSelectedEntry = (
@@ -2580,6 +2471,8 @@ type AnnotationSelectedEntry = (
 );
 
 pub struct Scene {
+    /// The drawing session (`Session`).
+    pub session: Session,
     /// How layouts made in this session are set up on first opening (`LayoutSetup`).
     pub layout_setup: LayoutSetup,
     /// What this session's annotation edits carry between commands (`AnnotationEdits`).
@@ -2604,8 +2497,6 @@ pub struct Scene {
     pub visibility: Visibility,
     /// The drawing's parametric state as the session keeps it (`Parametrics`).
     pub parametrics: Parametrics,
-    /// What is selected in the drawing (`SelectionSet`).
-    pub selection_set: SelectionSet,
     /// What the view highlights beyond the selection (`Highlights`).
     pub highlights: Highlights,
     /// How the drawing is looked at: camera, tiles and panes (`ViewState`).
@@ -2627,11 +2518,6 @@ pub struct Scene {
     sdf_text_cache:
         RefCell<HashMap<u64, std::sync::Arc<Vec<crate::scene::pipeline::text_gpu::TextVertex>>>>,
     pub selection: std::sync::Arc<std::cell::RefCell<SelectionState>>,
-    /// The CAD document — single source of truth for all entities.
-    pub document: Document,
-    /// Set when an entity creation or update automatically registers a novel
-    /// layer into the document layer table, signalling the UI to refresh.
-    pub layer_table_dirty: bool,
     /// Layer visibility changes since a `block_epoch` (`from`, `to`, and the
     /// definitions they touched): a cache built at `from` is brought to `to`
     /// by rebuilding only those definitions, not all of them (#2696).
@@ -2644,12 +2530,6 @@ pub struct Scene {
         RefCell<HashMap<(Handle, String), (std::sync::Weak<Vec<HatchModel>>, Arc<Vec<Handle>>)>>,
     display_plot_style_cache:
         RefCell<HashMap<(String, String), Option<Arc<crate::catalog::plot_style::PlotStyleTable>>>>,
-    /// Active layout name — "Model" or a paper space layout name.
-    pub current_layout: String,
-    /// The viewport that is currently "entered" (MSPACE mode).
-    /// `None` = paper space editing (PSPACE).  Only meaningful when
-    /// `current_layout != "Model"`.
-    pub active_viewport: Option<Handle>,
     /// Cached per-epoch: does annotation scale actually change wire geometry?
     /// PSLTSCALE is handled by a per-viewport GPU uniform, so only real
     /// annotative entities require a scale-specific resident set.
@@ -2662,13 +2542,8 @@ pub struct Scene {
     /// Memoized background image resolution to avoid repeated filesystem probes on each render frame.
     background_image_cache:
         RefCell<HashMap<String, Option<crate::scene::model::image_model::DecodedImage>>>,
-    /// Active delta-undo recording, or `None` when no entity-only command is
-    /// capturing. Populated by the five mutation primitives via
-    /// [`Scene::record_undo_before`]; consumed by the app (`take_undo_recording`)
-    /// to build a cheap history delta instead of a full document clone. See
-    /// [`UndoRecording`].
-    undo_recording: Option<UndoRecording>,
 }
+
 
 /// How layouts made in this session are set up on first opening: which have
 /// not been opened yet, and the plot style table their page setup takes.
@@ -3332,53 +3207,6 @@ impl Parametrics {
             constraints_epoch: 0,
             named_parameters: named_parameters::ParameterTable::new(),
             native_graph_fingerprint: None,
-        }
-    }
-}
-
-
-/// What is selected in the drawing: the entities in the order they were picked,
-/// the previous selection, the sub-segments and the constraint picked, the
-/// table cells, the selection filter, and the generation the views key on.
-pub struct SelectionSet {
-    /// Currently selected entity handles.
-    pub selected: HashSet<Handle>,
-    /// The selection as it stood when the last command started, so
-    /// SELECTPREVIOUS can hand it back. Kept in pick order.
-    previous_selected: Vec<Handle>,
-    /// Polylines only part of which is selected (Ctrl+click): the picked
-    /// segment indices.
-    pub sub_segments: HashMap<Handle, std::collections::BTreeSet<usize>>,
-    selected_order: Vec<Handle>,
-    /// The parametric-constraint glyph currently selected in the viewport.
-    /// Entity selection changes clear it so the two selections stay exclusive.
-    pub selected_constraint: Option<crate::scene::parametric_constraints::ConstraintId>,
-    /// Cells picked inside a table (the table itself is then in `selected`
-    /// but draws neither its highlight nor its grips).
-    pub table_cells: Option<crate::scene::TableCellSelection>,
-    /// Selection filter: entity-type names excluded from interactive picking.
-    /// Empty = every type is selectable.
-    pub selection_filter: HashSet<String>,
-    /// Incremented when the selection / hover-highlight set changes WITHOUT a
-    /// geometry change. The wire tessellation is selection-independent, so a
-    /// pick only refreshes the GPU xray overlay (cheap) instead of bumping
-    /// `geometry_epoch` and re-tessellating the whole model.
-    pub selection_generation: u64,
-    selection_fingerprint_dirty: bool,
-}
-
-impl SelectionSet {
-    fn new() -> Self {
-        Self {
-            selected: HashSet::default(),
-            previous_selected: Vec::new(),
-            sub_segments: HashMap::default(),
-            selected_order: Vec::new(),
-            selected_constraint: None,
-            table_cells: None,
-            selection_filter: HashSet::default(),
-            selection_generation: 0,
-            selection_fingerprint_dirty: false,
         }
     }
 }
@@ -4085,6 +3913,7 @@ fn keep_section_positive(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            session: Session::new(),
             layout_setup: LayoutSetup::new(),
             annotation_edits: AnnotationEdits::new(),
             block_edit: BlockEdit::new(),
@@ -4097,24 +3926,18 @@ impl Scene {
             display_settings: DisplaySettings::new(),
             visibility: Visibility::new(),
             parametrics: Parametrics::new(),
-            selection_set: SelectionSet::new(),
             highlights: Highlights::new(),
             view_state: ViewState::new(),
             previews: Previews::new(),
             caches: RenderCaches::new(),
             sdf_text_cache: RefCell::new(HashMap::default()),
             selection: std::sync::Arc::new(std::cell::RefCell::new(SelectionState::default())),
-            document: Document::new(),
-            layer_table_dirty: false,
             block_visibility_edits: None,
             hatch_hosts: RefCell::new(HashMap::default()),
             display_plot_style_cache: RefCell::new(HashMap::default()),
-            current_layout: "Model".to_string(),
-            active_viewport: None,
             annotation_affects_wires: std::cell::Cell::new(None),
             associative_centerline_source_cache: RefCell::new(None),
             background_image_cache: RefCell::new(HashMap::default()),
-            undo_recording: None,
         }
     }
 
@@ -4140,12 +3963,12 @@ impl Scene {
     pub fn refresh_underlay_resolution(&mut self, now: iced::time::Instant) {
         let generation = self.epochs.camera_generation;
         if let Some((wpp, view)) = self.model_view_scale() {
-            let layout = self.current_layout.clone();
+            let layout = self.session.current_layout.clone();
             if self
                 .raster_refresh.underlay_scale
                 .settle(wpp, view, &layout, generation, now)
                 && self
-                    .document
+                    .session.document
                     .entities()
                     .any(|e| matches!(e, EntityType::Underlay(_)))
             {
@@ -4169,7 +3992,7 @@ impl Scene {
         }
         if let Some(wpp) = self.layout_world_per_pixel() {
             let view = self.layout_plan_view_rect();
-            let layout = self.current_layout.clone();
+            let layout = self.session.current_layout.clone();
             let sheet_underlays = self.sheet_may_hold_underlays();
             if self.raster_refresh.ole_scale.settle(wpp, view, &layout, generation, now)
                 && (self.has_ole_frames() || sheet_underlays)
@@ -4204,13 +4027,13 @@ impl Scene {
     pub fn underlay_resolution_stale(&self) -> bool {
         let underlays = self.has_underlays()
             && self.model_view_scale().is_some_and(|(wpp, view)| {
-                self.raster_refresh.underlay_scale.stale(wpp, view, &self.current_layout)
+                self.raster_refresh.underlay_scale.stale(wpp, view, &self.session.current_layout)
             });
         underlays
             || ((self.has_ole_frames() || self.sheet_may_hold_underlays())
                 && self.layout_world_per_pixel().is_some_and(|wpp| {
                     self.raster_refresh.ole_scale
-                        .stale(wpp, self.layout_plan_view_rect(), &self.current_layout)
+                        .stale(wpp, self.layout_plan_view_rect(), &self.session.current_layout)
                 }))
     }
 
@@ -4228,7 +4051,7 @@ impl Scene {
     /// A paper layout is in view and the drawing has underlays: some may lie
     /// on its sheet, where they follow the sheet's view.
     fn sheet_may_hold_underlays(&self) -> bool {
-        self.current_layout != "Model" && self.has_underlays()
+        self.session.current_layout != "Model" && self.has_underlays()
     }
 
     /// World units per screen pixel of the current layout's view: the model
@@ -4242,7 +4065,7 @@ impl Scene {
     /// World XY rectangle of the model view when it looks straight down
     /// (orthographic plan view); `None` otherwise.
     fn plan_view_rect(&self) -> Option<[f64; 4]> {
-        if self.current_layout != "Model" {
+        if self.session.current_layout != "Model" {
             return None;
         }
         self.layout_plan_view_rect()
@@ -4291,15 +4114,15 @@ impl Scene {
     /// The root drawing's geographic location (GEODATA), when it has one.
     /// Xref and paper-space GEODATA never become the scene CRS by handle order.
     pub fn geo_data(&self) -> Option<&document::objects::GeoData> {
-        crate::catalog::crs::model_space_geo_data(&self.document)
+        crate::catalog::crs::model_space_geo_data(&self.session.document)
     }
 
     pub fn refresh_object_data_cache(&mut self) {
-        self.caches.object_data_cache = crate::entities::object_data::build_cache(&self.document);
+        self.caches.object_data_cache = crate::entities::object_data::build_cache(&self.session.document);
     }
 
     pub fn world_per_pixel(&self) -> Option<f32> {
-        if self.current_layout != "Model" {
+        if self.session.current_layout != "Model" {
             return None;
         }
         let v = self.view_state.last_world_per_pixel.get();
@@ -4336,7 +4159,7 @@ impl Scene {
         all_visible: bool,
         viewport: Option<Handle>,
     ) -> Arc<cache::block_cache::BlockCache> {
-        let bg = if self.current_layout == "Model" {
+        let bg = if self.session.current_layout == "Model" {
             self.view_state.bg_color
         } else {
             self.view_state.paper_bg_color
@@ -4351,7 +4174,7 @@ impl Scene {
         key = key.rotate_left(13) ^ viewport.map(|handle| handle.value()).unwrap_or(0);
         // Loading a linetype does not move the block epoch, and a cache built
         // before the drawing had a complex one kept no path for its children.
-        key = key.rotate_left(13) ^ crate::catalog::linetypes::defines_complex_lt(&self.document) as u64;
+        key = key.rotate_left(13) ^ crate::catalog::linetypes::defines_complex_lt(&self.session.document) as u64;
         let stale = {
             let cache = self.caches.block_defn_cache.borrow();
             match cache.get(&key) {
@@ -4369,7 +4192,7 @@ impl Scene {
                 let started = crate::perf::enabled().then(iced::time::Instant::now);
                 let solid_snaps = self.block_solid_snaps();
                 let mut built = old.with_rebuilt_blocks(
-                    &self.document,
+                    &self.session.document,
                     names,
                     1.0,
                     annotation_scale_handle,
@@ -4402,7 +4225,7 @@ impl Scene {
         // individually because that would apply the same scale twice.
         let solid_snaps = self.block_solid_snaps();
         let mut built = cache::block_cache::BlockCache::build_with_solid_snaps(
-            &self.document,
+            &self.session.document,
             1.0,
             annotation_scale_handle,
             all_visible,
@@ -4471,8 +4294,8 @@ impl Scene {
         *self.caches.dependency_index_cache.borrow_mut() = prepared.dependency_index;
         let block = self.model_space_block_handle();
         let scale = crate::scene::annotative::scale_handle_by_name(
-            &self.document,
-            &self.document.header.current_annotation_scale,
+            &self.session.document,
+            &self.session.document.header.current_annotation_scale,
         );
         let key = self.resident_wire_key(
             block,
@@ -4549,20 +4372,20 @@ impl Scene {
         solid: &ocs_solid::model::Brep,
     ) -> Option<(MeshLodSet, Vec<document::entities::Wire>, [f64; 3])> {
         let color = self
-            .document
+            .session.document
             .get_entity(handle)
             .map(|e| self.render_style(e).0)
             .unwrap_or([0.8, 0.8, 0.85, 1.0]);
-        let facet_resolution = self.document.header.facet_resolution;
+        let facet_resolution = self.session.document.header.facet_resolution;
         let chordal_deflection =
-            crate::entities::solid3d::display_deflection(&self.document.header, facet_resolution);
-        let (isolines, planar_isolines) = match self.document.get_entity(handle) {
+            crate::entities::solid3d::display_deflection(&self.session.document.header, facet_resolution);
+        let (isolines, planar_isolines) = match self.session.document.get_entity(handle) {
             Some(EntityType::Surface(surface)) => (
                 crate::entities::solid3d::surface_isoline_counts(surface),
                 Some(crate::entities::solid3d::surface_property_state(surface).isolines),
             ),
             _ => (
-                [crate::entities::solid3d::clamp_header_isolines(self.document.header.isolines); 2],
+                [crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines); 2],
                 None,
             ),
         };
@@ -4578,9 +4401,9 @@ impl Scene {
         for mesh in &mut set.lods {
             mesh.name = name.clone();
         }
-        if let Some(entity) = self.document.get_entity(handle) {
+        if let Some(entity) = self.session.document.get_entity(handle) {
             crate::scene::model::material_model::resolve_material_with_base(
-                &self.document,
+                &self.session.document,
                 entity,
                 color,
                 None,
@@ -4588,12 +4411,12 @@ impl Scene {
             )
             .apply_to_with_face_overrides(
                 &mut set,
-                &self.document,
+                &self.session.document,
                 self.models.material_base_dir.as_deref(),
             );
             crate::scene::model::visual_style_model::apply_mesh_visual_style(
                 &mut set,
-                &self.document,
+                &self.session.document,
                 entity,
             );
         }
@@ -4610,14 +4433,14 @@ impl Scene {
         let (mut set, wires, center) = display;
         // New command results can be prepared before their handle exists.
         // Apply the committed entity's actual style without retessellating.
-        if let Some(entity) = self.document.get_entity(handle) {
+        if let Some(entity) = self.session.document.get_entity(handle) {
             let color = self.render_style(entity).0;
             for mesh in &mut set.lods {
                 mesh.name = handle.value().to_string();
                 mesh.color = color;
             }
             crate::scene::model::material_model::resolve_material_with_base(
-                &self.document,
+                &self.session.document,
                 entity,
                 color,
                 None,
@@ -4625,16 +4448,16 @@ impl Scene {
             )
             .apply_to_with_face_overrides(
                 &mut set,
-                &self.document,
+                &self.session.document,
                 self.models.material_base_dir.as_deref(),
             );
             crate::scene::model::visual_style_model::apply_mesh_visual_style(
                 &mut set,
-                &self.document,
+                &self.session.document,
                 entity,
             );
         }
-        if let Some(entity) = self.document.get_entity_mut(handle) {
+        if let Some(entity) = self.session.document.get_entity_mut(handle) {
             let reference = document::types::Vector3::new(center[0], center[1], center[2]);
             match entity {
                 EntityType::Solid3D(entity) => {
@@ -4665,7 +4488,7 @@ impl Scene {
         };
         if !display.0.complete
             && matches!(
-                self.document.solid_history_operation(handle),
+                self.session.document.solid_history_operation(handle),
                 Some(document::objects::SolidHistoryOperation::Loft(_))
             )
         {
@@ -4689,11 +4512,11 @@ impl Scene {
             .keys()
             .chain(self.models.block_meshes.keys())
             .filter_map(|&h| {
-                self.document.get_entity(h).map(|e| {
+                self.session.document.get_entity(h).map(|e| {
                     let color = self.render_style(e).0;
                     let mut material =
                         crate::scene::model::material_model::resolve_material_with_base(
-                            &self.document,
+                            &self.session.document,
                             e,
                             color,
                             None,
@@ -4718,14 +4541,14 @@ impl Scene {
             if let Some(material) = materials.get(h) {
                 material.apply_to_with_face_overrides(
                     set,
-                    &self.document,
+                    &self.session.document,
                     self.models.material_base_dir.as_deref(),
                 );
             }
-            if let Some(entity) = self.document.get_entity(*h) {
+            if let Some(entity) = self.session.document.get_entity(*h) {
                 crate::scene::model::visual_style_model::apply_mesh_visual_style(
                     set,
-                    &self.document,
+                    &self.session.document,
                     entity,
                 );
             }
@@ -4784,11 +4607,11 @@ impl Scene {
                 self.models.meshes.contains_key(handle) || self.models.block_meshes.contains_key(handle)
             })
             .filter_map(|&handle| {
-                self.document.get_entity(handle).map(|entity| {
+                self.session.document.get_entity(handle).map(|entity| {
                     let color = self.render_style(entity).0;
                     let mut material =
                         crate::scene::model::material_model::resolve_material_with_base(
-                            &self.document,
+                            &self.session.document,
                             entity,
                             color,
                             None,
@@ -4816,13 +4639,13 @@ impl Scene {
             if let Some(set) = self.models.meshes.get_mut(handle) {
                 material.apply_to_with_face_overrides(
                     set,
-                    &self.document,
+                    &self.session.document,
                     self.models.material_base_dir.as_deref(),
                 );
-                if let Some(entity) = self.document.get_entity(*handle) {
+                if let Some(entity) = self.session.document.get_entity(*handle) {
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
                         set,
-                        &self.document,
+                        &self.session.document,
                         entity,
                     );
                 }
@@ -4830,13 +4653,13 @@ impl Scene {
             } else if let Some(set) = self.models.block_meshes.get_mut(handle) {
                 material.apply_to_with_face_overrides(
                     set,
-                    &self.document,
+                    &self.session.document,
                     self.models.material_base_dir.as_deref(),
                 );
-                if let Some(entity) = self.document.get_entity(*handle) {
+                if let Some(entity) = self.session.document.get_entity(*handle) {
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
                         set,
-                        &self.document,
+                        &self.session.document,
                         entity,
                     );
                 }
@@ -4970,7 +4793,7 @@ impl Scene {
             let dwf_page = w.is_display_only()
                 && handle.is_some_and(|h| {
                     matches!(
-                        self.document.get_entity(h),
+                        self.session.document.get_entity(h),
                         Some(EntityType::Underlay(u))
                             if u.underlay_type == document::entities::UnderlayType::Dwf
                     )
@@ -4988,9 +4811,9 @@ impl Scene {
     /// across tab switches. Only caches whose contents genuinely depend on the
     /// active layout or its background are dropped.
     pub fn set_current_layout(&mut self, name: String) {
-        if self.current_layout != name {
+        if self.session.current_layout != name {
             self.persist_current_layout_state();
-            self.current_layout = name;
+            self.session.current_layout = name;
             self.load_current_layout_state();
             self.sync_active_space_to_document();
             self.recolor_meshes();
@@ -5003,15 +4826,15 @@ impl Scene {
     }
 
     pub fn load_layout_header_fields(&mut self) {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return;
         }
         if let Some((flags, insertion_base, min_extents, max_extents, min_limits, max_limits)) =
-            self.document.objects.values().find_map(|object| {
+            self.session.document.objects.values().find_map(|object| {
                 let ObjectType::Layout(layout) = object else {
                     return None;
                 };
-                (layout.name == self.current_layout).then_some((
+                (layout.name == self.session.current_layout).then_some((
                     layout.flags,
                     layout.insertion_base,
                     layout.min_extents,
@@ -5021,17 +4844,17 @@ impl Scene {
                 ))
             })
         {
-            self.document.header.paper_space_linetype_scaling = flags & 1 != 0;
-            self.document.header.paper_space_limit_check = flags & 2 != 0;
-            self.document.header.paper_space_insertion_base =
+            self.session.document.header.paper_space_linetype_scaling = flags & 1 != 0;
+            self.session.document.header.paper_space_limit_check = flags & 2 != 0;
+            self.session.document.header.paper_space_insertion_base =
                 document::types::Vector3::new(insertion_base.0, insertion_base.1, insertion_base.2);
-            self.document.header.paper_space_extents_min =
+            self.session.document.header.paper_space_extents_min =
                 document::types::Vector3::new(min_extents.0, min_extents.1, min_extents.2);
-            self.document.header.paper_space_extents_max =
+            self.session.document.header.paper_space_extents_max =
                 document::types::Vector3::new(max_extents.0, max_extents.1, max_extents.2);
-            self.document.header.paper_space_limits_min =
+            self.session.document.header.paper_space_limits_min =
                 document::types::Vector2::new(min_limits.0, min_limits.1);
-            self.document.header.paper_space_limits_max =
+            self.session.document.header.paper_space_limits_max =
                 document::types::Vector2::new(max_limits.0, max_limits.1);
         }
     }
@@ -5039,7 +4862,7 @@ impl Scene {
     pub fn load_current_layout_state(&mut self) {
         self.display_plot_style_cache
             .borrow_mut()
-            .retain(|(layout, _), _| layout != &self.current_layout);
+            .retain(|(layout, _), _| layout != &self.session.current_layout);
         self.caches.styled_wire_cache.borrow_mut().clear();
         self.caches.styled_hatch_cache.borrow_mut().clear();
         self.caches.styled_wire_fill_cache.borrow_mut().clear();
@@ -5047,10 +4870,10 @@ impl Scene {
     }
 
     pub fn persist_current_layout_state(&mut self) {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return;
         }
-        let header = &self.document.header;
+        let header = &self.session.document.header;
         let psltscale = header.paper_space_linetype_scaling;
         let plimcheck = header.paper_space_limit_check;
         let insertion_base = header.paper_space_insertion_base;
@@ -5058,11 +4881,11 @@ impl Scene {
         let max_extents = header.paper_space_extents_max;
         let min_limits = header.paper_space_limits_min;
         let max_limits = header.paper_space_limits_max;
-        for object in self.document.objects.values_mut() {
+        for object in self.session.document.objects.values_mut() {
             let ObjectType::Layout(layout) = object else {
                 continue;
             };
-            if layout.name == self.current_layout {
+            if layout.name == self.session.current_layout {
                 layout.flags = if psltscale {
                     layout.flags | 1
                 } else {
@@ -5089,8 +4912,8 @@ impl Scene {
     /// reader restores it via [`current_layout`] on open. Called whenever the
     /// active layout changes; the file otherwise always reopened in Model.
     pub fn sync_active_space_to_document(&mut self) {
-        self.document.header.show_model_space = self.current_layout == "Model";
-        crate::scene::drawing_vars::set_saved_active_layout(&mut self.document, &self.current_layout);
+        self.session.document.header.show_model_space = self.session.current_layout == "Model";
+        crate::scene::drawing_vars::set_saved_active_layout(&mut self.session.document, &self.session.current_layout);
     }
 
     /// Record the entered viewport (or the sheet, in paper space) as the
@@ -5099,14 +4922,14 @@ impl Scene {
         let Some(handle) = self.current_layout_object_handle() else {
             return;
         };
-        let sheet = match self.document.objects.get(&handle) {
+        let sheet = match self.session.document.objects.get(&handle) {
             Some(ObjectType::Layout(layout)) => {
-                Self::layout_sheet_viewport_handle(&self.document, layout)
+                Self::layout_sheet_viewport_handle(&self.session.document, layout)
             }
             _ => return,
         };
-        let active = self.active_viewport.unwrap_or(sheet);
-        if let Some(ObjectType::Layout(layout)) = self.document.objects.get_mut(&handle) {
+        let active = self.session.active_viewport.unwrap_or(sheet);
+        if let Some(ObjectType::Layout(layout)) = self.session.document.objects.get_mut(&handle) {
             layout.viewport = active;
         }
     }
@@ -5115,15 +4938,15 @@ impl Scene {
     /// last active viewport when that is an on viewport other than the sheet.
     pub fn saved_entered_viewport(&self) -> Option<Handle> {
         let handle = self.current_layout_object_handle()?;
-        let Some(ObjectType::Layout(layout)) = self.document.objects.get(&handle) else {
+        let Some(ObjectType::Layout(layout)) = self.session.document.objects.get(&handle) else {
             return None;
         };
         let viewport = layout.viewport;
-        let sheet = Self::layout_sheet_viewport_handle(&self.document, layout);
+        let sheet = Self::layout_sheet_viewport_handle(&self.session.document, layout);
         if viewport.is_null() || viewport == sheet {
             return None;
         }
-        match self.document.get_entity(viewport) {
+        match self.session.document.get_entity(viewport) {
             Some(EntityType::Viewport(vp))
                 if vp.common.owner_handle == layout.block_record && !vp.status.is_off =>
             {
@@ -5242,8 +5065,8 @@ impl Scene {
                 .copied()
                 .collect::<HashSet<_>>()
         };
-        let changed = contribution(&self.highlights.hover_expanded, &self.selection_set.selected)
-            != contribution(&expanded, &self.selection_set.selected);
+        let changed = contribution(&self.highlights.hover_expanded, &self.session.selection_set.selected)
+            != contribution(&expanded, &self.session.selection_set.selected);
         self.highlights.hover_highlight = handle;
         self.highlights.hover_expanded = expanded;
         if changed {
@@ -5280,7 +5103,7 @@ impl Scene {
         u64,
     ) {
         let sel_key = self
-            .selection_set.selection_generation
+            .session.selection_set.selection_generation
             .wrapping_mul(2)
             .wrapping_add(u64::from(!show_interaction));
         let hover_key = self
@@ -5301,7 +5124,7 @@ impl Scene {
         }
         let selected = if show_interaction {
             let cells = self.table_cells_handle();
-            self.selection_set.selected
+            self.session.selection_set.selected
                 .iter()
                 .copied()
                 .filter(|handle| self.picked_segments(*handle).is_none())
@@ -5404,7 +5227,7 @@ impl Scene {
                 handles.insert(reference.entity);
                 continue;
             };
-            let Some(entity) = self.document.get_entity(reference.entity) else {
+            let Some(entity) = self.session.document.get_entity(reference.entity) else {
                 continue;
             };
             let Some(mut curve) = crate::entities::curve::entity_curve(entity) else {
@@ -5435,13 +5258,13 @@ impl Scene {
     /// top-level object. Block-definition children are intentionally not added
     /// here: an isolated INSERT remains a complete visible block instance.
     pub fn isolate_selected(&mut self) {
-        if self.selection_set.selected.is_empty() {
+        if self.session.selection_set.selected.is_empty() {
             return;
         }
-        let keep = self.selection_set.selected.clone();
+        let keep = self.session.selection_set.selected.clone();
         let active_block = self.interaction_block_handle();
         let hide: Vec<Handle> = self
-            .document
+            .session.document
             .entities()
             .filter(|entity| {
                 let common = entity.common();
@@ -5473,20 +5296,20 @@ impl Scene {
     /// Temporarily hide the current selection without changing any entity
     /// property in the document.
     pub fn hide_selected(&mut self) {
-        if self.selection_set.selected.is_empty() {
+        if self.session.selection_set.selected.is_empty() {
             return;
         }
         let changes: Vec<_> = self
-            .selection_set.selected
+            .session.selection_set.selected
             .iter()
             .copied()
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
         self.visibility.object_isolation
             .hidden
-            .extend(self.selection_set.selected.iter().copied());
-        self.selection_set.selected.clear();
-        self.selection_set.selected_order.clear();
+            .extend(self.session.selection_set.selected.iter().copied());
+        self.session.selection_set.selected.clear();
+        self.session.selection_set.selected_order.clear();
         self.bump_selection_set();
         // Newly hidden entities change `entity_temporarily_hidden`, which the
         // memoised glyph placements read — invalidate them too.
@@ -5531,7 +5354,7 @@ impl Scene {
         if space.is_null() {
             return Vec::new();
         }
-        self.document
+        self.session.document
             .entities()
             .filter(|entity| {
                 let common = entity.common();
@@ -5573,7 +5396,7 @@ impl Scene {
                             .all(|(_, kind)| matches!(kind, ChangeKind::Added))
                     } else {
                         changes.iter().all(|(handle, _)| {
-                            self.document
+                            self.session.document
                                 .get_entity(*handle)
                                 .is_none_or(|entity| !entity.common().invisible)
                         })
@@ -5598,10 +5421,10 @@ impl Scene {
     pub fn show_persisted_hidden_objects(&mut self) -> Vec<(Handle, Arc<EntityType>)> {
         let mut originals = Vec::new();
         for handle in self.persisted_hidden_objects() {
-            let Some(original) = self.document.get_entity_arc(handle) else {
+            let Some(original) = self.session.document.get_entity_arc(handle) else {
                 continue;
             };
-            if let Some(entity) = self.document.get_entity_mut(handle) {
+            if let Some(entity) = self.session.document.get_entity_mut(handle) {
                 entity.common_mut().invisible = false;
                 originals.push((handle, original));
             }
@@ -5633,22 +5456,22 @@ impl Scene {
     /// True if any currently selected entity is a Viewport.
     /// Used to enable the scale picker when a viewport is selected in paper space.
     pub fn has_selected_viewport(&self) -> bool {
-        self.selection_set.selected
+        self.session.selection_set.selected
             .iter()
-            .any(|&h| matches!(self.document.get_entity(h), Some(EntityType::Viewport(_))))
+            .any(|&h| matches!(self.session.document.get_entity(h), Some(EntityType::Viewport(_))))
     }
 
     /// First content viewport handle in the current layout, used as fallback target
     /// when no viewport is active or explicitly selected.
     fn first_viewport_handle(&self) -> Option<Handle> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return None;
         }
         let layout_block = self.current_layout_block_handle();
         if layout_block.is_null() {
             return None;
         }
-        self.document.entities().find_map(|e| {
+        self.session.document.entities().find_map(|e| {
             if let EntityType::Viewport(vp) = e {
                 if self.is_content_viewport_in_layout(vp, layout_block) {
                     return Some(vp.common.handle);
@@ -5659,20 +5482,20 @@ impl Scene {
     }
 
     fn target_viewport_handle(&self) -> Option<Handle> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return None;
         }
-        self.active_viewport
+        self.session.active_viewport
             .filter(|handle| {
                 matches!(
-                    self.document.get_entity(*handle),
+                    self.session.document.get_entity(*handle),
                     Some(EntityType::Viewport(_))
                 )
             })
             .or_else(|| {
-                self.selection_set.selected.iter().copied().find(|handle| {
+                self.session.selection_set.selected.iter().copied().find(|handle| {
                     matches!(
-                        self.document.get_entity(*handle),
+                        self.session.document.get_entity(*handle),
                         Some(EntityType::Viewport(_))
                     )
                 })
@@ -5681,20 +5504,20 @@ impl Scene {
     }
 
     fn explicit_viewport_handle(&self) -> Option<Handle> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return None;
         }
-        self.active_viewport
+        self.session.active_viewport
             .filter(|handle| {
                 matches!(
-                    self.document.get_entity(*handle),
+                    self.session.document.get_entity(*handle),
                     Some(EntityType::Viewport(_))
                 )
             })
             .or_else(|| {
-                self.selection_set.selected.iter().copied().find(|handle| {
+                self.session.selection_set.selected.iter().copied().find(|handle| {
                     matches!(
-                        self.document.get_entity(*handle),
+                        self.session.document.get_entity(*handle),
                         Some(EntityType::Viewport(_))
                     )
                 })
@@ -5702,19 +5525,19 @@ impl Scene {
     }
 
     pub fn viewport_scale_handle(&self, viewport: Handle) -> Option<Handle> {
-        if let Some(handle) = self.document.viewport_annotation_scale(viewport) {
+        if let Some(handle) = self.session.document.viewport_annotation_scale(viewport) {
             if matches!(
-                self.document.objects.get(&handle),
+                self.session.document.objects.get(&handle),
                 Some(ObjectType::Scale(_))
             ) {
                 return Some(handle);
             }
         }
-        let EntityType::Viewport(vp) = self.document.get_entity(viewport)? else {
+        let EntityType::Viewport(vp) = self.session.document.get_entity(viewport)? else {
             return None;
         };
         let factor = vp_effective_scale(vp.custom_scale, vp.view_height, vp.height);
-        self.document
+        self.session.document
             .objects
             .iter()
             .filter_map(|(handle, object)| match object {
@@ -5731,7 +5554,7 @@ impl Scene {
     /// objects at.
     pub fn viewport_annotation_scale_name(&self, viewport: Handle) -> Option<String> {
         match self
-            .document
+            .session.document
             .objects
             .get(&self.viewport_scale_handle(viewport)?)
         {
@@ -5742,7 +5565,7 @@ impl Scene {
 
     fn viewport_annotation_multiplier(&self, viewport: Handle) -> f32 {
         self.viewport_scale_handle(viewport)
-            .and_then(|handle| match self.document.objects.get(&handle) {
+            .and_then(|handle| match self.session.document.objects.get(&handle) {
                 Some(ObjectType::Scale(scale)) => Some(scale.inverse_factor() as f32),
                 _ => None,
             })
@@ -5750,8 +5573,8 @@ impl Scene {
     }
 
     pub fn displayed_annotation_scale_name(&self) -> String {
-        if self.current_layout == "Model" {
-            return self.document.header.current_annotation_scale.clone();
+        if self.session.current_layout == "Model" {
+            return self.session.document.header.current_annotation_scale.clone();
         }
         // Same viewport the pill number comes from (active → selected →
         // first-content fallback), so label, number and badge always describe
@@ -5761,13 +5584,13 @@ impl Scene {
         // explicit-only — untouched by this fix.
         self.target_viewport_handle()
             .and_then(|viewport| self.viewport_scale_handle(viewport))
-            .and_then(|handle| match self.document.objects.get(&handle) {
+            .and_then(|handle| match self.session.document.objects.get(&handle) {
                 Some(ObjectType::Scale(scale)) => Some(scale.name.clone()),
                 _ => None,
             })
             .or_else(|| {
                 self.paper_annotation_scale_handle().and_then(|handle| {
-                    match self.document.objects.get(&handle) {
+                    match self.session.document.objects.get(&handle) {
                         Some(ObjectType::Scale(scale)) => Some(scale.name.clone()),
                         _ => None,
                     }
@@ -5781,7 +5604,7 @@ impl Scene {
     /// viewport without the user picking one.
     pub fn layout_viewport_handles(&self) -> Vec<Handle> {
         let layout_block = self.current_layout_block_handle();
-        self.document
+        self.session.document
             .entities()
             .filter_map(|entity| match entity {
                 EntityType::Viewport(vp) if vp.id > 1 && vp.common.owner_handle == layout_block => {
@@ -5795,7 +5618,7 @@ impl Scene {
     /// The effective paper-to-model scale (paper units per model unit) that
     /// `viewport` is displaying at right now.
     pub fn viewport_effective_scale(&self, viewport: Handle) -> Option<f64> {
-        let EntityType::Viewport(vp) = self.document.get_entity(viewport)? else {
+        let EntityType::Viewport(vp) = self.session.document.get_entity(viewport)? else {
             return None;
         };
         Some(crate::scene::vp_effective_scale(
@@ -5808,7 +5631,7 @@ impl Scene {
     /// Display name of the named scale object driving `viewport`, if any.
     pub fn viewport_display_scale_name(&self, viewport: Handle) -> Option<String> {
         let scale_handle = self.viewport_scale_handle(viewport)?;
-        match self.document.objects.get(&scale_handle) {
+        match self.session.document.objects.get(&scale_handle) {
             Some(ObjectType::Scale(scale)) => Some(scale.name.clone()),
             _ => None,
         }
@@ -5835,7 +5658,7 @@ impl Scene {
     /// Whether `viewport`'s display is locked against zoom and scale changes.
     pub fn viewport_display_locked(&self, viewport: Handle) -> bool {
         matches!(
-            self.document.get_entity(viewport),
+            self.session.document.get_entity(viewport),
             Some(EntityType::Viewport(vp)) if vp.status.locked
         )
     }
@@ -5844,13 +5667,13 @@ impl Scene {
         let scale_handle = self.scale_handle_ensuring(name)?;
 
         // Honor legacy standard ratios without converting custom/file ratios twice.
-        let factor = match self.document.objects.get(&scale_handle) {
+        let factor = match self.session.document.objects.get(&scale_handle) {
             Some(ObjectType::Scale(scale)) => self.effective_scale_factor(scale),
             _ => return None,
         };
 
         let locked = matches!(
-            self.document.get_entity(viewport),
+            self.session.document.get_entity(viewport),
             Some(EntityType::Viewport(vp)) if vp.status.locked
         );
 
@@ -5858,14 +5681,14 @@ impl Scene {
             return None;
         }
 
-        if let Some(EntityType::Viewport(vp)) = self.document.get_entity_mut(viewport) {
+        if let Some(EntityType::Viewport(vp)) = self.session.document.get_entity_mut(viewport) {
             vp.custom_scale = factor;
             vp.view_height = vp.height / factor;
         } else {
             return None;
         }
 
-        self.document
+        self.session.document
             .set_viewport_annotation_scale(viewport, scale_handle);
 
         // Viewport scale changed: the dimensions drawn on the sheet
@@ -5892,7 +5715,7 @@ impl Scene {
     /// [`Self::set_viewport_scale_factor`] does for the active one.
     pub fn set_viewport_scale_factor_for(&mut self, viewport: Handle, factor: f64) -> bool {
         let named = self
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {
@@ -5908,7 +5731,7 @@ impl Scene {
         if let Some(name) = named {
             return self.set_viewport_scale_named_for(viewport, &name).is_some();
         }
-        match self.document.get_entity_mut(viewport) {
+        match self.session.document.get_entity_mut(viewport) {
             Some(EntityType::Viewport(vp)) if !vp.status.locked && factor > 1.0e-9 => {
                 vp.custom_scale = factor;
                 vp.view_height = vp.height / factor;
@@ -5924,12 +5747,12 @@ impl Scene {
     pub fn viewport_annotation_scale_synced(&self) -> Option<bool> {
         // Same viewport as the pill number and label (#48).
         let viewport = self.target_viewport_handle()?;
-        let EntityType::Viewport(vp) = self.document.get_entity(viewport)? else {
+        let EntityType::Viewport(vp) = self.session.document.get_entity(viewport)? else {
             return None;
         };
 
         let scale = self.viewport_scale_handle(viewport)?;
-        let ObjectType::Scale(scale) = self.document.objects.get(&scale)? else {
+        let ObjectType::Scale(scale) = self.session.document.objects.get(&scale)? else {
             return None;
         };
 
@@ -5948,11 +5771,11 @@ impl Scene {
         let Some(scale_handle) = self.viewport_scale_handle(viewport) else {
             return false;
         };
-        let factor = match self.document.objects.get(&scale_handle) {
+        let factor = match self.session.document.objects.get(&scale_handle) {
             Some(ObjectType::Scale(scale)) => self.effective_scale_factor(scale),
             _ => return false,
         };
-        let Some(EntityType::Viewport(vp)) = self.document.get_entity_mut(viewport) else {
+        let Some(EntityType::Viewport(vp)) = self.session.document.get_entity_mut(viewport) else {
             return false;
         };
         if vp.status.locked || factor <= 1.0e-9 {
@@ -5960,7 +5783,7 @@ impl Scene {
         }
         vp.custom_scale = factor;
         vp.view_height = vp.height / factor;
-        self.document
+        self.session.document
             .set_viewport_annotation_scale(viewport, scale_handle);
         // Viewport scale changed: the dimensions drawn on the sheet
         // through it measure the same model geometry at a new paper
@@ -5978,7 +5801,7 @@ impl Scene {
         // real layout from the file) over the default placeholder created by
         // Document::new().
         let mut by_name: rustc_hash::FxHashMap<String, (i16, Handle)> = Default::default();
-        for obj in self.document.objects.values() {
+        for obj in self.session.document.objects.values() {
             if let ObjectType::Layout(l) = obj {
                 if l.name == "Model" || l.name.is_empty() {
                     continue;
@@ -6069,7 +5892,7 @@ impl Scene {
     pub fn cached_scale_picker_list(&self) -> std::sync::Arc<Vec<(String, f32, f64)>> {
         let factor = self.default_scale_unit_factor();
         let imperial = self.prefers_imperial_scales();
-        let current = self.document.header.current_annotation_scale.clone();
+        let current = self.session.document.header.current_annotation_scale.clone();
         if let Some((epoch, cached_factor, cached_imperial, cached_current, list)) =
             self.caches.scale_picker_cache.borrow().as_ref()
         {
@@ -6106,7 +5929,7 @@ impl Scene {
             }
         }
         let names: std::sync::Arc<[String]> = self
-            .document
+            .session.document
             .ucss
             .iter()
             .map(|u| u.name.clone())
@@ -6140,8 +5963,8 @@ impl Scene {
             .block_edit.block_edit_block
             .unwrap_or_else(|| self.model_space_block_handle());
         let scale = crate::scene::annotative::scale_handle_by_name(
-            &self.document,
-            &self.document.header.current_annotation_scale,
+            &self.session.document,
+            &self.session.document.header.current_annotation_scale,
         );
         self.resident_wires_for(block, None, scale, None, None)
     }
@@ -6176,7 +5999,7 @@ impl Scene {
     fn paper_sheet_wires_arc(&self) -> Arc<Vec<WireModel>> {
         {
             let cache = self.caches.paper_sheet_cache.borrow();
-            if let Some((epoch, gen, arc)) = cache.get(&self.current_layout) {
+            if let Some((epoch, gen, arc)) = cache.get(&self.session.current_layout) {
                 if *epoch == self.epochs.geometry_epoch {
                     self.tessellation.last_model_wire_gen.set(*gen);
                     return Arc::clone(arc);
@@ -6204,7 +6027,7 @@ impl Scene {
         let mut cache = self.caches.paper_sheet_cache.borrow_mut();
         cache.retain(|_, (epoch, _, _)| *epoch == self.epochs.geometry_epoch);
         cache.insert(
-            self.current_layout.clone(),
+            self.session.current_layout.clone(),
             (self.epochs.geometry_epoch, gen, Arc::clone(&arc)),
         );
         arc
@@ -6234,7 +6057,7 @@ impl Scene {
         // (~300 ms on large drawings) the first time hit-testing ran after the
         // move — the "jump" at the start of each gesture. The tile args are
         // unused by `model_tile_wires_arc`.
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             let cam = self.view_state.camera.borrow().clone();
             return self.model_tile_wires_arc(0, &cam, 1.0, 1.0);
         }
@@ -6284,7 +6107,7 @@ impl Scene {
                 }
             }
         };
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             let mut wires =
                 crate::scene::model::instance_model::expand_stubs(&self.entity_wires_arc())
                     .into_owned();
@@ -6299,7 +6122,7 @@ impl Scene {
             apply_mode(&mut wires, mode);
             // On screen the wire shader multiplies dash patterns by this ratio;
             // a plot has no shader, so apply it to the patterns themselves.
-            if let Some(ratio) = view::render::model_linetype_ratio(&self.document) {
+            if let Some(ratio) = view::render::model_linetype_ratio(&self.session.document) {
                 for wire in wires.iter_mut().filter(|wire| wire.pattern_length > 0.0) {
                     wire.pattern_length *= ratio;
                     wire.pattern = wire.pattern.map(|value| value * ratio);
@@ -6311,7 +6134,7 @@ impl Scene {
         let (_, _, viewport_handles) = self.paper_viewport_handles();
         let mut model_wires = Vec::new();
         for handle in viewport_handles.iter().copied() {
-            let Some(EntityType::Viewport(viewport)) = self.document.get_entity(handle) else {
+            let Some(EntityType::Viewport(viewport)) = self.session.document.get_entity(handle) else {
                 continue;
             };
             if viewport.common.owner_handle != paper_block || !viewport.is_on() {
@@ -6397,7 +6220,7 @@ impl Scene {
                             depths.remove(&handle.value());
                         }
                         ChangeKind::Added => {
-                            let Some(entity) = self.document.get_entity(handle) else {
+                            let Some(entity) = self.session.document.get_entity(handle) else {
                                 continue;
                             };
                             if matches!(
@@ -6492,7 +6315,7 @@ impl Scene {
         use document::objects::ObjectType;
         // Per-block SortEntitiesTable overrides: block -> (entity_val -> sort_val).
         let mut overrides: HashMap<Handle, HashMap<u64, u64>> = HashMap::default();
-        for obj in self.document.objects.values() {
+        for obj in self.session.document.objects.values() {
             if let ObjectType::SortEntitiesTable(t) = obj {
                 if !t.is_empty() {
                     overrides.insert(
@@ -6507,7 +6330,7 @@ impl Scene {
         let ms = self.model_space_block_handle();
         // Group entities by owning block, carrying each entity's effective key.
         let mut by_block: HashMap<Handle, Vec<(u64, u64)>> = HashMap::default();
-        for e in self.document.entities() {
+        for e in self.session.document.entities() {
             let c = e.common();
             // 3D meshes keep real geometric depth — exclude them from
             // draw-order biasing so 3D occlusion is never flattened.
@@ -6586,15 +6409,15 @@ impl Scene {
         handle: Handle,
         memo: &RefCell<std::collections::HashMap<String, bool>>,
     ) -> bool {
-        let Some(entity @ EntityType::Insert(_)) = self.document.get_entity(handle) else {
+        let Some(entity @ EntityType::Insert(_)) = self.session.document.get_entity(handle) else {
             return false;
         };
-        render_graph::entity_render_block_uses(&self.document, entity, self.display_settings.annotation_scale)
+        render_graph::entity_render_block_uses(&self.session.document, entity, self.display_settings.annotation_scale)
             .into_iter()
             .filter(|block_use| block_use.active)
             .any(|block_use| {
                 render_graph::block_contains_hatch(
-                    &self.document,
+                    &self.session.document,
                     &block_use.insert.block_name,
                     &mut memo.borrow_mut(),
                 )
@@ -6648,7 +6471,7 @@ impl Scene {
                 // Direct hatches can be updated by handle. A hatch inside a
                 // block can affect many placements and still needs the full
                 // path.
-                let entity = self.document.get_entity(*handle)?;
+                let entity = self.session.document.get_entity(*handle)?;
                 if !self.belongs_to_visible_block(
                     *handle,
                     entity.common().owner_handle,
@@ -6660,7 +6483,7 @@ impl Scene {
                 rebuilt_direct.push(*handle);
                 continue;
             }
-            match self.document.get_entity(*handle) {
+            match self.session.document.get_entity(*handle) {
                 // Gone: harmless when it drew fills as a reference, unknown
                 // otherwise (it may have been a direct fill).
                 None => {
@@ -6678,7 +6501,7 @@ impl Scene {
                 Some(entity) => {
                     if known_hosts.contains(handle)
                         || render_graph::entity_render_block_uses(
-                            &self.document,
+                            &self.session.document,
                             entity,
                             self.display_settings.annotation_scale,
                         )
@@ -6686,7 +6509,7 @@ impl Scene {
                         .filter(|block_use| block_use.active)
                         .any(|block_use| {
                             render_graph::block_contains_hatch(
-                                &self.document,
+                                &self.session.document,
                                 &block_use.insert.block_name,
                                 &mut memo.borrow_mut(),
                             )
@@ -6718,7 +6541,7 @@ impl Scene {
         }
         if !rebuilt_direct.is_empty() {
             let all_visible = self.annotation_all_visible();
-            let bg = if self.current_layout == "Model" {
+            let bg = if self.session.current_layout == "Model" {
                 self.view_state.bg_color
             } else {
                 self.view_state.paper_bg_color
@@ -6775,7 +6598,7 @@ impl Scene {
         // Model-space selection is rendered as a tiny overlay. Keep the
         // resident model set stable across select/deselect so its expensive
         // tessellation/style sync and GPU buffers remain warm.
-        let tint_selected = requested_tint_selected && self.current_layout != "Model";
+        let tint_selected = requested_tint_selected && self.session.current_layout != "Model";
         // Hatch models bake the selection tint (issue #71), so they depend on
         // the selected set in paper layouts, but NOT on hover. Keying on
         // `selection_generation` (which also bumps on every hover) made each
@@ -6790,9 +6613,9 @@ impl Scene {
         let key = (
             target_block,
             if self.constraint_shading_active() {
-                format!("{}:constraint-status", self.current_layout)
+                format!("{}:constraint-status", self.session.current_layout)
             } else {
-                self.current_layout.clone()
+                self.session.current_layout.clone()
             },
         );
         {
@@ -6831,7 +6654,7 @@ impl Scene {
                 return arc;
             }
         }
-        let scale = if self.current_layout == "Model" {
+        let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
             self.paper_annotation_scale_handle()
@@ -6862,7 +6685,7 @@ impl Scene {
                 "[perf] hatch-models rebuild={build_ms:.1}ms models={} source_hatches={} selected={} tint_selected={tint_selected}",
                 arc.len(),
                 self.models.hatches.len(),
-                self.selection_set.selected.len(),
+                self.session.selection_set.selected.len(),
             );
         }
         self.caches.hatch_cache
@@ -6875,8 +6698,8 @@ impl Scene {
     /// normally a handful of entities) and unchanged by hover, so caches that
     /// only depend on what's *selected* don't thrash on rollover.
     fn selected_set_sig(&self) -> u64 {
-        let mut sig: u64 = self.selection_set.selected.len() as u64;
-        for h in self.selection_set.selected.iter() {
+        let mut sig: u64 = self.session.selection_set.selected.len() as u64;
+        for h in self.session.selection_set.selected.iter() {
             sig ^= h.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
         }
         sig
@@ -6885,9 +6708,9 @@ impl Scene {
     fn selected_hatch_sig(&self) -> u64 {
         let mut sig = 0u64;
         let mut count = 0u64;
-        for &h in &self.selection_set.selected {
+        for &h in &self.session.selection_set.selected {
             if !self.models.hatches.contains_key(&h)
-                && !matches!(self.document.get_entity(h), Some(EntityType::Insert(_)))
+                && !matches!(self.session.document.get_entity(h), Some(EntityType::Insert(_)))
             {
                 continue;
             }
@@ -6925,13 +6748,13 @@ impl Scene {
             |h, kind| {
                 // An INSERT only matters when a block it places holds a mask;
                 // moving plain geometry leaves the set as it was.
-                match self.document.get_entity(h) {
+                match self.session.document.get_entity(h) {
                     Some(EntityType::Wipeout(_)) => true,
                     // An addition has no old placement to invalidate. Reuse
                     // the mask cache when the new reference contains none.
                     Some(EntityType::Insert(reference)) if kind == ChangeKind::Added => {
                         render_graph::block_contains_wipeout(
-                            &self.document,
+                            &self.session.document,
                             &reference.block_name,
                             &mut block_wipeouts,
                         )
@@ -6946,7 +6769,7 @@ impl Scene {
                     // one; skip walking the block tree of every edited INSERT.
                     Some(EntityType::Insert(_))
                         if !*any_wipeout.get_or_init(|| {
-                            self.document
+                            self.session.document
                                 .entities()
                                 .any(|e| matches!(e, EntityType::Wipeout(_)))
                         }) =>
@@ -6965,7 +6788,7 @@ impl Scene {
 
     pub fn wipeout_models_arc(&self) -> Arc<Vec<HatchModel>> {
         let target_block = self.content_render_block_handle();
-        let key = (target_block, self.current_layout.clone());
+        let key = (target_block, self.session.current_layout.clone());
         {
             let reuse = {
                 let cache = self.caches.wipeout_cache.borrow();
@@ -6985,7 +6808,7 @@ impl Scene {
                 return arc;
             }
         }
-        let scale = if self.current_layout == "Model" {
+        let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
             self.paper_annotation_scale_handle()
@@ -7038,7 +6861,7 @@ impl Scene {
                 return arc;
             }
         }
-        let scale = if self.current_layout == "Model" {
+        let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
             self.paper_annotation_scale_handle()
@@ -7241,7 +7064,7 @@ impl Scene {
     }
 
     pub fn paper_plot_images(&self) -> Vec<crate::scene::project::PlotImage> {
-        let scale = if self.current_layout == "Model" {
+        let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
             self.paper_annotation_scale_handle()
@@ -7304,7 +7127,7 @@ impl Scene {
             .then(|| self.render_space_layer_walk(target_block, viewport))
             .flatten();
         let graph = render_graph::RenderSceneGraph::new(
-            &self.document,
+            &self.session.document,
             frozen,
             annotation_scale_handle,
             all_visible,
@@ -7333,7 +7156,7 @@ impl Scene {
             |entity, context| {
                 if plotting
                     && self
-                        .document
+                        .session.document
                         .layers
                         .get(&entity.common().layer)
                         .is_some_and(|layer| !layer.is_plottable)
@@ -7349,14 +7172,14 @@ impl Scene {
                 // Skip the placements of blocks that hold no picture, as the
                 // hatch walk does: they are most of a large drawing.
                 let block_uses: Vec<_> =
-                    render_graph::entity_render_block_uses(&self.document, entity, 1.0)
+                    render_graph::entity_render_block_uses(&self.session.document, entity, 1.0)
                         .into_iter()
                         .filter(|block_use| block_use.active)
                         .collect();
                 block_uses.is_empty()
                     || block_uses.into_iter().any(|block_use| {
                         render_graph::block_contains_kind(
-                            &self.document,
+                            &self.session.document,
                             &block_use.insert.block_name,
                             &mut image_block_memo,
                             &is_image,
@@ -7483,7 +7306,7 @@ impl Scene {
             if self.models.meshes.contains_key(handle) || self.models.block_meshes.contains_key(handle) {
                 return None;
             }
-            match self.document.get_entity(*handle) {
+            match self.session.document.get_entity(*handle) {
                 Some(EntityType::Insert(_)) => {
                     redo.insert(*handle);
                     inserts.insert(*handle);
@@ -7553,9 +7376,9 @@ impl Scene {
         let key = (
             target_block,
             if self.constraint_shading_active() {
-                format!("{}:constraint-status", self.current_layout)
+                format!("{}:constraint-status", self.session.current_layout)
             } else {
-                self.current_layout.clone()
+                self.session.current_layout.clone()
             },
         );
         {
@@ -7576,11 +7399,11 @@ impl Scene {
                                 // An INSERT that placed solids before the
                                 // edit (repointed to a plain block).
                                 || arc.iter().any(|set| set.instance_handle == Some(h))
-                                || match self.document.get_entity(h) {
+                                || match self.session.document.get_entity(h) {
                                     Some(entity @ EntityType::Insert(_)) => {
                                         !self.models.block_meshes.is_empty()
                                             && render_graph::entity_render_block_uses(
-                                                &self.document,
+                                                &self.session.document,
                                                 entity,
                                                 self.display_settings.annotation_scale,
                                             )
@@ -7588,7 +7411,7 @@ impl Scene {
                                             .filter(|block_use| block_use.active)
                                             .any(|block_use| {
                                                 render_graph::block_contains_mesh(
-                                                    &self.document,
+                                                    &self.session.document,
                                                     &block_use.insert.block_name,
                                                     &mut mesh_memo.borrow_mut(),
                                                 )
@@ -7614,7 +7437,7 @@ impl Scene {
                 return arc;
             }
         }
-        let scale = if self.current_layout == "Model" {
+        let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
             self.paper_annotation_scale_handle()
@@ -7669,7 +7492,7 @@ impl Scene {
     }
 
     pub fn interaction_block_handle(&self) -> Handle {
-        if self.block_edit.block_edit_block.is_none() && self.active_viewport.is_some() {
+        if self.block_edit.block_edit_block.is_none() && self.session.active_viewport.is_some() {
             self.model_space_block_handle()
         } else {
             self.current_layout_block_handle()
@@ -7680,8 +7503,8 @@ impl Scene {
         if self.block_edit.block_edit_block.is_some() {
             return None;
         }
-        let handle = self.active_viewport?;
-        match self.document.get_entity(handle) {
+        let handle = self.session.active_viewport?;
+        match self.session.document.get_entity(handle) {
             Some(EntityType::Viewport(viewport)) => Some(&viewport.frozen_layers),
             _ => None,
         }
@@ -7703,7 +7526,7 @@ impl Scene {
     fn interaction_space_base_key(&self) -> u64 {
         let block = self.interaction_block_handle().value();
         let viewport = self
-            .active_viewport
+            .session.active_viewport
             .filter(|_| self.block_edit.block_edit_block.is_none())
             .map_or(0, |handle| handle.value());
         let frozen = self
@@ -7757,7 +7580,7 @@ impl Scene {
     ) -> Option<&HashSet<Handle>> {
         let walk = self.interaction_layer_walk()?;
         let interaction_viewport = self
-            .active_viewport
+            .session.active_viewport
             .filter(|_| self.block_edit.block_edit_block.is_none());
         if viewport.filter(|handle| !handle.is_null()) != interaction_viewport {
             return None;
@@ -7808,7 +7631,7 @@ impl Scene {
     /// geometry.
     pub fn interaction_space_handles(&self) -> Vec<Handle> {
         let block = self.interaction_block_handle();
-        self.document
+        self.session.document
             .block_records
             .iter()
             .find(|record| record.handle == block)
@@ -7848,13 +7671,13 @@ impl Scene {
     fn interaction_layer_frozen(&self, layer: &str) -> bool {
         // The interaction-space LAYWALK hides layers like a VP freeze would,
         // so every per-viewport-freeze consumer honours it through this gate.
-        if self.layer_walk_hidden(self.document.layers.get(layer)) {
+        if self.layer_walk_hidden(self.session.document.layers.get(layer)) {
             return true;
         }
         let Some(frozen) = self.interaction_viewport_frozen_layers() else {
             return false;
         };
-        self.document
+        self.session.document
             .layers
             .get(layer)
             .is_some_and(|record| frozen.contains(&record.handle))
@@ -7877,7 +7700,7 @@ impl Scene {
                 }
             }
             let frozen: HashSet<Handle> = frozen.iter().copied().collect();
-            let viewport = self.active_viewport.unwrap_or(Handle::NULL);
+            let viewport = self.session.active_viewport.unwrap_or(Handle::NULL);
             let meshes = self.meshes_for_viewport(viewport, &frozen);
             *self.caches.interaction_mesh_cache.borrow_mut() =
                 Some((self.epochs.geometry_epoch, key, Arc::clone(&meshes)));
@@ -7894,7 +7717,7 @@ impl Scene {
             None,
             self.displayed_annotation_scale_handle(),
             self.annotation_all_visible(),
-            self.active_viewport,
+            self.session.active_viewport,
         ));
         *self.caches.interaction_mesh_cache.borrow_mut() =
             Some((self.epochs.geometry_epoch, key, Arc::clone(&meshes)));
@@ -7990,7 +7813,7 @@ impl Scene {
             .filter(|(&h, _)| {
                 self.mesh_entity_visible(h)
                     && self
-                        .document
+                        .session.document
                         .get_entity(h)
                         .map(|e| {
                             !self.layer_frozen_in(&e.common().layer, frozen)
@@ -8015,9 +7838,9 @@ impl Scene {
                 } else {
                     set.clone()
                 };
-                if let Some(entity) = self.document.get_entity(handle) {
+                if let Some(entity) = self.session.document.get_entity(handle) {
                     let style = crate::scene::view::render::render_style_for_viewport(
-                        &self.document,
+                        &self.session.document,
                         entity,
                         viewport,
                     );
@@ -8105,7 +7928,7 @@ impl Scene {
         if !self.has_section_objects() {
             return None;
         }
-        self.document
+        self.session.document
             .entities()
             .filter_map(|entity| {
                 let EntityType::Extended(extended) = entity else {
@@ -8153,7 +7976,7 @@ impl Scene {
             return Ok(None);
         };
         let (_, wires, center) = self.prepare_solid_model_display(handle, &body).ok_or(())?;
-        let mut entity = self.document.get_entity(handle).cloned().ok_or(())?;
+        let mut entity = self.session.document.get_entity(handle).cloned().ok_or(())?;
         let reference = document::types::Vector3::new(center[0], center[1], center[2]);
         match &mut entity {
             EntityType::Solid3D(solid) => {
@@ -8196,7 +8019,7 @@ impl Scene {
         if let Some(body) = self.models.solid_models.get(&handle) {
             return Some(std::borrow::Cow::Borrowed(body));
         }
-        let body = match self.document.get_entity(handle) {
+        let body = match self.session.document.get_entity(handle) {
             Some(EntityType::Solid3D(solid)) => {
                 crate::scene::convert::solid3d_tess::solid_record(solid)
             }
@@ -8307,7 +8130,7 @@ impl Scene {
     /// now. Mirrors the visibility predicate the resident wire build uses, so
     /// a selection command can never add an object the canvas does not draw.
     pub fn entity_pickable(&self, handle: Handle) -> bool {
-        let Some(entity) = self.document.get_entity(handle) else {
+        let Some(entity) = self.session.document.get_entity(handle) else {
             return false;
         };
         let c = entity.common();
@@ -8317,7 +8140,7 @@ impl Scene {
         if self.display_entity_invisible(c) || self.entity_temporarily_hidden(handle) {
             return false;
         }
-        let layer = self.document.layers.get(&c.layer);
+        let layer = self.session.document.layers.get(&c.layer);
         if layer
             .map(|l| l.flags.off || l.flags.frozen)
             .unwrap_or(false)
@@ -8330,13 +8153,13 @@ impl Scene {
                 return false;
             }
         }
-        let scale = if self.current_layout == "Model" {
+        let scale = if self.session.current_layout == "Model" {
             self.displayed_annotation_scale_handle()
         } else {
             self.paper_annotation_scale_handle()
         };
         !crate::scene::annotative::annotative_offscale_for(
-            &self.document,
+            &self.session.document,
             c,
             scale,
             self.annotation_all_visible(),
@@ -8347,7 +8170,7 @@ impl Scene {
     /// Also true when the current space's LAYWALK set omits it: every hatch /
     /// fill / mesh consumer funnels through here, so the walk hides them too.
     fn layer_hidden(&self, layer: &str) -> bool {
-        let record = self.document.layers.get(layer);
+        let record = self.session.document.layers.get(layer);
         record
             .map(|l| l.flags.off || l.flags.frozen)
             .unwrap_or(false)
@@ -8360,12 +8183,12 @@ impl Scene {
     /// Entity and layer handles never collide, so both ride the same set and
     /// its cache signature.
     pub fn viewport_hidden_handles(&self, vp: Handle) -> HashSet<Handle> {
-        let mut hidden: HashSet<Handle> = match self.document.get_entity(vp) {
+        let mut hidden: HashSet<Handle> = match self.session.document.get_entity(vp) {
             Some(EntityType::Viewport(v)) => v.frozen_layers.iter().copied().collect(),
             _ => HashSet::default(),
         };
         if self
-            .document
+            .session.document
             .classes
             .get_by_name("ACIDBLOCKREFERENCE")
             .is_some()
@@ -8395,7 +8218,7 @@ impl Scene {
             }
         }
         let references: Vec<(Handle, Handle)> = self
-            .document
+            .session.document
             .entities()
             .filter_map(|entity| match entity {
                 EntityType::Insert(insert) if insert.common.owner_handle == model => insert
@@ -8417,12 +8240,12 @@ impl Scene {
     fn layer_frozen_in(&self, layer: &str, frozen: Option<&HashSet<Handle>>) -> bool {
         // LAYWALK rides the same gate: consumers of VP freeze (fills, plot
         // fills, meshes) hide walked-out layers as if the viewport froze them.
-        if self.layer_walk_hidden(self.document.layers.get(layer)) {
+        if self.layer_walk_hidden(self.session.document.layers.get(layer)) {
             return true;
         }
         match frozen {
             Some(fz) if !fz.is_empty() => self
-                .document
+                .session.document
                 .layers
                 .get(layer)
                 .map(|l| fz.contains(&l.handle))
@@ -8461,10 +8284,10 @@ impl Scene {
                 KnownXRecordKind::LayerViewportLineweightOverride,
             ];
             let mut overridden = HashSet::default();
-            for layer in self.document.layers.iter() {
+            for layer in self.session.document.layers.iter() {
                 for kind in kinds {
                     overridden.extend(
-                        self.document
+                        self.session.document
                             .layer_viewport_overrides(layer.handle, kind)
                             .into_iter()
                             .map(|(handle, _)| handle),
@@ -8491,7 +8314,7 @@ impl Scene {
         frozen: &HashSet<Handle>,
         tint_selected: bool,
     ) -> Arc<Vec<HatchModel>> {
-        let tint_selected = tint_selected && self.current_layout != "Model";
+        let tint_selected = tint_selected && self.session.current_layout != "Model";
         if viewport.is_null() && frozen.is_empty() {
             return self.hatch_models_arc_for_view(tint_selected);
         }
@@ -8504,7 +8327,7 @@ impl Scene {
         let layer_walk =
             self.render_space_layer_walk(target_block, (!viewport.is_null()).then_some(viewport));
         let sig = Self::frozen_layers_sig(frozen) ^ context_sig ^ Self::layer_walk_sig(layer_walk);
-        let key = (target_block, self.current_layout.clone(), sig);
+        let key = (target_block, self.session.current_layout.clone(), sig);
         let sel = if tint_selected {
             self.selected_hatch_sig()
         } else {
@@ -8546,7 +8369,7 @@ impl Scene {
         let layer_walk =
             self.render_space_layer_walk(target_block, (!viewport.is_null()).then_some(viewport));
         let sig = Self::frozen_layers_sig(frozen) ^ context_sig ^ Self::layer_walk_sig(layer_walk);
-        let key = (target_block, self.current_layout.clone(), sig);
+        let key = (target_block, self.session.current_layout.clone(), sig);
         {
             let reuse = match self.caches.frozen_wipeout_cache.borrow().get(&key) {
                 Some((cached_epoch, arc))
@@ -8611,11 +8434,11 @@ impl Scene {
                 return Arc::clone(arc);
             }
         }
-        let arc = if point_cloud::any_definition(&self.document) {
+        let arc = if point_cloud::any_definition(&self.session.document) {
             let depths = rustc_hash::FxHashMap::default();
             let visibility_reveal = self.visibility_reveal_handles();
             let graph = render_graph::RenderSceneGraph::new(
-                &self.document,
+                &self.session.document,
                 (!frozen.is_empty()).then_some(frozen),
                 None,
                 true,
@@ -8642,7 +8465,7 @@ impl Scene {
                     // Object Color stylization draws the cloud in its own colour.
                     let common = entity.common();
                     let color = if matches!(common.color, document::types::Color::ByLayer) {
-                        self.document
+                        self.session.document
                             .layers
                             .get(&common.layer)
                             .map(|layer| layer.color)
@@ -8652,7 +8475,7 @@ impl Scene {
                     };
                     let object_color = color.rgb().map_or([255; 3], |(r, g, b)| [r, g, b]);
                     clouds.extend(point_cloud::placed(
-                        &self.document,
+                        &self.session.document,
                         data,
                         object_color,
                         transform,
@@ -8664,7 +8487,7 @@ impl Scene {
                 empty()
             } else {
                 Arc::new(point_cloud::PointCloudSet {
-                    point_size: point_cloud::point_size(&self.document),
+                    point_size: point_cloud::point_size(&self.session.document),
                     clouds,
                 })
             }
@@ -8684,14 +8507,14 @@ impl Scene {
     // drawings with many clouds make it show.
     pub fn point_cloud_2d_wires(&self) -> Vec<WireModel> {
         use crate::scene::model::point_cloud::{resolve_source, setting, setting_value};
-        if !crate::scene::model::point_cloud::any_definition(&self.document)
+        if !crate::scene::model::point_cloud::any_definition(&self.session.document)
             || setting("POINTCLOUD2DVSDISPLAY")
-                .is_some_and(|s| setting_value(&self.document, s) == 1)
+                .is_some_and(|s| setting_value(&self.session.document, s) == 1)
         {
             return Vec::new();
         }
         let mut wires = Vec::new();
-        for entity in self.document.entities() {
+        for entity in self.session.document.entities() {
             let EntityType::Extended(extended) = entity else {
                 continue;
             };
@@ -8702,17 +8525,17 @@ impl Scene {
             if self.display_entity_invisible(common)
                 || self.entity_temporarily_hidden(common.handle)
                 || self
-                    .document
+                    .session.document
                     .layers
                     .get(&common.layer)
                     .is_some_and(|layer| layer.is_off() || layer.is_frozen())
-                || self.layer_walk_hidden(self.document.layers.get(&common.layer))
-                || resolve_source(&self.document, data).is_none()
+                || self.layer_walk_hidden(self.session.document.layers.get(&common.layer))
+                || resolve_source(&self.session.document, data).is_none()
             {
                 continue;
             }
             let color = if matches!(common.color, document::types::Color::ByLayer) {
-                self.document
+                self.session.document
                     .layers
                     .get(&common.layer)
                     .map(|layer| layer.color)
@@ -8793,7 +8616,7 @@ impl Scene {
         let layer_walk =
             self.render_space_layer_walk(target_block, (!viewport.is_null()).then_some(viewport));
         let sig = Self::frozen_layers_sig(frozen) ^ context_sig ^ Self::layer_walk_sig(layer_walk);
-        let key = (target_block, self.current_layout.clone(), sig);
+        let key = (target_block, self.session.current_layout.clone(), sig);
         if let Some((e, arc)) = self.caches.frozen_mesh_cache.borrow().get(&key) {
             if *e == self.epochs.geometry_epoch {
                 return Arc::clone(arc);
@@ -8818,7 +8641,7 @@ impl Scene {
     /// object where it was (#3394); transform paths skip it.
     pub fn is_fixed_in_place(&self, handle: Handle) -> bool {
         matches!(
-            self.document.get_entity(handle),
+            self.session.document.get_entity(handle),
             Some(EntityType::Extended(x))
                 if matches!(x.data, document::entities::ExtendedEntityData::Arch(_))
         )
@@ -8828,12 +8651,12 @@ impl Scene {
     /// locked on its own. Locked objects stay visible and snappable, and
     /// selectable unless PICKLOCKED is off; mutation paths must skip them.
     pub fn is_layer_locked(&self, handle: Handle) -> bool {
-        let Some(entity) = self.document.get_entity(handle) else {
+        let Some(entity) = self.session.document.get_entity(handle) else {
             return false;
         };
         is_locked_point_cloud(entity)
             || self
-                .document
+                .session.document
                 .layers
                 .get(&entity.common().layer)
                 .is_some_and(|l| l.is_locked())
@@ -8851,13 +8674,13 @@ impl Scene {
     /// locked-layer entity while its owning plugin keeps write access through
     /// the plugin host API. Absent entities are never reference-only.
     pub fn is_reference_only(&self, handle: Handle) -> bool {
-        self.visibility.reference_only.is_marked(handle) && self.document.get_entity(handle).is_some()
+        self.visibility.reference_only.is_marked(handle) && self.session.document.get_entity(handle).is_some()
     }
 
     /// API v18 selectable-custom owner-stamp flag. Unlike reference-only,
     /// this never affects hit-testing or ordinary selection.
     pub fn native_edit_disabled(&self, handle: Handle) -> bool {
-        self.document
+        self.session.document
             .get_entity(handle)
             .is_some_and(crate::entities::owner_stamp::native_edit_disabled)
     }
@@ -8873,11 +8696,11 @@ impl Scene {
     /// The name of the locked layer `handle` sits on, if any (for messages).
     pub fn locked_layer_name(&self, handle: Handle) -> Option<String> {
         let name = self
-            .document
+            .session.document
             .get_entity(handle)
             .map(|e| e.common().layer.clone())?;
         let locked = self
-            .document
+            .session.document
             .layers
             .get(&name)
             .map(|l| l.is_locked())
@@ -8889,7 +8712,7 @@ impl Scene {
     /// Object isolation is intentionally absent: a retained INSERT must retain
     /// every visible child of its block definition.
     fn mesh_definition_entity_visible(&self, handle: Handle) -> bool {
-        let Some(c) = self.document.get_entity(handle).map(|e| e.common()) else {
+        let Some(c) = self.session.document.get_entity(handle).map(|e| e.common()) else {
             return false;
         };
         if self.display_entity_invisible(c) {
@@ -8932,7 +8755,7 @@ impl Scene {
         let visibility_reveal = self.visibility_reveal_handles();
         let layer_walk = self.render_space_layer_walk(layout_block, viewport);
         let graph = render_graph::RenderSceneGraph::new(
-            &self.document,
+            &self.session.document,
             frozen,
             annotation_scale_handle,
             all_visible,
@@ -8969,7 +8792,7 @@ impl Scene {
                 // a different one an annotative INSERT can resolve to another
                 // block, and skipping on that answer would hide real meshes.
                 let block_uses: Vec<_> = render_graph::entity_render_block_uses(
-                    &self.document,
+                    &self.session.document,
                     entity,
                     self.display_settings.annotation_scale,
                 )
@@ -8979,7 +8802,7 @@ impl Scene {
                 block_uses.is_empty()
                     || block_uses.into_iter().any(|block_use| {
                         render_graph::block_contains_mesh(
-                            &self.document,
+                            &self.session.document,
                             &block_use.insert.block_name,
                             &mut mesh_block_memo,
                         )
@@ -9046,7 +8869,7 @@ impl Scene {
                     }
                     material.apply_to_with_face_overrides(
                         &mut transformed,
-                        &self.document,
+                        &self.session.document,
                         self.models.material_base_dir.as_deref(),
                     );
                 }
@@ -9080,11 +8903,11 @@ impl Scene {
         let entity = EntityType::Insert(first.clone());
         let bg = self.current_bg();
         let insert_color = crate::scene::view::render::adapt_to_bg(
-            crate::scene::view::render::render_style_for(&self.document, &entity).0,
+            crate::scene::view::render::render_style_for(&self.session.document, &entity).0,
             bg,
         );
         let layer0_color = crate::scene::view::render::adapt_to_bg(
-            crate::scene::view::render::layer_render_style(&self.document, &first.common.layer)
+            crate::scene::view::render::layer_render_style(&self.session.document, &first.common.layer)
                 .color,
             bg,
         );
@@ -9092,14 +8915,14 @@ impl Scene {
             insert_color,
             layer0_color,
             insert_material: crate::scene::model::material_model::resolve_material_with_base(
-                &self.document,
+                &self.session.document,
                 &entity,
                 insert_color,
                 None,
                 self.models.material_base_dir.as_deref(),
             ),
             layer0_material: crate::scene::model::material_model::resolve_layer_material_with_base(
-                &self.document,
+                &self.session.document,
                 &first.common.layer,
                 layer0_color,
                 self.models.material_base_dir.as_deref(),
@@ -9113,7 +8936,7 @@ impl Scene {
 
     /// Background colour for the current layout (model vs paper).
     pub fn current_bg(&self) -> [f32; 4] {
-        if self.current_layout != "Model" {
+        if self.session.current_layout != "Model" {
             self.view_state.paper_bg_color
         } else {
             self.view_state.bg_color
@@ -9134,7 +8957,7 @@ impl Scene {
         let on_l0 = crate::scene::view::render::is_effective_layer_zero(&ins.common.layer);
         let insert_entity = EntityType::Insert(ins.clone());
         let has_book_color =
-            crate::scene::view::render::has_resolved_book_color(&self.document, &insert_entity);
+            crate::scene::view::render::has_resolved_book_color(&self.session.document, &insert_entity);
         let child_ins_color = if !has_book_color && ins.common.color == Color::ByBlock {
             parent.insert_color
         } else if !has_book_color && on_l0 && ins.common.color == Color::ByLayer {
@@ -9142,7 +8965,7 @@ impl Scene {
         } else {
             crate::scene::view::render::adapt_to_bg(
                 crate::scene::view::render::render_style_for(
-                    &self.document,
+                    &self.session.document,
                     &EntityType::Insert(ins.clone()),
                 )
                 .0,
@@ -9153,7 +8976,7 @@ impl Scene {
             parent.layer0_color
         } else {
             crate::scene::view::render::adapt_to_bg(
-                crate::scene::view::render::layer_render_style(&self.document, &ins.common.layer)
+                crate::scene::view::render::layer_render_style(&self.session.document, &ins.common.layer)
                     .color,
                 bg,
             )
@@ -9164,7 +8987,7 @@ impl Scene {
             parent.layer0_material.clone()
         } else {
             crate::scene::model::material_model::resolve_material_with_base(
-                &self.document,
+                &self.session.document,
                 &insert_entity,
                 child_ins_color,
                 Some(&parent.insert_material),
@@ -9175,7 +8998,7 @@ impl Scene {
             parent.layer0_material.clone()
         } else {
             crate::scene::model::material_model::resolve_layer_material_with_base(
-                &self.document,
+                &self.session.document,
                 &ins.common.layer,
                 child_l0,
                 self.models.material_base_dir.as_deref(),
@@ -9204,7 +9027,7 @@ impl Scene {
         use document::types::Color;
         let common = e.common();
         let on_l0 = crate::scene::view::render::is_effective_layer_zero(&common.layer);
-        let has_book_color = crate::scene::view::render::has_resolved_book_color(&self.document, e);
+        let has_book_color = crate::scene::view::render::has_resolved_book_color(&self.session.document, e);
         let mut c = if !has_book_color && common.color == Color::ByBlock {
             inherit.insert_color
         } else if !has_book_color && on_l0 && common.color == Color::ByLayer {
@@ -9261,7 +9084,7 @@ impl Scene {
             .filter_map(|wire| Self::handle_from_wire_name(&wire.name))
             .filter(|handle| seen.insert(*handle))
             .filter_map(|handle| {
-                let entity = self.document.get_entity(handle).filter(|e| keep(e))?;
+                let entity = self.session.document.get_entity(handle).filter(|e| keep(e))?;
                 Some((handle, entity.clone()))
             })
             .collect()
@@ -9279,7 +9102,7 @@ impl Scene {
             .filter(|handle| {
                 interactive(*handle)
                     && matches!(
-                        self.document.get_entity(*handle),
+                        self.session.document.get_entity(*handle),
                         Some(EntityType::Hatch(_))
                     )
                     && !self.is_reference_only(*handle)
@@ -9323,7 +9146,7 @@ impl Scene {
         let all_visible = self.annotation_all_visible();
         let block = self.interaction_block_handle();
         move |handle| {
-            let Some(entity) = self.document.get_entity(handle) else {
+            let Some(entity) = self.session.document.get_entity(handle) else {
                 return false;
             };
             // Use the SOLID's WCS-aware wire fill for interaction as well as
@@ -9338,7 +9161,7 @@ impl Scene {
                 || self.layer_hidden(&common.layer)
                 || self.interaction_layer_frozen(&common.layer)
                 || crate::scene::annotative::annotative_offscale_for(
-                    &self.document,
+                    &self.session.document,
                     common,
                     scale,
                     all_visible,
@@ -9359,9 +9182,9 @@ impl Scene {
             if let Some((epoch, cached_space, ref arc)) = *c {
                 if cached_space == space_key
                     && self.category_cache_valid(epoch, CACHE_CATEGORY_INSERT_HATCH, |handle| {
-                        self.document.get_entity(handle).is_some_and(|entity| {
+                        self.session.document.get_entity(handle).is_some_and(|entity| {
                             render_graph::entity_render_block_uses(
-                                &self.document,
+                                &self.session.document,
                                 entity,
                                 self.display_settings.annotation_scale,
                             )
@@ -9394,7 +9217,7 @@ impl Scene {
                         interaction_block,
                         changed
                             .iter()
-                            .filter_map(|handle| self.document.get_entity(*handle)),
+                            .filter_map(|handle| self.session.document.get_entity(*handle)),
                     );
                     let entries = Arc::make_mut(&mut map);
                     for handle in &changed {
@@ -9408,7 +9231,7 @@ impl Scene {
             }
         }
         let arc =
-            Arc::new(self.collect_insert_hatches(interaction_block, self.document.entities()));
+            Arc::new(self.collect_insert_hatches(interaction_block, self.session.document.entities()));
         *self.caches.insert_hatch_cache.borrow_mut() =
             Some((self.epochs.geometry_epoch, space_key, Arc::clone(&arc)));
         arc
@@ -9422,7 +9245,7 @@ impl Scene {
         entities: impl Iterator<Item = &'a EntityType>,
     ) -> HashMap<Handle, Vec<HatchModel>> {
         // No block definition holds a hatch, so no reference places one.
-        if !render_graph::any_block_definition_holds(&self.document, |entity| {
+        if !render_graph::any_block_definition_holds(&self.session.document, |entity| {
             matches!(entity, EntityType::Hatch(_))
         }) {
             return HashMap::default();
@@ -9445,7 +9268,7 @@ impl Scene {
             .collect();
         let visibility_reveal = self.visibility_reveal_handles();
         let graph = render_graph::RenderSceneGraph::new(
-            &self.document,
+            &self.session.document,
             (!frozen.is_empty()).then_some(&frozen),
             annotation_scale_handle,
             all_visible,
@@ -9458,7 +9281,7 @@ impl Scene {
         .with_annotation_scale(self.display_settings.annotation_scale);
         for entity in entities {
             let contextual = crate::scene::annotative::entity_for_annotation_context(
-                &self.document,
+                &self.session.document,
                 entity,
                 annotation_scale_handle,
             );
@@ -9468,12 +9291,12 @@ impl Scene {
             // holds a hatch, and the visibility tests below are far costlier
             // per entity than this lookup.
             let block_uses: Vec<_> =
-                render_graph::entity_render_block_uses(&self.document, host, self.display_settings.annotation_scale)
+                render_graph::entity_render_block_uses(&self.session.document, host, self.display_settings.annotation_scale)
                     .into_iter()
                     .filter(|block_use| {
                         block_use.active
                             && render_graph::block_contains_hatch(
-                                &self.document,
+                                &self.session.document,
                                 &block_use.insert.block_name,
                                 &mut hatch_memo,
                             )
@@ -9486,7 +9309,7 @@ impl Scene {
                 || self.entity_temporarily_hidden(common.handle)
                 || layer_hidden(&common.layer)
                 || crate::scene::annotative::annotative_offscale_for(
-                    &self.document,
+                    &self.session.document,
                     common,
                     annotation_scale_handle,
                     all_visible,
@@ -9513,7 +9336,7 @@ impl Scene {
                             return;
                         };
                         let color = crate::scene::view::render::adapt_to_bg(
-                            context.style_for(&self.document, entity).0,
+                            context.style_for(&self.session.document, entity).0,
                             self.current_bg(),
                         );
                         let Some(mut model) = Self::hatch_model_from_dxf(&hatch, color) else {
@@ -9546,12 +9369,12 @@ impl Scene {
     /// - MSPACE (active viewport set): model-space content of the active viewport
     ///   only — paper-space entities are NOT interactive.
     pub fn hit_test_wires(&self) -> Arc<Vec<WireModel>> {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             // Model uses the resident, camera-independent full wire set, so the
             // interaction index survives pan/zoom and reaches every entity.
             return self.entity_wires_arc();
         }
-        match self.active_viewport {
+        match self.session.active_viewport {
             None => self.paper_sheet_wires_arc(),
             // MSPACE editing already uses the viewport's model camera, so its
             // interaction source must stay in model coordinates too. The old
@@ -9568,7 +9391,7 @@ impl Scene {
         aabb: [f64; 4],
     ) -> crate::scene::pick::interaction_index::InteractionCandidates {
         let wires = self.hit_test_wires();
-        if self.current_layout != "Model" || !self.interaction_index_worthwhile(&wires) {
+        if self.session.current_layout != "Model" || !self.interaction_index_worthwhile(&wires) {
             return self.materialize_stubs_cached(
                 crate::scene::pick::interaction_index::InteractionCandidates::all(wires),
             );
@@ -9711,7 +9534,7 @@ impl Scene {
             let entry = cache.remove(position);
             let index = Arc::clone(&entry.3);
             cache.push(entry);
-            if self.current_layout == "Model" {
+            if self.session.current_layout == "Model" {
                 *self.caches.interaction_base_index_cache.borrow_mut() = Some((
                     self.epochs.geometry_epoch,
                     self.interaction_space_key(),
@@ -9741,7 +9564,7 @@ impl Scene {
         if cache.len() > MAX_CACHED_SOURCES {
             cache.remove(0);
         }
-        if epoch == self.epochs.geometry_epoch && self.current_layout == "Model" {
+        if epoch == self.epochs.geometry_epoch && self.session.current_layout == "Model" {
             *self.caches.interaction_base_index_cache.borrow_mut() =
                 Some((epoch, self.interaction_space_key(), index));
         }
@@ -9892,7 +9715,7 @@ impl Scene {
                     return None;
                 }
 
-                let entity = self.document.get_entity(*handle)?;
+                let entity = self.session.document.get_entity(*handle)?;
                 self.resident_entity_visible(
                     entity,
                     block,
@@ -9958,7 +9781,7 @@ impl Scene {
             let handle = Handle::new(handle_value);
             if handle != prev_handle {
                 prev_handle = handle;
-                if changed.contains(&handle) || self.document.get_entity(handle).is_none() {
+                if changed.contains(&handle) || self.session.document.get_entity(handle).is_none() {
                     prev_valid = false;
                     prev_hit = None;
                 } else {
@@ -10390,10 +10213,10 @@ impl Scene {
         wires: &Arc<Vec<WireModel>>,
         screen_height_px: f32,
     ) -> bool {
-        if self.current_layout == "Model" {
+        if self.session.current_layout == "Model" {
             return Arc::ptr_eq(&self.entity_wires_arc(), wires);
         }
-        match self.active_viewport {
+        match self.session.active_viewport {
             Some(viewport) => {
                 let resident = self.model_wires_for_viewport_arc(viewport, screen_height_px);
                 Arc::ptr_eq(&resident, wires)
@@ -10443,7 +10266,7 @@ impl Scene {
                                         || self.models.meshes.contains_key(&handle)
                                         || self.models.block_meshes.contains_key(&handle)
                                         || matches!(
-                                            self.document.get_entity(handle),
+                                            self.session.document.get_entity(handle),
                                             Some(EntityType::Insert(_))
                                         )
                                 },
@@ -10565,7 +10388,7 @@ impl Scene {
             eye,
             bounds,
             radius_px,
-            self.document.header.lineweight_display,
+            self.session.document.header.lineweight_display,
             false,
             None,
         )
@@ -10587,7 +10410,7 @@ impl Scene {
             eye,
             bounds,
             radius_px,
-            self.document.header.lineweight_display,
+            self.session.document.header.lineweight_display,
             true,
             None,
         )
@@ -10930,7 +10753,7 @@ impl Scene {
         let mut out = Vec::new();
         for handle in handles {
             if matches!(
-                self.document.get_entity(handle),
+                self.session.document.get_entity(handle),
                 Some(EntityType::Insert(_))
             ) {
                 continue;
@@ -11131,7 +10954,7 @@ impl Scene {
         let mut out = Vec::new();
         for handle in handles {
             if matches!(
-                self.document.get_entity(handle),
+                self.session.document.get_entity(handle),
                 Some(EntityType::Insert(_))
             ) {
                 continue;
@@ -11548,7 +11371,7 @@ impl Scene {
         let mut out = Vec::new();
         for handle in handles {
             if !matches!(
-                self.document.get_entity(handle),
+                self.session.document.get_entity(handle),
                 Some(EntityType::Insert(_))
             ) {
                 continue;
@@ -11626,7 +11449,7 @@ impl Scene {
         let mut out = Vec::new();
         for handle in handles {
             if !matches!(
-                self.document.get_entity(handle),
+                self.session.document.get_entity(handle),
                 Some(EntityType::Insert(_))
             ) {
                 continue;
@@ -11695,7 +11518,7 @@ impl Scene {
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
     ) -> bool {
-        let layer = self.document.layers.get(&e.common().layer);
+        let layer = self.session.document.layers.get(&e.common().layer);
         self.resident_entity_visible_with_layer(
             e,
             block_handle,
@@ -11752,7 +11575,7 @@ impl Scene {
             }
         }
         if crate::scene::annotative::annotative_offscale_for(
-            &self.document,
+            &self.session.document,
             c,
             annotation_scale_handle,
             all_visible,
@@ -11787,7 +11610,7 @@ impl Scene {
         use document::objects::ObjectType;
 
         // Each INSERT tessellated below resolves its block's base point.
-        let _owners = block_authoring::DictionaryOwners::publish(&self.document);
+        let _owners = block_authoring::DictionaryOwners::publish(&self.session.document);
         // Skip diagnostic clock reads when PERF is disabled.
         let perf = crate::perf::enabled();
         let t_fn = perf.then(iced::time::Instant::now);
@@ -11805,7 +11628,7 @@ impl Scene {
 
             if needs_rebuild {
                 let mut idx: HashMap<Handle, HashMap<u64, u64>> = HashMap::default();
-                for obj in self.document.objects.values() {
+                for obj in self.session.document.objects.values() {
                     if let ObjectType::SortEntitiesTable(t) = obj {
                         if !t.is_empty() {
                             let map = t
@@ -11831,7 +11654,7 @@ impl Scene {
             |e: &'doc EntityType| match layer_of.borrow_mut().entry(e.common().layer.as_str()) {
                 std::collections::hash_map::Entry::Occupied(hit) => *hit.get(),
                 std::collections::hash_map::Entry::Vacant(slot) => {
-                    *slot.insert(self.document.layers.get(e.common().layer.as_str()))
+                    *slot.insert(self.session.document.layers.get(e.common().layer.as_str()))
                 }
             };
         let has_temporary_hidden = self.visibility.object_isolation.is_active()
@@ -11873,7 +11696,7 @@ impl Scene {
             }
             if !all_visible
                 && crate::scene::annotative::annotative_offscale_for(
-                    &self.document,
+                    &self.session.document,
                     c,
                     annotation_scale_handle,
                     all_visible,
@@ -11922,7 +11745,7 @@ impl Scene {
                 let block_map = self.entity_block_map();
                 let any_block = block_handle.is_null() || block_map.is_empty();
                 only.iter()
-                    .filter_map(|&handle| self.document.get_entity(handle))
+                    .filter_map(|&handle| self.session.document.get_entity(handle))
                     .filter(|entity| {
                         let common = entity.common();
                         any_block
@@ -11954,7 +11777,7 @@ impl Scene {
                 Vec::with_capacity(candidates.len() + unbounded.len() + 16);
             visible_candidates = candidates.len() + unbounded.len();
             for h in candidates {
-                if let Some(e) = self.document.get_entity(h) {
+                if let Some(e) = self.session.document.get_entity(h) {
                     if visibility_ok(e) {
                         out.push(e);
                     }
@@ -11963,7 +11786,7 @@ impl Scene {
             // Unbounded entities — always emit regardless of view, mirroring
             // legacy `entity_aabb`'s UNBOUNDED_AABB sentinel.
             for h in unbounded {
-                if let Some(e) = self.document.get_entity(h) {
+                if let Some(e) = self.session.document.get_entity(h) {
                     if visibility_ok(e) {
                         out.push(e);
                     }
@@ -11978,7 +11801,7 @@ impl Scene {
                 let unindexable = self.unindexable_handles();
                 visible_candidates += unindexable.1.len();
                 for &h in &unindexable.1 {
-                    if let Some(e) = self.document.get_entity(h) {
+                    if let Some(e) = self.session.document.get_entity(h) {
                         if visibility_ok(e) {
                             out.push(e);
                         }
@@ -11992,8 +11815,8 @@ impl Scene {
             // — the legacy-DXF case. Both need the full walk, and both must
             // keep document order, which is draw order for the wire pass.
             visible_path = "full-scan";
-            visible_candidates = self.document.entity_count();
-            self.document
+            visible_candidates = self.session.document.entity_count();
+            self.session.document
                 .entities()
                 .filter(|e| visibility_ok(e))
                 .collect()
@@ -12012,7 +11835,7 @@ impl Scene {
             visible_candidates = claimed.len();
             let mut out: Vec<&EntityType> = Vec::with_capacity(claimed.len());
             for &handle in claimed {
-                if let Some(entity) = self.document.get_entity(handle) {
+                if let Some(entity) = self.session.document.get_entity(handle) {
                     if visibility_ok(entity) {
                         out.push(entity);
                     }
@@ -12023,7 +11846,7 @@ impl Scene {
                 let t_probe = iced::time::Instant::now();
                 let mut resolved = 0usize;
                 for &handle in claimed {
-                    if self.document.get_entity(handle).is_some() {
+                    if self.session.document.get_entity(handle).is_some() {
                         resolved += 1;
                     }
                 }
@@ -12054,7 +11877,7 @@ impl Scene {
                     let t = iced::time::Instant::now();
                     let mut n = 0usize;
                     for &handle in claimed {
-                        if let Some(e) = self.document.get_entity(handle) {
+                        if let Some(e) = self.session.document.get_entity(handle) {
                             n += f(e) as usize;
                         }
                     }
@@ -12084,7 +11907,7 @@ impl Scene {
 
         // Tessellate in parallel across all available CPU cores.
         use crate::par::prelude::*;
-        let doc = &self.document;
+        let doc = &self.session.document;
         // Selection / hover highlight is NOT baked into tessellation. It is
         // applied per frame in the GPU xray overlay pass from the live
         // selection set (`Scene::selected` ∪ hover). Keeping `sel` empty here
@@ -12093,7 +11916,7 @@ impl Scene {
         // `geometry_epoch` (a full model re-tessellation).
         let empty_sel: HashSet<Handle> = HashSet::default();
         let sel: &HashSet<Handle> = &empty_sel;
-        let avp = style_viewport.or(self.active_viewport);
+        let avp = style_viewport.or(self.session.active_viewport);
         // A paper-space content viewport renders MODEL block entities while
         // the user is sitting in a paper layout — that path expects
         // `world_offset` subtraction even though `current_layout != "Model"`.
@@ -12102,14 +11925,14 @@ impl Scene {
         // The reference-only designation set drives the wire stamp; captured
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
         let reference_only_set = self.visibility.reference_only.handles();
-        let bg = if self.current_layout == "Model" {
+        let bg = if self.session.current_layout == "Model" {
             self.view_state.bg_color
         } else {
             self.view_state.paper_bg_color
         };
         let anno = if let Some(a) = anno_scale_override {
             a
-        } else if self.current_layout == "Model" {
+        } else if self.session.current_layout == "Model" {
             self.display_settings.annotation_scale
         } else {
             1.0
@@ -12375,7 +12198,7 @@ impl Scene {
                 if only.is_some_and(|only| !only.contains(&handle)) {
                     continue;
                 }
-                let Some(source) = self.document.get_entity(handle) else {
+                let Some(source) = self.session.document.get_entity(handle) else {
                     continue;
                 };
                 if !visibility_ok(source) {
@@ -12505,7 +12328,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             }
         }
         let handles: Vec<Handle> = self
-            .document
+            .session.document
             .entities()
             .filter(|entity| is_unindexable_entity(entity))
             .map(|entity| entity.common().handle)
@@ -12539,7 +12362,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 let handle = deltas[0].0;
                 // Resolve the owner before touching the cache: both lookups
                 // borrow, and `entity_block_map` is its own `RefCell`.
-                let owner = self.document.get_entity(handle).and_then(|entity| {
+                let owner = self.session.document.get_entity(handle).and_then(|entity| {
                     let owner = entity.common().owner_handle;
                     if !owner.is_null() {
                         Some(owner)
@@ -12563,7 +12386,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let mut members: HashMap<Handle, Vec<Handle>> = HashMap::default();
         {
             let map = self.entity_block_map();
-            for entity in self.document.entities() {
+            for entity in self.session.document.entities() {
                 let common = entity.common();
                 let owner = common.owner_handle;
                 if !owner.is_null() {
@@ -12599,7 +12422,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // available — this prevents block-definition geometry from leaking into
         // the viewport even when owner handles are missing.
         if let Some(br) = self
-            .document
+            .session.document
             .block_records
             .iter()
             .find(|br| br.handle == block_handle)
@@ -12642,7 +12465,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             }
         }
         let mut map: HashMap<Handle, Handle> = HashMap::default();
-        for br in self.document.block_records.iter() {
+        for br in self.session.document.block_records.iter() {
             for &eh in &br.entity_handles {
                 map.insert(eh, br.handle);
             }
@@ -12656,7 +12479,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     fn entity_dependency_signature(&self, entity: &EntityType) -> u64 {
         self.entity_dependency_signature_with(
             entity,
-            &render_graph::entity_block_uses(&self.document, entity, 1.0),
+            &render_graph::entity_block_uses(&self.session.document, entity, 1.0),
             &normalize_name(&entity.common().layer),
         )
     }
@@ -12697,7 +12520,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             _ => 0,
         };
         category.hash(&mut hasher);
-        crate::scene::annotative::is_annotative(&self.document, entity).hash(&mut hasher);
+        crate::scene::annotative::is_annotative(&self.session.document, entity).hash(&mut hasher);
 
         for block_use in block_uses {
             block_use.block.hash(&mut hasher);
@@ -12767,7 +12590,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             if !matches!(kind, ChangeKind::Modified) {
                 return false;
             }
-            let Some(entity) = self.document.get_entity(*handle) else {
+            let Some(entity) = self.session.document.get_entity(*handle) else {
                 return false;
             };
             index.signatures.get(handle).copied() == Some(self.entity_dependency_signature(entity))
@@ -12791,7 +12614,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
 
     fn rebuild_dependency_index(&self) -> SceneDependencyIndex {
         let mut layout_blocks: HashSet<Handle> = self
-            .document
+            .session.document
             .objects
             .values()
             .filter_map(|object| match object {
@@ -12804,19 +12627,19 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // DWG imports may have model/paper block records without matching
         // Layout objects. They still own directly rendered entities, so their
         // layer dependencies must resolve to those entity handles.
-        layout_blocks.extend(self.document.block_records.iter().filter_map(|record| {
+        layout_blocks.extend(self.session.document.block_records.iter().filter_map(|record| {
             let name = normalize_name(&record.name);
             (name.starts_with("*MODEL_SPACE") || name.starts_with("*PAPER_SPACE"))
                 .then_some(record.handle)
         }));
         let block_names: HashMap<Handle, String> = self
-            .document
+            .session.document
             .block_records
             .iter()
             .map(|record| (record.handle, normalize_name(&record.name)))
             .collect();
         let membership: HashMap<Handle, Handle> = self
-            .document
+            .session.document
             .block_records
             .iter()
             .flat_map(|record| {
@@ -12828,13 +12651,13 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             })
             .collect();
         let text_style_names: HashMap<Handle, String> = self
-            .document
+            .session.document
             .text_styles
             .iter()
             .map(|style| (style.handle, style.name.clone()))
             .collect();
         let linetype_names: HashMap<Handle, String> = self
-            .document
+            .session.document
             .line_types
             .iter()
             .map(|lt| (lt.handle, lt.name.clone()))
@@ -12843,7 +12666,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let mut roots: HashMap<String, HashSet<Handle>> = HashMap::default();
         let mut parents: HashMap<String, HashSet<String>> = HashMap::default();
         let mut block_uses_of: HashMap<Handle, Vec<render_graph::BlockUse>> = HashMap::default();
-        for entity in self.document.entities() {
+        for entity in self.session.document.entities() {
             let common = entity.common();
             let owner = if common.owner_handle.is_null() {
                 membership
@@ -12853,7 +12676,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             } else {
                 common.owner_handle
             };
-            let block_uses = render_graph::entity_block_uses(&self.document, entity, 1.0);
+            let block_uses = render_graph::entity_block_uses(&self.session.document, entity, 1.0);
             for block_use in &block_uses {
                 let target = normalize_name(&block_use.insert.block_name);
                 if target.is_empty() {
@@ -12887,11 +12710,11 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         }
 
         let mut index = SceneDependencyIndex::default();
-        index.signatures.reserve(self.document.entity_count());
+        index.signatures.reserve(self.session.document.entity_count());
         let mut normalized_layers: HashMap<&str, String> = HashMap::default();
         let mut complex_linetypes: HashMap<&str, bool> = HashMap::default();
-        let defines_complex = crate::catalog::linetypes::defines_complex_lt(&self.document);
-        for entity in self.document.entities() {
+        let defines_complex = crate::catalog::linetypes::defines_complex_lt(&self.session.document);
+        for entity in self.session.document.entities() {
             let common = entity.common();
             let owner = if common.owner_handle.is_null() {
                 membership
@@ -12954,10 +12777,10 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             // changing the scale has to re-tessellate it like annotative content.
             let mut is_complex = |name| {
                 *complex_linetypes.entry(name).or_insert_with(|| {
-                    crate::catalog::linetypes::resolve_complex_lt(&self.document, name).is_some()
+                    crate::catalog::linetypes::resolve_complex_lt(&self.session.document, name).is_some()
                 })
             };
-            let lt_name = view::render::linetype_name_for_viewport(&self.document, entity, None);
+            let lt_name = view::render::linetype_name_for_viewport(&self.session.document, entity, None);
             let complex_linetype = is_complex(lt_name);
             // An MLINE draws its elements' linetypes, read off its style; a style
             // without elements draws two ByLayer lines.
@@ -12965,19 +12788,19 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 && match entity {
                     EntityType::MLine(mline) => {
                         let layer = mline.common.layer.as_str();
-                        match crate::entities::mline::resolved_mline_style(mline, &self.document)
+                        match crate::entities::mline::resolved_mline_style(mline, &self.session.document)
                             .filter(|style| !style.elements.is_empty())
                         {
                             Some(style) => style.elements.iter().any(|element| {
                                 is_complex(crate::entities::mline::element_linetype_name(
-                                    &self.document,
+                                    &self.session.document,
                                     layer,
                                     &element.linetype,
                                     None,
                                 ))
                             }),
                             None => is_complex(crate::entities::mline::element_linetype_name(
-                                &self.document,
+                                &self.session.document,
                                 layer,
                                 "ByLayer",
                                 None,
@@ -12989,7 +12812,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             if complex_linetype
                 || complex_mline
                 || matches!(entity, EntityType::Hatch(_))
-                || crate::scene::annotative::is_annotative(&self.document, entity)
+                || crate::scene::annotative::is_annotative(&self.session.document, entity)
             {
                 render_handles.extend_into(&mut index.annotation_geometry, common.handle);
             }
@@ -13040,7 +12863,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 }
                 EntityType::Dimension(dimension) => {
                     add(&mut index.dim_styles, &dimension.base().style_name);
-                    if let Some(style) = self.document.dim_styles.get(&dimension.base().style_name)
+                    if let Some(style) = self.session.document.dim_styles.get(&dimension.base().style_name)
                     {
                         add(&mut index.text_styles, &style.dimtxsty);
                         for lt_handle in [
@@ -13056,14 +12879,14 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 }
                 EntityType::Leader(leader) => {
                     add(&mut index.dim_styles, &leader.dimension_style);
-                    if let Some(style) = self.document.dim_styles.get(&leader.dimension_style) {
+                    if let Some(style) = self.session.document.dim_styles.get(&leader.dimension_style) {
                         add(&mut index.text_styles, &style.dimtxsty);
                     }
                 }
                 EntityType::Tolerance(tolerance) => {
                     add(&mut index.dim_styles, &tolerance.dimension_style_name);
                     if let Some(style) = self
-                        .document
+                        .session.document
                         .dim_styles
                         .get(&tolerance.dimension_style_name)
                     {
@@ -13074,7 +12897,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     add_handle(&mut index.object_styles, table.table_style_handle);
                     if let Some(ObjectType::TableStyle(style)) = table
                         .table_style_handle
-                        .and_then(|handle| self.document.objects.get(&handle))
+                        .and_then(|handle| self.session.document.objects.get(&handle))
                     {
                         for row in [
                             &style.data_row_style,
@@ -13166,7 +12989,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     }
                     if let Some(ObjectType::MultiLeaderStyle(style)) = leader
                         .style_handle
-                        .and_then(|handle| self.document.objects.get(&handle))
+                        .and_then(|handle| self.session.document.objects.get(&handle))
                     {
                         if let Some(name) = style
                             .text_style_handle
@@ -13185,7 +13008,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 EntityType::MLine(line) => {
                     add_handle(&mut index.object_styles, line.style_handle);
                     if let Some(style) =
-                        crate::entities::mline::resolved_mline_style(line, &self.document)
+                        crate::entities::mline::resolved_mline_style(line, &self.session.document)
                     {
                         for element in &style.elements {
                             if is_direct_linetype(&element.linetype) {
@@ -13262,7 +13085,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             .selected_handles_in_order()
             .into_iter()
             .filter(|handle| {
-                self.document.get_entity(*handle).is_some_and(|entity| {
+                self.session.document.get_entity(*handle).is_some_and(|entity| {
                     self.resident_entity_visible(
                         entity,
                         block,
@@ -13281,7 +13104,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         }
         if targets.touches_block_definition {
             let records: HashMap<Handle, &str> = self
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .map(|record| (record.handle, record.name.as_str()))
@@ -13289,7 +13112,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             let touched: Vec<String> = targets
                 .source_handles
                 .iter()
-                .filter_map(|handle| self.document.get_entity(*handle))
+                .filter_map(|handle| self.session.document.get_entity(*handle))
                 .filter_map(|entity| records.get(&entity.common().owner_handle))
                 .map(|name| name.to_string())
                 .collect();
@@ -13341,21 +13164,21 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         }
         let wanted: HashSet<String> = names.iter().map(|name| normalize_name(name)).collect();
         let wanted_handles: HashSet<Handle> = self
-            .document
+            .session.document
             .line_types
             .iter()
             .filter(|lt| wanted.contains(&normalize_name(&lt.name)))
             .map(|lt| lt.handle)
             .collect();
         let affected_layers: Vec<String> = self
-            .document
+            .session.document
             .layers
             .iter()
             .filter(|layer| {
                 wanted.contains(&normalize_name(&layer.line_type))
                     || (!wanted_handles.is_empty()
                         && self
-                            .document
+                            .session.document
                             .layer_viewport_overrides(
                                 layer.handle,
                                 document::objects::KnownXRecordKind::LayerViewportLinetypeOverride,
@@ -13504,7 +13327,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     match kind {
                         ChangeKind::Removed => ops.push(IdxOp::Remove(*h)),
                         ChangeKind::Added | ChangeKind::Modified => {
-                            match self.document.get_entity(*h) {
+                            match self.session.document.get_entity(*h) {
                                 None => ops.push(IdxOp::Remove(*h)),
                                 Some(e) if is_unindexable_entity(e) => ops.push(IdxOp::Remove(*h)),
                                 Some(e) => match entity_world_aabb_f64(e) {
@@ -13556,7 +13379,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let mut items: Vec<(Handle, [f64; 4])> = Vec::new();
         let mut unbounded: Vec<Handle> = Vec::new();
         let mut union: Option<[f64; 4]> = None;
-        for e in self.document.entities() {
+        for e in self.session.document.entities() {
             if is_unindexable_entity(e) {
                 continue;
             }
@@ -13623,13 +13446,13 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let blk_cache = self.block_cache_arc_for(
             annotation_scale_handle,
             self.annotation_all_visible(),
-            self.active_viewport,
+            self.session.active_viewport,
         );
         (bg, anno, annotation_scale_handle, blk_cache, paper)
     }
 
     fn tessellation_style(&self) -> ([f32; 4], f32, Option<Handle>, bool) {
-        let is_model = self.current_layout == "Model";
+        let is_model = self.session.current_layout == "Model";
         let bg = if is_model {
             self.view_state.bg_color
         } else {
@@ -13637,17 +13460,17 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         };
         let anno = if is_model {
             self.display_settings.annotation_scale
-        } else if let Some(viewport) = self.active_viewport {
+        } else if let Some(viewport) = self.session.active_viewport {
             self.viewport_annotation_multiplier(viewport)
         } else {
             1.0
         };
         let annotation_scale_handle = if is_model {
             crate::scene::annotative::scale_handle_by_name(
-                &self.document,
-                &self.document.header.current_annotation_scale,
+                &self.session.document,
+                &self.session.document.header.current_annotation_scale,
             )
-        } else if let Some(viewport) = self.active_viewport {
+        } else if let Some(viewport) = self.session.active_viewport {
             self.viewport_scale_handle(viewport)
         } else {
             self.paper_annotation_scale_handle()
@@ -13675,9 +13498,9 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // tessellate_one is used for one-off lookups (hit test, properties).
         // Skip culling here so the caller always gets the full geometry.
         let mut wires = tessellate_entity(
-            &self.document,
-            &self.selection_set.selected,
-            self.active_viewport,
+            &self.session.document,
+            &self.session.selection_set.selected,
+            self.session.active_viewport,
             bg,
             anno,
             annotation_scale_handle,
@@ -13702,7 +13525,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let key = (
             self.epochs.geometry_epoch,
             self.epochs.layout_epoch,
-            self.document.objects.len(),
+            self.session.document.objects.len(),
         );
         if let Some((geometry, layout, objects, handle)) = self.caches.model_space_block_cache.get() {
             if (geometry, layout, objects) == key {
@@ -13717,7 +13540,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
 
     fn resolve_model_space_block_handle(&self) -> Handle {
         // Primary: Layout object's block_record (DWG reader sets this).
-        if let Some(h) = self.document.objects.values().find_map(|obj| {
+        if let Some(h) = self.session.document.objects.values().find_map(|obj| {
             if let ObjectType::Layout(l) = obj {
                 if l.name == "Model" && !l.block_record.is_null() {
                     Some(l.block_record)
@@ -13731,7 +13554,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             return h;
         }
         // Fallback for DXF files: conventional block-record name.
-        self.document
+        self.session.document
             .block_records
             .get("*Model_Space")
             .map(|br| br.handle)
@@ -13764,19 +13587,19 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     }
 
     pub fn navigation_selection_bounds(&self) -> Option<(glam::DVec3, glam::DVec3)> {
-        if self.selection_set.selected.is_empty() {
+        if self.session.selection_set.selected.is_empty() {
             return None;
         }
-        let model_view = self.current_layout == "Model" || self.active_viewport.is_some();
-        let block = if self.active_viewport.is_some() {
+        let model_view = self.session.current_layout == "Model" || self.session.active_viewport.is_some();
+        let block = if self.session.active_viewport.is_some() {
             self.model_space_block_handle()
         } else {
             self.current_layout_block_handle()
         };
         let scale = if model_view {
             crate::scene::annotative::scale_handle_by_name(
-                &self.document,
-                &self.document.header.current_annotation_scale,
+                &self.session.document,
+                &self.session.document.header.current_annotation_scale,
             )
         } else {
             self.paper_annotation_scale_handle()
@@ -13790,7 +13613,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             scale,
             self.annotation_all_visible(),
             None,
-            Some(&self.selection_set.selected),
+            Some(&self.session.selection_set.selected),
         );
         let mut min = glam::DVec3::splat(f64::INFINITY);
         let mut max = glam::DVec3::splat(f64::NEG_INFINITY);
@@ -13806,7 +13629,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             let Some(h) = Self::handle_from_wire_name(&wire.name) else {
                 continue;
             };
-            if !self.selection_set.selected.contains(&h) {
+            if !self.session.selection_set.selected.contains(&h) {
                 continue;
             }
             for (index, &[x, y, z]) in wire.points.iter().enumerate() {
@@ -13822,7 +13645,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             let Some(handle) = set.entity_handle() else {
                 continue;
             };
-            if !self.selection_set.selected.contains(&handle) {
+            if !self.session.selection_set.selected.contains(&handle) {
                 continue;
             }
             if let Some(aabb) = mesh_interaction_aabb(set) {
@@ -13851,7 +13674,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         }
         // Last resort: saved EXTMIN/EXTMAX before the wire cache is built.
         const SANE_EXTENT: f64 = 1.0e16;
-        let h = &self.document.header;
+        let h = &self.session.document.header;
         let hmin = h.model_space_extents_min;
         let hmax = h.model_space_extents_max;
         if hmin.x < hmax.x
@@ -13886,7 +13709,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let (min, max) = (min.as_dvec3(), max.as_dvec3());
         let center = (min + max) * 0.5;
 
-        let vp = match self.document.get_entity_mut(vp_handle) {
+        let vp = match self.session.document.get_entity_mut(vp_handle) {
             Some(document::EntityType::Viewport(vp)) => vp,
             _ => return,
         };

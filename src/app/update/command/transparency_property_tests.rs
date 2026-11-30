@@ -29,7 +29,7 @@ fn transparency_typed_values_and_presets_update_a_solid_hatch() {
         type_value(&mut app, value);
         let common = app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .common();
@@ -72,7 +72,7 @@ fn transparency_typed_values_and_presets_update_a_solid_hatch() {
 
     let before = app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity(handle)
         .unwrap()
         .common()
@@ -81,7 +81,7 @@ fn transparency_typed_values_and_presets_update_a_solid_hatch() {
     assert_ne!(
         app.tabs[i]
             .scene
-            .document
+            .session.document
             .get_entity(handle)
             .unwrap()
             .common()
@@ -98,7 +98,7 @@ fn transparency_typing_without_selection_updates_the_creation_default() {
     type_value(&mut app, "37");
     assert_eq!(
         crate::scene::creation_style::current_transparency_label(
-            app.tabs[i].scene.document.current_entity_transparency()
+            app.tabs[i].scene.session.document.current_entity_transparency()
         ),
         "37"
     );
@@ -106,7 +106,7 @@ fn transparency_typing_without_selection_updates_the_creation_default() {
         type_value(&mut app, invalid);
         assert_eq!(
             crate::scene::creation_style::current_transparency_label(
-                app.tabs[i].scene.document.current_entity_transparency()
+                app.tabs[i].scene.session.document.current_entity_transparency()
             ),
             "37"
         );

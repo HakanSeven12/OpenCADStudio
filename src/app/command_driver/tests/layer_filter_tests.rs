@@ -20,7 +20,7 @@ mod layer_filter_tests {
             .expect("filter");
         let mut names: Vec<String> = app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .filter(|layer| filter.matches(layer))
@@ -78,7 +78,7 @@ mod layer_filter_tests {
         let _ = app.run_command_line("LAYERFILTER NEW DIMS DIMS*");
         let _ = app.run_command_line("LAYERFILTER APPLY DIMS OFF");
 
-        let layers = &app.tabs[app.active_tab].scene.document.layers;
+        let layers = &app.tabs[app.active_tab].scene.session.document.layers;
         assert!(layers.get("DIMS-A").unwrap().is_off());
         assert!(layers.get("DIMS-B").unwrap().is_off());
         assert!(!layers.get("WALLS").unwrap().is_off());
@@ -90,7 +90,7 @@ mod layer_filter_tests {
         let _ = app.run_command_line("LAYERFILTER NEW DIMS DIMS*");
         let _ = app.run_command_line("-LAYER OFF FILTER:DIMS");
 
-        let layers = &app.tabs[app.active_tab].scene.document.layers;
+        let layers = &app.tabs[app.active_tab].scene.session.document.layers;
         assert!(layers.get("DIMS-A").unwrap().is_off());
         assert!(layers.get("DIMS-B").unwrap().is_off());
         assert!(!layers.get("WALLS").unwrap().is_off());

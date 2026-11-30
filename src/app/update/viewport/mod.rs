@@ -509,7 +509,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn sync_osnap_z_plane(&mut self, i: usize) {
         self.snapper.osnap_z_plane = self.osnap_z.then(|| {
             let (origin, _, _, normal) = self.tabs[i].ucs_xform().axes();
-            let elevation = self.tabs[i].scene.document.header.elevation;
+            let elevation = self.tabs[i].scene.session.document.header.elevation;
             (origin + normal * elevation, normal)
         });
     }

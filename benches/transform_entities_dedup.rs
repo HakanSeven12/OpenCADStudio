@@ -88,7 +88,7 @@ fn position_digest(scene: &Scene, handles: &[Handle]) -> u64 {
     let mut digest = 0xcbf2_9ce4_8422_2325u64;
     for &handle in handles {
         mix(&mut digest, handle.value());
-        let Some(EntityType::Line(line)) = scene.document.get_entity(handle) else {
+        let Some(EntityType::Line(line)) = scene.session.document.get_entity(handle) else {
             continue;
         };
         for value in [

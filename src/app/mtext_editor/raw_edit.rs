@@ -66,7 +66,7 @@ impl crate::app::OpenCADStudio {
     /// For a table cell only that cell counts: a field in another cell of
     /// the table leaves this one editable.
     pub(super) fn unlocated_field_host(&self) -> bool {
-        let doc = &self.tabs[self.active_tab].scene.document;
+        let doc = &self.tabs[self.active_tab].scene.session.document;
         self.mtext_editor.as_ref().is_some_and(|ed| {
             ed.field_host.is_none()
                 && ed.editing.is_some_and(|h| {
@@ -921,7 +921,7 @@ mod tests {
         assert!(app.mtext_commit());
         let (h, saved) = app.tabs[1]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| match e {
                 document::EntityType::MText(t) => Some((t.common.handle, t.value.clone())),
@@ -931,7 +931,7 @@ mod tests {
         assert_eq!(saved, value);
         for ext in ["dwg", "dxf"] {
             let bytes = crate::io::save_to_bytes(
-                &app.tabs[1].scene.document,
+                &app.tabs[1].scene.session.document,
                 ext,
                 document::DxfVersion::AC1032,
             )

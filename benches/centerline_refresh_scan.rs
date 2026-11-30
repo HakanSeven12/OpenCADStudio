@@ -79,7 +79,7 @@ fn build_scene() -> (Scene, Vec<Handle>, Handle) {
 }
 
 fn carrier_y(scene: &Scene, handle: Handle) -> f64 {
-    let Some(EntityType::Line(line)) = scene.document.get_entity(handle) else {
+    let Some(EntityType::Line(line)) = scene.session.document.get_entity(handle) else {
         panic!("the centre line carrier is not a line");
     };
     assert!(
@@ -91,7 +91,7 @@ fn carrier_y(scene: &Scene, handle: Handle) -> f64 {
 
 fn main() {
     let (mut scene, handles, unrelated) = build_scene();
-    let entities = scene.document.entities().count();
+    let entities = scene.session.document.entities().count();
     assert_eq!(entities, LINES + 1, "100k lines and their centre line");
     let changes = [(unrelated, ChangeKind::Modified)];
 
@@ -121,7 +121,7 @@ fn main() {
     // by 2 must move the midpoint from y=5 to y=6.
     let carrier = {
         let mut found = None;
-        for entity in scene.document.entities() {
+        for entity in scene.session.document.entities() {
             if let EntityType::Line(line) = entity {
                 if CenterLineAssociation::read(&line.common.extended_data).is_some() {
                     found = Some(line.common.handle);
@@ -131,7 +131,7 @@ fn main() {
         found.expect("the fixture centre line")
     };
     assert!((carrier_y(&scene, carrier) - 5.0).abs() < 1e-9);
-    if let Some(EntityType::Line(line)) = scene.document.get_entity_mut(handles[0]) {
+    if let Some(EntityType::Line(line)) = scene.session.document.get_entity_mut(handles[0]) {
         line.start.y = 2.0;
         line.end.y = 2.0;
     }
@@ -140,7 +140,7 @@ fn main() {
         (carrier_y(&scene, carrier) - 6.0).abs() < 1e-9,
         "the cached index must still find the carrier after its source moved"
     );
-    assert_eq!(scene.document.entities().count(), entities);
+    assert_eq!(scene.session.document.entities().count(), entities);
 
     println!(
         "centerline_refresh_scan: {LINES} lines + 1 associative centre line, \

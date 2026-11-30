@@ -779,7 +779,7 @@ impl OpenCADStudio {
             self.active_tab
         };
         let scene = &self.tabs[i].scene;
-        let doc = &scene.document;
+        let doc = &scene.session.document;
 
         let mut matches = Vec::new();
 
@@ -985,7 +985,7 @@ impl OpenCADStudio {
         let mut check_hit_counts = vec![0usize; check_matchers.len()];
 
         let scene = &self.tabs[i].scene;
-        let doc = &scene.document;
+        let doc = &scene.session.document;
 
         let mut entities_scanned = 0usize;
         let mut entities_matched = 0usize;
@@ -1371,7 +1371,7 @@ impl OpenCADStudio {
         // Collect all entity handles that match filters
         let candidate_handles: Vec<Handle> = {
             let scene = &self.tabs[i].scene;
-            let doc = &scene.document;
+            let doc = &scene.session.document;
             let mut candidates = Vec::new();
             for entity in doc.entities() {
                 let common = entity.common();
@@ -1422,7 +1422,7 @@ impl OpenCADStudio {
         };
 
         // Mutate matching entities
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         for handle in candidate_handles {
             let Some(entity) = doc.get_entity_mut(handle) else {
                 continue;

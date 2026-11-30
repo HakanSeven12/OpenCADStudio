@@ -12,15 +12,15 @@ fn tablestyle_ribbon_pick_writes_header_and_dirties() {
     let i = app.active_tab;
     let mut extra = document::objects::TableStyle::standard();
     extra.name = "EXTRA".to_string();
-    extra.handle = app.tabs[i].scene.document.allocate_handle();
-    app.tabs[i].scene.document.objects.insert(
+    extra.handle = app.tabs[i].scene.session.document.allocate_handle();
+    app.tabs[i].scene.session.document.objects.insert(
         extra.handle,
         document::objects::ObjectType::TableStyle(extra),
     );
     app.tabs[i].dirty = false;
     let _ = app.on_ribbon_style_changed(StyleKey::TableStyle, "EXTRA".to_string());
     assert_eq!(
-        app.tabs[i].scene.document.header.current_table_style_name, "EXTRA",
+        app.tabs[i].scene.session.document.header.current_table_style_name, "EXTRA",
         "ribbon pick must reach the document header"
     );
     assert!(
@@ -37,8 +37,8 @@ fn tablestyle_pick_flows_into_table_insert() {
     let i = app.active_tab;
     let mut extra = document::objects::TableStyle::standard();
     extra.name = "EXTRA".to_string();
-    extra.handle = app.tabs[i].scene.document.allocate_handle();
-    app.tabs[i].scene.document.objects.insert(
+    extra.handle = app.tabs[i].scene.session.document.allocate_handle();
+    app.tabs[i].scene.session.document.objects.insert(
         extra.handle,
         document::objects::ObjectType::TableStyle(extra),
     );
@@ -57,11 +57,11 @@ fn ribbon_style_picks_dirty_tab_and_are_undoable() {
     let i = app.active_tab;
 
     let mut ts = document::tables::TextStyle::new("Notes");
-    ts.handle = app.tabs[i].scene.document.allocate_handle();
-    app.tabs[i].scene.document.text_styles.add(ts).unwrap();
+    ts.handle = app.tabs[i].scene.session.document.allocate_handle();
+    app.tabs[i].scene.session.document.text_styles.add(ts).unwrap();
     let ts_handle = app.tabs[i]
         .scene
-        .document
+        .session.document
         .text_styles
         .iter()
         .find(|s| s.name == "Notes")
@@ -69,11 +69,11 @@ fn ribbon_style_picks_dirty_tab_and_are_undoable() {
         .handle;
     let prev_ts_name = app.tabs[i]
         .scene
-        .document
+        .session.document
         .header
         .current_text_style_name
         .clone();
-    let prev_ts_handle = app.tabs[i].scene.document.header.current_text_style_handle;
+    let prev_ts_handle = app.tabs[i].scene.session.document.header.current_text_style_handle;
     app.tabs[i].dirty = false;
     let _ = app.update(Message::Ribbon(crate::ui::ribbon::RibbonMsg::StyleChanged {
         key: StyleKey::TextStyle,
@@ -81,40 +81,40 @@ fn ribbon_style_picks_dirty_tab_and_are_undoable() {
     }));
     assert!(app.tabs[i].dirty);
     assert_eq!(
-        app.tabs[i].scene.document.header.current_text_style_name,
+        app.tabs[i].scene.session.document.header.current_text_style_name,
         "Notes"
     );
     assert_eq!(
-        app.tabs[i].scene.document.header.current_text_style_handle,
+        app.tabs[i].scene.session.document.header.current_text_style_handle,
         ts_handle
     );
     app.undo_active_tab();
     assert_eq!(
-        app.tabs[i].scene.document.header.current_text_style_name,
+        app.tabs[i].scene.session.document.header.current_text_style_name,
         prev_ts_name
     );
     assert_eq!(
-        app.tabs[i].scene.document.header.current_text_style_handle,
+        app.tabs[i].scene.session.document.header.current_text_style_handle,
         prev_ts_handle
     );
 
     let mut ds = document::tables::DimStyle::new("MetricDim");
-    ds.handle = app.tabs[i].scene.document.allocate_handle();
-    app.tabs[i].scene.document.dim_styles.add(ds).unwrap();
+    ds.handle = app.tabs[i].scene.session.document.allocate_handle();
+    app.tabs[i].scene.session.document.dim_styles.add(ds).unwrap();
     let ds_handle = app.tabs[i]
         .scene
-        .document
+        .session.document
         .dim_styles
         .get("MetricDim")
         .unwrap()
         .handle;
     let prev_ds_name = app.tabs[i]
         .scene
-        .document
+        .session.document
         .header
         .current_dimstyle_name
         .clone();
-    let prev_ds_handle = app.tabs[i].scene.document.header.current_dimstyle_handle;
+    let prev_ds_handle = app.tabs[i].scene.session.document.header.current_dimstyle_handle;
     app.tabs[i].dirty = false;
     let _ = app.update(Message::Ribbon(crate::ui::ribbon::RibbonMsg::StyleChanged {
         key: StyleKey::DimStyle,
@@ -122,33 +122,33 @@ fn ribbon_style_picks_dirty_tab_and_are_undoable() {
     }));
     assert!(app.tabs[i].dirty);
     assert_eq!(
-        app.tabs[i].scene.document.header.current_dimstyle_name,
+        app.tabs[i].scene.session.document.header.current_dimstyle_name,
         "MetricDim"
     );
     assert_eq!(
-        app.tabs[i].scene.document.header.current_dimstyle_handle,
+        app.tabs[i].scene.session.document.header.current_dimstyle_handle,
         ds_handle
     );
     app.undo_active_tab();
     assert_eq!(
-        app.tabs[i].scene.document.header.current_dimstyle_name,
+        app.tabs[i].scene.session.document.header.current_dimstyle_name,
         prev_ds_name
     );
     assert_eq!(
-        app.tabs[i].scene.document.header.current_dimstyle_handle,
+        app.tabs[i].scene.session.document.header.current_dimstyle_handle,
         prev_ds_handle
     );
 
     let mut extra = document::objects::TableStyle::standard();
     extra.name = "EXTRA".to_string();
-    extra.handle = app.tabs[i].scene.document.allocate_handle();
-    app.tabs[i].scene.document.objects.insert(
+    extra.handle = app.tabs[i].scene.session.document.allocate_handle();
+    app.tabs[i].scene.session.document.objects.insert(
         extra.handle,
         document::objects::ObjectType::TableStyle(extra),
     );
     let prev_table_style = app.tabs[i]
         .scene
-        .document
+        .session.document
         .header
         .current_table_style_name
         .clone();
@@ -159,12 +159,12 @@ fn ribbon_style_picks_dirty_tab_and_are_undoable() {
     }));
     assert!(app.tabs[i].dirty);
     assert_eq!(
-        app.tabs[i].scene.document.header.current_table_style_name,
+        app.tabs[i].scene.session.document.header.current_table_style_name,
         "EXTRA"
     );
     app.undo_active_tab();
     assert_eq!(
-        app.tabs[i].scene.document.header.current_table_style_name,
+        app.tabs[i].scene.session.document.header.current_table_style_name,
         prev_table_style
     );
 }

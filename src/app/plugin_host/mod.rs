@@ -175,11 +175,11 @@ impl<'a> HostSession<'a> {
     }
 
     pub fn document(&self) -> &Document {
-        &self.app.tabs[self.tab].scene.document
+        &self.app.tabs[self.tab].scene.session.document
     }
 
     pub fn document_mut(&mut self) -> &mut Document {
-        &mut self.app.tabs[self.tab].scene.document
+        &mut self.app.tabs[self.tab].scene.session.document
     }
 
     fn nested_attribute(&self, handle: Handle) -> Option<EntityType> {
@@ -239,7 +239,7 @@ impl<'a> HostSession<'a> {
     }
 
     fn publish_document_view(&mut self) {
-        let doc = &self.app.tabs[self.tab].scene.document;
+        let doc = &self.app.tabs[self.tab].scene.session.document;
         // Only publish views that have been opened by a consumer. V3 is lazily
         // created by document_view(); V4 is tracked per-tab by the V4 manager.
         if let Some(store) = self.doc_store.as_mut() {

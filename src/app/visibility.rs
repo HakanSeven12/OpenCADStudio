@@ -144,7 +144,7 @@ impl OpenCADStudio {
             return;
         }
         let result = {
-            let doc = &self.tabs[i].scene.document;
+            let doc = &self.tabs[i].scene.session.document;
             let Some(def) = doc.dynamic_definition_for_insert(insert) else {
                 return;
             };
@@ -187,7 +187,7 @@ impl OpenCADStudio {
     pub(super) fn open_table_popup(&mut self) {
         if let Some(grip) = &self.tabs[self.active_tab].table_grip {
             let tab = &self.tabs[self.active_tab];
-            let doc = &tab.scene.document;
+            let doc = &tab.scene.session.document;
             let Some(def) = doc.dynamic_definition_for_insert(grip.insert_handle) else {
                 return;
             };
@@ -217,7 +217,7 @@ impl OpenCADStudio {
     ) -> Option<iced::Point> {
         let grip = self.tabs[tab].table_grip.as_ref()?;
         let scene = &self.tabs[tab].scene;
-        let edit_frame = if scene.current_layout == "Model" {
+        let edit_frame = if scene.session.current_layout == "Model" {
             None
         } else {
             scene.viewport_edit_frame((bounds.width, bounds.height))
@@ -281,7 +281,7 @@ impl OpenCADStudio {
     pub(super) fn test_block_widgets(&self, tab: usize) -> Option<TestBlockWidgets> {
         let test = self.tabs.get(tab)?.block_test.as_ref()?;
         let insert = test.insert;
-        let doc = &self.tabs[tab].scene.document;
+        let doc = &self.tabs[tab].scene.session.document;
         let Some(EntityType::Insert(ins)) = doc.get_entity(insert) else {
             return None;
         };
@@ -344,11 +344,11 @@ impl OpenCADStudio {
             return;
         };
         if self.tabs[i].active_block_edit_session().is_some()
-            || self.tabs[i].scene.selection_set.selected.len() != 1
+            || self.tabs[i].scene.session.selection_set.selected.len() != 1
         {
             return;
         }
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let Some(def) = doc.dynamic_definition_for_insert(handle) else {
             return;
         };
@@ -545,9 +545,9 @@ impl OpenCADStudio {
             return Ok(None);
         }
         let mut scene = crate::scene::Scene::new();
-        scene.document = doc.clone();
+        scene.session.document = doc.clone();
         scene.visibility_representation(key.insert);
-        let doc = &mut scene.document;
+        let doc = &mut scene.session.document;
         let EntityType::Insert(reference) = doc.get_entity(key.insert).ok_or(INVALID)? else {
             return Err(INVALID);
         };
@@ -568,7 +568,7 @@ impl OpenCADStudio {
                 .common_mut()
                 .invisible = hidden;
         }
-        Ok(Some(scene.document))
+        Ok(Some(scene.session.document))
     }
 
     /// The visibility parameter of a dynamic-block reference as a Properties
@@ -718,9 +718,9 @@ impl OpenCADStudio {
         }
         let state = parameter.states.get(state).ok_or(INVALID)?;
         let mut scene = crate::scene::Scene::new();
-        scene.document = doc.clone();
+        scene.session.document = doc.clone();
         match scene.set_bricscad_visibility(key.insert, &parameter.name, state)? {
-            true => Ok(Some(scene.document)),
+            true => Ok(Some(scene.session.document)),
             false => Ok(None),
         }
     }
@@ -736,7 +736,7 @@ impl OpenCADStudio {
         let Some(handle) = self.tabs[i].selected_handle else {
             return;
         };
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let Some(EntityType::Insert(ins)) = doc.get_entity(handle) else {
             return;
         };
@@ -809,7 +809,7 @@ impl OpenCADStudio {
         // Resolve everything against an immutable borrow first.
         let mut resolved_anon_name = None;
         let mapping = {
-            let doc = &self.tabs[i].scene.document;
+            let doc = &self.tabs[i].scene.session.document;
             (|| {
                 let Some(EntityType::Insert(ins)) = doc.get_entity(insert_handle) else {
                     return None;
@@ -830,7 +830,7 @@ impl OpenCADStudio {
         // Apply the state's rule to the members it governs. The copy keeps the
         // flag the definition gave anything outside the set.
         {
-            let doc = &mut self.tabs[i].scene.document;
+            let doc = &mut self.tabs[i].scene.session.document;
             let state = doc
                 .dynamic_visibility_for_insert(insert_handle)
                 .and_then(|(_, param)| {

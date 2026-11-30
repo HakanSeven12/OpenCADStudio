@@ -81,14 +81,14 @@ fn reference_only_refusals_record_no_undo_step() {
     // other plugin write.
     host.app.tabs[0]
         .scene
-        .document
+        .session.document
         .layers
         .get_mut("0")
         .map(|layer| layer.lock());
     assert!(host.set_reference_only(handle, true).is_err());
     host.app.tabs[0]
         .scene
-        .document
+        .session.document
         .layers
         .get_mut("0")
         .map(|layer| layer.unlock());
@@ -153,7 +153,7 @@ fn reference_only_designation_composes_undo_like_entity_writes() {
     assert!(
         host.app.tabs[0]
             .scene
-            .document
+            .session.document
             .get_entity(preview)
             .is_none(),
         "undoing the scope removed the entity created inside it"
@@ -249,7 +249,7 @@ fn erasing_a_designated_entity_undoes_designation_with_it() {
     drop(host);
     app.finish_pending_history(0);
     let host = HostSession::new(&mut app, 0);
-    assert!(host.app.tabs[0].scene.document.get_entity(handle).is_none());
+    assert!(host.app.tabs[0].scene.session.document.get_entity(handle).is_none());
     assert!(!host.app.tabs[0].scene.is_reference_only(handle));
     drop(host);
 
@@ -258,7 +258,7 @@ fn erasing_a_designated_entity_undoes_designation_with_it() {
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
     assert!(
-        host.app.tabs[0].scene.document.get_entity(handle).is_some(),
+        host.app.tabs[0].scene.session.document.get_entity(handle).is_some(),
         "undo restored the erased entity"
     );
     assert!(
@@ -303,7 +303,7 @@ fn user_paths_refuse_and_plugin_paths_write_reference_only_entities() {
         applied, 1,
         "the user batch applies only the editable entity"
     );
-    let end_x = |scene: &crate::scene::Scene, h: Handle| match scene.document.get_entity(h) {
+    let end_x = |scene: &crate::scene::Scene, h: Handle| match scene.session.document.get_entity(h) {
         Some(EntityType::Line(line)) => line.end.x,
         _ => panic!("entity {h:?} must be a line"),
     };
@@ -317,7 +317,7 @@ fn user_paths_refuse_and_plugin_paths_write_reference_only_entities() {
     // The plugin-owned variant writes through. A real plugin refresh
     // clones the live entity (designation included), edits it, and
     // replaces it — so model that flow instead of a bare synthetic.
-    let mut moved = match host.app.tabs[0].scene.document.get_entity(handle) {
+    let mut moved = match host.app.tabs[0].scene.session.document.get_entity(handle) {
         Some(entity) => entity.clone(),
         _ => unreachable!("the entity exists"),
     };
@@ -340,15 +340,15 @@ fn user_paths_refuse_and_plugin_paths_write_reference_only_entities() {
     // removes them.
     host.app.tabs[0].scene.erase_entities(&[handle]);
     assert!(
-        host.app.tabs[0].scene.document.get_entity(handle).is_some(),
+        host.app.tabs[0].scene.session.document.get_entity(handle).is_some(),
         "user erase skips reference-only entities"
     );
     host.app.tabs[0].scene.erase_entities_plugin(&[handle]);
     assert!(
-        host.app.tabs[0].scene.document.get_entity(handle).is_none(),
+        host.app.tabs[0].scene.session.document.get_entity(handle).is_none(),
         "the plugin erase path removes reference-only entities"
     );
-    assert!(host.app.tabs[0].scene.document.get_entity(plain).is_some());
+    assert!(host.app.tabs[0].scene.session.document.get_entity(plain).is_some());
 }
 
 #[test]

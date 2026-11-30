@@ -59,7 +59,7 @@ impl OpenCADStudio {
         use document::objects::ObjectType;
         self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .objects
             .values()
             .find_map(|object| match object {
@@ -260,7 +260,7 @@ impl OpenCADStudio {
             // one by one, before loading anything.
             TsCellMsg::LoadOk => {
                 if let Some(load) = self.ts_cards.load.as_ref() {
-                    match ReloadAsk::for_load(load, &self.tabs[i].scene.document) {
+                    match ReloadAsk::for_load(load, &self.tabs[i].scene.session.document) {
                         Some(ask) => self.ts_cards.reload_ask = Some(ask),
                         None => self.ts_finish_load(Vec::new()),
                     }
@@ -456,7 +456,7 @@ impl OpenCADStudio {
         let handle = u64::from_str_radix(code, 16).unwrap_or(0);
         self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .line_types
             .iter()
             .find(|lt| lt.handle.value() == handle)
@@ -470,7 +470,7 @@ impl OpenCADStudio {
         }
         self.tabs[self.active_tab]
             .scene
-            .document
+            .session.document
             .line_types
             .iter()
             .find(|lt| lt.name.eq_ignore_ascii_case(name))
@@ -483,7 +483,7 @@ impl OpenCADStudio {
         let Some(load) = self.ts_cards.load.take() else {
             return;
         };
-        let doc = &mut self.tabs[self.active_tab].scene.document;
+        let doc = &mut self.tabs[self.active_tab].scene.session.document;
         crate::io::linetypes::populate_document_named(
             doc,
             &load.source,
@@ -506,7 +506,7 @@ impl OpenCADStudio {
         let format = &cell.cell_style.content_format;
         let mut state = cell_format_state(format);
         state.preview = crate::app::commands::table_cells::format_preview(
-            &self.tabs[self.active_tab].scene.document,
+            &self.tabs[self.active_tab].scene.session.document,
             &state,
         );
         self.table_cell_format = Some(state);
@@ -548,7 +548,7 @@ impl OpenCADStudio {
     /// text style, made current, as a child of this window's transaction.
     fn ts_open_text_styles(&mut self) -> Task<Message> {
         let i = self.active_tab;
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let name = self
             .ts_style()
             .and_then(|style| style.cell_style(&self.ts_cell))
@@ -556,7 +556,7 @@ impl OpenCADStudio {
             .and_then(|handle| doc.text_styles.iter().find(|t| t.handle == handle))
             .map(|t| t.name.clone());
         if let Some(name) = name {
-            self.tabs[i].scene.document.header.current_text_style_name = name;
+            self.tabs[i].scene.session.document.header.current_text_style_name = name;
             self.sync_ribbon_styles();
         }
         let parent = self.style_stage.take();
@@ -572,7 +572,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.ts_text_return = false;
         self.style_stage_child_close();
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let current = &doc.header.current_text_style_name;
         let handle = doc
             .text_styles

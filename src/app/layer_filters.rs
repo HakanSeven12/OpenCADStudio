@@ -180,7 +180,7 @@ impl OpenCADStudio {
     /// the drawing, so undo, another drawing and a file just opened are
     /// right (#2610).
     pub(in crate::app) fn load_layer_filters(&mut self, i: usize) {
-        let stored = super::layer_filter_store::stored_layer_filters(&self.tabs[i].scene.document);
+        let stored = super::layer_filter_store::stored_layer_filters(&self.tabs[i].scene.session.document);
         fn build(
             parent: Option<&str>,
             stored: &[super::layer_filter_store::StoredLayerFilter],
@@ -245,12 +245,12 @@ impl OpenCADStudio {
         }
         let mut wanted = Vec::new();
         flatten(&self.layer_filters, None, &mut wanted);
-        let document = &self.tabs[i].scene.document;
+        let document = &self.tabs[i].scene.session.document;
         if super::layer_filter_store::stored_layer_filters(document) == wanted {
             return;
         }
         self.push_undo_snapshot(i, label);
-        super::layer_filter_store::write_layer_filters(&mut self.tabs[i].scene.document, &wanted);
+        super::layer_filter_store::write_layer_filters(&mut self.tabs[i].scene.session.document, &wanted);
         self.tabs[i].dirty = true;
     }
 
@@ -296,7 +296,7 @@ impl OpenCADStudio {
     fn matching_layers(&self, i: usize, filter: &LayerFilter) -> Vec<String> {
         self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .filter(|layer| filter.matches(layer))
@@ -620,12 +620,12 @@ impl LayerRefreshBenchHarness {
         for k in 0..layers {
             let name = format!("LAYER_{k:04}");
             let mut layer = document::tables::Layer::new(&name);
-            layer.handle = app.tabs[i].scene.document.allocate_handle();
+            layer.handle = app.tabs[i].scene.session.document.allocate_handle();
             layer.color = Color::Index((k % 7 + 1) as u8);
             layer.line_type = if k % 2 == 0 { "Continuous" } else { "Dashed" }.to_string();
             layer.description = format!("bench layer {k} description text");
             layer.is_plottable = k % 3 != 0;
-            let _ = app.tabs[i].scene.document.layers.add(layer);
+            let _ = app.tabs[i].scene.session.document.layers.add(layer);
             names.push(name);
         }
         let mut handles = Vec::with_capacity(entities);
@@ -638,7 +638,7 @@ impl LayerRefreshBenchHarness {
             handles.push(app.tabs[i].scene.add_entity(EntityType::Line(line)));
         }
         for h in handles.iter().take(selected) {
-            app.tabs[i].scene.selection_set.selected.insert(*h);
+            app.tabs[i].scene.session.selection_set.selected.insert(*h);
         }
         let mut built = Vec::with_capacity(filters);
         for f in 0..filters {
@@ -696,7 +696,7 @@ impl LayerRefreshBenchHarness {
     fn layer_count(&self) -> usize {
         self.0.tabs[self.0.active_tab]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .count()

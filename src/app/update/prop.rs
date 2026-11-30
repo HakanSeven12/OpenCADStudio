@@ -35,7 +35,7 @@ impl OpenCADStudio {
                     return task;
                 }
                 self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
-                    let document = &mut app.tabs[i].scene.document;
+                    let document = &mut app.tabs[i].scene.session.document;
                     let layer_handle = document
                         .layers
                         .get(&layer)
@@ -60,7 +60,7 @@ impl OpenCADStudio {
                     return task;
                 }
                 self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
-                    if let Some(entity) = app.tabs[i].scene.document.get_entity_mut(handle) {
+                    if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                         crate::scene::view::dispatch::apply_line_weight(entity, lw);
                     }
                 });
@@ -74,7 +74,7 @@ impl OpenCADStudio {
                     self.apply_property_op(i, "TABLE CELL BORDER", &handles, |app, handle| {
                         use crate::entities::table::TableCellBordersExt;
                         if let Some(document::EntityType::Table(table)) =
-                            app.tabs[i].scene.document.get_entity_mut(handle)
+                            app.tabs[i].scene.session.document.get_entity_mut(handle)
                         {
                             for &(row, column) in &cells {
                                 table.edit_cell_borders(row, column, |border| {
@@ -89,7 +89,7 @@ impl OpenCADStudio {
                 }
                 self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
                     if let Some(document::EntityType::MultiLeader(leader)) =
-                        app.tabs[i].scene.document.get_entity_mut(handle)
+                        app.tabs[i].scene.session.document.get_entity_mut(handle)
                     {
                         if field == "line_weight" {
                             leader.line_weight = value;
@@ -123,7 +123,7 @@ impl OpenCADStudio {
                         catalog_checked = true;
                         let _ = app.ensure_tab_catalog_linetype(i, &lt);
                     }
-                    if let Some(entity) = app.tabs[i].scene.document.get_entity_mut(handle) {
+                    if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                         crate::scene::view::dispatch::apply_common_prop(entity, "linetype", &lt);
                     }
                 });
@@ -237,7 +237,7 @@ impl OpenCADStudio {
                             // representation and turning it off removes it (not just
                             // the flag).
                             "is_annotative" | "enable_annotation_scale" | "annotative_ctx" => {
-                                let doc = &app.tabs[i].scene.document;
+                                let doc = &app.tabs[i].scene.session.document;
                                 let cur = match doc.get_entity(handle) {
                                     Some(document::EntityType::MText(t)) => t.is_annotative,
                                     Some(document::EntityType::MultiLeader(m)) => {
@@ -249,7 +249,7 @@ impl OpenCADStudio {
                                     None => return,
                                 };
                                 crate::scene::annotative::set_entity_annotative(
-                                    &mut app.tabs[i].scene.document,
+                                    &mut app.tabs[i].scene.session.document,
                                     handle,
                                     !cur,
                                 );
@@ -263,7 +263,7 @@ impl OpenCADStudio {
                                         app.tabs[i].scene.creation_annotation_scale_handle()
                                     {
                                         crate::scene::annotative::create_annotation_context(
-                                            &mut app.tabs[i].scene.document,
+                                            &mut app.tabs[i].scene.session.document,
                                             handle,
                                             sh,
                                         );
@@ -272,7 +272,7 @@ impl OpenCADStudio {
                             }
                             "invisible" => {
                                 if let Some(entity) =
-                                    app.tabs[i].scene.document.get_entity_mut(handle)
+                                    app.tabs[i].scene.session.document.get_entity_mut(handle)
                                 {
                                     crate::scene::view::dispatch::toggle_invisible(entity);
                                 }
@@ -281,7 +281,7 @@ impl OpenCADStudio {
                             // (#427): checking collapses Y/Z onto X; unchecking
                             // only switches the panel to per-axis rows.
                             "ins_uniform" => {
-                                let scales = match app.tabs[i].scene.document.get_entity(handle) {
+                                let scales = match app.tabs[i].scene.session.document.get_entity(handle) {
                                     Some(document::EntityType::Insert(ins)) => {
                                         Some((ins.x_scale(), ins.y_scale(), ins.z_scale()))
                                     }
@@ -296,7 +296,7 @@ impl OpenCADStudio {
                                 } else {
                                     app.tabs[i].props_asym_scale.remove(&handle.value());
                                     if let Some(document::EntityType::Insert(ins)) =
-                                        app.tabs[i].scene.document.get_entity_mut(handle)
+                                        app.tabs[i].scene.session.document.get_entity_mut(handle)
                                     {
                                         ins.set_y_scale(sx);
                                         ins.set_z_scale(sx);
@@ -305,7 +305,7 @@ impl OpenCADStudio {
                             }
                             "tbl_title_suppressed" | "tbl_header_suppressed" => {
                                 let next = {
-                                    let document = &app.tabs[i].scene.document;
+                                    let document = &app.tabs[i].scene.session.document;
                                     let Some(document::EntityType::Table(table)) =
                                         document.get_entity(handle)
                                     else {
@@ -336,7 +336,7 @@ impl OpenCADStudio {
                                     !current
                                 };
                                 if let Some(entity) =
-                                    app.tabs[i].scene.document.get_entity_mut(handle)
+                                    app.tabs[i].scene.session.document.get_entity_mut(handle)
                                 {
                                     crate::scene::view::dispatch::apply_geom_prop(
                                         entity,
@@ -347,7 +347,7 @@ impl OpenCADStudio {
                             }
                             _ => {
                                 if let Some(entity) =
-                                    app.tabs[i].scene.document.get_entity_mut(handle)
+                                    app.tabs[i].scene.session.document.get_entity_mut(handle)
                                 {
                                     crate::scene::view::dispatch::apply_geom_prop(
                                         entity, field, "toggle",
@@ -357,7 +357,7 @@ impl OpenCADStudio {
                         }
                         if field.starts_with("tbl_") {
                             if let Some(document::EntityType::Table(table)) =
-                                app.tabs[i].scene.document.get_entity_mut(handle)
+                                app.tabs[i].scene.session.document.get_entity_mut(handle)
                             {
                                 table.block_record_handle = None;
                             }
@@ -371,7 +371,7 @@ impl OpenCADStudio {
                 let handles = self.property_target_handles(i);
                 // Navigate the active vertex or table cell.
                 let n = if handles.len() == 1 {
-                    match self.tabs[i].scene.document.get_entity(handles[0]) {
+                    match self.tabs[i].scene.session.document.get_entity(handles[0]) {
                         Some(document::EntityType::LwPolyline(p)) => p.vertices.len(),
                         Some(document::EntityType::Polyline2D(p)) => {
                             crate::entities::polyline::polyline2d_frame_indices(p).len()
@@ -699,7 +699,7 @@ impl OpenCADStudio {
                 let handles = self.property_target_handles(i);
                 if !handles.is_empty() {
                     self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
-                        match app.tabs[i].scene.document.get_entity_mut(handle) {
+                        match app.tabs[i].scene.session.document.get_entity_mut(handle) {
                             // None turns the background mask off.
                             Some(document::EntityType::MText(m))
                                 if color == document::types::Color::None =>
@@ -744,7 +744,7 @@ impl OpenCADStudio {
                 if field == "indicator_fill_color" {
                     self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
                         if let Some(document::EntityType::Extended(extended)) =
-                            app.tabs[i].scene.document.get_entity_mut(handle)
+                            app.tabs[i].scene.session.document.get_entity_mut(handle)
                         {
                             if let document::entities::ExtendedEntityData::SectionObject(data) =
                                 &mut extended.data
@@ -786,7 +786,7 @@ impl OpenCADStudio {
                         .copied()
                         .filter(|&h| {
                             matches!(
-                                self.tabs[i].scene.document.get_entity(h),
+                                self.tabs[i].scene.session.document.get_entity(h),
                                 Some(document::EntityType::Leader(_))
                                     | Some(document::EntityType::Dimension(_))
                             )
@@ -796,7 +796,7 @@ impl OpenCADStudio {
                         self.apply_property_op(i, "CHPROP", &targets, |app, handle| {
                             if field == "dim_text_fill_color" {
                                 crate::entities::dim_override::set(
-                                    &mut app.tabs[i].scene.document,
+                                    &mut app.tabs[i].scene.session.document,
                                     handle,
                                     crate::entities::dim_override::DIMTFILL,
                                     Some(document::xdata::XDataValue::Integer16(
@@ -808,7 +808,7 @@ impl OpenCADStudio {
                                 }
                             }
                             crate::entities::dim_override::set(
-                                &mut app.tabs[i].scene.document,
+                                &mut app.tabs[i].scene.session.document,
                                 handle,
                                 code,
                                 Some(document::xdata::XDataValue::Integer16(aci)),
@@ -824,7 +824,7 @@ impl OpenCADStudio {
                 ) {
                     self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
                             if let Some(document::EntityType::MultiLeader(leader)) =
-                                app.tabs[i].scene.document.get_entity_mut(handle)
+                                app.tabs[i].scene.session.document.get_entity_mut(handle)
                             {
                                 match field.as_str() {
                                     "line_color" => {
@@ -873,7 +873,7 @@ impl OpenCADStudio {
                     if !handles.is_empty() {
                         self.apply_property_op(i, "TABLE CELL COLOR", &handles, |app, handle| {
                             let Some(document::EntityType::Table(table)) =
-                                app.tabs[i].scene.document.get_entity_mut(handle)
+                                app.tabs[i].scene.session.document.get_entity_mut(handle)
                             else {
                                 return;
                             };
@@ -911,7 +911,7 @@ impl OpenCADStudio {
                     let idx = if field == "gradient_color_2" { 1 } else { 0 };
                     self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
                         if let Some(document::EntityType::Hatch(h)) =
-                            app.tabs[i].scene.document.get_entity_mut(handle)
+                            app.tabs[i].scene.session.document.get_entity_mut(handle)
                         {
                             while h.gradient_color.colors.len() <= idx {
                                 let value = if h.gradient_color.colors.is_empty() {

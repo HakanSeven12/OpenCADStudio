@@ -14,8 +14,8 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
         .unwrap()
         .br_handle;
     let rotate =
-        actions::parameters(&app.tabs[source].scene.document, def, Kind::Rotate)[0].clone();
-    let flip = actions::parameters(&app.tabs[source].scene.document, def, Kind::Flip)[0].clone();
+        actions::parameters(&app.tabs[source].scene.session.document, def, Kind::Rotate)[0].clone();
+    let flip = actions::parameters(&app.tabs[source].scene.session.document, def, Kind::Flip)[0].clone();
     let flip_at = actions::grip_position(&flip, actions::Value::Flip(false));
     assert!(flip_at.distance(flip.base) < 1e-8);
     let targets = members(&app);
@@ -31,7 +31,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
         assert!(app.tabs[source].active_cmd.is_none());
         assert_eq!(app.tabs[source].history.undo_stack.len(), depth + 1);
     }
-    let baseline = app.tabs[source].scene.document.clone();
+    let baseline = app.tabs[source].scene.session.document.clone();
     let click = |app: &mut OpenCADStudio, world: glam::DVec3| {
         let scene = &app.tabs[app.active_tab].scene;
         let (w, h) = scene.selection.borrow().view.vp_size;
@@ -56,7 +56,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
         let _ = app.update(Message::ViewportLeftRelease);
     };
     let check = |app: &OpenCADStudio, insert: Handle, expected: Vector3| {
-        let doc = &app.tabs[app.active_tab].scene.document;
+        let doc = &app.tabs[app.active_tab].scene.session.document;
         let EntityType::Insert(ins) = doc.get_entity(insert).unwrap() else {
             panic!()
         };
@@ -92,7 +92,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
             glam::DVec3::new(13., 13., 0.),
             1600. / 900.,
         );
-        app.tabs[i].scene.selection_set.selected.insert(insert);
+        app.tabs[i].scene.session.selection_set.selected.insert(insert);
         app.refresh_properties();
         click(&mut app, rotate.end);
         assert!(app.tabs[i].active_cmd.is_some());
@@ -100,7 +100,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
         click(&mut app, glam::DVec3::new(0., 10., 0.));
         assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
         check(&app, insert, Vector3::UNIT_Y);
-        app.tabs[i].scene.selection_set.selected.insert(insert);
+        app.tabs[i].scene.session.selection_set.selected.insert(insert);
         app.refresh_properties();
         let depth = app.tabs[i].history.undo_stack.len();
         let flip_grip = app.tabs[i]
@@ -120,7 +120,7 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
         );
         assert!(app.grip_popup.is_none());
         check(&app, insert, -Vector3::UNIT_Y);
-        app.tabs[i].scene.selection_set.selected.insert(insert);
+        app.tabs[i].scene.session.selection_set.selected.insert(insert);
         app.refresh_properties();
         let flip_grip = app.tabs[i]
             .selected_grips
@@ -134,20 +134,20 @@ fn block_actions_rotate_flip_mouse_grips_authoring_history_and_reopen() {
         app.redo_steps(1);
         check(&app, insert, -Vector3::UNIT_Y);
         if test {
-            assert_eq!(app.tabs[source].scene.document, baseline);
+            assert_eq!(app.tabs[source].scene.session.document, baseline);
             let _ = app.dispatch_command("BCLOSETESTBLOCK");
         } else {
-            let bytes = document::DwgWriter::write_to_vec(&app.tabs[i].scene.document).unwrap();
-            app.tabs[i].scene.document =
+            let bytes = document::DwgWriter::write_to_vec(&app.tabs[i].scene.session.document).unwrap();
+            app.tabs[i].scene.session.document =
                 document::DwgReader::from_stream(std::io::Cursor::new(bytes))
                     .read()
                     .unwrap();
-            app.tabs[i].scene.selection_set.selected.insert(insert);
+            app.tabs[i].scene.session.selection_set.selected.insert(insert);
             app.refresh_properties();
             click(&mut app, flip_at);
             check(&app, insert, Vector3::UNIT_Y);
             let EntityType::Line(original) =
-                app.tabs[i].scene.document.get_entity(targets[0]).unwrap()
+                app.tabs[i].scene.session.document.get_entity(targets[0]).unwrap()
             else {
                 panic!()
             };
@@ -164,10 +164,10 @@ fn block_actions_drawing_grips_history_cancel_transform_and_reopen() {
     let i = app.active_tab;
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 10,0 5,2");
     let def = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let p = actions::parameters(&app.tabs[i].scene.document, def, Kind::Move)[0].clone();
+    let p = actions::parameters(&app.tabs[i].scene.session.document, def, Kind::Move)[0].clone();
     let targets = members(&app);
     actions::create(
-        &mut app.tabs[i].scene.document,
+        &mut app.tabs[i].scene.session.document,
         def,
         Kind::Move,
         p.handle,
@@ -179,7 +179,7 @@ fn block_actions_drawing_grips_history_cancel_transform_and_reopen() {
     let _ = app.dispatch_command("BEDIT_DISCARD");
     let sibling = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(Insert::new(
             "EDIT_ME",
             Vector3::new(40., 0., 0.),
@@ -187,7 +187,7 @@ fn block_actions_drawing_grips_history_cancel_transform_and_reopen() {
         .unwrap();
     let EntityType::Insert(ins) = app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity_mut(reference)
         .unwrap()
     else {
@@ -198,8 +198,8 @@ fn block_actions_drawing_grips_history_cancel_transform_and_reopen() {
     ins.set_x_scale(2.);
     ins.set_y_scale(2.);
     ins.set_z_scale(2.);
-    let original = app.tabs[i].scene.document.clone();
-    app.tabs[i].scene.selection_set.selected.insert(reference);
+    let original = app.tabs[i].scene.session.document.clone();
+    app.tabs[i].scene.session.selection_set.selected.insert(reference);
     app.tabs[i].selected_handle = Some(reference);
     app.refresh_properties();
     let grip = app.tabs[i]
@@ -212,15 +212,15 @@ fn block_actions_drawing_grips_history_cancel_transform_and_reopen() {
     let depth = app.tabs[i].history.undo_stack.len();
     assert!(app.start_test_action_grip(reference, grip.id));
     let _ = app.update(Message::CommandEscape);
-    assert_eq!(app.tabs[i].scene.document, original);
+    assert_eq!(app.tabs[i].scene.session.document, original);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     // Escape also clears the ordinary drawing selection.
-    app.tabs[i].scene.selection_set.selected.insert(reference);
+    app.tabs[i].scene.session.selection_set.selected.insert(reference);
     app.refresh_properties();
     assert!(app.start_test_action_grip(reference, grip.id));
     feed(&mut app, "20,70");
     assert!(app.tabs[i].active_cmd.is_none());
-    let changed = app.tabs[i].scene.document.clone();
+    let changed = app.tabs[i].scene.session.document.clone();
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     let EntityType::Insert(ins) = changed.get_entity(reference).unwrap() else {
         panic!()
@@ -242,21 +242,21 @@ fn block_actions_drawing_grips_history_cancel_transform_and_reopen() {
     assert_eq!(changed.get_entity(sibling), original.get_entity(sibling));
     app.undo_steps(1);
     assert_eq!(
-        app.tabs[i].scene.document.get_entity(reference),
+        app.tabs[i].scene.session.document.get_entity(reference),
         original.get_entity(reference)
     );
-    assert!(app.tabs[i].scene.document.get_entity(member).is_none());
+    assert!(app.tabs[i].scene.session.document.get_entity(member).is_none());
     app.redo_steps(1);
     assert_eq!(
-        app.tabs[i].scene.document.get_entity(member),
+        app.tabs[i].scene.session.document.get_entity(member),
         changed.get_entity(member)
     );
     assert_eq!(
-        app.tabs[i].scene.document.get_entity(reference),
+        app.tabs[i].scene.session.document.get_entity(reference),
         changed.get_entity(reference)
     );
-    let bytes = document::DwgWriter::write_to_vec(&app.tabs[i].scene.document).unwrap();
-    app.tabs[i].scene.document = document::DwgReader::from_stream(std::io::Cursor::new(bytes))
+    let bytes = document::DwgWriter::write_to_vec(&app.tabs[i].scene.session.document).unwrap();
+    app.tabs[i].scene.session.document = document::DwgReader::from_stream(std::io::Cursor::new(bytes))
         .read()
         .unwrap();
     app.refresh_properties();
@@ -269,7 +269,7 @@ fn block_actions_drawing_grips_history_cancel_transform_and_reopen() {
     let id = grip.id;
     assert!(app.start_test_action_grip(reference, id));
     feed(&mut app, "20,50");
-    let EntityType::Line(line) = app.tabs[i].scene.document.get_entity(member).unwrap() else {
+    let EntityType::Line(line) = app.tabs[i].scene.session.document.get_entity(member).unwrap() else {
         panic!()
     };
     assert!(line.start.x.abs() < 1e-8);
@@ -282,21 +282,21 @@ fn authoring_edit_basepoint_attribute_relocation_undo_and_cancel() {
     let i = app.active_tab;
     let _ = app.run_command_line("BPARAMETER BASEPOINT 2,3");
     let def = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let handle = crate::scene::block_basepoint::parameter(&app.tabs[i].scene.document, def)
+    let handle = crate::scene::block_basepoint::parameter(&app.tabs[i].scene.session.document, def)
         .unwrap()
         .0;
     let mut attribute = document::entities::AttributeEntity::new("TAG".into(), "value".into());
     attribute.insertion_point = Vector3::new(7., 8., 0.);
     let EntityType::Insert(insert) = app.tabs[i]
         .scene
-        .document
+        .session.document
         .get_entity_mut(reference)
         .unwrap()
     else {
         panic!()
     };
     insert.attributes.push(attribute);
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let result = crate::command::CmdResult::EditBlockAuthoring {
         document: app.tabs[i].id,
         definition: def,
@@ -306,24 +306,24 @@ fn authoring_edit_basepoint_attribute_relocation_undo_and_cancel() {
     };
     let _ = app.handle_authoring_edit(result);
     assert_ne!(
-        app.tabs[i].scene.document.get_entity(reference),
+        app.tabs[i].scene.session.document.get_entity(reference),
         before.get_entity(reference)
     );
     app.undo_steps(1);
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     app.redo_steps(1);
     assert_ne!(
-        app.tabs[i].scene.document.get_entity(reference),
+        app.tabs[i].scene.session.document.get_entity(reference),
         before.get_entity(reference)
     );
     app.tabs[i].selected_authoring = Some(handle);
     app.refresh_properties();
     let id = app.tabs[i].selected_grips[0].id;
     assert!(app.start_authoring_grip(handle, id));
-    let after = app.tabs[i].scene.document.clone();
+    let after = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.update(Message::CommandEscape);
-    assert_eq!(app.tabs[i].scene.document, after);
+    assert_eq!(app.tabs[i].scene.session.document, after);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
     let _ = app.update(Message::CommandEscape);
     assert_eq!(app.tabs[i].selected_authoring, None);
@@ -339,10 +339,10 @@ fn authoring_edit_mouse_selection_endpoint_label_marker_history_and_reopen() {
     let i = app.active_tab;
     let _ = app.run_command_line("BPARAMETER LINEAR 2,2 6,2 4,3");
     let def = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let p = actions::parameters(&app.tabs[i].scene.document, def, Kind::Move)[0].clone();
+    let p = actions::parameters(&app.tabs[i].scene.session.document, def, Kind::Move)[0].clone();
     let targets = members(&app);
     let a = actions::create(
-        &mut app.tabs[i].scene.document,
+        &mut app.tabs[i].scene.session.document,
         def,
         Kind::Move,
         p.handle,
@@ -382,7 +382,7 @@ fn authoring_edit_mouse_selection_endpoint_label_marker_history_and_reopen() {
     click(&mut app, Vector3::new(4., 3., 0.));
     assert_eq!(app.tabs[i].selected_authoring, Some(p.handle));
     assert_eq!(app.tabs[i].selected_grips.len(), 3);
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     click(&mut app, Vector3::new(6., 2., 0.));
     assert_eq!(
@@ -392,14 +392,14 @@ fn authoring_edit_mouse_selection_endpoint_label_marker_history_and_reopen() {
     feed(&mut app, "8,2");
     assert!(app.tabs[i].active_cmd.is_none());
     assert_eq!(
-        actions::parameters(&app.tabs[i].scene.document, def, Kind::Move)[0].end,
+        actions::parameters(&app.tabs[i].scene.session.document, def, Kind::Move)[0].end,
         glam::DVec3::new(8., 2., 0.)
     );
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     app.undo_steps(1);
-    assert_eq!(app.tabs[i].scene.document, before);
+    assert_eq!(app.tabs[i].scene.session.document, before);
     app.redo_steps(1);
-    let label = edit::items(&app.tabs[i].scene.document, def)
+    let label = edit::items(&app.tabs[i].scene.session.document, def)
         .into_iter()
         .find(|i| i.handle == p.handle)
         .unwrap()
@@ -410,7 +410,7 @@ fn authoring_edit_mouse_selection_endpoint_label_marker_history_and_reopen() {
         .1;
     click(&mut app, label);
     feed(&mut app, "5,4");
-    let graphic = edit::items(&app.tabs[i].scene.document, def)
+    let graphic = edit::items(&app.tabs[i].scene.session.document, def)
         .into_iter()
         .find(|i| i.handle == p.handle)
         .unwrap();
@@ -420,7 +420,7 @@ fn authoring_edit_mouse_selection_endpoint_label_marker_history_and_reopen() {
     assert_eq!(app.tabs[i].selected_authoring, Some(a));
     click(&mut app, Vector3::new(5., 5., 0.));
     feed(&mut app, "7,5");
-    let action = actions::actions(&app.tabs[i].scene.document, def);
+    let action = actions::actions(&app.tabs[i].scene.session.document, def);
     assert_eq!(action[0].1.display_location, Vector3::new(7., 5., 0.));
     assert_eq!(action[0].1.dependencies, targets);
     let _ = app.dispatch_command("BSAVE");
@@ -431,7 +431,7 @@ fn authoring_edit_mouse_selection_endpoint_label_marker_history_and_reopen() {
         .all(|g| !super::super::block_authoring_edit::is_editor_grip(g.id)));
     // Persisted native coordinates, rather than session-only display positions.
     use std::io::Cursor;
-    let bytes = document::DwgWriter::write_to_vec(&app.tabs[i].scene.document).unwrap();
+    let bytes = document::DwgWriter::write_to_vec(&app.tabs[i].scene.session.document).unwrap();
     let loaded = document::DwgReader::from_stream(Cursor::new(bytes))
         .read()
         .unwrap();
@@ -443,7 +443,7 @@ fn authoring_edit_mouse_selection_endpoint_label_marker_history_and_reopen() {
         actions::actions(&loaded, def)[0].1.display_location,
         Vector3::new(7., 5., 0.)
     );
-    app.tabs[i].scene.document = loaded;
+    app.tabs[i].scene.session.document = loaded;
     begin(&mut app, reference);
     click(&mut app, Vector3::new(8., 2., 0.));
     assert_eq!(app.tabs[i].selected_authoring, Some(p.handle));
@@ -458,7 +458,7 @@ fn blank_pick_clears_block_authoring_selection() {
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 4,0 2,1");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let parameter =
-        actions::parameters(&app.tabs[i].scene.document, definition, Kind::Move)[0].handle;
+        actions::parameters(&app.tabs[i].scene.session.document, definition, Kind::Move)[0].handle;
     app.tabs[i].selected_authoring = Some(parameter);
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800., 600.);
 
@@ -483,8 +483,8 @@ fn block_parameter_leader_and_crossing_box_select_then_delete() {
     let i = app.active_tab;
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 6,0 3,2");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let handle = actions::parameters(&app.tabs[i].scene.document, definition, Kind::Move)[0].handle;
-    let item = edit::items(&app.tabs[i].scene.document, definition)
+    let handle = actions::parameters(&app.tabs[i].scene.session.document, definition, Kind::Move)[0].handle;
+    let item = edit::items(&app.tabs[i].scene.session.document, definition)
         .into_iter()
         .find(|item| item.handle == handle)
         .unwrap();
@@ -534,7 +534,7 @@ fn block_parameter_leader_and_crossing_box_select_then_delete() {
     assert_eq!(app.tabs[i].selected_authoring, Some(handle));
 
     let _ = app.update(Message::DeleteSelected);
-    assert!(edit::items(&app.tabs[i].scene.document, definition)
+    assert!(edit::items(&app.tabs[i].scene.session.document, definition)
         .iter()
         .all(|item| item.handle != handle));
 }
@@ -547,15 +547,15 @@ fn erase_removes_selected_action_and_parameter_takes_its_actions() {
     let i = app.active_tab;
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 6,0 3,2");
     let def = app.tabs[i].active_block_edit_session().unwrap().br_handle;
-    let p = actions::parameters(&app.tabs[i].scene.document, def, Kind::Move)[0].handle;
+    let p = actions::parameters(&app.tabs[i].scene.session.document, def, Kind::Move)[0].handle;
     let targets = members(&app);
     let mut action = || {
-        let doc = &mut app.tabs[i].scene.document;
+        let doc = &mut app.tabs[i].scene.session.document;
         actions::create(doc, def, Kind::Move, p, &targets, glam::DVec3::ZERO).unwrap()
     };
     let (first, second) = (action(), action());
     let live = |app: &OpenCADStudio| {
-        let doc = &app.tabs[app.active_tab].scene.document;
+        let doc = &app.tabs[app.active_tab].scene.session.document;
         actions::actions(doc, def)
             .iter()
             .map(|a| a.0)
@@ -569,7 +569,7 @@ fn erase_removes_selected_action_and_parameter_takes_its_actions() {
     app.tabs[i].selected_authoring = Some(p);
     let _ = app.update(Message::DeleteSelected);
     assert!(live(&app).is_empty());
-    assert!(app.tabs[i].scene.document.objects.get(&second).is_none());
+    assert!(app.tabs[i].scene.session.document.objects.get(&second).is_none());
 }
 
 #[test]
@@ -582,14 +582,14 @@ fn authoring_parameter_grip_drag_shows_preview_before_commit() {
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 6,0 3,2");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let parameter =
-        actions::parameters(&app.tabs[i].scene.document, definition, Kind::Move)[0].handle;
+        actions::parameters(&app.tabs[i].scene.session.document, definition, Kind::Move)[0].handle;
     app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800., 600.);
     app.tabs[i].scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         glam::DVec3::new(-1., -2., 0.),
         glam::DVec3::new(7., 4., 0.),
         800. / 600.,
     );
-    let item = edit::items(&app.tabs[i].scene.document, definition)
+    let item = edit::items(&app.tabs[i].scene.session.document, definition)
         .into_iter()
         .find(|item| item.handle == parameter)
         .unwrap();
@@ -619,7 +619,7 @@ fn authoring_parameter_grip_drag_shows_preview_before_commit() {
 
     assert!(!app.tabs[i].scene.previews.preview_wires.is_empty());
     assert_eq!(
-        actions::parameters(&app.tabs[i].scene.document, definition, Kind::Move)[0].end,
+        actions::parameters(&app.tabs[i].scene.session.document, definition, Kind::Move)[0].end,
         glam::DVec3::new(6., 0., 0.)
     );
     assert!(app.tabs[i].active_cmd.is_some());
@@ -641,7 +641,7 @@ fn block_editor_renames_orientation_basepoint_and_visibility_parameters() {
         }));
         let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_name")));
         assert_eq!(
-            edit::items(&app.tabs[i].scene.document, definition)
+            edit::items(&app.tabs[i].scene.session.document, definition)
                 .into_iter()
                 .find(|item| item.handle == handle)
                 .unwrap()
@@ -651,7 +651,7 @@ fn block_editor_renames_orientation_basepoint_and_visibility_parameters() {
     };
 
     let alignment = orientation::create(
-        &mut app.tabs[i].scene.document,
+        &mut app.tabs[i].scene.session.document,
         definition,
         Kind::Alignment,
         Vector3::ZERO,
@@ -662,7 +662,7 @@ fn block_editor_renames_orientation_basepoint_and_visibility_parameters() {
     rename(&mut app, alignment, "Align renamed");
 
     let flip = orientation::create(
-        &mut app.tabs[i].scene.document,
+        &mut app.tabs[i].scene.session.document,
         definition,
         Kind::Flip,
         Vector3::ZERO,
@@ -673,7 +673,7 @@ fn block_editor_renames_orientation_basepoint_and_visibility_parameters() {
     rename(&mut app, flip, "Mirror state");
 
     let basepoint = crate::scene::block_basepoint::create(
-        &mut app.tabs[i].scene.document,
+        &mut app.tabs[i].scene.session.document,
         definition,
         Vector3::new(1., 2., 0.),
     )
@@ -681,14 +681,14 @@ fn block_editor_renames_orientation_basepoint_and_visibility_parameters() {
     rename(&mut app, basepoint, "Origin marker");
 
     let visibility = crate::scene::block_visibility::create(
-        &mut app.tabs[i].scene.document,
+        &mut app.tabs[i].scene.session.document,
         definition,
         Vector3::new(2., 3., 0.),
     )
     .unwrap();
     rename(&mut app, visibility, "Display state");
     assert_eq!(
-        crate::scene::block_visibility::parameter(&app.tabs[i].scene.document, definition)
+        crate::scene::block_visibility::parameter(&app.tabs[i].scene.session.document, definition)
             .unwrap()
             .name,
         "Display state",
@@ -706,8 +706,8 @@ fn double_clicking_block_parameter_label_starts_rename() {
         let _ = app.run_command_line(&format!("BPARAMETER {kind} 0,0 6,2 3,2"));
         let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
         let parameter =
-            actions::parameters(&app.tabs[i].scene.document, definition, Kind::Move)[0].handle;
-        let item = edit::items(&app.tabs[i].scene.document, definition)
+            actions::parameters(&app.tabs[i].scene.session.document, definition, Kind::Move)[0].handle;
+        let item = edit::items(&app.tabs[i].scene.session.document, definition)
             .into_iter()
             .find(|item| item.handle == parameter)
             .unwrap();
@@ -772,7 +772,7 @@ fn linear_parameter_value_set_is_editable_and_undoable_in_properties() {
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 6,0 3,2");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let parameter =
-        actions::parameters(&app.tabs[i].scene.document, definition, Kind::Move)[0].handle;
+        actions::parameters(&app.tabs[i].scene.session.document, definition, Kind::Move)[0].handle;
     app.tabs[i].selected_authoring = Some(parameter);
     app.refresh_properties();
 
@@ -802,7 +802,7 @@ fn linear_parameter_value_set_is_editable_and_undoable_in_properties() {
         }));
         let _ = app.update(Message::Prop(PropMsg::GeomCommit(field)));
     }
-    let ObjectType::DynamicBlock(object) = &app.tabs[i].scene.document.objects[&parameter] else {
+    let ObjectType::DynamicBlock(object) = &app.tabs[i].scene.session.document.objects[&parameter] else {
         panic!("expected a dynamic parameter")
     };
     let DynamicBlockData::LinearParameter(parameter_data) = &object.data else {
@@ -831,7 +831,7 @@ fn the_chain_actions_row_toggles_the_parameter_and_undoes() {
         tab: usize,
         parameter: Handle,
     ) -> &document::objects::BlockLinearParameter {
-        let ObjectType::DynamicBlock(object) = &app.tabs[tab].scene.document.objects[&parameter]
+        let ObjectType::DynamicBlock(object) = &app.tabs[tab].scene.session.document.objects[&parameter]
         else {
             panic!("expected a dynamic parameter")
         };
@@ -869,7 +869,7 @@ fn the_chain_actions_row_toggles_the_parameter_and_undoes() {
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 6,0 3,2");
     let definition = app.tabs[i].active_block_edit_session().unwrap().br_handle;
     let parameter =
-        actions::parameters(&app.tabs[i].scene.document, definition, Kind::Move)[0].handle;
+        actions::parameters(&app.tabs[i].scene.session.document, definition, Kind::Move)[0].handle;
     app.tabs[i].selected_authoring = Some(parameter);
     let _ = app.update(Message::Prop(PropMsg::GeomInput {
         field: "authoring_set_linear_distance_maximum",
@@ -879,7 +879,7 @@ fn the_chain_actions_row_toggles_the_parameter_and_undoes() {
         "authoring_set_linear_distance_maximum",
     )));
     let limits_before = limits(&app, i, parameter);
-    let graph_before = actions::actions(&app.tabs[i].scene.document, definition).len();
+    let graph_before = actions::actions(&app.tabs[i].scene.session.document, definition).len();
     let depth = app.tabs[i].history.undo_stack.len();
 
     assert_eq!(
@@ -921,7 +921,7 @@ fn the_chain_actions_row_toggles_the_parameter_and_undoes() {
         "undo moves the bit alone"
     );
     assert_eq!(
-        actions::actions(&app.tabs[i].scene.document, definition).len(),
+        actions::actions(&app.tabs[i].scene.session.document, definition).len(),
         graph_before,
         "the evaluation graph is unchanged by a chaining toggle"
     );

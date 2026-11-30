@@ -218,24 +218,24 @@ fn xrecord_mutations_are_single_undo_steps_that_restore_objects() {
 
     // Undo the delete: beta is back with its exact prior entries.
     app.undo_steps(1);
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     assert_eq!(xrecord(document, beta).unwrap().entries, original_entries());
     // Undo the update: alpha's entries are restored byte-exactly.
     app.undo_steps(1);
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     assert_eq!(
         xrecord(document, alpha).unwrap().entries,
         original_entries()
     );
     // Undo beta's creation.
     app.undo_steps(1);
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     assert!(xrecord(document, beta).is_none());
     assert!(xrecord(document, alpha).is_some());
     // Undo alpha's creation: the auto-created dictionary went with it,
     // because the pending history snapshot restores the whole objects map.
     app.undo_steps(1);
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     assert!(xrecord(document, alpha).is_none());
     assert!(
         !has_dictionary_entry(document, "PLUGIN"),
@@ -243,7 +243,7 @@ fn xrecord_mutations_are_single_undo_steps_that_restore_objects() {
     );
     // Redo re-applies the whole ladder.
     app.redo_steps(4);
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     assert_eq!(xrecord(document, alpha).unwrap().entries, changed_entries());
     assert!(xrecord(document, beta).is_none());
 }
@@ -317,7 +317,7 @@ fn xrecord_writes_join_a_plugin_initiated_undo_scope() {
     };
 
     app.undo_steps(1);
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     assert!(document.get_entity(entity).is_none());
     assert!(xrecord(document, alpha).is_none());
     assert!(xrecord(document, nested).is_none());
@@ -326,7 +326,7 @@ fn xrecord_writes_join_a_plugin_initiated_undo_scope() {
         "undoing the operation removed its auto-created dictionary namespace"
     );
     app.redo_steps(1);
-    let document = &app.tabs[0].scene.document;
+    let document = &app.tabs[0].scene.session.document;
     assert!(matches!(
         document.get_entity(entity),
         Some(EntityType::Point(_))

@@ -39,7 +39,7 @@ fn feed(app: &mut OpenCADStudio, text: &str) {
 fn exists(app: &OpenCADStudio, h: Handle) -> bool {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .get_entity(h)
         .is_some()
 }
@@ -124,7 +124,7 @@ fn history(app: &OpenCADStudio) -> String {
 }
 
 fn selected(app: &OpenCADStudio, h: Handle) -> bool {
-    app.tabs[app.active_tab].scene.selection_set.selected.contains(&h)
+    app.tabs[app.active_tab].scene.session.selection_set.selected.contains(&h)
 }
 
 /// Click a box corner in empty space with no command running, type the

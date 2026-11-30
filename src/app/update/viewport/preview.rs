@@ -35,7 +35,7 @@ impl OpenCADStudio {
         if !DRAWING.contains(&base) && !name.starts_with("SPLINE") {
             return None;
         }
-        let document = &tab.scene.document;
+        let document = &tab.scene.session.document;
         let color = match document.header.current_entity_color {
             document::types::Color::ByLayer => document.layers.get(&tab.active_layer)?.color,
             document::types::Color::ByBlock => document::types::Color::Index(7),
@@ -314,7 +314,7 @@ impl OpenCADStudio {
     /// Bring the point under `p` to the centre of the model view.
     pub(in crate::app) fn nav_recenter_at(&mut self, i: usize, p: Point) {
         let scene = &self.tabs[i].scene;
-        if scene.active_viewport.is_some() || scene.current_layout != "Model" {
+        if scene.session.active_viewport.is_some() || scene.session.current_layout != "Model" {
             return;
         }
         let (width, height) = scene.selection.borrow().view.vp_size;

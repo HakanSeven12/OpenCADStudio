@@ -1413,7 +1413,7 @@ impl MeasureGeomCommand {
             let (Some(offset), Some(handle)) = (hits[slot], handles[slot]) else {
                 continue;
             };
-            let Some(entity) = scene.document.get_entity(handle) else {
+            let Some(entity) = scene.session.document.get_entity(handle) else {
                 continue;
             };
             let mut local = c;

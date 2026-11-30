@@ -16,8 +16,8 @@ fn app_with_underlay(name: &str) -> (OpenCADStudio, document::Handle) {
     let path = format!("memory://reseed-app-{name}.pdf");
     crate::scene::model::pdf_raster::register_source(&path, std::sync::Arc::new(bytes));
     let scene = &mut app.tabs[app.active_tab].scene;
-    let definition = scene.document.allocate_handle();
-    scene.document.objects.insert(
+    let definition = scene.session.document.allocate_handle();
+    scene.session.document.objects.insert(
         definition,
         document::objects::ObjectType::UnderlayDefinition(
             document::objects::UnderlayDefinition::pdf(&path, "1"),

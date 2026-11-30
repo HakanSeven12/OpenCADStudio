@@ -89,7 +89,7 @@ fn adding_and_erasing_a_section_keeps_its_object_graph_consistent() {
         common: EntityCommon::new(),
         data: ExtendedEntityData::SectionObject(section(1, 0.0)),
     })));
-    let settings_handle = match scene.document.get_entity(handle).unwrap() {
+    let settings_handle = match scene.session.document.get_entity(handle).unwrap() {
         EntityType::Extended(extended) => match &extended.data {
             ExtendedEntityData::SectionObject(data) => data.settings_handle,
             _ => unreachable!(),
@@ -97,14 +97,14 @@ fn adding_and_erasing_a_section_keeps_its_object_graph_consistent() {
         _ => unreachable!(),
     };
     assert!(matches!(
-        scene.document.objects.get(&settings_handle),
+        scene.session.document.objects.get(&settings_handle),
         Some(ObjectType::ClassObject(object))
             if object.owner == handle
                 && matches!(&object.data, ClassObjectData::SectionSettings(_))
     ));
 
-    let root = scene.document.header.named_objects_dict_handle;
-    let manager_handle = match scene.document.objects.get(&root).unwrap() {
+    let root = scene.session.document.header.named_objects_dict_handle;
+    let manager_handle = match scene.session.document.objects.get(&root).unwrap() {
         ObjectType::Dictionary(dictionary) => dictionary
             .entries
             .iter()
@@ -114,16 +114,16 @@ fn adding_and_erasing_a_section_keeps_its_object_graph_consistent() {
         _ => panic!("root must be a dictionary"),
     };
     assert!(matches!(
-        scene.document.objects.get(&manager_handle),
+        scene.session.document.objects.get(&manager_handle),
         Some(ObjectType::ClassObject(object))
             if matches!(&object.data, ClassObjectData::SectionManager(manager)
                 if manager.sections == vec![handle])
     ));
 
     scene.erase_entities(&[handle]);
-    assert!(!scene.document.objects.contains_key(&settings_handle));
+    assert!(!scene.session.document.objects.contains_key(&settings_handle));
     assert!(matches!(
-        scene.document.objects.get(&manager_handle),
+        scene.session.document.objects.get(&manager_handle),
         Some(ObjectType::ClassObject(object))
             if matches!(&object.data, ClassObjectData::SectionManager(manager)
                 if manager.sections.is_empty())

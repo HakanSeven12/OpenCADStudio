@@ -20,7 +20,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
         table.cell_mut(0, 0).unwrap().set_text(cell_text);
         let handle = app.tabs[0]
             .scene
-            .document
+            .session.document
             .add_entity(EntityType::Table(Box::new(table.clone())))
             .unwrap();
         app.set_active_command(0, Box::new(TableCellEditCommand::new(handle, &table, 0, 0)));
@@ -32,7 +32,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
         // entity under a new one, so look the (single) table up by type.
         app.tabs[0]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| match e {
                 EntityType::Table(table) => Some(table.cell_text(0, 0).unwrap_or("").to_string()),
@@ -62,7 +62,7 @@ use crate::ui::window::shortcuts::ShortcutMsg;
         let _ = app.update(Message::CommandSubmit);
         let points: Vec<(f64, f64)> = app.tabs[0]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|entity| match entity {
                 document::EntityType::LwPolyline(p) => Some(

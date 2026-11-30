@@ -23,12 +23,12 @@ impl OpenCADStudio {
 
         if let (Some(vp_handle), Some(layer_name)) = (vp_handle, layer_name) {
             // Get the layer handle from the document
-            if let Some(doc_layer) = self.tabs[i].scene.document.layers.get(&layer_name) {
+            if let Some(doc_layer) = self.tabs[i].scene.session.document.layers.get(&layer_name) {
                 let layer_handle = doc_layer.handle;
                 self.push_undo_snapshot(i, "VPLAYER");
 
                 // Toggle frozen_layers on the viewport entity
-                for e in self.tabs[i].scene.document.entities_mut() {
+                for e in self.tabs[i].scene.session.document.entities_mut() {
                     if let document::EntityType::Viewport(vp) = e {
                         if vp.common.handle == vp_handle {
                             if vp.frozen_layers.contains(&layer_handle) {
@@ -43,7 +43,7 @@ impl OpenCADStudio {
 
                 // Re-sync layer panel with updated VP info
                 let vp_info = self.tabs[i].scene.viewport_list();
-                let doc_layers = self.tabs[i].scene.document.layers.clone();
+                let doc_layers = self.tabs[i].scene.session.document.layers.clone();
                 self.tabs[i]
                     .layers
                     .sync_with_viewports(&doc_layers, vp_info);
@@ -71,12 +71,12 @@ impl OpenCADStudio {
             .layers
             .selected
             .and_then(|row| self.tabs[i].layers.layers.get(row))
-            .and_then(|row| self.tabs[i].scene.document.layers.get(&row.name))
+            .and_then(|row| self.tabs[i].scene.session.document.layers.get(&row.name))
             .cloned();
         let mut n = 1;
         let new_name = loop {
             let candidate = format!("Layer{}", n);
-            if !self.tabs[i].scene.document.layers.contains(&candidate) {
+            if !self.tabs[i].scene.session.document.layers.contains(&candidate) {
                 break candidate;
             }
             n += 1;
@@ -98,13 +98,13 @@ impl OpenCADStudio {
         // `allocate_handle` advances the seed so the layer gets a
         // unique handle; the non-advancing `next_handle` getter hands
         // out the same value twice and the later object overwrites it.
-        dl.handle = self.tabs[i].scene.document.allocate_handle();
+        dl.handle = self.tabs[i].scene.session.document.allocate_handle();
         // Viewports made later freeze it too.
         dl.flags.frozen_in_new_viewport = frozen_in_viewports;
         let layer_handle = dl.handle;
-        let _ = self.tabs[i].scene.document.layers.add(dl);
+        let _ = self.tabs[i].scene.session.document.layers.add(dl);
         if frozen_in_viewports {
-            for entity in self.tabs[i].scene.document.entities_mut() {
+            for entity in self.tabs[i].scene.session.document.entities_mut() {
                 if let document::EntityType::Viewport(vp) = entity {
                     if !vp.frozen_layers.contains(&layer_handle) {
                         vp.frozen_layers.push(layer_handle);
@@ -116,7 +116,7 @@ impl OpenCADStudio {
                 .invalidate_layer_visibility(&[new_name.clone()]);
         }
         self.tabs[i].dirty = true;
-        let doc_layers = self.tabs[i].scene.document.layers.clone();
+        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
         let vp_info = self.tabs[i].scene.viewport_list();
         self.tabs[i]
             .layers
@@ -168,7 +168,7 @@ impl OpenCADStudio {
         // can't be deleted — drop them from the batch and note it.
         let current = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .current_layer_name
             .clone();
@@ -187,14 +187,14 @@ impl OpenCADStudio {
         // non-empty → warn first (deleting also removes those objects).
         let count = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|e| names.contains(&e.common().layer))
             .count();
         if count == 0 {
             self.push_undo_snapshot(i, "LAYER DELETE");
             for name in &names {
-                self.tabs[i].scene.document.layers.remove(name);
+                self.tabs[i].scene.session.document.layers.remove(name);
             }
             self.tabs[i].dirty = true;
             self.sync_layer_panel(i);
@@ -219,7 +219,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "LAYER DELETE");
         let handles: Vec<document::Handle> = self.tabs[i]
             .scene
-            .document
+            .session.document
             .entities()
             .filter(|e| names.contains(&e.common().layer))
             .map(|e| e.common().handle)
@@ -227,7 +227,7 @@ impl OpenCADStudio {
         // Remove the layer records first so the lock guard in `erase_entities`
         // (which looks the layer up by name) can't block the objects.
         for name in &names {
-            self.tabs[i].scene.document.layers.remove(name);
+            self.tabs[i].scene.session.document.layers.remove(name);
         }
         self.tabs[i].scene.erase_entities(&handles);
         self.tabs[i].dirty = true;
@@ -281,7 +281,7 @@ impl OpenCADStudio {
 
     /// Rebuild the Layer-manager panel + ribbon after a layer-table change.
     pub(in crate::app) fn sync_layer_panel(&mut self, i: usize) {
-        let doc_layers = self.tabs[i].scene.document.layers.clone();
+        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
         let vp_info = self.tabs[i].scene.viewport_list();
         self.tabs[i]
             .layers
@@ -310,13 +310,13 @@ impl OpenCADStudio {
                 // layer and the dropdown snaps back to it. See #93.
                 let handle = self.tabs[i]
                     .scene
-                    .document
+                    .session.document
                     .layers
                     .get(&name)
                     .map(|l| l.handle)
                     .unwrap_or(document::types::Handle::NULL);
-                self.tabs[i].scene.document.header.current_layer_name = name.clone();
-                self.tabs[i].scene.document.header.current_layer_handle = handle;
+                self.tabs[i].scene.session.document.header.current_layer_name = name.clone();
+                self.tabs[i].scene.session.document.header.current_layer_handle = handle;
                 self.tabs[i].active_layer = name.clone();
                 self.tabs[i].layers.current_layer = name.clone();
                 self.tabs[i].dirty = true;
@@ -349,7 +349,7 @@ impl OpenCADStudio {
             .any(|l| l.name == old_name);
         if !new_name.is_empty() && new_name != old_name && still_there {
             if let Some(problem) =
-                layer_rename_problem(&self.tabs[i].scene.document, &old_name, &new_name)
+                layer_rename_problem(&self.tabs[i].scene.session.document, &old_name, &new_name)
             {
                 self.command_line.push_error(&problem);
                 if refocus {
@@ -596,7 +596,7 @@ impl OpenCADStudio {
         let typed = typed.trim().to_string();
         let unchanged = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .get(&name)
             .is_none_or(|layer| layer.description == typed);
@@ -604,7 +604,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         let undo = self.begin_layer_undo(i, "LAYER DESCRIPTION", std::slice::from_ref(&name));
-        if let Some(layer) = self.tabs[i].scene.document.layers.get_mut(&name) {
+        if let Some(layer) = self.tabs[i].scene.session.document.layers.get_mut(&name) {
             layer.description = typed.clone();
         }
         if let Some(row) = self.tabs[i]
@@ -643,7 +643,7 @@ impl OpenCADStudio {
         self.refresh_layer_highlight(i);
         let scene = &self.tabs[i].scene;
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        for layer in scene.document.layers.iter() {
+        for layer in scene.session.document.layers.iter() {
             layer.name.hash(&mut hasher);
         }
         let key = (scene.epochs.geometry_epoch, hasher.finish());
@@ -651,10 +651,10 @@ impl OpenCADStudio {
             return;
         }
         let mut counts: std::collections::HashMap<String, (usize, usize)> = Default::default();
-        for record in scene.document.block_records.iter() {
+        for record in scene.session.document.block_records.iter() {
             let in_block = !record.is_layout();
             for handle in &record.entity_handles {
-                if let Some(entity) = scene.document.get_entity(*handle) {
+                if let Some(entity) = scene.session.document.get_entity(*handle) {
                     let entry = counts
                         .entry(entity.common().layer.to_lowercase())
                         .or_default();
@@ -872,7 +872,7 @@ impl OpenCADStudio {
         let mut names = self.tabs[i].layers.node_layers(&node);
         let current = self.tabs[i]
             .scene
-            .document
+            .session.document
             .header
             .current_layer_name
             .clone();
@@ -934,9 +934,9 @@ impl OpenCADStudio {
         self.tabs[i].layers.tree_key = Some(key);
         let scene = &self.tabs[i].scene;
         let mut selected: Vec<String> = scene
-            .selection_set.selected
+            .session.selection_set.selected
             .iter()
-            .filter_map(|h| scene.document.get_entity(*h))
+            .filter_map(|h| scene.session.document.get_entity(*h))
             .map(|e| e.common().layer.to_lowercase())
             .collect();
         selected.sort();
@@ -975,7 +975,7 @@ impl OpenCADStudio {
             &self.layer_filters,
             &mut Vec::new(),
             0,
-            &scene.document,
+            &scene.session.document,
             &mut filters,
             &mut depths,
         );
@@ -1030,7 +1030,7 @@ impl OpenCADStudio {
         }
         let undo = self.begin_layer_undo(i, "LAYER TRANSPARENCY", &targets);
         for target in &targets {
-            if let Some(layer) = self.tabs[i].scene.document.layers.get_mut(target) {
+            if let Some(layer) = self.tabs[i].scene.session.document.layers.get_mut(target) {
                 layer.transparency =
                     document::types::Transparency::from_percent(value as f64 / 100.0);
             }

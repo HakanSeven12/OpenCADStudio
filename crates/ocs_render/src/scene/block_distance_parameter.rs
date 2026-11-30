@@ -724,7 +724,7 @@ mod tests {
             ))],
         );
         let definition = scene
-            .document
+            .session.document
             .block_records
             .get("PARAMETERS")
             .unwrap()
@@ -735,14 +735,14 @@ mod tests {
     #[test]
     fn the_first_parameter_tags_the_members_the_definition_already_holds() {
         let (mut scene, definition) = fixture();
-        let member = members(&scene.document, definition)[0];
+        let member = members(&scene.session.document, definition)[0];
         assert_eq!(
-            authoring::element_id(scene.document.get_entity(member).unwrap()),
+            authoring::element_id(scene.session.document.get_entity(member).unwrap()),
             None,
             "a plain definition carries no element tags"
         );
         create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Kind::Linear,
             Vector3::ZERO,
@@ -751,7 +751,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            authoring::element_id(scene.document.get_entity(member).unwrap()).is_some(),
+            authoring::element_id(scene.session.document.get_entity(member).unwrap()).is_some(),
             "creating the graph must tag the geometry the definition already holds"
         );
     }
@@ -840,23 +840,23 @@ mod tests {
     fn distance_parameter_batch_native_graph_preserves_point_visibility_and_roundtrips() {
         let (mut scene, definition) = fixture();
         block_point_parameter::create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Vector3::ZERO,
             Vector3::UNIT_X,
         )
         .unwrap();
-        block_visibility::create(&mut scene.document, definition, Vector3::UNIT_Y).unwrap();
-        let graph = graph_handle(&scene.document, definition).unwrap();
-        let before = scene.document.clone();
-        let handles = append_batch(&mut scene.document, definition);
+        block_visibility::create(&mut scene.session.document, definition, Vector3::UNIT_Y).unwrap();
+        let graph = graph_handle(&scene.session.document, definition).unwrap();
+        let before = scene.session.document.clone();
+        let handles = append_batch(&mut scene.session.document, definition);
         for (handle, object) in &before.objects {
             if *handle != graph {
-                assert_eq!(scene.document.objects.get(handle), Some(object));
+                assert_eq!(scene.session.document.objects.get(handle), Some(object));
             }
         }
         let (ObjectType::DynamicBlock(old), ObjectType::DynamicBlock(new)) =
-            (&before.objects[&graph], &scene.document.objects[&graph])
+            (&before.objects[&graph], &scene.session.document.objects[&graph])
         else {
             panic!("Expected authoring graphs")
         };
@@ -867,10 +867,10 @@ mod tests {
         };
         assert_eq!(&new.nodes[..old.nodes.len()], &old.nodes);
         assert_eq!(&new.edges[..old.edges.len()], &old.edges);
-        assert_native(&scene.document, &handles);
+        assert_native(&scene.session.document, &handles);
         for extension in ["dwg", "dxf"] {
             let bytes =
-                crate::io::save_to_bytes(&scene.document, extension, scene.document.version)
+                crate::io::save_to_bytes(&scene.session.document, extension, scene.session.document.version)
                     .unwrap();
             let document =
                 crate::io::load_bytes(&format!("parameters.{extension}"), bytes).unwrap();
@@ -883,8 +883,8 @@ mod tests {
             );
             assert!(block_visibility::parameter(&document, definition).is_some());
         }
-        append_batch(&mut scene.document, definition);
-        let labels = parameters(&scene.document, definition)
+        append_batch(&mut scene.session.document, definition);
+        let labels = parameters(&scene.session.document, definition)
             .into_iter()
             .flat_map(|p| p.labels)
             .collect::<Vec<_>>();
@@ -905,9 +905,9 @@ mod tests {
                 Vector3::new(f64::NAN, 1.0, 0.0),
                 Vector3::new(1.0, 1.0, 1.0),
             ] {
-                let before = scene.document.clone();
+                let before = scene.session.document.clone();
                 assert!(create(
-                    &mut scene.document,
+                    &mut scene.session.document,
                     definition,
                     kind,
                     Vector3::ZERO,
@@ -915,11 +915,11 @@ mod tests {
                     Vector3::ZERO
                 )
                 .is_err());
-                assert_eq!(scene.document, before);
+                assert_eq!(scene.session.document, before);
             }
         }
         assert!(create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Kind::XY,
             Vector3::ZERO,
@@ -927,16 +927,16 @@ mod tests {
             Vector3::ZERO
         )
         .is_err());
-        append_batch(&mut scene.document, definition);
-        let graph = graph_handle(&scene.document, definition).unwrap();
-        if let ObjectType::DynamicBlock(o) = scene.document.objects.get_mut(&graph).unwrap() {
+        append_batch(&mut scene.session.document, definition);
+        let graph = graph_handle(&scene.session.document, definition).unwrap();
+        if let ObjectType::DynamicBlock(o) = scene.session.document.objects.get_mut(&graph).unwrap() {
             if let DynamicBlockData::EvaluationGraph(g) = &mut o.data {
                 g.first_node_id = i32::MAX;
             }
         }
-        let before = scene.document.clone();
+        let before = scene.session.document.clone();
         assert!(create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Kind::Linear,
             Vector3::ZERO,
@@ -944,14 +944,14 @@ mod tests {
             Vector3::ZERO
         )
         .is_err());
-        assert_eq!(scene.document, before);
+        assert_eq!(scene.session.document, before);
     }
 
     #[test]
     fn polar_parameter_draws_a_dashed_radius_circle_an_arrowed_arc_and_one_label() {
         let (mut scene, definition) = fixture();
         create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Kind::Polar,
             Vector3::ZERO,
@@ -959,7 +959,7 @@ mod tests {
             Vector3::new(0.0, 1.0, 0.0),
         )
         .unwrap();
-        let parameter = &parameters(&scene.document, definition)[0];
+        let parameter = &parameters(&scene.session.document, definition)[0];
         let g = graphic(parameter);
         let radius = 10.0;
         let on_circle = |p: Vector3| (p.x.hypot(p.y) - radius).abs() < 1e-9;
@@ -997,7 +997,7 @@ mod tests {
         let (mut scene, definition) = fixture();
         let placed = |scene: &mut Scene, base_location, value_set| {
             create_with(
-                &mut scene.document,
+                &mut scene.session.document,
                 definition,
                 Kind::Linear,
                 Vector3::ZERO,
@@ -1010,7 +1010,7 @@ mod tests {
         };
         let list = ValueSet::List(vec![1.0, 2.5, 3.0]);
         let parameter = placed(&mut scene, Some(BaseLocation::Midpoint), Some(&list));
-        let Some(ObjectType::DynamicBlock(object)) = scene.document.objects.get(&parameter) else {
+        let Some(ObjectType::DynamicBlock(object)) = scene.session.document.objects.get(&parameter) else {
             panic!("expected a dynamic block record");
         };
         let DynamicBlockData::LinearParameter(native) = &object.data else {
@@ -1021,7 +1021,7 @@ mod tests {
         assert_eq!(native.value_set.values, vec![1.0, 2.5, 3.0]);
 
         let parameter = placed(&mut scene, None, None);
-        let Some(ObjectType::DynamicBlock(object)) = scene.document.objects.get(&parameter) else {
+        let Some(ObjectType::DynamicBlock(object)) = scene.session.document.objects.get(&parameter) else {
             panic!("expected a dynamic block record");
         };
         let DynamicBlockData::LinearParameter(native) = &object.data else {
@@ -1035,7 +1035,7 @@ mod tests {
     fn distance_parameter_upright_reframe_keeps_finite_label_and_grip() {
         let (mut scene, definition) = fixture();
         create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Kind::Linear,
             Vector3::ZERO,
@@ -1043,10 +1043,10 @@ mod tests {
             Vector3::new(1.0, 0.5, 0.0),
         )
         .unwrap();
-        let before = graphic(&parameters(&scene.document, definition)[0]);
+        let before = graphic(&parameters(&scene.session.document, definition)[0]);
         let transform = Transform::from_rotation(Vector3::UNIT_X, std::f64::consts::FRAC_PI_2);
-        reframe(&mut scene.document, definition, &transform);
-        let parameter = &parameters(&scene.document, definition)[0];
+        reframe(&mut scene.session.document, definition, &transform);
+        let parameter = &parameters(&scene.session.document, definition)[0];
         assert!(parameter.offsets[0].is_finite());
         let after = graphic(parameter);
         let expected = transform.apply(before.labels[0].0);
@@ -1057,14 +1057,14 @@ mod tests {
     #[test]
     fn distance_parameter_reframe_and_editor_only_extents() {
         let (mut scene, definition) = fixture();
-        append_batch(&mut scene.document, definition);
-        let before = parameters(&scene.document, definition)
+        append_batch(&mut scene.session.document, definition);
+        let before = parameters(&scene.session.document, definition)
             .iter()
             .map(graphic)
             .collect::<Vec<_>>();
         let transform = Transform::from_translation(Vector3::new(10.0, 20.0, 0.0));
-        assert_eq!(reframe(&mut scene.document, definition, &transform), 6);
-        for (parameter, original) in parameters(&scene.document, definition).iter().zip(before) {
+        assert_eq!(reframe(&mut scene.session.document, definition, &transform), 6);
+        for (parameter, original) in parameters(&scene.session.document, definition).iter().zip(before) {
             let new = graphic(parameter);
             for ((point, _), (old, _)) in new.labels.iter().zip(original.labels) {
                 assert_eq!(*point, transform.apply(old));
@@ -1088,7 +1088,7 @@ mod value_set_tests {
     fn value_sets_are_written_only_to_a_polar_parameter() {
         let (mut scene, definition) = super::tests::fixture();
         let linear = create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Kind::Linear,
             Vector3::ZERO,
@@ -1097,7 +1097,7 @@ mod value_set_tests {
         )
         .unwrap();
         let polar = create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Kind::Polar,
             Vector3::ZERO,
@@ -1108,7 +1108,7 @@ mod value_set_tests {
 
         assert_eq!(
             set_polar_value_sets(
-                &mut scene.document,
+                &mut scene.session.document,
                 linear,
                 Some(&ValueSet::List(vec![1.0])),
                 None
@@ -1117,7 +1117,7 @@ mod value_set_tests {
         );
         assert_eq!(
             set_polar_value_sets(
-                &mut scene.document,
+                &mut scene.session.document,
                 polar,
                 Some(&ValueSet::Increment {
                     increment: 5.0,
@@ -1129,7 +1129,7 @@ mod value_set_tests {
             Ok(())
         );
 
-        let ObjectType::DynamicBlock(object) = &scene.document.objects[&polar] else {
+        let ObjectType::DynamicBlock(object) = &scene.session.document.objects[&polar] else {
             panic!("expected a dynamic block record");
         };
         let DynamicBlockData::PolarParameter(native) = &object.data else {
@@ -1145,7 +1145,7 @@ mod value_set_tests {
     fn value_sets_are_written_only_to_an_xy_parameter() {
         let (mut scene, definition) = super::tests::fixture();
         let linear = create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Kind::Linear,
             Vector3::ZERO,
@@ -1154,7 +1154,7 @@ mod value_set_tests {
         )
         .unwrap();
         let xy = create(
-            &mut scene.document,
+            &mut scene.session.document,
             definition,
             Kind::XY,
             Vector3::ZERO,
@@ -1165,7 +1165,7 @@ mod value_set_tests {
 
         assert_eq!(
             set_xy_value_sets(
-                &mut scene.document,
+                &mut scene.session.document,
                 linear,
                 Some(&ValueSet::List(vec![1.0])),
                 None
@@ -1174,7 +1174,7 @@ mod value_set_tests {
         );
         assert_eq!(
             set_xy_value_sets(
-                &mut scene.document,
+                &mut scene.session.document,
                 xy,
                 Some(&ValueSet::Increment {
                     increment: 2.0,
@@ -1186,7 +1186,7 @@ mod value_set_tests {
             Ok(())
         );
 
-        let ObjectType::DynamicBlock(object) = &scene.document.objects[&xy] else {
+        let ObjectType::DynamicBlock(object) = &scene.session.document.objects[&xy] else {
             panic!("expected a dynamic block record");
         };
         let DynamicBlockData::XYParameter(native) = &object.data else {

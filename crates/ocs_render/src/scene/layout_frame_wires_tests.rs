@@ -47,7 +47,7 @@ fn layout_of(count: u32, extra: Extra) -> Scene {
     if extra == Extra::FaceInTheModel {
         scene.add_entity(face(2.0));
     }
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
     if extra == Extra::PlotStyleShown {
         let mut settings = scene.effective_plot_settings().expect("layout settings");

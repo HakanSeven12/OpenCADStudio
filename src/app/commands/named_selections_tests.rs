@@ -108,7 +108,7 @@ fn save_rename_delete_each_undo_in_one_step() {
     assert!(
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .get_entity(lines[0])
             .is_some(),
         "the undo takes back the set, not the line"
@@ -191,9 +191,9 @@ fn a_recall_leaves_out_a_member_on_a_frozen_layer() {
     let scene = &mut app.tabs[app.active_tab].scene;
     let mut frozen = document::tables::Layer::new("FROZEN");
     frozen.flags.frozen = true;
-    let _ = scene.document.layers.add(frozen);
+    let _ = scene.session.document.layers.add(frozen);
     scene
-        .document
+        .session.document
         .get_entity_mut(lines[1])
         .unwrap()
         .common_mut()
@@ -239,7 +239,7 @@ fn recall_in_a_layout_of_a_model_space_set_selects_nothing() {
 fn bad_names_and_unknown_sets_are_refused() {
     let mut app = new_app();
     let lines = add_lines(&mut app, 1);
-    let objects = app.tabs[app.active_tab].scene.document.objects.len();
+    let objects = app.tabs[app.active_tab].scene.session.document.objects.len();
     for typed in [
         format!("NAMEDSEL SAVE A*B {}", hex(&lines)),
         "NAMEDSEL SAVE A".to_string(),
@@ -252,7 +252,7 @@ fn bad_names_and_unknown_sets_are_refused() {
         assert!(app.command_line.last_error.is_some(), "{typed} is refused");
     }
     assert_eq!(
-        app.tabs[app.active_tab].scene.document.objects.len(),
+        app.tabs[app.active_tab].scene.session.document.objects.len(),
         objects
     );
 
@@ -410,7 +410,7 @@ fn namedsel_recall_at_the_command_prompt_shows_grips() {
 }
 
 fn line_start_x(app: &OpenCADStudio, handle: Handle) -> f64 {
-    match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Line(line)) => line.start.x,
         _ => panic!("a line"),
     }
@@ -724,7 +724,7 @@ fn an_add_that_changes_nothing_in_the_block_editor_takes_no_undo_step() {
     );
     let reference = app.tabs[i]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::Insert(document::entities::Insert::new(
             "PART",
             Vector3::ZERO,

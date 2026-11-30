@@ -11,7 +11,7 @@ use std::time::Duration;
 /// is the current layout.
 fn sheet_with_ole() -> (Scene, Handle) {
     let mut scene = Scene::new();
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
     let picture = EmbeddedImage {
         bytes: crate::scene::model::gdi::test_hairline_emf(None),
@@ -79,7 +79,7 @@ fn an_ole_picture_on_a_sheet_follows_the_sheet_zoom() {
     );
 
     // A plot does not depend on the zoom: the picture plots at its own size.
-    let entity = scene.document.get_entity(handle).expect("the picture");
+    let entity = scene.session.document.get_entity(handle).expect("the picture");
     let printed = scene
         .print_underlay_image(entity)
         .expect("a picture sized to the view plots at its own size");
@@ -180,8 +180,8 @@ fn model_with_underlays() -> (Scene, Vec<Handle>) {
     let path = "memory://reseed-once-test.pdf";
     crate::scene::model::pdf_raster::register_source(path, std::sync::Arc::new(bytes));
     let mut scene = Scene::new();
-    let definition = scene.document.allocate_handle();
-    scene.document.objects.insert(
+    let definition = scene.session.document.allocate_handle();
+    scene.session.document.objects.insert(
         definition,
         document::objects::ObjectType::UnderlayDefinition(
             document::objects::UnderlayDefinition::pdf(path, "1"),
@@ -201,7 +201,7 @@ fn model_with_underlays() -> (Scene, Vec<Handle>) {
 /// Two OLE pictures on the sheet of layout "Sheet", the current layout.
 fn sheet_with_ole_pictures() -> (Scene, Vec<Handle>) {
     let mut scene = Scene::new();
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
     let handles = (0..2)
         .map(|k| {

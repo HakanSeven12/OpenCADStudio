@@ -23,13 +23,13 @@ fn fixture(
         ))],
     );
     let def = scene
-        .document
+        .session.document
         .block_records
         .get("ALIGN_INSERT")
         .unwrap()
         .handle;
     let parameter = orientation::create(
-        &mut scene.document,
+        &mut scene.session.document,
         def,
         orientation::Kind::Alignment,
         base,
@@ -37,14 +37,14 @@ fn fixture(
         base,
     )
     .unwrap();
-    orientation::set_alignment_type(&mut scene.document, def, parameter, perpendicular).unwrap();
+    orientation::set_alignment_type(&mut scene.session.document, def, parameter, perpendicular).unwrap();
     if relocated {
-        block_grips::config::set_location(&mut scene.document, def, parameter, 0, anchor).unwrap();
+        block_grips::config::set_location(&mut scene.session.document, def, parameter, 0, anchor).unwrap();
     }
     let a = plane.to_world(DVec3::new(100., 0., 0.));
     let b = plane.to_world(DVec3::new(100., 100., 0.));
     scene
-        .document
+        .session.document
         .add_entity(EntityType::Line(Line::from_points(
             Vector3::new(a.x, a.y, a.z),
             Vector3::new(b.x, b.y, b.z),
@@ -88,7 +88,7 @@ fn block_alignment_insertion_preview_matches_placement_for_native_modes_scales_a
                     if mirrored {
                         cmd.preset_scale[0] = Some(-2.);
                     }
-                    let before = scene.document.clone();
+                    let before = scene.session.document.clone();
                     let point = plane.to_world(DVec3::new(100., 20., 0.));
                     let preview = cmd.on_preview_wires(point);
                     assert!(matches!(
@@ -99,7 +99,7 @@ fn block_alignment_insertion_preview_matches_placement_for_native_modes_scales_a
                         panic!()
                     };
                     let transform =
-                        crate::scene::render_graph::insert_transform(&scene.document, &insert);
+                        crate::scene::render_graph::insert_transform(&scene.session.document, &insert);
                     let actual = transform.apply(anchor);
                     assert!(DVec3::new(actual.x, actual.y, actual.z).distance(point) < 1e-7);
                     let axis = transform.apply_rotation(Vector3::UNIT_X);
@@ -113,7 +113,7 @@ fn block_alignment_insertion_preview_matches_placement_for_native_modes_scales_a
                         let preview = DVec3::from_array(preview[0].points[index].map(f64::from));
                         assert!(preview.distance(DVec3::new(actual.x, actual.y, actual.z)) < 1e-4);
                     }
-                    assert_eq!(scene.document, before);
+                    assert_eq!(scene.session.document, before);
                 }
             }
         }
@@ -138,13 +138,13 @@ fn block_alignment_insertion_respects_active_anchor_paste_and_fresh_geometry() {
     let far = point + DVec3::X;
     assert_eq!(cmd.aligned_pose(far, [1.; 3], 0.), (far, 0.));
     let target = scene
-        .document
+        .session.document
         .entities()
         .find(|e| matches!(e, EntityType::Line(line) if line.start.x == 100.))
         .unwrap()
         .common()
         .handle;
-    scene.document.remove_entity(target);
+    scene.session.document.remove_entity(target);
     cmd.refresh_point_pick_scene(&scene);
     assert_eq!(cmd.aligned_pose(point, [1.; 3], 0.), (point, 0.));
 }

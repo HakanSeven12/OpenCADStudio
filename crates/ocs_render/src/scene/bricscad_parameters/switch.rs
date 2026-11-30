@@ -68,7 +68,7 @@ impl Scene {
         parameter: &str,
         state: &str,
     ) -> Result<bool> {
-        let document = &self.document;
+        let document = &self.session.document;
         if !can_switch(document, insert) {
             return Err(NOT_IN_MODEL_SPACE);
         }
@@ -142,7 +142,7 @@ impl Scene {
 
         let block = if target == defaults {
             master
-        } else if let Some(copy) = find_copy(&self.document, master, &target) {
+        } else if let Some(copy) = find_copy(&self.session.document, master, &target) {
             copy
         } else {
             let states: BTreeMap<String, String> =
@@ -151,16 +151,16 @@ impl Scene {
         };
         if block != shown {
             let name = self
-                .document
+                .session.document
                 .block_records
                 .iter()
                 .find(|record| record.handle == block)
                 .map(|record| record.name.clone())
                 .ok_or(UNSUPPORTED)?;
             self.repoint_representation(insert, shown, block, &name);
-            follow_attribute_definitions(&mut self.document, insert, block);
+            follow_attribute_definitions(&mut self.session.document, insert, block);
         }
-        write_entry(&mut self.document, insert, master, overrides)?;
+        write_entry(&mut self.session.document, insert, master, overrides)?;
         Ok(true)
     }
 
@@ -174,7 +174,7 @@ impl Scene {
         states: &BTreeMap<String, String>,
         listed: &BTreeSet<String>,
     ) -> Result<Handle> {
-        let document = &self.document;
+        let document = &self.session.document;
         let master_dictionary = document
             .extension_dictionary_handle(master)
             .ok_or(UNSUPPORTED)?;
@@ -212,19 +212,19 @@ impl Scene {
 
         self.define_block_raw_unbumped(&name, base, entities);
         let record = self
-            .document
+            .session.document
             .block_records
             .get_mut(&name)
             .ok_or(UNSUPPORTED)?;
         record.flags.anonymous = true;
         let copy = record.handle;
-        let copy_members = crate::scene::block_authoring::members(&self.document, copy);
+        let copy_members = crate::scene::block_authoring::members(&self.session.document, copy);
         if copy_members.len() != master_members.len() {
             return Err(UNSUPPORTED);
         }
         self.own_copied_xdicts(master_members.clone(), copy_members.clone());
 
-        let document = &mut self.document;
+        let document = &mut self.session.document;
         // A block BricsCAD never copied has no tag yet; BricsCAD gives it one
         // when it makes the first copy.
         let tag = match tag {

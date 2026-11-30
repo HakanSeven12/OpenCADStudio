@@ -133,15 +133,15 @@ impl Scene {
         if self.block_edit.block_edit_block.is_some() {
             return vec![];
         }
-        let Some(EntityType::Insert(reference)) = self.document.get_entity(insert) else {
+        let Some(EntityType::Insert(reference)) = self.session.document.get_entity(insert) else {
             return vec![];
         };
         if reference.common.owner_handle != self.interaction_block_handle() {
             return vec![];
         }
-        self.document
+        self.session.document
             .dynamic_definition_for_insert(insert)
-            .map(|definition| grips(&self.document, definition, insert))
+            .map(|definition| grips(&self.session.document, definition, insert))
             .unwrap_or_default()
     }
 }
@@ -225,20 +225,20 @@ impl Targets {
         let frozen = scene
             .interaction_viewport_frozen_layers()
             .map(|layers| layers.iter().copied().collect());
-        let annotation = if scene.active_viewport.is_some() || scene.current_layout == "Model" {
+        let annotation = if scene.session.active_viewport.is_some() || scene.session.current_layout == "Model" {
             scene.displayed_annotation_scale_handle()
         } else {
             scene.paper_annotation_scale_handle()
         };
         let graph = render_graph::RenderSceneGraph::new(
-            &scene.document,
+            &scene.session.document,
             frozen.as_ref(),
             annotation,
             scene.annotation_all_visible(),
             depths.as_ref(),
         )
         .with_annotation_scale(scene.display_settings.annotation_scale)
-        .with_viewport(scene.active_viewport);
+        .with_viewport(scene.session.active_viewport);
         graph.walk_root(
             scene.render_scene_root(scene.interaction_block_handle()),
             |entity, context| {

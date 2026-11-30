@@ -748,8 +748,8 @@ mod tests {
                 Vector3::new(2., 0., 0.),
             ))],
         );
-        let definition = scene.document.block_records.get("GRIPS").unwrap().handle;
-        let doc = &mut scene.document;
+        let definition = scene.session.document.block_records.get("GRIPS").unwrap().handle;
+        let doc = &mut scene.session.document;
         let base = Vector3::ZERO;
         let end = Vector3::new(10., 10., 0.);
         let label = Vector3::new(5., 12., 0.);
@@ -815,7 +815,7 @@ mod tests {
             )
             .unwrap();
         }
-        (scene.document, definition, parameter)
+        (scene.session.document, definition, parameter)
     }
     fn check_graph(doc: &Document, definition: Handle) {
         let handle = authoring::graph(doc, definition).unwrap().unwrap();

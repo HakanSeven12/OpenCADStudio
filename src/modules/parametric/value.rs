@@ -187,7 +187,7 @@ impl DistanceConstraintCommand {
         command_name: &'static str,
         requested_mode: DistanceMode,
     ) -> Option<Self> {
-        let entity = scene.document.get_entity(handle)?;
+        let entity = scene.session.document.get_entity(handle)?;
         let (is_circle, default_value, default_x, default_y) = match entity {
             EntityType::Line(l) => {
                 let dx = l.end.x - l.start.x;

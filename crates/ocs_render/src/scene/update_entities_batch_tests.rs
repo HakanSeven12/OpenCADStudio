@@ -8,23 +8,23 @@ use document::{EntityType, Handle};
 fn scene_with_sentinels_and_line() -> (Scene, Handle, Handle, Handle) {
     let mut scene = Scene::new();
     let bh = scene
-        .document
+        .session.document
         .add_entity(EntityType::Block(Block::new("BATCH_TEST", Vector3::ZERO)))
         .unwrap();
     let be = scene
-        .document
+        .session.document
         .add_entity(EntityType::BlockEnd(BlockEnd::new()))
         .unwrap();
     let mut line = Line::new();
     line.start = Vector3::new(0.0, 0.0, 1.0);
     line.end = Vector3::new(3.0, 4.0, 2.0);
-    let lh = scene.document.add_entity(EntityType::Line(line)).unwrap();
+    let lh = scene.session.document.add_entity(EntityType::Line(line)).unwrap();
     (scene, bh, be, lh)
 }
 
 /// Stored entity as-is — the update shape the command arms actually pass.
 fn snapshot(scene: &Scene, handle: Handle) -> EntityType {
-    scene.document.get_entity(handle).unwrap().clone()
+    scene.session.document.get_entity(handle).unwrap().clone()
 }
 
 /// The same line with an edited Z, still carrying its original handle.
@@ -81,8 +81,8 @@ fn update_entities_batch_of_block_sentinels_collapses_to_one_delta() {
     // Same final entity state either way.
     for h in [bh, be] {
         assert_eq!(
-            format!("{:?}", batched.document.get_entity(h)),
-            format!("{:?}", legacy.document.get_entity(h)),
+            format!("{:?}", batched.session.document.get_entity(h)),
+            format!("{:?}", legacy.session.document.get_entity(h)),
             "entity {h:?} differs between batched and legacy updates"
         );
     }
@@ -128,8 +128,8 @@ fn update_entities_mixed_batch_matches_legacy_states_with_one_delta() {
 
     for h in [bh, lh] {
         assert_eq!(
-            format!("{:?}", batched.document.get_entity(h)),
-            format!("{:?}", legacy.document.get_entity(h)),
+            format!("{:?}", batched.session.document.get_entity(h)),
+            format!("{:?}", legacy.session.document.get_entity(h)),
             "entity {h:?} differs between batched and legacy updates"
         );
     }

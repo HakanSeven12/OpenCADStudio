@@ -480,7 +480,7 @@ impl OpenCADStudio {
             FilterMsg::Saved(name) => {
                 let i = self.active_tab;
                 if let Some((saved, filter)) =
-                    super::saved_filters::find_saved_filter(&self.tabs[i].scene.document, &name)
+                    super::saved_filters::find_saved_filter(&self.tabs[i].scene.session.document, &name)
                 {
                     if let Some(state) = self.filter_dialog.as_mut() {
                         state.filter = filter;
@@ -713,7 +713,7 @@ impl OpenCADStudio {
     fn export_saved_filters(&mut self, path: &std::path::Path) {
         let i = self.active_tab;
         let filters: Vec<serde_json::Value> =
-            super::saved_filters::saved_filters(&self.tabs[i].scene.document)
+            super::saved_filters::saved_filters(&self.tabs[i].scene.session.document)
                 .into_iter()
                 .map(|(name, filter)| serde_json::json!({ "name": name, "filter": filter }))
                 .collect();
@@ -919,7 +919,7 @@ impl OpenCADStudio {
             .filter_matches(state.scope, &state.filter, state.invert);
         let mut layers: Vec<String> = found
             .iter()
-            .filter_map(|h| self.tabs[i].scene.document.get_entity(*h))
+            .filter_map(|h| self.tabs[i].scene.session.document.get_entity(*h))
             .map(|e| e.common().layer.clone())
             .collect();
         layers.sort_by_key(|name| name.to_lowercase());
@@ -1007,7 +1007,7 @@ impl OpenCADStudio {
         linetypes.extend(
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .line_types
                 .iter()
                 .map(|lt| lt.name.clone())
@@ -1044,7 +1044,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let Some(layer) = self.tabs[i]
             .scene
-            .document
+            .session.document
             .layers
             .iter()
             .find(|l| l.name.eq_ignore_ascii_case(name))
@@ -1168,7 +1168,7 @@ impl OpenCADStudio {
         };
         if state.layer_filter.is_some() {
             let properties = self.layer_filter_properties();
-            let count = self.tabs[i].scene.document.layers.iter().count();
+            let count = self.tabs[i].scene.session.document.layers.iter().count();
             if let Some(state) = self.filter_dialog.as_mut() {
                 state.types.clear();
                 state.properties = vec![(None, properties)];
@@ -1242,7 +1242,7 @@ impl OpenCADStudio {
             let counts = &self.tabs[i].layers.counts;
             let layers: Vec<(String, usize)> = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .iter()
                 .filter(|layer| !layer.name.starts_with('*'))
@@ -1256,7 +1256,7 @@ impl OpenCADStudio {
                 .collect();
             let all_layers: Vec<String> = self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .iter()
                 .filter(|layer| !layer.name.starts_with('*'))
@@ -1281,7 +1281,7 @@ impl OpenCADStudio {
             let reasons: Vec<String> = layers
                 .iter()
                 .map(|(name, objects)| {
-                    let layer = self.tabs[i].scene.document.layers.get(name);
+                    let layer = self.tabs[i].scene.session.document.layers.get(name);
                     match (&reason_field, &label, layer) {
                         (Some(field), Some(label), Some(layer)) => {
                             use crate::filter::PropertySource;
@@ -1315,7 +1315,7 @@ impl OpenCADStudio {
         let mut by_layer = std::collections::BTreeMap::<String, usize>::new();
         let mut focused: Vec<Handle> = Vec::new();
         for h in &matches {
-            let Some(entity) = scene.document.get_entity(*h) else {
+            let Some(entity) = scene.session.document.get_entity(*h) else {
                 continue;
             };
             let type_name = crate::entities::traits::entity_type_name(entity).to_string();
@@ -1543,7 +1543,7 @@ mod tests {
         for name in ["FAL-KULSO", "AJTO"] {
             let _ = app.tabs[i]
                 .scene
-                .document
+                .session.document
                 .layers
                 .add(document::tables::Layer::new(name));
         }
@@ -1605,8 +1605,62 @@ mod tests {
         filter(&mut app, FilterMsg::Apply);
         assert!(app.filter_dialog.is_none());
         assert!(app.tabs[i].scene.hover_highlight_handles().is_empty());
-        assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 1);
-        assert!(app.tabs[i].scene.selection_set.selected.contains(&handles[0]));
+        assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
+        assert!(app.tabs[i].scene.session.selection_set.selected.contains(&handles[0]));
+    }
+
+    /// The From object tick list fills the editor's width up to the Live
+    /// result panel, and no row shows outside its scroll area.
+    #[test]
+    fn from_object_tick_list_fills_the_editor_width() {
+        let (mut app, handles) = app_with_objects();
+        let i = app.active_tab;
+        filter(&mut app, FilterMsg::Open(None));
+        filter(&mut app, FilterMsg::PickObject);
+        let result = app.tabs[i]
+            .active_cmd
+            .as_mut()
+            .expect("picking")
+            .on_entity_pick(handles[0], glam::DVec3::ZERO);
+        let _ = app.apply_cmd_result(result);
+        let labels: Vec<String> = {
+            let sample = app.filter_dialog.as_ref().unwrap().sample.as_ref().unwrap();
+            sample
+                .rows
+                .iter()
+                .filter_map(|(c, _)| {
+                    c.property
+                        .as_ref()
+                        .map(|p| format!("{} = {}", p.label, c.value))
+                })
+                .collect()
+        };
+        assert!(!labels.is_empty());
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1600.0, 900.0),
+            app.view_main(),
+        );
+        let list = ui
+            .find(iced::widget::Id::new(view::SAMPLE_LIST_ID))
+            .expect("the tick list")
+            .bounds();
+        let live = ui.find("Live result").expect("the Live result panel").bounds();
+        let gap = live.x - (list.x + list.width);
+        assert!(
+            gap < 40.0,
+            "the tick list ends {gap} px before the Live result panel ({list:?}, {live:?})"
+        );
+        for label in &labels {
+            if let Ok(target) = ui.find(label.as_str()) {
+                if let Some(seen) = target.visible_bounds() {
+                    assert!(
+                        seen.y >= list.y - 0.5 && seen.y + seen.height <= list.y + list.height + 0.5,
+                        "{label} shows outside the list ({seen:?} vs {list:?})"
+                    );
+                }
+            }
+        }
     }
 
     /// #2611: From object hides the dialog for a pick; the object's ticked
@@ -1949,7 +2003,7 @@ mod tests {
         assert_eq!(app.filter_dialog.as_ref().unwrap().live_count, 1);
         filter(&mut app, FilterMsg::Close);
         let _ = app.update(Message::Command("FILTER Circles".into()));
-        assert_eq!(app.tabs[i].scene.selection_set.selected.len(), 1);
+        assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
         let menu = app.context_menu_context();
         let crate::ui::popup::context_menu::MenuContext::Idle { saved_filters, .. } = menu else {
             panic!("an idle right-click menu");
@@ -1988,7 +2042,7 @@ mod tests {
         // Cancel: ERASE goes on with nothing picked.
         filter(&mut app, FilterMsg::Close);
         assert!(app.tabs[i].active_cmd.is_some());
-        assert!(app.tabs[i].scene.selection_set.selected.is_empty());
+        assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
 
         let _ = app.run_command_line("'FILTER");
         let row = FilterRow::Root(0);
@@ -2000,7 +2054,7 @@ mod tests {
         assert!(app.filter_dialog.is_none());
         assert!(app.tabs[i].active_cmd.is_some(), "ERASE is back");
         let _ = app.update(Message::CommandFinalize);
-        let doc = &app.tabs[i].scene.document;
+        let doc = &app.tabs[i].scene.session.document;
         assert!(doc.get_entity(handles[1]).is_none(), "the circle is erased");
         assert!(doc.get_entity(handles[0]).is_some() && doc.get_entity(handles[2]).is_some());
     }
@@ -2299,6 +2353,9 @@ mod view {
             .into()
     }
 
+    /// The From object tick list, found by id in the layout test.
+    pub(in crate::app) const SAMPLE_LIST_ID: &str = "FILTER_SAMPLE_LIST";
+
     pub(in crate::app) fn content<'a>(
         state: &'a FilterDialogState,
         sizing: crate::ui::modal::ModalSizing,
@@ -2578,7 +2635,20 @@ mod view {
                         type_label(&sample.type_name)
                     ))
                     .size(12),
-                    scrollable(ticks).height(Length::Fixed(240.0)),
+                    // The list fills the editor's width, the scroll bar at
+                    // its right edge with room kept for it (it sat in a
+                    // narrow column beside empty space).
+                    scrollable(ticks.width(Fill).padding(iced::Padding {
+                        right: 12.0,
+                        ..Default::default()
+                    }))
+                    .id(iced::widget::Id::new(SAMPLE_LIST_ID))
+                    .width(Fill)
+                    .height(if sizing.height == Length::Fill {
+                        Length::Fill
+                    } else {
+                        Length::Fixed(240.0)
+                    }),
                     row![
                         dialog_button(t!("Add ticked conditions"), msg(FilterMsg::SampleAdd), true),
                         dialog_button(t!("Cancel"), msg(FilterMsg::SampleCancel), false),
@@ -2586,6 +2656,7 @@ mod view {
                     .spacing(6),
                 ]
                 .spacing(8)
+                .width(Fill)
                 .into()
             }
             // As tall as the rows (B3: the dialog fits its content), up to a
@@ -2689,6 +2760,11 @@ mod view {
             // A long list scrolls: at its natural size the dialog keeps a
             // modest height, and a dialog made taller gives the list the room
             // (it filled the screen and could not be made smaller).
+            // Room for the scroll bar: it covered the end of each row.
+            let names = names.width(Fill).padding(iced::Padding {
+                right: 12.0,
+                ..Default::default()
+            });
             live = live.push(scrollable(names).height(if sizing.height == Length::Fill {
                 Length::Fill
             } else {

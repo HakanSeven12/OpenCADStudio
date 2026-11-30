@@ -10,9 +10,9 @@ impl OpenCADStudio {
             return;
         };
         let scene = &mut self.tabs[i].scene;
-        let style_name = scene.document.header.current_dimstyle_name.clone();
+        let style_name = scene.session.document.header.current_dimstyle_name.clone();
         let style = scene
-            .document
+            .session.document
             .dim_styles
             .iter()
             .find(|style| style.name.eq_ignore_ascii_case(&style_name))
@@ -220,7 +220,7 @@ impl OpenCADStudio {
                 };
                 let color = match arg.as_str() {
                     "" => {
-                        let c = self.tabs[i].scene.document.header.current_entity_color;
+                        let c = self.tabs[i].scene.session.document.header.current_entity_color;
                         self.command_line.push_output(
                             crate::tf!("Current object colour: {}", describe(&c)).as_ref(),
                         );
@@ -230,7 +230,7 @@ impl OpenCADStudio {
                 };
                 match color {
                     Some(c) => {
-                        self.tabs[i].scene.document.header.current_entity_color = c;
+                        self.tabs[i].scene.session.document.header.current_entity_color = c;
                         self.ribbon.active_color = c;
                         self.tabs[i].dirty = true;
                         self.command_line.push_output(
@@ -290,7 +290,7 @@ impl OpenCADStudio {
                     "" | "LIST" | "?" => {
                         let ltypes: Vec<String> = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .line_types
                             .iter()
                             .map(|lt| format!("{} ({})", lt.name, lt.description))
@@ -320,12 +320,12 @@ impl OpenCADStudio {
                             } else {
                                 // A catalog linetype loads on first use.
                                 crate::io::linetypes::ensure_catalog_linetype(
-                                    &mut self.tabs[i].scene.document,
+                                    &mut self.tabs[i].scene.session.document,
                                     name,
                                 );
                                 self.tabs[i]
                                     .scene
-                                    .document
+                                    .session.document
                                     .line_types
                                     .iter()
                                     .find(|lt| lt.name.eq_ignore_ascii_case(name))
@@ -333,7 +333,7 @@ impl OpenCADStudio {
                             };
                             match canon {
                                 Some((nm, handle)) => {
-                                    let h = &mut self.tabs[i].scene.document.header;
+                                    let h = &mut self.tabs[i].scene.session.document.header;
                                     h.current_linetype_name = nm.clone();
                                     h.current_linetype_handle = handle;
                                     self.tabs[i].dirty = true;
@@ -423,7 +423,7 @@ impl OpenCADStudio {
                         .map(|session| session.br_handle)
                         .collect();
                     let lists = pk::purge_pass(
-                        &self.tabs[i].scene.document,
+                        &self.tabs[i].scene.session.document,
                         &open_edits,
                         kinds,
                         &self.tabs[i].active_mleader_style,
@@ -460,11 +460,11 @@ impl OpenCADStudio {
                                 scene.erase_entities(&handles);
                                 handles
                                     .iter()
-                                    .filter(|h| scene.document.get_entity(**h).is_none())
+                                    .filter(|h| scene.session.document.get_entity(**h).is_none())
                                     .count()
                             }
                             _ => {
-                                let doc = &mut scene.document;
+                                let doc = &mut scene.session.document;
                                 list.iter()
                                     .filter(|n| match kind {
                                         pk::LAYERS => doc.layers.remove(n).is_some(),
@@ -515,14 +515,14 @@ impl OpenCADStudio {
                 if kinds[pk::BLOCKS] {
                     let live_blocks: rustc_hash::FxHashSet<document::Handle> = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .block_records
                         .iter()
                         .map(|br| br.handle)
                         .collect();
                     let orphans: Vec<document::Handle> = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .objects
                         .iter()
                         .filter_map(|(h, o)| match o {
@@ -539,7 +539,7 @@ impl OpenCADStudio {
                             self.push_undo_snapshot(i, "Purge");
                         }
                         for h in &orphans {
-                            self.tabs[i].scene.document.objects.remove(h);
+                            self.tabs[i].scene.session.document.objects.remove(h);
                         }
                         n_sortents = orphans.len();
                     }
@@ -676,7 +676,7 @@ impl OpenCADStudio {
                                 let mut changed = 0usize;
                                 self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
                                     if let Some(entity) =
-                                        app.tabs[i].scene.document.get_entity_mut(handle)
+                                        app.tabs[i].scene.session.document.get_entity_mut(handle)
                                     {
                                         let common = entity.common_mut();
                                         match prop.as_str() {
@@ -742,7 +742,7 @@ impl OpenCADStudio {
             }
             "SETBYLAYER" => {
                 let command = crate::modules::draw::modify::setbylayer::SetByLayerCommand::new(
-                    self.tabs[i].scene.selection_set.selected.iter().copied().collect(),
+                    self.tabs[i].scene.session.selection_set.selected.iter().copied().collect(),
                 );
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
@@ -841,9 +841,9 @@ impl OpenCADStudio {
                 // makes the object associative.
                 let associative = |e: &document::EntityType| {
                     e.common().reactors.iter().any(|r| {
-                        scene.document.get_entity(*r).is_some()
+                        scene.session.document.get_entity(*r).is_some()
                             || scene
-                                .document
+                                .session.document
                                 .objects
                                 .get(r)
                                 .is_some_and(|o| !matches!(o, ObjectType::Group(_)))
@@ -867,7 +867,7 @@ impl OpenCADStudio {
                         if !changed.contains(&handle) {
                             continue;
                         }
-                        if let Some(target) = self.tabs[i].scene.document.get_entity_mut(handle) {
+                        if let Some(target) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
                             *target = entity;
                             changes.push((handle, crate::scene::ChangeKind::Modified));
                         }
@@ -1158,14 +1158,14 @@ impl OpenCADStudio {
                     }
                     // Point cloud settings, kept with the drawing.
                     if let Some(setting) = crate::scene::model::point_cloud::setting(&name) {
-                        let document = &self.tabs[i].scene.document;
+                        let document = &self.tabs[i].scene.session.document;
                         let current =
                             crate::scene::model::point_cloud::setting_value(document, setting);
                         match value.as_deref().map(|value| setting.check(value)) {
                             Some(Ok(new)) => {
                                 if new != current {
                                     crate::io::set_drawing_variable(
-                                        &mut self.tabs[i].scene.document,
+                                        &mut self.tabs[i].scene.session.document,
                                         setting.name,
                                         &new.to_string(),
                                     );
@@ -1305,7 +1305,7 @@ impl OpenCADStudio {
                     if name == "PELLIPSE" {
                         use crate::modules::draw::defaults;
                         // Saved in the drawing (DWG header); ELLIPSE reads it.
-                        let header = &self.tabs[i].scene.document.header;
+                        let header = &self.tabs[i].scene.session.document.header;
                         let current = i16::from(header.create_ellipse_as_polyline);
                         let prompt = crate::ui::command_line::value_prompt("PELLIPSE", &current);
                         match value
@@ -1313,7 +1313,7 @@ impl OpenCADStudio {
                             .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
                         {
                             Some(Some(mode)) => {
-                                let header = &mut self.tabs[i].scene.document.header;
+                                let header = &mut self.tabs[i].scene.session.document.header;
                                 if header.create_ellipse_as_polyline != (mode == 1) {
                                     header.create_ellipse_as_polyline = mode == 1;
                                     self.tabs[i].dirty = true;
@@ -1336,8 +1336,8 @@ impl OpenCADStudio {
                     let frame_kind = crate::scene::frame::kind_for_name(&name);
                     if name == "FRAME" || frame_kind.is_some() {
                         let current = frame_kind.map_or_else(
-                            || crate::scene::frame::master_mode(&self.tabs[i].scene.document),
-                            |kind| crate::scene::frame::mode(&self.tabs[i].scene.document, kind),
+                            || crate::scene::frame::master_mode(&self.tabs[i].scene.session.document),
+                            |kind| crate::scene::frame::mode(&self.tabs[i].scene.session.document, kind),
                         );
                         match &value {
                             Some(value) => match value.parse::<i16>() {
@@ -1349,7 +1349,7 @@ impl OpenCADStudio {
                                                     .into_iter()
                                                     .filter(|kind| {
                                                         crate::scene::frame::mode(
-                                                            &self.tabs[i].scene.document,
+                                                            &self.tabs[i].scene.session.document,
                                                             *kind,
                                                         ) != mode
                                                     })
@@ -1360,19 +1360,19 @@ impl OpenCADStudio {
                                         self.push_undo_snapshot(i, &name);
                                         if let Some(kind) = frame_kind {
                                             crate::scene::frame::set_mode(
-                                                &mut self.tabs[i].scene.document,
+                                                &mut self.tabs[i].scene.session.document,
                                                 kind,
                                                 mode,
                                             );
                                         } else {
                                             crate::scene::frame::set_master_mode(
-                                                &mut self.tabs[i].scene.document,
+                                                &mut self.tabs[i].scene.session.document,
                                                 mode,
                                             );
                                         }
                                         let changes: Vec<_> = self.tabs[i]
                                             .scene
-                                            .document
+                                            .session.document
                                             .entities()
                                             .filter_map(|entity| {
                                                 changed_kinds
@@ -1433,16 +1433,16 @@ impl OpenCADStudio {
                         .then(|| value.as_deref()?.parse::<i16>().ok())
                         .flatten()
                         .filter(|value| (0..=3).contains(value));
-                    let units_before = self.tabs[i].scene.document.header.insertion_units;
+                    let units_before = self.tabs[i].scene.session.document.header.insertion_units;
                     // The plain header variables are one table (entities::header_vars).
                     let header_var = crate::entities::header_vars::find(&name);
                     let outcome: Result<(String, bool), String> = if let Some(var) = header_var {
-                        var.read_or_write(&mut self.tabs[i].scene.document.header, value.as_deref())
+                        var.read_or_write(&mut self.tabs[i].scene.session.document.header, value.as_deref())
                     } else if let Some(var) = crate::app::sysvars::find(&name) {
                         // The ones kept in the application's settings (app::sysvars).
                         (var.run)(self, i, &name, &value)
                     } else {
-                        let h = &mut self.tabs[i].scene.document.header;
+                        let h = &mut self.tabs[i].scene.session.document.header;
                         match name.as_str() {
                             // COMPARE's overlay colours: an index, a
                             // colour name or R,G,B.
@@ -1682,7 +1682,7 @@ impl OpenCADStudio {
                             if changed {
                                 if name == "PICKSTYLE" {
                                     self.ribbon.group_selection =
-                                        self.tabs[i].scene.document.header.pick_style & 1 != 0;
+                                        self.tabs[i].scene.session.document.header.pick_style & 1 != 0;
                                 }
                                 if name == "INSUNITS" {
                                     self.tabs[i].scene.insertion_units_changed(units_before);
@@ -1772,7 +1772,7 @@ impl OpenCADStudio {
                             self.command_line.push_rejection(&e);
                             if name == "SPLFRAME" {
                                 let current =
-                                    self.tabs[i].scene.document.header.spline_frame as i32;
+                                    self.tabs[i].scene.session.document.header.spline_frame as i32;
                                 self.command_line.push_output(
                                     crate::tf!("Enter new value for {name} <{current}>:").as_ref(),
                                 );
@@ -1800,7 +1800,7 @@ impl OpenCADStudio {
                     if matches!(name.as_str(), "LUNITS" | "LUPREC" | "AUNITS" | "AUPREC") {
                         crate::entities::common::set_unit_context(
                             crate::entities::common::UnitContext::from_header(
-                                &self.tabs[i].scene.document.header,
+                                &self.tabs[i].scene.session.document.header,
                             ),
                         );
                     }
@@ -1808,14 +1808,14 @@ impl OpenCADStudio {
                     // the live Ortho / running OSNAP so the constraint + status
                     // bar follow and the save-time stamp doesn't revert them.
                     if name == "ORTHOMODE" {
-                        self.ortho_mode = self.tabs[i].scene.document.header.ortho_mode;
+                        self.ortho_mode = self.tabs[i].scene.session.document.header.ortho_mode;
                         if self.ortho_mode {
                             self.polar_mode = false;
                         }
                     }
                     if name == "OSMODE" {
                         let (modes, en) = crate::app::settings::snaps_from_osmode(
-                            self.tabs[i].scene.document.header.object_snap_mode,
+                            self.tabs[i].scene.session.document.header.object_snap_mode,
                         );
                         self.snapper.enabled = modes.into_iter().collect();
                         self.snapper.snap_enabled = en;
@@ -1831,7 +1831,7 @@ impl OpenCADStudio {
             // decides, so the two always agree.
             "FINDNONPURGEABLE" => {
                 use super::purge::{self as pk, KINDS};
-                let doc = &self.tabs[i].scene.document;
+                let doc = &self.tabs[i].scene.session.document;
                 let open_edits: Vec<document::Handle> = self.tabs[i]
                     .block_edits
                     .iter()
@@ -1993,7 +1993,7 @@ impl OpenCADStudio {
                 // Report as other CAD auditors do: "N objects audited" and
                 // "Total errors found X fixed Y".
                 let fix = cmd[6..].trim().to_uppercase().starts_with('Y');
-                let report = self.tabs[i].scene.document.audit();
+                let report = self.tabs[i].scene.session.document.audit();
                 // ponytail: first 50 issues only; the totals below cover the rest.
                 for issue in report.issues.iter().take(50) {
                     self.command_line
@@ -2002,7 +2002,7 @@ impl OpenCADStudio {
                 let mut fixed = 0;
                 if fix && !report.is_clean() {
                     self.push_undo_snapshot(i, "AUDIT");
-                    let repair = self.tabs[i].scene.document.repair();
+                    let repair = self.tabs[i].scene.session.document.repair();
                     fixed = report
                         .error_count()
                         .saturating_sub(repair.after.error_count());
@@ -2070,7 +2070,7 @@ impl OpenCADStudio {
             cmd if cmd.starts_with("CLAYER ") => {
                 let name_arg = cmd.trim_start_matches("CLAYER").trim();
                 if name_arg.is_empty() {
-                    let cur = &self.tabs[i].scene.document.header.current_layer_name;
+                    let cur = &self.tabs[i].scene.session.document.header.current_layer_name;
                     self.command_line
                         .push_output(crate::tf!("CLAYER = \"{cur}\"").as_ref());
                 } else {
@@ -2087,24 +2087,24 @@ impl OpenCADStudio {
             cmd if cmd.starts_with("CDIMSTY ") || cmd.starts_with("DIMCURRENT ") => {
                 let name_arg = cmd.split_whitespace().skip(1).collect::<Vec<_>>().join(" ");
                 if name_arg.is_empty() {
-                    let cur = &self.tabs[i].scene.document.header.current_dimstyle_name;
+                    let cur = &self.tabs[i].scene.session.document.header.current_dimstyle_name;
                     self.command_line
                         .push_output(crate::tf!("CDIMSTY = \"{cur}\"").as_ref());
                 } else {
                     let found = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .dim_styles
                         .get(&name_arg)
                         .map(|ds| (ds.handle, ds.name.clone()));
                     if let Some((handle, name)) = found {
                         // A DWG writes the current style by handle only.
-                        let header = &mut self.tabs[i].scene.document.header;
+                        let header = &mut self.tabs[i].scene.session.document.header;
                         header.current_dimstyle_handle = handle;
                         header.current_dimstyle_name = name.clone();
                         self.ribbon.active_dim_style = name;
                         crate::scene::creation_style::sync_header_dim_vars(
-                            &mut self.tabs[i].scene.document,
+                            &mut self.tabs[i].scene.session.document,
                         );
                         self.tabs[i].dirty = true;
                         self.command_line.push_output(
@@ -2120,7 +2120,7 @@ impl OpenCADStudio {
             "LTSCALE" => {
                 use crate::command::ValuePromptCommand;
 
-                let current = self.tabs[i].scene.document.header.linetype_scale;
+                let current = self.tabs[i].scene.session.document.header.linetype_scale;
 
                 self.command_line
                     .push_output(crate::tf!("LTSCALE = {current:.4}").as_ref());
@@ -2133,13 +2133,13 @@ impl OpenCADStudio {
             cmd if cmd.starts_with("LTSCALE ") => {
                 let val_str = cmd.trim_start_matches("LTSCALE").trim();
                 if val_str.is_empty() {
-                    let v = self.tabs[i].scene.document.header.linetype_scale;
+                    let v = self.tabs[i].scene.session.document.header.linetype_scale;
                     self.command_line
                         .push_output(crate::tf!("LTSCALE = {v:.4}").as_ref());
                 } else if let Ok(v) = val_str.parse::<f64>() {
                     if v > 0.0 {
                         self.push_undo_snapshot(i, "LTSCALE");
-                        self.tabs[i].scene.document.header.linetype_scale = v;
+                        self.tabs[i].scene.session.document.header.linetype_scale = v;
                         // LTSCALE affects the cached linetype geometry of the whole drawing.
                         self.tabs[i].scene.bump_geometry();
                         self.tabs[i].dirty = true;
@@ -2166,12 +2166,12 @@ impl OpenCADStudio {
             cmd if cmd.starts_with("PDMODE ") => {
                 let val_str = cmd.trim_start_matches("PDMODE").trim();
                 if val_str.is_empty() {
-                    let v = self.tabs[i].scene.document.header.point_display_mode;
+                    let v = self.tabs[i].scene.session.document.header.point_display_mode;
                     self.command_line
                         .push_output(crate::tf!("PDMODE = {v}").as_ref());
                 } else if let Ok(v) = val_str.parse::<i16>() {
                     self.push_undo_snapshot(i, "PDMODE");
-                    self.tabs[i].scene.document.header.point_display_mode = v;
+                    self.tabs[i].scene.session.document.header.point_display_mode = v;
                     // Point glyphs are built at tessellation time — rebuild them.
                     self.tabs[i].scene.invalidate_point_dependencies();
                     self.tabs[i].dirty = true;
@@ -2315,12 +2315,12 @@ impl OpenCADStudio {
             cmd if cmd.starts_with("PDSIZE ") => {
                 let val_str = cmd.trim_start_matches("PDSIZE").trim();
                 if val_str.is_empty() {
-                    let v = self.tabs[i].scene.document.header.point_display_size;
+                    let v = self.tabs[i].scene.session.document.header.point_display_size;
                     self.command_line
                         .push_output(crate::tf!("PDSIZE = {v:.4}").as_ref());
                 } else if let Ok(v) = val_str.parse::<f64>() {
                     self.push_undo_snapshot(i, "PDSIZE");
-                    self.tabs[i].scene.document.header.point_display_size = v;
+                    self.tabs[i].scene.session.document.header.point_display_size = v;
                     self.tabs[i].scene.invalidate_point_dependencies();
                     self.tabs[i].dirty = true;
                     self.command_line
@@ -2348,7 +2348,7 @@ impl OpenCADStudio {
                         .push_error(crate::t!("Usage: LWDISPLAY [ON|OFF]").as_ref()),
                     Ok(Some(v)) => {
                         self.push_undo_snapshot(i, "LWDISPLAY");
-                        self.tabs[i].scene.document.header.lineweight_display = v;
+                        self.tabs[i].scene.session.document.header.lineweight_display = v;
                         // No retessellate — the wire shader honours the flag via uniforms.
                         self.tabs[i].dirty = true;
                         self.command_line.push_output(
@@ -2356,7 +2356,7 @@ impl OpenCADStudio {
                         );
                     }
                     Ok(None) => {
-                        let v = self.tabs[i].scene.document.header.lineweight_display;
+                        let v = self.tabs[i].scene.session.document.header.lineweight_display;
                         self.command_line.push_output(
                             crate::tf!("LWDISPLAY = {}", if v { "ON" } else { "OFF" }).as_ref(),
                         );
@@ -2376,13 +2376,13 @@ impl OpenCADStudio {
                 let value = cmd.trim_start_matches("LWEIGHT").trim();
                 if value.is_empty() {
                     let current = document::types::LineWeight::from_value(
-                        self.tabs[i].scene.document.header.current_line_weight,
+                        self.tabs[i].scene.session.document.header.current_line_weight,
                     );
                     self.command_line.push_output(
                         crate::tf!("LWEIGHT = {}", lineweight_label(current)).as_ref(),
                     );
                 } else if let Some(lw) = parse_lineweight(value) {
-                    self.tabs[i].scene.document.header.current_line_weight = lw.value();
+                    self.tabs[i].scene.session.document.header.current_line_weight = lw.value();
                     self.tabs[i].dirty = true;
                     self.ribbon.active_lineweight = lw;
                     self.refresh_properties();
@@ -2399,7 +2399,7 @@ impl OpenCADStudio {
                 if val_str.is_empty() {
                     let v = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .current_entity_linetype_scale;
                     self.command_line
@@ -2408,7 +2408,7 @@ impl OpenCADStudio {
                     if v > 0.0 {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .header
                             .current_entity_linetype_scale = v;
                         self.tabs[i].dirty = true;
@@ -2448,7 +2448,7 @@ impl OpenCADStudio {
                 None => {
                     let current = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .current_annotation_scale
                         .clone();
@@ -2460,7 +2460,7 @@ impl OpenCADStudio {
                     if value.is_empty() {
                         let current = self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .header
                             .current_annotation_scale
                             .clone();
@@ -2473,7 +2473,7 @@ impl OpenCADStudio {
                             self.tabs[i].dirty = true;
                             let current = self.tabs[i]
                                 .scene
-                                .document
+                                .session.document
                                 .header
                                 .current_annotation_scale
                                 .clone();
@@ -2571,7 +2571,7 @@ impl OpenCADStudio {
                 }
             }
             "HPLAYER" => {
-                let current = crate::io::drawing_variable(&self.tabs[i].scene.document, "HPLAYER")
+                let current = crate::io::drawing_variable(&self.tabs[i].scene.session.document, "HPLAYER")
                     .unwrap_or_default();
                 match value {
                     None => {
@@ -2583,14 +2583,14 @@ impl OpenCADStudio {
                         let value = value.trim();
                         if value.is_empty() || value == "." {
                             crate::io::set_drawing_variable(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 "HPLAYER",
                                 "",
                             );
                             self.command_line.push_output("HPLAYER = .");
-                        } else if self.tabs[i].scene.document.layers.get(value).is_some() {
+                        } else if self.tabs[i].scene.session.document.layers.get(value).is_some() {
                             crate::io::set_drawing_variable(
-                                &mut self.tabs[i].scene.document,
+                                &mut self.tabs[i].scene.session.document,
                                 "HPLAYER",
                                 value,
                             );
@@ -2676,7 +2676,7 @@ impl OpenCADStudio {
             self.tabs[i].rename_layer(&old_name, &new_name)
         } else if known {
             rename_symbol(
-                &mut self.tabs[i].scene.document,
+                &mut self.tabs[i].scene.session.document,
                 type_str,
                 &old_name,
                 &new_name,
@@ -2954,13 +2954,13 @@ mod tests {
         let i = app.active_tab;
 
         let _ = app.run_command_line("SETVAR ISOLINES 32767");
-        assert_eq!(app.tabs[i].scene.document.header.isolines, 64);
+        assert_eq!(app.tabs[i].scene.session.document.header.isolines, 64);
 
         let _ = app.run_command_line("SETVAR ISOLINES 8");
-        assert_eq!(app.tabs[i].scene.document.header.isolines, 8);
+        assert_eq!(app.tabs[i].scene.session.document.header.isolines, 8);
 
         let _ = app.run_command_line("SETVAR ISOLINES -3");
-        assert_eq!(app.tabs[i].scene.document.header.isolines, 0);
+        assert_eq!(app.tabs[i].scene.session.document.header.isolines, 0);
     }
 
     /// `SETVAR LUPREC` / `AUPREC` stored any parseable `i16` verbatim. The
@@ -2973,16 +2973,16 @@ mod tests {
         let i = app.active_tab;
 
         let _ = app.run_command_line("SETVAR LUPREC 30000");
-        assert_eq!(app.tabs[i].scene.document.header.linear_unit_precision, 8);
+        assert_eq!(app.tabs[i].scene.session.document.header.linear_unit_precision, 8);
 
         let _ = app.run_command_line("SETVAR AUPREC 30000");
-        assert_eq!(app.tabs[i].scene.document.header.angular_unit_precision, 8);
+        assert_eq!(app.tabs[i].scene.session.document.header.angular_unit_precision, 8);
 
         let _ = app.run_command_line("SETVAR LUPREC -3");
-        assert_eq!(app.tabs[i].scene.document.header.linear_unit_precision, 0);
+        assert_eq!(app.tabs[i].scene.session.document.header.linear_unit_precision, 0);
 
         let _ = app.run_command_line("SETVAR LUPREC 5");
-        assert_eq!(app.tabs[i].scene.document.header.linear_unit_precision, 5);
+        assert_eq!(app.tabs[i].scene.session.document.header.linear_unit_precision, 5);
     }
 
     #[test]
@@ -3295,21 +3295,21 @@ mod scale_validation_tests {
                 app.automation_op(r#"{"op":"new"}"#);
                 let i = app.active_tab;
                 let before = if name == "LTSCALE" {
-                    app.tabs[i].scene.document.header.linetype_scale
+                    app.tabs[i].scene.session.document.header.linetype_scale
                 } else {
                     app.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .current_entity_linetype_scale
                 };
                 let _ = app.run_command_line(&entry);
                 let after = if name == "LTSCALE" {
-                    app.tabs[i].scene.document.header.linetype_scale
+                    app.tabs[i].scene.session.document.header.linetype_scale
                 } else {
                     app.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .current_entity_linetype_scale
                 };
@@ -3343,10 +3343,10 @@ impl OpenCADStudio {
             let mut index = 0;
             while index < handles.len() {
                 let children =
-                    match self.tabs[i].scene.document.get_entity(handles[index]) {
+                    match self.tabs[i].scene.session.document.get_entity(handles[index]) {
                         Some(document::EntityType::Insert(insert)) => self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .block_records
                             .get(&insert.block_name)
                             .map(|block| block.entity_handles.clone())
@@ -3369,7 +3369,7 @@ impl OpenCADStudio {
         let has_changes = handles.iter().any(|handle| {
             self.tabs[i]
                 .scene
-                .document
+                .session.document
                 .get_entity(*handle)
                 .is_some_and(|entity| {
                     let mut common = entity.common().clone();
@@ -3389,7 +3389,7 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "SETBYLAYER");
         let mut changed = Vec::new();
         for handle in &handles {
-            if let Some(entity) = self.tabs[i].scene.document.get_entity_mut(*handle) {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*handle) {
                 if crate::modules::draw::modify::setbylayer::apply_mask(
                     entity.common_mut(),
                     mask,
@@ -3484,7 +3484,7 @@ impl OpenCADStudio {
         }
         let name = format!("USER{kind}{}", slot + 1);
         let tab = &mut self.tabs[i];
-        let h = &mut tab.scene.document.header;
+        let h = &mut tab.scene.session.document.header;
         let current = match kind {
             'I' => int(h, slot).to_string(),
             'R' => real(h, slot).to_string(),

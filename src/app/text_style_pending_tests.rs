@@ -15,7 +15,7 @@ use crate::ui::style::textstyle::TextStyleMsg;
 fn drawing(names: &[&str]) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     for name in names {
         let mut style = TextStyle::new(*name);
         style.height = 2.5;
@@ -30,7 +30,7 @@ fn add_text(app: &mut OpenCADStudio, style: &str, height: f64, width: f64) -> Ha
     text.style = style.to_string();
     text.height = height;
     text.width_factor = width;
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     doc.add_entity(EntityType::Text(text)).unwrap()
 }
 
@@ -38,7 +38,7 @@ fn add_mtext(app: &mut OpenCADStudio, style: &str, value: &str) -> Handle {
     let mut mtext = MText::with_value(value, Vector3::ZERO);
     mtext.style = style.to_string();
     mtext.height = 2.5;
-    let doc = &mut app.tabs[app.active_tab].scene.document;
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
     doc.add_entity(EntityType::MText(Box::new(mtext))).unwrap()
 }
 
@@ -77,14 +77,14 @@ fn lines(change: &StyleChange) -> Vec<String> {
 fn style<'a>(app: &'a OpenCADStudio, name: &str) -> &'a TextStyle {
     app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .text_styles
         .get(name)
         .unwrap()
 }
 
 fn text(app: &OpenCADStudio, handle: Handle) -> (f64, f64) {
-    match app.tabs[app.active_tab].scene.document.get_entity(handle) {
+    match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Text(t)) => (t.height, t.width_factor),
         other => panic!("not a text: {other:?}"),
     }
@@ -304,7 +304,7 @@ fn apply_without_a_change_changes_nothing() {
     stored.oblique_angle = 0.1;
     *app.tabs[app.active_tab]
         .scene
-        .document
+        .session.document
         .text_styles
         .get_mut("Notes")
         .unwrap() = stored.clone();

@@ -88,7 +88,7 @@ impl OpenCADStudio {
             self.refresh_properties();
             return Task::none();
         }
-        let mut staged = self.tabs[i].scene.document.clone();
+        let mut staged = self.tabs[i].scene.session.document.clone();
         match crate::scene::block_construction::set(
             &mut staged,
             definition,

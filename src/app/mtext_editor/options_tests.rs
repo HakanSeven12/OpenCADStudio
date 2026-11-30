@@ -14,14 +14,14 @@ fn existing(mt: MText) -> (OpenCADStudio, Handle) {
     let value = mt.value.clone();
     let h = app.tabs[1]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::MText(Box::new(mt)))
         .unwrap();
     app.open_mtext_editor(DVec3::ZERO, Some(h), &value, height, None);
     (app, h)
 }
 fn stored(app: &OpenCADStudio, h: Handle) -> MText {
-    match app.tabs[1].scene.document.get_entity(h) {
+    match app.tabs[1].scene.session.document.get_entity(h) {
         Some(EntityType::MText(t)) => (**t).clone(),
         _ => panic!("MTEXT"),
     }
@@ -101,9 +101,9 @@ fn drawing_background_keeps_the_stored_colour_and_undo_steps_back() {
 fn the_mask_is_drawn_once_switched_on() {
     let wires = |app: &OpenCADStudio, h: Handle| {
         let scene = &app.tabs[1].scene;
-        let entity = scene.document.get_entity(h).unwrap().clone();
+        let entity = scene.session.document.get_entity(h).unwrap().clone();
         crate::scene::convert::tessellate::tessellate(
-            &scene.document,
+            &scene.session.document,
             h,
             &entity,
             false,
@@ -155,7 +155,7 @@ fn a_mask_survives_dwg_2004_and_later_and_dxf() {
     ] {
         for ext in ["dwg", "dxf"] {
             let bytes =
-                crate::io::save_to_bytes(&app.tabs[1].scene.document, ext, version).expect("save");
+                crate::io::save_to_bytes(&app.tabs[1].scene.session.document, ext, version).expect("save");
             let doc = crate::io::load_bytes(&format!("mask.{ext}"), bytes).expect("load");
             let Some(EntityType::MText(t)) = doc.get_entity(h) else {
                 panic!()
@@ -186,7 +186,7 @@ fn multileader_text_has_neither_option() {
     let ml = document::entities::MultiLeader::default();
     let h = app.tabs[1]
         .scene
-        .document
+        .session.document
         .add_entity(EntityType::MultiLeader(Box::new(ml)))
         .unwrap();
     app.open_mtext_editor(DVec3::ZERO, Some(h), "x", 2.5, None);
@@ -217,7 +217,7 @@ fn direction_normal_vertical_and_by_style_are_saved_and_undone() {
     for version in [DxfVersion::AC1015, DxfVersion::AC1032] {
         for ext in ["dwg", "dxf"] {
             let bytes =
-                crate::io::save_to_bytes(&app.tabs[1].scene.document, ext, version).unwrap();
+                crate::io::save_to_bytes(&app.tabs[1].scene.session.document, ext, version).unwrap();
             let doc = crate::io::load_bytes(&format!("dir.{ext}"), bytes).unwrap();
             let Some(EntityType::MText(t)) = doc.get_entity(h) else {
                 panic!()

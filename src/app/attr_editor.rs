@@ -186,7 +186,7 @@ impl OpenCADStudio {
     /// attribute but the constant ones. `None` when it is not a block
     /// reference.
     fn attr_editor_rows_of(&self, i: usize, handle: Handle) -> Option<(String, Vec<AttrRow>)> {
-        let doc = &self.tabs[i].scene.document;
+        let doc = &self.tabs[i].scene.session.document;
         let Some(EntityType::Insert(ins)) = doc.get_entity(handle) else {
             return None;
         };
@@ -224,7 +224,7 @@ impl OpenCADStudio {
             });
         }
         if !matches!(
-            self.tabs[i].scene.document.get_entity(handle),
+            self.tabs[i].scene.session.document.get_entity(handle),
             Some(EntityType::Insert(_))
         ) {
             return Some(match (classic, reselect) {
@@ -266,7 +266,7 @@ impl OpenCADStudio {
             .collect();
         if let [handle] = selected[..] {
             let is_insert = matches!(
-                self.tabs[i].scene.document.get_entity(handle),
+                self.tabs[i].scene.session.document.get_entity(handle),
                 Some(EntityType::Insert(_))
             );
             if is_insert {
@@ -306,7 +306,7 @@ impl OpenCADStudio {
         let Some((block, rows)) = self.attr_editor_rows_of(i, handle) else {
             return;
         };
-        let Some(applied) = self.tabs[i].scene.document.get_entity_arc(handle) else {
+        let Some(applied) = self.tabs[i].scene.session.document.get_entity_arc(handle) else {
             return;
         };
         match self.attr_editor_session.as_mut() {
@@ -368,7 +368,7 @@ impl OpenCADStudio {
         };
         let applied = Arc::clone(&session.applied);
         let rows = self.attr_editor_rows.clone();
-        let doc = &mut self.tabs[i].scene.document;
+        let doc = &mut self.tabs[i].scene.session.document;
         doc.replace_entity_arc(handle, applied);
         let mut annotative = Vec::new();
         if let Some(EntityType::Insert(ins)) = doc.get_entity_mut(handle) {
@@ -441,13 +441,13 @@ impl OpenCADStudio {
             .map(|r| (r.index, r.field.clone(), r.value.clone()))
             .collect();
         for (index, field, value) in fielded {
-            let attr_handle = match self.tabs[i].scene.document.get_entity(handle) {
+            let attr_handle = match self.tabs[i].scene.session.document.get_entity(handle) {
                 Some(EntityType::Insert(ins)) => ins.attributes.get(index).map(|a| a.common.handle),
                 _ => None,
             };
             if let Some(attr_handle) = attr_handle.filter(|h| !h.is_null()) {
                 crate::entities::field::set_text_field(
-                    &mut self.tabs[i].scene.document,
+                    &mut self.tabs[i].scene.session.document,
                     attr_handle,
                     field,
                     &value,
@@ -457,7 +457,7 @@ impl OpenCADStudio {
         for row in &mut self.attr_editor_rows {
             row.field_changed = false;
         }
-        let applied = self.tabs[i].scene.document.get_entity_arc(handle);
+        let applied = self.tabs[i].scene.session.document.get_entity_arc(handle);
         if let (Some(session), Some(applied)) = (self.attr_editor_session.as_mut(), applied) {
             session.applied = applied;
             session.applied_rows = self.attr_editor_rows.clone();
@@ -477,7 +477,7 @@ impl OpenCADStudio {
                     if i < self.tabs.len() {
                         self.tabs[i]
                             .scene
-                            .document
+                            .session.document
                             .replace_entity_arc(handle, Arc::clone(&session.applied));
                         self.tabs[i]
                             .scene
@@ -491,7 +491,7 @@ impl OpenCADStudio {
                 }
                 let unchanged = self.tabs[i].history.pending.as_ref().is_some_and(|_| {
                     self.attr_editor_handle.is_none_or(|h| {
-                        let now = self.tabs[i].scene.document.get_entity_arc(h);
+                        let now = self.tabs[i].scene.session.document.get_entity_arc(h);
                         now.is_some_and(|now| Arc::ptr_eq(&now, &session.applied))
                     })
                 });
@@ -619,7 +619,7 @@ impl OpenCADStudio {
                 let height = row.height.trim().parse::<f64>().ok().filter(|h| *h > 0.0).unwrap_or(2.5);
                 let pos = self
                     .attr_editor_handle
-                    .and_then(|h| match self.tabs[i].scene.document.get_entity(h) {
+                    .and_then(|h| match self.tabs[i].scene.session.document.get_entity(h) {
                         Some(EntityType::Insert(ins)) => ins.attributes.get(row.index).map(|a| {
                             glam::DVec3::new(a.insertion_point.x, a.insertion_point.y, a.insertion_point.z)
                         }),

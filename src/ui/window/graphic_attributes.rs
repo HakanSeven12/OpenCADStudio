@@ -188,12 +188,12 @@ impl GraphicAttributesState {
         let key = scene.epochs.geometry_epoch;
         let mut cache = self.fill_index.borrow_mut();
         if cache.as_ref().is_none_or(|(cached, _)| *cached != key) {
-            *cache = Some((key, FillIndex::build(&scene.document)));
+            *cache = Some((key, FillIndex::build(&scene.session.document)));
         }
         let index = &cache.as_ref().expect("fill index was just built").1;
         (
-            index.fill_handles(&scene.document, selected),
-            index.current(&scene.document, selected),
+            index.fill_handles(&scene.session.document, selected),
+            index.current(&scene.session.document, selected),
         )
     }
 
@@ -1277,7 +1277,7 @@ pub fn view<'a>(
     side: DockSide,
     gradient_color_picking: bool,
 ) -> Element<'a, Message> {
-    let document = &scene.document;
+    let document = &scene.session.document;
     let selected = scene.selected_handles_in_order();
     let draw_depth = scene.draw_depth_map();
     let draw_depth = draw_depth.as_ref();

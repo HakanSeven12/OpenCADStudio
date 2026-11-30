@@ -23,7 +23,7 @@ fn choice(app: &OpenCADStudio) -> (BlockParameterKey, usize) {
 fn block_lookup_expression_authoring_audit_history_and_literal_persistence() {
     let (mut app, def, parameter) = lookup_editor_fixture();
     let i = app.active_tab;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BLOOKUPTABLE");
     edit_lookup(&mut app);
@@ -34,7 +34,7 @@ fn block_lookup_expression_authoring_audit_history_and_literal_persistence() {
     let _ = app.update(Message::BlockLookup(A::Apply));
     assert!(app.block_lookup.is_none());
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
-    let authored = app.tabs[i].scene.document.clone();
+    let authored = app.tabs[i].scene.session.document.clone();
     assert_eq!(
         lookup::table(&authored, def, parameter)
             .unwrap()
@@ -44,9 +44,9 @@ fn block_lookup_expression_authoring_audit_history_and_literal_persistence() {
         literal
     );
     app.undo_steps(1);
-    assert!(app.tabs[i].scene.document == before);
+    assert!(app.tabs[i].scene.session.document == before);
     app.redo_steps(1);
-    assert!(app.tabs[i].scene.document == authored);
+    assert!(app.tabs[i].scene.session.document == authored);
     for extension in ["dwg", "dxf"] {
         let bytes = crate::io::save_to_bytes(&authored, extension, authored.version).unwrap();
         let loaded =
@@ -66,7 +66,7 @@ fn block_lookup_expression_authoring_audit_history_and_literal_persistence() {
     assert!(app.block_lookup.as_ref().unwrap().error.is_some());
     let _ = app.update(Message::BlockLookup(A::Apply));
     assert!(app.block_lookup.is_some());
-    assert!(app.tabs[i].scene.document == authored);
+    assert!(app.tabs[i].scene.session.document == authored);
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     let _ = app.update(Message::CloseModal);
 }
@@ -108,7 +108,7 @@ fn block_lookup_dialog_names_an_empty_cell_without_blaming_control_characters() 
 fn an_invalid_lookup_table_offers_to_discard_and_close() {
     let (mut app, _, _) = lookup_editor_fixture();
     let i = app.active_tab;
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.dispatch_command("BLOOKUPTABLE");
     edit_lookup(&mut app);
@@ -141,7 +141,7 @@ fn an_invalid_lookup_table_offers_to_discard_and_close() {
     let _ = app.update(Message::BlockLookup(A::DiscardClose));
     assert!(app.block_lookup.is_none());
     assert!(app.active_modal.is_none(), "the dialog actually leaves");
-    assert!(app.tabs[i].scene.document == before, "nothing was applied");
+    assert!(app.tabs[i].scene.session.document == before, "nothing was applied");
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
 }
 
@@ -150,10 +150,10 @@ fn block_lookup_range_and_formula_properties_evaluate_in_drawing_and_test_block(
     for testing in [false, true] {
         let (mut app, def, lookup) = lookup_editor_fixture();
         let source = app.active_tab;
-        let input = actions::all_parameters(&app.tabs[source].scene.document, def)[0].handle;
+        let input = actions::all_parameters(&app.tabs[source].scene.session.document, def)[0].handle;
         let member = members(&app)[0];
         actions::create(
-            &mut app.tabs[source].scene.document,
+            &mut app.tabs[source].scene.session.document,
             def,
             actions::Kind::Move,
             input,
@@ -163,7 +163,7 @@ fn block_lookup_range_and_formula_properties_evaluate_in_drawing_and_test_block(
         .unwrap();
         let reference = app.tabs[source]
             .scene
-            .document
+            .session.document
             .entities()
             .find_map(|e| match e {
                 EntityType::Insert(i) if i.block_name == "EDIT_ME" => Some(i.common.handle),
@@ -194,7 +194,7 @@ fn block_lookup_range_and_formula_properties_evaluate_in_drawing_and_test_block(
         app.tabs[i].selected_handle = Some(insert);
         app.refresh_properties();
         assert_eq!(choice(&app).1, 0);
-        let source_before = app.tabs[source].scene.document.clone();
+        let source_before = app.tabs[source].scene.session.document.clone();
         let depth = app.tabs[i].history.undo_stack.len();
         let (key, _) = choice(&app);
         let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 1 }));
@@ -202,14 +202,14 @@ fn block_lookup_range_and_formula_properties_evaluate_in_drawing_and_test_block(
         let (key, _) = choice(&app);
         let _ = app.update(Message::Prop(PropMsg::BlockChoice { key, index: 0 }));
         assert_eq!(choice(&app).1, 0);
-        let p = actions::all_parameters(&app.tabs[i].scene.document, def)
+        let p = actions::all_parameters(&app.tabs[i].scene.session.document, def)
             .into_iter()
             .find(|p| p.handle == input)
             .unwrap();
         let frame = if testing {
-            actions::instance::test_frame(&app.tabs[i].scene.document, insert, &p)
+            actions::instance::test_frame(&app.tabs[i].scene.session.document, insert, &p)
         } else {
-            actions::instance::frame(&app.tabs[i].scene.document, insert, &p)
+            actions::instance::frame(&app.tabs[i].scene.session.document, insert, &p)
         }
         .unwrap();
         assert!(frame.end.distance(frame.base) < 6. && frame.end.distance(frame.base) > 5.9);
@@ -221,7 +221,7 @@ fn block_lookup_range_and_formula_properties_evaluate_in_drawing_and_test_block(
         assert_eq!(choice(&app).1, 1);
         app.redo_steps(1);
         assert_eq!(choice(&app).1, 0);
-        let table = lookup::table(&app.tabs[i].scene.document, def, lookup)
+        let table = lookup::table(&app.tabs[i].scene.session.document, def, lookup)
             .unwrap()
             .unwrap()
             .1;
@@ -230,7 +230,7 @@ fn block_lookup_range_and_formula_properties_evaluate_in_drawing_and_test_block(
             ["[2,6)", "Range", "=pow(2,3)", "Formula"]
         );
         if testing {
-            assert!(app.tabs[source].scene.document == source_before);
+            assert!(app.tabs[source].scene.session.document == source_before);
         }
     }
 }
@@ -239,7 +239,7 @@ fn block_lookup_range_and_formula_properties_evaluate_in_drawing_and_test_block(
 fn block_lookup_input_rename_properties_rewrite_and_undo_the_native_table_together() {
     let (mut app, def, lookup) = lookup_editor_fixture();
     let i = app.active_tab;
-    let input = actions::all_parameters(&app.tabs[i].scene.document, def)[0].handle;
+    let input = actions::all_parameters(&app.tabs[i].scene.session.document, def)[0].handle;
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 3,0 0,1");
     let _ = app.dispatch_command("BLOOKUPTABLE");
     edit_lookup(&mut app);
@@ -258,14 +258,14 @@ fn block_lookup_input_rename_properties_rewrite_and_undo_the_native_table_togeth
     assert!(app.block_lookup.is_none());
     app.tabs[i].selected_authoring = Some(input);
     app.refresh_properties();
-    let before = app.tabs[i].scene.document.clone();
+    let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
     let _ = app.update(Message::Prop(PropMsg::GeomInput {
         field: "authoring_name",
         value: "Panel width".into(),
     }));
     let _ = app.update(Message::Prop(PropMsg::GeomCommit("authoring_name")));
-    let changed = app.tabs[i].scene.document.clone();
+    let changed = app.tabs[i].scene.session.document.clone();
     assert_eq!(
         lookup::table(&changed, def, lookup)
             .unwrap()
@@ -276,7 +276,7 @@ fn block_lookup_input_rename_properties_rewrite_and_undo_the_native_table_togeth
     );
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     app.undo_steps(1);
-    assert!(app.tabs[i].scene.document == before);
+    assert!(app.tabs[i].scene.session.document == before);
     app.redo_steps(1);
-    assert!(app.tabs[i].scene.document == changed);
+    assert!(app.tabs[i].scene.session.document == changed);
 }

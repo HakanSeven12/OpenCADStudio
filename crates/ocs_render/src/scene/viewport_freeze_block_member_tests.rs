@@ -23,10 +23,10 @@ fn sheet_over_a_block_with_a_line_on_green() -> (Scene, Handle) {
     let mut scene = Scene::new();
     for name in ["REF", "GREEN"] {
         let mut layer = Layer::new(name);
-        layer.handle = scene.document.allocate_handle();
-        scene.document.layers.add(layer).unwrap();
+        layer.handle = scene.session.document.allocate_handle();
+        scene.session.document.layers.add(layer).unwrap();
     }
-    let green = scene.document.layers.get("GREEN").unwrap().handle;
+    let green = scene.session.document.layers.get("GREEN").unwrap().handle;
     scene
         .define_block_from_owned_entities(
             vec![line_on("GREEN", 0.0), line_on("0", 1.0)],
@@ -38,7 +38,7 @@ fn sheet_over_a_block_with_a_line_on_green() -> (Scene, Handle) {
     placed.common.layer = "REF".into();
     scene.add_entity(EntityType::Insert(placed));
 
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
     (scene, green)
 }
@@ -187,9 +187,9 @@ fn the_results_made_from_replaced_sets_are_let_go() {
 fn freezing_a_layer_no_block_line_is_on_takes_no_hold_on_the_set() {
     let (mut scene, _) = sheet_over_a_block_with_a_line_on_green();
     let mut layer = Layer::new("EMPTY");
-    layer.handle = scene.document.allocate_handle();
-    scene.document.layers.add(layer).unwrap();
-    let empty = scene.document.layers.get("EMPTY").unwrap().handle;
+    layer.handle = scene.session.document.allocate_handle();
+    scene.session.document.layers.add(layer).unwrap();
+    let empty = scene.session.document.layers.get("EMPTY").unwrap().handle;
     let viewport = viewport_at(&mut scene, 0.0, 40.0, vec![empty]);
 
     // Nothing to leave out: the viewport draws the resident set itself, and

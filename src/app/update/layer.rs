@@ -20,7 +20,7 @@ impl OpenCADStudio {
                     if !targets.is_empty() {
                         let undo = self.begin_layer_undo(i, "LAYER OFF/ON", &targets);
                         for name in &targets {
-                            if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 dl.flags.off = !on;
                             }
                             if let Some(pl) = self.tabs[i]
@@ -67,7 +67,7 @@ impl OpenCADStudio {
                     if !targets.is_empty() {
                         let undo = self.begin_layer_undo(i, "LAYER LOCK/UNLOCK", &targets);
                         for name in &targets {
-                            if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 dl.flags.locked = locked;
                             }
                             if let Some(pl) = self.tabs[i]
@@ -110,7 +110,7 @@ impl OpenCADStudio {
                 if frozen == Some(true) {
                     let current = self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .header
                         .current_layer_name
                         .clone();
@@ -126,7 +126,7 @@ impl OpenCADStudio {
                     if !targets.is_empty() {
                         let undo = self.begin_layer_undo(i, "LAYER FREEZE", &targets);
                         for name in &targets {
-                            if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 if frozen {
                                     dl.freeze();
                                 } else {
@@ -177,7 +177,7 @@ impl OpenCADStudio {
                         let undo = self.begin_layer_undo(i, "LAYER PLOT/NOPLOT", &targets);
 
                         for name in &targets {
-                            if let Some(layer) = self.tabs[i].scene.document.layers.get_mut(name) {
+                            if let Some(layer) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 layer.is_plottable = plottable;
                             }
 
@@ -332,16 +332,16 @@ impl OpenCADStudio {
                     let mut undo = self.begin_layer_undo(i, "LAYER LINETYPE", &names);
                     if !self.tabs[i]
                         .scene
-                        .document
+                        .session.document
                         .line_types
                         .iter()
                         .any(|entry| entry.name.eq_ignore_ascii_case(&lt))
                     {
-                        undo.capture_structure(&mut self.tabs[i].scene.document);
+                        undo.capture_structure(&mut self.tabs[i].scene.session.document);
                         let _ = self.ensure_tab_catalog_linetype(i, &lt);
                     }
                     for name in &names {
-                        if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                        if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                             dl.line_type = lt.clone();
                         }
                     }
@@ -363,7 +363,7 @@ impl OpenCADStudio {
                 if !names.is_empty() {
                     let undo = self.begin_layer_undo(i, "LAYER LINEWEIGHT", &names);
                     for name in &names {
-                        if let Some(dl) = self.tabs[i].scene.document.layers.get_mut(name) {
+                        if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                             dl.line_weight = lw;
                         }
                     }

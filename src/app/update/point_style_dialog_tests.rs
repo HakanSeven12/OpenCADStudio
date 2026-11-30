@@ -6,12 +6,12 @@
         let mut app = OpenCADStudio::new_for_test();
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .header
             .point_display_mode = mode;
         app.tabs[app.active_tab]
             .scene
-            .document
+            .session.document
             .header
             .point_display_size = size;
         app.begin_point_style_dialog();
@@ -27,7 +27,7 @@
         let _ = app.update(Message::PointStyleApplySize);
         let _ = app.update(Message::CloseModal);
 
-        let header = &app.tabs[app.active_tab].scene.document.header;
+        let header = &app.tabs[app.active_tab].scene.session.document.header;
         assert_eq!(header.point_display_mode, 2);
         assert_eq!(header.point_display_size, 3.0);
     }
@@ -43,7 +43,7 @@
         assert_eq!(
             app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .header
                 .point_display_size,
             3.0
@@ -56,7 +56,7 @@
         assert_eq!(
             app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .header
                 .point_display_mode,
             2
@@ -73,7 +73,7 @@
         let _ = app.update(Message::PointStyleSizeInput("8".into()));
         let _ = app.update(Message::PointStyleOk);
 
-        let header = &app.tabs[i].scene.document.header;
+        let header = &app.tabs[i].scene.session.document.header;
         assert_eq!(header.point_display_mode, 35);
         assert_eq!(header.point_display_size, 8.0);
         assert_eq!(app.tabs[i].history.undo_stack.len(), undo_depth + 1);
@@ -92,7 +92,7 @@
         assert_eq!(
             app.tabs[app.active_tab]
                 .scene
-                .document
+                .session.document
                 .header
                 .point_display_size,
             -5.0

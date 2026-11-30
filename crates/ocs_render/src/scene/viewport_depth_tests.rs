@@ -28,7 +28,7 @@ fn a_viewport_target_above_the_drawing_keeps_the_drawing_in_depth() {
     line.end = Vector3::new(1005.0, 2004.0, 0.0);
     scene.add_entity(EntityType::Line(line));
 
-    scene.document.add_layout("Sheet").expect("unique layout");
+    scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
 
     // The two view heights of one row of detail viewports: 13.0043 kept

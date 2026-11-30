@@ -368,7 +368,7 @@ impl super::OpenCADStudio {
         if self.reject_locked_edit(i, handle) {
             return Task::none();
         }
-        let Some(source) = self.tabs[i].scene.document.get_entity(handle).cloned() else {
+        let Some(source) = self.tabs[i].scene.session.document.get_entity(handle).cloned() else {
             return Task::none();
         };
         if !matches!(source, EntityType::Solid3D(_)) {
@@ -622,7 +622,7 @@ impl super::OpenCADStudio {
         delete_tool: bool,
     ) -> Task<Message> {
         let i = self.active_tab;
-        let Some(tool_entity) = self.tabs[i].scene.document.get_entity(tool).cloned() else {
+        let Some(tool_entity) = self.tabs[i].scene.session.document.get_entity(tool).cloned() else {
             return Task::none();
         };
         let result = if let Some(tool_body) = acis_of(&tool_entity).and_then(painted) {
@@ -733,7 +733,7 @@ impl super::OpenCADStudio {
         let i = self.active_tab;
         let mut entities = Vec::new();
         for handle in handles {
-            let Some(entity) = self.tabs[i].scene.document.get_entity(*handle) else {
+            let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle) else {
                 continue;
             };
             let common = fresh_common(entity.common());
@@ -827,7 +827,7 @@ impl super::OpenCADStudio {
         let bodies: Vec<(EntityCommon, Brep)> = handles
             .iter()
             .filter_map(|h| {
-                let common = fresh_common(self.tabs[i].scene.document.get_entity(*h)?.common());
+                let common = fresh_common(self.tabs[i].scene.session.document.get_entity(*h)?.common());
                 Some((common, self.surfacing_body(i, *h)?))
             })
             .collect();
@@ -912,7 +912,7 @@ impl super::OpenCADStudio {
         if offsets.is_empty() {
             return Err(crate::t!("The face cannot be offset that far.").into_owned());
         }
-        let common = fresh_common(self.tabs[i].scene.document.get_entity(handle).ok_or("no object")?.common());
+        let common = fresh_common(self.tabs[i].scene.session.document.get_entity(handle).ok_or("no object")?.common());
         let entities: Vec<EntityType> = offsets
             .iter()
             .map(|polyline| {

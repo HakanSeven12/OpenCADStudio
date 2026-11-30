@@ -103,6 +103,7 @@ impl NamedSelectionsPalette {
         if self.key.is_some_and(|old| old.tab != key.tab) {
             // Another drawing: the pick and the boxes were for the last one.
             self.picked = None;
+            self.show_hidden = false;
             self.close_boxes();
         }
         let gone = self

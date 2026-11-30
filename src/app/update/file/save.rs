@@ -719,7 +719,10 @@ impl OpenCADStudio {
             self.conversion_loss_allowed = false;
             return Task::none();
         };
-        let preview = screenshot.as_ref().and_then(|screenshot| {
+        // A canvas showing revealed hidden members is not what the drawing
+        // shows: keep the preview the file already has.
+        let revealing = !self.tabs[i].scene.session.visibility.revealed.is_empty();
+        let preview = screenshot.as_ref().filter(|_| !revealing).and_then(|screenshot| {
             bounds.and_then(|bounds| {
                 crate::io::thumbnail::from_screenshot(
                     screenshot,

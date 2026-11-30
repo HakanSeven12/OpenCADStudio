@@ -8,7 +8,6 @@ use crate::ui::message::Message;
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{layout, mouse, overlay, renderer, Layout, Shell, Widget};
 use iced::{Element, Event, Length, Rectangle, Size, Theme, Vector};
-use crate::ui::properties::PropMsg;
 
 struct PressFirst<'a> {
     content: Element<'a, Message>,

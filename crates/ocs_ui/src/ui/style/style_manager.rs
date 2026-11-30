@@ -720,7 +720,6 @@ pub fn muted_text_style(theme: &Theme) -> iced::widget::text::Style {
 }
 
 pub use crate::ui::style::form::{hdivider, vsep};
-use crate::ui::style::textstyle::TextStyleMsg;
 
 #[derive(Debug, Clone)]
 pub struct StyleImportDraft {

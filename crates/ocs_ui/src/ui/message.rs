@@ -14,9 +14,7 @@ use crate::ui::messages::ArrowKey;
 use crate::ui::messages::ColorPickTarget;
 use iced::Point;
 use iced::Theme;
-use iced::mouse;
 use iced::window;
-use crate::scene::CubeRegion;
 use std::path::PathBuf;
 
 

@@ -12,7 +12,6 @@ use crate::ui::style::form::{dialog_button, hdivider};
 use crate::ui::style::{chrome, kit_metrics as km};
 use iced::widget::{Space, column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length, Theme};
-use crate::ui::ribbon::RibbonMsg;
 
 #[derive(Debug, Clone, Default)]
 pub struct State {

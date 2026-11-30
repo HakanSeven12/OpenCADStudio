@@ -8,7 +8,6 @@
 //! and records launches into [`QuadMru`].
 
 use document::Handle;
-use iced::Point;
 use rustc_hash::FxHashMap;
 pub use crate::scene::pick::selection_state::{QuadMode, QuadUi};
 

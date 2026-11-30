@@ -10806,6 +10806,7 @@ civil-cmd =
     .points-group-point-style = Point style:
     .points-group-label-style = Point label style:
     .points-group-point-groups = Point Groups
+    .points-menu-no-groups = No point groups in the drawing
     .points-group-raw-matching = Raw Desc Matching
     .points-group-code = Code
     .points-group-include = Include

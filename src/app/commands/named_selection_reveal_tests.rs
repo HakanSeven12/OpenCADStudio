@@ -308,11 +308,15 @@ fn a_tab_switch_ends_the_old_tabs_reveal() {
     let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::Switch(second)));
     assert!(app.tabs[first].scene.session.visibility.revealed.is_empty());
     let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::Switch(first)));
-    assert!(app.named_selections.show_hidden, "the box stays on");
+    assert!(
+        !app.named_selections.show_hidden,
+        "a drawing change clears the box"
+    );
     assert!(
         revealed(&app).is_empty(),
         "nothing is picked in the first tab now"
     );
+    send(&mut app, Msg::ShowHidden(true));
     pick(&mut app, "A");
     assert_eq!(revealed(&app), lines);
 }

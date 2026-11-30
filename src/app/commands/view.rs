@@ -2,6 +2,7 @@ use super::*;
 use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::options::OptionsMsg;
 use crate::ui::ribbon::RibbonMsg;
+use crate::ui::window::layout_manager::LayoutManagerMsg;
 
 const WIKI_URL: &str = "https://github.com/HakanSeven12/OpenCADStudio/wiki";
 
@@ -696,7 +697,7 @@ impl OpenCADStudio {
 
             // ── Layout Manager GUI ─────────────────────────────────────────
             "LAYOUTMANAGER" | "LAYOUTPANEL" => {
-                return Some(Task::done(Message::LayoutManagerOpen));
+                return Some(Task::done(Message::LayoutManager(LayoutManagerMsg::Open)));
             }
 
             // ── Layout / viewport ──────────────────────────────────────────

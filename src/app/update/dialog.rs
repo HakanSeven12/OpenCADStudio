@@ -19,6 +19,7 @@ use iced::time::Instant;
 use iced::{mouse, Point, Task};
 use crate::ui::window::xref_manager::XrefMsg;
 use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::window::plugin_dialog::PluginDialogMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn open_save_dialog_window(&mut self, tab_idx: usize) -> Task<Message> {
@@ -2259,10 +2260,10 @@ mod tests {
         assert_eq!(initial_table.len(), 0);
 
         // Simulate typing into the file input (should send "change", not "pick")
-        let _ = app.update(Message::PluginDialogFileTextChange(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::FileTextChange(
             "file_input".to_string(),
             "C:/AutoLISP/partial".to_string(),
-        ));
+        )));
         {
             let state = app.plugin_dialog_state.as_ref().unwrap();
             assert_eq!(state.table_values.get("scripts_table").unwrap().len(), 0);
@@ -2273,10 +2274,10 @@ mod tests {
         }
 
         // Simulate picking a file via Browse dialog (sends "pick")
-        let _ = app.update(Message::PluginDialogFilePicked(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::FilePicked(
             "file_input".to_string(),
             Some(std::path::PathBuf::from("C:/AutoLISP/my_startup.lsp")),
-        ));
+        )));
 
         let updated_state = app.plugin_dialog_state.as_ref().unwrap();
         let updated_table = updated_state.table_values.get("scripts_table").unwrap();
@@ -2369,7 +2370,7 @@ mod tests {
         assert_ne!(app.active_tab, opening_tab);
 
         // Select static option index 1 ("Static Beta")
-        let _ = app.update(Message::PluginDialogChoiceSelect("mode".to_string(), 1));
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::ChoiceSelect("mode".to_string(), 1)));
 
         {
             let events = recorded_events.lock().unwrap();
@@ -2393,7 +2394,7 @@ mod tests {
         }
 
         // Select dynamic option index 0 ("Dyn X")
-        let _ = app.update(Message::PluginDialogChoiceSelect("submode".to_string(), 0));
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::ChoiceSelect("submode".to_string(), 0)));
         {
             let events = recorded_events.lock().unwrap();
             assert_eq!(events.len(), 2);
@@ -2451,14 +2452,14 @@ mod tests {
         app.open_plugin_dialog(def);
 
         // Mutate text value, then test "clear" button fallback
-        let _ = app.update(Message::PluginDialogTextChange(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::TextChange(
             "txt".to_string(),
             "modified".to_string(),
-        ));
-        let _ = app.update(Message::PluginDialogButtonClick(
+        )));
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::ButtonClick(
             "btn_clear".to_string(),
             Some("clear".to_string()),
-        ));
+        )));
         assert!(app
             .plugin_dialog_state
             .as_ref()
@@ -2478,10 +2479,10 @@ mod tests {
         );
 
         // Test "reset" button fallback restores initial defaults
-        let _ = app.update(Message::PluginDialogButtonClick(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::ButtonClick(
             "btn_reset".to_string(),
             Some("reset".to_string()),
-        ));
+        )));
         assert_eq!(
             app.plugin_dialog_state
                 .as_ref()
@@ -2503,10 +2504,10 @@ mod tests {
         );
 
         // Test "close" button fallback closes the dialog
-        let _ = app.update(Message::PluginDialogButtonClick(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::ButtonClick(
             "btn_close".to_string(),
             Some("close".to_string()),
-        ));
+        )));
         assert!(app.plugin_dialog_state.is_none());
     }
 
@@ -2683,10 +2684,10 @@ mod tests {
         );
 
         // 2. Simulate FilePicked event
-        let _ = app.update(Message::PluginDialogFilePicked(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::FilePicked(
             "picker".to_string(),
             Some(std::path::PathBuf::from("C:/test/third.lsp")),
-        ));
+        )));
 
         let state = app.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(state.table_values.get("tbl_files").unwrap().len(), 3);
@@ -2697,10 +2698,10 @@ mod tests {
         );
 
         // 3. Inspect State button with custom action string
-        let _ = app.update(Message::PluginDialogButtonClick(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::ButtonClick(
             "btn_inspect".to_string(),
             Some("inspect_action".to_string()),
-        ));
+        )));
         let state = app.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(
             state.text_values.get("lbl_status").unwrap(),
@@ -2708,10 +2709,10 @@ mod tests {
         );
 
         // 4. Clear List button with custom action string
-        let _ = app.update(Message::PluginDialogButtonClick(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::ButtonClick(
             "btn_clear".to_string(),
             Some("clear_action".to_string()),
-        ));
+        )));
         let state = app.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(state.table_values.get("tbl_files").unwrap().len(), 0);
         assert_eq!(
@@ -2720,10 +2721,10 @@ mod tests {
         );
 
         // 5. Inspect State button with None action (defaulting to click)
-        let _ = app.update(Message::PluginDialogButtonClick(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::ButtonClick(
             "btn_inspect".to_string(),
             None,
-        ));
+        )));
         let state = app.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(
             state.text_values.get("lbl_status").unwrap(),
@@ -2731,10 +2732,10 @@ mod tests {
         );
 
         // 6. Clear List button with None action (defaulting to click)
-        let _ = app.update(Message::PluginDialogButtonClick(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::ButtonClick(
             "btn_clear".to_string(),
             None,
-        ));
+        )));
         let state = app.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(state.table_values.get("tbl_files").unwrap().len(), 0);
         assert_eq!(
@@ -2791,7 +2792,7 @@ mod tests {
             format: "DD.MM.YYYY".to_string(),
         }));
         let date = |app: &mut OpenCADStudio, msg| {
-            let _ = app.update(Message::PluginDialogDate("issued".to_string(), msg));
+            let _ = app.update(Message::PluginDialog(PluginDialogMsg::Date("issued".to_string(), msg)));
         };
         let open = |app: &OpenCADStudio| {
             app.plugin_dialog_state
@@ -2826,10 +2827,10 @@ mod tests {
             );
         }
 
-        let _ = app.update(Message::PluginDialogTextChange(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::TextChange(
             "issued".to_string(),
             "1.2.2027".to_string(),
-        ));
+        )));
         assert_eq!(events.lock().unwrap().last().unwrap().action, "change");
         date(&mut app, DateMsg::Toggle);
         assert_eq!(open(&app), Some(("issued".to_string(), 2027, 2)));
@@ -2941,10 +2942,10 @@ mod tests {
         );
 
         for typed in ["a", "al", "alp"] {
-            let _ = app.update(Message::PluginDialogTextChange(
+            let _ = app.update(Message::PluginDialog(PluginDialogMsg::TextChange(
                 "filter".to_string(),
                 typed.to_string(),
-            ));
+            )));
         }
         let state = app.plugin_dialog_state.as_ref().unwrap();
         assert_eq!(state.text_values.get("filter").unwrap(), "alp");
@@ -2961,10 +2962,10 @@ mod tests {
             );
         }
 
-        let _ = app.update(Message::PluginDialogTextChange(
+        let _ = app.update(Message::PluginDialog(PluginDialogMsg::TextChange(
             "size".to_string(),
             "2.".to_string(),
-        ));
+        )));
         let events = events.lock().unwrap();
         let last = events.last().unwrap();
         assert_eq!(last.control_id, "size");

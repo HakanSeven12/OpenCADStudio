@@ -356,7 +356,7 @@ fn number_row<'a>(
         crate::ui::read_only::field(value, 11.0, Length::Fill)
     } else {
         text_input(placeholder, value)
-            .on_input(move |value| Message::TextStyleEdit { field, value })
+            .on_input(move |value| Message::TextStyle(TextStyleMsg::Edit { field, value }))
             .style(if error.is_some() {
                 danger_input_style
             } else {
@@ -401,7 +401,7 @@ fn toggle<'a>(
         checkbox.into()
     } else {
         checkbox
-            .on_toggle(move |_| Message::TextStyleToggle(field))
+            .on_toggle(move |_| Message::TextStyle(TextStyleMsg::Toggle(field)))
             .into()
     }
 }
@@ -416,7 +416,7 @@ fn toggle_chip<'a>(
     crate::ui::window::pdf_dialogs::chip_enabled(
         label.into_owned(),
         value,
-        Message::TextStyleToggle(field),
+        Message::TextStyle(TextStyleMsg::Toggle(field)),
         !read_only,
     )
 }
@@ -452,7 +452,7 @@ fn properties<'a>(v: &TextStyleView<'a>) -> Vec<Element<'a, Message>> {
             FaceStyle::offered(v.ttf_buf, face),
             |face: &FaceStyle| face.to_string(),
         )
-        .on_select(Message::TextStyleFaceStyle)
+        .on_select(|v0| Message::TextStyle(TextStyleMsg::FaceStyle(v0)))
         .text_size(11)
         .width(Length::Fill)
         .into()
@@ -479,7 +479,7 @@ fn properties<'a>(v: &TextStyleView<'a>) -> Vec<Element<'a, Message>> {
             file: v.font_buf.to_string(),
             width: Length::Fill,
             read_only: v.read_only,
-            on_event: Message::TextStyleFont,
+            on_event: |v0| Message::TextStyle(TextStyleMsg::Font(v0)),
         }),
     )];
     if let Some(turned_off) = &v.turned_off {
@@ -509,7 +509,7 @@ fn properties<'a>(v: &TextStyleView<'a>) -> Vec<Element<'a, Message>> {
                 file: v.bigfont_buf.to_string(),
                 width: Length::Fill,
                 read_only: v.read_only,
-                on_event: Message::TextStyleBigFont,
+                on_event: |v0| Message::TextStyle(TextStyleMsg::BigFont(v0)),
             }),
         ));
     }
@@ -678,7 +678,7 @@ fn preview_card<'a>(v: &TextStyleView<'a>) -> Element<'a, Message> {
                 v.compare_opts.clone(),
                 |value| value.to_string(),
             )
-            .on_select(Message::TextStyleDialogCompare)
+            .on_select(|v0| Message::TextStyle(TextStyleMsg::DialogCompare(v0)))
             .text_size(11)
             .width(150),
         );
@@ -694,7 +694,7 @@ fn preview_card<'a>(v: &TextStyleView<'a>) -> Element<'a, Message> {
     .width(Length::Fill)
     .style(well_style);
     let sample = text_input(default_sample(v.use_big_font), v.sample)
-        .on_input(Message::TextStyleSample)
+        .on_input(|v0| Message::TextStyle(TextStyleMsg::Sample(v0)))
         .style(field_style)
         .size(11)
         .width(Length::Fill);
@@ -966,17 +966,17 @@ fn layout<'a>(
         current: Some(v.current),
         rename_active: v.rename_active,
         rename_buf: v.rename_buf,
-        on_new: Message::TextStyleDialogNew,
-        on_copy: Message::TextStyleDialogCopy,
-        on_delete: Message::TextStyleDialogDelete,
+        on_new: Message::TextStyle(TextStyleMsg::DialogNew),
+        on_copy: Message::TextStyle(TextStyleMsg::DialogCopy),
+        on_delete: Message::TextStyle(TextStyleMsg::DialogDelete),
         on_import: Some(Message::StyleImportPick(StyleKind::Text)),
-        on_select: Message::TextStyleDialogSelect,
-        on_set_current: Message::TextStyleDialogSetCurrent,
-        on_apply: Message::TextStyleApply,
+        on_select: |v0| Message::TextStyle(TextStyleMsg::DialogSelect(v0)),
+        on_set_current: Message::TextStyle(TextStyleMsg::DialogSetCurrent),
+        on_apply: Message::TextStyle(TextStyleMsg::Apply),
         read_only: v.read_only,
         locked_keeps_actions: false,
         on_list_scroll: None,
-        in_use_filter: Some((v.in_use_only, Message::TextStyleInUseFilter)),
+        in_use_filter: Some((v.in_use_only, |v0| Message::TextStyle(TextStyleMsg::InUseFilter(v0)))),
         apply_blocked: match v.invalid_fields {
             0 => None,
             1 => Some(t!("1 field needs fixing before Apply.")),
@@ -986,7 +986,7 @@ fn layout<'a>(
         compact: narrow,
         apply_pending: v.modified,
         delete_in_use: true,
-        on_context: Some(Message::TextStyleContext),
+        on_context: Some(|v0| Message::TextStyle(TextStyleMsg::Context(v0))),
         context_menu: v.context.map(|name| {
             // Standard and the current style cannot be deleted.
             let deletable =
@@ -996,7 +996,7 @@ fn layout<'a>(
                 vec![
                     (
                         std::borrow::Cow::Owned(crate::tr!("text-style", "menu-set-current")),
-                        Some(Message::TextStyleDialogSetCurrent),
+                        Some(Message::TextStyle(TextStyleMsg::DialogSetCurrent)),
                     ),
                     (
                         std::borrow::Cow::Owned(crate::tr!("text-style", "menu-rename")),
@@ -1007,7 +1007,7 @@ fn layout<'a>(
                     ),
                     (
                         std::borrow::Cow::Owned(crate::tr!("text-style", "menu-delete")),
-                        deletable.then_some(Message::TextStyleDialogDelete),
+                        deletable.then_some(Message::TextStyle(TextStyleMsg::DialogDelete)),
                     ),
                 ],
             )
@@ -1035,4 +1035,41 @@ pub struct Usage {
     pub kinds: Vec<(TextKind, usize)>,
     pub in_blocks: usize,
     pub blocks: usize,
+}
+
+/// The Text Style dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum TextStyleMsg {
+    // ── TextStyle Font Browser ────────────────────────────────────────────
+    DialogOpen,
+    #[allow(dead_code)]
+    DialogClose,
+    DialogSelect(String),
+    /// "Styles in use": show only the styles texts use.
+    InUseFilter(bool),
+    /// The preview's sample text, as typed.
+    Sample(String),
+    DialogCompare(String),
+    DialogSetCurrent,
+    DialogNew,
+    DialogCopy,
+    DialogDelete,
+    /// Edit a string field (FontFile / Width / Oblique).
+    Edit {
+        field: &'static str,
+        value: String,
+    },
+    /// Commit edits to the selected text style.
+    Apply,
+    /// A right click on a text style: select it and show its actions.
+    Context(String),
+    /// The font picker: open, search or pick a stroke or TrueType font.
+    Font(crate::ui::font_picker::FontPickerEvent),
+    /// The big font picker: open, search or pick a double-byte SHX font.
+    BigFont(crate::ui::font_picker::FontPickerEvent),
+    /// Pick the TrueType face: regular, bold, italic or both.
+    FaceStyle(crate::ui::font_picker::FaceStyle),
+    /// Flip a boolean flag on the selected text style (backward / upside_down /
+    /// vertical / annotative), applied immediately.
+    Toggle(&'static str),
 }

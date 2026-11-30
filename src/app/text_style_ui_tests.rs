@@ -7,6 +7,7 @@ use super::*;
 use crate::ui::font_picker::{drawn_with, FontChoice, FontPickerEvent};
 use document::tables::TextStyle;
 use iced_test::Simulator;
+use crate::ui::style::textstyle::TextStyleMsg;
 
 fn style(name: &str, font_file: &str, family: &str) -> TextStyle {
     let mut style = TextStyle::new(name);
@@ -41,9 +42,9 @@ fn font_list_open() -> OpenCADStudio {
         style("Office", "FontList-Test.ttf", &family),
         style("Lost", "lostfont.shx", ""),
     ]);
-    let _ = app.update(Message::TextStyleDialogOpen);
-    let _ = app.update(Message::TextStyleDialogSelect("Notes".into()));
-    let _ = app.update(Message::TextStyleFont(FontPickerEvent::Toggle));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogOpen));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Notes".into())));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Font(FontPickerEvent::Toggle)));
     app
 }
 
@@ -201,11 +202,11 @@ fn a_truetype_font_switch_says_what_it_turned_off() {
     let mut vertical = style("Notes", "txt.shx", "");
     vertical.is_vertical = true;
     let mut app = app_with(vec![vertical]);
-    let _ = app.update(Message::TextStyleDialogOpen);
-    let _ = app.update(Message::TextStyleDialogSelect("Notes".into()));
-    let _ = app.update(Message::TextStyleFont(FontPickerEvent::Pick(
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogOpen));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Notes".into())));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Font(FontPickerEvent::Pick(
         FontChoice::TrueType("Arial".into()),
-    )));
+    ))));
     shown(
         &mut window(&app, 1280.0),
         "Turned off for the TrueType font: Vertical.",

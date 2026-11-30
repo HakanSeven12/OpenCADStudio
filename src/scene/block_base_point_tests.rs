@@ -38,6 +38,7 @@ use document::entities::{AttributeDefinition, AttributeEntity, Circle, Insert, L
 use document::types::{Handle, Matrix4, Transform, Vector3};
 use document::{Document, EntityType};
 use glam::DVec3;
+use crate::ui::window::block_definition::BlockDefMsg;
 
 const BP_TEST: &str = "BP_TEST";
 const DEG30: f64 = std::f64::consts::PI / 6.0;
@@ -699,7 +700,7 @@ fn locked_block_definition_dialog_prefills_the_existing_definition_base_point() 
     assert_eq!(fresh.base_point_z, "0.0000");
     assert_eq!(fresh.parse_base_point(), DVec3::ZERO);
 
-    // Picking the existing block (what `Message::BlockDefNameSelect` does).
+    // Picking the existing block (what `|v0| Message::BlockDef(BlockDefMsg::NameSelect(v0))` does).
     let mut state = fresh;
     let base = block_base_point(&scene.document, BP_TEST);
     state.set_base_point(DVec3::new(base.x, base.y, base.z));

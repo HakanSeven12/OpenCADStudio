@@ -9,6 +9,7 @@ use document::entities::{EntityType, MText, Text};
 use document::tables::TextStyle;
 use document::types::{Handle, Vector3};
 use iced_test::Simulator;
+use crate::ui::style::textstyle::TextStyleMsg;
 
 /// A clean drawing with the styles `names`, each height 2.5 and width 1.
 fn drawing(names: &[&str]) -> OpenCADStudio {
@@ -42,18 +43,18 @@ fn add_mtext(app: &mut OpenCADStudio, style: &str, value: &str) -> Handle {
 }
 
 fn open(app: &mut OpenCADStudio) {
-    let _ = app.update(Message::TextStyleDialogOpen);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogOpen));
 }
 
 fn select(app: &mut OpenCADStudio, name: &str) {
-    let _ = app.update(Message::TextStyleDialogSelect(name.to_string()));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect(name.to_string())));
 }
 
 fn edit(app: &mut OpenCADStudio, field: &'static str, value: &str) {
-    let _ = app.update(Message::TextStyleEdit {
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Edit {
         field,
         value: value.to_string(),
-    });
+    }));
 }
 
 /// Answer the window's "save your changes?" question.
@@ -131,8 +132,8 @@ fn several_properties_of_one_style() {
     select(&mut app, "Notes");
     edit(&mut app, "height", "3.5");
     edit(&mut app, "width", "0.8");
-    let _ = app.update(Message::TextStyleToggle("backward"));
-    let _ = app.update(Message::TextStyleToggle("annotative"));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Toggle("backward")));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Toggle("annotative")));
 
     let changes = pending(&app);
     let properties: Vec<Property> = changes[0].properties.iter().map(|p| p.property).collect();
@@ -187,7 +188,7 @@ fn a_changed_style_keeps_the_window_usable() {
     select(&mut app, "Notes");
     edit(&mut app, "height", "3.5");
     edit(&mut app, "width", "0.8");
-    let _ = app.update(Message::TextStyleToggle("backward"));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Toggle("backward")));
     assert_eq!(pending(&app).len(), 1);
 
     for (width, height) in [(1280.0, 760.0), (1280.0, 520.0), (780.0, 600.0)] {
@@ -243,7 +244,7 @@ fn texts_that_follow_and_texts_with_their_own_value() {
              3 texts with their own value keep them."
         ]
     );
-    let _ = app.update(Message::TextStyleApply);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
     assert_eq!(text(&app, follows).1, 1.0);
     assert_eq!(text(&app, own).1, 0.7);
 }
@@ -259,7 +260,7 @@ fn changes_to_several_styles_apply_and_undo_in_one_step() {
     select(&mut app, "Titles");
     answer(&mut app, true);
     edit(&mut app, "width", "0.8");
-    let _ = app.update(Message::TextStyleApply);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
     app.close_active_modal();
     assert_eq!(text(&app, note), (2.5, 1.0));
     assert_eq!(text(&app, title), (2.5, 1.0));
@@ -317,7 +318,7 @@ fn apply_without_a_change_changes_nothing() {
     assert!(ui.find("Apply will change".to_string()).is_err());
     drop(ui);
 
-    let _ = app.update(Message::TextStyleApply);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
     assert_eq!(style(&app, "Notes"), &stored);
     assert_eq!(text(&app, handle), (2.5, 0.123456789));
     assert!(!app.tabs[app.active_tab].dirty);

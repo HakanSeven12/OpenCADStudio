@@ -10,6 +10,7 @@ use document::entities::{AttributeDefinition, EntityType};
 use document::tables::TextStyle;
 use document::types::Handle;
 use document::xdata::{ExtendedData, ExtendedDataRecord, XDataValue};
+use crate::ui::style::textstyle::TextStyleMsg;
 
 /// Character set and pitch bits a TrueType style carries besides bold/italic.
 const CHARSET_PITCH: i32 = 34;
@@ -23,8 +24,8 @@ fn app_editing(style: TextStyle) -> OpenCADStudio {
     let mut style = style;
     style.handle = doc.allocate_handle();
     doc.text_styles.add(style).unwrap();
-    let _ = app.update(Message::TextStyleDialogOpen);
-    let _ = app.update(Message::TextStyleDialogSelect("Notes".to_string()));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogOpen));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Notes".to_string())));
     app
 }
 
@@ -65,9 +66,9 @@ fn a_stroke_font_stores_its_shx_file_and_drops_bold_and_italic() {
     // with; it must not bring the family back.
     let i = app.active_tab;
     app.tabs[i].scene.document = round_trip(&app.tabs[i].scene.document, "dxf");
-    let _ = app.update(Message::TextStyleDialogSelect("Notes".to_string()));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Notes".to_string())));
     let _ = app.update(pick(FontChoice::Stroke("simplex.shx".to_string())));
-    let _ = app.update(Message::TextStyleApply);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
 
     let doc = &app.tabs[i].scene.document;
     let style = notes(doc);
@@ -103,7 +104,7 @@ fn a_system_font_stores_its_file_with_the_family_and_drops_stroke_settings() {
         style.is_vertical = true;
         let mut app = app_editing(style);
         let _ = app.update(pick(FontChoice::TrueType(family.clone())));
-        let _ = app.update(Message::TextStyleApply);
+        let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
 
         let doc = &app.tabs[app.active_tab].scene.document;
         let style = notes(doc);
@@ -130,9 +131,9 @@ fn a_dxf_round_trip_keeps_one_current_family_record() {
     let i = app.active_tab;
     let first = round_trip(&app.tabs[i].scene.document, "dxf");
     app.tabs[i].scene.document = first;
-    let _ = app.update(Message::TextStyleDialogSelect("Notes".to_string()));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Notes".to_string())));
     let _ = app.update(pick(FontChoice::TrueType("Verdana".to_string())));
-    let _ = app.update(Message::TextStyleApply);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
 
     let back = round_trip(&app.tabs[i].scene.document, "dxf");
     let style = notes(&back);

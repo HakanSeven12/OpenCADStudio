@@ -236,11 +236,11 @@ fn empty_band<'a>() -> Element<'a, Message> {
                 .size(11)
                 .width(Fill),
             button(text(t!("Select objects")).size(11))
-                .on_press(Message::BlockDefSelectObjects)
+                .on_press(Message::BlockDef(BlockDefMsg::SelectObjects))
                 .style(button_style(false))
                 .padding([4, 12]),
             button(text(t!("Create empty block")).size(11))
-                .on_press(Message::BlockDefCreateEmpty)
+                .on_press(Message::BlockDef(BlockDefMsg::CreateEmpty))
                 .style(button_style(false))
                 .padding([4, 12]),
         ]
@@ -278,9 +278,9 @@ pub fn view_window<'a>(
         } else {
             Some(&state.name)
         },
-        |chosen: String| Message::BlockDefNameSelect(chosen),
+        |chosen: String| Message::BlockDef(BlockDefMsg::NameSelect(chosen)),
     )
-    .on_input(Message::BlockDefName)
+    .on_input(|v0| Message::BlockDef(BlockDefMsg::Name(v0)))
     .size(11)
     .padding([3, 6])
     .width(Fill);
@@ -336,7 +336,7 @@ pub fn view_window<'a>(
     let base_onscreen = labeled_checkbox(
         t!("Specify On-screen"),
         state.base_point_specify_onscreen,
-        Message::BlockDefBaseOnScreen,
+        |v0| Message::BlockDef(BlockDefMsg::BaseOnScreen(v0)),
     );
 
     let pick_pt_icon = crate::ui::icons::semantic(ICON_PICK_POINT, 15.0);
@@ -350,7 +350,7 @@ pub fn view_window<'a>(
 
     if !state.base_point_specify_onscreen {
         pick_pt_btn = pick_pt_btn
-            .on_press(Message::BlockDefPickPoint)
+            .on_press(Message::BlockDef(BlockDefMsg::PickPoint))
             .style(button_style(false));
     }
 
@@ -359,7 +359,7 @@ pub fn view_window<'a>(
         let input: Element<'a, Message> = if is_enabled {
             text_input("", val)
                 .on_input(on_input)
-                .on_submit(Message::BlockDefApply)
+                .on_submit(Message::BlockDef(BlockDefMsg::Apply))
                 .style(field_style)
                 .size(11)
                 .padding([2, 5])
@@ -386,9 +386,9 @@ pub fn view_window<'a>(
             Space::new().height(1),
             pick_pt_btn,
             Space::new().height(2),
-            coord_row("X:", &state.base_point_x, Message::BlockDefBaseX),
-            coord_row("Y:", &state.base_point_y, Message::BlockDefBaseY),
-            coord_row("Z:", &state.base_point_z, Message::BlockDefBaseZ),
+            coord_row("X:", &state.base_point_x, |v0| Message::BlockDef(BlockDefMsg::BaseX(v0))),
+            coord_row("Y:", &state.base_point_y, |v0| Message::BlockDef(BlockDefMsg::BaseY(v0))),
+            coord_row("Z:", &state.base_point_z, |v0| Message::BlockDef(BlockDefMsg::BaseZ(v0))),
         ]
         .spacing(3),
         Length::Fixed(152.0),
@@ -398,7 +398,7 @@ pub fn view_window<'a>(
     let objects_onscreen = labeled_checkbox(
         t!("Specify On-screen"),
         state.objects_specify_onscreen,
-        Message::BlockDefObjectsOnScreen,
+        |v0| Message::BlockDef(BlockDefMsg::ObjectsOnScreen(v0)),
     );
 
     let sel_obj_icon = crate::ui::icons::semantic(ICON_SELECT_OBJECTS, 15.0);
@@ -412,7 +412,7 @@ pub fn view_window<'a>(
 
     if !state.objects_specify_onscreen {
         sel_obj_btn = sel_obj_btn
-            .on_press(Message::BlockDefSelectObjects)
+            .on_press(Message::BlockDef(BlockDefMsg::SelectObjects))
             .style(button_style(false));
     }
 
@@ -420,7 +420,7 @@ pub fn view_window<'a>(
     let mut qsel_btn = button(qsel_icon).padding([3, 5]).style(button_style(false));
 
     if !state.objects_specify_onscreen {
-        qsel_btn = qsel_btn.on_press(Message::BlockDefQuickSelect);
+        qsel_btn = qsel_btn.on_press(Message::BlockDef(BlockDefMsg::QuickSelect));
     }
 
     let btns_row = row![sel_obj_btn, qsel_btn].spacing(5).align_y(iced::Center);
@@ -430,19 +430,19 @@ pub fn view_window<'a>(
             t!("Retain"),
             BlockObjectMode::Retain,
             Some(state.object_mode),
-            Message::BlockDefObjectMode,
+            |v0| Message::BlockDef(BlockDefMsg::ObjectMode(v0)),
         ),
         form_radio(
             t!("Convert to block"),
             BlockObjectMode::Convert,
             Some(state.object_mode),
-            Message::BlockDefObjectMode,
+            |v0| Message::BlockDef(BlockDefMsg::ObjectMode(v0)),
         ),
         form_radio(
             t!("Delete"),
             BlockObjectMode::Delete,
             Some(state.object_mode),
-            Message::BlockDefObjectMode,
+            |v0| Message::BlockDef(BlockDefMsg::ObjectMode(v0)),
         ),
     ]
     .spacing(2);
@@ -492,14 +492,14 @@ pub fn view_window<'a>(
     let annotative_cb = labeled_checkbox(
         t!("Annotative"),
         state.annotative,
-        Message::BlockDefAnnotative,
+        |v0| Message::BlockDef(BlockDefMsg::Annotative(v0)),
     );
 
     let match_orient_cb: Element<'a, Message> = if state.annotative {
         row![
             Space::new().width(16),
             checkbox(state.match_orientation)
-                .on_toggle(Message::BlockDefMatchOrientation)
+                .on_toggle(|v0| Message::BlockDef(BlockDefMsg::MatchOrientation(v0)))
                 .size(13),
             column![
                 text(t!("Match block orientation")).size(10),
@@ -530,13 +530,13 @@ pub fn view_window<'a>(
     let scale_uniform_cb = labeled_checkbox(
         t!("Scale uniformly"),
         state.scale_uniformly,
-        Message::BlockDefScaleUniformly,
+        |v0| Message::BlockDef(BlockDefMsg::ScaleUniformly(v0)),
     );
 
     let allow_explode_cb = labeled_checkbox(
         t!("Allow exploding"),
         state.allow_exploding,
-        Message::BlockDefAllowExploding,
+        |v0| Message::BlockDef(BlockDefMsg::AllowExploding(v0)),
     );
 
     let behavior_group = group(
@@ -565,7 +565,7 @@ pub fn view_window<'a>(
         .cloned();
 
     let unit_picker = pick_list(selected_unit, unit_options, |choice| choice.to_string())
-        .on_select(|choice| Message::BlockDefUnit(choice.code))
+        .on_select(|choice| Message::BlockDef(BlockDefMsg::Unit(choice.code)))
         .text_size(11)
         .padding([2, 5])
         .width(Fill);
@@ -578,7 +578,7 @@ pub fn view_window<'a>(
         })
         .size(11),
     )
-    .on_press(Message::BlockDefHyperlink)
+    .on_press(Message::BlockDef(BlockDefMsg::Hyperlink))
     .style(button_style(false))
     .padding([3, 14]);
 
@@ -600,7 +600,7 @@ pub fn view_window<'a>(
 
     // ── Group: Description (Column 2 Bottom) ──────────────────────────────────
     let desc_editor = text_editor(&state.description_content)
-        .on_action(Message::BlockDefDescriptionAction)
+        .on_action(|v0| Message::BlockDef(BlockDefMsg::DescriptionAction(v0)))
         .placeholder(&state.desc_placeholder)
         .size(11)
         .padding([4, 6])
@@ -646,12 +646,12 @@ pub fn view_window<'a>(
     // ── Footer Bar ────────────────────────────────────────────────────────────
     let actions = row![
         button(text("?").size(12))
-            .on_press(Message::BlockDefHelp)
+            .on_press(Message::BlockDef(BlockDefMsg::Help))
             .style(button_style(false))
             .padding([3, 10]),
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
-        dialog_button(t!("OK"), Message::BlockDefApply, true),
+        dialog_button(t!("OK"), Message::BlockDef(BlockDefMsg::Apply), true),
     ]
     .spacing(8)
     .align_y(iced::Center);
@@ -661,7 +661,7 @@ pub fn view_window<'a>(
         column![
             row![
                 iced::widget::toggler(state.open_in_editor)
-                    .on_toggle(Message::BlockDefOpenInEditor)
+                    .on_toggle(|v0| Message::BlockDef(BlockDefMsg::OpenInEditor(v0)))
                     .size(16.0),
                 text(t!("Open in block editor after creating")).size(11),
             ]
@@ -703,7 +703,7 @@ pub fn view_window<'a>(
                     }),
                 Space::new().width(Fill),
                 button(text("×").size(12))
-                    .on_press(Message::BlockDefDismissError)
+                    .on_press(Message::BlockDef(BlockDefMsg::DismissError))
                     .style(button_style(false))
                     .padding([1, 6]),
             ]
@@ -746,7 +746,7 @@ pub fn view_window<'a>(
                     ..Default::default()
                 }),
         )
-        .on_press(Message::BlockDefConfirmRedefine(false));
+        .on_press(Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)));
 
         let panel = container(
             column![
@@ -757,11 +757,11 @@ pub fn view_window<'a>(
                 row![
                     dialog_button(
                         t!("Redefine"),
-                        Message::BlockDefConfirmRedefine(true),
+                        Message::BlockDef(BlockDefMsg::ConfirmRedefine(true)),
                         false
                     ),
                     // Default / safe focus on "No"
-                    dialog_button(t!("No"), Message::BlockDefConfirmRedefine(false), true),
+                    dialog_button(t!("No"), Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)), true),
                 ]
                 .spacing(12)
                 .align_y(iced::Center),
@@ -785,4 +785,37 @@ pub fn view_window<'a>(
     }
 
     main_content
+}
+
+/// The Block Definition dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum BlockDefMsg {
+    /// Block Definition dialog field updates
+    Name(String),
+    NameSelect(String),
+    BaseOnScreen(bool),
+    PickPoint,
+    BaseX(String),
+    BaseY(String),
+    BaseZ(String),
+    ObjectsOnScreen(bool),
+    SelectObjects,
+    QuickSelect,
+    ObjectMode(BlockObjectMode),
+    Annotative(bool),
+    MatchOrientation(bool),
+    ScaleUniformly(bool),
+    AllowExploding(bool),
+    Unit(i16),
+    Description(String),
+    DescriptionAction(iced::widget::text_editor::Action),
+    Hyperlink,
+    Apply,
+    ConfirmRedefine(bool),
+    DismissError,
+    Help,
+    /// Block Definition: open the new block in the block editor.
+    OpenInEditor(bool),
+    /// Block Definition: define the block with no objects.
+    CreateEmpty,
 }

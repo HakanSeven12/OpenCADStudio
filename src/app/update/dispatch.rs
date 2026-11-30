@@ -15,6 +15,12 @@ use crate::ui::window::drafting_settings::DraftingMsg;
 use crate::ui::style::mlstyle::MlMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
+use crate::ui::window::block_definition::BlockDefMsg;
+use crate::ui::style::tablestyle::TableStyleMsg;
+use crate::ui::style::textstyle::TextStyleMsg;
+use crate::ui::window::layout_manager::LayoutManagerMsg;
+use crate::ui::window::plugin_dialog::PluginDialogMsg;
+use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn update_inner(&mut self, msg: Message) -> Task<Message> {
@@ -1454,7 +1460,7 @@ impl OpenCADStudio {
 
             Message::TableInsertStyle(value) => self.on_table_insert_style(value),
             Message::TableInsertManageStyles => {
-                let task = self.update(Message::TableStyleDialogOpen);
+                let task = self.update(Message::TableStyle(TableStyleMsg::DialogOpen));
                 self.tablestyle_parent_table = true;
                 task
             }
@@ -2292,7 +2298,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::PluginDialogTextChange(id, val) => {
+            Message::PluginDialog(PluginDialogMsg::TextChange(id, val)) => {
                 // Each edit reaches the plugin as a "change", as a panel's
                 // text field and a dialog's file field already report it,
                 // so it can follow the input (filter a list, check a name).
@@ -2307,7 +2313,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginDialogBoolToggle(id, val) => {
+            Message::PluginDialog(PluginDialogMsg::BoolToggle(id, val)) => {
                 if let Some(state) = &mut self.plugin_dialog_state {
                     state.bool_values.insert(id.clone(), val);
                     return self.dispatch_plugin_dialog_action(
@@ -2318,7 +2324,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginDialogChoiceSelect(id, idx) => {
+            Message::PluginDialog(PluginDialogMsg::ChoiceSelect(id, idx)) => {
                 if let Some(state) = &mut self.plugin_dialog_state {
                     state.choice_values.insert(id.clone(), idx);
                     let opt_text = state.choice_option_text(&id, idx);
@@ -2330,7 +2336,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginDialogColorChange(id, rgb) => {
+            Message::PluginDialog(PluginDialogMsg::ColorChange(id, rgb)) => {
                 if let Some(state) = &mut self.plugin_dialog_state {
                     state.color_values.insert(id.clone(), rgb);
                     return self.dispatch_plugin_dialog_action(
@@ -2341,7 +2347,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginDialogTableCellChange(id, row, col, val) => {
+            Message::PluginDialog(PluginDialogMsg::TableCellChange(id, row, col, val)) => {
                 if let Some(state) = &mut self.plugin_dialog_state {
                     if let Some(rows) = state.table_values.get_mut(&id) {
                         if let Some(row_data) = rows.get_mut(row) {
@@ -2353,7 +2359,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginDialogTableAddRow(id) => {
+            Message::PluginDialog(PluginDialogMsg::TableAddRow(id)) => {
                 if let Some(state) = &mut self.plugin_dialog_state {
                     let col_count = state.find_table_col_count(&id);
                     if let Some(rows) = state.table_values.get_mut(&id) {
@@ -2363,7 +2369,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginDialogTableRemoveRow(id, row_idx) => {
+            Message::PluginDialog(PluginDialogMsg::TableRemoveRow(id, row_idx)) => {
                 if let Some(state) = &mut self.plugin_dialog_state {
                     if let Some(rows) = state.table_values.get_mut(&id) {
                         if row_idx < rows.len() {
@@ -2378,7 +2384,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginDialogSectionToggle(id) => {
+            Message::PluginDialog(PluginDialogMsg::SectionToggle(id)) => {
                 if let Some(state) = &mut self.plugin_dialog_state {
                     if state.collapsed_sections.contains(&id) {
                         state.collapsed_sections.remove(&id);
@@ -2388,7 +2394,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginDialogFilePick(id) => {
+            Message::PluginDialog(PluginDialogMsg::FilePick(id)) => {
                 use crate::ui::window::plugin_dialog::{pick_path, pick_target, PickTarget};
                 let (target, start) = match &self.plugin_dialog_state {
                     Some(state) => (
@@ -2407,10 +2413,10 @@ impl OpenCADStudio {
                 });
                 let id_clone = id.clone();
                 iced::Task::perform(pick_path(target, start), move |path| {
-                    Message::PluginDialogFilePicked(id_clone, path)
+                    Message::PluginDialog(PluginDialogMsg::FilePicked(id_clone, path))
                 })
             }
-            Message::PluginDialogFilePicked(id, path) => {
+            Message::PluginDialog(PluginDialogMsg::FilePicked(id, path)) => {
                 if let Some(p) = path {
                     let path_str = p.to_string_lossy().to_string();
                     if let Some(state) = &mut self.plugin_dialog_state {
@@ -2424,7 +2430,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginDialogDate(id, msg) => {
+            Message::PluginDialog(PluginDialogMsg::Date(id, msg)) => {
                 let Some(state) = &mut self.plugin_dialog_state else {
                     return Task::none();
                 };
@@ -2460,7 +2466,7 @@ impl OpenCADStudio {
                     None => Task::none(),
                 }
             }
-            Message::PluginDialogFileTextChange(id, val) => {
+            Message::PluginDialog(PluginDialogMsg::FileTextChange(id, val)) => {
                 if let Some(state) = &mut self.plugin_dialog_state {
                     state.file_values.insert(id.clone(), val.clone());
                     return self.dispatch_plugin_dialog_action(
@@ -2471,7 +2477,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginDialogButtonClick(id, action) => {
+            Message::PluginDialog(PluginDialogMsg::ButtonClick(id, action)) => {
                 let tab_idx = self.dialog_target_tab_index();
                 let action_for_event = action.clone().unwrap_or_else(|| "click".to_string());
                 let (action_resp, panel_updates, dialog_meta) =
@@ -2621,13 +2627,13 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginDialogControlEvent(id, action, val) => {
+            Message::PluginDialog(PluginDialogMsg::ControlEvent(id, action, val)) => {
                 self.dispatch_plugin_dialog_action(id, action, val)
             }
-            Message::PluginDialogSubmit => self.on_plugin_dialog_submit(),
-            Message::PluginDialogCancel => self.on_plugin_dialog_cancel(),
+            Message::PluginDialog(PluginDialogMsg::Submit) => self.on_plugin_dialog_submit(),
+            Message::PluginDialog(PluginDialogMsg::Cancel) => self.on_plugin_dialog_cancel(),
 
-            Message::PluginPanelButtonClick(panel_id, control_id, action) => {
+            Message::PluginPanel(PluginPanelMsg::ButtonClick(panel_id, control_id, action)) => {
                 let action_str = action.unwrap_or_default();
                 let lower = action_str.to_ascii_lowercase();
 
@@ -2680,7 +2686,7 @@ impl OpenCADStudio {
                 );
                 Task::none()
             }
-            Message::PluginPanelTextChange(panel_id, control_id, val) => {
+            Message::PluginPanel(PluginPanelMsg::TextChange(panel_id, control_id, val)) => {
                 if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
                     panel.text_values.insert(control_id.clone(), val.clone());
                 }
@@ -2692,7 +2698,7 @@ impl OpenCADStudio {
                 );
                 Task::none()
             }
-            Message::PluginPanelBoolToggle(panel_id, control_id, checked) => {
+            Message::PluginPanel(PluginPanelMsg::BoolToggle(panel_id, control_id, checked)) => {
                 if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
                     panel.bool_values.insert(control_id.clone(), checked);
                 }
@@ -2704,7 +2710,7 @@ impl OpenCADStudio {
                 );
                 Task::none()
             }
-            Message::PluginPanelChoiceSelect(panel_id, control_id, index, text) => {
+            Message::PluginPanel(PluginPanelMsg::ChoiceSelect(panel_id, control_id, index, text)) => {
                 let choice_text = if !text.is_empty() {
                     text
                 } else {
@@ -2727,7 +2733,7 @@ impl OpenCADStudio {
                 );
                 Task::none()
             }
-            Message::PluginPanelSectionToggle(panel_id, section_id) => {
+            Message::PluginPanel(PluginPanelMsg::SectionToggle(panel_id, section_id)) => {
                 if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
                     if panel.collapsed_sections.contains(&section_id) {
                         panel.collapsed_sections.remove(&section_id);
@@ -2737,7 +2743,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginPanelTableCellChange(panel_id, table_id, row, col, val) => {
+            Message::PluginPanel(PluginPanelMsg::TableCellChange(panel_id, table_id, row, col, val)) => {
                 let mut current_rows = Vec::new();
                 if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
                     if let Some(rows) = panel.table_values.get_mut(&table_id) {
@@ -2757,7 +2763,7 @@ impl OpenCADStudio {
                 );
                 Task::none()
             }
-            Message::PluginPanelTableAddRow(panel_id, table_id) => {
+            Message::PluginPanel(PluginPanelMsg::TableAddRow(panel_id, table_id)) => {
                 let mut current_rows = Vec::new();
                 if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
                     fn find_table_cols(
@@ -2802,7 +2808,7 @@ impl OpenCADStudio {
                 );
                 Task::none()
             }
-            Message::PluginPanelTableRemoveRow(panel_id, table_id, row_idx) => {
+            Message::PluginPanel(PluginPanelMsg::TableRemoveRow(panel_id, table_id, row_idx)) => {
                 let mut current_rows = Vec::new();
                 if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
                     if let Some(rows) = panel.table_values.get_mut(&table_id) {
@@ -2820,7 +2826,7 @@ impl OpenCADStudio {
                 );
                 Task::none()
             }
-            Message::PluginPanelFilePick(panel_id, control_id) => {
+            Message::PluginPanel(PluginPanelMsg::FilePick(panel_id, control_id)) => {
                 use crate::ui::window::plugin_dialog::{pick_path, pick_target, PickTarget};
                 // A panel's file field opens files without a filter, as
                 // before; its folder field the folder dialog.
@@ -2842,10 +2848,10 @@ impl OpenCADStudio {
                 let pid = panel_id.clone();
                 let cid = control_id.clone();
                 iced::Task::perform(pick_path(target, start), move |path| {
-                    Message::PluginPanelFilePicked(pid, cid, path)
+                    Message::PluginPanel(PluginPanelMsg::FilePicked(pid, cid, path))
                 })
             }
-            Message::PluginPanelDate(panel_id, control_id, msg) => {
+            Message::PluginPanel(PluginPanelMsg::Date(panel_id, control_id, msg)) => {
                 let Some(panel) = self.plugin_panels.get_mut(&panel_id) else {
                     return Task::none();
                 };
@@ -2877,7 +2883,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginPanelFilePicked(panel_id, control_id, path) => {
+            Message::PluginPanel(PluginPanelMsg::FilePicked(panel_id, control_id, path)) => {
                 if let Some(p) = path {
                     let s = p.to_string_lossy().to_string();
                     if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
@@ -2892,7 +2898,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::PluginPanelFileTextChange(panel_id, control_id, val) => {
+            Message::PluginPanel(PluginPanelMsg::FileTextChange(panel_id, control_id, val)) => {
                 if let Some(panel) = self.plugin_panels.get_mut(&panel_id) {
                     panel.file_values.insert(control_id.clone(), val.clone());
                 }
@@ -7152,7 +7158,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::BlockDefName(name) => {
+            Message::BlockDef(BlockDefMsg::Name(name)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.name = name;
                     state.error_message = None;
@@ -7161,7 +7167,7 @@ impl OpenCADStudio {
                 self.refresh_block_definition_preview();
                 Task::none()
             }
-            Message::BlockDefNameSelect(chosen) => {
+            Message::BlockDef(BlockDefMsg::NameSelect(chosen)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.name = chosen.clone();
                     state.error_message = None;
@@ -7178,44 +7184,44 @@ impl OpenCADStudio {
                 self.refresh_block_definition_preview();
                 Task::none()
             }
-            Message::BlockDefBaseOnScreen(val) => {
+            Message::BlockDef(BlockDefMsg::BaseOnScreen(val)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.base_point_specify_onscreen = val;
                 }
                 Task::none()
             }
-            Message::BlockDefPickPoint => {
+            Message::BlockDef(BlockDefMsg::PickPoint) => {
                 self.active_modal = None;
                 let cmd = crate::modules::insert::create_block::BlockPickBasePointCommand;
                 self.command_line.push_info(&cmd.prompt());
                 self.tabs[self.active_tab].active_cmd = Some(Box::new(cmd));
                 Task::none()
             }
-            Message::BlockDefBaseX(val) => {
+            Message::BlockDef(BlockDefMsg::BaseX(val)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.base_point_x = val;
                 }
                 Task::none()
             }
-            Message::BlockDefBaseY(val) => {
+            Message::BlockDef(BlockDefMsg::BaseY(val)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.base_point_y = val;
                 }
                 Task::none()
             }
-            Message::BlockDefBaseZ(val) => {
+            Message::BlockDef(BlockDefMsg::BaseZ(val)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.base_point_z = val;
                 }
                 Task::none()
             }
-            Message::BlockDefObjectsOnScreen(val) => {
+            Message::BlockDef(BlockDefMsg::ObjectsOnScreen(val)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.objects_specify_onscreen = val;
                 }
                 Task::none()
             }
-            Message::BlockDefSelectObjects => {
+            Message::BlockDef(BlockDefMsg::SelectObjects) => {
                 self.active_modal = None;
                 use crate::modules::draw::select::SelectObjectsCommand;
                 let cmd = SelectObjectsCommand::plain("BLOCK", "BLOCK_OBJECTS_GATHERED");
@@ -7223,17 +7229,17 @@ impl OpenCADStudio {
                 self.tabs[self.active_tab].active_cmd = Some(Box::new(cmd));
                 Task::none()
             }
-            Message::BlockDefQuickSelect => {
+            Message::BlockDef(BlockDefMsg::QuickSelect) => {
                 self.active_modal = None;
                 self.on_qselect_open()
             }
-            Message::BlockDefObjectMode(mode) => {
+            Message::BlockDef(BlockDefMsg::ObjectMode(mode)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.object_mode = mode;
                 }
                 Task::none()
             }
-            Message::BlockDefAnnotative(val) => {
+            Message::BlockDef(BlockDefMsg::Annotative(val)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.annotative = val;
                     if !val {
@@ -7242,44 +7248,44 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::BlockDefMatchOrientation(val) => {
+            Message::BlockDef(BlockDefMsg::MatchOrientation(val)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.match_orientation = val;
                 }
                 Task::none()
             }
-            Message::BlockDefScaleUniformly(val) => {
+            Message::BlockDef(BlockDefMsg::ScaleUniformly(val)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.scale_uniformly = val;
                 }
                 Task::none()
             }
-            Message::BlockDefAllowExploding(val) => {
+            Message::BlockDef(BlockDefMsg::AllowExploding(val)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.allow_exploding = val;
                 }
                 Task::none()
             }
-            Message::BlockDefUnit(unit) => {
+            Message::BlockDef(BlockDefMsg::Unit(unit)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.unit = unit;
                 }
                 Task::none()
             }
-            Message::BlockDefDescription(desc) => {
+            Message::BlockDef(BlockDefMsg::Description(desc)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.description = desc;
                 }
                 Task::none()
             }
-            Message::BlockDefDescriptionAction(action) => {
+            Message::BlockDef(BlockDefMsg::DescriptionAction(action)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.description_content.perform(action);
                     state.description = state.description_content.text();
                 }
                 Task::none()
             }
-            Message::BlockDefHyperlink => {
+            Message::BlockDef(BlockDefMsg::Hyperlink) => {
                 self.hyperlink_editor_block = None;
                 if let Some(state) = self.block_definition.as_ref() {
                     self.hyperlink_editor_url = state.hyperlink_url.clone();
@@ -7298,25 +7304,25 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::BlockDefDismissError => {
+            Message::BlockDef(BlockDefMsg::DismissError) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.error_message = None;
                 }
                 Task::none()
             }
-            Message::BlockDefOpenInEditor(on) => {
+            Message::BlockDef(BlockDefMsg::OpenInEditor(on)) => {
                 if let Some(state) = self.block_definition.as_mut() {
                     state.open_in_editor = on;
                 }
                 Task::none()
             }
-            Message::BlockDefHelp => {
+            Message::BlockDef(BlockDefMsg::Help) => {
                 self.command_line.push_info(
                     crate::t!("BLOCK creates a block definition from objects you select.").as_ref(),
                 );
                 Task::none()
             }
-            Message::BlockDefConfirmRedefine(confirmed) => {
+            Message::BlockDef(BlockDefMsg::ConfirmRedefine(confirmed)) => {
                 if !confirmed {
                     if let Some(state) = self.block_definition.as_mut() {
                         state.confirm_redefine = None;
@@ -7325,8 +7331,8 @@ impl OpenCADStudio {
                 }
                 self.commit_block_definition(true)
             }
-            m @ (Message::BlockDefApply | Message::BlockDefCreateEmpty) => {
-                let create_empty = matches!(m, Message::BlockDefCreateEmpty);
+            m @ (Message::BlockDef(BlockDefMsg::Apply) | Message::BlockDef(BlockDefMsg::CreateEmpty)) => {
+                let create_empty = matches!(m, Message::BlockDef(BlockDefMsg::CreateEmpty));
                 let Some(state) = self.block_definition.as_mut() else {
                     return Task::none();
                 };
@@ -10469,7 +10475,7 @@ impl OpenCADStudio {
             }
 
             // ── Layout Manager Panel ──────────────────────────────────────────
-            Message::LayoutManagerOpen => {
+            Message::LayoutManager(LayoutManagerMsg::Open) => {
                 let i = self.active_tab;
                 if self.tabs[i].is_start {
                     self.command_line.push_info(
@@ -10487,11 +10493,11 @@ impl OpenCADStudio {
                 self.active_modal = Some(super::super::ModalKind::LayoutManager);
                 Task::none()
             }
-            Message::LayoutManagerClose => {
+            Message::LayoutManager(LayoutManagerMsg::Close) => {
                 self.close_active_modal();
                 Task::none()
             }
-            Message::LayoutManagerSelect(name) => {
+            Message::LayoutManager(LayoutManagerMsg::Select(name)) => {
                 self.layout_manager_rename_buf = if name == "Model" {
                     String::new()
                 } else {
@@ -10500,11 +10506,11 @@ impl OpenCADStudio {
                 self.layout_manager_selected = name;
                 Task::none()
             }
-            Message::LayoutManagerRenameBuf(s) => {
+            Message::LayoutManager(LayoutManagerMsg::RenameBuf(s)) => {
                 self.layout_manager_rename_buf = s;
                 Task::none()
             }
-            Message::LayoutManagerRenameCommit => {
+            Message::LayoutManager(LayoutManagerMsg::RenameCommit) => {
                 let i = self.active_tab;
                 let old_name = self.layout_manager_selected.clone();
                 let new_name = self.layout_manager_rename_buf.trim().to_string();
@@ -10530,7 +10536,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayoutManagerNew => {
+            Message::LayoutManager(LayoutManagerMsg::New) => {
                 let i = self.active_tab;
                 if self.tabs[i].is_start {
                     self.command_line
@@ -10557,7 +10563,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayoutManagerDelete => {
+            Message::LayoutManager(LayoutManagerMsg::Delete) => {
                 let i = self.active_tab;
                 let name = self.layout_manager_selected.clone();
                 if name == "Model" {
@@ -10586,7 +10592,7 @@ impl OpenCADStudio {
                     Task::batch([cancel_task, switch_task])
                 }
             }
-            Message::LayoutManagerMoveLeft => {
+            Message::LayoutManager(LayoutManagerMsg::MoveLeft) => {
                 let i = self.active_tab;
                 let name = self.layout_manager_selected.clone();
                 if name == "Model" {
@@ -10604,7 +10610,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayoutManagerMoveRight => {
+            Message::LayoutManager(LayoutManagerMsg::MoveRight) => {
                 let i = self.active_tab;
                 let name = self.layout_manager_selected.clone();
                 if name == "Model" {
@@ -10621,7 +10627,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::LayoutManagerSetCurrent => {
+            Message::LayoutManager(LayoutManagerMsg::SetCurrent) => {
                 let name = self.layout_manager_selected.clone();
                 let task = self.on_layout_switch(name.clone());
                 if self.tabs[self.active_tab].scene.current_layout == name {
@@ -12295,7 +12301,7 @@ impl OpenCADStudio {
                     self.image_adjust = None;
                 }
                 if self.active_modal == Some(super::super::ModalKind::PluginDialog) {
-                    return self.update(Message::PluginDialogCancel);
+                    return self.update(Message::PluginDialog(PluginDialogMsg::Cancel));
                 }
                 if self.active_modal == Some(super::super::ModalKind::Field) {
                     self.close_field_dialog();
@@ -14783,7 +14789,7 @@ impl OpenCADStudio {
             Message::Plot(PlotMsg::StylePanelSavePath(None)) => Task::none(),
 
             // ── TextStyle Font Browser ────────────────────────────────────────
-            Message::TextStyleDialogOpen => self.on_text_style_dialog_open(),
+            Message::TextStyle(TextStyleMsg::DialogOpen) => self.on_text_style_dialog_open(),
             Message::StyleImportPick(kind) => self.style_import_pick(kind),
             Message::StyleImportFile(kind, path) => self.style_import_file(kind, path),
             Message::StyleImportLoaded(kind, result) => self.style_import_loaded(kind, result),
@@ -14803,11 +14809,11 @@ impl OpenCADStudio {
                 self.style_import_cancel();
                 Task::none()
             }
-            Message::TextStyleDialogClose => {
+            Message::TextStyle(TextStyleMsg::DialogClose) => {
                 self.close_active_modal();
                 Task::none()
             }
-            Message::TextStyleDialogSelect(name) => {
+            Message::TextStyle(TextStyleMsg::DialogSelect(name)) => {
                 if self.style_editor_blocked(crate::app::StyleKind::Text)
                     || name == self.textstyle_selected
                 {
@@ -14815,41 +14821,41 @@ impl OpenCADStudio {
                 }
                 self.text_style_go_on(crate::ui::style::textstyle::Pending::Select(name))
             }
-            Message::TextStyleInUseFilter(on) => {
+            Message::TextStyle(TextStyleMsg::InUseFilter(on)) => {
                 self.textstyle_in_use_only = on;
                 Task::none()
             }
-            Message::TextStyleSample(text) => {
+            Message::TextStyle(TextStyleMsg::Sample(text)) => {
                 self.textstyle_sample = text;
                 Task::none()
             }
-            Message::TextStyleDialogCompare(name) => {
+            Message::TextStyle(TextStyleMsg::DialogCompare(name)) => {
                 self.textstyle_compare = name;
                 Task::none()
             }
-            Message::TextStyleDialogSetCurrent => {
+            Message::TextStyle(TextStyleMsg::DialogSetCurrent) => {
                 self.text_style_go_on(crate::ui::style::textstyle::Pending::SetCurrent)
             }
-            Message::TextStyleDialogNew => {
+            Message::TextStyle(TextStyleMsg::DialogNew) => {
                 if self.style_editor_blocked(crate::app::StyleKind::Text) {
                     return Task::none();
                 }
                 self.text_style_go_on(crate::ui::style::textstyle::Pending::New)
             }
-            Message::TextStyleDialogCopy => {
+            Message::TextStyle(TextStyleMsg::DialogCopy) => {
                 if self.style_editor_blocked(crate::app::StyleKind::Text) {
                     return Task::none();
                 }
                 self.text_style_go_on(crate::ui::style::textstyle::Pending::Copy)
             }
-            Message::TextStyleDialogDelete => {
+            Message::TextStyle(TextStyleMsg::DialogDelete) => {
                 if self.style_editor_blocked(crate::app::StyleKind::Text) {
                     return Task::none();
                 }
                 self.text_style_go_on(crate::ui::style::textstyle::Pending::Delete)
             }
             Message::TextStyleCard(message) => self.on_text_style_card(message),
-            Message::TextStyleContext(name) => {
+            Message::TextStyle(TextStyleMsg::Context(name)) => {
                 if self.style_editor_blocked(crate::app::StyleKind::Text) {
                     return Task::none();
                 }
@@ -14900,7 +14906,7 @@ impl OpenCADStudio {
                 self.style_rename_cancel();
                 Task::none()
             }
-            Message::TextStyleEdit { field, value } => {
+            Message::TextStyle(TextStyleMsg::Edit { field, value }) => {
                 let draft = &mut self.textstyle_draft;
                 match field {
                     "width" => draft.width.text = value,
@@ -14911,7 +14917,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::TextStyleToggle(field) => {
+            Message::TextStyle(TextStyleMsg::Toggle(field)) => {
                 if self.selected_textstyle_is_read_only() {
                     return Task::none();
                 }
@@ -14951,8 +14957,8 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::TextStyleApply => self.on_text_style_apply(),
-            Message::TextStyleFont(event) => {
+            Message::TextStyle(TextStyleMsg::Apply) => self.on_text_style_apply(),
+            Message::TextStyle(TextStyleMsg::Font(event)) => {
                 if self.selected_textstyle_is_read_only() {
                     return Task::none();
                 }
@@ -14975,7 +14981,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::TextStyleBigFont(event) => {
+            Message::TextStyle(TextStyleMsg::BigFont(event)) => {
                 if self.selected_textstyle_is_read_only() || !self.textstyle_draft.big_font_on {
                     return Task::none();
                 }
@@ -14994,7 +15000,7 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
-            Message::TextStyleFaceStyle(face) => {
+            Message::TextStyle(TextStyleMsg::FaceStyle(face)) => {
                 if !self.selected_textstyle_is_read_only() {
                     self.textstyle_draft.set_face(face.bold(), face.italic());
                 }
@@ -15002,7 +15008,7 @@ impl OpenCADStudio {
             }
 
             // ── TableStyle Dialog ─────────────────────────────────────────────
-            Message::TableStyleDialogOpen => {
+            Message::TableStyle(TableStyleMsg::DialogOpen) => {
                 use document::objects::ObjectType;
                 let i = self.active_tab;
                 // The dialog opens on the current style.
@@ -15028,15 +15034,15 @@ impl OpenCADStudio {
                 self.style_stage_begin();
                 Task::none()
             }
-            Message::TableStyleListInUse(on) => {
+            Message::TableStyle(TableStyleMsg::ListInUse(on)) => {
                 self.tablestyle_in_use_only = on;
                 Task::none()
             }
-            Message::TableStyleDialogClose => {
+            Message::TableStyle(TableStyleMsg::DialogClose) => {
                 self.close_active_modal();
                 Task::none()
             }
-            Message::TableStyleDialogSelect(name) => {
+            Message::TableStyle(TableStyleMsg::DialogSelect(name)) => {
                 self.stage_tablestyle_bufs();
                 self.ts_cards = Default::default();
                 self.tablestyle_selected = name;
@@ -15044,16 +15050,16 @@ impl OpenCADStudio {
                 self.load_tablestyle_bufs(i);
                 Task::none()
             }
-            Message::TableStyleDialogTab(tab) => {
+            Message::TableStyle(TableStyleMsg::DialogTab(tab)) => {
                 self.tablestyle_tab = tab;
                 Task::none()
             }
-            Message::TableStyleDialogCompare(name) => {
+            Message::TableStyle(TableStyleMsg::DialogCompare(name)) => {
                 self.tablestyle_compare = name;
                 Task::none()
             }
 
-            Message::TableStyleEdit { field, value } => {
+            Message::TableStyle(TableStyleMsg::Edit { field, value }) => {
                 if field == "description" {
                     self.ts_description = value;
                     // Written at once like the other fields: picking another
@@ -15063,13 +15069,13 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::TableStyleApply => {
+            Message::TableStyle(TableStyleMsg::Apply) => {
                 self.stage_tablestyle_bufs();
                 self.style_stage_commit();
                 Task::none()
             }
 
-            Message::TableStyleSetFlow(value) => {
+            Message::TableStyle(TableStyleMsg::SetFlow(value)) => {
                 use document::objects::TableFlowDirection;
                 let i = self.active_tab;
                 if let Some(s) = self.tablestyle_mut(i) {
@@ -15091,7 +15097,7 @@ impl OpenCADStudio {
                 };
                 Task::none()
             }
-            Message::TableStyleCellSelect(name) => {
+            Message::TableStyle(TableStyleMsg::CellSelect(name)) => {
                 self.ts_cell = name;
                 self.ts_color_open = None;
                 let i = self.active_tab;
@@ -15099,14 +15105,14 @@ impl OpenCADStudio {
                 Task::none()
             }
             Message::TableStyleCells(message) => self.on_table_style_cells(message),
-            Message::TableStyleCellEdit { field, value } => {
+            Message::TableStyle(TableStyleMsg::CellEdit { field, value }) => {
                 self.ts_color_open = None;
                 self.on_table_cell_style_edit(field, value)
             }
-            Message::TableStyleTemplatePick => self.on_table_style_template_pick(),
-            Message::TableStyleTemplateRemove => self.on_table_style_template_remove(),
+            Message::TableStyle(TableStyleMsg::TemplatePick) => self.on_table_style_template_pick(),
+            Message::TableStyle(TableStyleMsg::TemplateRemove) => self.on_table_style_template_remove(),
 
-            Message::TableStyleToggle(field) => {
+            Message::TableStyle(TableStyleMsg::Toggle(field)) => {
                 use document::objects::ObjectType;
                 let i = self.active_tab;
                 let name = self.tablestyle_selected.clone();
@@ -15124,7 +15130,7 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::TableStyleToggleAnnotative => {
+            Message::TableStyle(TableStyleMsg::ToggleAnnotative) => {
                 use document::objects::ObjectType;
                 let i = self.active_tab;
                 let name = self.tablestyle_selected.clone();
@@ -15138,13 +15144,13 @@ impl OpenCADStudio {
                 Task::none()
             }
 
-            Message::TableStyleDialogNew => self.style_new(crate::app::StyleKind::Table),
-            Message::TableStyleDialogCopy => self.style_copy(crate::app::StyleKind::Table),
-            Message::TableStyleDialogDelete => {
+            Message::TableStyle(TableStyleMsg::DialogNew) => self.style_new(crate::app::StyleKind::Table),
+            Message::TableStyle(TableStyleMsg::DialogCopy) => self.style_copy(crate::app::StyleKind::Table),
+            Message::TableStyle(TableStyleMsg::DialogDelete) => {
                 self.style_delete(crate::app::StyleKind::Table);
                 Task::none()
             }
-            Message::TableStyleDialogSetCurrent => {
+            Message::TableStyle(TableStyleMsg::DialogSetCurrent) => {
                 // Staged: persists on Apply. The header field is the round-trip
                 // source of truth ($CTABLESTYLE); the ribbon mirrors it.
                 let i = self.active_tab;

@@ -471,8 +471,8 @@ pub enum Message {
         command: String,
         path: Option<std::path::PathBuf>,
     },
-    /// Live text change in a plugin modal dialog control.
-    PluginDialogTextChange(String, String),
+    /// Plugin dialogs.
+    PluginDialog(crate::ui::window::plugin_dialog::PluginDialogMsg),
     /// Raw pointer transition on a plugin scene surface (api v29): the
     /// canvas resolved the scene-space position and the topmost element;
     /// the app's `PanelEventRouter` owns the semantics (click vs drag,
@@ -521,49 +521,8 @@ pub enum Message {
         row: ocs_plugin_api::scene::StableId,
         column: ocs_plugin_api::scene::StableId,
     },
-    /// Checkbox toggle in a plugin modal dialog control.
-    PluginDialogBoolToggle(String, bool),
-    /// Dropdown choice selection in a plugin modal dialog control.
-    PluginDialogChoiceSelect(String, usize),
-    /// Color selection change in a plugin modal dialog control.
-    PluginDialogColorChange(String, [u8; 3]),
-    /// User clicked Browse on a file picker control in a plugin modal dialog.
-    PluginDialogFilePick(String),
-    /// File chosen from OS dialog for a file picker control.
-    PluginDialogFilePicked(String, Option<std::path::PathBuf>),
-    /// Live text edit in a file picker text input in a plugin modal dialog.
-    PluginDialogFileTextChange(String, String),
-    /// The calendar of a date field in a plugin modal dialog (API v33).
-    PluginDialogDate(String, crate::ui::window::date_field::DateMsg),
-    /// Table cell text change in a plugin modal dialog.
-    PluginDialogTableCellChange(String, usize, usize, String),
-    /// Add empty row to a table in a plugin modal dialog.
-    PluginDialogTableAddRow(String),
-    /// Remove a row from a table in a plugin modal dialog.
-    PluginDialogTableRemoveRow(String, usize),
-    /// Collapse / expand toggle for a property fields section.
-    PluginDialogSectionToggle(String),
-    /// Submit / OK clicked in a plugin modal dialog.
-    PluginDialogSubmit,
-    /// Cancel clicked in a plugin modal dialog.
-    PluginDialogCancel,
-    PluginDialogButtonClick(String, Option<String>),
-    PluginDialogControlEvent(String, String, Option<ocs_plugin_api::dialog::DialogValue>),
-    // ── Plugin dock panels ─────────────────────────────────────────────────
-    PluginPanelButtonClick(String, String, Option<String>),
-    PluginPanelTextChange(String, String, String),
-    PluginPanelBoolToggle(String, String, bool),
-    PluginPanelChoiceSelect(String, String, usize, String),
-    PluginPanelFilePick(String, String),
-    PluginPanelFilePicked(String, String, Option<std::path::PathBuf>),
-    PluginPanelFileTextChange(String, String, String),
-    /// The calendar of a date field in a plugin dock panel (API v33): panel,
-    /// control.
-    PluginPanelDate(String, String, crate::ui::window::date_field::DateMsg),
-    PluginPanelTableCellChange(String, String, usize, usize, String),
-    PluginPanelTableAddRow(String, String),
-    PluginPanelTableRemoveRow(String, String, usize),
-    PluginPanelSectionToggle(String, String),
+    /// Plugin panels.
+    PluginPanel(crate::ui::window::plugin_panel::PluginPanelMsg),
     // ── Document tabs ──────────────────────────────────────────────────────
     /// Create a new empty document tab.
     TabNew,
@@ -1209,34 +1168,8 @@ pub enum Message {
     DrawingUnitsField(crate::ui::window::drawing_units::Field),
     /// Drawing Units OK — write the working copy into the drawing.
     DrawingUnitsApply,
-    /// Block Definition dialog field updates
-    BlockDefName(String),
-    BlockDefNameSelect(String),
-    BlockDefBaseOnScreen(bool),
-    BlockDefPickPoint,
-    BlockDefBaseX(String),
-    BlockDefBaseY(String),
-    BlockDefBaseZ(String),
-    BlockDefObjectsOnScreen(bool),
-    BlockDefSelectObjects,
-    BlockDefQuickSelect,
-    BlockDefObjectMode(crate::ui::window::block_definition::BlockObjectMode),
-    BlockDefAnnotative(bool),
-    BlockDefMatchOrientation(bool),
-    BlockDefScaleUniformly(bool),
-    BlockDefAllowExploding(bool),
-    BlockDefUnit(i16),
-    BlockDefDescription(String),
-    BlockDefDescriptionAction(iced::widget::text_editor::Action),
-    BlockDefHyperlink,
-    BlockDefApply,
-    BlockDefConfirmRedefine(bool),
-    BlockDefDismissError,
-    BlockDefHelp,
-    /// Block Definition: open the new block in the block editor.
-    BlockDefOpenInEditor(bool),
-    /// Block Definition: define the block with no objects.
-    BlockDefCreateEmpty,
+    /// The Block Definition dialog.
+    BlockDef(crate::ui::window::block_definition::BlockDefMsg),
     /// The WBLOCK dialog and its write.
     Wblock(crate::ui::window::wblock::WblockMsg),
     /// One structured feature-control-frame field changed.
@@ -1341,18 +1274,8 @@ pub enum Message {
     LayoutRenameCommit,
     /// Cancel an in-progress rename (Escape).
     LayoutRenameCancel,
-    // ── Layout Manager Panel ────────────────────────────────────────────
-    LayoutManagerOpen,
-    #[allow(dead_code)]
-    LayoutManagerClose,
-    LayoutManagerSelect(String),
-    LayoutManagerRenameBuf(String),
-    LayoutManagerRenameCommit,
-    LayoutManagerNew,
-    LayoutManagerDelete,
-    LayoutManagerMoveLeft,
-    LayoutManagerMoveRight,
-    LayoutManagerSetCurrent,
+    /// The Layout Manager.
+    LayoutManager(crate::ui::window::layout_manager::LayoutManagerMsg),
     /// Switch the UI color scheme.
     SetTheme(Theme),
     // ── Keyboard Shortcut Editor ────────────────────────────────────────
@@ -1832,26 +1755,14 @@ pub enum Message {
     /// LINETYPE Load: the picked `.lin` file's text, `None` when cancelled.
     /// A picked `.lin`: its folder (native only) and text.
     LinetypeLoaded(Option<(Option<std::path::PathBuf>, String)>),
-    // ── TextStyle Font Browser ────────────────────────────────────────────
-    TextStyleDialogOpen,
-    #[allow(dead_code)]
-    TextStyleDialogClose,
-    TextStyleDialogSelect(String),
-    /// "Styles in use": show only the styles texts use.
-    TextStyleInUseFilter(bool),
-    /// The preview's sample text, as typed.
-    TextStyleSample(String),
-    TextStyleDialogCompare(String),
-    TextStyleDialogSetCurrent,
-    TextStyleDialogNew,
-    TextStyleDialogCopy,
+    /// The Text Style dialog.
+    TextStyle(crate::ui::style::textstyle::TextStyleMsg),
     // Shared inline-rename messages for every style manager. `StyleKind`
     // routes the commit to the right backing store.
     StyleRenameStart(StyleKind, String),
     StyleRenameEdit(String),
     StyleRenameCommit(StyleKind),
     StyleRenameCancel,
-    TextStyleDialogDelete,
     StyleImportPick(StyleKind),
     StyleImportFile(StyleKind, Option<std::path::PathBuf>),
     StyleImportLoaded(StyleKind, Result<(String, document::Document), String>),
@@ -1859,71 +1770,16 @@ pub enum Message {
     StyleImportApply,
     StyleImportConfirm(bool),
     StyleImportCancel,
-    /// Edit a string field (FontFile / Width / Oblique).
-    TextStyleEdit {
-        field: &'static str,
-        value: String,
-    },
-    /// Commit edits to the selected text style.
-    TextStyleApply,
     /// The text style window's cards: New, a refused name, Delete, a style
     /// in use, unsaved changes.
     TextStyleCard(crate::ui::style::textstyle::CardMsg),
-    /// A right click on a text style: select it and show its actions.
-    TextStyleContext(String),
-    /// The font picker: open, search or pick a stroke or TrueType font.
-    TextStyleFont(crate::ui::font_picker::FontPickerEvent),
-    /// The big font picker: open, search or pick a double-byte SHX font.
-    TextStyleBigFont(crate::ui::font_picker::FontPickerEvent),
-    /// Pick the TrueType face: regular, bold, italic or both.
-    TextStyleFaceStyle(crate::ui::font_picker::FaceStyle),
-    /// Flip a boolean flag on the selected text style (backward / upside_down /
-    /// vertical / annotative), applied immediately.
-    TextStyleToggle(&'static str),
-    // ── TableStyle Dialog ─────────────────────────────────────────────────
-    TableStyleDialogOpen,
-    #[allow(dead_code)]
-    TableStyleDialogClose,
-    TableStyleDialogSelect(String),
-    TableStyleListInUse(bool),
-    TableStyleDialogTab(u8),
-    TableStyleDialogCompare(String),
-    TableStyleDialogNew,
-    TableStyleDialogCopy,
-    TableStyleDialogDelete,
-    TableStyleDialogSetCurrent,
-    /// Toggle the Annotative flag on the selected table style.
-    TableStyleToggleAnnotative,
-    /// Toggle a boolean flag (title_suppressed / header_suppressed / flow) on
-    /// the selected table style.
-    TableStyleToggle(&'static str),
-    /// Update a general edit buffer (description).
-    TableStyleEdit {
-        field: &'static str,
-        value: String,
-    },
-    /// Write the general edit buffers back into the selected table style.
-    TableStyleApply,
-    /// Edit the named cell style.
-    TableStyleCellSelect(String),
+    /// The Table Style dialog.
+    TableStyle(crate::ui::style::tablestyle::TableStyleMsg),
     /// The cell style cards (New / Manage), the Borders page's line
     /// properties and buttons, and the Format / Text style "…" windows.
     TableStyleCells(crate::ui::style::tablestyle::TsCellMsg),
-    /// A field of the edited cell style: a text buffer ("height", "angle",
-    /// "hmargin", "vmargin") or a choice ("align", "class", "textstyle",
-    /// "textcolor", "fillcolor", "merge").
-    TableStyleCellEdit {
-        field: &'static str,
-        value: String,
-    },
     /// Toggle the expanded colour palette of a cell colour field.
     TableColorMore(&'static str),
-    /// Set the table flow direction from the dropdown.
-    TableStyleSetFlow(String),
-    /// Pick a table in the drawing as the style's starting table.
-    TableStyleTemplatePick,
-    /// Drop the style's starting table.
-    TableStyleTemplateRemove,
     // ── MLineStyle Dialog ─────────────────────────────────────────────────
     Linetype(crate::ui::style::linetype::LinetypeMsg),
     /// The Multiline Style dialog.

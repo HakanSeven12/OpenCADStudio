@@ -12,6 +12,10 @@ use crate::ui::window::plot::PlotMsg;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
+use crate::ui::window::block_definition::BlockDefMsg;
+use crate::ui::style::tablestyle::TableStyleMsg;
+use crate::ui::style::textstyle::TextStyleMsg;
+use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 pub(crate) fn control_color(value: &Value) -> Result<document::types::Color, Value> {
     crate::entities::common::color_from_json(value).map_err(|error| failure("invalid_color", error))
@@ -1490,11 +1494,11 @@ impl OpenCADStudio {
             // itself — the host's bulk keywords and declared commands run
             // through panel_button / dispatch instead.
             (DialogControl::Button { action: None, .. }, "click") => Ok(
-                self.update(Message::PluginPanelButtonClick(
+                self.update(Message::PluginPanel(PluginPanelMsg::ButtonClick(
                     panel_id.to_string(),
                     control_id.to_string(),
                     None,
-                )),
+                ))),
             ),
             (DialogControl::Button { .. }, "click") => Err(bad_kind(
                 "panel_button (this button declares a command)",
@@ -1510,11 +1514,11 @@ impl OpenCADStudio {
                         "checkbox change needs boolean `value`",
                     ));
                 };
-                Ok(self.update(Message::PluginPanelBoolToggle(
+                Ok(self.update(Message::PluginPanel(PluginPanelMsg::BoolToggle(
                     panel_id.to_string(),
                     control_id.to_string(),
                     checked,
-                )))
+                ))))
             }
             (DialogControl::Choice { options, .. }, "change") => {
                 // RAW: `{index, text?}`; text defaults to options[index],
@@ -1534,12 +1538,12 @@ impl OpenCADStudio {
                     Some(text) => text.to_string(),
                     None => options.get(index).cloned().unwrap_or_default(),
                 };
-                Ok(self.update(Message::PluginPanelChoiceSelect(
+                Ok(self.update(Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
                     panel_id.to_string(),
                     control_id.to_string(),
                     index,
                     text,
-                )))
+                ))))
             }
             (
                 DialogControl::Text { .. } | DialogControl::Number { .. } | DialogControl::Date { .. },
@@ -1562,11 +1566,11 @@ impl OpenCADStudio {
                         "text/number change needs string or finite number `value`",
                     ));
                 };
-                Ok(self.update(Message::PluginPanelTextChange(
+                Ok(self.update(Message::PluginPanel(PluginPanelMsg::TextChange(
                     panel_id.to_string(),
                     control_id.to_string(),
                     text,
-                )))
+                ))))
             }
             (DialogControl::Color { .. }, "change") => Err(bad_kind(
                 "change (colors flow through the interactive picker; use the plugin's own draft default)",
@@ -1603,11 +1607,11 @@ impl OpenCADStudio {
                 "Supply exact text or a finite numeric value",
             ));
         };
-        Ok(self.update(Message::PluginPanelTextChange(
+        Ok(self.update(Message::PluginPanel(PluginPanelMsg::TextChange(
             panel_id.to_string(),
             control_id.to_string(),
             text,
-        )))
+        ))))
     }
 
     /// Activate the declared action of a native panel button through the same
@@ -1635,11 +1639,11 @@ impl OpenCADStudio {
                 )
             })?
         };
-        Ok(self.update(Message::PluginPanelButtonClick(
+        Ok(self.update(Message::PluginPanel(PluginPanelMsg::ButtonClick(
             panel_id.to_string(),
             control_id.to_string(),
             Some(action),
-        )))
+        ))))
     }
 
     /// Replay pointer events on the drawing canvas in order, as the mouse
@@ -2343,25 +2347,25 @@ impl OpenCADStudio {
                 if key != "open" && !self.focus_dialog(crate::app::ModalKind::TableStyle) {
                     return Err(failure("no_dialog", "The Table Style dialog is not open"));
                 }
-                let cell = |field: &'static str| Message::TableStyleCellEdit {
+                let cell = |field: &'static str| Message::TableStyle(TableStyleMsg::CellEdit {
                     field,
                     value: v.to_string(),
-                };
+                });
                 let cells = Message::TableStyleCells;
                 match key {
-                    "open" => Message::TableStyleDialogOpen,
-                    "select" => Message::TableStyleDialogSelect(v.to_string()),
-                    "tab" => Message::TableStyleDialogTab(v.parse().unwrap_or(0)),
-                    "cell" => Message::TableStyleCellSelect(v.to_string()),
-                    "flow" => Message::TableStyleSetFlow(v.to_string()),
-                    "description" => Message::TableStyleEdit {
+                    "open" => Message::TableStyle(TableStyleMsg::DialogOpen),
+                    "select" => Message::TableStyle(TableStyleMsg::DialogSelect(v.to_string())),
+                    "tab" => Message::TableStyle(TableStyleMsg::DialogTab(v.parse().unwrap_or(0))),
+                    "cell" => Message::TableStyle(TableStyleMsg::CellSelect(v.to_string())),
+                    "flow" => Message::TableStyle(TableStyleMsg::SetFlow(v.to_string())),
+                    "description" => Message::TableStyle(TableStyleMsg::Edit {
                         field: "description",
                         value: v.to_string(),
-                    },
-                    "template_pick" => Message::TableStyleTemplatePick,
-                    "template_remove" => Message::TableStyleTemplateRemove,
-                    "apply" => Message::TableStyleApply,
-                    "close" => Message::TableStyleDialogClose,
+                    }),
+                    "template_pick" => Message::TableStyle(TableStyleMsg::TemplatePick),
+                    "template_remove" => Message::TableStyle(TableStyleMsg::TemplateRemove),
+                    "apply" => Message::TableStyle(TableStyleMsg::Apply),
+                    "close" => Message::TableStyle(TableStyleMsg::DialogClose),
                     "height" => cell("height"),
                     "angle" => cell("angle"),
                     "hmargin" => cell("hmargin"),
@@ -2477,12 +2481,12 @@ impl OpenCADStudio {
                 let (key, v) = value.split_once('=').unwrap_or((value, ""));
                 let on = v == "1";
                 match key {
-                    "name" => Message::BlockDefNameSelect(v.to_string()),
-                    "open_in_editor" => Message::BlockDefOpenInEditor(on),
-                    "base_on_screen" => Message::BlockDefBaseOnScreen(on),
-                    "objects_on_screen" => Message::BlockDefObjectsOnScreen(on),
-                    "create_empty" => Message::BlockDefCreateEmpty,
-                    "select_objects" => Message::BlockDefSelectObjects,
+                    "name" => Message::BlockDef(BlockDefMsg::NameSelect(v.to_string())),
+                    "open_in_editor" => Message::BlockDef(BlockDefMsg::OpenInEditor(on)),
+                    "base_on_screen" => Message::BlockDef(BlockDefMsg::BaseOnScreen(on)),
+                    "objects_on_screen" => Message::BlockDef(BlockDefMsg::ObjectsOnScreen(on)),
+                    "create_empty" => Message::BlockDef(BlockDefMsg::CreateEmpty),
+                    "select_objects" => Message::BlockDef(BlockDefMsg::SelectObjects),
                     "mode" => {
                         use crate::ui::window::block_definition::BlockObjectMode;
                         let mode = match v.to_ascii_lowercase().as_str() {
@@ -2496,12 +2500,12 @@ impl OpenCADStudio {
                                 ))
                             }
                         };
-                        Message::BlockDefObjectMode(mode)
+                        Message::BlockDef(BlockDefMsg::ObjectMode(mode))
                     }
-                    "annotative" => Message::BlockDefAnnotative(on),
-                    "match_orientation" => Message::BlockDefMatchOrientation(on),
-                    "scale_uniformly" => Message::BlockDefScaleUniformly(on),
-                    "allow_exploding" => Message::BlockDefAllowExploding(on),
+                    "annotative" => Message::BlockDef(BlockDefMsg::Annotative(on)),
+                    "match_orientation" => Message::BlockDef(BlockDefMsg::MatchOrientation(on)),
+                    "scale_uniformly" => Message::BlockDef(BlockDefMsg::ScaleUniformly(on)),
+                    "allow_exploding" => Message::BlockDef(BlockDefMsg::AllowExploding(on)),
                     "unit" => {
                         let unit = v
                             .trim()
@@ -2517,10 +2521,10 @@ impl OpenCADStudio {
                             .map_err(|_| {
                                 failure("invalid_value", "unit is an insertion unit code or name")
                             })?;
-                        Message::BlockDefUnit(unit)
+                        Message::BlockDef(BlockDefMsg::Unit(unit))
                     }
-                    "description" => Message::BlockDefDescription(v.to_string()),
-                    "hyperlink" => Message::BlockDefHyperlink,
+                    "description" => Message::BlockDef(BlockDefMsg::Description(v.to_string())),
+                    "hyperlink" => Message::BlockDef(BlockDefMsg::Hyperlink),
                     _ => return Err(failure("invalid_value", "Unknown block definition field")),
                 }
             }
@@ -4090,16 +4094,16 @@ impl OpenCADStudio {
                     "use_big_font",
                 ];
                 match key {
-                    "select" => Message::TextStyleDialogSelect(value.to_string()),
-                    "context" => Message::TextStyleContext(value.to_string()),
-                    "in_use" => Message::TextStyleInUseFilter(value == "1"),
-                    "set_current" => Message::TextStyleDialogSetCurrent,
-                    "new" => Message::TextStyleDialogNew,
+                    "select" => Message::TextStyle(TextStyleMsg::DialogSelect(value.to_string())),
+                    "context" => Message::TextStyle(TextStyleMsg::Context(value.to_string())),
+                    "in_use" => Message::TextStyle(TextStyleMsg::InUseFilter(value == "1")),
+                    "set_current" => Message::TextStyle(TextStyleMsg::DialogSetCurrent),
+                    "new" => Message::TextStyle(TextStyleMsg::DialogNew),
                     "name" => Message::TextStyleCard(C::NewName(value.to_string())),
                     "new_ok" => Message::TextStyleCard(C::NewOk),
                     "new_cancel" => Message::TextStyleCard(C::NewCancel),
                     "notice_close" => Message::TextStyleCard(C::NoticeClose),
-                    "delete" => Message::TextStyleDialogDelete,
+                    "delete" => Message::TextStyle(TextStyleMsg::DialogDelete),
                     "delete_yes" => Message::TextStyleCard(C::DeleteAnswer(true)),
                     "delete_no" => Message::TextStyleCard(C::DeleteAnswer(false)),
                     "modified_yes" => Message::TextStyleCard(C::ModifiedAnswer(true)),
@@ -4116,26 +4120,26 @@ impl OpenCADStudio {
                             let _ = self.update(Message::StyleRenameEdit(new.to_string()));
                             Message::StyleRenameCommit(crate::app::StyleKind::Text)
                         } else {
-                            Message::TextStyleDialogSelect(old.to_string())
+                            Message::TextStyle(TextStyleMsg::DialogSelect(old.to_string()))
                         }
                     }
-                    "font" => Message::TextStyleFont(F::Pick(FontChoice::of_name(value))),
-                    "big_font" => Message::TextStyleBigFont(F::Pick(FontChoice::Stroke(
+                    "font" => Message::TextStyle(TextStyleMsg::Font(F::Pick(FontChoice::of_name(value)))),
+                    "big_font" => Message::TextStyle(TextStyleMsg::BigFont(F::Pick(FontChoice::Stroke(
                         value.to_string(),
-                    ))),
+                    )))),
                     "toggle" => match TOGGLES.iter().find(|name| **name == value) {
-                        Some(name) => Message::TextStyleToggle(name),
+                        Some(name) => Message::TextStyle(TextStyleMsg::Toggle(name)),
                         None => return Err(failure("invalid_value", spec)),
                     },
-                    "height" | "width" | "oblique" => Message::TextStyleEdit {
+                    "height" | "width" | "oblique" => Message::TextStyle(TextStyleMsg::Edit {
                         field: match key {
                             "height" => "height",
                             "width" => "width",
                             _ => "oblique",
                         },
                         value: value.to_string(),
-                    },
-                    "apply" => Message::TextStyleApply,
+                    }),
+                    "apply" => Message::TextStyle(TextStyleMsg::Apply),
                     "close" => Message::CloseModal,
                     _ => return Err(failure("invalid_value", spec)),
                 }
@@ -5282,7 +5286,7 @@ impl OpenCADStudio {
                 Some(crate::app::ModalKind::XrefAttach) => {
                     Message::Xref(XrefMsg::Attach(crate::ui::window::xref_attach::XrefAttachMsg::Apply))
                 }
-                Some(crate::app::ModalKind::BlockDefinition) => Message::BlockDefApply,
+                Some(crate::app::ModalKind::BlockDefinition) => Message::BlockDef(BlockDefMsg::Apply),
                 Some(crate::app::ModalKind::AttDef) => {
                     Message::AttdefDialog(crate::ui::window::attdef_dialog::AttdefDialogMsg::Ok)
                 }

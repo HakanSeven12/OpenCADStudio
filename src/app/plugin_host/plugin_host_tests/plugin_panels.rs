@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 fn api16_text_panel() -> ocs_plugin_api::dialog::PanelDef {
     use ocs_plugin_api::dialog::{DialogControl, PanelDef};
@@ -210,11 +211,11 @@ fn api17_panel_reset_preserves_owner_and_aliases_remain_authenticated() {
 
     // The built-in reset path must retain the authenticated owner and
     // restore the declaration's defaults, not brick subsequent access.
-    let _ = app.update(Message::PluginPanelButtonClick(
+    let _ = app.update(Message::PluginPanel(PluginPanelMsg::ButtonClick(
         "panel".to_string(),
         "reset".to_string(),
         Some("reset".to_string()),
-    ));
+    )));
     let mut host = HostSession::new(&mut app, 0);
     let snapshot = host
         .panel_snapshot_for_plugin("OWNER", "panel")

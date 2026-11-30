@@ -72,9 +72,9 @@ LinetypeLoaded(Some)
 StyleRenameCommit(Linetype)
 StyleRenameCommit(Text)
 StyleRenameStart(Text)
-TableStyleDialogOpen
+TableStyle(DialogOpen)
 TextStyleCard(NewOk)
-TextStyleDialogCopy
+TextStyle(DialogCopy)
 
 # The block editor opens.
 BlockEditPickerApply

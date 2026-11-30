@@ -6,6 +6,7 @@ use super::*;
 use document::entities::{AttributeEntity, EntityType, Insert, MText, Text};
 use document::tables::{BlockRecord, TextStyle};
 use document::types::{Handle, Vector3};
+use crate::ui::style::textstyle::TextStyleMsg;
 
 /// A clean drawing with the style "Notes" (height 2.5, width 1).
 fn app_with_notes() -> OpenCADStudio {
@@ -59,12 +60,12 @@ fn text(app: &OpenCADStudio, handle: Handle) -> (f64, f64) {
 }
 
 fn edit(app: &mut OpenCADStudio, field: &'static str, value: &str) {
-    let _ = app.update(Message::TextStyleDialogOpen);
-    let _ = app.update(Message::TextStyleDialogSelect("Notes".to_string()));
-    let _ = app.update(Message::TextStyleEdit {
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogOpen));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Notes".to_string())));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Edit {
         field,
         value: value.to_string(),
-    });
+    }));
 }
 
 #[test]
@@ -90,7 +91,7 @@ fn a_new_height_leaves_the_texts_and_one_undo_takes_the_style_back() {
         };
 
     edit(&mut app, "height", "3.5");
-    let _ = app.update(Message::TextStyleApply);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
     app.close_active_modal();
 
     for handle in [plain, mtext, in_block] {
@@ -126,7 +127,7 @@ fn a_new_width_reaches_only_mtext_without_its_own() {
     // Only the MTEXT without a code draws with the style's width.
     assert_eq!((changes[0].updated, changes[0].kept), (1, 3));
 
-    let _ = app.update(Message::TextStyleApply);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
     assert_eq!(text(&app, plain).1, 1.0);
     assert_eq!(text(&app, own).1, 0.7);
     match app.tabs[app.active_tab]
@@ -153,7 +154,7 @@ fn a_first_fixed_height_leaves_the_existing_texts_alone() {
     let mtext = add_mtext(&mut app, "B", 0.0);
 
     edit(&mut app, "height", "2.5");
-    let _ = app.update(Message::TextStyleApply);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
 
     assert_eq!(text(&app, text_handle).0, 1.8);
     assert_eq!(text(&app, mtext).0, 0.0);
@@ -181,7 +182,7 @@ fn an_mtext_keeps_its_height() {
     let follows = add_mtext(&mut app, "B", 2.5);
 
     edit(&mut app, "height", "3.5");
-    let _ = app.update(Message::TextStyleApply);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
 
     assert_eq!(text(&app, own).0, 2.5);
     assert_eq!(text(&app, follows).0, 2.5);
@@ -193,7 +194,7 @@ fn texts_in_an_external_reference_are_not_changed() {
     let xref = add_block(&mut app, "Site", true);
     let referenced = add_text(&mut app, 2.5, 1.0, Some(xref));
     edit(&mut app, "height", "3.5");
-    let _ = app.update(Message::TextStyleApply);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Apply));
     assert_eq!(text(&app, referenced).0, 2.5);
 }
 
@@ -203,7 +204,7 @@ fn close_without_apply_leaves_the_texts_as_they_were() {
     let plain = add_text(&mut app, 2.5, 1.0, None);
     edit(&mut app, "height", "3.5");
     // Switching styles writes the draft into the style, not into the texts.
-    let _ = app.update(Message::TextStyleDialogSelect("Standard".to_string()));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Standard".to_string())));
     app.close_active_modal();
     assert_eq!(text(&app, plain).0, 2.5);
     let doc = &app.tabs[app.active_tab].scene.document;

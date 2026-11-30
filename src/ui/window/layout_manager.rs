@@ -46,11 +46,11 @@ pub fn view_window<'a>(
     let toolbar = container(
         row![
             button(text(t!("New Layout")).size(11))
-                .on_press(Message::LayoutManagerNew)
+                .on_press(Message::LayoutManager(LayoutManagerMsg::New))
                 .style(btn_s(false))
                 .padding([4, 10]),
             button(text(t!("Delete")).size(11))
-                .on_press(Message::LayoutManagerDelete)
+                .on_press(Message::LayoutManager(LayoutManagerMsg::Delete))
                 .style(move |theme: &Theme, status| {
                     if is_model {
                         button::secondary(theme, status)
@@ -68,7 +68,7 @@ pub fn view_window<'a>(
                 .spacing(4)
                 .align_y(iced::Center),
             )
-            .on_press(Message::LayoutManagerMoveLeft)
+            .on_press(Message::LayoutManager(LayoutManagerMsg::MoveLeft))
             .style(btn_s(false))
             .padding([4, 8]),
             button(
@@ -79,11 +79,11 @@ pub fn view_window<'a>(
                 .spacing(4)
                 .align_y(iced::Center),
             )
-            .on_press(Message::LayoutManagerMoveRight)
+            .on_press(Message::LayoutManager(LayoutManagerMsg::MoveRight))
             .style(btn_s(false))
             .padding([4, 8]),
             button(text(t!("Set Current")).size(11))
-                .on_press(Message::LayoutManagerSetCurrent)
+                .on_press(Message::LayoutManager(LayoutManagerMsg::SetCurrent))
                 .style(btn_s(true))
                 .padding([4, 10]),
         ]
@@ -110,7 +110,7 @@ pub fn view_window<'a>(
                 item_row = item_row.push(crate::ui::icons::themed_arrow_left(8.0));
             }
             button(item_row)
-                .on_press(Message::LayoutManagerSelect(name.clone()))
+                .on_press(Message::LayoutManager(LayoutManagerMsg::Select(name.clone())))
                 .style(list_item(is_sel))
                 .padding([5, 10])
                 .width(sizing.width)
@@ -177,12 +177,12 @@ pub fn view_window<'a>(
             text(t!("Rename")).size(10).style(muted_style),
             row![
                 text_input(t!("New name…").as_ref(), rename_buf)
-                    .on_input(Message::LayoutManagerRenameBuf)
-                    .on_submit(Message::LayoutManagerRenameCommit)
+                    .on_input(|v0| Message::LayoutManager(LayoutManagerMsg::RenameBuf(v0)))
+                    .on_submit(Message::LayoutManager(LayoutManagerMsg::RenameCommit))
                     .size(11)
                     .padding([4, 8]),
                 button(text(t!("OK")).size(11))
-                    .on_press(Message::LayoutManagerRenameCommit)
+                    .on_press(Message::LayoutManager(LayoutManagerMsg::RenameCommit))
                     .style(btn_s(true))
                     .padding([4, 10]),
             ]
@@ -204,4 +204,21 @@ pub fn view_window<'a>(
         .width(sizing.width)
         .height(sizing.height)
         .into()
+}
+
+/// The Layout Manager: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum LayoutManagerMsg {
+    // ── Layout Manager Panel ────────────────────────────────────────────
+    Open,
+    #[allow(dead_code)]
+    Close,
+    Select(String),
+    RenameBuf(String),
+    RenameCommit,
+    New,
+    Delete,
+    MoveLeft,
+    MoveRight,
+    SetCurrent,
 }

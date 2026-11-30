@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::window::wblock::WblockMsg;
+use crate::ui::window::block_definition::BlockDefMsg;
 
 /// The symbol-kind words `XBIND` accepts.
 /// The source of the reference named `name`, resolved against `base_dir`;
@@ -2235,6 +2236,7 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod tests {
+    use crate::ui::window::block_definition::BlockDefMsg;
     use crate::app::OpenCADStudio;
 
     fn fresh_app() -> OpenCADStudio {
@@ -2312,9 +2314,9 @@ mod tests {
 
         // Choosing an existing definition prefills from its base, printed the
         // same way rather than at a fixed number of decimals.
-        let _ = app.update(crate::app::Message::BlockDefNameSelect(
+        let _ = app.update(crate::app::Message::BlockDef(BlockDefMsg::NameSelect(
             "PRE_BASE".to_string(),
-        ));
+        )));
         let state = app
             .block_definition
             .as_ref()

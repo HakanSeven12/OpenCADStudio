@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::app::Message;
 use crate::ui::style::form::{button_style, dialog_button, field_style};
+use crate::ui::window::plugin_panel::PluginPanelMsg;
 
 /// Height cap of a long table's scroll box in a plugin dialog.
 const TABLE_MAX_HEIGHT_PX: f32 = 420.0;
@@ -656,13 +657,13 @@ impl PluginDialogState {
 
         let mut actions = row![
             Space::new().width(Fill),
-            dialog_button(&self.def.submit_label, Message::PluginDialogSubmit, true),
+            dialog_button(&self.def.submit_label, Message::PluginDialog(PluginDialogMsg::Submit), true),
         ];
 
         if !self.def.cancel_label.trim().is_empty() {
             actions = actions.push(dialog_button(
                 &self.def.cancel_label,
-                Message::PluginDialogCancel,
+                Message::PluginDialog(PluginDialogMsg::Cancel),
                 false,
             ));
         }
@@ -720,8 +721,8 @@ fn text_change(panel_id: &Option<String>, id: &str) -> impl Fn(String) -> Messag
     let pid = panel_id.clone();
     let cid = id.to_string();
     move |val| match &pid {
-        Some(p) => Message::PluginPanelTextChange(p.clone(), cid.clone(), val),
-        None => Message::PluginDialogTextChange(cid.clone(), val),
+        Some(p) => Message::PluginPanel(PluginPanelMsg::TextChange(p.clone(), cid.clone(), val)),
+        None => Message::PluginDialog(PluginDialogMsg::TextChange(cid.clone(), val)),
     }
 }
 
@@ -763,8 +764,8 @@ impl<'a> FormControlView<'a> {
         let pid = self.panel_id.map(str::to_string);
         let cid = id.to_string();
         let on_date = move |msg| match &pid {
-            Some(p) => Message::PluginPanelDate(p.clone(), cid.clone(), msg),
-            None => Message::PluginDialogDate(cid.clone(), msg),
+            Some(p) => Message::PluginPanel(PluginPanelMsg::Date(p.clone(), cid.clone(), msg)),
+            None => Message::PluginDialog(PluginDialogMsg::Date(cid.clone(), msg)),
         };
         let field = row![input, calendar_button(is_disabled, &on_date)]
             .spacing(4)
@@ -820,9 +821,9 @@ impl<'a> FormControlView<'a> {
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
-                            Message::PluginPanelTextChange(p, id_clone.clone(), val)
+                            Message::PluginPanel(PluginPanelMsg::TextChange(p, id_clone.clone(), val))
                         } else {
-                            Message::PluginDialogTextChange(id_clone.clone(), val)
+                            Message::PluginDialog(PluginDialogMsg::TextChange(id_clone.clone(), val))
                         }
                     });
                 }
@@ -844,9 +845,9 @@ impl<'a> FormControlView<'a> {
                 if !is_disabled {
                     cb = cb.on_toggle(move |checked| {
                         if let Some(p) = pid.clone() {
-                            Message::PluginPanelBoolToggle(p, id_clone.clone(), checked)
+                            Message::PluginPanel(PluginPanelMsg::BoolToggle(p, id_clone.clone(), checked))
                         } else {
-                            Message::PluginDialogBoolToggle(id_clone.clone(), checked)
+                            Message::PluginDialog(PluginDialogMsg::BoolToggle(id_clone.clone(), checked))
                         }
                     });
                 }
@@ -880,14 +881,14 @@ impl<'a> FormControlView<'a> {
                 if !is_disabled {
                     picker = picker.on_select(move |opt| {
                         if let Some(p) = pid.clone() {
-                            Message::PluginPanelChoiceSelect(
+                            Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
                                 p,
                                 id_clone.clone(),
                                 opt.index,
                                 opt.label.clone(),
-                            )
+                            ))
                         } else {
-                            Message::PluginDialogChoiceSelect(id_clone.clone(), opt.index)
+                            Message::PluginDialog(PluginDialogMsg::ChoiceSelect(id_clone.clone(), opt.index))
                         }
                     });
                 }
@@ -947,9 +948,9 @@ impl<'a> FormControlView<'a> {
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
-                            Message::PluginPanelFileTextChange(p, id_clone.clone(), val)
+                            Message::PluginPanel(PluginPanelMsg::FileTextChange(p, id_clone.clone(), val))
                         } else {
-                            Message::PluginDialogFileTextChange(id_clone.clone(), val)
+                            Message::PluginDialog(PluginDialogMsg::FileTextChange(id_clone.clone(), val))
                         }
                     });
                 }
@@ -959,9 +960,9 @@ impl<'a> FormControlView<'a> {
                     .padding([3, 6]);
                 if !is_disabled {
                     let msg = if let Some(p) = pid_pick {
-                        Message::PluginPanelFilePick(p, id_for_pick)
+                        Message::PluginPanel(PluginPanelMsg::FilePick(p, id_for_pick))
                     } else {
-                        Message::PluginDialogFilePick(id_for_pick)
+                        Message::PluginDialog(PluginDialogMsg::FilePick(id_for_pick))
                     };
                     browse_btn = browse_btn.on_press(msg);
                 }
@@ -1149,9 +1150,9 @@ impl<'a> FormControlView<'a> {
                     .padding([5, 10]);
                 if !is_disabled {
                     let msg = if let Some(p) = pid {
-                        Message::PluginPanelButtonClick(p, cid, act)
+                        Message::PluginPanel(PluginPanelMsg::ButtonClick(p, cid, act))
                     } else {
-                        Message::PluginDialogButtonClick(cid, act)
+                        Message::PluginDialog(PluginDialogMsg::ButtonClick(cid, act))
                     };
                     btn = btn.on_press(msg);
                 }
@@ -1191,9 +1192,9 @@ impl<'a> FormControlView<'a> {
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
-                            Message::PluginPanelTextChange(p, id_clone.clone(), val)
+                            Message::PluginPanel(PluginPanelMsg::TextChange(p, id_clone.clone(), val))
                         } else {
-                            Message::PluginDialogTextChange(id_clone.clone(), val)
+                            Message::PluginDialog(PluginDialogMsg::TextChange(id_clone.clone(), val))
                         }
                     });
                 }
@@ -1211,9 +1212,9 @@ impl<'a> FormControlView<'a> {
                 if !is_disabled {
                     cb = cb.on_toggle(move |checked| {
                         if let Some(p) = pid.clone() {
-                            Message::PluginPanelBoolToggle(p, id_clone.clone(), checked)
+                            Message::PluginPanel(PluginPanelMsg::BoolToggle(p, id_clone.clone(), checked))
                         } else {
-                            Message::PluginDialogBoolToggle(id_clone.clone(), checked)
+                            Message::PluginDialog(PluginDialogMsg::BoolToggle(id_clone.clone(), checked))
                         }
                     });
                 }
@@ -1242,14 +1243,14 @@ impl<'a> FormControlView<'a> {
                 if !is_disabled {
                     picker = picker.on_select(move |opt| {
                         if let Some(p) = pid.clone() {
-                            Message::PluginPanelChoiceSelect(
+                            Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
                                 p,
                                 id_clone.clone(),
                                 opt.index,
                                 opt.label.clone(),
-                            )
+                            ))
                         } else {
-                            Message::PluginDialogChoiceSelect(id_clone.clone(), opt.index)
+                            Message::PluginDialog(PluginDialogMsg::ChoiceSelect(id_clone.clone(), opt.index))
                         }
                     });
                 }
@@ -1303,9 +1304,9 @@ impl<'a> FormControlView<'a> {
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         if let Some(p) = pid.clone() {
-                            Message::PluginPanelFileTextChange(p, id_clone.clone(), val)
+                            Message::PluginPanel(PluginPanelMsg::FileTextChange(p, id_clone.clone(), val))
                         } else {
-                            Message::PluginDialogFileTextChange(id_clone.clone(), val)
+                            Message::PluginDialog(PluginDialogMsg::FileTextChange(id_clone.clone(), val))
                         }
                     });
                 }
@@ -1315,9 +1316,9 @@ impl<'a> FormControlView<'a> {
                     .padding([4, 8]);
                 if !is_disabled {
                     let msg = if let Some(p) = pid_pick {
-                        Message::PluginPanelFilePick(p, id_for_pick)
+                        Message::PluginPanel(PluginPanelMsg::FilePick(p, id_for_pick))
                     } else {
-                        Message::PluginDialogFilePick(id_for_pick)
+                        Message::PluginDialog(PluginDialogMsg::FilePick(id_for_pick))
                     };
                     browse_btn = browse_btn.on_press(msg);
                 }
@@ -1346,9 +1347,9 @@ impl<'a> FormControlView<'a> {
                     let pid = panel_id.clone();
 
                     let toggle_msg = if let Some(p) = pid {
-                        Message::PluginPanelSectionToggle(p, id_for_toggle)
+                        Message::PluginPanel(PluginPanelMsg::SectionToggle(p, id_for_toggle))
                     } else {
-                        Message::PluginDialogSectionToggle(id_for_toggle)
+                        Message::PluginDialog(PluginDialogMsg::SectionToggle(id_for_toggle))
                     };
                     let header_btn = button(
                         row![
@@ -1538,20 +1539,20 @@ impl<'a> FormControlView<'a> {
                             if !is_disabled {
                                 ti = ti.on_input(move |val| {
                                     if let Some(p) = pid_cell.clone() {
-                                        Message::PluginPanelTableCellChange(
+                                        Message::PluginPanel(PluginPanelMsg::TableCellChange(
                                             p,
                                             id_clone.clone(),
                                             r_idx,
                                             c_idx,
                                             val,
-                                        )
+                                        ))
                                     } else {
-                                        Message::PluginDialogTableCellChange(
+                                        Message::PluginDialog(PluginDialogMsg::TableCellChange(
                                             id_clone.clone(),
                                             r_idx,
                                             c_idx,
                                             val,
-                                        )
+                                        ))
                                     }
                                 });
                             }
@@ -1585,9 +1586,9 @@ impl<'a> FormControlView<'a> {
                             .padding([3, 8]);
                             if !is_disabled {
                                 let msg = if let Some(p) = pid_del {
-                                    Message::PluginPanelTableRemoveRow(p, id_del, r_idx)
+                                    Message::PluginPanel(PluginPanelMsg::TableRemoveRow(p, id_del, r_idx))
                                 } else {
-                                    Message::PluginDialogTableRemoveRow(id_del, r_idx)
+                                    Message::PluginDialog(PluginDialogMsg::TableRemoveRow(id_del, r_idx))
                                 };
                                 del_btn = del_btn.on_press(msg);
                             }
@@ -1661,9 +1662,9 @@ impl<'a> FormControlView<'a> {
                         .padding([4, 10]);
                     if !is_disabled {
                         let msg = if let Some(p) = pid_add {
-                            Message::PluginPanelTableAddRow(p, id_add)
+                            Message::PluginPanel(PluginPanelMsg::TableAddRow(p, id_add))
                         } else {
-                            Message::PluginDialogTableAddRow(id_add)
+                            Message::PluginDialog(PluginDialogMsg::TableAddRow(id_add))
                         };
                         add_btn = add_btn.on_press(msg);
                     }
@@ -1774,6 +1775,42 @@ pub(crate) fn svg_image<'a>(
         Some(height) => image.height(Length::Fixed(height)).into(),
         None => image.into(),
     }
+}
+
+
+/// Plugin dialogs: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PluginDialogMsg {
+    /// Live text change in a plugin modal dialog control.
+    TextChange(String, String),
+    /// Checkbox toggle in a plugin modal dialog control.
+    BoolToggle(String, bool),
+    /// Dropdown choice selection in a plugin modal dialog control.
+    ChoiceSelect(String, usize),
+    /// Color selection change in a plugin modal dialog control.
+    ColorChange(String, [u8; 3]),
+    /// User clicked Browse on a file picker control in a plugin modal dialog.
+    FilePick(String),
+    /// File chosen from OS dialog for a file picker control.
+    FilePicked(String, Option<std::path::PathBuf>),
+    /// Live text edit in a file picker text input in a plugin modal dialog.
+    FileTextChange(String, String),
+    /// The calendar of a date field in a plugin modal dialog (API v33).
+    Date(String, crate::ui::window::date_field::DateMsg),
+    /// Table cell text change in a plugin modal dialog.
+    TableCellChange(String, usize, usize, String),
+    /// Add empty row to a table in a plugin modal dialog.
+    TableAddRow(String),
+    /// Remove a row from a table in a plugin modal dialog.
+    TableRemoveRow(String, usize),
+    /// Collapse / expand toggle for a property fields section.
+    SectionToggle(String),
+    /// Submit / OK clicked in a plugin modal dialog.
+    Submit,
+    /// Cancel clicked in a plugin modal dialog.
+    Cancel,
+    ButtonClick(String, Option<String>),
+    ControlEvent(String, String, Option<ocs_plugin_api::dialog::DialogValue>),
 }
 
 #[cfg(test)]
@@ -2003,7 +2040,7 @@ mod tests {
         assert!(
             messages
                 .iter()
-                .any(|m| matches!(m, Message::PluginDialogFilePick(id) if id == "out")),
+                .any(|m| matches!(m, Message::PluginDialog(PluginDialogMsg::FilePick(id)) if id == "out")),
             "{messages:?}"
         );
     }
@@ -2037,7 +2074,7 @@ mod tests {
         assert!(
             messages.iter().any(|m| matches!(
                 m,
-                Message::PluginDialogDate(id, DateMsg::Pick(text))
+                Message::PluginDialog(PluginDialogMsg::Date(id, DateMsg::Pick(text)))
                     if id == "issued" && text == "03.11.2026"
             )),
             "{messages:?}"

@@ -45,7 +45,7 @@ pub struct Scaffold<'a, 'b> {
     /// Present only for styles that can be imported from another drawing.
     pub on_import: Option<Message>,
     /// Tuple-variant constructor for the per-row select message
-    /// (e.g. `Message::TextStyleDialogSelect`).
+    /// (e.g. `|v0| Message::TextStyle(TextStyleMsg::DialogSelect(v0))`).
     pub on_select: fn(String) -> Message,
     /// "Set Current" action (right side). Every manager has one.
     pub on_set_current: Message,
@@ -720,6 +720,7 @@ pub(crate) fn muted_text_style(theme: &Theme) -> iced::widget::text::Style {
 }
 
 pub(crate) use crate::ui::style::form::{hdivider, vsep};
+use crate::ui::style::textstyle::TextStyleMsg;
 
 #[derive(Debug, Clone)]
 pub(crate) struct StyleImportDraft {

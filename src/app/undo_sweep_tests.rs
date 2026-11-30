@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
+use crate::ui::window::block_definition::BlockDefMsg;
 
 /// The drawing every command starts from: lines (one crossing another, one
 /// continuing another), a circle, an arc, a polyline, a text and an insert
@@ -325,8 +326,8 @@ fn window_cases(d: &Drawing) -> Vec<Case> {
                     "handles": [format!("{:X}", d.circle), format!("{:X}", d.arc)]
                 })),
                 Step::Open("BLOCK".to_string(), "modal:BlockDefinition"),
-                Step::Send(Box::new(Message::BlockDefName("Fitting".to_string()))),
-                Step::Send(Box::new(Message::BlockDefApply)),
+                Step::Send(Box::new(Message::BlockDef(BlockDefMsg::Name("Fitting".to_string())))),
+                Step::Send(Box::new(Message::BlockDef(BlockDefMsg::Apply))),
             ],
         },
     ]

@@ -14,6 +14,7 @@ use crate::ui::window::layer_state_manager::LayerStateMsg;
 use crate::ui::window::layers::LayerMsg;
 use crate::ui::ribbon::RibbonMsg;
 use crate::ui::properties::PropMsg;
+use crate::ui::window::block_definition::BlockDefMsg;
 
 /// Keystroke-derived messages that an open modal dialog must swallow so the
 /// keyboard can't reach the main window (command line, F-key toggles, edit
@@ -1040,9 +1041,9 @@ impl OpenCADStudio {
                 if let Some(ref state) = self.block_definition {
                     if state.confirm_redefine.is_some() {
                         // Default to "No" so an accidental Enter doesn't nuke a definition.
-                        return self.update(Message::BlockDefConfirmRedefine(false));
+                        return self.update(Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)));
                     } else {
-                        return self.update(Message::BlockDefApply);
+                        return self.update(Message::BlockDef(BlockDefMsg::Apply));
                     }
                 }
             }

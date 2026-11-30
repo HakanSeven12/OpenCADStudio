@@ -658,7 +658,7 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let input = grid_field(current, is_disabled, move |val| {
-                    Message::PluginPanelTextChange(pid.clone(), cid.clone(), val)
+                    Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 });
                 let shown = self
                     .open_calendar
@@ -667,7 +667,7 @@ impl PluginPanelState {
                     .map(|(_, year, month)| (*year, *month));
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let on_date = move |msg| Message::PluginPanelDate(pid.clone(), cid.clone(), msg);
+                let on_date = move |msg| Message::PluginPanel(PluginPanelMsg::Date(pid.clone(), cid.clone(), msg));
                 let field = row![input, calendar_button(is_disabled, &on_date)]
                     .align_y(iced::Alignment::Center)
                     .into();
@@ -680,7 +680,7 @@ impl PluginPanelState {
                 grid_row(
                     label,
                     grid_field(current, is_disabled, move |val| {
-                        Message::PluginPanelTextChange(pid.clone(), cid.clone(), val)
+                        Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                     }),
                 )
             }
@@ -691,7 +691,7 @@ impl PluginPanelState {
                 let mut cb = checkbox(current).size(km::CHECK);
                 if !is_disabled {
                     cb = cb.on_toggle(move |checked| {
-                        Message::PluginPanelBoolToggle(pid.clone(), cid.clone(), checked)
+                        Message::PluginPanel(PluginPanelMsg::BoolToggle(pid.clone(), cid.clone(), checked))
                     });
                 }
                 grid_row(label, value_box(cb))
@@ -721,12 +721,12 @@ impl PluginPanelState {
                     .width(Fill);
                 if !is_disabled {
                     picker = picker.on_select(move |opt| {
-                        Message::PluginPanelChoiceSelect(
+                        Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
                             pid.clone(),
                             cid.clone(),
                             opt.index,
                             opt.label.clone(),
-                        )
+                        ))
                     });
                 }
                 grid_row(label, picker)
@@ -767,7 +767,7 @@ impl PluginPanelState {
                 let cid = id.clone();
                 let cid_for_pick = id.clone();
                 let input = grid_field(current, is_disabled, move |val| {
-                    Message::PluginPanelFileTextChange(pid.clone(), cid.clone(), val)
+                    Message::PluginPanel(PluginPanelMsg::FileTextChange(pid.clone(), cid.clone(), val))
                 });
                 let browse_btn = button(
                     container(
@@ -779,7 +779,7 @@ impl PluginPanelState {
                 )
                 .on_press_maybe(
                     (!is_disabled)
-                        .then(|| Message::PluginPanelFilePick(panel_id.clone(), cid_for_pick)),
+                        .then(|| Message::PluginPanel(PluginPanelMsg::FilePick(panel_id.clone(), cid_for_pick))),
                 )
                 .style(kit::cell_button_style)
                 .height(Length::Fixed(km::ROW_H))
@@ -959,7 +959,7 @@ impl PluginPanelState {
                     .height(Length::Fixed(km::TOOL_H))
                     .padding([0.0, km::MENU_PAD_X]);
                 if !is_disabled {
-                    btn = btn.on_press(Message::PluginPanelButtonClick(pid, cid, act));
+                    btn = btn.on_press(Message::PluginPanel(PluginPanelMsg::ButtonClick(pid, cid, act)));
                 }
                 if let Some(w) = width {
                     btn = btn.width(Length::Fixed(*w));
@@ -988,7 +988,7 @@ impl PluginPanelState {
                     group_col = group_col.push(kit::category_bar(
                         t.clone(),
                         is_collapsed,
-                        Message::PluginPanelSectionToggle(panel_id.clone(), id.clone()),
+                        Message::PluginPanel(PluginPanelMsg::SectionToggle(panel_id.clone(), id.clone())),
                     ));
                 }
                 if !is_collapsed {
@@ -1083,13 +1083,13 @@ impl PluginPanelState {
                                 .width(Fill);
                             if !is_disabled {
                                 ti = ti.on_input(move |val| {
-                                    Message::PluginPanelTableCellChange(
+                                    Message::PluginPanel(PluginPanelMsg::TableCellChange(
                                         pid.clone(),
                                         tid.clone(),
                                         r_idx,
                                         c_idx,
                                         val,
-                                    )
+                                    ))
                                 });
                             }
                             r_widget = r_widget.push(body_cell(ti, Fill));
@@ -1107,7 +1107,7 @@ impl PluginPanelState {
                             )
                             .on_press_maybe(
                                 (!is_disabled)
-                                    .then(|| Message::PluginPanelTableRemoveRow(pid, tid, r_idx)),
+                                    .then(|| Message::PluginPanel(PluginPanelMsg::TableRemoveRow(pid, tid, r_idx))),
                             )
                             .width(Length::Fixed(km::BAR_BUTTON))
                             .height(Length::Fixed(km::ROW_H))
@@ -1156,7 +1156,7 @@ impl PluginPanelState {
                             Space::new().width(Fill),
                             kit::text_button(
                                 crate::t!("Add row").into_owned(),
-                                (!is_disabled).then(|| Message::PluginPanelTableAddRow(pid, tid)),
+                                (!is_disabled).then(|| Message::PluginPanel(PluginPanelMsg::TableAddRow(pid, tid))),
                                 false,
                             )
                         ]
@@ -1242,6 +1242,27 @@ fn declares_control_id(controls: &[DialogControl], id: &str) -> bool {
                 _ => false,
             }
     })
+}
+
+
+/// Plugin panels: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum PluginPanelMsg {
+    // ── Plugin dock panels ─────────────────────────────────────────────────
+    ButtonClick(String, String, Option<String>),
+    TextChange(String, String, String),
+    BoolToggle(String, String, bool),
+    ChoiceSelect(String, String, usize, String),
+    FilePick(String, String),
+    FilePicked(String, String, Option<std::path::PathBuf>),
+    FileTextChange(String, String, String),
+    /// The calendar of a date field in a plugin dock panel (API v33): panel,
+    /// control.
+    Date(String, String, crate::ui::window::date_field::DateMsg),
+    TableCellChange(String, String, usize, usize, String),
+    TableAddRow(String, String),
+    TableRemoveRow(String, String, usize),
+    SectionToggle(String, String),
 }
 
 #[cfg(test)]

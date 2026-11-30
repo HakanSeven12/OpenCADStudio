@@ -8,6 +8,7 @@ use document::entities::{AttributeDefinition, EntityType, MText, Text};
 use document::tables::{BlockRecord, TextStyle};
 use document::types::{Handle, Vector3};
 use iced_test::Simulator;
+use crate::ui::style::textstyle::TextStyleMsg;
 
 /// A drawing with the styles "Notes" (height 2.5, used by two TEXTs, an
 /// MTEXT and an attribute definition in a block), "Spare" (unused) and the
@@ -42,8 +43,8 @@ fn manager() -> OpenCADStudio {
         .add_entity(EntityType::AttributeDefinition(attdef))
         .unwrap();
     add_to_block(&mut app, owner, handle);
-    let _ = app.update(Message::TextStyleDialogOpen);
-    let _ = app.update(Message::TextStyleDialogSelect("Notes".into()));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogOpen));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Notes".into())));
     app
 }
 
@@ -102,7 +103,7 @@ fn the_list_shows_counts_and_styles_in_use_hides_the_unused() {
     shown(&mut ui, "PLAN|Notes");
     shown(&mut ui, "4");
     drop(ui);
-    let _ = app.update(Message::TextStyleInUseFilter(true));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::InUseFilter(true)));
     let mut ui = window(&app, 1280.0);
     assert!(ui.find("Spare".to_string()).is_err());
     shown(&mut ui, "Standard");
@@ -120,10 +121,10 @@ fn the_preview_card_says_the_style_is_used_and_counts_the_texts() {
 #[test]
 fn a_changed_value_says_what_was_stored_and_apply_says_what_it_does() {
     let mut app = manager();
-    let _ = app.update(Message::TextStyleEdit {
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Edit {
         field: "height",
         value: "3.5".into(),
-    });
+    }));
     let mut ui = window(&app, 1280.0);
     // As the field showed it.
     shown(&mut ui, "Modified · was 2.5000");
@@ -133,10 +134,10 @@ fn a_changed_value_says_what_was_stored_and_apply_says_what_it_does() {
 #[test]
 fn the_preview_sits_above_the_cards_and_they_stack_in_a_narrow_window() {
     let mut app = manager();
-    let _ = app.update(Message::TextStyleEdit {
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Edit {
         field: "height",
         value: "3.5".into(),
-    });
+    }));
     let mut wide = window(&app, 1280.0);
     let font = shown(&mut wide, "FONT");
     let preview = shown(&mut wide, "NOTES");
@@ -159,11 +160,11 @@ fn the_preview_sits_above_the_cards_and_they_stack_in_a_narrow_window() {
 #[test]
 fn the_preview_draws_the_draft_with_its_sample_text() {
     let mut app = manager();
-    let _ = app.update(Message::TextStyleSample("Hello".into()));
-    let _ = app.update(Message::TextStyleEdit {
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Sample("Hello".into())));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Edit {
         field: "width",
         value: "2".into(),
-    });
+    }));
     let mut ui = window(&app, 1280.0);
     shown(&mut ui, "Hello");
     shown(&mut ui, &used(4));
@@ -189,17 +190,17 @@ fn a_shape_file_entry_is_not_listed_or_offered_for_comparison() {
 fn delete_is_off_for_standard_and_a_style_in_use_says_why() {
     let mut app = manager();
     for (style, on) in [("Standard", false), ("Notes", true), ("Spare", true)] {
-        let _ = app.update(Message::TextStyleDialogSelect(style.into()));
+        let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect(style.into())));
         let mut ui = window(&app, 1280.0);
         let _ = ui.click("Delete");
         let deleted = ui
             .into_messages()
-            .any(|message| matches!(message, Message::TextStyleDialogDelete));
+            .any(|message| matches!(message, Message::TextStyle(TextStyleMsg::DialogDelete)));
         assert_eq!(deleted, on, "{style}");
     }
     // A style texts use answers why it stays.
-    let _ = app.update(Message::TextStyleDialogSelect("Notes".into()));
-    let _ = app.update(Message::TextStyleDialogDelete);
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogSelect("Notes".into())));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::DialogDelete));
     assert!(matches!(
         app.textstyle_card,
         Some(crate::ui::style::textstyle::Card::InUse)
@@ -216,11 +217,11 @@ fn the_preview_pairs_the_big_font_found_next_to_the_drawing() {
     std::fs::write(&big, b"").unwrap();
     let doc = &mut app.tabs[app.active_tab].scene.document;
     doc.source_path = Some(folder.join("plan.dwg").to_string_lossy().into_owned());
-    let _ = app.update(Message::TextStyleToggle("use_big_font"));
-    let _ = app.update(Message::TextStyleEdit {
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Toggle("use_big_font")));
+    let _ = app.update(Message::TextStyle(TextStyleMsg::Edit {
         field: "bigfont",
         value: "preview-big.shx".into(),
-    });
+    }));
 
     let preview = app.textstyle_preview(&app.textstyle_draft.resolved());
     let _ = std::fs::remove_dir_all(&folder);
@@ -252,9 +253,9 @@ fn the_preview_draws_the_bold_and_italic_face_the_drawing_draws() {
         let _ = app.update(crate::app::text_style_manager_tests::pick(
             crate::ui::font_picker::FontChoice::TrueType(family.clone()),
         ));
-        let _ = app.update(Message::TextStyleFaceStyle(
+        let _ = app.update(Message::TextStyle(TextStyleMsg::FaceStyle(
             crate::ui::font_picker::FaceStyle::of(false, true),
-        ));
+        )));
         let edited = app.textstyle_draft.resolved();
         let preview = app.textstyle_preview(&edited);
         let doc = &app.tabs[app.active_tab].scene.document;

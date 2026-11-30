@@ -1,5 +1,7 @@
 use super::*;
 use crate::ui::style::mlstyle::MlMsg;
+use crate::ui::style::tablestyle::TableStyleMsg;
+use crate::ui::style::textstyle::TextStyleMsg;
 
 impl OpenCADStudio {
     pub(super) fn dispatch_layerprops(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
@@ -1004,7 +1006,7 @@ impl OpenCADStudio {
                 let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
                 match sub.as_str() {
                     "" | "DIALOG" | "UI" => {
-                        return Some(Task::done(Message::TableStyleDialogOpen));
+                        return Some(Task::done(Message::TableStyle(TableStyleMsg::DialogOpen)));
                     }
                     "LIST" | "?" => {
                         let doc = &self.tabs[i].scene.document;
@@ -1870,7 +1872,7 @@ impl OpenCADStudio {
                 let sub = parts.first().map(|s| s.to_uppercase()).unwrap_or_default();
                 match sub.as_str() {
                     "" | "DIALOG" | "UI" => {
-                        return Some(Task::done(Message::TextStyleDialogOpen));
+                        return Some(Task::done(Message::TextStyle(TextStyleMsg::DialogOpen)));
                     }
                     "LIST" | "?" => {
                         let styles: Vec<String> = self.tabs[i]

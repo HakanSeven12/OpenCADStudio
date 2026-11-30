@@ -530,10 +530,10 @@ fn cell_color<'a>(
             none,
             ..Default::default()
         },
-        move |color| Message::TableStyleCellEdit {
+        move |color| Message::TableStyle(TableStyleMsg::CellEdit {
             field,
             value: crate::ui::color_select::color_to_aci_string(color),
-        },
+        }),
         Message::TableColorMore(field),
         Message::OpenColorWindow(crate::ui::messages::ColorPickTarget::Table(field), current),
     );
@@ -601,10 +601,10 @@ fn alignment_grid<'a>(current: i32) -> Element<'a, Message> {
     let dot = |code: i32| -> Element<'a, Message> {
         let on = code == current;
         button(Space::new().width(9).height(9))
-            .on_press(Message::TableStyleCellEdit {
+            .on_press(Message::TableStyle(TableStyleMsg::CellEdit {
                 field: "align",
                 value: code.to_string(),
-            })
+            }))
             .padding(0)
             .style(move |theme: &Theme, status| {
                 let palette = theme.palette();
@@ -693,7 +693,7 @@ fn cell_column<'a>(v: &TableStyleView<'a>, style: &'a TableStyle) -> Element<'a,
                         }
                     }),
             )
-            .on_press(Message::TableStyleCellSelect(cell.name.clone()))
+            .on_press(Message::TableStyle(TableStyleMsg::CellSelect(cell.name.clone())))
             .on_double_click(cells(TsCellMsg::QuickRename))
             .into()
         })
@@ -791,10 +791,10 @@ fn fill_card<'a>(v: &TableStyleView<'a>, cell: &NamedTableCellStyle) -> Element<
                         translated(&ALIGNMENTS),
                         Length::Fill,
                         11,
-                        |value| Message::TableStyleCellEdit {
+                        |value| Message::TableStyle(TableStyleMsg::CellEdit {
                             field: "align",
                             value
-                        }
+                        })
                     ),
                     alignment_grid(alignment),
                 ]
@@ -807,18 +807,18 @@ fn fill_card<'a>(v: &TableStyleView<'a>, cell: &NamedTableCellStyle) -> Element<
                     (
                         t!("Data"),
                         data_type,
-                        Message::TableStyleCellEdit {
+                        Message::TableStyle(TableStyleMsg::CellEdit {
                             field: "class",
                             value: "2".into()
-                        }
+                        })
                     ),
                     (
                         t!("Label"),
                         !data_type,
-                        Message::TableStyleCellEdit {
+                        Message::TableStyle(TableStyleMsg::CellEdit {
                             field: "class",
                             value: "1".into()
-                        }
+                        })
                     ),
                 ])
             ),
@@ -831,7 +831,7 @@ fn fill_card<'a>(v: &TableStyleView<'a>, cell: &NamedTableCellStyle) -> Element<
 fn format_card<'a>(v: &TableStyleView<'a>) -> Element<'a, Message> {
     let margin = |field: &'static str, value: &'a str| -> Element<'a, Message> {
         text_input("1.5", value)
-            .on_input(move |value| Message::TableStyleCellEdit { field, value })
+            .on_input(move |value| Message::TableStyle(TableStyleMsg::CellEdit { field, value }))
             .style(crate::ui::style::form::field_style)
             .size(11)
             .width(80)
@@ -874,7 +874,7 @@ fn text_card<'a>(v: &TableStyleView<'a>, cell: &NamedTableCellStyle) -> Element<
         .collect();
     let input = |field: &'static str, value: &'a str, placeholder: &'static str| {
         text_input(placeholder, value)
-            .on_input(move |value| Message::TableStyleCellEdit { field, value })
+            .on_input(move |value| Message::TableStyle(TableStyleMsg::CellEdit { field, value }))
             .style(crate::ui::style::form::field_style)
             .size(11)
             .width(Length::Fill)
@@ -891,10 +891,10 @@ fn text_card<'a>(v: &TableStyleView<'a>, cell: &NamedTableCellStyle) -> Element<
                             styles,
                             Length::Fill,
                             11,
-                            |value| Message::TableStyleCellEdit {
+                            |value| Message::TableStyle(TableStyleMsg::CellEdit {
                                 field: "textstyle",
                                 value
-                            }
+                            })
                         ),
                         more_button(cells(TsCellMsg::TextStyles)),
                     ]
@@ -1178,7 +1178,7 @@ fn table_card<'a>(v: &TableStyleView<'a>, style: &TableStyle) -> Element<'a, Mes
         .style(crate::ui::style::form::button_style(false))
         .padding([4, 10]);
     if v.template.is_some() {
-        remove = remove.on_press(Message::TableStyleTemplateRemove);
+        remove = remove.on_press(Message::TableStyle(TableStyleMsg::TemplateRemove));
     }
     let status = if v.selected.eq_ignore_ascii_case(v.current) {
         t!("Current style")
@@ -1199,10 +1199,10 @@ fn table_card<'a>(v: &TableStyleView<'a>, style: &TableStyle) -> Element<'a, Mes
             grid_row(
                 t!("Description"),
                 text_input("", v.description)
-                    .on_input(|value| Message::TableStyleEdit {
+                    .on_input(|value| Message::TableStyle(TableStyleMsg::Edit {
                         field: "description",
                         value,
-                    })
+                    }))
                     .style(crate::ui::style::form::field_style)
                     .size(11)
                     .width(Length::Fill)
@@ -1210,17 +1210,17 @@ fn table_card<'a>(v: &TableStyleView<'a>, style: &TableStyle) -> Element<'a, Mes
             row![
                 checkbox(style.title_suppressed)
                     .label(t!("Suppress title row"))
-                    .on_toggle(|_| Message::TableStyleToggle("title_sup"))
+                    .on_toggle(|_| Message::TableStyle(TableStyleMsg::Toggle("title_sup")))
                     .size(14)
                     .text_size(11),
                 checkbox(style.header_suppressed)
                     .label(t!("Suppress header row"))
-                    .on_toggle(|_| Message::TableStyleToggle("header_sup"))
+                    .on_toggle(|_| Message::TableStyle(TableStyleMsg::Toggle("header_sup")))
                     .size(14)
                     .text_size(11),
                 checkbox(style.annotative)
                     .label(t!("Annotative"))
-                    .on_toggle(|_| Message::TableStyleToggleAnnotative)
+                    .on_toggle(|_| Message::TableStyle(TableStyleMsg::ToggleAnnotative))
                     .size(14)
                     .text_size(11),
             ]
@@ -1231,7 +1231,7 @@ fn table_card<'a>(v: &TableStyleView<'a>, style: &TableStyle) -> Element<'a, Mes
                 row![
                     text(template_summary).size(11).width(Length::Fill),
                     button(text(t!("Select table…")).size(11))
-                        .on_press(Message::TableStyleTemplatePick)
+                        .on_press(Message::TableStyle(TableStyleMsg::TemplatePick))
                         .style(crate::ui::style::form::button_style(false))
                         .padding([4, 10]),
                     remove,
@@ -1244,7 +1244,7 @@ fn table_card<'a>(v: &TableStyleView<'a>, style: &TableStyle) -> Element<'a, Mes
                     selected: v.compare_name.clone(),
                     options: v.compare_opts.clone(),
                     summary,
-                    on_select: Message::TableStyleDialogCompare,
+                    on_select: |v0| Message::TableStyle(TableStyleMsg::DialogCompare(v0)),
                 }
             )),
         ]
@@ -1271,8 +1271,8 @@ fn page<'a>(v: &TableStyleView<'a>, style: &'a TableStyle) -> Element<'a, Messag
             .style(muted_style),
             Space::new().width(Length::Fill),
             segmented(vec![
-                (t!("Down"), !up, Message::TableStyleSetFlow("Down".into())),
-                (t!("Up"), up, Message::TableStyleSetFlow("Up".into())),
+                (t!("Down"), !up, Message::TableStyle(TableStyleMsg::SetFlow("Down".into()))),
+                (t!("Up"), up, Message::TableStyle(TableStyleMsg::SetFlow("Up".into()))),
             ]),
         ]
         .spacing(10)
@@ -1284,10 +1284,10 @@ fn page<'a>(v: &TableStyleView<'a>, style: &'a TableStyle) -> Element<'a, Messag
     let merge = container(
         checkbox(cell.cell_style.merge_all())
             .label(t!("Merge cells on row/column creation"))
-            .on_toggle(|on| Message::TableStyleCellEdit {
+            .on_toggle(|on| Message::TableStyle(TableStyleMsg::CellEdit {
                 field: "merge",
                 value: if on { "1" } else { "0" }.to_string(),
-            })
+            }))
             .size(14)
             .text_size(11),
     )
@@ -1839,17 +1839,17 @@ pub fn view_window<'a>(
         current: Some(v.current),
         rename_active: v.rename_active,
         rename_buf: v.rename_buf,
-        on_new: Message::TableStyleDialogNew,
-        on_copy: Message::TableStyleDialogCopy,
-        on_delete: Message::TableStyleDialogDelete,
+        on_new: Message::TableStyle(TableStyleMsg::DialogNew),
+        on_copy: Message::TableStyle(TableStyleMsg::DialogCopy),
+        on_delete: Message::TableStyle(TableStyleMsg::DialogDelete),
         on_import: None,
-        on_select: Message::TableStyleDialogSelect,
-        on_set_current: Message::TableStyleDialogSetCurrent,
-        on_apply: Message::TableStyleApply,
+        on_select: |v0| Message::TableStyle(TableStyleMsg::DialogSelect(v0)),
+        on_set_current: Message::TableStyle(TableStyleMsg::DialogSetCurrent),
+        on_apply: Message::TableStyle(TableStyleMsg::Apply),
         read_only: false,
         locked_keeps_actions: false,
         on_list_scroll: None,
-        in_use_filter: Some((v.in_use_only, Message::TableStyleListInUse)),
+        in_use_filter: Some((v.in_use_only, |v0| Message::TableStyle(TableStyleMsg::ListInUse(v0)))),
         apply_blocked: None,
         rows: None,
         compact: false,
@@ -1863,4 +1863,48 @@ pub fn view_window<'a>(
         editor,
     });
     with_card(window, &v)
+}
+
+/// The Table Style dialog: the messages it sends the application.
+#[derive(Debug, Clone)]
+pub enum TableStyleMsg {
+    // ── TableStyle Dialog ─────────────────────────────────────────────────
+    DialogOpen,
+    #[allow(dead_code)]
+    DialogClose,
+    DialogSelect(String),
+    ListInUse(bool),
+    DialogTab(u8),
+    DialogCompare(String),
+    DialogNew,
+    DialogCopy,
+    DialogDelete,
+    DialogSetCurrent,
+    /// Toggle the Annotative flag on the selected table style.
+    ToggleAnnotative,
+    /// Toggle a boolean flag (title_suppressed / header_suppressed / flow) on
+    /// the selected table style.
+    Toggle(&'static str),
+    /// Update a general edit buffer (description).
+    Edit {
+        field: &'static str,
+        value: String,
+    },
+    /// Write the general edit buffers back into the selected table style.
+    Apply,
+    /// Edit the named cell style.
+    CellSelect(String),
+    /// A field of the edited cell style: a text buffer ("height", "angle",
+    /// "hmargin", "vmargin") or a choice ("align", "class", "textstyle",
+    /// "textcolor", "fillcolor", "merge").
+    CellEdit {
+        field: &'static str,
+        value: String,
+    },
+    /// Set the table flow direction from the dropdown.
+    SetFlow(String),
+    /// Pick a table in the drawing as the style's starting table.
+    TemplatePick,
+    /// Drop the style's starting table.
+    TemplateRemove,
 }

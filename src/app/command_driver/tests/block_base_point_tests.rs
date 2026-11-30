@@ -1,3 +1,5 @@
+use crate::ui::window::block_definition::BlockDefMsg;
+
 #[cfg(test)]
 mod block_base_point_tests {
     use super::super::*;
@@ -295,7 +297,7 @@ mod block_base_point_tests {
             "a new block starts at 0"
         );
 
-        let _ = app.update(Message::BlockDefNameSelect("DEF_BASE".to_string()));
+        let _ = app.update(Message::BlockDef(BlockDefMsg::NameSelect("DEF_BASE".to_string())));
 
         let state = app.block_definition.as_ref().expect("the dialog is open");
         assert_eq!(state.name, "DEF_BASE");

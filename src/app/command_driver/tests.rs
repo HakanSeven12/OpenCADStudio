@@ -6,6 +6,7 @@ use super::*;
 use crate::ui::window::xref_manager::XrefMsg;
 use crate::ui::window::shortcuts::ShortcutMsg;
 use crate::ui::window::plot::PlotMsg;
+use crate::ui::window::block_definition::BlockDefMsg;
 
 /// All command-line history text joined by newlines. Kept at module scope so
 /// the behaviour suites below do not each carry a copy.
@@ -2116,6 +2117,7 @@ mod select_by_handle_tests {
 // band over the current selection, the typed fields update its state, and
 // applying commits through the same CreateBlockWithOptions result as -BLOCK.
 mod block_definition_dialog_tests {
+    use crate::ui::window::block_definition::BlockDefMsg;
     use super::super::*;
     use crate::app::Message;
     use document::entities::Line;
@@ -2147,11 +2149,11 @@ mod block_definition_dialog_tests {
             Some(crate::app::ModalKind::BlockDefinition)
         );
 
-        let _ = app.update(Message::BlockDefName("PANEL".into()));
-        let _ = app.update(Message::BlockDefBaseX("2".into()));
-        let _ = app.update(Message::BlockDefBaseY("3".into()));
+        let _ = app.update(Message::BlockDef(BlockDefMsg::Name("PANEL".into())));
+        let _ = app.update(Message::BlockDef(BlockDefMsg::BaseX("2".into())));
+        let _ = app.update(Message::BlockDef(BlockDefMsg::BaseY("3".into())));
 
-        let _ = app.update(Message::BlockDefApply);
+        let _ = app.update(Message::BlockDef(BlockDefMsg::Apply));
 
         assert!(
             app.block_definition.is_none(),
@@ -2838,6 +2840,7 @@ mod wblock_normalized_export_tests {
 // Defining a block under a name that already exists asks for confirmation;
 // only confirming replaces the definition's body.
 mod block_redefinition_dialog_tests {
+    use crate::ui::window::block_definition::BlockDefMsg;
     use super::super::*;
     use crate::app::Message;
     use document::entities::{EntityType, Line};
@@ -2870,8 +2873,8 @@ mod block_redefinition_dialog_tests {
         app.tabs[i].scene.select_entity(replacement, true);
 
         let _ = app.run_command_line("BLOCK");
-        let _ = app.update(Message::BlockDefName("PANEL".into()));
-        let _ = app.update(Message::BlockDefApply);
+        let _ = app.update(Message::BlockDef(BlockDefMsg::Name("PANEL".into())));
+        let _ = app.update(Message::BlockDef(BlockDefMsg::Apply));
 
         assert_eq!(
             app.block_definition.as_ref().and_then(|s| s.confirm_redefine.as_deref()),
@@ -2884,7 +2887,7 @@ mod block_redefinition_dialog_tests {
             "the old definition is intact while the dialog waits"
         );
 
-        let _ = app.update(Message::BlockDefConfirmRedefine(false));
+        let _ = app.update(Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)));
         assert_eq!(
             app.block_definition.as_ref().and_then(|s| s.confirm_redefine.as_deref()),
             None,
@@ -2893,8 +2896,8 @@ mod block_redefinition_dialog_tests {
         assert!(app.block_definition.is_some(), "declining keeps the dialog open");
         assert!(app.tabs[i].scene.document.get_entity(old).is_some());
 
-        let _ = app.update(Message::BlockDefApply);
-        let _ = app.update(Message::BlockDefConfirmRedefine(true));
+        let _ = app.update(Message::BlockDef(BlockDefMsg::Apply));
+        let _ = app.update(Message::BlockDef(BlockDefMsg::ConfirmRedefine(true)));
 
         assert!(app.block_definition.is_none(), "confirming closes the dialog");
         assert_eq!(app.active_modal, None);
@@ -3264,6 +3267,7 @@ mod annotation_visibility_command_tests {
 // An annotative block definition carries its flag through the BLOCK dialog
 // into the file, and a placed reference reports the same state in Properties.
 mod annotative_block_end_to_end_tests {
+    use crate::ui::window::block_definition::BlockDefMsg;
     use super::super::*;
     use crate::app::Message;
     use document::entities::{EntityType, Insert, Line};
@@ -3281,9 +3285,9 @@ mod annotative_block_end_to_end_tests {
         app.tabs[i].scene.select_entity(line, true);
 
         let _ = app.run_command_line("BLOCK");
-        let _ = app.update(Message::BlockDefName("ANNOBLOCK".into()));
-        let _ = app.update(Message::BlockDefAnnotative(true));
-        let _ = app.update(Message::BlockDefApply);
+        let _ = app.update(Message::BlockDef(BlockDefMsg::Name("ANNOBLOCK".into())));
+        let _ = app.update(Message::BlockDef(BlockDefMsg::Annotative(true)));
+        let _ = app.update(Message::BlockDef(BlockDefMsg::Apply));
 
         assert!(app.block_definition.is_none(), "the dialog applied");
         assert!(

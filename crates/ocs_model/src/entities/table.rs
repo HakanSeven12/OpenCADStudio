@@ -994,6 +994,9 @@ pub fn content_display_value(
         {
             return value;
         }
+        if let Some(value) = formula_over_formula_cells(document, table, handle) {
+            return value;
+        }
         if let Some(document::objects::ObjectType::Field(field)) = document.objects.get(&handle) {
             if !field.value_string.is_empty() {
                 return field.value_string.clone();
@@ -1006,6 +1009,95 @@ pub fn content_display_value(
     }
     let value = format_cell_value(&content.value);
     evaluate_table_formula(table, &value).unwrap_or(value)
+}
+
+/// A formula cell the field evaluator cannot resolve (`=Sum(B4:H4)` over
+/// cells that are themselves formulas holding a nested field such as
+/// `CustomDP.Name`: the evaluator reads those cells without a field
+/// context, so the nested field stays unresolved and the whole formula
+/// shows nothing). Here each nested field is replaced by the number it
+/// shows and each field cell by what it shows, then the plain formula
+/// evaluator runs; a blank cell is skipped by the aggregate functions.
+fn formula_over_formula_cells(
+    document: &document::Document,
+    table: &Table,
+    field: document::Handle,
+) -> Option<String> {
+    thread_local! {
+        static DEPTH: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    }
+    let depth = DEPTH.with(|d| d.get());
+    if depth >= 4 {
+        return None;
+    }
+    let mut def = document.fields.get(&field)?;
+    if def.evaluator == "_text" {
+        def = document
+            .fields
+            .values()
+            .find(|f| f.owner == def.handle && f.evaluator == "AcExpr")?;
+    }
+    if def.evaluator != "AcExpr" {
+        return None;
+    }
+    let mut kids: Vec<_> = document
+        .fields
+        .values()
+        .filter(|f| f.owner == def.handle)
+        .collect();
+    kids.sort_by_key(|f| u64::from(f.handle));
+    let body = def.code.trim().strip_prefix(r"\AcExpr")?;
+    // Replace each `%<…>%` marker by the text its field shows.
+    let mut expression = String::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("%<") {
+        expression.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let end = after.find(">%")?;
+        let inner = after[..end].trim();
+        let shown = if let Some(index) = inner.strip_prefix(r"\_FldIdx ") {
+            let kid = kids.get(index.trim().parse::<usize>().ok()?)?;
+            crate::entities::field::evaluate(document, &kid.code, &[], Some(table.common.handle))?
+        } else {
+            crate::entities::field::evaluate(document, inner, &[], Some(table.common.handle))?
+        };
+        expression.push_str(shown.trim());
+        rest = &after[end + 2..];
+    }
+    expression.push_str(rest);
+    let expression = expression
+        .split(r"\f ")
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    // Field cells show what they show; the plain evaluator reads that.
+    DEPTH.with(|d| d.set(depth + 1));
+    let mut shown_table = table.clone();
+    for (row, cells) in table.rows.iter().enumerate() {
+        for (column, cell) in cells.cells.iter().enumerate() {
+            if cell.contents.first().is_some_and(|c| c.field_handle.is_some()) {
+                let text = shown_cell_text_of(document, table, cell);
+                if let Some(target) = shown_table.cell_mut(row, column) {
+                    target.set_text(&text);
+                }
+            }
+        }
+    }
+    DEPTH.with(|d| d.set(depth));
+    evaluate_table_formula(&shown_table, &format!("={expression}"))
+}
+
+fn shown_cell_text_of(
+    document: &document::Document,
+    table: &Table,
+    cell: &document::entities::table::TableCell,
+) -> String {
+    cell.contents
+        .iter()
+        .map(|content| content_display_value(document, table, content))
+        .collect::<Vec<_>>()
+        .join("|")
 }
 
 /// A formula typed into a cell ("=A1+C1") is plain text, which other
@@ -7638,5 +7730,81 @@ impl TableCellHit {
     /// Flat cell index, matching the Properties palette ordering.
     pub fn index(&self, table: &document::entities::Table) -> usize {
         self.row * table.column_count() + self.column
+    }
+}
+
+#[cfg(test)]
+mod sum_over_formula_cells_tests {
+    use super::*;
+    use document::entities::EntityType;
+
+    /// Row 0 holds the source number; row 1 holds `count` formula cells
+    /// (`formula` is the AcExpr body; column `skip` stays empty); row 2 holds
+    /// the Sum over the formula row. Returns what the Sum cell shows.
+    fn shown_total(formula: &str, property: Option<&str>, skip: Option<usize>) -> String {
+        let mut document = document::Document::new();
+        if let Some(value) = property {
+            document.summary_info.custom_properties = vec![("Panou_Putere".into(), value.into())];
+        }
+        let mut table = Table::new(document::types::Vector3::new(0.0, 0.0, 0.0), 3, 4);
+        table.set_cell_text(0, 0, "100");
+        let handle = document
+            .add_entity(EntityType::Table(Box::new(table)))
+            .expect("table");
+        for column in 0..4 {
+            if skip == Some(column) {
+                continue;
+            }
+            document
+                .set_table_cell_field(
+                    handle,
+                    1,
+                    column,
+                    r"%<\_FldIdx 0>%",
+                    vec![document::fields::NewField::new(
+                        format!(r"\AcExpr ({formula})"),
+                        "",
+                    )],
+                )
+                .expect("formula cell");
+        }
+        document
+            .set_table_cell_field(
+                handle,
+                2,
+                0,
+                r"%<\_FldIdx 0>%",
+                vec![document::fields::NewField::new(
+                    r"\AcExpr (Sum(A2:D2))",
+                    "",
+                )],
+            )
+            .expect("total cell");
+        let Some(EntityType::Table(table)) = document.get_entity(handle) else {
+            panic!("table");
+        };
+        shown_cell_text(&document, table, 2, 0)
+    }
+
+    #[test]
+    fn sum_over_formula_cells_gives_the_sum() {
+        assert_eq!(shown_total("A1*2", None, None), "800");
+    }
+
+    #[test]
+    fn sum_over_formula_cells_skips_an_empty_cell() {
+        assert_eq!(shown_total("A1*2", None, Some(2)), "600");
+    }
+
+    #[test]
+    fn sum_over_formula_cells_with_a_custom_property_field() {
+        assert_eq!(
+            shown_total(r"(A1*%<\AcVar CustomDP.Panou_Putere>%)/1000", Some("455"), None),
+            "182"
+        );
+        assert_eq!(
+            shown_total(r"(A1*%<\AcVar CustomDP.Panou_Putere>%)/1000", Some("455"), Some(1)),
+            "136.5"
+        );
     }
 }

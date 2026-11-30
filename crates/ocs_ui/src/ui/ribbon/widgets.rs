@@ -718,8 +718,10 @@ pub(super) fn muted_text_style(theme: &Theme) -> iced::widget::text::Style {
 pub(super) fn tool_tip_text(label: &str, id: &str) -> String {
     // A macro (`PDFIMPORT;FILE`) shows the command it starts.
     let id = id.split(';').next().unwrap_or(id);
-    // A ribbon token (`ARC_3P`) falls back to its command's summary.
+    // A command with an option (`ZOOM WINDOW`) or a ribbon token (`ARC_3P`)
+    // falls back to its command's summary.
     let summary = crate::command::command_summary(id)
+        .or_else(|| crate::command::command_summary(id.split_whitespace().next()?))
         .or_else(|| crate::command::command_summary(id.split('_').next()?));
     match summary {
         Some(description) => {
@@ -743,6 +745,19 @@ pub(super) fn tool_tip_text(label: &str, id: &str) -> String {
     }
 }
 
+/// The command a tool's tooltip names: what its button runs, so the tip
+/// matches the Quick Access Toolbar's and what a user would type. A tool
+/// without a command event, or one running an internal `_` command, keeps
+/// its id.
+fn tip_command(t: &ToolDef) -> &str {
+    match &t.event {
+        ModuleEvent::Command(cmd) if !cmd.starts_with('_') && !cmd.trim().is_empty() => {
+            cmd.trim()
+        }
+        _ => t.id,
+    }
+}
+
 // ── Small item renderer ────────────────────────────────────────────────────
 
 /// A small tool with its name beside the icon, `width` wide.
@@ -756,7 +771,7 @@ fn labeled_tool<'a>(
     let event = t.event.clone();
     let tool_id = t.id.to_string();
     let label = t!(t.label).into_owned();
-    let tip_text = tool_tip_text(&label, t.id);
+    let tip_text = tool_tip_text(&label, tip_command(t));
     // One row: a label's line break becomes a space.
     let label = label.replace('\n', " ");
     let content = row![
@@ -839,7 +854,7 @@ fn small_button<'a>(
             let active = is_active_tool(t.id, active_tool, &state);
             let event = t.event.clone();
             let tool_id = t.id.to_string();
-            let tip_text = tool_tip_text(&t!(t.label), t.id);
+            let tip_text = tool_tip_text(&t!(t.label), tip_command(t));
             let btn = button(make_icon(t.icon, SMALL_ICON))
                 .on_press(Message::Ribbon(RibbonMsg::ToolClick { tool_id, event }))
                 .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
@@ -1326,7 +1341,7 @@ fn large_item<'a>(
             let event = t.event.clone();
             let tool_id = t.id.to_string();
             let label = t!(t.label).into_owned();
-            let tip_text = tool_tip_text(&label, t.id);
+            let tip_text = tool_tip_text(&label, tip_command(t));
             let btn = button(
                 column![
                     container(make_icon(t.icon, LARGE_ICON))

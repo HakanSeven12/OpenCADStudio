@@ -2032,7 +2032,7 @@ fn angular_block_segs(
     p2: Vector3,
     arc_loc: Vector3,
     met: &DimMetrics,
-    ext_c: &document::entities::EntityCommon,
+    ext_c: [&document::entities::EntityCommon; 2],
     dim_c: &document::entities::EntityCommon,
     explicit_sweep: Option<(f64, f64)>,
 ) -> Vec<EntityType> {
@@ -2043,8 +2043,8 @@ fn angular_block_segs(
     let radius = ((arc_loc.x - vertex.x).powi(2) + (arc_loc.y - vertex.y).powi(2)).sqrt();
     let mut out = Vec::new();
     if radius < 1e-9 {
-        out.push(dim_seg(p1, vertex, ext_c));
-        out.push(dim_seg(p2, vertex, ext_c));
+        out.push(dim_seg(p1, vertex, ext_c[0]));
+        out.push(dim_seg(p2, vertex, ext_c[1]));
         return out;
     }
     // Extension lines run flush from each measured ray point out to the arc.
@@ -2059,7 +2059,7 @@ fn angular_block_segs(
         vertex.z,
     );
     // A ray point on the arc itself needs no extension line.
-    for (from, to) in [(p1, e1), (p2, e2)] {
+    for ((from, to), ext_c) in [(p1, e1), (p2, e2)].into_iter().zip(ext_c) {
         let gap = ((to.x - from.x).powi(2) + (to.y - from.y).powi(2)).sqrt();
         if gap > 1e-9 * radius.max(1.0) {
             out.push(dim_seg(from, to, ext_c));
@@ -2269,6 +2269,18 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
     // (DIMCLRD/DIMLWD), text (DIMCLRT).
     let ext_c = dim_common(&base.common, met.dimclre, met.dimlwe);
     let dim_c = dim_common(&base.common, met.dimclrd, met.dimlwd);
+    // DIMLTEX1 / DIMLTEX2 / DIMLTYPE go into the baked block; an unset one keeps
+    // the dimension's own linetype.
+    let with_linetype = |common: &EntityCommon, linetype: Handle| {
+        if linetype.is_null() {
+            common.clone()
+        } else {
+            with_dim_linetype(common.clone(), doc, linetype)
+        }
+    };
+    let ext1_c = with_linetype(&ext_c, met.dimltex1);
+    let ext2_c = with_linetype(&ext_c, met.dimltex2);
+    let dim_line_c = with_linetype(&dim_c, met.dimltype);
     let mut result: Vec<EntityType> = Vec::new();
 
     // Helper: make a line segment with a given common.
@@ -2300,7 +2312,7 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
                 let a = v3(d1.x - ux * dle, d1.y - uy * dle, d1.z);
                 let b = v3(d2.x + ux * dle, d2.y + uy * dle, d2.z);
                 for (a, b) in outside_box(a, b, text_break) {
-                    result.push(make_seg(&a, &b, &dim_c));
+                    result.push(make_seg(&a, &b, &dim_line_c));
                 }
             }
             let gap = ((d2.x - d1.x).powi(2) + (d2.y - d1.y).powi(2)).sqrt();
@@ -2317,14 +2329,14 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
                     result.push(make_seg(
                         &v3(d1.x - ux * stub, d1.y - uy * stub, d1.z),
                         &d1,
-                        &dim_c,
+                        &dim_line_c,
                     ));
                 }
                 if out2 {
                     result.push(make_seg(
                         &d2,
                         &v3(d2.x + ux * stub, d2.y + uy * stub, d2.z),
-                        &dim_c,
+                        &dim_line_c,
                     ));
                 }
             }
@@ -2352,10 +2364,10 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
             let (e1a, e1b) = ext_endpoints(d.first_point, d1, s, edx, edy, &met);
             let (e2a, e2b) = ext_endpoints(d.second_point, d2, s, edx, edy, &met);
             if !met.dimse1 {
-                result.push(make_seg(&e1a, &e1b, &ext_c));
+                result.push(make_seg(&e1a, &e1b, &ext1_c));
             }
             if !met.dimse2 {
-                result.push(make_seg(&e2a, &e2b, &ext_c));
+                result.push(make_seg(&e2a, &e2b, &ext2_c));
             }
             let ml = ((d2.x - d1.x).powi(2) + (d2.y - d1.y).powi(2))
                 .sqrt()
@@ -2390,10 +2402,10 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
             let (e1a, e1b) = ext_endpoints(d.first_point, d1, s1, edx, edy, &met);
             let (e2a, e2b) = ext_endpoints(d.second_point, d2, s2, edx, edy, &met);
             if !met.dimse1 {
-                result.push(make_seg(&e1a, &e1b, &ext_c));
+                result.push(make_seg(&e1a, &e1b, &ext1_c));
             }
             if !met.dimse2 {
-                result.push(make_seg(&e2a, &e2b, &ext_c));
+                result.push(make_seg(&e2a, &e2b, &ext2_c));
             }
             let ml = ((d2.x - d1.x).powi(2) + (d2.y - d1.y).powi(2))
                 .sqrt()
@@ -2438,7 +2450,7 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
                 d.second_point,
                 d.definition_point,
                 &met,
-                &ext_c,
+                [&ext1_c, &ext2_c],
                 &dim_c,
                 None,
             ));
@@ -2449,7 +2461,7 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
                 let points = d.leader_polyline(met.dimasz * 2.0, met.dimexo, fixed_length);
                 for pair in points.windows(2) {
                     if (pair[1] - pair[0]).length() > 1e-12 {
-                        result.push(make_seg(&pair[0], &pair[1], &ext_c));
+                        result.push(make_seg(&pair[0], &pair[1], &ext1_c));
                     }
                 }
             }
@@ -2463,7 +2475,7 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
                 d.second_extension_point,
                 d.definition_point,
                 &met,
-                &ext_c,
+                [&ext1_c, &ext2_c],
                 &dim_c,
                 explicit_sweep,
             ));

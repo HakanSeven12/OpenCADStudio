@@ -724,7 +724,15 @@ pub fn header_dim_style(doc: &Document, base: &DimStyle) -> DimStyle {
         (&mut s.dimltex2_handle, h.dim_linetype2_handle, &h.dim_linetype2_name),
     ] {
         if let Some(found) = named(handle, name, &linetype) {
-            *slot = found;
+            // A style's unset linetype is ByBlock; the header naming ByBlock for
+            // it is the same value, not an override (#3913).
+            let by_block = doc
+                .line_types
+                .iter()
+                .any(|t| t.handle == found && t.name.eq_ignore_ascii_case("ByBlock"));
+            if !(by_block && slot.is_null()) {
+                *slot = found;
+            }
         }
     }
     // An empty arrow name is the default closed filled arrowhead.

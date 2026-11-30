@@ -3826,6 +3826,29 @@ impl OpenCADStudio {
         if !has_script {
             s.queue_startup_prompts();
         }
+        // A plugin that failed to load (often one built for an older OCS)
+        // takes its ribbon tab with it; the command-line line fades before
+        // the window shows, so the Plugin Manager opens with its card and
+        // any compatible release (#3898).
+        #[cfg(not(target_arch = "wasm32"))]
+        let plugin_failures: Task<Message> = if !has_script
+            && !crate::config::managed()
+            && s.plugin_load_errors
+                .values()
+                .any(|e| !crate::plugin::external::is_consent_hold_error(e))
+        {
+            if s.pending_startup_modals.is_empty() {
+                Task::done(Message::Plugin(crate::ui::messages::PluginMsg::ManagerOpen))
+            } else {
+                // Behind the prompts already queued, one at a time.
+                s.pending_startup_modals.push_back(ModalKind::PluginManager);
+                Task::none()
+            }
+        } else {
+            Task::none()
+        };
+        #[cfg(target_arch = "wasm32")]
+        let plugin_failures = Task::none();
         // Fetch the Patreon supporters list once at boot for the Start page.
         #[cfg(not(target_arch = "wasm32"))]
         let patrons_fetch = Task::perform(
@@ -3892,6 +3915,7 @@ impl OpenCADStudio {
                 videos_fetch,
                 discussions_fetch,
                 thumbs_fetch,
+                plugin_failures,
             ]),
         )
     }

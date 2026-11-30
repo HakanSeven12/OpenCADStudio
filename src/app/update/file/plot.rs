@@ -452,6 +452,13 @@ pub(crate) fn plot_scene_content(
     // layouts) does not hide it.
     paper_wires.retain(|wire| wire.plot_visible);
     model_wires.retain(|wire| wire.plot_visible);
+    // The Selection Sets palette's reveal is for the screen only.
+    let revealed = !scene.session.visibility.revealed.is_empty();
+    let shown = |handle: Option<document::Handle>| !handle.is_some_and(|h| scene.reveal_only(h));
+    if revealed {
+        paper_wires.retain(|wire| shown(crate::scene::Scene::handle_from_wire_name(&wire.name)));
+        model_wires.retain(|wire| shown(crate::scene::Scene::handle_from_wire_name(&wire.name)));
+    }
     // A text / leader background mask is filled with the canvas colour so it
     // hides what is behind it; on paper that colour is the sheet's, not the
     // dark screen's. Mark such fills so the export paints them paper-white
@@ -479,9 +486,14 @@ pub(crate) fn plot_scene_content(
     };
     let paper_wires = with_depth(paper_wires);
     let model_wires = with_depth(model_wires);
-    let paper_hatches = scene.paper_plot_hatches().as_ref().clone();
-    let paper_wipeouts = scene.paper_plot_wipeouts().as_ref().clone();
-    let paper_images = scene.paper_plot_images();
+    let mut paper_hatches = scene.paper_plot_hatches().as_ref().clone();
+    let mut paper_wipeouts = scene.paper_plot_wipeouts().as_ref().clone();
+    let mut paper_images = scene.paper_plot_images();
+    if revealed {
+        paper_hatches.retain(|hatch| shown(hatch.entity));
+        paper_wipeouts.retain(|wipeout| shown(wipeout.entity));
+        paper_images.retain(|image| shown(image.image.entity));
+    }
     if scene.session.current_layout == "Model" {
         let splits = crate::output::pdf_export::PlotGroupSplits {
             wires: paper_wires.len(),

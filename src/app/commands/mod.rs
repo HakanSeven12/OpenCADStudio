@@ -42,6 +42,8 @@ mod geometry_cleanup_tests;
 mod ifc_plan;
 #[cfg(test)]
 mod layer_variable_tests;
+#[cfg(test)]
+mod named_selection_reveal_tests;
 mod named_selections;
 mod named_selections_palette;
 #[cfg(test)]

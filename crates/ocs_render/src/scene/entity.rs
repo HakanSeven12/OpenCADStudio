@@ -2112,7 +2112,7 @@ impl Scene {
         let c = entity.common();
         if self.display_entity_invisible(c)
             || self.entity_temporarily_hidden(handle)
-            || self.layer_hidden(&c.layer)
+            || self.entity_layer_hidden(handle, &c.layer)
             || crate::scene::annotative::annotative_offscale_for(
                 &self.session.document,
                 c,
@@ -2124,7 +2124,7 @@ impl Scene {
         }
         // Per-viewport layer freeze: a content viewport that freezes
         // this layer hides its fills too, not just its wires.
-        if self.layer_frozen_in(&c.layer, frozen) {
+        if self.entity_layer_frozen_in(handle, &c.layer, frozen) {
             return false;
         }
         // Reject block-defn-only hatches (entities owned by a
@@ -2648,6 +2648,7 @@ impl Scene {
             depth_map.as_ref(),
         )
         .with_visibility_reveal(&visibility_reveal)
+        .with_revealed((!plot_only).then_some(&self.session.visibility.revealed))
         .with_layer_walk(layer_walk)
         .with_annotation_scale(self.display_settings.annotation_scale)
         .with_viewport(viewport);
@@ -2667,7 +2668,8 @@ impl Scene {
                 if context.is_instanced() {
                     return true;
                 }
-                if self.session.visibility.object_isolation.hides(common.handle)
+                if (self.session.visibility.object_isolation.hides(common.handle)
+                    && (plot_only || !self.is_revealed(common.handle)))
                     || (!include_preview_hidden && self.previews.preview_hidden.contains(&common.handle))
                     || self.parametrics.hidden_dynamic_dimensions.contains(&common.handle)
                     // A dynamic dimension never plots.
@@ -2894,6 +2896,7 @@ impl Scene {
             depth_map.as_ref(),
         )
         .with_visibility_reveal(&visibility_reveal)
+        .with_revealed((!plot_only).then_some(&self.session.visibility.revealed))
         .with_layer_walk(layer_walk)
         .with_annotation_scale(self.display_settings.annotation_scale);
         let mut models = Vec::new();
@@ -2909,7 +2912,14 @@ impl Scene {
                 if context.is_instanced() {
                     return true;
                 }
-                if self.entity_temporarily_hidden(common.handle) {
+                if self.entity_temporarily_hidden(common.handle)
+                    || (plot_only
+                        && self
+                            .session
+                            .visibility
+                            .object_isolation
+                            .hides(common.handle))
+                {
                     return false;
                 }
                 // Skip the placements of blocks that hold no mask, as the

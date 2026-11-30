@@ -302,6 +302,9 @@ pub struct RenderSceneGraph<'a> {
     depths: &'a FxHashMap<u64, [f32; 2]>,
     viewport: Option<Handle>,
     visibility_reveal: Option<&'a FxHashSet<Handle>>,
+    /// The Selection Sets palette's revealed objects: neither their invisible
+    /// flag nor their layer hides them.
+    revealed: Option<&'a FxHashSet<Handle>>,
     /// Published on the first INSERT: every placement asks for its block's
     /// base point.
     dictionary_owners: std::sync::OnceLock<super::block_authoring::DictionaryOwners<'a>>,
@@ -325,12 +328,19 @@ impl<'a> RenderSceneGraph<'a> {
             depths,
             viewport: None,
             visibility_reveal: None,
+            revealed: None,
             dictionary_owners: std::sync::OnceLock::new(),
         }
     }
 
     pub fn with_visibility_reveal(mut self, handles: &'a FxHashSet<Handle>) -> Self {
         self.visibility_reveal = Some(handles);
+        self
+    }
+
+    /// `None` for a plot or export pass: the reveal is for the screen only.
+    pub fn with_revealed(mut self, handles: Option<&'a FxHashSet<Handle>>) -> Self {
+        self.revealed = handles.filter(|handles| !handles.is_empty());
         self
     }
 
@@ -648,15 +658,20 @@ impl<'a> RenderSceneGraph<'a> {
         {
             return false;
         }
+        let revealed = |handle: &Handle| {
+            self.revealed
+                .is_some_and(|handles| handles.contains(handle))
+        };
         if common.invisible
             && !self
                 .visibility_reveal
                 .is_some_and(|handles| handles.contains(&common.handle))
+            && !revealed(&common.handle)
         {
             return false;
         }
         let layer = self.document.layers.get(&common.layer);
-        if (member && block_member_layer_hidden(self.document, &common.layer, self.layer_walk))
+        if ((member && block_member_layer_hidden(self.document, &common.layer, self.layer_walk))
             || (!member
                 && layer.is_some_and(|layer| {
                     layer.flags.off
@@ -664,7 +679,8 @@ impl<'a> RenderSceneGraph<'a> {
                         || self
                             .layer_walk
                             .is_some_and(|walk| !walk.contains(&layer.handle))
-                }))
+                })))
+            && !revealed(&common.handle)
         {
             return false;
         }

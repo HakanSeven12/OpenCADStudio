@@ -27,13 +27,42 @@ impl OpenCADStudio {
     /// Open or close the Selection Sets palette.
     pub(in crate::app) fn set_named_selections_palette(&mut self, open: bool) {
         let id = crate::ui::dock::PanelId::NamedSelections;
+        if open != self.named_selections.show {
+            // Off each time the palette opens; a second NAMEDSELOPEN keeps it.
+            self.named_selections.show_hidden = false;
+        }
         self.named_selections.show = open;
         if open {
             self.dock_open_at_default(id);
             self.refresh_named_selections_palette();
         } else {
             self.named_selections.close_boxes();
+            self.apply_named_selection_reveal();
             self.dock_unpeek(id);
+        }
+    }
+
+    /// Reveal the picked set's members in the current space of the active
+    /// tab while "Show hidden and locked" is on, and nothing anywhere else.
+    /// Each scene redraws only the handles that change.
+    pub(in crate::app) fn apply_named_selection_reveal(&mut self) {
+        let i = self.active_tab;
+        let palette = &self.named_selections;
+        // After a tab switch the pick is for the last tab until the rows are
+        // built again.
+        let same_tab = palette.key().is_none_or(|key| key.tab == self.tabs[i].id);
+        let desired = match &palette.picked {
+            Some(name) if palette.show && palette.show_hidden && same_tab => {
+                self.tabs[i].scene.named_selection_members_here(name)
+            }
+            _ => Vec::new(),
+        };
+        for (j, tab) in self.tabs.iter_mut().enumerate() {
+            if j == i {
+                tab.scene.set_revealed(&desired);
+            } else if !tab.scene.session.visibility.revealed.is_empty() {
+                tab.scene.set_revealed(&[]);
+            }
         }
     }
 
@@ -67,10 +96,13 @@ impl OpenCADStudio {
             return;
         }
         let i = self.active_tab;
-        let key = self.named_selections_key(i);
-        if self.named_selections.key() == Some(key) {
+        if self.named_selections.key() == Some(self.named_selections_key(i)) {
             return;
         }
+        // The reveal first: it moves the geometry epoch, and the counts
+        // count a revealed member as one a pick can reach.
+        self.apply_named_selection_reveal();
+        let key = self.named_selections_key(i);
         #[cfg(test)]
         ROW_BUILDS.with(|count| count.set(count.get() + 1));
         let rows = self.tabs[i]
@@ -109,9 +141,21 @@ impl OpenCADStudio {
                 if !(add || self.shift_down) {
                     self.tabs[i].scene.deselect_all();
                 }
+                if self.named_selections.show_hidden
+                    && self.tabs[i].scene.named_selection(&name).is_some()
+                {
+                    // Reveal the new set before its members are selected.
+                    self.named_selections.picked = Some(name.clone());
+                    self.apply_named_selection_reveal();
+                }
                 if let Some(saved) = self.select_named_selection_members(i, &name) {
                     self.named_selections.picked = Some(saved);
                 }
+                Task::none()
+            }
+            Msg::ShowHidden(on) => {
+                self.named_selections.show_hidden = on;
+                self.apply_named_selection_reveal();
                 Task::none()
             }
             Msg::SaveStart => {

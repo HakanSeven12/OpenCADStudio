@@ -81,7 +81,9 @@ impl Scene {
         if super::block_construction::is_construction(common) {
             return !self.construction_revealed(common.handle);
         }
-        common.invisible && !self.visibility_revealed(common.handle)
+        common.invisible
+            && !self.visibility_revealed(common.handle)
+            && !self.is_revealed(common.handle)
     }
 
     fn visibility_reveal_member_handles(&self) -> Vec<Handle> {

@@ -8725,6 +8725,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Name of the new set" => Some(("named-selection-palette", "new-set-name")),
         "No selection sets. Select objects and click Save…" => Some(("named-selection-palette", "empty")),
         "{} of {} members cannot be picked now" => Some(("named-selection-palette", "out-of-reach")),
+        "Show hidden and locked" => Some(("named-selection-palette", "show-hidden")),
         _ => None,
     }
 }

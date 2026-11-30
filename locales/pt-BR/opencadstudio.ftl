@@ -11584,3 +11584,4 @@ named-selection-palette =
     .new-set-name = Name of the new set
     .empty = No selection sets. Select objects and click Save…
     .out-of-reach = __ocs_fmt_0__ of __ocs_fmt_1__ members cannot be picked now
+    .show-hidden = Show hidden and locked

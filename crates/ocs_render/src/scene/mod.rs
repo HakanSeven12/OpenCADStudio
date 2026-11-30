@@ -107,6 +107,7 @@ pub use entity::wire_thumbnail_bgra;
 pub use entity::CreateBlockOptions;
 mod group_layer;
 mod named_selections;
+mod reveal;
 pub use named_selections::NamedSelectionRecall;
 /// The one grip a whole picked group shows (GROUPDISPLAYMODE 1 and 2), at
 /// the centre of its extents: each member carries it, so dragging it moves
@@ -4712,6 +4713,19 @@ impl Scene {
                 }
             }
         }
+        if !self.session.visibility.revealed.is_empty() {
+            for wire in wires.iter_mut() {
+                if Self::handle_from_wire_name(&wire.name)
+                    .is_some_and(|handle| self.reveal_only(handle))
+                {
+                    wire.color = crate::scene::cache::block_cache::fade_toward_bg(wire.color, bg);
+                    for vertex in &mut wire.text_verts {
+                        vertex.color =
+                            crate::scene::cache::block_cache::fade_toward_bg(vertex.color, bg);
+                    }
+                }
+            }
+        }
         let Some(keep) = &self.session.visibility.refedit_keep else {
             return;
         };
@@ -4899,7 +4913,7 @@ impl Scene {
     /// True when a top-level entity must be omitted for a session-only object
     /// visibility command or an interactive replacement preview.
     pub fn entity_temporarily_hidden(&self, handle: Handle) -> bool {
-        self.session.visibility.object_isolation.hides(handle)
+        (self.session.visibility.object_isolation.hides(handle) && !self.is_revealed(handle))
             || self.previews.preview_hidden.contains(&handle)
             || self.previews.command_preview_hidden.contains(&handle)
             || self.session.visibility.mtext_editor_hidden == Some(handle)
@@ -5377,6 +5391,7 @@ impl Scene {
     pub fn reset_transient_visibility(&mut self) {
         self.session.visibility.block_visibility_reveal = false;
         self.session.visibility.object_isolation = ObjectIsolationState::default();
+        self.session.visibility.revealed.clear();
         self.session.visibility.layer_walk = LayerWalkState::default();
         self.previews.preview_hidden.clear();
         self.previews.command_preview_hidden.clear();
@@ -7064,6 +7079,7 @@ impl Scene {
             depth_map.as_ref(),
         )
         .with_visibility_reveal(&visibility_reveal)
+        .with_revealed((!plotting).then_some(&self.session.visibility.revealed))
         .with_layer_walk(layer_walk)
         .with_annotation_scale(self.display_settings.annotation_scale)
         .with_viewport(viewport);
@@ -7096,7 +7112,14 @@ impl Scene {
                 if context.is_instanced() {
                     return true;
                 }
-                if self.entity_temporarily_hidden(entity.common().handle) {
+                if self.entity_temporarily_hidden(entity.common().handle)
+                    || (plotting
+                        && self
+                            .session
+                            .visibility
+                            .object_isolation
+                            .hides(entity.common().handle))
+                {
                     return false;
                 }
                 // Skip the placements of blocks that hold no picture, as the
@@ -7746,7 +7769,7 @@ impl Scene {
                         .session.document
                         .get_entity(h)
                         .map(|e| {
-                            !self.layer_frozen_in(&e.common().layer, frozen)
+                            !self.entity_layer_frozen_in(h, &e.common().layer, frozen)
                                 && self.belongs_to_visible_block(
                                     h,
                                     e.common().owner_handle,
@@ -8071,10 +8094,11 @@ impl Scene {
             return false;
         }
         let layer = self.session.document.layers.get(&c.layer);
-        if layer
+        if (layer
             .map(|l| l.flags.off || l.flags.frozen)
             .unwrap_or(false)
-            || self.layer_walk_hidden(layer)
+            || self.layer_walk_hidden(layer))
+            && !self.is_revealed(handle)
         {
             return false;
         }
@@ -8585,11 +8609,12 @@ impl Scene {
             return false;
         };
         is_locked_point_cloud(entity)
-            || self
+            || (self
                 .session.document
                 .layers
                 .get(&entity.common().layer)
                 .is_some_and(|l| l.is_locked())
+                && !self.is_revealed(handle))
             // REFEDIT with "Lock objects not in working set": only the
             // working set can be edited.
             || (self.session.visibility.refedit_lock
@@ -8635,7 +8660,7 @@ impl Scene {
             .get(&name)
             .map(|l| l.is_locked())
             .unwrap_or(false);
-        locked.then_some(name)
+        (locked && !self.is_revealed(handle)).then_some(name)
     }
 
     /// File-backed visibility shared by top-level and block-definition meshes.
@@ -8648,7 +8673,7 @@ impl Scene {
         if self.display_entity_invisible(c) {
             return false;
         }
-        !self.layer_hidden(&c.layer)
+        !self.entity_layer_hidden(handle, &c.layer)
     }
 
     /// Visibility test for a top-level solid mesh entity, mirroring the direct
@@ -9088,8 +9113,8 @@ impl Scene {
             let common = entity.common();
             if self.display_entity_invisible(common)
                 || self.entity_temporarily_hidden(handle)
-                || self.layer_hidden(&common.layer)
-                || self.interaction_layer_frozen(&common.layer)
+                || self.entity_layer_hidden(handle, &common.layer)
+                || self.entity_interaction_layer_frozen(handle, &common.layer)
                 || crate::scene::annotative::annotative_offscale_for(
                     &self.session.document,
                     common,
@@ -9180,8 +9205,6 @@ impl Scene {
         }) {
             return HashMap::default();
         }
-        let layer_hidden =
-            |layer: &str| self.layer_hidden(layer) || self.interaction_layer_frozen(layer);
         let mut out: HashMap<Handle, Vec<HatchModel>> = HashMap::default();
         // Skip block subtrees that contain no hatch at all. The presence test
         // is memoised across instances.
@@ -9205,6 +9228,7 @@ impl Scene {
             depth_map.as_ref(),
         )
         .with_visibility_reveal(&visibility_reveal)
+        .with_revealed(Some(&self.session.visibility.revealed))
         // The cache is keyed on `interaction_space_key`, already walk-folded,
         // so this build always serves the walked interaction space.
         .with_layer_walk(self.interaction_layer_walk())
@@ -9237,7 +9261,8 @@ impl Scene {
             }
             if self.display_entity_invisible(common)
                 || self.entity_temporarily_hidden(common.handle)
-                || layer_hidden(&common.layer)
+                || self.entity_layer_hidden(common.handle, &common.layer)
+                || self.entity_interaction_layer_frozen(common.handle, &common.layer)
                 || crate::scene::annotative::annotative_offscale_for(
                     &self.session.document,
                     common,
@@ -11481,15 +11506,14 @@ impl Scene {
         if matches!(e, EntityType::Block(_) | EntityType::BlockEnd(_)) {
             return false;
         }
-        if layer
+        if (layer
             .map(|l| l.flags.off || l.flags.frozen)
             .unwrap_or(false)
+            // Session LAYWALK: in a walked space, layers outside the visible
+            // set hide exactly like frozen ones — in memory, for this space only.
+            || self.layer_walk_hidden(layer))
+            && !self.is_revealed(c.handle)
         {
-            return false;
-        }
-        // Session LAYWALK: in a walked space, layers outside the visible
-        // set hide exactly like frozen ones — in memory, for this space only.
-        if self.layer_walk_hidden(layer) {
             return false;
         }
         if let Some(frozen) = frozen_layers {
@@ -11603,13 +11627,12 @@ impl Scene {
                 return false;
             }
             let layer = layer_for(e);
-            if layer
+            if (layer
                 .map(|l| l.flags.off || l.flags.frozen)
                 .unwrap_or(false)
+                || self.layer_walk_hidden(layer))
+                && !self.is_revealed(c.handle)
             {
-                return false;
-            }
-            if self.layer_walk_hidden(layer) {
                 return false;
             }
             if let Some(frozen) = frozen_layers {

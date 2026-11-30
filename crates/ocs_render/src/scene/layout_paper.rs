@@ -164,6 +164,7 @@ impl Scene {
         viewport.height = (y1 - y0).abs() * 0.8;
         viewport.id = 2;
         viewport.status = document::entities::ViewportStatusFlags::default_on();
+        crate::entities::layout_sheet::show_ucs_icon_at_origin(&mut viewport);
         if let Ok(handle) = self
             .session.document
             .add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), layout_name)

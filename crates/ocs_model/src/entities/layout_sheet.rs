@@ -119,6 +119,7 @@ pub fn ensure_layout_sheet_viewport(
     let mut vp = document::entities::Viewport::new();
     vp.id = 1;
     vp.status = document::entities::ViewportStatusFlags::default_on();
+    show_ucs_icon_at_origin(&mut vp);
     fit_sheet_viewport(&mut vp, min_lim, max_lim);
     if let Ok(handle) =
         document.add_entity_to_layout(EntityType::Viewport(Box::new(vp)), layout_name)
@@ -290,6 +291,13 @@ pub fn layout_unit_factor(l: &document::objects::Layout) -> f64 {
     } else {
         1.0
     }
+}
+
+/// A viewport OCS creates shows its UCS icon at the UCS origin
+/// (viewport status bits 5 and 6, as other CAD programs write them).
+pub fn show_ucs_icon_at_origin(vp: &mut document::entities::Viewport) {
+    vp.status.ucs_icon_visible = true;
+    vp.status.ucs_icon_at_origin = true;
 }
 
 /// Size a sheet (overall paper) viewport to the paper limits `min`..`max`,
